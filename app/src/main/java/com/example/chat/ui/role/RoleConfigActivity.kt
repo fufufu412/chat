@@ -172,8 +172,8 @@ class RoleConfigActivity : AppCompatActivity() {
         for (letter in letters) {
             val textView = TextView(this).apply {
                 this.text = letter
-                textSize = 10f
-                setTextColor(getColor(R.color.miku_text_secondary))
+                textSize = 12f
+                setTextColor(getColor(R.color.miku_text))
                 gravity = android.view.Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
