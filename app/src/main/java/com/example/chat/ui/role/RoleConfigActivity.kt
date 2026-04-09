@@ -242,14 +242,9 @@ class RoleConfigActivity : AppCompatActivity() {
             startActivity(Intent(this, com.example.chat.ui.calendar.CalendarActivity::class.java))
         }
 
-        // 角色配置
-        meBinding.menuRole.setOnClickListener {
-            startActivity(Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
-        }
-
-        // 清除聊天
-        meBinding.menuClearChat.setOnClickListener {
-            showClearChatDialog()
+        // 定时任务
+        meBinding.menuTimer.setOnClickListener {
+            Toast.makeText(this, "定时任务功能待实现", Toast.LENGTH_SHORT).show()
         }
 
         // 设置

@@ -88,9 +88,9 @@
             android:layout_marginStart="56dp"
             android:background="@color/miku_light_gray" />
 
-        <!-- 角色配置 -->
+        <!-- 定时任务 -->
         <LinearLayout
-            android:id="@+id/menuRole"
+            android:id="@+id/menuTimer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
@@ -101,8 +101,8 @@
             <ImageView
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:src="@drawable/ic_person"
-                android:contentDescription="Role"
+                android:src="@drawable/ic_timer"
+                android:contentDescription="Timer"
                 app:tint="@color/miku_primary" />
 
             <TextView
@@ -110,47 +110,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
                 android:layout_weight="1"
-                android:text="角色配置"
-                android:textColor="@color/miku_text"
-                android:textSize="16sp" />
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:src="@drawable/ic_arrow_right"
-                android:contentDescription="Arrow"
-                app:tint="@color/miku_text_secondary" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginStart="56dp"
-            android:background="@color/miku_light_gray" />
-
-        <!-- 清除聊天 -->
-        <LinearLayout
-            android:id="@+id/menuClearChat"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="16dp">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:src="@drawable/ic_delete"
-                android:contentDescription="Clear"
-                app:tint="@color/miku_primary" />
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_weight="1"
-                android:text="清除聊天"
+                android:text="定时任务"
                 android:textColor="@color/miku_text"
                 android:textSize="16sp" />
 
