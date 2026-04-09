@@ -199,6 +199,7 @@ interface RoleManager {
     fun deleteRole(roleId: String): Boolean
     fun getRole(roleId: String): BotRole?
     fun listRoles(): List<BotRole>
+    fun listOfficialAccounts(): List<BotRole>
     fun setActiveRole(roleId: String)
     fun getActiveRole(): BotRole?
 }
@@ -305,6 +306,10 @@ class DefaultRoleManager @Inject constructor() : RoleManager {
 
     override fun listRoles(): List<BotRole> {
         return roles.values.toList()
+    }
+
+    override fun listOfficialAccounts(): List<BotRole> {
+        return roles.values.filter { it.isOfficialAccount }
     }
 
     override fun setActiveRole(roleId: String) {

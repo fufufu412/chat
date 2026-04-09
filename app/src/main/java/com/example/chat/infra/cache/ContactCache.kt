@@ -14,7 +14,8 @@ import javax.inject.Singleton
  */
 data class ContactItem(
     val role: BotRole,
-    val latestMessage: String?
+    val latestMessage: String?,
+    val latestMessageTime: Long? = null
 )
 
 /**

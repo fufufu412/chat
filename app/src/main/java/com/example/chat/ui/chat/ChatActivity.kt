@@ -232,10 +232,7 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
         }
 
-        // Menu button - opens role config
-        binding.btnMenu.setOnClickListener {
-            startActivity(Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
-        }
+        // Menu button - removed, back key handles navigation
 
         // Image attachment button
         binding.btnAttachImage.setOnClickListener {

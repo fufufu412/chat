@@ -38,20 +38,26 @@ import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
 // 通讯录混合列表项
 sealed class ContactListItem {
     data class SectionHeader(val letter: String) : ContactListItem()
-    data class Contact(val contactItem: ContactItem) : ContactListItem()
-    data class OfficialAccount(val name: String, val avatar: String?, val roleId: String) : ContactListItem()
+    data class Contact(val contactItem: ContactItem, val showMessageInfo: Boolean = true) : ContactListItem()
+    data class OfficialAccount(val name: String, val avatar: String?, val roleId: String, val showPreview: Boolean = true) : ContactListItem()
 }
 
 @AndroidEntryPoint
 class RoleConfigActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRoleConfigBinding
+
+    // 缓存的公众号列表，避免重复创建
+    private var cachedOfficialAccounts: List<ContactListItem.OfficialAccount>? = null
 
     @Inject
     lateinit var roleManager: RoleManager
@@ -345,33 +351,39 @@ class RoleConfigActivity : AppCompatActivity() {
     // 信息界面 - 不排序，显示原始列表
     private fun loadContactsForMessage() {
         lifecycleScope.launch {
+            // 使缓存失效，避免使用Splash期间预加载的旧数据（此时公众号可能还未创建）
+            contactCache.invalidate()
+
             // 获取公众号
             val officialAccounts = getOfficialAccounts()
 
             if (contactCache.isCacheValid()) {
                 contactCache.getContacts()?.let {
-                    val sortedList = buildMessageContactList(it, officialAccounts)
+                    // 从缓存中过滤掉公众号
+                    val filteredContacts = it.filter { contact ->
+                        !contact.role.isOfficialAccount
+                    }
+                    val sortedList = buildMessageContactList(filteredContacts, officialAccounts)
                     binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
                     return@launch
                 }
             }
 
-            val roles = roleManager.listRoles()
-            // 排除公众号角色
-            val officialAccountIds = officialAccounts.map { it.roleId }.toSet()
-            val normalRoles = roles.filter { it.id !in officialAccountIds }
+            // 普通角色 = 所有角色 - 公众号角色
+            val officialIds = officialAccounts.map { it.roleId }.toSet()
+            val normalRoles = roleManager.listRoles().filter { it.id !in officialIds }
 
             val contactItems = normalRoles.map { role ->
-                val latestMessage = try {
+                val latestMessageData = try {
                     val session = sessionDao.getSessionByRole(role.id)
                     if (session != null) {
                         val messages = messageDao.getRecentMessages(session.id, 50)
-                        if (messages.isNotEmpty()) messages.last().content else null
+                        if (messages.isNotEmpty()) messages.last() else null
                     } else null
                 } catch (e: Exception) {
                     null
                 }
-                ContactItem(role, latestMessage)
+                ContactItem(role, latestMessageData?.content, latestMessageData?.timestamp)
             }
             val sortedList = buildMessageContactList(contactItems, officialAccounts)
             binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
@@ -390,36 +402,33 @@ class RoleConfigActivity : AppCompatActivity() {
     // 通讯录界面 - 按首字母排序，显示A-Z分类
     private fun loadContactsForContacts() {
         lifecycleScope.launch {
-            // 获取或创建公众号
-            val officialAccounts = getOfficialAccounts()
+            // 获取或创建公众号（通讯录不显示预览）
+            val officialAccounts = getOfficialAccounts().map { it.copy(showPreview = false) }
 
             // 使缓存失效，确保过滤掉旧的公众号数据
             contactCache.invalidate()
 
             if (contactCache.isCacheValid()) {
                 contactCache.getContacts()?.let {
-                    val sortedList = buildSortedContactList(it, officialAccounts)
+                    // 从缓存中过滤掉公众号，通讯录不显示消息信息
+                    val filteredContacts = it.filter { contact ->
+                        !contact.role.isOfficialAccount
+                    }.map { contact ->
+                        ContactListItem.Contact(ContactItem(contact.role, null, null), showMessageInfo = false)
+                    }
+                    val sortedList = buildSortedContactList(filteredContacts, officialAccounts)
                     binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
                     return@launch
                 }
             }
 
-            val roles = roleManager.listRoles()
-            // 排除公众号角色，避免重复显示
-            val officialAccountIds = officialAccounts.map { it.roleId }.toSet()
-            val normalRoles = roles.filter { it.id !in officialAccountIds }
+            // 普通角色 = 所有角色 - 公众号角色
+            val officialIds = officialAccounts.map { it.roleId }.toSet()
+            val normalRoles = roleManager.listRoles().filter { it.id !in officialIds }
 
+            // 通讯录不显示最新消息和时间
             val contactItems = normalRoles.map { role ->
-                val latestMessage = try {
-                    val session = sessionDao.getSessionByRole(role.id)
-                    if (session != null) {
-                        val messages = messageDao.getRecentMessages(session.id, 50)
-                        if (messages.isNotEmpty()) messages.last().content else null
-                    } else null
-                } catch (e: Exception) {
-                    null
-                }
-                ContactItem(role, latestMessage)
+                ContactListItem.Contact(ContactItem(role, null, null), showMessageInfo = false)
             }
             val sortedList = buildSortedContactList(contactItems, officialAccounts)
             binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
@@ -428,6 +437,9 @@ class RoleConfigActivity : AppCompatActivity() {
 
     // 获取或创建公众号
     private suspend fun getOfficialAccounts(): List<ContactListItem.OfficialAccount> {
+        // 返回缓存的公众号列表
+        cachedOfficialAccounts?.let { return it }
+
         val officialAccounts = mutableListOf<ContactListItem.OfficialAccount>()
 
         // 新闻公众号
@@ -457,10 +469,12 @@ class RoleConfigActivity : AppCompatActivity() {
         }
         officialAccounts.add(ContactListItem.OfficialAccount("新闻", newsRole.avatar, newsRole.id))
 
+        // 缓存公众号列表
+        cachedOfficialAccounts = officialAccounts
         return officialAccounts
     }
 
-    private fun buildSortedContactList(contacts: List<ContactItem>, officialAccounts: List<ContactListItem.OfficialAccount> = emptyList()): List<ContactListItem> {
+    private fun buildSortedContactList(contacts: List<ContactListItem.Contact>, officialAccounts: List<ContactListItem.OfficialAccount> = emptyList()): List<ContactListItem> {
         val result = mutableListOf<ContactListItem>()
 
         // 添加公众号分类（显示在最顶部）
@@ -471,21 +485,21 @@ class RoleConfigActivity : AppCompatActivity() {
 
         // 按首字母排序
         val sorted = contacts.sortedBy { contact ->
-            val firstChar = contact.role.name.firstOrNull()?.uppercaseChar() ?: '#'
+            val firstChar = contact.contactItem.role.name.firstOrNull()?.uppercaseChar() ?: '#'
             if (firstChar.isLetter()) firstChar.toString() else "#"
         }
 
         var currentLetter: String? = null
 
         for (contact in sorted) {
-            val firstChar = contact.role.name.firstOrNull()?.uppercaseChar() ?: '#'
+            val firstChar = contact.contactItem.role.name.firstOrNull()?.uppercaseChar() ?: '#'
             val letter = if (firstChar.isLetter()) firstChar.toString() else "#"
 
             if (letter != currentLetter) {
                 result.add(ContactListItem.SectionHeader(letter))
                 currentLetter = letter
             }
-            result.add(ContactListItem.Contact(contact))
+            result.add(contact)
         }
 
         return result
@@ -634,7 +648,7 @@ class RoleConfigActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val item = items[position]) {
                 is ContactListItem.SectionHeader -> (holder as HeaderViewHolder).bind(item)
-                is ContactListItem.Contact -> (holder as ContactViewHolder).bind(item.contactItem)
+                is ContactListItem.Contact -> (holder as ContactViewHolder).bind(item.contactItem, item.showMessageInfo)
                 is ContactListItem.OfficialAccount -> (holder as OfficialAccountViewHolder).bind(item)
             }
         }
@@ -659,10 +673,23 @@ class RoleConfigActivity : AppCompatActivity() {
             private val binding: ItemContactBinding
         ) : RecyclerView.ViewHolder(binding.root) {
 
-            fun bind(item: ContactItem) {
+            private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+            fun bind(item: ContactItem, showMessageInfo: Boolean = true) {
                 val role = item.role
                 binding.textContactName.text = role.name
-                binding.textLatestMessage.text = item.latestMessage ?: "暂无消息"
+
+                if (showMessageInfo) {
+                    binding.textLatestMessage.text = item.latestMessage ?: "暂无消息"
+                    item.latestMessageTime?.let { timestamp ->
+                        binding.textTime.text = formatTime(timestamp)
+                    } ?: run {
+                        binding.textTime.text = ""
+                    }
+                } else {
+                    binding.textLatestMessage.text = ""
+                    binding.textTime.text = ""
+                }
 
                 // Load avatar if available, no border/circle transformation
                 val avatarPath = role.avatar
@@ -679,7 +706,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 // Click to start chat
                 binding.root.setOnClickListener {
                     // Save current role and start chat
-                    this@RoleConfigActivity.preferencesStorage.currentRoleId = role.id
+                    roleManager.setActiveRole(role.id)
                     val intent = Intent(this@RoleConfigActivity, ChatActivity::class.java)
                     startActivity(intent)
                     overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
@@ -692,6 +719,17 @@ class RoleConfigActivity : AppCompatActivity() {
                     true
                 }
             }
+
+            private fun formatTime(timestamp: Long): String {
+                val now = System.currentTimeMillis()
+                val diff = now - timestamp
+                return when {
+                    diff < 60000 -> "刚刚"
+                    diff < 3600000 -> "${diff / 60000}分钟前"
+                    diff < 86400000 -> timeFormat.format(Date(timestamp))
+                    else -> SimpleDateFormat("MM/dd", Locale.getDefault()).format(Date(timestamp))
+                }
+            }
         }
 
         inner class OfficialAccountViewHolder(
@@ -700,9 +738,14 @@ class RoleConfigActivity : AppCompatActivity() {
 
             fun bind(item: ContactListItem.OfficialAccount) {
                 binding.textContactName.text = item.name
-                // 显示最新新闻预览
-                val preview = preferencesStorage.latestNewsPreview
-                binding.textLatestMessage.text = preview ?: "点击查看详情"
+
+                // 仅在信息界面显示最新新闻预览
+                if (item.showPreview) {
+                    val preview = preferencesStorage.latestNewsPreview
+                    binding.textLatestMessage.text = preview ?: "点击查看详情"
+                } else {
+                    binding.textLatestMessage.text = ""
+                }
 
                 // 使用折角纸片图标
                 binding.imageAvatar.setImageResource(R.drawable.ic_news_paper)

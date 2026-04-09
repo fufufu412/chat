@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
  */
 @Database(
     entities = [MessageEntity::class, SessionEntity::class, RoleEntity::class, MessageLogEntity::class, CalendarEventEntity::class, TaskRuleEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class ChatDatabase : RoomDatabase() {
@@ -72,6 +72,7 @@ data class RoleEntity(
     @ColumnInfo(name = "promptTemplate") val promptTemplate: String,
     @ColumnInfo(name = "modelConfigJson") val modelConfigJson: String,
     @ColumnInfo(name = "isDefault") val isDefault: Boolean = false,
+    @ColumnInfo(name = "isOfficialAccount") val isOfficialAccount: Boolean = false,
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
 )
 

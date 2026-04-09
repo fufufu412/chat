@@ -772,6 +772,11 @@ class ChatViewModel @Inject constructor(
      * Save a message to the database
      */
     private suspend fun saveMessage(message: ChatUiMessage) {
+        // Guard: don't save if session is not initialized
+        if (sessionId.isEmpty()) {
+            android.util.Log.w("ChatViewModel", "Session not initialized, skipping message save")
+            return
+        }
         try {
             val metadataMap = mutableMapOf<String, String>()
             if (message.imageUrl != null) {

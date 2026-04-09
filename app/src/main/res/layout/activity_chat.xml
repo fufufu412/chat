@@ -22,19 +22,6 @@
             android:background="@drawable/miku_top_bar_bg"
             android:paddingHorizontal="12dp">
 
-            <ImageButton
-                android:id="@+id/btnMenu"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/miku_button_secondary"
-                android:contentDescription="Menu"
-                android:padding="8dp"
-                android:src="@drawable/ic_menu"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/miku_primary" />
-
             <TextView
                 android:id="@+id/textRoleName"
                 android:layout_width="wrap_content"

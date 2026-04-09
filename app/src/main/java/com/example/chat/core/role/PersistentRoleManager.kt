@@ -113,7 +113,8 @@ class PersistentRoleManager @Inject constructor(
             skills = emptyList(), // Skills not persisted yet
             defaultModel = modelConfig,
             promptTemplate = promptTemplate,
-            mcpServers = emptyList() // MCP servers not persisted yet
+            mcpServers = emptyList(), // MCP servers not persisted yet
+            isOfficialAccount = isOfficialAccount
         )
     }
 
@@ -126,7 +127,8 @@ class PersistentRoleManager @Inject constructor(
             personalityJson = gson.toJson(personality),
             promptTemplate = promptTemplate,
             modelConfigJson = gson.toJson(defaultModel),
-            isDefault = isDefault
+            isDefault = isDefault,
+            isOfficialAccount = isOfficialAccount
         )
     }
 
@@ -202,6 +204,10 @@ class PersistentRoleManager @Inject constructor(
 
     override fun listRoles(): List<BotRole> {
         return roles.values.toList()
+    }
+
+    override fun listOfficialAccounts(): List<BotRole> {
+        return roles.values.filter { it.isOfficialAccount }
     }
 
     override fun setActiveRole(roleId: String) {
