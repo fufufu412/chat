@@ -160,8 +160,8 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun setupSidebar() {
-        // 使用 binding.sidebar.root.findViewById 正确获取 include 内的视图
-        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer) ?: run {
+        // 直接使用 binding
+        val sidebarContainer = binding.sidebarContainer ?: run {
             android.util.Log.e("RoleConfigActivity", "sidebarContainer not found")
             return
         }
@@ -196,7 +196,7 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun handleSidebarTouch(y: Float, action: Int) {
-        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
+        val sidebarContainer = binding.sidebarContainer ?: return
         if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE || action == android.view.MotionEvent.ACTION_HOVER_MOVE) {
             if (sidebarContainer.childCount == 0) return
             val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
@@ -268,14 +268,14 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textTitle.text = "信息"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.VISIBLE
-                binding.sidebar.root.visibility = android.view.View.GONE
+                binding.sidebarContainer.visibility = android.view.View.GONE
                 loadContactsForMessage()
             }
             Tab.CONTACTS -> {
                 binding.textTitle.text = "通讯录"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
-                binding.sidebar.root.visibility = android.view.View.VISIBLE
+                binding.sidebarContainer.visibility = android.view.View.VISIBLE
                 setupSidebar() // 确保侧边栏正确初始化
                 loadContactsForContacts()
             }
@@ -283,7 +283,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textTitle.text = "我"
                 binding.recyclerContacts.visibility = android.view.View.GONE
                 binding.btnAdd.visibility = android.view.View.GONE
-                binding.sidebar.root.visibility = android.view.View.GONE
+                binding.sidebarContainer.visibility = android.view.View.GONE
                 // 跳转到设置页面
                 startActivity(Intent(this, SettingsActivity::class.java))
                 // 切换回信息 Tab，这样返回时显示信息列表
@@ -573,7 +573,7 @@ class RoleConfigActivity : AppCompatActivity() {
         super.onResume()
         // 重新加载当前 Tab 的数据
         if (binding.recyclerContacts.visibility == android.view.View.VISIBLE) {
-            if (binding.sidebar.root.visibility == android.view.View.VISIBLE) {
+            if (binding.sidebarContainer.visibility == android.view.View.VISIBLE) {
                 loadContactsForContacts()
             } else {
                 loadContactsForMessage()

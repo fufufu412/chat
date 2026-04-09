@@ -64,12 +64,16 @@
             android:padding="8dp"
             android:clipToPadding="false" />
 
-        <include
-            android:id="@+id/sidebar"
-            layout="@layout/view_sidebar"
-            android:layout_width="wrap_content"
+        <!-- Sidebar -->
+        <LinearLayout
+            android:id="@+id/sidebarContainer"
+            android:layout_width="30dp"
             android:layout_height="match_parent"
-            android:layout_gravity="end" />
+            android:layout_gravity="end"
+            android:background="#20000000"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingVertical="4dp" />
 
     </FrameLayout>
 
