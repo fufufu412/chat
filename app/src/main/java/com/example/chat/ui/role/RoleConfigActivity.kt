@@ -6,7 +6,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -14,12 +16,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.role.*
 import com.example.chat.databinding.ActivityRoleConfigBinding
 import com.example.chat.databinding.ItemContactBinding
+import com.example.chat.databinding.ItemContactSectionHeaderBinding
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.ContactItem
 import com.example.chat.infra.llm.LLMProviderFactory
@@ -35,6 +39,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+
+// 通讯录混合列表项
+sealed class ContactListItem {
+    data class SectionHeader(val letter: String) : ContactListItem()
+    data class Contact(val contactItem: ContactItem) : ContactListItem()
+}
 
 @AndroidEntryPoint
 class RoleConfigActivity : AppCompatActivity() {
@@ -142,8 +152,65 @@ class RoleConfigActivity : AppCompatActivity() {
 
         binding.recyclerContacts.layoutManager = LinearLayoutManager(this)
 
+        // 初始化侧边栏
+        setupSidebar()
+
         // 底部导航栏点击事件
         setupBottomNavigation()
+    }
+
+    private fun setupSidebar() {
+        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer)
+        val letters = listOf("A", "B", "C", "D", "E", "F", "G", "H", "I",
+                            "J", "K", "L", "M", "N", "O", "P", "Q", "R",
+                            "S", "T", "U", "V", "W", "X", "Y", "Z", "#")
+
+        for (letter in letters) {
+            val textView = TextView(this).apply {
+                this.text = letter
+                textSize = 10f
+                setTextColor(getColor(R.color.miku_text_secondary))
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 2, 0, 2)
+                }
+            }
+            textView.setOnTouchListener { _, event ->
+                handleSidebarTouch(event.y, event.action)
+                true
+            }
+            sidebarContainer.addView(textView)
+        }
+    }
+
+    private fun handleSidebarTouch(y: Float, action: Int) {
+        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer)
+        if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE) {
+            val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
+            val index = (y / itemHeight).toInt().coerceIn(0, sidebarContainer.childCount - 1)
+            val letter = (sidebarContainer.getChildAt(index) as? TextView)?.text?.toString() ?: return
+
+            // 滚动到对应字母的位置
+            scrollToLetter(letter)
+
+            // 高亮当前字母
+            for (i in 0 until sidebarContainer.childCount) {
+                (sidebarContainer.getChildAt(i) as? TextView)?.setTextColor(
+                    if (i == index) getColor(R.color.miku_primary) else getColor(R.color.miku_text_secondary)
+                )
+            }
+        }
+    }
+
+    private fun scrollToLetter(letter: String) {
+        val adapter = binding.recyclerContacts.adapter as? ContactsAdapter ?: return
+        val position = adapter.getPositionForLetter(letter)
+        if (position >= 0) {
+            (binding.recyclerContacts.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, 0)
+        }
     }
 
     private fun setupBottomNavigation() {
@@ -190,16 +257,19 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textTitle.text = "信息"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.VISIBLE
+                binding.sidebar.root.visibility = android.view.View.GONE
             }
             Tab.CONTACTS -> {
                 binding.textTitle.text = "通讯录"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
+                binding.sidebar.root.visibility = android.view.View.VISIBLE
             }
             Tab.ME -> {
                 binding.textTitle.text = "我"
                 binding.recyclerContacts.visibility = android.view.View.GONE
                 binding.btnAdd.visibility = android.view.View.GONE
+                binding.sidebar.root.visibility = android.view.View.GONE
                 // 跳转到设置页面
                 startActivity(Intent(this, SettingsActivity::class.java))
                 // 切换回信息 Tab，这样返回时显示信息列表
@@ -212,7 +282,8 @@ class RoleConfigActivity : AppCompatActivity() {
         // Try to use cached contacts first
         if (contactCache.isCacheValid()) {
             contactCache.getContacts()?.let {
-                binding.recyclerContacts.adapter = ContactAdapter(it)
+                val sortedList = buildSortedContactList(it)
+                binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
                 return
             }
         }
@@ -232,8 +303,33 @@ class RoleConfigActivity : AppCompatActivity() {
                 }
                 ContactItem(role, latestMessage)
             }
-            binding.recyclerContacts.adapter = ContactAdapter(contactItems)
+            val sortedList = buildSortedContactList(contactItems)
+            binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
         }
+    }
+
+    private fun buildSortedContactList(contacts: List<ContactItem>): List<ContactListItem> {
+        // 按首字母排序
+        val sorted = contacts.sortedBy { contact ->
+            val firstChar = contact.role.name.firstOrNull()?.uppercaseChar() ?: '#'
+            if (firstChar.isLetter()) firstChar.toString() else "#"
+        }
+
+        val result = mutableListOf<ContactListItem>()
+        var currentLetter: String? = null
+
+        for (contact in sorted) {
+            val firstChar = contact.role.name.firstOrNull()?.uppercaseChar() ?: '#'
+            val letter = if (firstChar.isLetter()) firstChar.toString() else "#"
+
+            if (letter != currentLetter) {
+                result.add(ContactListItem.SectionHeader(letter))
+                currentLetter = letter
+            }
+            result.add(ContactListItem.Contact(contact))
+        }
+
+        return result
     }
 
     private fun createNewRole() {
@@ -343,24 +439,59 @@ class RoleConfigActivity : AppCompatActivity() {
             .show()
     }
 
-    inner class ContactAdapter(
-        private val items: List<ContactItem>
-    ) : androidx.recyclerview.widget.RecyclerView.Adapter<ContactAdapter.ViewHolder>() {
+    inner class ContactsAdapter(
+        private val items: List<ContactListItem>
+    ) : androidx.recyclerview.widget.RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): ViewHolder {
-            val binding = ItemContactBinding.inflate(layoutInflater, parent, false)
-            return ViewHolder(binding)
+        private val viewTypeHeader = 0
+        private val viewTypeContact = 1
+
+        override fun getItemViewType(position: Int): Int {
+            return when (items[position]) {
+                is ContactListItem.SectionHeader -> viewTypeHeader
+                is ContactListItem.Contact -> viewTypeContact
+            }
         }
 
-        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            holder.bind(items[position])
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return when (viewType) {
+                viewTypeHeader -> {
+                    val binding = ItemContactSectionHeaderBinding.inflate(layoutInflater, parent, false)
+                    HeaderViewHolder(binding)
+                }
+                else -> {
+                    val binding = ItemContactBinding.inflate(layoutInflater, parent, false)
+                    ContactViewHolder(binding)
+                }
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val item = items[position]) {
+                is ContactListItem.SectionHeader -> (holder as HeaderViewHolder).bind(item)
+                is ContactListItem.Contact -> (holder as ContactViewHolder).bind(item.contactItem)
+            }
         }
 
         override fun getItemCount(): Int = items.size
 
-        inner class ViewHolder(
+        fun getPositionForLetter(letter: String): Int {
+            return items.indexOfFirst { item ->
+                item is ContactListItem.SectionHeader && item.letter == letter
+            }
+        }
+
+        inner class HeaderViewHolder(
+            private val binding: ItemContactSectionHeaderBinding
+        ) : RecyclerView.ViewHolder(binding.root) {
+            fun bind(header: ContactListItem.SectionHeader) {
+                binding.textSectionHeader.text = header.letter
+            }
+        }
+
+        inner class ContactViewHolder(
             private val binding: ItemContactBinding
-        ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
+        ) : RecyclerView.ViewHolder(binding.root) {
 
             fun bind(item: ContactItem) {
                 val role = item.role

@@ -51,14 +51,27 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- Contact Grid -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerContacts"
+    <!-- Contact Grid with Sidebar -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:padding="8dp"
-        android:clipToPadding="false" />
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerContacts"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="8dp"
+            android:clipToPadding="false" />
+
+        <include
+            android:id="@+id/sidebar"
+            layout="@layout/view_sidebar"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="end" />
+
+    </FrameLayout>
 
     <!-- 底部导航栏 -->
     <include
