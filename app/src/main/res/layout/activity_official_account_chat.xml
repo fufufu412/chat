@@ -41,14 +41,13 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- Category Chips -->
-    <com.google.android.material.chip.ChipGroup
-        android:id="@+id/chipGroupCategories"
+    <!-- Category Cards RecyclerView -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerCategories"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp"
-        app:singleSelection="false" />
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingVertical="8dp" />
 
     <!-- Messages RecyclerView (Read-only, no input) -->
     <androidx.recyclerview.widget.RecyclerView
@@ -58,6 +57,7 @@
         android:clipToPadding="false"
         android:paddingHorizontal="10dp"
         android:paddingTop="10dp"
-        android:paddingBottom="10dp" />
+        android:paddingBottom="10dp"
+        android:visibility="gone" />
 
 </LinearLayout>

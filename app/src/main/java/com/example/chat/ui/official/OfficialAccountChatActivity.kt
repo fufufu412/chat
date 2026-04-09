@@ -10,15 +10,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityOfficialAccountChatBinding
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,7 +24,8 @@ import javax.inject.Inject
 class OfficialAccountChatActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityOfficialAccountChatBinding
-    private lateinit var adapter: NewsAdapter
+    private lateinit var newsAdapter: NewsAdapter
+    private lateinit var categoryAdapter: CategoryAdapter
 
     @Inject
     lateinit var newsService: NewsService
@@ -54,7 +52,7 @@ class OfficialAccountChatActivity : AppCompatActivity() {
         binding.textRoleName.text = roleName
 
         setupViews()
-        setupCategoryChips()
+        setupCategoryRecyclerView()
     }
 
     private fun setupViews() {
@@ -67,32 +65,19 @@ class OfficialAccountChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupCategoryChips() {
-        binding.chipGroupCategories.removeAllViews()
-
-        for ((categoryKey, categoryName) in CATEGORIES) {
-            val chip = Chip(this).apply {
-                text = categoryName
-                isCheckable = true
-                isCheckedIconVisible = false
-                setChipBackgroundColorResource(R.color.miku_surface)
-                setTextColor(ContextCompat.getColor(context, R.color.miku_text))
-                chipStrokeWidth = 2f
-                setChipStrokeColorResource(R.color.miku_primary)
-
-                setOnClickListener {
-                    loadNewsForCategory(categoryKey)
-                }
-            }
-            binding.chipGroupCategories.addView(chip)
+    private fun setupCategoryRecyclerView() {
+        categoryAdapter = CategoryAdapter(CATEGORIES) { categoryKey ->
+            loadNewsForCategory(categoryKey)
         }
+        binding.recyclerCategories.layoutManager = LinearLayoutManager(this)
+        binding.recyclerCategories.adapter = categoryAdapter
     }
 
     private fun showCategories() {
         isShowingCategories = true
         currentCategory = null
 
-        binding.chipGroupCategories.visibility = View.VISIBLE
+        binding.recyclerCategories.visibility = View.VISIBLE
         binding.recyclerMessages.visibility = View.GONE
     }
 
@@ -100,13 +85,13 @@ class OfficialAccountChatActivity : AppCompatActivity() {
         isShowingCategories = false
         currentCategory = category
 
-        binding.chipGroupCategories.visibility = View.GONE
+        binding.recyclerCategories.visibility = View.GONE
         binding.recyclerMessages.visibility = View.VISIBLE
 
-        if (!::adapter.isInitialized) {
-            adapter = NewsAdapter(mutableListOf())
+        if (!::newsAdapter.isInitialized) {
+            newsAdapter = NewsAdapter(mutableListOf())
             binding.recyclerMessages.layoutManager = LinearLayoutManager(this)
-            binding.recyclerMessages.adapter = adapter
+            binding.recyclerMessages.adapter = newsAdapter
         }
 
         Toast.makeText(this, "加载中...", Toast.LENGTH_SHORT).show()
@@ -115,7 +100,7 @@ class OfficialAccountChatActivity : AppCompatActivity() {
             val result = newsService.getLatestNews(category)
 
             result.onSuccess { items ->
-                adapter.updateData(items)
+                newsAdapter.updateData(items)
                 if (items.isEmpty()) {
                     Toast.makeText(this@OfficialAccountChatActivity, "暂无相关新闻", Toast.LENGTH_SHORT).show()
                 }
@@ -130,6 +115,36 @@ class OfficialAccountChatActivity : AppCompatActivity() {
             showCategories()
         } else {
             super.onBackPressed()
+        }
+    }
+}
+
+// 分类适配器
+class CategoryAdapter(
+    private val categories: List<Pair<String, String>>,
+    private val onCategoryClick: (String) -> Unit
+) : RecyclerView.Adapter<CategoryAdapter.CategoryViewHolder>() {
+
+    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): CategoryViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_category_card, parent, false)
+        return CategoryViewHolder(view)
+    }
+
+    override fun onBindViewHolder(holder: CategoryViewHolder, position: Int) {
+        holder.bind(categories[position])
+    }
+
+    override fun getItemCount(): Int = categories.size
+
+    inner class CategoryViewHolder(itemView: android.view.View) : RecyclerView.ViewHolder(itemView) {
+        private val textCategoryName: TextView = itemView.findViewById(R.id.textCategoryName)
+
+        fun bind(category: Pair<String, String>) {
+            textCategoryName.text = category.second
+            itemView.setOnClickListener {
+                onCategoryClick(category.first)
+            }
         }
     }
 }
