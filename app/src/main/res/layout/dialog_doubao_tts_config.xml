@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:text="请在火山引擎控制台获取凭证：\nhttps://console.volcengine.com/"
+        android:textColor="@color/miku_text_secondary"
+        android:textSize="12sp" />
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:hint="APP ID"
+        app:boxBackgroundColor="@color/miku_input_bg"
+        app:boxStrokeColor="@color/miku_primary"
+        app:hintTextColor="@color/miku_text_secondary">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editAppId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:inputType="text"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:hint="Token"
+        app:boxBackgroundColor="@color/miku_input_bg"
+        app:boxStrokeColor="@color/miku_primary"
+        app:endIconMode="password_toggle"
+        app:hintTextColor="@color/miku_text_secondary">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:inputType="textPassword"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="选择音色"
+        android:textColor="@color/miku_text"
+        android:textSize="15sp" />
+
+    <RadioGroup
+        android:id="@+id/radioGroupVoice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/radioGaolengyujie"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:padding="8dp"
+            android:text="高冷御姐"
+            android:textColor="@color/miku_text"
+            android:textSize="14sp" />
+
+        <RadioButton
+            android:id="@+id/radioLinjianvhai"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:padding="8dp"
+            android:text="邻家女孩"
+            android:textColor="@color/miku_text"
+            android:textSize="14sp" />
+
+        <RadioButton
+            android:id="@+id/radioMeilinvyou"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:padding="8dp"
+            android:text="魅力女友"
+            android:textColor="@color/miku_text"
+            android:textSize="14sp" />
+
+    </RadioGroup>
+
+</LinearLayout>

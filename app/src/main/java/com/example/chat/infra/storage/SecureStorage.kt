@@ -1,0 +1,369 @@
+package com.example.chat.infra.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.*
+import com.google.gson.Gson
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Secure storage for sensitive data like API keys
+ */
+@Singleton
+class SecureStorage @Inject constructor(
+    private val context: Context
+) {
+    private val encryptedPrefs: SharedPreferences by lazy {
+        EncryptedSharedPreferences.create(
+            context,
+            "secure_prefs",
+            MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build(),
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    fun storeApiKey(key: String) {
+        encryptedPrefs.edit().putString(KEY_API_KEY, key).apply()
+    }
+
+    fun getApiKey(): String? = encryptedPrefs.getString(KEY_API_KEY, null)
+
+    // Per-provider API Keys
+    fun storeModelApiKey(provider: String, key: String) {
+        encryptedPrefs.edit().putString("${KEY_MODEL_PREFIX}$provider", key).apply()
+    }
+
+    fun getModelApiKey(provider: String): String? =
+        encryptedPrefs.getString("${KEY_MODEL_PREFIX}$provider", null)
+
+    // Current role ID (stored in encrypted prefs for security)
+    var currentRoleId: String?
+        get() = encryptedPrefs.getString(KEY_CURRENT_ROLE, null)
+        set(value) = encryptedPrefs.edit().putString(KEY_CURRENT_ROLE, value ?: "default").apply()
+
+    // Store model config for a provider
+    fun storeModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_MODEL_PREFIX}${provider}_api_key", apiKey)
+            .putString("${KEY_MODEL_PREFIX}${provider}_base_url", baseUrl)
+            .putString("${KEY_MODEL_PREFIX}${provider}_model_id", modelId)
+            .apply()
+    }
+
+    fun getModelConfig(provider: String): ModelConfigStorage? {
+        val apiKey = encryptedPrefs.getString("${KEY_MODEL_PREFIX}${provider}_api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_MODEL_PREFIX}${provider}_base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_MODEL_PREFIX}${provider}_model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            ModelConfigStorage(apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    // Intent Recognition Model Config
+    fun storeIntentModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_INTENT_PREFIX}provider", provider)
+            .putString("${KEY_INTENT_PREFIX}api_key", apiKey)
+            .putString("${KEY_INTENT_PREFIX}base_url", baseUrl)
+            .putString("${KEY_INTENT_PREFIX}model_id", modelId)
+            .apply()
+    }
+
+    fun getIntentModelConfig(): IntentModelConfigStorage? {
+        val provider = encryptedPrefs.getString("${KEY_INTENT_PREFIX}provider", null) ?: return null
+        val apiKey = encryptedPrefs.getString("${KEY_INTENT_PREFIX}api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_INTENT_PREFIX}base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_INTENT_PREFIX}model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            IntentModelConfigStorage(provider, apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    data class ModelConfigStorage(val apiKey: String?, val baseUrl: String, val modelId: String)
+
+    data class IntentModelConfigStorage(
+        val provider: String,
+        val apiKey: String?,
+        val baseUrl: String,
+        val modelId: String
+    )
+
+    // Image Generation Model Config
+    fun storeImageGenModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_IMAGE_GEN_PREFIX}provider", provider)
+            .putString("${KEY_IMAGE_GEN_PREFIX}api_key", apiKey)
+            .putString("${KEY_IMAGE_GEN_PREFIX}base_url", baseUrl)
+            .putString("${KEY_IMAGE_GEN_PREFIX}model_id", modelId)
+            .apply()
+    }
+
+    fun getImageGenModelConfig(): ImageGenModelConfigStorage? {
+        val provider = encryptedPrefs.getString("${KEY_IMAGE_GEN_PREFIX}provider", null) ?: return null
+        val apiKey = encryptedPrefs.getString("${KEY_IMAGE_GEN_PREFIX}api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_IMAGE_GEN_PREFIX}base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_IMAGE_GEN_PREFIX}model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            ImageGenModelConfigStorage(provider, apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    // Image Generation Reference Resources (stored as JSON list of resource names)
+    fun storeImageGenReferenceResources(resourceNames: List<String>) {
+        val json = Gson().toJson(resourceNames)
+        encryptedPrefs.edit().putString(KEY_IMAGE_GEN_REFERENCE_RESOURCES, json).apply()
+    }
+
+    fun getImageGenReferenceResources(): List<String> {
+        val json = encryptedPrefs.getString(KEY_IMAGE_GEN_REFERENCE_RESOURCES, null)
+        return if (json.isNullOrBlank()) {
+            // Default reference images: body (身材照), cloth (衣服), face (面部特写)
+            listOf("body.jpeg", "cloth.jpg", "face.jpg")
+        } else {
+            try {
+                Gson().fromJson(json, Array<String>::class.java).toList()
+            } catch (e: Exception) {
+                listOf("body.jpeg", "cloth.jpg", "face.jpg")
+            }
+        }
+    }
+
+    data class ImageGenModelConfigStorage(
+        val provider: String,
+        val apiKey: String?,
+        val baseUrl: String,
+        val modelId: String
+    )
+
+    fun storeAuthToken(token: String) {
+        encryptedPrefs.edit().putString(KEY_AUTH_TOKEN, token).apply()
+    }
+
+    fun getAuthToken(): String? = encryptedPrefs.getString(KEY_AUTH_TOKEN, null)
+
+    // IFlyTek ASR Configuration
+    fun storeIFlyTekConfig(appId: String, apiKey: String, apiSecret: String) {
+        encryptedPrefs.edit()
+            .putString(KEY_IFLYTEK_APP_ID, appId)
+            .putString(KEY_IFLYTEK_API_KEY, apiKey)
+            .putString(KEY_IFLYTEK_API_SECRET, apiSecret)
+            .apply()
+    }
+
+    fun getIFlyTekConfig(): IFlyTekConfig? {
+        val appId = encryptedPrefs.getString(KEY_IFLYTEK_APP_ID, null) ?: return null
+        val apiKey = encryptedPrefs.getString(KEY_IFLYTEK_API_KEY, null) ?: return null
+        val apiSecret = encryptedPrefs.getString(KEY_IFLYTEK_API_SECRET, null) ?: return null
+        return IFlyTekConfig(appId, apiKey, apiSecret)
+    }
+
+    data class IFlyTekConfig(
+        val appId: String,
+        val apiKey: String,
+        val apiSecret: String
+    )
+
+    // Doubao ASR Configuration
+    fun storeDoubaoConfig(appId: String, token: String) {
+        encryptedPrefs.edit()
+            .putString(KEY_DOUBAO_APP_ID, appId)
+            .putString(KEY_DOUBAO_TOKEN, token)
+            .apply()
+    }
+
+    fun getDoubaoConfig(): DoubaoConfig? {
+        val appId = encryptedPrefs.getString(KEY_DOUBAO_APP_ID, null) ?: return null
+        val token = encryptedPrefs.getString(KEY_DOUBAO_TOKEN, null) ?: return null
+        return DoubaoConfig(appId, token)
+    }
+
+    data class DoubaoConfig(
+        val appId: String,
+        val token: String
+    )
+
+    // Doubao TTS Configuration
+    fun storeDoubaoTTSConfig(appId: String, token: String, voice: String) {
+        encryptedPrefs.edit()
+            .putString(KEY_DOUBAO_TTS_APP_ID, appId)
+            .putString(KEY_DOUBAO_TTS_TOKEN, token)
+            .putString(KEY_DOUBAO_TTS_VOICE, voice)
+            .apply()
+    }
+
+    fun getDoubaoTTSConfig(): DoubaoTTSConfig? {
+        val appId = encryptedPrefs.getString(KEY_DOUBAO_TTS_APP_ID, null) ?: return null
+        val token = encryptedPrefs.getString(KEY_DOUBAO_TTS_TOKEN, null) ?: return null
+        val voice = encryptedPrefs.getString(KEY_DOUBAO_TTS_VOICE, null) ?: DEFAULT_TTS_VOICE
+        return DoubaoTTSConfig(appId, token, voice)
+    }
+
+    data class DoubaoTTSConfig(
+        val appId: String,
+        val token: String,
+        val voice: String
+    )
+
+    companion object {
+        const val DEFAULT_TTS_VOICE = "zh_female_gaolengyujie_moon_bigtts"
+        const val VOICE_GAOLENGYUJIE = "zh_female_gaolengyujie_moon_bigtts"
+        const val VOICE_LINJIANVHAI = "zh_female_linjianvhai_moon_bigtts"
+        const val VOICE_MEILINVYOU = "zh_female_meilinvyou_moon_bigtts"
+
+        private const val KEY_API_KEY = "api_key"
+        private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_MODEL_PREFIX = "model_api_key_"
+        private const val KEY_INTENT_PREFIX = "intent_model_"
+        private const val KEY_IMAGE_GEN_PREFIX = "image_gen_model_"
+        private const val KEY_IMAGE_GEN_REFERENCE_RESOURCES = "image_gen_reference_resources"
+        private const val KEY_MCP_SERVERS = "mcp_servers"
+        private const val KEY_IFLYTEK_APP_ID = "iflytek_app_id"
+        private const val KEY_IFLYTEK_API_KEY = "iflytek_api_key"
+        private const val KEY_IFLYTEK_API_SECRET = "iflytek_api_secret"
+        private const val KEY_DOUBAO_APP_ID = "doubao_app_id"
+        private const val KEY_DOUBAO_TOKEN = "doubao_token"
+        private const val KEY_DOUBAO_TTS_APP_ID = "doubao_tts_app_id"
+        private const val KEY_DOUBAO_TTS_TOKEN = "doubao_tts_token"
+        private const val KEY_DOUBAO_TTS_VOICE = "doubao_tts_voice"
+        private const val KEY_CURRENT_ROLE = "current_role"
+    }
+
+    fun clearAll() {
+        encryptedPrefs.edit().clear().apply()
+    }
+
+    // MCP Server Configurations
+    fun saveMCPServers(servers: List<com.example.chat.core.protocol.MCPServerConfig>) {
+        val json = Gson().toJson(servers)
+        encryptedPrefs.edit().putString(KEY_MCP_SERVERS, json).apply()
+    }
+
+    fun getMCPServers(): List<com.example.chat.core.protocol.MCPServerConfig> {
+        val json = encryptedPrefs.getString(KEY_MCP_SERVERS, null) ?: return emptyList()
+        return try {
+            Gson().fromJson(json, Array<com.example.chat.core.protocol.MCPServerConfig>::class.java).toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+}
+
+/**
+ * Regular preferences storage
+ */
+@Singleton
+class PreferencesStorage @Inject constructor(
+    private val context: Context
+) {
+    private val prefs: SharedPreferences = context.getSharedPreferences(
+        "chat_prefs",
+        Context.MODE_PRIVATE
+    )
+
+    var currentRoleId: String?
+        get() = prefs.getString(KEY_CURRENT_ROLE, null)
+        set(value) = prefs.edit().putString(KEY_CURRENT_ROLE, value ?: "default").apply()
+
+    var currentModelId: String?
+        get() = prefs.getString(KEY_CURRENT_MODEL, null)
+        set(value) = prefs.edit().putString(KEY_CURRENT_MODEL, value).apply()
+
+    var currentProvider: String
+        get() = prefs.getString(KEY_CURRENT_PROVIDER, "openai") ?: "openai"
+        set(value) = prefs.edit().putString(KEY_CURRENT_PROVIDER, value).apply()
+
+    var currentBaseUrl: String?
+        get() = prefs.getString(KEY_CURRENT_BASE_URL, null)
+        set(value) = prefs.edit().putString(KEY_CURRENT_BASE_URL, value).apply()
+
+    var themeMode: Int
+        get() = prefs.getInt(KEY_THEME_MODE, 0)
+        set(value) = prefs.edit().putInt(KEY_THEME_MODE, value).apply()
+
+    var streamEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STREAM_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_STREAM_ENABLED, value).apply()
+
+    var temperature: Float
+        get() = prefs.getFloat(KEY_TEMPERATURE, 0.7f)
+        set(value) = prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
+
+    var maxTokens: Int
+        get() = prefs.getInt(KEY_MAX_TOKENS, 1000)
+        set(value) = prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
+
+    // Intent Recognition Settings
+    var intentRecognitionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_INTENT_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_INTENT_ENABLED, value).apply()
+
+    var intentRecognitionProvider: String
+        get() = prefs.getString(KEY_INTENT_PROVIDER, "openai") ?: "openai"
+        set(value) = prefs.edit().putString(KEY_INTENT_PROVIDER, value).apply()
+
+    var ttsVoiceName: String?
+        get() = prefs.getString(KEY_TTS_VOICE, null)
+        set(value) = prefs.edit().putString(KEY_TTS_VOICE, value).apply()
+
+    var ttsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
+
+    // maxRecursions 设置 - 工具调用递归上限
+    // 0=干简单活(2), 1=有点难的东东(5), 2=世纪难题(10)
+    var maxRecursionsLevel: Int
+        get() = prefs.getInt(KEY_MAX_RECURSIONS_LEVEL, 1)  // 默认"有点难的东东"
+        set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
+
+    fun getMaxRecursions(): Int {
+        return when (maxRecursionsLevel) {
+            0 -> 2   // 干简单活
+            1 -> 5   // 有点难的东东
+            2 -> 10  // 世纪难题（token爆炸）
+            else -> 5
+        }
+    }
+
+    companion object {
+        const val MAX_RECURSIONS_EASY = 0    // 干简单活
+        const val MAX_RECURSIONS_MEDIUM = 1  // 有点难的东东
+        const val MAX_RECURSIONS_HARD = 2    // 世纪难题（token爆炸）
+
+        private const val KEY_CURRENT_ROLE = "current_role"
+        private const val KEY_CURRENT_MODEL = "current_model"
+        private const val KEY_CURRENT_PROVIDER = "current_provider"
+        private const val KEY_CURRENT_BASE_URL = "current_base_url"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_STREAM_ENABLED = "stream_enabled"
+        private const val KEY_TEMPERATURE = "temperature"
+        private const val KEY_MAX_TOKENS = "max_tokens"
+        private const val KEY_SESSION_ID = "session_id"
+        private const val KEY_INTENT_ENABLED = "intent_enabled"
+        private const val KEY_INTENT_PROVIDER = "intent_provider"
+        private const val KEY_TTS_VOICE = "tts_voice"
+        private const val KEY_TTS_ENABLED = "tts_enabled"
+        private const val KEY_USER_AVATAR = "user_avatar"
+        private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+    }
+
+    var userAvatarPath: String?
+        get() = prefs.getString(KEY_USER_AVATAR, null)
+        set(value) = prefs.edit().putString(KEY_USER_AVATAR, value).apply()
+
+    fun getSessionId(): String {
+        var sessionId = prefs.getString(KEY_SESSION_ID, null)
+        if (sessionId == null) {
+            sessionId = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_SESSION_ID, sessionId).apply()
+        }
+        return sessionId
+    }
+
+    fun clearSession() {
+        prefs.edit().remove(KEY_SESSION_ID).apply()
+    }
+}

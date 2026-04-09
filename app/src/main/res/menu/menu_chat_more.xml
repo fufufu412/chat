@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_settings"
+        android:title="设置" />
+    <item
+        android:id="@+id/action_calendar"
+        android:title="日历" />
+    <item
+        android:id="@+id/action_role"
+        android:title="角色配置" />
+    <item
+        android:id="@+id/action_clear_chat"
+        android:title="清除聊天" />
+</menu>

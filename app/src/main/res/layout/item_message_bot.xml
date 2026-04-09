@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="4dp">
+
+    <!-- Avatar - Rounded -->
+    <ImageView
+        android:id="@+id/avatar"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/icon"
+        android:scaleType="centerCrop"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:ignore="ContentDescription" />
+
+    <!-- Message Bubble -->
+    <LinearLayout
+        android:id="@+id/bubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="60dp"
+        android:background="@drawable/miku_bubble_bot"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:paddingStart="12dp"
+        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="280dp">
+
+        <!-- Message Content -->
+        <TextView
+            android:id="@+id/textMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp"
+            tools:text="你好，这是AI的回复消息" />
+
+        <!-- Emojis -->
+        <TextView
+            android:id="@+id/textEmojis"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="20sp"
+            android:visibility="gone"
+            tools:text="😀 🎉"
+            tools:visibility="visible" />
+
+    </LinearLayout>
+
+    <!-- Time - below bubble, only shown when needed -->
+    <TextView
+        android:id="@+id/textTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="2dp"
+        android:fontFamily="sans-serif"
+        android:textColor="@color/miku_text_secondary"
+        android:textSize="11sp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="@id/bubble"
+        app:layout_constraintTop_toBottomOf="@id/bubble"
+        tools:text="12:34"
+        tools:visibility="visible" />
+
+    <!-- Streaming Indicator -->
+    <View
+        android:id="@+id/streamingIndicator"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/miku_dot_green"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/bubble"
+        app:layout_constraintStart_toEndOf="@id/bubble"
+        tools:visibility="visible" />
+
+    <!-- Image Content - below bubble -->
+    <ImageView
+        android:id="@+id/imageContent"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="60dp"
+        android:adjustViewBounds="true"
+        android:maxWidth="240dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintTop_toBottomOf="@id/bubble"
+        tools:src="@color/miku_secondary"
+        tools:visibility="visible" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

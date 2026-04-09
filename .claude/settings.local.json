@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find D:/APP/chat -type f -name *.kt -o -name *.java -o -name *.xml)",
+      "Bash(./gradlew assembleDebug --no-daemon)",
+      "Bash(./gradlew projects:*)",
+      "Bash(./gradlew :app:assembleDebug --no-daemon)",
+      "Bash(./gradlew :app:tasks --no-daemon)",
+      "Bash(ls -la D:/APP/chat/*.gradle*)",
+      "Bash(./gradlew --refresh-dependencies :app:assembleDebug --no-daemon)",
+      "Bash(./gradlew :app:compileDebugKotlin --no-daemon)",
+      "Bash(./gradlew clean:*)",
+      "Bash(dir \"D:\\\\APP\\\\chat\\\\app\\\\src\\\\main\\\\java\\\\com\\\\example\\\\chat\")",
+      "Bash(./gradlew assembleDebug)",
+      "Bash(./gradlew assembleDebug --rerun-tasks)",
+      "WebFetch(domain:www.volcengine.com)",
+      "WebSearch",
+      "Bash(find app:*)",
+      "Bash(./gradlew :app:kaptDebugKotlin --info)",
+      "Bash(./gradlew :app:assembleDebug)",
+      "Bash(./gradlew :app:compileDebugKotlin)",
+      "Bash(./gradlew kaptDebugKotlin assembleDebug)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:spec.modelcontextprotocol.io)",
+      "WebFetch(domain:central.sonatype.com)",
+      "Bash(./gradlew :app:dependencies --configuration debugCompileClasspath)",
+      "Bash(./gradlew :app:compileDebugKotlin --stacktrace)",
+      "Bash(./gradlew :app:kaptDebugKotlin --stacktrace)",
+      "Bash(./gradlew :app:kaptDebugKotlin)",
+      "WebFetch(domain:blog.csdn.net)",
+      "WebFetch(domain:developer.baidu.com)",
+      "Bash(./gradlew kaptDebugKotlin --info)",
+      "Bash(./gradlew compileDebugKotlin)",
+      "Bash(./gradlew kaptDebugKotlin --stacktrace)"
+    ]
+  }
+}

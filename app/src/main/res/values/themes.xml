@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Miku Theme - Cute, Cartoon Style -->
+
+    <!-- Base application theme -->
+    <style name="Base.Theme.Chat" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/miku_primary</item>
+        <item name="colorPrimaryDark">@color/miku_primary_dark</item>
+        <item name="colorAccent">@color/miku_accent</item>
+        <item name="android:windowBackground">@color/miku_bg</item>
+        <item name="android:statusBarColor">@color/miku_primary_dark</item>
+        <item name="android:navigationBarColor">@color/miku_panel</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Theme.Chat" parent="Base.Theme.Chat">
+        <item name="android:windowBackground">#fdfdfd</item>
+        <item name="android:statusBarColor">#fdfdfd</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- Splash Screen Theme -->
+    <style name="Theme.Chat.Splash" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">@color/miku_primary</item>
+        <item name="android:navigationBarColor">@color/miku_panel</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Miku Button Style - Rounded, large font -->
+    <style name="PixelButton" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/miku_button_primary</item>
+        <item name="android:textColor">@color/miku_button_text</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="cornerRadius">24dp</item>
+    </style>
+
+    <style name="PixelButtonSecondary" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/miku_button_secondary</item>
+        <item name="android:textColor">@color/miku_button_secondary_text</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="cornerRadius">24dp</item>
+    </style>
+
+    <!-- Miku Dialog -->
+    <style name="PixelDialog" parent="Theme.Material3.Light.Dialog.Alert">
+        <item name="android:windowBackground">@color/miku_surface</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="colorPrimary">@color/miku_primary</item>
+        <item name="colorAccent">@color/miku_accent</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColorPrimary">#1A3C39</item>
+    </style>
+
+    <!-- Miku Text Styles - Larger fonts -->
+    <style name="PixelText">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/miku_text</item>
+    </style>
+
+    <style name="PixelText.Title">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/miku_primary_dark</item>
+    </style>
+
+    <style name="PixelText.Body">
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="PixelText.Caption">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/miku_text_secondary</item>
+    </style>
+
+    <!-- Large Label Style for forms -->
+    <style name="PixelText.Label">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/miku_primary_dark</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Input Field Style -->
+    <style name="PixelEditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/miku_input_bg</item>
+        <item name="android:textColor">@color/miku_text</item>
+        <item name="android:textColorHint">@color/miku_input_hint</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:padding">16dp</item>
+    </style>
+
+    <!-- Wheel Time Picker Style -->
+    <style name="WheelTimePicker">
+        <item name="android:textColor">@color/miku_text</item>
+        <item name="android:textSize">24sp</item>
+    </style>
+</resources>

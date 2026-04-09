@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <!-- 头像选择区域 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="16dp">
+
+        <ImageView
+            android:id="@+id/imageRoleAvatar"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@drawable/icon"
+            android:scaleType="centerCrop"
+            android:background="@drawable/miku_avatar_bg" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSelectAvatar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:text="选择头像"
+            style="@style/Widget.MaterialComponents.Button.TextButton" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:text="角色名称"
+        android:textColor="@color/miku_text"
+        android:textSize="15sp" />
+
+    <com.google.android.material.textfield.TextInputEditText
+        android:id="@+id/editRoleName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:fontFamily="sans-serif"
+        android:hint="例如：初音未来"
+        android:padding="14dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="16sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="角色描述"
+        android:textColor="@color/miku_text"
+        android:textSize="15sp" />
+
+    <com.google.android.material.textfield.TextInputEditText
+        android:id="@+id/editRoleDescription"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:fontFamily="sans-serif"
+        android:hint="简短描述角色的特点"
+        android:minLines="2"
+        android:padding="14dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="16sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="提示词模板"
+        android:textColor="@color/miku_text"
+        android:textSize="15sp" />
+
+    <com.google.android.material.textfield.TextInputEditText
+        android:id="@+id/editPromptTemplate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:fontFamily="sans-serif"
+        android:hint="定义角色的系统提示词..."
+        android:minLines="3"
+        android:padding="14dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="16sp" />
+
+</LinearLayout>

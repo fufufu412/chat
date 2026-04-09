@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:text="服务器名称"
+        android:textColor="@color/miku_text"
+        android:textSize="14sp" />
+
+    <EditText
+        android:id="@+id/editServerName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:hint="例如: GitHub MCP"
+        android:inputType="text"
+        android:padding="12dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="14sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="服务器 URL"
+        android:textColor="@color/miku_text"
+        android:textSize="14sp" />
+
+    <EditText
+        android:id="@+id/editServerUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:hint="例如: https://mcp.example.com/mcp"
+        android:inputType="textUri"
+        android:padding="12dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="14sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="Authorization Token (可选)"
+        android:textColor="@color/miku_text"
+        android:textSize="14sp" />
+
+    <EditText
+        android:id="@+id/editAuthToken"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_input_bg"
+        android:hint="Bearer token for authentication"
+        android:inputType="textPassword"
+        android:padding="12dp"
+        android:textColor="@color/miku_text"
+        android:textColorHint="@color/miku_input_hint"
+        android:textSize="14sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="传输类型"
+        android:textColor="@color/miku_text"
+        android:textSize="14sp" />
+
+    <RadioGroup
+        android:id="@+id/radioGroupTransport"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/radioHttpStreamable"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:padding="8dp"
+            android:text="Streamable HTTP (推荐)"
+            android:textColor="@color/miku_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="32dp"
+            android:text="MCP 2025-11-25 规范，单一端点支持 SSE"
+            android:textColor="@color/miku_input_hint"
+            android:textSize="12sp" />
+
+        <RadioButton
+            android:id="@+id/radioHttpSSE"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:padding="8dp"
+            android:text="HTTP + SSE (旧版)"
+            android:textColor="@color/miku_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="32dp"
+            android:text="MCP 2024-11-05 规范，兼容旧版服务器"
+            android:textColor="@color/miku_input_hint"
+            android:textSize="12sp" />
+
+    </RadioGroup>
+
+</LinearLayout>
