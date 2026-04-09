@@ -627,5 +627,9 @@ class RoleConfigActivity : AppCompatActivity() {
                 loadContactsForMessage()
             }
         }
+        // 如果是"我"界面，返回时刷新用户信息
+        if (binding.meContent.root.visibility == android.view.View.VISIBLE) {
+            setupMeContent()
+        }
     }
 }
