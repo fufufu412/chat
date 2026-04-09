@@ -28,6 +28,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.settings.ProviderAdapter
+import com.example.chat.ui.settings.SettingsActivity
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -145,6 +146,71 @@ class RoleConfigActivity : AppCompatActivity() {
         }
 
         binding.recyclerContacts.layoutManager = LinearLayoutManager(this)
+
+        // 底部导航栏点击事件
+        setupBottomNavigation()
+    }
+
+    private fun setupBottomNavigation() {
+        val bottomNav = binding.bottomNav
+
+        // 信息 Tab
+        bottomNav.tabMessage.setOnClickListener {
+            switchTab(Tab.MESSAGE)
+        }
+
+        // 通讯录 Tab
+        bottomNav.tabContacts.setOnClickListener {
+            switchTab(Tab.CONTACTS)
+        }
+
+        // 我 Tab
+        bottomNav.tabMe.setOnClickListener {
+            switchTab(Tab.ME)
+        }
+
+        // 默认选中信息 Tab
+        switchTab(Tab.MESSAGE)
+    }
+
+    private enum class Tab {
+        MESSAGE, CONTACTS, ME
+    }
+
+    private fun switchTab(tab: Tab) {
+        val bottomNav = binding.bottomNav
+        val mikuPrimary = getColor(R.color.miku_primary)
+        val mikuTextSecondary = getColor(R.color.miku_text_secondary)
+
+        // 重置所有 Tab 状态
+        bottomNav.iconMessage.setColorFilter(if (tab == Tab.MESSAGE) mikuPrimary else mikuTextSecondary)
+        bottomNav.textMessage.setTextColor(if (tab == Tab.MESSAGE) mikuPrimary else mikuTextSecondary)
+        bottomNav.iconContacts.setColorFilter(if (tab == Tab.CONTACTS) mikuPrimary else mikuTextSecondary)
+        bottomNav.textContacts.setTextColor(if (tab == Tab.CONTACTS) mikuPrimary else mikuTextSecondary)
+        bottomNav.iconMe.setColorFilter(if (tab == Tab.ME) mikuPrimary else mikuTextSecondary)
+        bottomNav.textMe.setTextColor(if (tab == Tab.ME) mikuPrimary else mikuTextSecondary)
+
+        when (tab) {
+            Tab.MESSAGE -> {
+                binding.textTitle.text = "信息"
+                binding.recyclerContacts.visibility = android.view.View.VISIBLE
+                binding.btnAdd.visibility = android.view.View.VISIBLE
+            }
+            Tab.CONTACTS -> {
+                binding.textTitle.text = "通讯录"
+                binding.recyclerContacts.visibility = android.view.View.VISIBLE
+                binding.btnAdd.visibility = android.view.View.GONE
+            }
+            Tab.ME -> {
+                binding.textTitle.text = "我"
+                binding.recyclerContacts.visibility = android.view.View.GONE
+                binding.btnAdd.visibility = android.view.View.GONE
+                // 跳转到设置页面
+                startActivity(Intent(this, SettingsActivity::class.java))
+                // 切换回信息 Tab，这样返回时显示信息列表
+                switchTab(Tab.MESSAGE)
+            }
+        }
     }
 
     private fun loadContacts() {

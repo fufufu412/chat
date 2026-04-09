@@ -1,4 +1,5 @@
 {
+  "enabledMcpjsonServers": ["git"],
   "permissions": {
     "allow": [
       "Bash(find D:/APP/chat -type f -name *.kt -o -name *.java -o -name *.xml)",

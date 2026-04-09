@@ -20,7 +20,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:text="联系人"
+            android:text="信息"
             android:textColor="@color/miku_primary_dark"
             android:textSize="18sp"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -28,18 +28,34 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <ImageButton
+        <!-- 文字+按钮，无边框 -->
+        <LinearLayout
             android:id="@+id/btnAdd"
-            android:layout_width="40dp"
+            android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:background="@drawable/miku_button_secondary"
-            android:contentDescription="Add Contact"
-            android:padding="8dp"
-            android:src="@drawable/ic_add"
+            android:background="@drawable/text_button"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:tint="@color/miku_primary" />
+            app:layout_constraintTop_toTopOf="parent">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="+"
+                android:textColor="@color/miku_primary_dark"
+                android:textSize="18sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:text="创建"
+                android:textColor="@color/miku_primary_dark"
+                android:textSize="14sp" />
+        </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -47,8 +63,14 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerContacts"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:padding="8dp"
         android:clipToPadding="false" />
+
+    <!-- 底部导航栏 -->
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/bottom_nav" />
 
 </LinearLayout>
