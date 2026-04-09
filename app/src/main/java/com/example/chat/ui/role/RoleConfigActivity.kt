@@ -160,7 +160,11 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun setupSidebar() {
-        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer)
+        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer)
+        if (sidebarContainer == null) {
+            android.util.Log.e("RoleConfigActivity", "sidebarContainer is null")
+            return
+        }
         val letters = listOf("A", "B", "C", "D", "E", "F", "G", "H", "I",
                             "J", "K", "L", "M", "N", "O", "P", "Q", "R",
                             "S", "T", "U", "V", "W", "X", "Y", "Z", "#")
@@ -187,7 +191,7 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun handleSidebarTouch(y: Float, action: Int) {
-        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer)
+        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
         if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE) {
             val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
             val index = (y / itemHeight).toInt().coerceIn(0, sidebarContainer.childCount - 1)
