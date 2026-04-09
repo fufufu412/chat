@@ -1,23 +1,36 @@
 package com.example.chat.ui.official
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityOfficialAccountChatBinding
 import dagger.hilt.android.AndroidEntryPoint
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class OfficialAccountChatActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityOfficialAccountChatBinding
-    private lateinit var adapter: OfficialAccountMessageAdapter
+    private lateinit var adapter: NewsAdapter
+
+    @Inject
+    lateinit var newsService: NewsService
+
+    private var newsItems: List<NewsItem> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,14 +42,12 @@ class OfficialAccountChatActivity : AppCompatActivity() {
 
         setupRecyclerView()
         setupListeners()
-        loadPlaceholderMessages()
+        loadNews()
     }
 
     private fun setupRecyclerView() {
-        adapter = OfficialAccountMessageAdapter()
-        binding.recyclerMessages.layoutManager = LinearLayoutManager(this).apply {
-            stackFromEnd = true
-        }
+        adapter = NewsAdapter(newsItems.toMutableList())
+        binding.recyclerMessages.layoutManager = LinearLayoutManager(this)
         binding.recyclerMessages.adapter = adapter
     }
 
@@ -46,65 +57,98 @@ class OfficialAccountChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadPlaceholderMessages() {
-        // 占位信息
-        val placeholderMessages = listOf(
-            OfficialAccountMessage(
-                content = "欢迎关注新闻公众号！这里会为您推送最新的新闻资讯。",
-                timestamp = System.currentTimeMillis() - 3600000
-            ),
-            OfficialAccountMessage(
-                content = "【今日头条】\n\n1. 科技行业最新动态\n2. 国际重大新闻\n3. 财经市场分析\n\n更多精彩内容，请持续关注我们。",
-                timestamp = System.currentTimeMillis() - 7200000
-            ),
-            OfficialAccountMessage(
-                content = "【温馨提示】\n\n新闻内容每日更新，敬请期待更多精彩资讯。",
-                timestamp = System.currentTimeMillis()
-            )
-        )
-        adapter.submitList(placeholderMessages)
+    private fun loadNews() {
+        // 显示加载状态
+        binding.recyclerMessages.visibility = View.GONE
+
+        lifecycleScope.launch {
+            val result = newsService.getLatestNews()
+
+            result.onSuccess { items ->
+                newsItems = items
+                adapter.updateData(items)
+                binding.recyclerMessages.visibility = View.VISIBLE
+            }.onFailure { error ->
+                Toast.makeText(this@OfficialAccountChatActivity, "获取新闻失败: ${error.message}", Toast.LENGTH_SHORT).show()
+                // 显示错误信息
+                binding.recyclerMessages.visibility = View.VISIBLE
+            }
+        }
     }
 }
 
-// 公众号消息数据类
-data class OfficialAccountMessage(
-    val content: String,
-    val timestamp: Long
-)
+// 新闻适配器
+class NewsAdapter(private val items: MutableList<NewsItem>) : RecyclerView.Adapter<NewsAdapter.NewsViewHolder>() {
 
-// 公众号消息适配器
-class OfficialAccountMessageAdapter : RecyclerView.Adapter<OfficialAccountMessageAdapter.MessageViewHolder>() {
+    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): NewsViewHolder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_news_card, parent, false)
+        return NewsViewHolder(view)
+    }
 
-    private val messages = mutableListOf<OfficialAccountMessage>()
-    private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    override fun onBindViewHolder(holder: NewsViewHolder, position: Int) {
+        holder.bind(items[position])
+    }
 
-    fun submitList(newMessages: List<OfficialAccountMessage>) {
-        messages.clear()
-        messages.addAll(newMessages)
+    override fun getItemCount(): Int = items.size
+
+    fun updateData(newItems: List<NewsItem>) {
+        items.clear()
+        items.addAll(newItems)
         notifyDataSetChanged()
     }
 
-    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): MessageViewHolder {
-        val view = LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_official_account_message, parent, false)
-        return MessageViewHolder(view)
-    }
+    class NewsViewHolder(itemView: android.view.View) : RecyclerView.ViewHolder(itemView) {
 
-    override fun onBindViewHolder(holder: MessageViewHolder, position: Int) {
-        holder.bind(messages[position])
-    }
+        private val imageNews: ImageView = itemView.findViewById(R.id.imageNews)
+        private val textTitle: TextView = itemView.findViewById(R.id.textTitle)
+        private val textDescription: TextView = itemView.findViewById(R.id.textDescription)
+        private val textSource: TextView = itemView.findViewById(R.id.textSource)
+        private val textCategory: TextView = itemView.findViewById(R.id.textCategory)
+        private val textPubDate: TextView = itemView.findViewById(R.id.textPubDate)
+        private val cardContainer: LinearLayout = itemView.findViewById(R.id.cardContainer)
 
-    override fun getItemCount(): Int = messages.size
+        fun bind(news: NewsItem) {
+            textTitle.text = news.title
+            textDescription.text = news.description
+            textSource.text = news.source
+            textCategory.text = getCategoryText(news.category)
+            textPubDate.text = news.pubDate
 
-    class MessageViewHolder(itemView: android.view.View) : RecyclerView.ViewHolder(itemView) {
-        private val textContent: TextView = itemView.findViewById(R.id.textMessageContent)
-        private val textTimestamp: TextView = itemView.findViewById(R.id.textMessageTime)
+            // 加载图片
+            if (!news.imageUrl.isNullOrEmpty()) {
+                imageNews.visibility = View.VISIBLE
+                imageNews.load(news.imageUrl) {
+                    crossfade(true)
+                    placeholder(R.drawable.ic_news)
+                    error(R.drawable.ic_news)
+                }
+            } else {
+                imageNews.visibility = View.GONE
+            }
 
-        fun bind(message: OfficialAccountMessage) {
-            textContent.text = message.content
-            textTimestamp.text = dateFormat.format(Date(message.timestamp))
+            // 点击打开链接
+            if (!news.link.isNullOrEmpty()) {
+                cardContainer.setOnClickListener {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(news.link))
+                        itemView.context.startActivity(intent)
+                    } catch (e: Exception) {
+                        Toast.makeText(itemView.context, "无法打开链接", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
 
-        private val dateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        private fun getCategoryText(category: String): String {
+            return when (category) {
+                "sports" -> "体育"
+                "domestic" -> "国内"
+                "business" -> "商业"
+                "education" -> "教育"
+                "environment" -> "环境"
+                else -> category
+            }
+        }
     }
 }
