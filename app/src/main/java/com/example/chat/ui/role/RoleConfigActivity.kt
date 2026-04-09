@@ -160,7 +160,11 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun setupSidebar() {
-        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
+        // 使用 binding.sidebar.root.findViewById 正确获取 include 内的视图
+        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer) ?: run {
+            android.util.Log.e("RoleConfigActivity", "sidebarContainer not found")
+            return
+        }
 
         // 清空容器
         sidebarContainer.removeAllViews()
@@ -192,7 +196,7 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun handleSidebarTouch(y: Float, action: Int) {
-        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
+        val sidebarContainer = binding.sidebar.root.findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
         if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE || action == android.view.MotionEvent.ACTION_HOVER_MOVE) {
             if (sidebarContainer.childCount == 0) return
             val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
