@@ -371,17 +371,17 @@ class RoleConfigActivity : AppCompatActivity() {
 
     // 通讯录界面 - 按首字母排序，显示A-Z分类
     private fun loadContactsForContacts() {
-        if (contactCache.isCacheValid()) {
-            contactCache.getContacts()?.let {
-                val sortedList = buildSortedContactList(it)
-                binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
-                return
-            }
-        }
-
         lifecycleScope.launch {
             // 获取或创建公众号
             val officialAccounts = getOfficialAccounts()
+
+            if (contactCache.isCacheValid()) {
+                contactCache.getContacts()?.let {
+                    val sortedList = buildSortedContactList(it, officialAccounts)
+                    binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
+                    return@launch
+                }
+            }
 
             val roles = roleManager.listRoles()
             val contactItems = roles.map { role ->
