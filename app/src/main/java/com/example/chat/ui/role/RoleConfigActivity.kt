@@ -105,7 +105,7 @@ class RoleConfigActivity : AppCompatActivity() {
                         )
                         roleManager.updateRole(roleId, updatedConfig)
                         contactCache.invalidate()
-                        loadContacts()
+                        loadContactsForMessage()
                         Toast.makeText(this@RoleConfigActivity, "头像已更新", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -142,7 +142,7 @@ class RoleConfigActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         setupUI()
-        loadContacts()
+        loadContactsForMessage()
     }
 
     private fun setupUI() {
@@ -262,12 +262,14 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.VISIBLE
                 binding.sidebar.root.visibility = android.view.View.GONE
+                loadContactsForMessage()
             }
             Tab.CONTACTS -> {
                 binding.textTitle.text = "通讯录"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
                 binding.sidebar.root.visibility = android.view.View.VISIBLE
+                loadContactsForContacts()
             }
             Tab.ME -> {
                 binding.textTitle.text = "我"
@@ -282,8 +284,35 @@ class RoleConfigActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadContacts() {
-        // Try to use cached contacts first
+    // 信息界面 - 不排序，显示原始列表
+    private fun loadContactsForMessage() {
+        if (contactCache.isCacheValid()) {
+            contactCache.getContacts()?.let {
+                binding.recyclerContacts.adapter = ContactsAdapter(it.map { ContactListItem.Contact(it) })
+                return
+            }
+        }
+
+        lifecycleScope.launch {
+            val roles = roleManager.listRoles()
+            val contactItems = roles.map { role ->
+                val latestMessage = try {
+                    val session = sessionDao.getSessionByRole(role.id)
+                    if (session != null) {
+                        val messages = messageDao.getRecentMessages(session.id, 50)
+                        if (messages.isNotEmpty()) messages.last().content else null
+                    } else null
+                } catch (e: Exception) {
+                    null
+                }
+                ContactItem(role, latestMessage)
+            }
+            binding.recyclerContacts.adapter = ContactsAdapter(contactItems.map { ContactListItem.Contact(it) })
+        }
+    }
+
+    // 通讯录界面 - 按首字母排序，显示A-Z分类
+    private fun loadContactsForContacts() {
         if (contactCache.isCacheValid()) {
             contactCache.getContacts()?.let {
                 val sortedList = buildSortedContactList(it)
@@ -292,7 +321,6 @@ class RoleConfigActivity : AppCompatActivity() {
             }
         }
 
-        // Fallback: load from database
         lifecycleScope.launch {
             val roles = roleManager.listRoles()
             val contactItems = roles.map { role ->
@@ -350,7 +378,7 @@ class RoleConfigActivity : AppCompatActivity() {
             )
         )
         contactCache.invalidate()
-        loadContacts()
+        loadContactsForMessage()
         Toast.makeText(this, "已创建新角色: ${newRole.name}", Toast.LENGTH_SHORT).show()
     }
 
@@ -420,7 +448,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 )
                 roleManager.updateRole(role.id, updatedConfig)
                 contactCache.invalidate()
-                loadContacts()
+                loadContactsForMessage()
                 Toast.makeText(this, "角色已保存", Toast.LENGTH_SHORT).show()
                 pendingAvatarPath = null
             }
@@ -435,7 +463,7 @@ class RoleConfigActivity : AppCompatActivity() {
             .setPositiveButton("删除") { _, _ ->
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
-                    loadContacts()
+                    loadContactsForMessage()
                     Toast.makeText(this, "角色已删除", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -535,6 +563,13 @@ class RoleConfigActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        loadContacts()
+        // 重新加载当前 Tab 的数据
+        if (binding.recyclerContacts.visibility == android.view.View.VISIBLE) {
+            if (binding.sidebar.root.visibility == android.view.View.VISIBLE) {
+                loadContactsForContacts()
+            } else {
+                loadContactsForMessage()
+            }
+        }
     }
 }
