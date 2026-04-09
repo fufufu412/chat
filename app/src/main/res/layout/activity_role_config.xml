@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:layout_marginTop="24dp"
-        android:background="@drawable/miku_top_bar_bg"
+        android:background="@color/miku_surface"
         android:paddingHorizontal="12dp">
 
         <TextView
@@ -45,16 +45,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="+"
-                android:textColor="@color/miku_primary_dark"
-                android:textSize="18sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="2dp"
-                android:text="创建"
-                android:textColor="@color/miku_primary_dark"
-                android:textSize="14sp" />
+                android:textColor="@color/miku_text"
+                android:textSize="22sp" />
         </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
