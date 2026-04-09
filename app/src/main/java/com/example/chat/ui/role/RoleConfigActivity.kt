@@ -224,6 +224,51 @@ class RoleConfigActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupMeContent() {
+        val meBinding = binding.meContent
+
+        // 加载用户头像
+        val userAvatarPath = preferencesStorage.userAvatarPath
+        if (!userAvatarPath.isNullOrEmpty()) {
+            meBinding.imageUserAvatar.load(java.io.File(userAvatarPath)) {
+                crossfade(true)
+                placeholder(R.drawable.icon)
+                error(R.drawable.icon)
+            }
+        }
+
+        // 日历
+        meBinding.menuCalendar.setOnClickListener {
+            startActivity(Intent(this, com.example.chat.ui.calendar.CalendarActivity::class.java))
+        }
+
+        // 角色配置
+        meBinding.menuRole.setOnClickListener {
+            startActivity(Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
+        }
+
+        // 清除聊天
+        meBinding.menuClearChat.setOnClickListener {
+            showClearChatDialog()
+        }
+
+        // 设置
+        meBinding.menuSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+    }
+
+    private fun showClearChatDialog() {
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setTitle("清除聊天")
+            .setMessage("确定要清除所有聊天记录吗？此操作不可恢复。")
+            .setPositiveButton("清除") { _, _ ->
+                Toast.makeText(this, "功能待实现", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun setupBottomNavigation() {
         val bottomNav = binding.bottomNav
 
@@ -284,10 +329,8 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.recyclerContacts.visibility = android.view.View.GONE
                 binding.btnAdd.visibility = android.view.View.GONE
                 binding.sidebarContainer.visibility = android.view.View.GONE
-                // 跳转到设置页面
-                startActivity(Intent(this, SettingsActivity::class.java))
-                // 切换回信息 Tab，这样返回时显示信息列表
-                switchTab(Tab.MESSAGE)
+                binding.meContent.root.visibility = android.view.View.VISIBLE
+                setupMeContent()
             }
         }
     }

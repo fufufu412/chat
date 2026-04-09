@@ -57,6 +57,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!-- 信息列表 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerContacts"
             android:layout_width="match_parent"
@@ -70,10 +71,18 @@
             android:layout_width="30dp"
             android:layout_height="match_parent"
             android:layout_gravity="end"
-            android:background="#20000000"
+            android:background="#FFFFFF"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="4dp" />
+
+        <!-- 我界面 -->
+        <include
+            android:id="@+id/meContent"
+            layout="@layout/fragment_me"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
 
     </FrameLayout>
 
