@@ -82,7 +82,6 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        hideStatusBar()
 
         setupToolbar()
         loadSettings()
@@ -109,15 +108,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             e.printStackTrace()
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun hideStatusBar() {
-        window.insetsController?.let { controller ->
-            controller.hide(android.view.WindowInsets.Type.statusBars())
-            controller.systemBarsBehavior =
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
