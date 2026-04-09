@@ -375,6 +375,9 @@ class RoleConfigActivity : AppCompatActivity() {
             // 获取或创建公众号
             val officialAccounts = getOfficialAccounts()
 
+            // 使缓存失效，确保过滤掉旧的公众号数据
+            contactCache.invalidate()
+
             if (contactCache.isCacheValid()) {
                 contactCache.getContacts()?.let {
                     val sortedList = buildSortedContactList(it, officialAccounts)
