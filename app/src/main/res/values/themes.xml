@@ -15,8 +15,8 @@
 
     <style name="Theme.Chat" parent="Base.Theme.Chat">
         <item name="android:windowBackground">#fdfdfd</item>
-        <item name="android:statusBarColor">#fdfdfd</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/miku_primary_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <!-- Splash Screen Theme -->
