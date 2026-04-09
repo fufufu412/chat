@@ -115,6 +115,12 @@
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
+        <!-- Official Account Chat Activity -->
+        <activity
+            android:name=".ui.official.OfficialAccountChatActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
         <!-- Task Rule List Activity -->
         <activity
             android:name=".ui.task.TaskRuleListActivity"

@@ -31,6 +31,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.ui.chat.ChatActivity
+import com.example.chat.ui.official.OfficialAccountChatActivity
 import com.example.chat.ui.settings.ProviderAdapter
 import com.example.chat.ui.settings.SettingsActivity
 import com.google.android.material.textfield.TextInputEditText
@@ -44,6 +45,7 @@ import javax.inject.Inject
 sealed class ContactListItem {
     data class SectionHeader(val letter: String) : ContactListItem()
     data class Contact(val contactItem: ContactItem) : ContactListItem()
+    data class OfficialAccount(val name: String, val avatar: String?, val roleId: String) : ContactListItem()
 }
 
 @AndroidEntryPoint
@@ -378,6 +380,9 @@ class RoleConfigActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
+            // 获取或创建公众号
+            val officialAccounts = getOfficialAccounts()
+
             val roles = roleManager.listRoles()
             val contactItems = roles.map { role ->
                 val latestMessage = try {
@@ -391,19 +396,52 @@ class RoleConfigActivity : AppCompatActivity() {
                 }
                 ContactItem(role, latestMessage)
             }
-            val sortedList = buildSortedContactList(contactItems)
+            val sortedList = buildSortedContactList(contactItems, officialAccounts)
             binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
         }
     }
 
-    private fun buildSortedContactList(contacts: List<ContactItem>): List<ContactListItem> {
+    // 获取或创建公众号
+    private suspend fun getOfficialAccounts(): List<ContactListItem.OfficialAccount> {
+        val officialAccounts = mutableListOf<ContactListItem.OfficialAccount>()
+
+        // 新闻公众号
+        var newsRole = roleManager.listRoles().find { it.name == "新闻" }
+        if (newsRole == null) {
+            // 创建新闻公众号
+            newsRole = roleManager.createRole(
+                RoleConfig(
+                    name = "新闻",
+                    description = "新闻资讯公众号",
+                    personality = Personality(
+                        traits = listOf(PersonalityTrait.ANALYTICAL),
+                        speakingStyle = SpeakingStyle.FORMAL,
+                        responseLength = ResponseLength.MEDIUM
+                    ),
+                    promptTemplate = "你是一个专业的新闻资讯公众号，提供最新的新闻资讯。"
+                )
+            )
+        }
+        officialAccounts.add(ContactListItem.OfficialAccount("新闻", newsRole.avatar, newsRole.id))
+
+        return officialAccounts
+    }
+
+    private fun buildSortedContactList(contacts: List<ContactItem>, officialAccounts: List<ContactListItem.OfficialAccount> = emptyList()): List<ContactListItem> {
+        val result = mutableListOf<ContactListItem>()
+
+        // 添加公众号分类（显示在最顶部）
+        if (officialAccounts.isNotEmpty()) {
+            result.add(ContactListItem.SectionHeader("公众号"))
+            result.addAll(officialAccounts)
+        }
+
         // 按首字母排序
         val sorted = contacts.sortedBy { contact ->
             val firstChar = contact.role.name.firstOrNull()?.uppercaseChar() ?: '#'
             if (firstChar.isLetter()) firstChar.toString() else "#"
         }
 
-        val result = mutableListOf<ContactListItem>()
         var currentLetter: String? = null
 
         for (contact in sorted) {
@@ -533,11 +571,13 @@ class RoleConfigActivity : AppCompatActivity() {
 
         private val viewTypeHeader = 0
         private val viewTypeContact = 1
+        private val viewTypeOfficialAccount = 2
 
         override fun getItemViewType(position: Int): Int {
             return when (items[position]) {
                 is ContactListItem.SectionHeader -> viewTypeHeader
                 is ContactListItem.Contact -> viewTypeContact
+                is ContactListItem.OfficialAccount -> viewTypeOfficialAccount
             }
         }
 
@@ -546,6 +586,10 @@ class RoleConfigActivity : AppCompatActivity() {
                 viewTypeHeader -> {
                     val binding = ItemContactSectionHeaderBinding.inflate(layoutInflater, parent, false)
                     HeaderViewHolder(binding)
+                }
+                viewTypeOfficialAccount -> {
+                    val binding = ItemContactBinding.inflate(layoutInflater, parent, false)
+                    OfficialAccountViewHolder(binding)
                 }
                 else -> {
                     val binding = ItemContactBinding.inflate(layoutInflater, parent, false)
@@ -558,6 +602,7 @@ class RoleConfigActivity : AppCompatActivity() {
             when (val item = items[position]) {
                 is ContactListItem.SectionHeader -> (holder as HeaderViewHolder).bind(item)
                 is ContactListItem.Contact -> (holder as ContactViewHolder).bind(item.contactItem)
+                is ContactListItem.OfficialAccount -> (holder as OfficialAccountViewHolder).bind(item)
             }
         }
 
@@ -612,6 +657,35 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.root.setOnLongClickListener {
                     showRoleOptionsMenu(it, role)
                     true
+                }
+            }
+        }
+
+        inner class OfficialAccountViewHolder(
+            private val binding: ItemContactBinding
+        ) : RecyclerView.ViewHolder(binding.root) {
+
+            fun bind(item: ContactListItem.OfficialAccount) {
+                binding.textContactName.text = item.name
+                binding.textLatestMessage.text = "点击查看详情"
+
+                // Load avatar if available
+                if (!item.avatar.isNullOrEmpty()) {
+                    binding.imageAvatar.load(java.io.File(item.avatar)) {
+                        crossfade(true)
+                        placeholder(R.drawable.icon)
+                        error(R.drawable.icon)
+                    }
+                } else {
+                    binding.imageAvatar.setImageResource(R.drawable.icon)
+                }
+
+                // Click to open official account chat
+                binding.root.setOnClickListener {
+                    val intent = Intent(this@RoleConfigActivity, OfficialAccountChatActivity::class.java)
+                    intent.putExtra("role_id", item.roleId)
+                    intent.putExtra("role_name", item.name)
+                    startActivity(intent)
                 }
             }
         }
