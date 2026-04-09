@@ -24,9 +24,14 @@ class NewsService @Inject constructor() {
         private const val BASE_URL = "https://newsdata.io/api/1/latest"
     }
 
-    suspend fun getLatestNews(): Result<List<NewsItem>> = withContext(Dispatchers.IO) {
+    suspend fun getLatestNews(category: String? = null): Result<List<NewsItem>> = withContext(Dispatchers.IO) {
         try {
-            val url = "$BASE_URL?apikey=$API_KEY&country=cn&language=zh&category=sports,domestic,business,education,environment"
+            var url = "$BASE_URL?apikey=$API_KEY&country=cn&language=zh"
+            if (category != null) {
+                url += "&category=$category"
+            } else {
+                url += "&category=sports,domestic,business,education,environment"
+            }
 
             val request = Request.Builder()
                 .url(url)
