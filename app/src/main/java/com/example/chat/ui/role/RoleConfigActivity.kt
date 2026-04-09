@@ -384,7 +384,11 @@ class RoleConfigActivity : AppCompatActivity() {
             }
 
             val roles = roleManager.listRoles()
-            val contactItems = roles.map { role ->
+            // 排除公众号角色，避免重复显示
+            val officialAccountIds = officialAccounts.map { it.roleId }.toSet()
+            val normalRoles = roles.filter { it.id !in officialAccountIds }
+
+            val contactItems = normalRoles.map { role ->
                 val latestMessage = try {
                     val session = sessionDao.getSessionByRole(role.id)
                     if (session != null) {
