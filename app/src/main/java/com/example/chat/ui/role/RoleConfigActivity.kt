@@ -411,6 +411,13 @@ class RoleConfigActivity : AppCompatActivity() {
 
         // 新闻公众号
         var newsRole = roleManager.listRoles().find { it.name == "新闻" && it.isOfficialAccount }
+
+        // 如果存在同名角色但不是公众号，先删除
+        val existingNonOfficial = roleManager.listRoles().find { it.name == "新闻" && !it.isOfficialAccount }
+        if (existingNonOfficial != null) {
+            roleManager.deleteRole(existingNonOfficial.id)
+        }
+
         if (newsRole == null) {
             // 创建新闻公众号
             newsRole = roleManager.createRole(
