@@ -48,19 +48,6 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
-            <ImageButton
-                android:id="@+id/btnMore"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/miku_button_secondary"
-                android:contentDescription="More"
-                android:padding="8dp"
-                android:src="@drawable/ic_more_vert"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/miku_primary" />
-
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Messages RecyclerView -->

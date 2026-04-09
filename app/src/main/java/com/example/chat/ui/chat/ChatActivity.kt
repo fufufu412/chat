@@ -247,11 +247,6 @@ class ChatActivity : AppCompatActivity() {
             clearPendingImage()
         }
 
-        // More button - directly open settings
-        binding.btnMore.setOnClickListener {
-            startActivity(Intent(this, com.example.chat.ui.settings.SettingsActivity::class.java))
-        }
-
         // Tools toggle (long press on attach button)
         binding.btnAttachImage.setOnLongClickListener {
             viewModel.onEvent(ChatUiEvent.ToggleToolsPanel)
