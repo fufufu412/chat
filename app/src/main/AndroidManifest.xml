@@ -109,6 +109,12 @@
             android:name=".infra.notification.TaskTriggerReceiver"
             android:exported="false" />
 
+        <!-- User Profile Activity -->
+        <activity
+            android:name=".ui.user.UserProfileActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
         <!-- Task Rule List Activity -->
         <activity
             android:name=".ui.task.TaskRuleListActivity"

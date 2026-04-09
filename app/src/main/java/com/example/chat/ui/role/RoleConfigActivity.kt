@@ -237,6 +237,14 @@ class RoleConfigActivity : AppCompatActivity() {
             }
         }
 
+        // 加载用户昵称
+        meBinding.textUserName.text = preferencesStorage.userNickname ?: "用户"
+
+        // 用户信息区域点击，跳转到个人信息配置
+        meBinding.userInfoContainer.setOnClickListener {
+            startActivity(Intent(this, com.example.chat.ui.user.UserProfileActivity::class.java))
+        }
+
         // 日历
         meBinding.menuCalendar.setOnClickListener {
             startActivity(Intent(this, com.example.chat.ui.calendar.CalendarActivity::class.java))
