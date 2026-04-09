@@ -410,7 +410,7 @@ class RoleConfigActivity : AppCompatActivity() {
         val officialAccounts = mutableListOf<ContactListItem.OfficialAccount>()
 
         // 新闻公众号
-        var newsRole = roleManager.listRoles().find { it.name == "新闻" }
+        var newsRole = roleManager.listRoles().find { it.name == "新闻" && it.isOfficialAccount }
         if (newsRole == null) {
             // 创建新闻公众号
             newsRole = roleManager.createRole(
@@ -422,7 +422,8 @@ class RoleConfigActivity : AppCompatActivity() {
                         speakingStyle = SpeakingStyle.FORMAL,
                         responseLength = ResponseLength.MEDIUM
                     ),
-                    promptTemplate = "你是一个专业的新闻资讯公众号，提供最新的新闻资讯。"
+                    promptTemplate = "你是一个专业的新闻资讯公众号，提供最新的新闻资讯。",
+                    isOfficialAccount = true
                 )
             )
         }

@@ -16,7 +16,8 @@ data class BotRole(
     val skills: List<Skill>,
     val defaultModel: ModelConfig,
     val promptTemplate: String,
-    val mcpServers: List<MCPServerConfig>
+    val mcpServers: List<MCPServerConfig>,
+    val isOfficialAccount: Boolean = false
 )
 
 /**
@@ -185,7 +186,8 @@ data class RoleConfig(
     val skills: List<Skill> = emptyList(),
     val defaultModel: ModelConfig = ModelConfig.create("openai"),
     val promptTemplate: String = "你是一个有帮助的AI助手。",
-    val mcpServers: List<MCPServerConfig> = emptyList()
+    val mcpServers: List<MCPServerConfig> = emptyList(),
+    val isOfficialAccount: Boolean = false
 )
 
 /**
@@ -256,7 +258,8 @@ class DefaultRoleManager @Inject constructor() : RoleManager {
             skills = config.skills,
             defaultModel = config.defaultModel,
             promptTemplate = config.promptTemplate,
-            mcpServers = config.mcpServers
+            mcpServers = config.mcpServers,
+            isOfficialAccount = config.isOfficialAccount
         )
         roles[role.id] = role
         return role
@@ -274,7 +277,8 @@ class DefaultRoleManager @Inject constructor() : RoleManager {
                     skills = config.skills,
                     defaultModel = config.defaultModel,
                     promptTemplate = config.promptTemplate,
-                    mcpServers = config.mcpServers
+                    mcpServers = config.mcpServers,
+                    isOfficialAccount = existing.isOfficialAccount
                 )
                 roles[roleId] = updated
                 return updated
