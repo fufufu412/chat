@@ -160,11 +160,11 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun setupSidebar() {
-        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer)
-        if (sidebarContainer == null) {
-            android.util.Log.e("RoleConfigActivity", "sidebarContainer is null")
-            return
-        }
+        val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
+
+        // 清空容器
+        sidebarContainer.removeAllViews()
+
         val letters = listOf("A", "B", "C", "D", "E", "F", "G", "H", "I",
                             "J", "K", "L", "M", "N", "O", "P", "Q", "R",
                             "S", "T", "U", "V", "W", "X", "Y", "Z", "#")
@@ -177,23 +177,26 @@ class RoleConfigActivity : AppCompatActivity() {
                 gravity = android.view.Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 2, 0, 2)
-                }
-            }
-            textView.setOnTouchListener { _, event ->
-                handleSidebarTouch(event.y, event.action)
-                true
+                    0,
+                    1f
+                )
             }
             sidebarContainer.addView(textView)
+        }
+
+        // 在容器上设置触摸监听器
+        sidebarContainer.setOnTouchListener { _, event ->
+            handleSidebarTouch(event.y, event.action)
+            true
         }
     }
 
     private fun handleSidebarTouch(y: Float, action: Int) {
         val sidebarContainer = findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
-        if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE) {
+        if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE || action == android.view.MotionEvent.ACTION_HOVER_MOVE) {
+            if (sidebarContainer.childCount == 0) return
             val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
+            if (itemHeight <= 0) return
             val index = (y / itemHeight).toInt().coerceIn(0, sidebarContainer.childCount - 1)
             val letter = (sidebarContainer.getChildAt(index) as? TextView)?.text?.toString() ?: return
 
@@ -269,6 +272,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
                 binding.sidebar.root.visibility = android.view.View.VISIBLE
+                setupSidebar() // 确保侧边栏正确初始化
                 loadContactsForContacts()
             }
             Tab.ME -> {
