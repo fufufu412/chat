@@ -244,7 +244,7 @@ class RoleConfigActivity : AppCompatActivity() {
 
         // 定时任务
         meBinding.menuTimer.setOnClickListener {
-            Toast.makeText(this, "定时任务功能待实现", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, com.example.chat.ui.task.TaskRuleListActivity::class.java))
         }
 
         // 设置
