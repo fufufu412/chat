@@ -15,6 +15,7 @@ import android.widget.MediaController
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.VideoView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
@@ -121,6 +122,14 @@ class ChatActivity : AppCompatActivity() {
         setupWindowInsets()
         setupUI()
         observeState()
+
+        // 处理返回键，返回到信息界面而不是退出应用
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                startActivity(Intent(this@ChatActivity, com.example.chat.ui.role.RoleConfigActivity::class.java))
+                finish()
+            }
+        })
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
