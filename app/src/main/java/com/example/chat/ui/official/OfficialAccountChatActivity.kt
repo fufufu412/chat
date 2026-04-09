@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityOfficialAccountChatBinding
+import com.example.chat.infra.storage.PreferencesStorage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -29,6 +30,9 @@ class OfficialAccountChatActivity : AppCompatActivity() {
 
     @Inject
     lateinit var newsService: NewsService
+
+    @Inject
+    lateinit var preferencesStorage: PreferencesStorage
 
     private var currentCategory: String? = null
     private var isShowingCategories = true
@@ -103,6 +107,12 @@ class OfficialAccountChatActivity : AppCompatActivity() {
 
             result.onSuccess { items ->
                 newsAdapter.updateData(items)
+                // 保存最新新闻预览
+                if (items.isNotEmpty()) {
+                    val latestNews = items.first()
+                    val preview = "${latestNews.title}\n${latestNews.description}"
+                    preferencesStorage.latestNewsPreview = preview.take(100)
+                }
                 if (items.isEmpty()) {
                     Toast.makeText(this@OfficialAccountChatActivity, "暂无相关新闻", Toast.LENGTH_SHORT).show()
                 }

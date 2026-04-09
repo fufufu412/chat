@@ -344,16 +344,24 @@ class RoleConfigActivity : AppCompatActivity() {
 
     // 信息界面 - 不排序，显示原始列表
     private fun loadContactsForMessage() {
-        if (contactCache.isCacheValid()) {
-            contactCache.getContacts()?.let {
-                binding.recyclerContacts.adapter = ContactsAdapter(it.map { ContactListItem.Contact(it) })
-                return
-            }
-        }
-
         lifecycleScope.launch {
+            // 获取公众号
+            val officialAccounts = getOfficialAccounts()
+
+            if (contactCache.isCacheValid()) {
+                contactCache.getContacts()?.let {
+                    val sortedList = buildMessageContactList(it, officialAccounts)
+                    binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
+                    return@launch
+                }
+            }
+
             val roles = roleManager.listRoles()
-            val contactItems = roles.map { role ->
+            // 排除公众号角色
+            val officialAccountIds = officialAccounts.map { it.roleId }.toSet()
+            val normalRoles = roles.filter { it.id !in officialAccountIds }
+
+            val contactItems = normalRoles.map { role ->
                 val latestMessage = try {
                     val session = sessionDao.getSessionByRole(role.id)
                     if (session != null) {
@@ -365,8 +373,18 @@ class RoleConfigActivity : AppCompatActivity() {
                 }
                 ContactItem(role, latestMessage)
             }
-            binding.recyclerContacts.adapter = ContactsAdapter(contactItems.map { ContactListItem.Contact(it) })
+            val sortedList = buildMessageContactList(contactItems, officialAccounts)
+            binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
         }
+    }
+
+    private fun buildMessageContactList(contacts: List<ContactItem>, officialAccounts: List<ContactListItem.OfficialAccount>): List<ContactListItem> {
+        val result = mutableListOf<ContactListItem>()
+        // 添加公众号在最前面
+        result.addAll(officialAccounts)
+        // 添加普通联系人
+        result.addAll(contacts.map { ContactListItem.Contact(it) })
+        return result
     }
 
     // 通讯录界面 - 按首字母排序，显示A-Z分类
@@ -682,18 +700,12 @@ class RoleConfigActivity : AppCompatActivity() {
 
             fun bind(item: ContactListItem.OfficialAccount) {
                 binding.textContactName.text = item.name
-                binding.textLatestMessage.text = "点击查看详情"
+                // 显示最新新闻预览
+                val preview = preferencesStorage.latestNewsPreview
+                binding.textLatestMessage.text = preview ?: "点击查看详情"
 
-                // Load avatar if available
-                if (!item.avatar.isNullOrEmpty()) {
-                    binding.imageAvatar.load(java.io.File(item.avatar)) {
-                        crossfade(true)
-                        placeholder(R.drawable.icon)
-                        error(R.drawable.icon)
-                    }
-                } else {
-                    binding.imageAvatar.setImageResource(R.drawable.icon)
-                }
+                // 使用折角纸片图标
+                binding.imageAvatar.setImageResource(R.drawable.ic_news_paper)
 
                 // Click to open official account chat
                 binding.root.setOnClickListener {

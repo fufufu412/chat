@@ -348,6 +348,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TTS_ENABLED = "tts_enabled"
         private const val KEY_USER_AVATAR = "user_avatar"
         private const val KEY_USER_NICKNAME = "user_nickname"
+        private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
     }
 
@@ -358,6 +359,10 @@ class PreferencesStorage @Inject constructor(
     var userNickname: String?
         get() = prefs.getString(KEY_USER_NICKNAME, "用户")
         set(value) = prefs.edit().putString(KEY_USER_NICKNAME, value).apply()
+
+    var latestNewsPreview: String?
+        get() = prefs.getString(KEY_LATEST_NEWS_PREVIEW, null)
+        set(value) = prefs.edit().putString(KEY_LATEST_NEWS_PREVIEW, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)
