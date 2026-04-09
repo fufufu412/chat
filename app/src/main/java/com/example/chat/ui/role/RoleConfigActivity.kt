@@ -314,6 +314,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.VISIBLE
                 binding.sidebarContainer.visibility = android.view.View.GONE
+                binding.meContent.root.visibility = android.view.View.GONE
                 loadContactsForMessage()
             }
             Tab.CONTACTS -> {
@@ -321,6 +322,7 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
                 binding.sidebarContainer.visibility = android.view.View.VISIBLE
+                binding.meContent.root.visibility = android.view.View.GONE
                 setupSidebar() // 确保侧边栏正确初始化
                 loadContactsForContacts()
             }
