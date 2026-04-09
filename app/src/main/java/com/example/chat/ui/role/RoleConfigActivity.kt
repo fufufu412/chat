@@ -131,11 +131,6 @@ class RoleConfigActivity : AppCompatActivity() {
         binding = ActivityRoleConfigBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Show system status bar with dark color
-        window.statusBarColor = android.graphics.Color.parseColor("#000000")
-        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
-            android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-
         setupUI()
         loadContacts()
     }
