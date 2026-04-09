@@ -86,7 +86,8 @@ class OfficialAccountChatActivity : AppCompatActivity() {
         currentCategory = category
 
         binding.recyclerCategories.visibility = View.GONE
-        binding.recyclerMessages.visibility = View.VISIBLE
+        binding.recyclerMessages.visibility = View.GONE
+        binding.loadingContainer.visibility = View.VISIBLE
 
         if (!::newsAdapter.isInitialized) {
             newsAdapter = NewsAdapter(mutableListOf())
@@ -94,10 +95,11 @@ class OfficialAccountChatActivity : AppCompatActivity() {
             binding.recyclerMessages.adapter = newsAdapter
         }
 
-        Toast.makeText(this, "加载中...", Toast.LENGTH_SHORT).show()
-
         lifecycleScope.launch {
             val result = newsService.getLatestNews(category)
+
+            binding.loadingContainer.visibility = View.GONE
+            binding.recyclerMessages.visibility = View.VISIBLE
 
             result.onSuccess { items ->
                 newsAdapter.updateData(items)
