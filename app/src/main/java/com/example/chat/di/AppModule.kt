@@ -6,6 +6,8 @@ import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.memory.ContextManager
+import com.example.chat.core.memory.KnowledgeGraphMemory
+import com.example.chat.core.memory.KnowledgeGraphExtractor
 import com.example.chat.core.response.DefaultResponseGenerator
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.PersistentRoleManager
@@ -155,9 +157,35 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideKnowledgeGraphExtractor(
+        entityDao: KnowledgeEntityDao,
+        relationDao: KnowledgeRelationDao,
+        factDao: KnowledgeFactDao,
+        eventDao: KnowledgeEventDao,
+        metaDao: KgSessionMetaDao
+    ): KnowledgeGraphExtractor = KnowledgeGraphExtractor(
+        entityDao, relationDao, factDao, eventDao, metaDao
+    )
+
+    @Provides
+    @Singleton
+    fun provideKnowledgeGraphMemory(
+        slidingWindowMemory: SlidingWindowMemory,
+        extractor: KnowledgeGraphExtractor,
+        entityDao: KnowledgeEntityDao,
+        relationDao: KnowledgeRelationDao,
+        factDao: KnowledgeFactDao,
+        eventDao: KnowledgeEventDao
+    ): KnowledgeGraphMemory = KnowledgeGraphMemory(
+        slidingWindowMemory, extractor, entityDao, relationDao, factDao, eventDao
+    )
+
+    @Provides
+    @Singleton
     fun provideContextManager(
-        slidingWindowMemory: SlidingWindowMemory
-    ): ContextManager = ContextManager(slidingWindowMemory)
+        slidingWindowMemory: SlidingWindowMemory,
+        knowledgeGraphMemory: KnowledgeGraphMemory
+    ): ContextManager = ContextManager(slidingWindowMemory, knowledgeGraphMemory)
 
     @Provides
     @Singleton

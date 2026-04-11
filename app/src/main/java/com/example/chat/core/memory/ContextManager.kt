@@ -5,10 +5,12 @@ import javax.inject.Singleton
 
 /**
  * Manages conversation context across sessions
+ * Integrates sliding window memory and knowledge graph memory
  */
 @Singleton
 class ContextManager @Inject constructor(
-    private val slidingWindowMemory: SlidingWindowMemory
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val knowledgeGraphMemory: KnowledgeGraphMemory
 ) {
     // Long-term memory summary per session
     private val longTermSummaries = mutableMapOf<String, String>()
@@ -92,6 +94,29 @@ class ContextManager @Inject constructor(
         }
 
         return builder.toString()
+    }
+
+    /**
+     * Get enhanced context with knowledge graph information
+     * This provides richer context for LLM by including related memories
+     */
+    suspend fun getEnhancedContext(sessionId: String): EnhancedContext {
+        val baseMessages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
+        return knowledgeGraphMemory.getEnhancedContext(sessionId, baseMessages)
+    }
+
+    /**
+     * Add a message to the knowledge graph memory
+     */
+    suspend fun rememberWithKG(sessionId: String, message: Message) {
+        knowledgeGraphMemory.remember(sessionId, message)
+    }
+
+    /**
+     * Retrieve related memories from knowledge graph
+     */
+    suspend fun retrieveMemories(sessionId: String, query: String, limit: Int = 10): List<MemoryFragment> {
+        return knowledgeGraphMemory.retrieve(sessionId, query, limit)
     }
 }
 
