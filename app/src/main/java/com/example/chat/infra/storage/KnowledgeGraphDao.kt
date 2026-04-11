@@ -53,8 +53,17 @@ interface KnowledgeEntityDao {
     @Query("SELECT COUNT(*) FROM kg_entities WHERE sessionId = :sessionId")
     suspend fun getEntityCount(sessionId: String): Int
 
+    @Query("SELECT COUNT(*) FROM kg_entities")
+    suspend fun getTotalEntityCount(): Int
+
+    @Query("SELECT * FROM kg_entities ORDER BY importance DESC")
+    suspend fun getAllEntities(): List<KnowledgeEntity>
+
     @Query("SELECT * FROM kg_entities WHERE sessionId = :sessionId ORDER BY lastMentionedAt DESC LIMIT 1")
     suspend fun getMostRecentEntity(sessionId: String): KnowledgeEntity?
+
+    @Query("SELECT * FROM kg_entities WHERE sessionId = :sessionId AND name = :name LIMIT 1")
+    suspend fun findBySessionAndName(sessionId: String, name: String): KnowledgeEntity?
 }
 
 /**
@@ -109,8 +118,17 @@ interface KnowledgeRelationDao {
     @Query("SELECT COUNT(*) FROM kg_relations WHERE sessionId = :sessionId")
     suspend fun getRelationCount(sessionId: String): Int
 
+    @Query("SELECT COUNT(*) FROM kg_relations")
+    suspend fun getTotalRelationCount(): Int
+
+    @Query("SELECT * FROM kg_relations ORDER BY confidence DESC")
+    suspend fun getAllRelations(): List<KnowledgeRelation>
+
     @Query("SELECT EXISTS(SELECT 1 FROM kg_relations WHERE sourceEntityId = :sourceId AND targetEntityId = :targetId LIMIT 1)")
     suspend fun relationExists(sourceId: String, targetId: String): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM kg_relations WHERE sourceEntityId = :sourceId AND targetEntityId = :targetId AND relationType = :relationType LIMIT 1)")
+    suspend fun relationExistsWithType(sourceId: String, targetId: String, relationType: RelationType): Boolean
 }
 
 /**
@@ -144,6 +162,12 @@ interface KnowledgeEventDao {
 
     @Query("SELECT COUNT(*) FROM kg_events WHERE sessionId = :sessionId")
     suspend fun getEventCount(sessionId: String): Int
+
+    @Query("SELECT COUNT(*) FROM kg_events")
+    suspend fun getTotalEventCount(): Int
+
+    @Query("SELECT * FROM kg_events ORDER BY importance DESC")
+    suspend fun getAllEvents(): List<KnowledgeEvent>
 }
 
 /**
@@ -190,6 +214,12 @@ interface KnowledgeFactDao {
     @Query("SELECT COUNT(*) FROM kg_facts WHERE sessionId = :sessionId")
     suspend fun getFactCount(sessionId: String): Int
 
+    @Query("SELECT COUNT(*) FROM kg_facts")
+    suspend fun getTotalFactCount(): Int
+
+    @Query("SELECT * FROM kg_facts ORDER BY createdAt DESC")
+    suspend fun getAllFacts(): List<KnowledgeFact>
+
     @Query("SELECT COUNT(*) FROM kg_facts WHERE sessionId = :sessionId AND verified = 1")
     suspend fun getVerifiedFactCount(sessionId: String): Int
 }
@@ -225,4 +255,67 @@ interface KgSessionMetaDao {
 
     @Query("DELETE FROM kg_session_meta WHERE sessionId = :sessionId")
     suspend fun deleteMetaBySession(sessionId: String)
+}
+
+/**
+ * 嵌入向量 DAO
+ */
+@Dao
+interface EmbeddingDao {
+    @Query("SELECT * FROM kg_embeddings WHERE sessionId = :sessionId")
+    suspend fun getEmbeddingsBySession(sessionId: String): List<EntityEmbedding>
+
+    @Query("SELECT * FROM kg_embeddings WHERE entityId = :entityId")
+    suspend fun getEmbedding(entityId: String): EntityEmbedding?
+
+    @Query("SELECT * FROM kg_embeddings WHERE entityId IN (:entityIds)")
+    suspend fun getEmbeddingsByEntityIds(entityIds: List<String>): List<EntityEmbedding>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmbedding(embedding: EntityEmbedding)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmbeddings(embeddings: List<EntityEmbedding>)
+
+    @Query("DELETE FROM kg_embeddings WHERE entityId = :entityId")
+    suspend fun deleteEmbedding(entityId: String)
+
+    @Query("DELETE FROM kg_embeddings WHERE sessionId = :sessionId")
+    suspend fun deleteEmbeddingsBySession(sessionId: String)
+
+    @Query("DELETE FROM kg_embeddings WHERE entityId IN (:entityIds)")
+    suspend fun deleteEmbeddingsByEntityIds(entityIds: List<String>)
+
+    @Query("SELECT COUNT(*) FROM kg_embeddings WHERE sessionId = :sessionId")
+    suspend fun getEmbeddingCount(sessionId: String): Int
+}
+
+/**
+ * 事实向量嵌入 DAO
+ */
+@Dao
+interface FactEmbeddingDao {
+    @Query("SELECT * FROM kg_fact_embeddings WHERE sessionId = :sessionId")
+    suspend fun getEmbeddingsBySession(sessionId: String): List<FactEmbedding>
+
+    @Query("SELECT * FROM kg_fact_embeddings WHERE factId = :factId")
+    suspend fun getEmbedding(factId: String): FactEmbedding?
+
+    @Query("SELECT * FROM kg_fact_embeddings WHERE factId IN (:factIds)")
+    suspend fun getEmbeddingsByFactIds(factIds: List<String>): List<FactEmbedding>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmbedding(embedding: FactEmbedding)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmbeddings(embeddings: List<FactEmbedding>)
+
+    @Query("DELETE FROM kg_fact_embeddings WHERE factId = :factId")
+    suspend fun deleteEmbedding(factId: String)
+
+    @Query("DELETE FROM kg_fact_embeddings WHERE sessionId = :sessionId")
+    suspend fun deleteEmbeddingsBySession(sessionId: String)
+
+    @Query("SELECT COUNT(*) FROM kg_fact_embeddings WHERE sessionId = :sessionId")
+    suspend fun getEmbeddingCount(sessionId: String): Int
 }

@@ -30,6 +30,7 @@ import com.example.chat.ui.mcp.MCPManagerActivity
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -370,6 +371,16 @@ class SettingsActivity : AppCompatActivity() {
             btnOpenTaskRule.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, com.example.chat.ui.task.TaskRuleListActivity::class.java))
             }
+
+            // Open Knowledge Graph Viewer
+            btnOpenKnowledgeGraph.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, KnowledgeGraphViewerActivity::class.java))
+            }
+
+            // Configure ARK API Key
+            btnConfigArkApiKey.setOnClickListener {
+                showArkApiKeyConfigDialog()
+            }
         }
     }
 
@@ -447,7 +458,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("确认清除")
             .setMessage("确定要清除与「${item.roleName}」的聊天记录吗？此操作不可撤销。")
             .setPositiveButton("清除") { _, _ ->
-                kotlinx.coroutines.GlobalScope.launch {
+                kotlinx.coroutines.GlobalScope.launch(Dispatchers.Main) {
                     messageDao.deleteMessagesBySession(item.session.id)
                     showToast("已清除与「${item.roleName}」的聊天记录")
                 }
@@ -759,6 +770,16 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             binding.textCurrentTTSVoice.text = "高冷御姐（默认）"
         }
+
+        // Load ARK API Key status
+        val arkApiKey = secureStorage.arkApiKey
+        if (!arkApiKey.isNullOrBlank()) {
+            binding.textArkApiKeyStatus.text = "已配置"
+            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_accent))
+        } else {
+            binding.textArkApiKeyStatus.text = "未配置"
+            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_text_secondary))
+        }
     }
 
     private fun showDoubaoConfigDialog() {
@@ -785,6 +806,35 @@ class SettingsActivity : AppCompatActivity() {
                     showToast("豆包语音配置已保存")
                 } else {
                     showToast("请填写完整信息")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showArkApiKeyConfigDialog() {
+        val dialogBinding = com.example.chat.databinding.DialogArkApiKeyBinding.inflate(layoutInflater)
+
+        // Pre-fill current value
+        val currentKey = secureStorage.arkApiKey
+        if (!currentKey.isNullOrBlank()) {
+            dialogBinding.editArkApiKey.setText(currentKey)
+        }
+
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setTitle("ARK API Key 配置")
+            .setMessage("用于知识图谱向量语义检索。请输入火山引擎 ARK API Key。")
+            .setView(dialogBinding.root)
+            .setPositiveButton("保存") { _, _ ->
+                val apiKey = dialogBinding.editArkApiKey.text.toString().trim()
+
+                if (apiKey.isNotBlank()) {
+                    secureStorage.arkApiKey = apiKey
+                    binding.textArkApiKeyStatus.text = "已配置"
+                    binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_accent))
+                    showToast("ARK API Key 已保存")
+                } else {
+                    showToast("请输入 API Key")
                 }
             }
             .setNegativeButton("取消", null)

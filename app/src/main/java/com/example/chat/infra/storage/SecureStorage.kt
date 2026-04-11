@@ -208,6 +208,11 @@ class SecureStorage @Inject constructor(
         val voice: String
     )
 
+    // ARK API Key for Embedding Service
+    var arkApiKey: String?
+        get() = encryptedPrefs.getString(KEY_ARK_API_KEY, null)
+        set(value) = encryptedPrefs.edit().putString(KEY_ARK_API_KEY, value).apply()
+
     companion object {
         const val DEFAULT_TTS_VOICE = "zh_female_gaolengyujie_moon_bigtts"
         const val VOICE_GAOLENGYUJIE = "zh_female_gaolengyujie_moon_bigtts"
@@ -229,6 +234,7 @@ class SecureStorage @Inject constructor(
         private const val KEY_DOUBAO_TTS_APP_ID = "doubao_tts_app_id"
         private const val KEY_DOUBAO_TTS_TOKEN = "doubao_tts_token"
         private const val KEY_DOUBAO_TTS_VOICE = "doubao_tts_voice"
+        private const val KEY_ARK_API_KEY = "ark_api_key"
         private const val KEY_CURRENT_ROLE = "current_role"
         private const val KEY_MOMENTS_BACKGROUND_IMAGE = "moments_background_image"
     }

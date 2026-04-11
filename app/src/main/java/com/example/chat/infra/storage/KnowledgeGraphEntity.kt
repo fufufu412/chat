@@ -147,13 +147,15 @@ enum class FactCategory {
         Index(value = ["sessionId"]),
         Index(value = ["subjectEntityId"]),
         Index(value = ["category"]),
-        Index(value = ["createdAt"])
+        Index(value = ["createdAt"]),
+        Index(value = ["contentHash"])  // 哈希索引用于精确去重
     ]
 )
 data class KnowledgeFact(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "sessionId") val sessionId: String,
     @ColumnInfo(name = "content") val content: String,  // 事实内容
+    @ColumnInfo(name = "contentHash") val contentHash: String = "",  // 内容哈希用于精确去重
     @ColumnInfo(name = "subjectEntityId") val subjectEntityId: String?,  // 主语实体
     @ColumnInfo(name = "sourceMessageId") val sourceMessageId: String?,  // 来源消息
     @ColumnInfo(name = "category") val category: FactCategory,  // 分类
@@ -173,4 +175,40 @@ data class KgSessionMeta(
     @ColumnInfo(name = "relationCount") val relationCount: Int = 0,  // 关系数量
     @ColumnInfo(name = "lastMessageId") val lastMessageId: String? = null,  // 最后处理的消息ID
     @ColumnInfo(name = "isEnabled") val isEnabled: Boolean = true  // 是否启用知识图谱
+)
+
+/**
+ * 实体嵌入向量
+ * 用于存储知识图谱实体的向量表示，支持语义检索
+ */
+@Entity(
+    tableName = "kg_embeddings",
+    indices = [
+        Index(value = ["entityId"]),
+        Index(value = ["sessionId"])
+    ]
+)
+data class EntityEmbedding(
+    @PrimaryKey val entityId: String,
+    @ColumnInfo(name = "sessionId") val sessionId: String,
+    @ColumnInfo(name = "textHash") val textHash: String,  // 用于检测文本变化
+    @ColumnInfo(name = "vectorJson") val vectorJson: String,  // 向量序列化为JSON存储
+    @ColumnInfo(name = "dimension") val dimension: Int,  // 向量维度
+    @ColumnInfo(name = "modelName") val modelName: String = "doubao-embedding-vision-251215",  // 嵌入模型名称
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * 事实向量嵌入
+ * 用于语义检索事实内容
+ */
+@Entity(tableName = "kg_fact_embeddings")
+data class FactEmbedding(
+    @PrimaryKey val factId: String,
+    @ColumnInfo(name = "sessionId") val sessionId: String,
+    @ColumnInfo(name = "textHash") val textHash: String,  // 用于检测文本变化
+    @ColumnInfo(name = "vectorJson") val vectorJson: String,  // 向量序列化为JSON存储
+    @ColumnInfo(name = "dimension") val dimension: Int,  // 向量维度
+    @ColumnInfo(name = "modelName") val modelName: String = "doubao-embedding-vision-251215",  // 嵌入模型名称
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
 )

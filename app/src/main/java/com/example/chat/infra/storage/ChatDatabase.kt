@@ -19,9 +19,11 @@ import kotlinx.coroutines.flow.Flow
         KnowledgeRelation::class,
         KnowledgeEvent::class,
         KnowledgeFact::class,
-        KgSessionMeta::class
+        KgSessionMeta::class,
+        EntityEmbedding::class,
+        FactEmbedding::class
     ],
-    version = 7,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -37,6 +39,8 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun knowledgeEventDao(): KnowledgeEventDao
     abstract fun knowledgeFactDao(): KnowledgeFactDao
     abstract fun kgSessionMetaDao(): KgSessionMetaDao
+    abstract fun embeddingDao(): EmbeddingDao
+    abstract fun factEmbeddingDao(): FactEmbeddingDao
 }
 
 /**
