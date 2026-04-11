@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ItemMessageBotBinding
@@ -53,7 +54,55 @@ object ThinkingAnimationHelper {
         }
     }
 
-    fun loadFrames(context: android.content.Context) {
+    fun loadFrames(context: android.content.Context, onLoaded: (() -> Unit)? = null) {
+        if (isLoaded) {
+            onLoaded?.invoke()
+            return
+        }
+        isLoaded = true
+
+        // Load first frame synchronously so animation can start immediately
+        val firstFrameResId = context.resources.getIdentifier("desk_pet_frame_0000", "drawable", context.packageName)
+        if (firstFrameResId != 0) {
+            try {
+                val bitmap = BitmapFactory.decodeResource(context.resources, firstFrameResId)
+                frames.add(bitmap)
+            } catch (e: Exception) {
+                frames.add(null)
+            }
+        } else {
+            frames.add(null)
+        }
+
+        // Load remaining frames in background thread
+        Thread {
+            val frameCount = 35
+            for (i in 1 until frameCount) {
+                val resName = String.format("desk_pet_frame_%04d", i)
+                val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
+                if (resId != 0) {
+                    try {
+                        val bitmap = BitmapFactory.decodeResource(context.resources, resId)
+                        frames.add(bitmap)
+                    } catch (e: Exception) {
+                        frames.add(null)
+                    }
+                } else {
+                    frames.add(null)
+                }
+            }
+            // Notify on main thread when done
+            handler.post {
+                onLoaded?.invoke()
+            }
+        }.start()
+    }
+
+    /**
+     * Synchronous frame loading - blocks until all frames are loaded
+     * Use this for SplashScreen where animation must work immediately
+     */
+    fun loadFramesSync(context: android.content.Context) {
         if (isLoaded) return
         isLoaded = true
         val frameCount = 35
@@ -198,7 +247,14 @@ class ChatMessageAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
+            // 如果是表情包消息（hideTextInBubble=true），隐藏整个气泡；否则显示气泡和文字
             binding.textMessage.text = message.content
+            if (message.hideTextInBubble) {
+                binding.messageBubble.visibility = View.GONE
+            } else {
+                binding.messageBubble.visibility = View.VISIBLE
+                binding.textMessage.visibility = View.VISIBLE
+            }
 
             // Show time only if there's a significant gap (>5 minutes)
             binding.textTime.isVisible = showTimestamp
@@ -228,11 +284,13 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
-                // Load local image
+                // Load local image (supports GIF animation)
                 val uri = android.net.Uri.parse(message.localImageUri)
-                binding.imageUserContent.load(uri) {
-                    crossfade(true)
-                }
+                Glide.with(binding.imageUserContent.context)
+                    .asGif()
+                    .load(uri)
+                    .dontTransform()
+                    .into(binding.imageUserContent)
                 binding.imageUserContent.setOnClickListener {
                     onImageClick?.invoke(message.localImageUri)
                 }
@@ -262,9 +320,41 @@ class ChatMessageAdapter(
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
             // For IMAGE type messages, hide the text bubble and show only image
             val isImageMessage = message.type == "IMAGE"
-            Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, imageUrl=${message.imageUrl}")
-            binding.bubble.visibility = if (isImageMessage) View.GONE else View.VISIBLE
+            val isEmojiMessage = message.type == "EMOJI"
+            Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
+            binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
             binding.textMessage.text = message.content
+
+            // For EMOJI type messages, load and display the GIF sticker
+            if (isEmojiMessage) {
+                if (message.localImageUri != null) {
+                    // Use Glide to load GIF from local cache (same as user emoji)
+                    binding.imageEmojiSticker.visibility = View.VISIBLE
+                    Log.d("ChatMessageAdapter", "Loading emoji from localImageUri: ${message.localImageUri}")
+                    val uri = android.net.Uri.parse(message.localImageUri)
+                    Glide.with(binding.imageEmojiSticker.context)
+                        .asGif()
+                        .load(uri)
+                        .dontTransform()
+                        .into(binding.imageEmojiSticker)
+                } else if (!message.emojis.isNullOrEmpty()) {
+                    // Fallback: load from assets
+                    val stickerName = message.emojis.first()
+                    val fileName = com.example.chat.core.emotion.StickerEmotionMapping.getFileName(stickerName)
+                    if (fileName != null) {
+                        binding.imageEmojiSticker.visibility = View.VISIBLE
+                        val assetUri = "file:///android_asset/emoji/$fileName"
+                        Log.d("ChatMessageAdapter", "Loading emoji from assets: $assetUri")
+                        binding.imageEmojiSticker.load(assetUri) {
+                            crossfade(true)
+                        }
+                    }
+                } else {
+                    binding.imageEmojiSticker.visibility = View.GONE
+                }
+            } else {
+                binding.imageEmojiSticker.visibility = View.GONE
+            }
 
             // Bot avatar
             if (botAvatarPath != null) {

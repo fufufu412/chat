@@ -234,9 +234,9 @@
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/miku_button_secondary"
-                    android:contentDescription="Attach Image"
+                    android:contentDescription="Attach"
                     android:padding="10dp"
-                    android:src="@drawable/ic_image"
+                    android:src="@drawable/ic_add"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="@id/editTextInput"
@@ -304,6 +304,100 @@
                     app:tint="@color/miku_white" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <!-- Expand Menu Container (图片/表情包选项) -->
+            <LinearLayout
+                android:id="@+id/expandMenuContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:padding="12dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:id="@+id/btnSelectImage"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/miku_button_secondary"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_image"
+                        app:tint="@color/miku_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="图片"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnSelectEmoji"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/miku_button_secondary"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_emoji"
+                        app:tint="@color/miku_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="表情包"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- Emoji Sticker Picker Container -->
+            <LinearLayout
+                android:id="@+id/emojiPickerContainer"
+                android:layout_width="match_parent"
+                android:layout_height="200dp"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:orientation="vertical"
+                android:padding="8dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="表情包"
+                    android:textColor="@color/miku_primary"
+                    android:textSize="14sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerEmojiStickers"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+            </LinearLayout>
 
         </LinearLayout>
 

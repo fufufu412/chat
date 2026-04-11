@@ -26,13 +26,15 @@ class SplashActivity : AppCompatActivity() {
 
         val animationView = findViewById<ImageView>(R.id.splashAnimation)
 
-        // Load and start desk pet animation
-        ThinkingAnimationHelper.loadFrames(this)
+        // Load frames synchronously (this is fine for SplashScreen which has 2 seconds to load)
+        ThinkingAnimationHelper.loadFramesSync(this)
         ThinkingAnimationHelper.startAnimation(animationView)
 
         // Preload contact list in background
         lifecycleScope.launch {
             contactCache.preloadContacts()
+            // Preload emoji stickers to cache
+            EmojiStickerLoader.preloadAllStickers(this@SplashActivity)
         }
 
         // Navigate after 2 seconds

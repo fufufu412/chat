@@ -1,7 +1,11 @@
 package com.example.chat.ui.chat
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.example.chat.core.emotion.EmotionAnalyzer
+import com.example.chat.core.emotion.EmotionMatcher
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentType
@@ -41,7 +45,9 @@ class ChatViewModel @Inject constructor(
     private val secureStorage: SecureStorage,
     private val mcpManager: MCPManager,
     private val messageDao: MessageDao,
-    private val sessionDao: SessionDao
+    private val sessionDao: SessionDao,
+    private val emotionAnalyzer: EmotionAnalyzer,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -117,7 +123,7 @@ class ChatViewModel @Inject constructor(
 
     fun onEvent(event: ChatUiEvent) {
         when (event) {
-            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUri)
+            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUri, event.hideTextInBubble)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
@@ -133,10 +139,12 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.ToggleToolsPanel -> toggleToolsPanel()
             ChatUiEvent.RefreshTools -> refreshTools()
             ChatUiEvent.ToggleSpeaker -> toggleSpeaker()
+            ChatUiEvent.ToggleExpandMenu -> { /* Handled in Activity */ }
+            ChatUiEvent.ToggleEmojiPicker -> { /* Handled in Activity */ }
         }
     }
 
-    private fun sendMessage(text: String, imageUri: String? = null) {
+    private fun sendMessage(text: String, imageUri: String? = null, hideTextInBubble: Boolean = false) {
         viewModelScope.launch {
             // Immediately show loading state
             _uiState.update {
@@ -181,7 +189,8 @@ class ChatViewModel @Inject constructor(
                 type = messageType,
                 content = text,
                 timestamp = userMessage.timestamp,
-                localImageUri = imageUri
+                localImageUri = imageUri,
+                hideTextInBubble = hideTextInBubble
             )
             _uiState.update {
                 it.copy(
@@ -334,6 +343,55 @@ class ChatViewModel @Inject constructor(
                     val result = ttsService.speak(finalResponse.text, TTSParams(voiceName = voiceName))
                     if (result.isFailure) {
                         android.util.Log.e("ChatViewModel", "TTS speak failed: ${result.exceptionOrNull()?.message}")
+                    }
+                }
+
+                // Async emotion analysis and auto-send emoji (after response is returned)
+                if (preferencesStorage.autoSendEmojiEnabled && finalResponse is Response.TextResponse) {
+                    viewModelScope.launch {
+                        try {
+                            val emotionResult = emotionAnalyzer.analyze(finalResponse.text)
+                            if (emotionResult.shouldTrigger()) {
+                                val matchedStickerName = EmotionMatcher.findBestMatch(emotionResult)
+                                if (matchedStickerName != null) {
+                                    // Get fileName from sticker name
+                                    val fileName = com.example.chat.core.emotion.StickerEmotionMapping.getFileName(matchedStickerName)
+                                    if (fileName != null) {
+                                        android.util.Log.d("ChatViewModel", "Auto-sending emoji: $matchedStickerName, fileName: $fileName")
+                                        // Create emoji sticker object
+                                        val sticker = EmojiSticker(
+                                            id = matchedStickerName.hashCode().toString(),
+                                            name = matchedStickerName,
+                                            fileName = fileName
+                                        )
+                                        // Copy to cache
+                                        val cacheUri = EmojiStickerLoader.copyToCache(appContext, sticker)
+                                        if (cacheUri != null) {
+                                            // Create and send emoji message
+                                            val emojiMessageId = UUID.randomUUID().toString()
+                                            val emojiBotMessage = ChatUiMessage(
+                                                id = emojiMessageId,
+                                                sender = Sender.BOT,
+                                                type = "EMOJI",
+                                                content = matchedStickerName,
+                                                timestamp = System.currentTimeMillis(),
+                                                hideTextInBubble = true,
+                                                localImageUri = cacheUri.toString(),
+                                                emojis = listOf(matchedStickerName)
+                                            )
+                                            // Add to UI
+                                            _uiState.update {
+                                                it.copy(messages = it.messages + emojiBotMessage)
+                                            }
+                                            // Persist emoji message
+                                            saveMessage(emojiBotMessage)
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.e("ChatViewModel", "Auto emoji failed: ${e.message}")
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -729,7 +787,8 @@ class ChatViewModel @Inject constructor(
                     content = entity.content,
                     timestamp = entity.timestamp,
                     imageUrl = metadata["imageUrl"],
-                    localImageUri = metadata["localImageUri"]
+                    localImageUri = metadata["localImageUri"],
+                    hideTextInBubble = metadata["hideTextInBubble"] == "true"
                 )
             }
             _uiState.update { it.copy(messages = messages) }
@@ -784,6 +843,9 @@ class ChatViewModel @Inject constructor(
             }
             if (message.localImageUri != null) {
                 metadataMap["localImageUri"] = message.localImageUri
+            }
+            if (message.hideTextInBubble) {
+                metadataMap["hideTextInBubble"] = "true"
             }
             val metadata = if (metadataMap.isNotEmpty()) {
                 com.google.gson.Gson().toJson(metadataMap)

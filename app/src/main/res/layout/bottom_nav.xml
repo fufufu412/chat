@@ -64,6 +64,34 @@
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- 朋友圈 Tab -->
+    <LinearLayout
+        android:id="@+id/tabMoments"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/iconMoments"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_moments"
+            android:contentDescription="朋友圈" />
+
+        <TextView
+            android:id="@+id/textMoments"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="朋友圈"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
     <!-- 我 Tab -->
     <LinearLayout
         android:id="@+id/tabMe"

@@ -39,6 +39,11 @@ class IntentLLMRecognizer @Inject constructor(
 ${intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }}
 ${if (toolsInfo.isNotEmpty()) "\n\n可用工具（当用户请求使用这些工具时，优先识别为MCP_INVOKE）：\n$toolsInfo" else ""}
 
+重要说明：
+- 发送或回复表情包（如"委屈伤心到哭的表情"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE
+- 只有明确请求"生成一张图片"、"画一张图"，用户想看你的穿搭或是现在在干嘛时才是IMAGE_GENERATE
+- 表情包是预设好的图片，不是AI生成的
+
 请以JSON格式返回结果，格式如下：
 {
     "intent": "意图类型",
@@ -222,8 +227,8 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具（当用户请求使用这些工
 
     private fun getIntentDescription(intent: IntentType): String {
         return when (intent) {
-            IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具"
-            IntentType.IMAGE_GENERATE -> "请求生成图片，如，你有没有XX时候的图片，宝宝，看看你今天的状态，等需要展示你自己的形象的询问"
+            IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如“委屈伤心到哭的表情”）或回复表情包都归类为CHAT"
+            IntentType.IMAGE_GENERATE -> "请求生成图片，如，你有没有XX时候的图片，宝宝，看看你今天的状态，等需要展示你自己的形象的询问，但是不包含发送或回复表情包的场景"
             IntentType.VOICE_INPUT -> "语音相关输入"
             IntentType.SYSTEM_COMMAND -> "系统命令或设置请求"
             IntentType.MCP_INVOKE -> "调用MCP工具，如搜索、查天气、路径规划，打开网页等，具体参考提供给你的tool列表"

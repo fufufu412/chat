@@ -28,6 +28,21 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
+        <!-- 相机按钮（朋友圈发布） -->
+        <ImageView
+            android:id="@+id/iconCamera"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="发布朋友圈"
+            android:padding="4dp"
+            android:src="@drawable/ic_camera"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:tint="@color/miku_primary_dark" />
+
         <!-- 文字+按钮，无边框 -->
         <LinearLayout
             android:id="@+id/btnAdd"
@@ -75,6 +90,14 @@
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="4dp" />
+
+        <!-- 朋友圈内容 -->
+        <include
+            android:id="@+id/momentsContent"
+            layout="@layout/activity_moments"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
 
         <!-- 我界面 -->
         <include

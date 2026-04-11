@@ -230,6 +230,7 @@ class SecureStorage @Inject constructor(
         private const val KEY_DOUBAO_TTS_TOKEN = "doubao_tts_token"
         private const val KEY_DOUBAO_TTS_VOICE = "doubao_tts_voice"
         private const val KEY_CURRENT_ROLE = "current_role"
+        private const val KEY_MOMENTS_BACKGROUND_IMAGE = "moments_background_image"
     }
 
     fun clearAll() {
@@ -250,6 +251,10 @@ class SecureStorage @Inject constructor(
             emptyList()
         }
     }
+
+    var momentsBackgroundImage: String?
+        get() = encryptedPrefs.getString(KEY_MOMENTS_BACKGROUND_IMAGE, null)
+        set(value) = encryptedPrefs.edit().putString(KEY_MOMENTS_BACKGROUND_IMAGE, value).apply()
 }
 
 /**
@@ -328,6 +333,11 @@ class PreferencesStorage @Inject constructor(
         }
     }
 
+    // 自动发送表情包功能开关
+    var autoSendEmojiEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SEND_EMOJI, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SEND_EMOJI, value).apply()
+
     companion object {
         const val MAX_RECURSIONS_EASY = 0    // 干简单活
         const val MAX_RECURSIONS_MEDIUM = 1  // 有点难的东东
@@ -350,6 +360,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_USER_NICKNAME = "user_nickname"
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+        private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
     }
 
     var userAvatarPath: String?

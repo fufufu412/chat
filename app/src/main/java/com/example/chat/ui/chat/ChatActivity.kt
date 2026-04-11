@@ -28,6 +28,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
@@ -132,6 +133,30 @@ class ChatActivity : AppCompatActivity() {
         })
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 点击空白区域收起展开的菜单和表情包选择器
+        if (ev.action == MotionEvent.ACTION_DOWN) {
+            val expandMenu = binding.expandMenuContainer
+            val emojiPicker = binding.emojiPickerContainer
+
+            // 如果展开菜单或表情包选择器可见，检查点击位置
+            if (expandMenu.isVisible || emojiPicker.isVisible) {
+                val touchY = ev.y
+                val inputArea = binding.inputAreaContainer
+                val inputTop = inputArea.top
+
+                android.util.Log.d("ChatActivity", "dispatchTouchEvent: touchY=$touchY, inputTop=$inputTop")
+
+                // 如果点击在输入区域之上（空白区域），收起菜单
+                if (touchY < inputTop) {
+                    hideExpandMenu()
+                    hideEmojiPicker()
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     private fun setupWindowInsets() {
         // 监听键盘：在 decor view 上监听 global layout 变化
@@ -181,6 +206,14 @@ class ChatActivity : AppCompatActivity() {
                     sendMessage()
                     true
                 } else false
+            }
+
+            // 点击输入框时收起展开的菜单和表情包选择器
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    hideExpandMenu()
+                    hideEmojiPicker()
+                }
             }
         }
 
@@ -234,9 +267,21 @@ class ChatActivity : AppCompatActivity() {
 
         // Menu button - removed, back key handles navigation
 
-        // Image attachment button
+        // + button - toggle expand menu
         binding.btnAttachImage.setOnClickListener {
+            toggleExpandMenu()
+        }
+
+        // Expand menu - select image
+        binding.btnSelectImage.setOnClickListener {
+            hideExpandMenu()
             imagePickerLauncher.launch("image/*")
+        }
+
+        // Expand menu - select emoji sticker
+        binding.btnSelectEmoji.setOnClickListener {
+            hideExpandMenu()
+            showEmojiPicker()
         }
 
         // Remove image button
@@ -249,6 +294,9 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleToolsPanel)
             true
         }
+
+        // Remove the old long click listener on attach button (tools panel is now separate)
+        // Tools toggle is now handled differently
 
         // Refresh tools button
         binding.btnRefreshTools.setOnClickListener {
@@ -279,6 +327,73 @@ class ChatActivity : AppCompatActivity() {
         binding.imagePreviewContainer.isVisible = false
         binding.imagePreview.setImageDrawable(null)
         updateSendButtonState()
+    }
+
+    // Expand menu state
+    private var isExpandMenuVisible = false
+
+    private fun toggleExpandMenu() {
+        if (isExpandMenuVisible) {
+            hideExpandMenu()
+        } else {
+            showExpandMenu()
+        }
+    }
+
+    private fun showExpandMenu() {
+        isExpandMenuVisible = true
+        binding.expandMenuContainer.isVisible = true
+        hideEmojiPicker()
+    }
+
+    private fun hideExpandMenu() {
+        isExpandMenuVisible = false
+        binding.expandMenuContainer.isVisible = false
+    }
+
+    // Emoji picker state
+    private var isEmojiPickerVisible = false
+    private var emojiStickerAdapter: EmojiStickerAdapter? = null
+
+    private fun showEmojiPicker() {
+        if (isEmojiPickerVisible) {
+            hideEmojiPicker()
+            return
+        }
+
+        isEmojiPickerVisible = true
+        binding.emojiPickerContainer.isVisible = true
+
+        // Load emoji stickers if not already loaded
+        if (emojiStickerAdapter == null) {
+            val stickers = EmojiStickerLoader.loadStickersFromAssets(this)
+            emojiStickerAdapter = EmojiStickerAdapter(stickers) { sticker ->
+                onEmojiStickerSelected(sticker)
+            }
+            binding.recyclerEmojiStickers.apply {
+                layoutManager = GridLayoutManager(this@ChatActivity, 6)
+                adapter = emojiStickerAdapter
+            }
+        }
+    }
+
+    private fun hideEmojiPicker() {
+        isEmojiPickerVisible = false
+        binding.emojiPickerContainer.isVisible = false
+    }
+
+    private fun onEmojiStickerSelected(sticker: EmojiSticker) {
+        // Copy emoji sticker to cache and send directly
+        lifecycleScope.launch {
+            val cacheUri = EmojiStickerLoader.copyToCache(this@ChatActivity, sticker)
+            if (cacheUri != null) {
+                // 发送表情包：text 是 sticker.name（发送给大模型），hideTextInBubble=true（气泡中不显示文字）
+                viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, cacheUri.toString(), hideTextInBubble = true))
+                hideEmojiPicker()
+            } else {
+                Snackbar.make(binding.root, "表情包发送失败", Snackbar.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun updateSendButtonState() {

@@ -20,6 +20,7 @@ import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
+import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
@@ -233,4 +234,11 @@ object AppModule {
         bitmapCache: BitmapCache,
         gson: Gson
     ): ImageGenerationService = DoubaoImageService(context, bitmapCache, gson)
+
+    // Location
+    @Provides
+    @Singleton
+    fun provideLocationManager(
+        @ApplicationContext context: Context
+    ): LocationManager = LocationManager(context)
 }

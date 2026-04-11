@@ -24,6 +24,7 @@
 
     <!-- Background Colors -->
     <color name="miku_bg">#F0FAF8</color>
+    <color name="miku_background">#F5FBFA</color>
     <color name="miku_bg_dark">#1A2A28</color>
     <color name="miku_surface">#FFFFFF</color>
     <color name="miku_surface_rounded">#FFFFFF</color>

@@ -29,8 +29,11 @@ import com.example.chat.infra.cache.ContactItem
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.ui.chat.ChatActivity
+import com.example.chat.ui.moments.MomentsAdapter
+import com.example.chat.ui.moments.MomentsItem
 import com.example.chat.ui.official.OfficialAccountChatActivity
 import com.example.chat.ui.settings.ProviderAdapter
 import com.example.chat.ui.settings.SettingsActivity
@@ -43,6 +46,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import androidx.core.view.isEmpty
 
 // 通讯录混合列表项
 sealed class ContactListItem {
@@ -64,6 +68,9 @@ class RoleConfigActivity : AppCompatActivity() {
 
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
+
+    @Inject
+    lateinit var secureStorage: SecureStorage
 
     @Inject
     lateinit var sessionDao: SessionDao
@@ -123,6 +130,41 @@ class RoleConfigActivity : AppCompatActivity() {
         }
     }
 
+    // 朋友圈背景图选择器
+    private val backgroundPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { selectedUri ->
+            lifecycleScope.launch {
+                val backgroundPath = copyBackgroundToInternalStorage(selectedUri)
+                if (backgroundPath != null) {
+                    secureStorage.momentsBackgroundImage = backgroundPath
+                    // 背景图现在由 RecyclerView Header 管理，下次切换到朋友圈 Tab 时会自动更新
+                }
+            }
+        }
+    }
+
+    private suspend fun copyBackgroundToInternalStorage(uri: Uri): String? {
+        return try {
+            val inputStream = contentResolver.openInputStream(uri) ?: return null
+            val backgroundDir = File(filesDir, "moments")
+            if (!backgroundDir.exists()) {
+                backgroundDir.mkdirs()
+            }
+            val backgroundFile = File(backgroundDir, "${UUID.randomUUID()}.jpg")
+            backgroundFile.outputStream().use { outputStream ->
+                inputStream.use { inputStream2 ->
+                    inputStream2.copyTo(outputStream)
+                }
+            }
+            backgroundFile.absolutePath
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     private suspend fun copyAvatarToInternalStorage(uri: Uri): String? {
         return try {
             val inputStream = contentResolver.openInputStream(uri) ?: return null
@@ -156,6 +198,12 @@ class RoleConfigActivity : AppCompatActivity() {
     private fun setupUI() {
         binding.btnAdd.setOnClickListener {
             createNewRole()
+        }
+
+        // 相机按钮 - 发布朋友圈
+        binding.iconCamera.setOnClickListener {
+            val intent = Intent(this, com.example.chat.ui.moments.PublishMomentsActivity::class.java)
+            startActivity(intent)
         }
 
         binding.recyclerContacts.layoutManager = LinearLayoutManager(this)
@@ -206,7 +254,7 @@ class RoleConfigActivity : AppCompatActivity() {
     private fun handleSidebarTouch(y: Float, action: Int) {
         val sidebarContainer = binding.sidebarContainer ?: return
         if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_MOVE || action == android.view.MotionEvent.ACTION_HOVER_MOVE) {
-            if (sidebarContainer.childCount == 0) return
+            if (sidebarContainer.isEmpty()) return
             val itemHeight = sidebarContainer.height.toFloat() / sidebarContainer.childCount
             if (itemHeight <= 0) return
             val index = (y / itemHeight).toInt().coerceIn(0, sidebarContainer.childCount - 1)
@@ -269,6 +317,91 @@ class RoleConfigActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupMomentsContent() {
+        val momentsBinding = binding.momentsContent
+        val recyclerMoments = momentsBinding.recyclerMoments
+
+        // 获取用户信息
+        val userNickname = preferencesStorage.userNickname ?: "我"
+        val userAvatar = preferencesStorage.userAvatarPath
+        val backgroundImage = secureStorage.momentsBackgroundImage
+
+        recyclerMoments.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+
+        // 加载朋友圈数据（包含 Header，Header 会随内容滚动）
+        val items = buildMomentsData(userNickname, userAvatar, backgroundImage)
+        recyclerMoments.adapter = MomentsAdapter(
+            items,
+            onHeaderBackgroundClick = { backgroundPickerLauncher.launch("image/*") },
+            onLikeClick = { post -> Toast.makeText(this, "点赞功能待实现", Toast.LENGTH_SHORT).show() },
+            onCommentClick = { post -> Toast.makeText(this, "评论功能待实现", Toast.LENGTH_SHORT).show() }
+        )
+    }
+
+    private fun buildMomentsData(nickname: String, avatar: String?, backgroundImage: String?): List<MomentsItem> {
+        val items = mutableListOf<MomentsItem>()
+
+        // 添加头部（随内容滚动）
+        items.add(MomentsItem.Header(
+            backgroundImage = backgroundImage,
+            avatar = avatar,
+            nickname = nickname
+        ))
+
+        // 模拟朋友圈帖子数据
+        items.add(MomentsItem.Post(
+            id = "1",
+            userId = "user1",
+            userName = "张三",
+            userAvatar = null,
+            content = "今天天气真好！出门散散步，感受春天的气息。",
+            images = listOf(
+                "https://picsum.photos/200/200?random=1",
+                "https://picsum.photos/200/200?random=2",
+                "https://picsum.photos/200/200?random=3"
+            ),
+            timestamp = System.currentTimeMillis() - 300000,
+            likes = listOf("李四", "王五"),
+            comments = listOf(
+                MomentsItem.Comment("c1", "user2", "李四", "天气确实不错！", 0),
+                MomentsItem.Comment("c2", "user3", "王五", "春天来了", 0)
+            )
+        ))
+
+        items.add(MomentsItem.Post(
+            id = "2",
+            userId = "user2",
+            userName = "李四",
+            userAvatar = null,
+            content = "分享一组美食图片，看着都饿了！",
+            images = listOf(
+                "https://picsum.photos/200/200?random=4",
+                "https://picsum.photos/200/200?random=5"
+            ),
+            timestamp = System.currentTimeMillis() - 3600000,
+            likes = listOf("张三"),
+            comments = listOf(
+                MomentsItem.Comment("c3", "user1", "张三", "看着好想吃啊", 0)
+            )
+        ))
+
+        items.add(MomentsItem.Post(
+            id = "3",
+            userId = "user3",
+            userName = "王五",
+            userAvatar = null,
+            content = "周末愉快！看了场电影，很不错推荐给大家。",
+            images = emptyList(),
+            video = "https://example.com/video.mp4",
+            videoThumbnail = "https://picsum.photos/200/150?random=6",
+            timestamp = System.currentTimeMillis() - 86400000,
+            likes = emptyList(),
+            comments = emptyList()
+        ))
+
+        return items
+    }
+
     private fun showClearChatDialog() {
         AlertDialog.Builder(this, R.style.PixelDialog)
             .setTitle("清除聊天")
@@ -293,6 +426,11 @@ class RoleConfigActivity : AppCompatActivity() {
             switchTab(Tab.CONTACTS)
         }
 
+        // 朋友圈 Tab
+        bottomNav.tabMoments.setOnClickListener {
+            switchTab(Tab.MOMENTS)
+        }
+
         // 我 Tab
         bottomNav.tabMe.setOnClickListener {
             switchTab(Tab.ME)
@@ -303,7 +441,7 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private enum class Tab {
-        MESSAGE, CONTACTS, ME
+        MESSAGE, CONTACTS, MOMENTS, ME
     }
 
     private fun switchTab(tab: Tab) {
@@ -316,6 +454,8 @@ class RoleConfigActivity : AppCompatActivity() {
         bottomNav.textMessage.setTextColor(if (tab == Tab.MESSAGE) mikuPrimary else mikuTextSecondary)
         bottomNav.iconContacts.setColorFilter(if (tab == Tab.CONTACTS) mikuPrimary else mikuTextSecondary)
         bottomNav.textContacts.setTextColor(if (tab == Tab.CONTACTS) mikuPrimary else mikuTextSecondary)
+        bottomNav.iconMoments.setColorFilter(if (tab == Tab.MOMENTS) mikuPrimary else mikuTextSecondary)
+        bottomNav.textMoments.setTextColor(if (tab == Tab.MOMENTS) mikuPrimary else mikuTextSecondary)
         bottomNav.iconMe.setColorFilter(if (tab == Tab.ME) mikuPrimary else mikuTextSecondary)
         bottomNav.textMe.setTextColor(if (tab == Tab.ME) mikuPrimary else mikuTextSecondary)
 
@@ -324,25 +464,41 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textTitle.text = "信息"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.VISIBLE
+                binding.iconCamera.visibility = android.view.View.GONE
                 binding.sidebarContainer.visibility = android.view.View.GONE
                 binding.meContent.root.visibility = android.view.View.GONE
+                binding.momentsContent.root.visibility = android.view.View.GONE
                 loadContactsForMessage()
             }
             Tab.CONTACTS -> {
                 binding.textTitle.text = "通讯录"
                 binding.recyclerContacts.visibility = android.view.View.VISIBLE
                 binding.btnAdd.visibility = android.view.View.GONE
+                binding.iconCamera.visibility = android.view.View.GONE
                 binding.sidebarContainer.visibility = android.view.View.VISIBLE
                 binding.meContent.root.visibility = android.view.View.GONE
+                binding.momentsContent.root.visibility = android.view.View.GONE
                 setupSidebar() // 确保侧边栏正确初始化
                 loadContactsForContacts()
+            }
+            Tab.MOMENTS -> {
+                binding.textTitle.text = "朋友圈"
+                binding.recyclerContacts.visibility = android.view.View.GONE
+                binding.btnAdd.visibility = android.view.View.GONE
+                binding.iconCamera.visibility = android.view.View.VISIBLE
+                binding.sidebarContainer.visibility = android.view.View.GONE
+                binding.meContent.root.visibility = android.view.View.GONE
+                binding.momentsContent.root.visibility = android.view.View.VISIBLE
+                setupMomentsContent()
             }
             Tab.ME -> {
                 binding.textTitle.text = "我"
                 binding.recyclerContacts.visibility = android.view.View.GONE
                 binding.btnAdd.visibility = android.view.View.GONE
+                binding.iconCamera.visibility = android.view.View.GONE
                 binding.sidebarContainer.visibility = android.view.View.GONE
                 binding.meContent.root.visibility = android.view.View.VISIBLE
+                binding.momentsContent.root.visibility = android.view.View.GONE
                 setupMeContent()
             }
         }
@@ -710,7 +866,10 @@ class RoleConfigActivity : AppCompatActivity() {
                     val intent = Intent(this@RoleConfigActivity, ChatActivity::class.java)
                     startActivity(intent)
                     overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
-                    finish() // Finish RoleConfigActivity for smoother transition
+                    // Delay finish to allow transition animation to properly start
+                    binding.root.postDelayed({
+                        finish()
+                    }, 100)
                 }
 
                 // Long press to show options

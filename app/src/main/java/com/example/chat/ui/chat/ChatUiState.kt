@@ -54,14 +54,15 @@ data class ChatUiMessage(
     val imageUrl: String? = null,      // Remote image URL (from AI response)
     val localImageUri: String? = null, // Local image URI (user attached)
     val emojis: List<String>? = null,
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val hideTextInBubble: Boolean = false  // 表情包消息时隐藏气泡中的文本，只显示图片
 )
 
 /**
  * UI Event
  */
 sealed class ChatUiEvent {
-    data class SendMessage(val text: String, val imageUri: String? = null) : ChatUiEvent()
+    data class SendMessage(val text: String, val imageUri: String? = null, val hideTextInBubble: Boolean = false) : ChatUiEvent()
     data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
     data class SendImage(val imageUri: String) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()
@@ -77,4 +78,6 @@ sealed class ChatUiEvent {
     data object ToggleToolsPanel : ChatUiEvent()
     data object RefreshTools : ChatUiEvent()
     data object ToggleSpeaker : ChatUiEvent()
+    data object ToggleExpandMenu : ChatUiEvent()  // 展开/收起 + 按钮菜单
+    data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
 }

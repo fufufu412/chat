@@ -94,6 +94,9 @@ dependencies {
     // Coil
     implementation(libs.coil.compose)
 
+    // Glide (for GIF support from assets)
+    implementation(libs.glide)
+
     // DataStore
     implementation(libs.androidx.datastore.preferences)
 
@@ -108,6 +111,10 @@ dependencies {
 
     // Gson
     implementation(libs.gson)
+
+    // 高德地图定位 SDK (Maven 方式，需要同时引入基础库)
+    implementation("com.amap.api:3dmap:9.0.0")
+    implementation("com.amap.api:location:6.0.0")
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)

@@ -611,20 +611,6 @@ class DefaultResponseGenerator @Inject constructor(
         )
     }
 
-    private fun generateEmojiResponse(request: GenerationRequest): Response {
-        val sentiment = request.intent.sentiment
-        val emojis = when (sentiment) {
-            com.example.chat.core.intent.Sentiment.POSITIVE -> listOf("😄", "🎉", "👍")
-            com.example.chat.core.intent.Sentiment.NEGATIVE -> listOf("😢", "😔", "😞")
-            com.example.chat.core.intent.Sentiment.MIXED -> listOf("🤔", "😐")
-            else -> listOf("😊", "🙂")
-        }
-        return Response.EmojiResponse(
-            emojis = emojis,
-            metadata = ResponseMetadata()
-        )
-    }
-
     /**
      * Send tool execution results back to LLM and get final response
      * This implements the second round-trip for MCP tool calling:

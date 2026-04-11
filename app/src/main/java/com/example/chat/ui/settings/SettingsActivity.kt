@@ -149,6 +149,9 @@ class SettingsActivity : AppCompatActivity() {
             switchIntentLLM.isChecked = preferencesStorage.intentRecognitionEnabled
             loadIntentRecognitionSettings()
 
+            // Auto Send Emoji Settings
+            switchAutoSendEmoji.isChecked = preferencesStorage.autoSendEmojiEnabled
+
             // Image Generation Settings
             loadImageGenerationSettings()
 
@@ -304,6 +307,11 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.intentRecognitionEnabled = isChecked
             }
 
+            // Auto Send Emoji toggle
+            switchAutoSendEmoji.setOnCheckedChangeListener { _, isChecked ->
+                preferencesStorage.autoSendEmojiEnabled = isChecked
+            }
+
             // Intent LLM configuration
             btnConfigIntentLLM.setOnClickListener {
                 showIntentLLMConfigDialog()
@@ -327,6 +335,13 @@ class SettingsActivity : AppCompatActivity() {
             // Avatar Upload
             btnUploadAvatar.setOnClickListener {
                 avatarPickerLauncher.launch("image/*")
+            }
+
+            // Smart Emoji - Expand/Collapse
+            headerEmoji.setOnClickListener {
+                val isVisible = contentEmoji.isVisible
+                contentEmoji.isVisible = !isVisible
+                iconExpandEmoji.rotation = if (isVisible) 0f else 180f
             }
 
             // Data Management - Expand/Collapse
