@@ -1,7 +1,11 @@
 package com.example.chat.core.memory
 
 import android.util.Log
+import com.example.chat.core.protocol.APIMessage
+import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.*
+import com.example.chat.core.role.ModelConfig
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,11 +56,32 @@ class KnowledgeGraphExtractor @Inject constructor(
     private val relationDao: KnowledgeRelationDao,
     private val factDao: KnowledgeFactDao,
     private val eventDao: KnowledgeEventDao,
-    private val metaDao: KgSessionMetaDao
+    private val metaDao: KgSessionMetaDao,
+    private val preferencesStorage: PreferencesStorage,
+    private val secureStorage: SecureStorage
 ) {
     companion object {
         private const val TAG = "KnowledgeGraphExtractor"
-        private const val EXTRACTION_BATCH_SIZE = 10  // 每N条消息触发一次抽取
+        private const val EXTRACTION_MODEL = "doubao-seed-2-0-pro-260215"
+    }
+
+    /**
+     * LLM connector - created on demand
+     */
+    private fun createLLMConnector(): com.example.chat.infra.llm.LLMConnector {
+        val currentProvider = preferencesStorage.currentProvider
+        val currentBaseUrl = preferencesStorage.currentBaseUrl
+            ?: getDefaultBaseUrl(currentProvider)
+        val apiKey = secureStorage.getModelApiKey(currentProvider) ?: ""
+        val modelId = if (!preferencesStorage.currentModelId.isNullOrEmpty()) preferencesStorage.currentModelId!! else EXTRACTION_MODEL
+
+        val modelConfig = ModelConfig(
+            provider = currentProvider,
+            baseUrl = currentBaseUrl,
+            apiKey = apiKey,
+            modelId = modelId
+        )
+        return LLMProviderFactory.create(currentProvider, modelConfig)
     }
 
     /**
@@ -135,13 +160,54 @@ $conversation
     }
 
     /**
-     * 调用LLM进行抽取（需要外部实现）
-     * 这里定义接口，实际调用由ResponseGenerator或专门的LLM服务完成
+     * 调用LLM进行抽取
      */
-    private fun callLLMForExtraction(prompt: String): ExtractionResult {
-        // TODO: 实际实现需要调用LLM API
-        // 目前返回空结果，后续集成时实现
-        return ExtractionResult(emptyList(), emptyList(), emptyList(), emptyList())
+    private suspend fun callLLMForExtraction(prompt: String): ExtractionResult {
+        return try {
+            val connector = createLLMConnector()
+            val currentProvider = preferencesStorage.currentProvider
+            val currentBaseUrl = preferencesStorage.currentBaseUrl
+                ?: getDefaultBaseUrl(currentProvider)
+            val apiKey = secureStorage.getModelApiKey(currentProvider) ?: ""
+            val modelId = if (!preferencesStorage.currentModelId.isNullOrEmpty()) preferencesStorage.currentModelId!! else EXTRACTION_MODEL
+
+            if (apiKey.isEmpty()) {
+                Log.w(TAG, "No API key available for extraction")
+                return ExtractionResult(emptyList(), emptyList(), emptyList(), emptyList())
+            }
+
+            val request = ChatCompletionRequest(
+                model = modelId,
+                messages = listOf(APIMessage(role = "user", content = prompt)),
+                stream = false,
+                temperature = 0.3f,
+                maxTokens = 4000,
+                apiKey = apiKey,
+                url = currentBaseUrl
+            )
+
+            val result = connector.complete(request)
+
+            result.fold(
+                onSuccess = { response ->
+                    val textContent = response.choices.firstOrNull()?.message?.content
+                    if (!textContent.isNullOrEmpty()) {
+                        Log.d(TAG, "Extraction LLM response: ${textContent.take(500)}...")
+                        parseExtractionResult(textContent)
+                    } else {
+                        Log.w(TAG, "Empty response from LLM")
+                        ExtractionResult(emptyList(), emptyList(), emptyList(), emptyList())
+                    }
+                },
+                onFailure = { error ->
+                    Log.e(TAG, "LLM call failed: ${error.message}")
+                    ExtractionResult(emptyList(), emptyList(), emptyList(), emptyList())
+                }
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Extraction failed: ${e.message}")
+            ExtractionResult(emptyList(), emptyList(), emptyList(), emptyList())
+        }
     }
 
     /**
@@ -235,7 +301,6 @@ $conversation
     }
 
     private fun parseTimestamp(timeStr: String?): Long? {
-        // 简单的日期解析，后续可以增强
         return null
     }
 
@@ -250,7 +315,7 @@ $conversation
         val timestamp = System.currentTimeMillis()
 
         // 保存实体
-        val entityIdMap = mutableMapOf<String, String>()  // name -> id
+        val entityIdMap = mutableMapOf<String, String>()
         val entities = result.entities.distinctBy { it.name }.map { extracted ->
             val id = UUID.randomUUID().toString()
             entityIdMap[extracted.name] = id
@@ -282,7 +347,7 @@ $conversation
                     targetEntityId = targetId,
                     relationType = extracted.relationType,
                     description = extracted.description,
-                    confidence = 0.7f,  // 默认置信度
+                    confidence = 0.7f,
                     evidenceMessageId = null,
                     createdAt = timestamp
                 )
@@ -339,9 +404,6 @@ $conversation
         metaDao.insertMeta(newMeta)
     }
 
-    /**
-     * 根据实体类型计算初始重要性
-     */
     private fun calculateInitialImportance(type: EntityType): Float {
         return when (type) {
             EntityType.PERSON -> 0.8f
@@ -400,6 +462,17 @@ $conversation
         val factCount: Int,
         val eventCount: Int
     )
+
+    private fun getDefaultBaseUrl(provider: String): String {
+        return when (provider.lowercase()) {
+            "doubao", "volcano", "ark" -> "https://ark.cn-beijing.volces.com/api/v3"
+            "openai" -> "https://api.openai.com/v1"
+            "qwen", "aliyun" -> "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            "deepseek" -> "https://api.deepseek.com/v1"
+            "anthropic" -> "https://api.anthropic.com/v1"
+            else -> "https://ark.cn-beijing.volces.com/api/v3"
+        }
+    }
 }
 
 /**

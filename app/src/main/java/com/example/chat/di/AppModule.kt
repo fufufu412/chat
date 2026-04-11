@@ -162,9 +162,11 @@ object AppModule {
         relationDao: KnowledgeRelationDao,
         factDao: KnowledgeFactDao,
         eventDao: KnowledgeEventDao,
-        metaDao: KgSessionMetaDao
+        metaDao: KgSessionMetaDao,
+        preferencesStorage: PreferencesStorage,
+        secureStorage: SecureStorage
     ): KnowledgeGraphExtractor = KnowledgeGraphExtractor(
-        entityDao, relationDao, factDao, eventDao, metaDao
+        entityDao, relationDao, factDao, eventDao, metaDao, preferencesStorage, secureStorage
     )
 
     @Provides
