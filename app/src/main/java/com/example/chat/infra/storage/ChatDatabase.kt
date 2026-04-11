@@ -8,10 +8,23 @@ import kotlinx.coroutines.flow.Flow
  * Chat database for persisting messages and sessions
  */
 @Database(
-    entities = [MessageEntity::class, SessionEntity::class, RoleEntity::class, MessageLogEntity::class, CalendarEventEntity::class, TaskRuleEntity::class],
-    version = 6,
+    entities = [
+        MessageEntity::class,
+        SessionEntity::class,
+        RoleEntity::class,
+        MessageLogEntity::class,
+        CalendarEventEntity::class,
+        TaskRuleEntity::class,
+        KnowledgeEntity::class,
+        KnowledgeRelation::class,
+        KnowledgeEvent::class,
+        KnowledgeFact::class,
+        KgSessionMeta::class
+    ],
+    version = 7,
     exportSchema = false
 )
+@TypeConverters(Converters::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun sessionDao(): SessionDao
@@ -19,6 +32,11 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun messageLogDao(): MessageLogDao
     abstract fun calendarEventDao(): CalendarEventDao
     abstract fun taskRuleDao(): TaskRuleDao
+    abstract fun knowledgeEntityDao(): KnowledgeEntityDao
+    abstract fun knowledgeRelationDao(): KnowledgeRelationDao
+    abstract fun knowledgeEventDao(): KnowledgeEventDao
+    abstract fun knowledgeFactDao(): KnowledgeFactDao
+    abstract fun kgSessionMetaDao(): KgSessionMetaDao
 }
 
 /**

@@ -24,6 +24,11 @@ import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
+import com.example.chat.infra.storage.KnowledgeEntityDao
+import com.example.chat.infra.storage.KnowledgeEventDao
+import com.example.chat.infra.storage.KnowledgeFactDao
+import com.example.chat.infra.storage.KnowledgeRelationDao
+import com.example.chat.infra.storage.KgSessionMetaDao
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.RoleDao
@@ -113,6 +118,31 @@ object AppModule {
     @Singleton
     fun provideTaskRuleDao(database: ChatDatabase): TaskRuleDao =
         database.taskRuleDao()
+
+    @Provides
+    @Singleton
+    fun provideKnowledgeEntityDao(database: ChatDatabase): KnowledgeEntityDao =
+        database.knowledgeEntityDao()
+
+    @Provides
+    @Singleton
+    fun provideKnowledgeRelationDao(database: ChatDatabase): KnowledgeRelationDao =
+        database.knowledgeRelationDao()
+
+    @Provides
+    @Singleton
+    fun provideKnowledgeEventDao(database: ChatDatabase): KnowledgeEventDao =
+        database.knowledgeEventDao()
+
+    @Provides
+    @Singleton
+    fun provideKnowledgeFactDao(database: ChatDatabase): KnowledgeFactDao =
+        database.knowledgeFactDao()
+
+    @Provides
+    @Singleton
+    fun provideKgSessionMetaDao(database: ChatDatabase): KgSessionMetaDao =
+        database.kgSessionMetaDao()
 
     // Core
     @Provides
