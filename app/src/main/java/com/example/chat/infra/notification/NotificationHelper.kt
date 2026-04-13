@@ -6,7 +6,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.ClickableSpan
+import android.view.View
 import androidx.core.app.NotificationCompat
+import androidx.core.util.PatternsCompat
 import com.example.chat.R
 import com.example.chat.ui.chat.ChatActivity
 
@@ -15,6 +20,7 @@ import com.example.chat.ui.chat.ChatActivity
  */
 object NotificationHelper {
 
+    private const val TAG = "NotificationHelper"
     const val CHANNEL_TASK_RESULTS = "task_results"
     const val CHANNEL_TASK_ALERTS = "task_alerts"
 
@@ -61,6 +67,8 @@ object NotificationHelper {
         content: String,
         messageId: String? = null
     ) {
+        android.util.Log.d(TAG, "Showing task result notification: $title, content length: ${content.length}")
+
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // Create intent to open chat activity
@@ -77,11 +85,14 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Parse content to make URLs clickable and blue
+        val spannedContent = linkifyUrls(content, context)
+
         val notification = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
             .setSmallIcon(R.drawable.ic_bot)
             .setContentTitle("【$roleName】$title")
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setContentText(spannedContent)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(spannedContent))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
@@ -89,6 +100,44 @@ object NotificationHelper {
             .build()
 
         notificationManager.notify(roleId.hashCode() + System.currentTimeMillis().toInt(), notification)
+        android.util.Log.d(TAG, "Notification sent successfully")
+    }
+
+    /**
+     * Parse text and make URLs clickable with blue color
+     */
+    private fun linkifyUrls(text: String, context: Context): Spanned {
+        val urlPattern = PatternsCompat.AUTOLINK_WEB_URL
+        val spannable = android.text.SpannableString(text)
+
+        val matches = urlPattern.toRegex().findAll(text)
+        for (match in matches) {
+            val url = match.value
+            val start = match.range.first
+            val end = match.range.last + 1
+
+            val clickableSpan = object : ClickableSpan() {
+                override fun onClick(widget: View) {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        android.util.Log.e(TAG, "Failed to open URL: ${e.message}")
+                    }
+                }
+
+                override fun updateDrawState(ds: TextPaint) {
+                    super.updateDrawState(ds)
+                    ds.color = 0xFF1E88E5.toInt() // Blue color
+                    ds.isUnderlineText = false
+                }
+            }
+
+            spannable.setSpan(clickableSpan, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        return spannable
     }
 
     /**

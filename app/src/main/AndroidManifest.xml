@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!--获取当前wifi状态 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -114,6 +116,23 @@
             android:name=".infra.notification.TaskTriggerReceiver"
             android:exported="false" />
 
+        <!-- Boot Completed Receiver -->
+        <receiver
+            android:name=".infra.notification.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Chat Background Service -->
+        <service
+            android:name=".infra.service.ChatBackgroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- User Profile Activity -->
         <activity
             android:name=".ui.user.UserProfileActivity"
@@ -143,6 +162,12 @@
             android:name=".ui.task.TaskRuleListActivity"
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Knowledge Graph Viewer Activity -->
+        <activity
+            android:name=".ui.settings.KnowledgeGraphViewerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
 
     </application>
 

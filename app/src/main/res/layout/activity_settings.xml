@@ -1040,6 +1040,41 @@
                         android:text="定时任务" />
 
                     <Button
+                        android:id="@+id/btnOpenKnowledgeGraph"
+                        style="@style/PixelButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="知识图谱" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="ARK API Key (向量检索)"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/textArkApiKeyStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif"
+                        android:text="未配置"
+                        android:textColor="@color/miku_text_secondary"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnConfigArkApiKey"
+                        style="@style/PixelButtonSecondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="配置 ARK API Key" />
+
+                    <Button
                         android:id="@+id/btnClearChat"
                         style="@style/PixelButtonSecondary"
                         android:layout_width="match_parent"

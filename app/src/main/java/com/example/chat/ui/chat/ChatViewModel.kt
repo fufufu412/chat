@@ -19,6 +19,7 @@ import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.infra.tts.TTSState
 import com.example.chat.infra.tts.TTSParams
+import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageEntity
 import com.example.chat.infra.storage.PreferencesStorage
@@ -205,8 +206,17 @@ class ChatViewModel @Inject constructor(
             // Persist user message
             saveMessage(uiMessage)
 
-            // Store in memory
-            slidingWindowMemory.remember(userMessage)
+            // Store in memory (短期 + 长期) - only if sessionId is valid
+            if (sessionId.isNotEmpty()) {
+                val userNickname = preferencesStorage.userNickname ?: "用户"
+                val botName = roleManager.getActiveRole()?.name ?: "助手"
+                slidingWindowMemory.remember(userMessage)
+                viewModelScope.launch {
+                    contextManager.rememberWithKG(sessionId, userMessage, userNickname, botName)
+                }
+            } else {
+                android.util.Log.w("ChatViewModel", "Session not initialized, skipping memory storage")
+            }
 
             try {
                 // Intent recognition - use LLM if enabled
@@ -240,8 +250,8 @@ class ChatViewModel @Inject constructor(
                 val isGeneratingImage = intentResult.intent == IntentType.IMAGE_GENERATE
                 _uiState.update { it.copy(typingMessage = typingMessage, isGeneratingImage = isGeneratingImage) }
 
-                // Generate response
-                val context = contextManager.getContext(sessionId)
+                // Generate response (使用增强上下文，包含知识图谱记忆)
+                val context = contextManager.getEnhancedContext(sessionId)
                 val role = roleManager.getActiveRole() ?: return@launch
 
                 // Create message ID upfront for logging
@@ -335,7 +345,32 @@ class ChatViewModel @Inject constructor(
                     },
                     timestamp = System.currentTimeMillis()
                 )
-                slidingWindowMemory.remember(botMsg)
+                if (sessionId.isNotEmpty()) {
+                    val userNickname = preferencesStorage.userNickname ?: "用户"
+                    val botName = roleManager.getActiveRole()?.name ?: "助手"
+                    slidingWindowMemory.remember(botMsg)
+                    viewModelScope.launch {
+                        contextManager.rememberWithKG(sessionId, botMsg, userNickname, botName)
+                    }
+                }
+
+                // Show notification for final response (before TTS starts)
+                if (finalResponse is Response.TextResponse) {
+                    val activeRole = roleManager.getActiveRole()
+                    if (activeRole != null) {
+                        val responseText = finalResponse.text
+                        val displayContent = if (responseText.length > 100) responseText.take(100) + "..." else responseText
+                        android.util.Log.d("ChatViewModel", "Showing response notification: ${displayContent}")
+                        NotificationHelper.showTaskResultNotification(
+                            context = appContext,
+                            roleName = activeRole.name,
+                            roleId = activeRole.id,
+                            title = "miku",
+                            content = displayContent,
+                            messageId = botMessageId
+                        )
+                    }
+                }
 
                 // TTS if enabled
                 if (preferencesStorage.ttsEnabled && finalResponse is Response.TextResponse) {
@@ -613,7 +648,9 @@ class ChatViewModel @Inject constructor(
 
     private fun clearChat() {
         slidingWindowMemory.forget(sessionId)
-        contextManager.clearContext(sessionId)
+        viewModelScope.launch {
+            contextManager.clearContext(sessionId)
+        }
         // Clear messages from database for this session
         viewModelScope.launch {
             try {

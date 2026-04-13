@@ -37,6 +37,7 @@ sealed class TaskResult {
 interface TaskRuleManager {
     fun getAllRules(): Flow<List<TaskRuleEntity>>
     fun getEnabledRules(): Flow<List<TaskRuleEntity>>
+    suspend fun getEnabledRulesOnce(): List<TaskRuleEntity>
     suspend fun getRuleById(id: String): TaskRuleEntity?
     suspend fun createRule(config: TaskRuleConfig): TaskRuleEntity
     suspend fun updateRule(id: String, config: TaskRuleConfig): TaskRuleEntity?
@@ -61,6 +62,8 @@ class DefaultTaskRuleManager @Inject constructor(
     override fun getAllRules(): Flow<List<TaskRuleEntity>> = taskRuleDao.getAllRules()
 
     override fun getEnabledRules(): Flow<List<TaskRuleEntity>> = taskRuleDao.getEnabledRules()
+
+    override suspend fun getEnabledRulesOnce(): List<TaskRuleEntity> = taskRuleDao.getEnabledRulesOnce()
 
     override suspend fun getRuleById(id: String): TaskRuleEntity? = taskRuleDao.getRuleById(id)
 

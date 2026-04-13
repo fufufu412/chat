@@ -117,7 +117,8 @@ class DoubaoTTSService @Inject constructor(
             val success = synthesizeStreaming(text, params)
 
             if (success) {
-                Log.d(TAG, "===> 合成完成")
+                Log.d(TAG, "===> 合成完成，设置状态为 Idle")
+                _state.value = TTSState.Idle
                 Result.success(Unit)
             } else {
                 Log.e(TAG, "===> 合成失败")

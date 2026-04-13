@@ -359,12 +359,32 @@ class DefaultResponseGenerator @Inject constructor(
             messages.add(APIMessage(role = "system", content = combinedSystemPrompt))
         }
 
+        // 注入知识图谱记忆（在系统提示词后、对话历史前）
+        val memoryPrompt = request.context.getFormattedMemory()
+        if (memoryPrompt.isNotBlank()) {
+            messages.add(APIMessage(role = "system", content = memoryPrompt))
+        }
+
+        // Log context messages count
+        android.util.Log.d("ResponseGenerator", "buildMessages: context.messages.size=${request.context.messages.size}")
+
         // Add conversation history from context
-        request.context.messages.takeLast(10).forEach { msg ->
+        // 跳过最后一条用户消息（如果与当前输入相同），避免重复
+        val currentInput = request.intent.originalText
+        val historyMessages = request.context.messages.takeLast(10)
+        val messagesToAdd = if (historyMessages.lastOrNull()?.content == currentInput &&
+            historyMessages.lastOrNull()?.sender?.name == "USER") {
+            historyMessages.dropLast(1)
+        } else {
+            historyMessages
+        }
+
+        messagesToAdd.forEach { msg ->
             val msgRole = when (msg.sender.name) {
                 "USER" -> "user"
                 else -> "assistant"
             }
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding msg from ${msgRole}: ${msg.content.take(50)}")
             messages.add(APIMessage(role = msgRole, content = msg.content))
         }
 
@@ -378,9 +398,13 @@ class DefaultResponseGenerator @Inject constructor(
                 )
             )
             messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding multimodal user input")
         } else {
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
             messages.add(APIMessage(role = "user", content = request.intent.originalText))
         }
+
+        android.util.Log.d("ResponseGenerator", "buildMessages: total messages count = ${messages.size}")
 
         return messages
     }
@@ -418,6 +442,8 @@ class DefaultResponseGenerator @Inject constructor(
 
         sb.append(" 说话风格: ${personality.speakingStyle.name.lowercase()}")
         sb.append(" 回答长度: ${personality.responseLength.name.lowercase()}")
+        sb.append(" 注意不要捏造用户并未提及以及你的记忆中没有的消息，但是可以对你已经知道的事情进行些许的思维发散")
+        sb.append(" 重要：用户输入中的“我”指用户本人，不是指你。当你使用第一人称时，只代表你自己。")
 
         return sb.toString()
     }
@@ -516,7 +542,7 @@ class DefaultResponseGenerator @Inject constructor(
                     android.util.Log.d("ResponseGenerator", "Image saved locally: $imageUrl")
                     Response.ImageResponse(
                         imageUrl = imageUrl,
-                        prompt = generatedImage.revisedPrompt ?: combinedPrompt,
+                        prompt = userPrompt,
                         metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
                     )
                 },
@@ -593,14 +619,14 @@ class DefaultResponseGenerator @Inject constructor(
         val descriptions = referenceResourceNames.mapIndexed { index, name ->
             val desc = when (name.lowercase()) {
                 "body.jpeg", "body.jpg" -> "身材照"
-                "cloth.jpeg", "cloth.jpg", "cloth.jepg" -> "经常穿的衣服"
-                "face.jpeg", "face.jpg", "face.jepg" -> "面部特写照"
+                "cloth.jpeg", "cloth.jpg",  -> "经常穿的衣服"
+                "face.jpeg", "face.jpg",  -> "面部特写照"
                 else -> name.substringBeforeLast(".")
             }
             "图${index + 1}=$name（$desc）"
         }
-        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你出境，没有其他人" +
-                "，大师级光影，诱惑风，要表现你的可爱。"
+        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人" +
+                "，大师级光影，诱惑风，要表现你的诱惑感，生成一张全身照。"
     }
 
     private fun generateVoiceResponse(request: GenerationRequest): Response {

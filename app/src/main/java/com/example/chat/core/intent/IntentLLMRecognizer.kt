@@ -37,7 +37,7 @@ class IntentLLMRecognizer @Inject constructor(
 
 可选的意图类型：
 ${intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }}
-${if (toolsInfo.isNotEmpty()) "\n\n可用工具（当用户请求使用这些工具时，优先识别为MCP_INVOKE）：\n$toolsInfo" else ""}
+${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称（当用户请求使用这些工具时，优先识别为MCP_INVOKE）：\n$toolsInfo" else ""}
 
 重要说明：
 - 发送或回复表情包（如"委屈伤心到哭的表情"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE
@@ -56,7 +56,7 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具（当用户请求使用这些工
     }
 
     /**
-     * Build available tools description from MCP servers
+     * Build available tools list from MCP servers (name only for intent recognition)
      */
     private fun buildToolsInfo(): String {
         val servers = mcpManager.servers.value
@@ -66,7 +66,7 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具（当用户请求使用这些工
         servers.filter { it.enabled && it.tools.isNotEmpty() }.forEach { server ->
             toolsInfo.appendLine("【${server.name}】")
             server.tools.forEach { tool ->
-                toolsInfo.appendLine("  - ${tool.name}: ${tool.description}")
+                toolsInfo.appendLine("  - ${tool.name}")
             }
             toolsInfo.appendLine()
         }
