@@ -19,6 +19,7 @@ import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.infra.tts.TTSState
 import com.example.chat.infra.tts.TTSParams
+import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageEntity
 import com.example.chat.infra.storage.PreferencesStorage
@@ -60,6 +61,7 @@ class ChatViewModel @Inject constructor(
         // Load MCP servers and connect
         val savedServers = secureStorage.getMCPServers()
         mcpManager.loadServers(savedServers)
+
 
         val currentRole = roleManager.getActiveRole()
         _uiState.update {
@@ -205,8 +207,17 @@ class ChatViewModel @Inject constructor(
             // Persist user message
             saveMessage(uiMessage)
 
-            // Store in memory
-            slidingWindowMemory.remember(userMessage)
+            // Store in memory (短期 + 长期) - only if sessionId is valid
+            if (sessionId.isNotEmpty()) {
+                val userNickname = preferencesStorage.userNickname ?: "用户"
+                val botName = roleManager.getActiveRole()?.name ?: "助手"
+                slidingWindowMemory.remember(userMessage)
+                viewModelScope.launch {
+                    contextManager.rememberWithKG(sessionId, userMessage, userNickname, botName)
+                }
+            } else {
+                android.util.Log.w("ChatViewModel", "Session not initialized, skipping memory storage")
+            }
 
             try {
                 // Intent recognition - use LLM if enabled
@@ -240,8 +251,8 @@ class ChatViewModel @Inject constructor(
                 val isGeneratingImage = intentResult.intent == IntentType.IMAGE_GENERATE
                 _uiState.update { it.copy(typingMessage = typingMessage, isGeneratingImage = isGeneratingImage) }
 
-                // Generate response
-                val context = contextManager.getContext(sessionId)
+                // Generate response (使用增强上下文，包含知识图谱记忆)
+                val context = contextManager.getEnhancedContext(sessionId)
                 val role = roleManager.getActiveRole() ?: return@launch
 
                 // Create message ID upfront for logging
@@ -335,7 +346,32 @@ class ChatViewModel @Inject constructor(
                     },
                     timestamp = System.currentTimeMillis()
                 )
-                slidingWindowMemory.remember(botMsg)
+                if (sessionId.isNotEmpty()) {
+                    val userNickname = preferencesStorage.userNickname ?: "用户"
+                    val botName = roleManager.getActiveRole()?.name ?: "助手"
+                    slidingWindowMemory.remember(botMsg)
+                    viewModelScope.launch {
+                        contextManager.rememberWithKG(sessionId, botMsg, userNickname, botName)
+                    }
+                }
+
+                // Show notification for final response (only when app is in background)
+                if (finalResponse is Response.TextResponse && !_uiState.value.isInForeground) {
+                    val activeRole = roleManager.getActiveRole()
+                    if (activeRole != null) {
+                        val responseText = finalResponse.text
+                        val displayContent = if (responseText.length > 100) responseText.take(100) + "..." else responseText
+                        android.util.Log.d("ChatViewModel", "Showing response notification: ${displayContent}")
+                        NotificationHelper.showTaskResultNotification(
+                            context = appContext,
+                            roleName = activeRole.name,
+                            roleId = activeRole.id,
+                            title = "miku",
+                            content = displayContent,
+                            messageId = botMessageId
+                        )
+                    }
+                }
 
                 // TTS if enabled
                 if (preferencesStorage.ttsEnabled && finalResponse is Response.TextResponse) {
@@ -428,23 +464,33 @@ class ChatViewModel @Inject constructor(
             })
         }
 
+        // Get AndroidToolCenter instance
+        val androidToolCenter = com.example.chat.infra.androidtool.AndroidToolCenter.getInstance(appContext)
+
         // Invoke each tool
         val results = mutableListOf<Pair<String, String>>()
         for (tc in toolCalls) {
-            // Find which server has this tool
-            val serverId = findServerForTool(tc.name)
-            if (serverId != null) {
+            // Check if it's a device control tool
+            val isDeviceControlTool = tc.name in com.example.chat.infra.androidtool.DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+
+            if (isDeviceControlTool) {
+                // Device control tool - use AndroidToolCenter with authorization
                 try {
-                    // Parse arguments
                     val args = com.google.gson.Gson().fromJson(tc.arguments, Map::class.java)
                         as Map<String, Any?>
 
-                    val result = mcpManager.invokeTool(serverId, tc.name, args)
+                    val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
 
-                    val resultText = if (result.success) {
-                        result.result?.toString() ?: "执行成功"
-                    } else {
-                        "错误: ${result.error}"
+                    val resultText = when (toolResult) {
+                        is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                            toolResult.value?.toString() ?: "执行成功"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                            "错误: ${toolResult.message}"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                            "需要授权: ${toolResult.operation}"
+                        }
                     }
 
                     results.add(tc.id to resultText)
@@ -457,7 +503,7 @@ class ChatViewModel @Inject constructor(
                                     info.copy(
                                         result = resultText,
                                         isLoading = false,
-                                        error = if (!result.success) result.error else null
+                                        error = if (toolResult is com.example.chat.infra.androidtool.ToolResult.Error) toolResult.message else null
                                     )
                                 } else info
                             }
@@ -480,7 +526,57 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             } else {
-                results.add(tc.id to "错误: 未找到工具 ${tc.name}")
+                // MCP tool - use mcpManager
+                val serverId = findServerForTool(tc.name)
+                if (serverId != null) {
+                    try {
+                        // Parse arguments
+                        val args = com.google.gson.Gson().fromJson(tc.arguments, Map::class.java)
+                            as Map<String, Any?>
+
+                        val result = mcpManager.invokeTool(serverId, tc.name, args)
+
+                        val resultText = if (result.success) {
+                            result.result?.toString() ?: "执行成功"
+                        } else {
+                            "错误: ${result.error}"
+                        }
+
+                        results.add(tc.id to resultText)
+
+                        // Update UI
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = state.currentToolCalls.map { info ->
+                                    if (info.id == tc.id) {
+                                        info.copy(
+                                            result = resultText,
+                                            isLoading = false,
+                                            error = if (!result.success) result.error else null
+                                        )
+                                    } else info
+                                }
+                            )
+                        }
+                    } catch (e: Exception) {
+                        results.add(tc.id to "错误: ${e.message}")
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = state.currentToolCalls.map { info ->
+                                    if (info.id == tc.id) {
+                                        info.copy(
+                                            result = "错误: ${e.message}",
+                                            isLoading = false,
+                                            error = e.message
+                                        )
+                                    } else info
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    results.add(tc.id to "错误: 未找到工具 ${tc.name}")
+                }
             }
         }
 
@@ -613,7 +709,9 @@ class ChatViewModel @Inject constructor(
 
     private fun clearChat() {
         slidingWindowMemory.forget(sessionId)
-        contextManager.clearContext(sessionId)
+        viewModelScope.launch {
+            contextManager.clearContext(sessionId)
+        }
         // Clear messages from database for this session
         viewModelScope.launch {
             try {
@@ -655,6 +753,13 @@ class ChatViewModel @Inject constructor(
 
     private fun toggleToolsPanel() {
         _uiState.update { it.copy(isToolsExpanded = !it.isToolsExpanded) }
+    }
+
+    /**
+     * Update foreground state - called from Activity lifecycle
+     */
+    fun setInForeground(inForeground: Boolean) {
+        _uiState.update { it.copy(isInForeground = inForeground) }
     }
 
     private fun refreshTools() {

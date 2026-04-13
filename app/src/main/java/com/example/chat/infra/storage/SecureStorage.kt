@@ -344,6 +344,16 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_AUTO_SEND_EMOJI, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_SEND_EMOJI, value).apply()
 
+    // 知识图谱/长期记忆功能开关
+    var knowledgeGraphEnabled: Boolean
+        get() = prefs.getBoolean(KEY_KNOWLEDGE_GRAPH_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_KNOWLEDGE_GRAPH_ENABLED, value).apply()
+
+    // 设备控制功能开关（打开应用等）
+    var deviceControlEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DEVICE_CONTROL_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_DEVICE_CONTROL_ENABLED, value).apply()
+
     companion object {
         const val MAX_RECURSIONS_EASY = 0    // 干简单活
         const val MAX_RECURSIONS_MEDIUM = 1  // 有点难的东东
@@ -367,6 +377,8 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
+        private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
+        private const val KEY_DEVICE_CONTROL_ENABLED = "device_control_enabled"
     }
 
     var userAvatarPath: String?

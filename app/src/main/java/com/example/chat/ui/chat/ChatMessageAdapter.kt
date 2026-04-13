@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.text.method.LinkMovementMethod
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -324,6 +325,8 @@ class ChatMessageAdapter(
             Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
             binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
             binding.textMessage.text = message.content
+            // Enable URL clicking
+            binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
 
             // For EMOJI type messages, load and display the GIF sticker
             if (isEmojiMessage) {

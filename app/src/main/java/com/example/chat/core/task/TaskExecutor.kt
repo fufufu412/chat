@@ -57,30 +57,38 @@ class TaskExecutor @Inject constructor(
             // 1. Get the role for this task
             val role = roleManager.getRole(rule.roleId)
             if (role == null) {
+                android.util.Log.e("TaskExecutor", "Role not found: ${rule.roleId}")
                 return@withContext TaskResult.Failure("Role not found: ${rule.roleId}")
             }
 
             // 2. Build and execute the action
+            android.util.Log.d("TaskExecutor", "Executing ${rule.actionType} for role ${role.name}")
             val response = when (rule.actionType) {
                 ActionType.LLM_QUERY.name -> executeLlmQuery(rule, role)
                 ActionType.MCP_TOOL_CALL.name -> executeMcpToolCall(rule, role)
                 else -> return@withContext TaskResult.Failure("Unknown action type: ${rule.actionType}")
             }
 
+            android.util.Log.d("TaskExecutor", "Response received, length: ${response.length}")
+
             // 3. Save message to session
             val messageId = saveMessageToSession(role.id, response, role.name)
 
-            // 4. Show notification
+            // 4. Show notification with full response
+            val displayContent = if (response.length > 200) response.take(200) + "..." else response
+            android.util.Log.d("TaskExecutor", "Showing notification: $displayContent")
             NotificationHelper.showTaskResultNotification(
                 context = context,
                 roleName = role.name,
                 roleId = role.id,
                 title = rule.name,
-                content = response.take(100) + if (response.length > 100) "..." else ""
+                content = displayContent,
+                messageId = messageId
             )
 
             TaskResult.Success(response, messageId)
         } catch (e: Exception) {
+            android.util.Log.e("TaskExecutor", "Task execution failed: ${e.message}", e)
             e.printStackTrace()
             TaskResult.Failure(e.message ?: "Unknown error")
         }
@@ -144,15 +152,28 @@ class TaskExecutor @Inject constructor(
         )
 
         // 5. Call LLM using ResponseGenerator.generateAndLog (same as normal chat)
+        android.util.Log.d("TaskExecutor", "Calling ResponseGenerator.generateAndLog()...")
         return try {
             val botMessageId = UUID.randomUUID().toString()
             val response = responseGenerator.generateAndLog(request, botMessageId)
+            android.util.Log.d("TaskExecutor", "ResponseGenerator returned: ${response::class.simpleName}")
+
             when (response) {
-                is Response.TextResponse -> response.text
-                is Response.ErrorResponse -> "错误: ${response.message}"
-                else -> "无法解析响应"
+                is Response.TextResponse -> {
+                    android.util.Log.d("TaskExecutor", "TextResponse text length: ${response.text.length}, first 100 chars: ${response.text.take(100)}")
+                    response.text
+                }
+                is Response.ErrorResponse -> {
+                    android.util.Log.e("TaskExecutor", "ErrorResponse: ${response.message}")
+                    "错误: ${response.message}"
+                }
+                else -> {
+                    android.util.Log.w("TaskExecutor", "Unexpected response type: ${response::class.simpleName}")
+                    "无法解析响应"
+                }
             }
         } catch (e: Exception) {
+            android.util.Log.e("TaskExecutor", "LLM call failed: ${e.message}", e)
             "调用大模型失败: ${e.message}"
         }
     }

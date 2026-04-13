@@ -50,7 +50,7 @@ enum class MessageType {
 @Singleton
 class SlidingWindowMemory @Inject constructor() : ChatMemory {
 
-    private val maxWindowSize: Int = 50
+    private val maxWindowSize: Int = 5
     private val maxTotalSize: Int = 500
 
     // Session ID -> Messages (using ArrayDeque-like LinkedList)
@@ -98,12 +98,14 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
     fun getRecentMessages(sessionId: String, limit: Int = 20): List<Message> {
         // Check cache first
         recentAccess[sessionId]?.get()?.let { cached ->
-            return cached.take(limit)
+            val result = cached.take(limit)
+            // Deduplicate by message id
+            return result.distinctBy { it.id }
         }
 
         val messages = sessionMessages[sessionId] ?: return emptyList()
         synchronized(messages) {
-            val result = messages.takeLast(limit).toList()
+            val result = messages.takeLast(limit).distinctBy { it.id }.toList()
             // Cache with weak reference
             recentAccess[sessionId] = WeakReference(result)
             return result
@@ -114,6 +116,33 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
         return sessionMessages.computeIfAbsent(sessionId) {
             ArrayList(maxWindowSize)
         }
+    }
+
+    /**
+     * 获取最老的 N 条消息（用于长期记忆提取）
+     */
+    fun getOldestMessages(sessionId: String, limit: Int = 5): List<Message> {
+        val messages = sessionMessages[sessionId] ?: return emptyList()
+        synchronized(messages) {
+            return messages.take(limit).toList()
+        }
+    }
+
+    /**
+     * 获取当前窗口大小
+     */
+    fun getWindowSize(sessionId: String): Int {
+        val messages = sessionMessages[sessionId] ?: return 0
+        synchronized(messages) {
+            return messages.size
+        }
+    }
+
+    /**
+     * 判断窗口是否即将溢出（达到阈值）
+     */
+    fun isWindowNearlyFull(sessionId: String, threshold: Int = 45): Boolean {
+        return getWindowSize(sessionId) >= threshold
     }
 
     override fun forget(sessionId: String) {

@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityChatBinding
+import com.example.chat.infra.service.ChatBackgroundService
 import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -120,6 +121,9 @@ class ChatActivity : AppCompatActivity() {
         // Pre-load thinking animation frames
         ThinkingAnimationHelper.loadFrames(this)
 
+        // Set up AndroidToolCenter authorization callback
+        setupAndroidToolCenter()
+
         setupWindowInsets()
         setupUI()
         observeState()
@@ -131,6 +135,31 @@ class ChatActivity : AppCompatActivity() {
                 finish()
             }
         })
+    }
+
+    /**
+     * Set up AndroidToolCenter authorization callback
+     */
+    private fun setupAndroidToolCenter() {
+        val androidToolCenter = com.example.chat.infra.androidtool.AndroidToolCenter.getInstance(this)
+        androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
+            runOnUiThread {
+                // Check if device control is enabled in settings
+                if (!preferencesStorage.deviceControlEnabled) {
+                    // Device control is disabled, deny authorization
+                    android.widget.Toast.makeText(
+                        this@ChatActivity,
+                        "设备控制功能未开启，请在设置中开启",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    onResult(false)
+                    return@runOnUiThread
+                }
+
+                // Device control is enabled, auto-authorize
+                onResult(true)
+            }
+        }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -181,10 +210,16 @@ class ChatActivity : AppCompatActivity() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
         viewModel.onEvent(ChatUiEvent.RefreshRole)
+        // Update foreground state and hide foreground notification
+        viewModel.setInForeground(true)
+        ChatBackgroundService.hideNotification(this)
     }
 
     override fun onPause() {
         super.onPause()
+        // Update foreground state and show foreground notification
+        viewModel.setInForeground(false)
+        ChatBackgroundService.showNotification(this)
     }
 
     @SuppressLint("ClickableViewAccessibility")

@@ -206,8 +206,9 @@ object AppModule {
     @Singleton
     fun provideContextManager(
         slidingWindowMemory: SlidingWindowMemory,
-        knowledgeGraphMemory: KnowledgeGraphMemory
-    ): ContextManager = ContextManager(slidingWindowMemory, knowledgeGraphMemory)
+        knowledgeGraphMemory: KnowledgeGraphMemory,
+        preferencesStorage: PreferencesStorage
+    ): ContextManager = ContextManager(slidingWindowMemory, knowledgeGraphMemory, preferencesStorage)
 
     @Provides
     @Singleton

@@ -26,7 +26,8 @@ data class ChatUiState(
     val availableTools: List<MCPToolWithEnabled> = emptyList(),
     val enabledToolIds: Set<String> = emptySet(),
     val isToolsExpanded: Boolean = false,
-    val currentToolCalls: List<ToolCallInfo> = emptyList()  // MCP tool calls in progress
+    val currentToolCalls: List<ToolCallInfo> = emptyList(),  // MCP tool calls in progress
+    val isInForeground: Boolean = true  // 应用是否在前台
 )
 
 /**
