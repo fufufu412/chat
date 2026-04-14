@@ -1,5 +1,6 @@
 package com.example.chat.core.memory
 
+import com.example.chat.infra.storage.PreferencesStorage
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -15,7 +16,8 @@ import javax.inject.Singleton
 @Singleton
 class ContextManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
-    private val knowledgeGraphMemory: KnowledgeGraphMemory
+    private val knowledgeGraphMemory: KnowledgeGraphMemory,
+    private val preferencesStorage: PreferencesStorage
 ) {
     // Long-term memory summary per session
     private val longTermSummaries = mutableMapOf<String, String>()
@@ -159,6 +161,19 @@ class ContextManager @Inject constructor(
             .distinctBy { it.id }
         val currentMessageCount = baseMessages.size
 
+        // 检查知识图谱是否启用
+        if (!preferencesStorage.knowledgeGraphEnabled) {
+            return ConversationContext(
+                sessionId = sessionId,
+                messages = baseMessages,
+                longTermSummary = longTermSummaries[sessionId] ?: "",
+                metadata = ContextMetadata(),
+                memoryFragments = emptyList(),
+                entityCount = 0,
+                relationCount = 0
+            )
+        }
+
         // 检查缓存
         cacheMutex.withLock {
             val cached = retrievalCache[sessionId]
@@ -227,6 +242,12 @@ class ContextManager @Inject constructor(
         sessionUserNames[sessionId] = userName
         // 存储机器人昵称，供后续代词替换使用
         sessionBotNames[sessionId] = botName
+
+        // 如果知识图谱未启用，则跳过
+        if (!preferencesStorage.knowledgeGraphEnabled) {
+            return
+        }
+
         // 获取最近的消息作为上下文（用于提取知识）
         val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
         knowledgeGraphMemory.remember(sessionId, message, recentMessages, userName, botName)

@@ -33,6 +33,22 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
+    <!-- 包可见性：允许查询和启动其他应用 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+        </intent>
+        <package android:name="com.tencent.mm"/>
+        <package android:name="com.tencent.qqlite"/>
+        <package android:name="com.tencent.mobileqq"/>
+        <package android:name="com.android.settings"/>
+    </queries>
+
     <application
         android:name=".ChatApplication"
         android:allowBackup="true"
@@ -168,6 +184,18 @@
             android:name=".ui.settings.KnowledgeGraphViewerActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Device Info Activity -->
+        <activity
+            android:name=".ui.settings.DeviceInfoActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Installed Apps Activity -->
+        <activity
+            android:name=".ui.settings.InstalledAppsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.DeviceInfoActivity" />
 
     </application>
 

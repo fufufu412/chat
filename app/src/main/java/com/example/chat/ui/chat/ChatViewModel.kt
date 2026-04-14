@@ -62,6 +62,7 @@ class ChatViewModel @Inject constructor(
         val savedServers = secureStorage.getMCPServers()
         mcpManager.loadServers(savedServers)
 
+
         val currentRole = roleManager.getActiveRole()
         _uiState.update {
             it.copy(currentRole = currentRole, ttsEnabled = preferencesStorage.ttsEnabled)
@@ -354,8 +355,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
 
-                // Show notification for final response (before TTS starts)
-                if (finalResponse is Response.TextResponse) {
+                // Show notification for final response (only when app is in background)
+                if (finalResponse is Response.TextResponse && !_uiState.value.isInForeground) {
                     val activeRole = roleManager.getActiveRole()
                     if (activeRole != null) {
                         val responseText = finalResponse.text
@@ -463,23 +464,33 @@ class ChatViewModel @Inject constructor(
             })
         }
 
+        // Get AndroidToolCenter instance
+        val androidToolCenter = com.example.chat.infra.androidtool.AndroidToolCenter.getInstance(appContext)
+
         // Invoke each tool
         val results = mutableListOf<Pair<String, String>>()
         for (tc in toolCalls) {
-            // Find which server has this tool
-            val serverId = findServerForTool(tc.name)
-            if (serverId != null) {
+            // Check if it's a device control tool
+            val isDeviceControlTool = tc.name in com.example.chat.infra.androidtool.DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+
+            if (isDeviceControlTool) {
+                // Device control tool - use AndroidToolCenter with authorization
                 try {
-                    // Parse arguments
                     val args = com.google.gson.Gson().fromJson(tc.arguments, Map::class.java)
                         as Map<String, Any?>
 
-                    val result = mcpManager.invokeTool(serverId, tc.name, args)
+                    val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
 
-                    val resultText = if (result.success) {
-                        result.result?.toString() ?: "执行成功"
-                    } else {
-                        "错误: ${result.error}"
+                    val resultText = when (toolResult) {
+                        is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                            toolResult.value?.toString() ?: "执行成功"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                            "错误: ${toolResult.message}"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                            "需要授权: ${toolResult.operation}"
+                        }
                     }
 
                     results.add(tc.id to resultText)
@@ -492,7 +503,7 @@ class ChatViewModel @Inject constructor(
                                     info.copy(
                                         result = resultText,
                                         isLoading = false,
-                                        error = if (!result.success) result.error else null
+                                        error = if (toolResult is com.example.chat.infra.androidtool.ToolResult.Error) toolResult.message else null
                                     )
                                 } else info
                             }
@@ -515,7 +526,57 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             } else {
-                results.add(tc.id to "错误: 未找到工具 ${tc.name}")
+                // MCP tool - use mcpManager
+                val serverId = findServerForTool(tc.name)
+                if (serverId != null) {
+                    try {
+                        // Parse arguments
+                        val args = com.google.gson.Gson().fromJson(tc.arguments, Map::class.java)
+                            as Map<String, Any?>
+
+                        val result = mcpManager.invokeTool(serverId, tc.name, args)
+
+                        val resultText = if (result.success) {
+                            result.result?.toString() ?: "执行成功"
+                        } else {
+                            "错误: ${result.error}"
+                        }
+
+                        results.add(tc.id to resultText)
+
+                        // Update UI
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = state.currentToolCalls.map { info ->
+                                    if (info.id == tc.id) {
+                                        info.copy(
+                                            result = resultText,
+                                            isLoading = false,
+                                            error = if (!result.success) result.error else null
+                                        )
+                                    } else info
+                                }
+                            )
+                        }
+                    } catch (e: Exception) {
+                        results.add(tc.id to "错误: ${e.message}")
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = state.currentToolCalls.map { info ->
+                                    if (info.id == tc.id) {
+                                        info.copy(
+                                            result = "错误: ${e.message}",
+                                            isLoading = false,
+                                            error = e.message
+                                        )
+                                    } else info
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    results.add(tc.id to "错误: 未找到工具 ${tc.name}")
+                }
             }
         }
 
@@ -692,6 +753,13 @@ class ChatViewModel @Inject constructor(
 
     private fun toggleToolsPanel() {
         _uiState.update { it.copy(isToolsExpanded = !it.isToolsExpanded) }
+    }
+
+    /**
+     * Update foreground state - called from Activity lifecycle
+     */
+    fun setInForeground(inForeground: Boolean) {
+        _uiState.update { it.copy(isInForeground = inForeground) }
     }
 
     private fun refreshTools() {

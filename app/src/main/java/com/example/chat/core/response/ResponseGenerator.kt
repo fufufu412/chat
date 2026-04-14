@@ -8,6 +8,8 @@ import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.protocol.*
 import com.example.chat.core.role.BotRole
+import com.example.chat.infra.androidtool.AndroidToolCenter
+import com.example.chat.infra.androidtool.DeviceControlToolProvider
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageParams
 import com.example.chat.infra.llm.LLMConnector
@@ -166,7 +168,8 @@ interface ResponseGenerator {
         toolResults: List<ResponseToolCall>,
         intent: IntentResult,
         role: BotRole,
-        context: ConversationContext
+        context: ConversationContext,
+        tools: List<ToolDefinition>?
     ): Response
 
     /**
@@ -207,6 +210,10 @@ class DefaultResponseGenerator @Inject constructor(
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+
+    companion object {
+        // Device control tools are now provided by DeviceControlToolProvider
+    }
 
     override fun canHandle(intent: IntentType): Boolean = true
 
@@ -276,13 +283,25 @@ class DefaultResponseGenerator @Inject constructor(
             }
 
             // Build LLM request using current settings (not from role)
+            // For DEVICE_CONTROL intent, use DeviceControlToolProvider directly
+            android.util.Log.d("ResponseGenerator", "generateTextResponse: request.tools count = ${request.tools?.size ?: 0}")
+            android.util.Log.d("ResponseGenerator", "generateTextResponse: intent = ${request.intent.intent}")
+            val filteredTools = when (request.intent.intent) {
+                IntentType.DEVICE_CONTROL -> {
+                    // 使用 DeviceControlToolProvider 获取设备控制工具
+                    val deviceControlTools = DeviceControlToolProvider.getDeviceControlTools()
+                    android.util.Log.d("ResponseGenerator", "generateTextResponse: DEVICE_CONTROL tools = ${deviceControlTools.size}")
+                    deviceControlTools
+                }
+                else -> request.tools
+            }
             val llmRequest = LLMChatCompletionRequest(
                 model = currentModelId,
                 messages = messages,
                 stream = false,
                 temperature = request.constraints.temperature,
                 maxTokens = request.constraints.maxTokens,
-                tools = request.tools,
+                tools = filteredTools,
                 apiKey = apiKey,
                 url = "${currentBaseUrl.trimEnd('/')}/chat/completions"
             )
@@ -650,7 +669,8 @@ class DefaultResponseGenerator @Inject constructor(
         toolResults: List<ResponseToolCall>,
         intent: IntentResult,
         role: BotRole,
-        context: ConversationContext
+        context: ConversationContext,
+        tools: List<ToolDefinition>?
     ): Response {
         return withContext(Dispatchers.IO) {
             try {
@@ -691,8 +711,18 @@ class DefaultResponseGenerator @Inject constructor(
                     }
                 }
 
-                // Get available tools from MCP manager
-                val tools = mcpManager.getEnabledToolDefinitions()
+                // Use passed-in tools if available, otherwise fetch from MCP manager
+                val allTools = tools ?: mcpManager.getEnabledToolDefinitions()
+                android.util.Log.d("ResponseGenerator", "generateWithToolResults: allTools count = ${allTools.size}")
+                android.util.Log.d("ResponseGenerator", "Intent: ${intent.intent}")
+                // For DEVICE_CONTROL intent, ensure only device control tools are used
+                val filteredTools = if (intent.intent == IntentType.DEVICE_CONTROL) {
+                    val filtered = DeviceControlToolProvider.getDeviceControlTools()
+                    android.util.Log.d("ResponseGenerator", "Filtered DEVICE_CONTROL tools: ${filtered.size}")
+                    filtered
+                } else {
+                    allTools
+                }
 
                 var currentResponseId = previousResponseId
                 var currentResponse: ChatCompletionResponse? = null
@@ -708,7 +738,7 @@ class DefaultResponseGenerator @Inject constructor(
                         previousResponseId = currentResponseId,
                         toolResults = toolResultsForLLM,
                         model = currentModelId,
-                        tools = tools
+                        tools = filteredTools
                     )
 
                     if (result.isFailure) {
@@ -743,16 +773,25 @@ class DefaultResponseGenerator @Inject constructor(
                     // Execute new tool calls
                     android.util.Log.d("ResponseGenerator", "LLM requested ${responseToolCalls.size} more tool(s)")
                     val executedTools = mutableListOf<ResponseToolCall>()
+                    val androidToolCenter = AndroidToolCenter.getInstance(this@DefaultResponseGenerator.context)
                     for (tc in responseToolCalls) {
-                        val serverId = findServerForTool(tc.function.name)
-                        if (serverId != null) {
+                        // Check if this is a device control tool - use reflection via AndroidToolCenter
+                        val isDeviceControlTool = tc.function.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+                        if (isDeviceControlTool) {
+                            // Use AndroidToolCenter reflection for device control tools
                             try {
                                 val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
-                                val invokeResult = mcpManager.invokeTool(serverId, tc.function.name, args)
-                                val resultText = if (invokeResult.success) {
-                                    invokeResult.result?.toString() ?: "执行成功"
-                                } else {
-                                    "错误: ${invokeResult.error}"
+                                val toolResult = androidToolCenter.callByMethodName(tc.function.name, args)
+                                val resultText = when (toolResult) {
+                                    is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                                        toolResult.value?.toString() ?: "执行成功"
+                                    }
+                                    is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                                        "错误: ${toolResult.message}"
+                                    }
+                                    is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                                        "需要授权: ${toolResult.operation.name}"
+                                    }
                                 }
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
@@ -760,9 +799,9 @@ class DefaultResponseGenerator @Inject constructor(
                                     arguments = tc.function.arguments,
                                     result = resultText
                                 ))
-                                android.util.Log.d("ResponseGenerator", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
+                                android.util.Log.d("ResponseGenerator", "AndroidToolCenter executed ${tc.function.name}: $resultText")
                             } catch (e: Exception) {
-                                android.util.Log.e("ResponseGenerator", "Tool execution failed: ${e.message}")
+                                android.util.Log.e("ResponseGenerator", "AndroidToolCenter execution failed: ${e.message}")
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
                                     name = tc.function.name,
@@ -771,13 +810,42 @@ class DefaultResponseGenerator @Inject constructor(
                                 ))
                             }
                         } else {
-                            android.util.Log.e("ResponseGenerator", "Server not found for tool: ${tc.function.name}")
-                            executedTools.add(ResponseToolCall(
-                                id = tc.id,
-                                name = tc.function.name,
-                                arguments = tc.function.arguments,
-                                result = "错误: 未找到工具 ${tc.function.name}"
-                            ))
+                            // Use MCP for other tools
+                            val serverId = findServerForTool(tc.function.name)
+                            if (serverId != null) {
+                                try {
+                                    val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
+                                    val invokeResult = mcpManager.invokeTool(serverId, tc.function.name, args)
+                                    val resultText = if (invokeResult.success) {
+                                        invokeResult.result?.toString() ?: "执行成功"
+                                    } else {
+                                        "错误: ${invokeResult.error}"
+                                    }
+                                    executedTools.add(ResponseToolCall(
+                                        id = tc.id,
+                                        name = tc.function.name,
+                                        arguments = tc.function.arguments,
+                                        result = resultText
+                                    ))
+                                    android.util.Log.d("ResponseGenerator", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
+                                } catch (e: Exception) {
+                                    android.util.Log.e("ResponseGenerator", "Tool execution failed: ${e.message}")
+                                    executedTools.add(ResponseToolCall(
+                                        id = tc.id,
+                                        name = tc.function.name,
+                                        arguments = tc.function.arguments,
+                                        result = "错误: ${e.message}"
+                                    ))
+                                }
+                            } else {
+                                android.util.Log.e("ResponseGenerator", "Server not found for tool: ${tc.function.name}")
+                                executedTools.add(ResponseToolCall(
+                                    id = tc.id,
+                                    name = tc.function.name,
+                                    arguments = tc.function.arguments,
+                                    result = "错误: 未找到工具 ${tc.function.name}"
+                                ))
+                            }
                         }
                     }
 
@@ -893,11 +961,27 @@ class DefaultResponseGenerator @Inject constructor(
             append("  \"stream\": false,\n")
             append("  \"temperature\": ${request.constraints.temperature},\n")
             append("  \"max_tokens\": ${request.constraints.maxTokens}")
-            if (!request.tools.isNullOrEmpty() && request.intent.intent == IntentType.MCP_INVOKE) {
-                append(",\n  \"tools\": ${gson.toJson(request.tools)}")
+            // Inject tools for MCP_INVOKE or DEVICE_CONTROL intent
+            val shouldInjectTools = !request.tools.isNullOrEmpty() &&
+                (request.intent.intent == IntentType.MCP_INVOKE || request.intent.intent == IntentType.DEVICE_CONTROL)
+            if (shouldInjectTools) {
+                // For DEVICE_CONTROL intent, use DeviceControlToolProvider
+                val toolsToInject = when (request.intent.intent) {
+                    IntentType.DEVICE_CONTROL -> DeviceControlToolProvider.getDeviceControlTools()
+                    else -> request.tools
+                }
+                append(",\n  \"tools\": ${gson.toJson(toolsToInject)}")
             }
             append("\n}")
         }
+
+        // Calculate filtered tools for DEVICE_CONTROL intent (to pass to generateWithToolResults)
+        val filteredToolsForSecondRequest = if (request.intent.intent == IntentType.DEVICE_CONTROL) {
+            DeviceControlToolProvider.getDeviceControlTools()
+        } else {
+            request.tools
+        }
+        android.util.Log.d("ResponseGenerator", "generateAndLog: filteredToolsForSecondRequest count = ${filteredToolsForSecondRequest?.size ?: 0}")
 
         // Generate initial response
         var response = generate(request)
@@ -911,9 +995,46 @@ class DefaultResponseGenerator @Inject constructor(
             val initialResponseId = response.metadata.responseId
             android.util.Log.d("ResponseGenerator", "Initial Response ID: $initialResponseId")
 
-            // Execute each tool
+            // Separate tool calls into device control and MCP tools
+            val deviceControlToolCalls = response.toolCalls.filter {
+                it.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            }
+            val mcpToolCalls = response.toolCalls.filter {
+                it.name !in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            }
+
+            android.util.Log.d("ResponseGenerator", "Device control tools: ${deviceControlToolCalls.size}, MCP tools: ${mcpToolCalls.size}")
+
+            // Execute all tools (both device control and MCP)
             val executedTools = mutableListOf<ResponseToolCall>()
-            for (tc in response.toolCalls) {
+
+            // Execute device control tools using AndroidToolCenter reflection
+            val androidToolCenter = AndroidToolCenter.getInstance(this@DefaultResponseGenerator.context)
+            for (tc in deviceControlToolCalls) {
+                try {
+                    val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
+                    val toolResult = androidToolCenter.callByMethodName(tc.name, args, skipDangerousCheck = true)
+                    val resultText = when (toolResult) {
+                        is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                            toolResult.value?.toString() ?: "执行成功"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                            "错误: ${toolResult.message}"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                            "需要授权: ${toolResult.operation.name}"
+                        }
+                    }
+                    executedTools.add(tc.copy(result = resultText))
+                    android.util.Log.d("ResponseGenerator", "Device control tool ${tc.name} executed: $resultText")
+                } catch (e: Exception) {
+                    android.util.Log.e("ResponseGenerator", "Device control tool execution failed: ${e.message}")
+                    executedTools.add(tc.copy(result = "错误: ${e.message}"))
+                }
+            }
+
+            // Execute MCP tools
+            for (tc in mcpToolCalls) {
                 val serverId = findServerForTool(tc.name)
                 if (serverId != null) {
                     try {
@@ -925,7 +1046,7 @@ class DefaultResponseGenerator @Inject constructor(
                             "错误: ${result.error}"
                         }
                         executedTools.add(tc.copy(result = resultText))
-                        android.util.Log.d("ResponseGenerator", "Tool ${tc.name} executed: ${resultText.take(100)}")
+                        android.util.Log.d("ResponseGenerator", "Tool ${tc.name} executed via MCP: ${resultText.take(100)}")
                     } catch (e: Exception) {
                         android.util.Log.e("ResponseGenerator", "Tool execution failed: ${e.message}")
                         executedTools.add(tc.copy(result = "错误: ${e.message}"))
@@ -945,7 +1066,8 @@ class DefaultResponseGenerator @Inject constructor(
                     toolResults = executedTools,
                     intent = request.intent,
                     role = request.role,
-                    context = request.context
+                    context = request.context,
+                    tools = filteredToolsForSecondRequest
                 )
                 response = toolResultResponse
                 processingTimeMs = System.currentTimeMillis() - startTime

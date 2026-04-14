@@ -626,6 +626,9 @@ class MCPManager @Inject constructor(
     private val transports = ConcurrentHashMap<String, MCPTransport>()
     private val serverMessageFlows = ConcurrentHashMap<String, SharedFlow<String>>()
 
+    // 本地工具调用处理器 (用于本地MCP服务器如Android工具)
+    private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
@@ -638,8 +641,31 @@ class MCPManager @Inject constructor(
         updateAvailableTools()
     }
 
+    /**
+     * 注册本地工具调用处理器（用于本地MCP服务器如Android工具）
+     * @param serverId 服务器ID
+     * @param handler 工具调用处理器
+     */
+    fun registerLocalToolHandler(
+        serverId: String,
+        handler: suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult
+    ) {
+        localToolHandlers[serverId] = handler
+        // 自动设置该服务器为已连接状态
+        _connectionStates.value += (serverId to ConnectionState.Connected)
+    }
+
+    /**
+     * 注销本地工具处理器
+     */
+    fun unregisterLocalToolHandler(serverId: String) {
+        localToolHandlers.remove(serverId)
+        _connectionStates.value -= serverId
+    }
+
     fun addServer(config: MCPServerConfig) {
         _servers.value = _servers.value + config
+        updateAvailableTools()
     }
 
     fun removeServer(serverId: String) {
@@ -959,6 +985,11 @@ class MCPManager @Inject constructor(
     }
 
     suspend fun invokeTool(serverId: String, toolName: String, arguments: Map<String, Any?>): InvokeResult {
+        // 检查是否有本地工具处理器
+        localToolHandlers[serverId]?.let { handler ->
+            return handler(toolName, arguments)
+        }
+
         var transport = transports[serverId]
 
         // Auto-connect if server is not connected (for HTTP-streamable mode)

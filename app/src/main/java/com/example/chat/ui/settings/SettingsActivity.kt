@@ -153,6 +153,12 @@ class SettingsActivity : AppCompatActivity() {
             // Auto Send Emoji Settings
             switchAutoSendEmoji.isChecked = preferencesStorage.autoSendEmojiEnabled
 
+            // Knowledge Graph Settings
+            switchKnowledgeGraph.isChecked = preferencesStorage.knowledgeGraphEnabled
+
+            // Device Control Settings
+            switchDeviceControl.isChecked = preferencesStorage.deviceControlEnabled
+
             // Image Generation Settings
             loadImageGenerationSettings()
 
@@ -313,6 +319,16 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.autoSendEmojiEnabled = isChecked
             }
 
+            // Knowledge Graph toggle
+            switchKnowledgeGraph.setOnCheckedChangeListener { _, isChecked ->
+                preferencesStorage.knowledgeGraphEnabled = isChecked
+            }
+
+// Device Control toggle
+            switchDeviceControl.setOnCheckedChangeListener { _, isChecked ->
+                preferencesStorage.deviceControlEnabled = isChecked
+            }
+
             // Intent LLM configuration
             btnConfigIntentLLM.setOnClickListener {
                 showIntentLLMConfigDialog()
@@ -343,6 +359,18 @@ class SettingsActivity : AppCompatActivity() {
                 val isVisible = contentEmoji.isVisible
                 contentEmoji.isVisible = !isVisible
                 iconExpandEmoji.rotation = if (isVisible) 0f else 180f
+            }
+
+            // About Device - Expand/Collapse
+            headerAboutDevice.setOnClickListener {
+                val isVisible = contentAboutDevice.isVisible
+                contentAboutDevice.isVisible = !isVisible
+                iconExpandAboutDevice.rotation = if (isVisible) 0f else 180f
+            }
+
+            // Open Device Info
+            btnOpenDeviceInfo.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
             }
 
             // Data Management - Expand/Collapse

@@ -746,6 +746,18 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     )
                 }
 
+                // Ensure input is not empty - add a placeholder text input if needed
+                val finalInput = if (toolInputs.isEmpty()) {
+                    // Doubao API requires input to not be empty, add a placeholder
+                    listOf(DoubaoToolResultInput(
+                        type = "function_call_output",
+                        callId = "placeholder",
+                        output = " "
+                    ))
+                } else {
+                    toolInputs
+                }
+
                 // Convert tools to Doubao format if provided
                 val doubaoTools = if (tools.isNullOrEmpty()) {
                     null
@@ -756,7 +768,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 val request = DoubaoToolResultRequest(
                     model = model,
                     previousResponseId = previousResponseId,
-                    input = toolInputs,
+                    input = finalInput,
                     tools = doubaoTools
                 )
 

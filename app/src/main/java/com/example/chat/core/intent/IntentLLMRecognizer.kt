@@ -37,12 +37,14 @@ class IntentLLMRecognizer @Inject constructor(
 
 可选的意图类型：
 ${intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }}
-${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称（当用户请求使用这些工具时，优先识别为MCP_INVOKE）：\n$toolsInfo" else ""}
+${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
 
 重要说明：
 - 发送或回复表情包（如"委屈伤心到哭的表情"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE
 - 只有明确请求"生成一张图片"、"画一张图"，用户想看你的穿搭或是现在在干嘛时才是IMAGE_GENERATE
 - 表情包是预设好的图片，不是AI生成的
+- "打开微信"、"打开设置"、"打开QQ"等打开应用类请求，识别为DEVICE_CONTROL，不是MCP_INVOKE
+- DEVICE_CONTROL是操作本机的意图，会使用Android本地工具（如launchApp）来执行
 
 请以JSON格式返回结果，格式如下：
 {
@@ -235,6 +237,7 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称（当用户请求使用这
             IntentType.ROLE_SWITCH -> "切换角色"
             IntentType.MODEL_SWITCH -> "切换模型"
             IntentType.GREETING -> "简单问候语，如你好、在吗等，快速回复"
+            IntentType.DEVICE_CONTROL -> "操作本机，如打开应用（\"打开微信\"、\"打开设置\"）、打开应用设置、查看已安装应用等"
             IntentType.UNKNOWN -> "未知"
         }
     }

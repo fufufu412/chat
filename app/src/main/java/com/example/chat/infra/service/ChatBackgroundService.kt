@@ -51,6 +51,8 @@ class ChatBackgroundService : Service() {
         const val ACTION_START = "com.example.chat.action.START_BACKGROUND_SERVICE"
         const val ACTION_STOP = "com.example.chat.action.STOP_BACKGROUND_SERVICE"
         const val ACTION_SEND_REQUEST = "com.example.chat.action.SEND_HTTP_REQUEST"
+        const val ACTION_HIDE_NOTIFICATION = "com.example.chat.action.HIDE_NOTIFICATION"
+        const val ACTION_SHOW_NOTIFICATION = "com.example.chat.action.SHOW_NOTIFICATION"
 
         const val EXTRA_URL = "extra_url"
         const val EXTRA_METHOD = "extra_method"
@@ -76,6 +78,20 @@ class ChatBackgroundService : Service() {
                 putExtra(EXTRA_URL, url)
                 putExtra(EXTRA_METHOD, method)
                 putExtra(EXTRA_BODY, body)
+            }
+            context.startService(intent)
+        }
+
+        fun hideNotification(context: Context) {
+            val intent = Intent(context, ChatBackgroundService::class.java).apply {
+                action = ACTION_HIDE_NOTIFICATION
+            }
+            context.startService(intent)
+        }
+
+        fun showNotification(context: Context) {
+            val intent = Intent(context, ChatBackgroundService::class.java).apply {
+                action = ACTION_SHOW_NOTIFICATION
             }
             context.startService(intent)
         }
@@ -114,6 +130,12 @@ class ChatBackgroundService : Service() {
                 val method = intent.getStringExtra(EXTRA_METHOD) ?: "GET"
                 val body = intent.getStringExtra(EXTRA_BODY)
                 sendHttp(url, method, body)
+            }
+            ACTION_HIDE_NOTIFICATION -> {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+            ACTION_SHOW_NOTIFICATION -> {
+                startForeground(NOTIFICATION_ID, createNotification())
             }
         }
 
