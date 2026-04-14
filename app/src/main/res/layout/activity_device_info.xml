@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#fdfdfd"
+    android:orientation="vertical">
+
+    <androidx.appcompat.widget.Toolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/miku_top_bar_bg"
+        app:titleTextColor="@color/miku_primary_dark" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 本机信息 Section -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="本机信息"
+                    android:textColor="@color/miku_primary_dark"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <!-- 设备名称 -->
+                <TextView
+                    android:id="@+id/textDeviceName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="sans-serif"
+                    android:text="设备名称: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 制造商 -->
+                <TextView
+                    android:id="@+id/textManufacturer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="制造商: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 型号 -->
+                <TextView
+                    android:id="@+id/textModel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="型号: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- Android版本 -->
+                <TextView
+                    android:id="@+id/textAndroidVersion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="Android版本: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- SDK版本 -->
+                <TextView
+                    android:id="@+id/textSdkVersion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="SDK版本: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- CPU架构 -->
+                <TextView
+                    android:id="@+id/textCpuArch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="CPU架构: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 总内存 -->
+                <TextView
+                    android:id="@+id/textTotalMemory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="总内存: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 可用内存 -->
+                <TextView
+                    android:id="@+id/textAvailableMemory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="可用内存: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 屏幕分辨率 -->
+                <TextView
+                    android:id="@+id/textScreenResolution"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="屏幕分辨率: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 电池电量 -->
+                <TextView
+                    android:id="@+id/textBatteryLevel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="电池电量: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 唯一设备ID -->
+                <TextView
+                    android:id="@+id/textUniqueId"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="唯一ID: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- 刷新按钮 -->
+                <Button
+                    android:id="@+id/btnRefreshDeviceInfo"
+                    style="@style/PixelButtonSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="刷新信息" />
+
+            </LinearLayout>
+
+            <!-- 已安装应用 Section -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="已安装应用"
+                        android:textColor="@color/miku_primary_dark"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/textAppCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif"
+                        android:text="0个应用"
+                        android:textColor="@color/miku_text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="sans-serif"
+                    android:text="显示所有已安装的应用列表"
+                    android:textColor="@color/miku_text_secondary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnViewInstalledApps"
+                    style="@style/PixelButtonSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="查看已安装应用" />
+
+            </LinearLayout>
+
+            <!-- 网络信息 Section -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="网络信息"
+                    android:textColor="@color/miku_primary_dark"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <!-- 网络状态 -->
+                <TextView
+                    android:id="@+id/textNetworkStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="sans-serif"
+                    android:text="网络状态: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- WiFi名称 -->
+                <TextView
+                    android:id="@+id/textWifiSsid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="WiFi名称: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- WiFi信号 -->
+                <TextView
+                    android:id="@+id/textWifiRssi"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="WiFi信号: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <!-- IP地址 -->
+                <TextView
+                    android:id="@+id/textIpAddress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="IP地址: 加载中..."
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btnRefreshNetworkInfo"
+                    style="@style/PixelButtonSecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="刷新网络信息" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
