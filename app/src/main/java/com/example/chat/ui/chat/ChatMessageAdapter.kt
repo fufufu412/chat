@@ -30,6 +30,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import androidx.core.net.toUri
 
 /**
  * Shared animation helper for thinking indicator desk pet animation
@@ -286,7 +287,7 @@ class ChatMessageAdapter(
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
                 // Load local image (supports GIF animation)
-                val uri = android.net.Uri.parse(message.localImageUri)
+                val uri = message.localImageUri.toUri()
                 Glide.with(binding.imageUserContent.context)
                     .asGif()
                     .load(uri)
