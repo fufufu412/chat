@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#fdfdfd">
+
+    <!-- Main Content: LinearLayout for vertical arrangement -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Top Bar -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="24dp"
+            android:background="@drawable/miku_top_bar_bg"
+            android:paddingHorizontal="12dp">
+
+            <TextView
+                android:id="@+id/textRoleName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Miku"
+                android:textColor="@color/miku_primary_dark"
+                android:textSize="18sp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- Messages RecyclerView -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerMessages"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingHorizontal="10dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="0dp" />
+
+        <!-- Speaking Indicator -->
+        <View
+            android:id="@+id/speakingIndicator"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_gravity="end"
+            android:layout_marginEnd="10dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/miku_dot_green"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <!-- Voice Indicator -->
+        <View
+            android:id="@+id/voiceIndicator"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_gravity="start"
+            android:layout_marginStart="10dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/miku_dot_pink"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <!-- Tools Panel -->
+        <LinearLayout
+            android:id="@+id/toolsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/miku_surface_rounded_bg"
+            android:orientation="vertical"
+            android:padding="8dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="可用工具"
+                    android:textColor="@color/miku_primary"
+                    android:textSize="13sp" />
+
+                <ImageButton
+                    android:id="@+id/btnRefreshTools"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="Refresh Tools"
+                    android:padding="6dp"
+                    android:src="@drawable/ic_refresh"
+                    app:tint="@color/miku_primary" />
+            </LinearLayout>
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupTools"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                app:singleSelection="false" />
+
+        </LinearLayout>
+
+        <!-- Tool Calls Panel -->
+        <LinearLayout
+            android:id="@+id/toolCallsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/miku_surface_rounded_bg"
+            android:orientation="vertical"
+            android:padding="8dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="🔧 工具调用"
+                    android:textColor="@color/miku_primary"
+                    android:textSize="13sp" />
+
+                <ProgressBar
+                    android:id="@+id/toolCallsProgress"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:indeterminateTint="@color/miku_primary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/toolCallsList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+
+        </LinearLayout>
+
+        <!-- Image Preview + Input Container -->
+        <LinearLayout
+            android:id="@+id/inputAreaContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:animateLayoutChanges="true"
+            android:orientation="vertical">
+
+            <!-- Image Preview -->
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/imagePreviewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_input_bg"
+                android:padding="10dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <ImageView
+                    android:id="@+id/imagePreview"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/miku_input_bg"
+                    android:scaleType="centerCrop"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    tools:src="@color/miku_secondary" />
+
+                <ImageButton
+                    android:id="@+id/btnRemoveImage"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:background="@drawable/miku_button_primary"
+                    android:contentDescription="Remove Image"
+                    android:padding="4dp"
+                    android:src="@drawable/ic_clear"
+                    app:layout_constraintEnd_toEndOf="@id/imagePreview"
+                    app:layout_constraintTop_toTopOf="@id/imagePreview"
+                    app:tint="@color/miku_white" />
+
+                <TextView
+                    android:id="@+id/textImageHint"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:fontFamily="sans-serif"
+                    android:text="图片已添加，点击发送"
+                    android:textColor="@color/miku_text_secondary"
+                    android:textSize="13sp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toEndOf="@id/imagePreview"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <!-- Input Container -->
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/inputContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_input_container_bg"
+                android:padding="8dp">
+
+                <ImageButton
+                    android:id="@+id/btnAttachImage"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="Attach"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_add"
+                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="@id/editTextInput"
+                    app:tint="@color/miku_primary" />
+
+                <EditText
+                    android:id="@+id/editTextInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="6dp"
+                    android:background="@drawable/miku_input_bg"
+                    android:fontFamily="sans-serif"
+                    android:hint="输入消息..."
+                    android:imeOptions="actionSend"
+                    android:inputType="text"
+                    android:maxLines="3"
+                    android:padding="12dp"
+                    android:textColor="@color/miku_text"
+                    android:textColorHint="@color/miku_input_hint"
+                    android:textSize="15sp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@id/btnVoice"
+                    app:layout_constraintStart_toEndOf="@id/btnAttachImage"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <ImageButton
+                    android:id="@+id/btnVoice"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="Voice"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_mic"
+                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
+                    app:layout_constraintEnd_toStartOf="@id/btnSpeaker"
+                    app:layout_constraintTop_toTopOf="@id/editTextInput"
+                    app:tint="@color/miku_primary" />
+
+                <ImageButton
+                    android:id="@+id/btnSpeaker"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="Text to Speech"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_speaker"
+                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
+                    app:layout_constraintEnd_toStartOf="@id/btnSend"
+                    app:layout_constraintTop_toTopOf="@id/editTextInput"
+                    app:tint="@color/miku_primary" />
+
+                <ImageButton
+                    android:id="@+id/btnSend"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:background="@drawable/miku_button_primary"
+                    android:contentDescription="Send"
+                    android:enabled="false"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_send"
+                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="@id/editTextInput"
+                    app:tint="@color/miku_white" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <!-- Expand Menu Container (图片/表情包选项) -->
+            <LinearLayout
+                android:id="@+id/expandMenuContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:padding="12dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:id="@+id/btnSelectImage"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/miku_button_secondary"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_image"
+                        app:tint="@color/miku_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="图片"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnSelectEmoji"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/miku_button_secondary"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_emoji"
+                        app:tint="@color/miku_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="表情包"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- Emoji Sticker Picker Container -->
+            <LinearLayout
+                android:id="@+id/emojiPickerContainer"
+                android:layout_width="match_parent"
+                android:layout_height="200dp"
+                android:background="@drawable/miku_surface_rounded_bg"
+                android:orientation="vertical"
+                android:padding="8dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="表情包"
+                    android:textColor="@color/miku_primary"
+                    android:textSize="14sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerEmojiStickers"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- Voice Recording Overlay -->
+    <FrameLayout
+        android:id="@+id/voiceRecordingOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <View
+                android:id="@+id/voiceRecordingAnimation"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
+                android:background="@drawable/voice_recording_circle" />
+
+            <TextView
+                android:id="@+id/textRecordingDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="0:00"
+                android:textColor="@android:color/white"
+                android:textSize="24sp" />
+
+            <TextView
+                android:id="@+id/textRecordingHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:fontFamily="sans-serif"
+                android:text="手指上滑取消"
+                android:textColor="#AAAAAA"
+                android:textSize="14sp" />
+
+        </LinearLayout>
+
+    </FrameLayout>
+
+</FrameLayout>

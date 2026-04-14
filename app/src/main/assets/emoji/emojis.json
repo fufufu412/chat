@@ -1,0 +1,10 @@
+{
+  "stickers": [
+    { "id": "0", "name": "委屈伤心到哭的表情", "fileName": "sad.gif" },
+    { "id": "1", "name": "欢乐的给你比许多爱心的表情", "fileName": "happy.gif" },
+    { "id": "2", "name": "无所事事发着呆咬手指头的表情", "fileName": "nothing.gif" },
+    { "id": "3", "name": "惊讶的连扣问号和感叹号的表情", "fileName": "sup.gif" },
+    { "id": "4", "name": "生病难受躺在床上脸颊发烧烧到红彤彤的表情", "fileName": "sick.gif" },
+    { "id": "5", "name": "生无可恋的坐在电脑前工作的表情", "fileName": "work.gif" }
+  ]
+}

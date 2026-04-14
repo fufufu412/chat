@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:background="@color/miku_surface"
+    android:elevation="8dp"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:paddingVertical="4dp">
+
+    <!-- 信息 Tab -->
+    <LinearLayout
+        android:id="@+id/tabMessage"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/iconMessage"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_message"
+            android:contentDescription="信息" />
+
+        <TextView
+            android:id="@+id/textMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="信息"
+            android:textColor="@color/miku_primary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 通讯录 Tab -->
+    <LinearLayout
+        android:id="@+id/tabContacts"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/iconContacts"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_contacts"
+            android:contentDescription="通讯录" />
+
+        <TextView
+            android:id="@+id/textContacts"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="通讯录"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 朋友圈 Tab -->
+    <LinearLayout
+        android:id="@+id/tabMoments"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/iconMoments"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_moments"
+            android:contentDescription="朋友圈" />
+
+        <TextView
+            android:id="@+id/textMoments"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="朋友圈"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 我 Tab -->
+    <LinearLayout
+        android:id="@+id/tabMe"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/iconMe"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_me"
+            android:contentDescription="我" />
+
+        <TextView
+            android:id="@+id/textMe"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="我"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:maxHeight="500dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Tool Name -->
+        <TextView
+            android:id="@+id/textToolName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="Tool Name"
+            android:textColor="@color/miku_primary"
+            android:textSize="18sp" />
+
+        <!-- Tool ID -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="ID："
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textToolId"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="monospace"
+            android:text="tool_id"
+            android:textColor="@color/miku_text"
+            android:textSize="13sp" />
+
+        <!-- Description -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="描述："
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textToolDescription"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Tool description goes here"
+            android:textColor="@color/miku_text"
+            android:textSize="14sp" />
+
+        <!-- Input Schema -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="输入参数 (Input Schema)："
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textInputSchema"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/miku_surface_rounded_bg"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="{}"
+            android:textColor="@color/miku_text"
+            android:textSize="12sp" />
+
+        <!-- Output Schema -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="输出结果 (Output Schema)："
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textOutputSchema"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/miku_surface_rounded_bg"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="{}"
+            android:textColor="@color/miku_text"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+</ScrollView>

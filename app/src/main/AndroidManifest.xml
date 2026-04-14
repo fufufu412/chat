@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!--获取当前wifi状态 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <!--允许程序改变网络连接状态 -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+    <!--读取手机信息权限 -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <!--读取联系人权限，上传联系人需要用到此权限 -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <!--外存储写权限，构建语法需要用到此权限 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!--外存储读权限，构建语法需要用到此权限 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!--配置权限，用来记录应用配置信息 -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!--日历提醒权限 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
+    <!-- 包可见性：允许查询和启动其他应用 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+        </intent>
+        <package android:name="com.tencent.mm"/>
+        <package android:name="com.tencent.qqlite"/>
+        <package android:name="com.tencent.mobileqq"/>
+        <package android:name="com.android.settings"/>
+    </queries>
+
+    <application
+        android:name=".ChatApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:requestLegacyExternalStorage="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Chat"
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:targetApi="31">
+
+        <!-- 高德地图 API Key（请替换为您申请的真实 API Key） -->
+        <meta-data
+            android:name="com.amap.api.v2.apikey"
+            android:value="094dd4d65c79f12bb908ef274fd9c510" />
+
+        <!-- Splash Activity (Launcher) -->
+        <activity
+            android:name=".ui.chat.SplashActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Chat.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Main Chat Activity -->
+        <activity
+            android:name=".ui.chat.ChatActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustPan"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
+        <!-- Settings Activity -->
+        <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Role Config Activity -->
+        <activity
+            android:name=".ui.role.RoleConfigActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- MCP Manager Activity -->
+        <activity
+            android:name=".ui.mcp.MCPManagerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Message Log Activity -->
+        <activity
+            android:name=".ui.log.MessageLogActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Calendar Activity -->
+        <activity
+            android:name=".ui.calendar.CalendarActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Reminder Management Activity -->
+        <activity
+            android:name=".ui.calendar.ReminderManagementActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.calendar.CalendarActivity" />
+
+        <!-- Reminder Notification Receiver -->
+        <receiver
+            android:name=".infra.notification.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- Task Trigger Receiver -->
+        <receiver
+            android:name=".infra.notification.TaskTriggerReceiver"
+            android:exported="false" />
+
+        <!-- Boot Completed Receiver -->
+        <receiver
+            android:name=".infra.notification.BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Chat Background Service -->
+        <service
+            android:name=".infra.service.ChatBackgroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- User Profile Activity -->
+        <activity
+            android:name=".ui.user.UserProfileActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
+        <!-- Official Account Chat Activity -->
+        <activity
+            android:name=".ui.official.OfficialAccountChatActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
+        <!-- Moments Activity -->
+        <activity
+            android:name=".ui.moments.MomentsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
+        <!-- Publish Moments Activity -->
+        <activity
+            android:name=".ui.moments.PublishMomentsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
+        <!-- Task Rule List Activity -->
+        <activity
+            android:name=".ui.task.TaskRuleListActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Knowledge Graph Viewer Activity -->
+        <activity
+            android:name=".ui.settings.KnowledgeGraphViewerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Device Info Activity -->
+        <activity
+            android:name=".ui.settings.DeviceInfoActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Installed Apps Activity -->
+        <activity
+            android:name=".ui.settings.InstalledAppsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.DeviceInfoActivity" />
+
+    </application>
+
+</manifest>

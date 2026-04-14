@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Associated Role -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="关联角色"
+            android:textColor="@color/miku_text"
+            android:textSize="15sp" />
+
+        <Spinner
+            android:id="@+id/spinnerRole"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/miku_input_bg"
+            android:padding="12dp" />
+
+        <!-- Task Name -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="任务名称"
+            android:textColor="@color/miku_text"
+            android:textSize="15sp" />
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editTaskName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/miku_input_bg"
+            android:fontFamily="sans-serif"
+            android:hint="例如：天气定时推送"
+            android:padding="14dp"
+            android:textColor="@color/miku_text"
+            android:textColorHint="@color/miku_input_hint"
+            android:textSize="16sp" />
+
+        <!-- Task Description -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="任务描述"
+            android:textColor="@color/miku_text"
+            android:textSize="15sp" />
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editTaskDescription"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/miku_input_bg"
+            android:fontFamily="sans-serif"
+            android:hint="简短描述任务内容"
+            android:padding="14dp"
+            android:textColor="@color/miku_text"
+            android:textColorHint="@color/miku_input_hint"
+            android:textSize="16sp" />
+
+        <!-- Trigger Type -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="触发方式"
+            android:textColor="@color/miku_text"
+            android:textSize="15sp" />
+
+        <RadioGroup
+            android:id="@+id/radioGroupTrigger"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/radioInterval"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="固定间隔"
+                android:textColor="@color/miku_text" />
+
+            <LinearLayout
+                android:id="@+id/layoutIntervalConfig"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/editIntervalMinutes"
+                    android:layout_width="80dp"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/miku_input_bg"
+                    android:inputType="number"
+                    android:padding="10dp"
+                    android:text="1"
+                    android:textColor="@color/miku_text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="小时"
+                    android:textColor="@color/miku_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <RadioButton
+                android:id="@+id/radioSpecificTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="每天特定时间"
+                android:textColor="@color/miku_text" />
+
+            <LinearLayout
+                android:id="@+id/layoutSpecificTimeConfig"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddTime"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="+ 添加时间" />
+
+                <LinearLayout
+                    android:id="@+id/layoutTimeList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <RadioButton
+                android:id="@+id/radioCron"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Cron表达式（高级）"
+                android:textColor="@color/miku_text" />
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editCronExpression"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/miku_input_bg"
+                android:fontFamily="sans-serif"
+                android:hint="0 8 * * *"
+                android:padding="10dp"
+                android:textColor="@color/miku_text"
+                android:textColorHint="@color/miku_input_hint"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+        </RadioGroup>
+
+        <!-- Action Type -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="执行动作"
+            android:textColor="@color/miku_text"
+            android:textSize="15sp" />
+
+        <RadioGroup
+            android:id="@+id/radioGroupAction"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/radioLlmQuery"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="调用大模型"
+                android:textColor="@color/miku_text" />
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editPromptTemplate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/miku_input_bg"
+                android:fontFamily="sans-serif"
+                android:gravity="top"
+                android:hint="请查询{{city}}现在的天气情况..."
+                android:minLines="3"
+                android:padding="10dp"
+                android:textColor="@color/miku_text"
+                android:textColorHint="@color/miku_input_hint"
+                android:textSize="14sp" />
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editCityVariable"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/miku_input_bg"
+                android:fontFamily="sans-serif"
+                android:hint="city变量的值，如：北京"
+                android:padding="10dp"
+                android:textColor="@color/miku_text"
+                android:textColorHint="@color/miku_input_hint"
+                android:textSize="14sp" />
+
+        </RadioGroup>
+
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,84 @@
+package com.example.chat.ui.chat
+
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.protocol.MCPToolWithEnabled
+import com.example.chat.core.role.BotRole
+
+/**
+ * Chat UI State
+ */
+data class ChatUiState(
+    val sessionId: String = "",
+    val messages: List<ChatUiMessage> = emptyList(),
+    val currentRole: BotRole? = null,
+    val isLoading: Boolean = false,
+    val isTyping: Boolean = false,
+    val typingMessage: String = "思考中...",
+    val isGeneratingImage: Boolean = false,
+    val error: String? = null,
+    val inputText: String = "",
+    val isRecording: Boolean = false,
+    val recordingDuration: Int = 0,  // 录音时长（秒）
+    val isSpeaking: Boolean = false,
+    val ttsEnabled: Boolean = true,  // TTS 开关状态
+    val streamingContent: String = "",
+    val availableTools: List<MCPToolWithEnabled> = emptyList(),
+    val enabledToolIds: Set<String> = emptySet(),
+    val isToolsExpanded: Boolean = false,
+    val currentToolCalls: List<ToolCallInfo> = emptyList(),  // MCP tool calls in progress
+    val isInForeground: Boolean = true  // 应用是否在前台
+)
+
+/**
+ * MCP Tool Call Info for UI display
+ */
+data class ToolCallInfo(
+    val id: String,
+    val name: String,
+    val arguments: String,
+    val result: String? = null,
+    val isLoading: Boolean = true,
+    val error: String? = null
+)
+
+/**
+ * Chat UI Message
+ */
+data class ChatUiMessage(
+    val id: String,
+    val sender: Sender,
+    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI
+    val content: String,
+    val timestamp: Long,
+    val intent: IntentType? = null,
+    val imageUrl: String? = null,      // Remote image URL (from AI response)
+    val localImageUri: String? = null, // Local image URI (user attached)
+    val emojis: List<String>? = null,
+    val isStreaming: Boolean = false,
+    val hideTextInBubble: Boolean = false  // 表情包消息时隐藏气泡中的文本，只显示图片
+)
+
+/**
+ * UI Event
+ */
+sealed class ChatUiEvent {
+    data class SendMessage(val text: String, val imageUri: String? = null, val hideTextInBubble: Boolean = false) : ChatUiEvent()
+    data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
+    data class SendImage(val imageUri: String) : ChatUiEvent()
+    data object StartRecording : ChatUiEvent()
+    data object StopRecording : ChatUiEvent()
+    data object CancelRecording : ChatUiEvent()
+    data object ToggleRole : ChatUiEvent()
+    data class SelectRole(val roleId: String) : ChatUiEvent()
+    data object ClearChat : ChatUiEvent()
+    data object Retry : ChatUiEvent()
+    data object DismissError : ChatUiEvent()
+    data object RefreshRole : ChatUiEvent()
+    data class ToggleTool(val toolId: String) : ChatUiEvent()
+    data object ToggleToolsPanel : ChatUiEvent()
+    data object RefreshTools : ChatUiEvent()
+    data object ToggleSpeaker : ChatUiEvent()
+    data object ToggleExpandMenu : ChatUiEvent()  // 展开/收起 + 按钮菜单
+    data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
+}

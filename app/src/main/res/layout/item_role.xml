@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/miku_button_secondary"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:layout_margin="6dp">
+
+    <TextView
+        android:id="@+id/textRoleName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:text="角色名称"
+        android:textColor="@color/miku_primary_dark"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/textRoleDescription"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="sans-serif"
+        android:maxLines="2"
+        android:text="角色描述"
+        android:textColor="@color/miku_text_secondary"
+        android:textSize="14sp" />
+
+</LinearLayout>

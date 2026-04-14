@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Miku Theme - Cute Green/White/Cyan palette -->
+
+    <!-- Primary Colors - Miku Teal/Green -->
+    <color name="miku_primary">#39C5BB</color>
+    <color name="miku_primary_dark">#2BA39D</color>
+    <color name="miku_primary_light">#6DD9D2</color>
+
+    <!-- Secondary Colors - Soft Green -->
+    <color name="miku_secondary">#98D9C2</color>
+    <color name="miku_secondary_dark">#7BC4A8</color>
+    <color name="miku_secondary_light">#B8E8D8</color>
+
+    <!-- Accent - Pink (Miku's hair accent) -->
+    <color name="miku_accent">#FF6B9D</color>
+    <color name="miku_accent_light">#FF9DBF</color>
+
+    <!-- White/Light Colors -->
+    <color name="miku_white">#FFFFFF</color>
+    <color name="miku_cream">#F5FBFA</color>
+    <color name="miku_light_gray">#E8F4F2</color>
+    <color name="miku_gray">#98D9C2</color>
+
+    <!-- Background Colors -->
+    <color name="miku_bg">#F0FAF8</color>
+    <color name="miku_background">#F5FBFA</color>
+    <color name="miku_bg_dark">#1A2A28</color>
+    <color name="miku_surface">#FFFFFF</color>
+    <color name="miku_surface_rounded">#FFFFFF</color>
+
+    <!-- Panel Colors -->
+    <color name="miku_panel">#E0F2EF</color>
+    <color name="miku_panel_dark">#2D3F3C</color>
+
+    <!-- Text Colors -->
+    <color name="miku_text">#1A3C39</color>
+    <color name="miku_text_light">#F5FBFA</color>
+    <color name="miku_text_secondary">#5A8A84</color>
+
+    <!-- Bubble Colors - User (Soft Pink) -->
+    <color name="miku_bubble_user">#FFB6C1</color>
+    <color name="miku_bubble_user_light">#FFD5DC</color>
+
+    <!-- Bubble Colors - Bot (White with green border) -->
+    <color name="miku_bubble_bot">#FFFFFF</color>
+    <color name="miku_bubble_bot_border">#39C5BB</color>
+
+    <!-- Status Colors -->
+    <color name="miku_success">#4CAF50</color>
+    <color name="miku_warning">#FFC107</color>
+    <color name="miku_error">#F44336</color>
+
+    <!-- Button Colors -->
+    <color name="miku_button_text">#FFFFFF</color>
+    <color name="miku_button_secondary_bg">#E0F2EF</color>
+    <color name="miku_button_secondary_text">#2BA39D</color>
+
+    <!-- Input Colors -->
+    <color name="miku_input_bg">#FFFFFF</color>
+    <color name="miku_input_border">#98D9C2</color>
+    <color name="miku_input_hint">#7BC4A8</color>
+
+    <!-- Overlay -->
+    <color name="miku_overlay">#80000000</color>
+
+    <!-- Legacy compatibility colors -->
+    <color name="pixel_border">#98D9C2</color>
+    <color name="pixel_overlay">#80000000</color>
+
+    <color name="pixel_blue">#39C5BB</color>
+    <color name="pixel_dark_blue">#2BA39D</color>
+    <color name="pixel_cyan">#39C5BB</color>
+    <color name="pixel_purple">#FF6B9D</color>
+    <color name="pixel_dark_purple">#E55A8A</color>
+    <color name="pixel_gold">#FFD700</color>
+    <color name="pixel_green">#4CAF50</color>
+    <color name="pixel_red">#F44336</color>
+    <color name="pixel_dark_bg">#1A2A28</color>
+    <color name="pixel_dark_panel">#2D3F3C</color>
+    <color name="pixel_dark_surface">#3D504C</color>
+    <color name="pixel_white">#FFFFFF</color>
+    <color name="pixel_gray">#7BC4A8</color>
+    <color name="pixel_dark_text">#1A3C39</color>
+    <color name="pixel_bubble_user">#FFB6C1</color>
+    <color name="pixel_bubble_bot">#2D3F3C</color>
+    <color name="pixel_success">#4CAF50</color>
+    <color name="pixel_warning">#FFC107</color>
+    <color name="pixel_error">#F44336</color>
+
+    <!-- Morandi colors kept for compatibility -->
+    <color name="morandi_dusty_rose">#D4A5A5</color>
+    <color name="morandi_dusty_rose_dark">#B88888</color>
+    <color name="morandi_rose_light">#E8C4C4</color>
+    <color name="morandi_sage">#9CAF88</color>
+    <color name="morandi_sage_dark">#7D9168</color>
+    <color name="morandi_sage_light">#B5C4A5</color>
+    <color name="morandi_lavender">#B4A7C7</color>
+    <color name="morandi_lavender_dark">#9689A8</color>
+    <color name="morandi_lavender_light">#D1C4DB</color>
+    <color name="morandi_warm_gray">#A69F9F</color>
+    <color name="morandi_gray">#8B8282</color>
+    <color name="morandi_light_gray">#C9C0C0</color>
+    <color name="morandi_cream">#F5F0E8</color>
+    <color name="morandi_beige">#E8E0D5</color>
+    <color name="morandi_light_beige">#F8F5F0</color>
+    <color name="morandi_dark_bg">#2D2A2E</color>
+    <color name="morandi_dark_panel">#3D383E</color>
+    <color name="morandi_dark_surface">#4A444A</color>
+    <color name="morandi_dark_text">#3D383E</color>
+    <color name="morandi_light_text">#F5F0E8</color>
+    <color name="morandi_bubble_user">#D4A5A5</color>
+    <color name="morandi_bubble_bot">#B4A7C7</color>
+    <color name="morandi_success">#9CAF88</color>
+    <color name="morandi_warning">#E8C4A5</color>
+    <color name="morandi_error">#C79B9B</color>
+    <color name="morandi_accent">#C4A484</color>
+    <color name="morandi_accent_light">#D9C4A8</color>
+</resources>

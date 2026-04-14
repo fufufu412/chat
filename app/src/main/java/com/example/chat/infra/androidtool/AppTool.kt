@@ -1,0 +1,340 @@
+package com.example.chat.infra.androidtool
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+
+/**
+ * 应用相关工具类
+ * 注意：部分方法被标记为危险操作，需要用户手动授权
+ */
+class AppTool(private val context: Context) {
+
+    /**
+     * 获取当前应用包名
+     */
+    fun getCurrentPackageName(): String {
+        return context.packageName
+    }
+
+    /**
+     * 获取当前应用版本名
+     */
+    fun getCurrentVersionName(): String {
+        return try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "Unknown"
+        } catch (e: Exception) {
+            "Error: ${e.message}"
+        }
+    }
+
+    /**
+     * 获取当前应用版本号
+     */
+    fun getCurrentVersionCode(): Long {
+        return try {
+            val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                packageInfo.versionCode.toLong()
+            }
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /**
+     * 获取当前应用名称
+     */
+    fun getCurrentAppName(): String {
+        return try {
+            val applicationInfo = context.packageManager.getApplicationInfo(context.packageName, 0)
+            context.packageManager.getApplicationLabel(applicationInfo).toString()
+        } catch (e: Exception) {
+            "Unknown"
+        }
+    }
+
+    /**
+     * 获取当前应用图标
+     */
+    fun getCurrentAppIcon(): Drawable? {
+        return try {
+            context.packageManager.getApplicationIcon(context.packageName)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 获取指定包名的应用信息
+     * 注意：此操作需要用户授权
+     */
+    @DangerousOp(DangerousOperation.QUERY_APP_INFO)
+    fun getAppInfo(packageName: String): Map<String, Any?> {
+        return try {
+            val packageInfo = context.packageManager.getPackageInfo(packageName, 0)
+            mapOf(
+                "packageName" to packageInfo.packageName,
+                "versionName" to packageInfo.versionName,
+                "versionCode" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    packageInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageInfo.versionCode.toLong()
+                },
+                "appName" to try {
+                    context.packageManager.getApplicationLabel(
+                        context.packageManager.getApplicationInfo(packageName, 0)
+                    ).toString()
+                } catch (e: Exception) {
+                    packageInfo.packageName
+                },
+                "isSystemApp" to isSystemApp(packageName),
+                "isUpdatedSystemApp" to isUpdatedSystemApp(packageName)
+            )
+        } catch (e: Exception) {
+            mapOf("error" to e.message)
+        }
+    }
+
+    /**
+     * 检查指定包名是否为系统应用
+     */
+    fun isSystemApp(packageName: String): Boolean {
+        return try {
+            val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 检查指定包名是否为更新后的系统应用
+     */
+    fun isUpdatedSystemApp(packageName: String): Boolean {
+        return try {
+            val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            (applicationInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 获取所有已安装应用列表
+     * 注意：此操作需要用户授权
+     */
+    @DangerousOp(DangerousOperation.QUERY_APP_INFO)
+    fun getInstalledApps(): List<Map<String, Any>> {
+        val packages = context.packageManager.getInstalledPackages(0)
+        return packages.mapNotNull { packageInfo ->
+            try {
+                mapOf(
+                    "packageName" to packageInfo.packageName,
+                    "versionName" to (packageInfo.versionName ?: "Unknown"),
+                    "appName" to try {
+                        context.packageManager.getApplicationLabel(
+                            context.packageManager.getApplicationInfo(packageInfo.packageName, 0)
+                        ).toString()
+                    } catch (e: Exception) {
+                        packageInfo.packageName
+                    },
+                    "isSystemApp" to isSystemApp(packageInfo.packageName)
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    /**
+     * 获取已安装的非系统应用列表
+     */
+    fun getUserInstalledApps(): List<Map<String, Any>> {
+        return getInstalledApps().filter { !(it["isSystemApp"] as Boolean) }
+    }
+
+    /**
+     * 检查指定应用是否已安装
+     */
+    fun isAppInstalled(packageName: String): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * 启动指定应用
+     * 注意：此操作需要用户授权确认
+     */
+    @DangerousOp(DangerousOperation.LAUNCH_APP)
+    fun launchApp(packageName: String): Boolean {
+        android.util.Log.d("AppTool", "launchApp start: $packageName")
+        return try {
+            // 先检查包是否存在
+            val packageInfo = try {
+                context.packageManager.getPackageInfo(packageName, 0)
+            } catch (e: PackageManager.NameNotFoundException) {
+                android.util.Log.e("AppTool", "Package not found: $packageName")
+                return false
+            }
+            android.util.Log.d("AppTool", "PackageInfo: ${packageInfo.packageName}, enabled=${packageInfo.applicationInfo?.enabled}")
+
+            // 检查应用是否启用
+            if (packageInfo.applicationInfo?.enabled == false) {
+                android.util.Log.w("AppTool", "App is disabled: $packageName")
+                return false
+            }
+
+            // 方法1: getLaunchIntentForPackage
+            var intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (intent != null) {
+                android.util.Log.d("AppTool", "Method 1 success: getLaunchIntentForPackage")
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return true
+            }
+            android.util.Log.d("AppTool", "Method 1 failed: getLaunchIntentForPackage returned null")
+
+            // 方法2: 通过queryIntentActivities查找LAUNCHER Activity（更可靠）
+            val queryResult = context.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setPackage(packageName)
+                },
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            android.util.Log.d("AppTool", "queryIntentActivities count: ${queryResult.size}")
+
+            if (queryResult.isNotEmpty()) {
+                val resolveInfo = queryResult.first()
+                val activityName = resolveInfo.activityInfo.name
+                val activityPackage = resolveInfo.activityInfo.packageName
+                android.util.Log.d("AppTool", "Method 2: found $activityPackage/$activityName")
+                intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName(activityPackage, activityName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            }
+
+            // 方法3: 尝试获取所有MAIN/LAUNCHER activities（不限定包名）
+            android.util.Log.d("AppTool", "Method 2 failed, trying Method 3")
+            val allLaunchers = context.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                },
+                PackageManager.GET_ACTIVITIES
+            ).filter { it.activityInfo.packageName == packageName }
+
+            android.util.Log.d("AppTool", "Method 3: found ${allLaunchers.size} activities for $packageName")
+            if (allLaunchers.isNotEmpty()) {
+                val resolveInfo = allLaunchers.first()
+                val activityName = resolveInfo.activityInfo.name
+                android.util.Log.d("AppTool", "Method 3: using $activityName")
+                intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName(packageName, activityName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            }
+
+            // 方法4: 打开应用详情页（后备方案）
+            android.util.Log.w("AppTool", "All launch methods failed, opening settings")
+            try {
+                val viewIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+                return true
+            } catch (e: Exception) {
+                android.util.Log.e("AppTool", "Settings intent failed", e)
+            }
+
+            android.util.Log.e("AppTool", "launchApp failed: all methods exhausted")
+            false
+        } catch (e: Exception) {
+            android.util.Log.e("AppTool", "launchApp exception", e)
+            android.util.Log.e("AppTool", "  StackTrace: ${e.stackTraceToString()}")
+            false
+        }
+    }
+
+    /**
+     * 打开应用详情页面
+     * 注意：此操作需要用户授权确认
+     */
+    @DangerousOp(DangerousOperation.OPEN_APP_SETTINGS)
+    fun openAppSettings(packageName: String): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 卸载指定应用
+     * 注意：此操作需要用户授权确认，会跳转到系统卸载界面
+     */
+    @DangerousOp(DangerousOperation.UNINSTALL_APP)
+    fun uninstallApp(packageName: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 获取应用权限列表
+     * 注意：此操作需要用户授权
+     */
+    @DangerousOp(DangerousOperation.QUERY_APP_INFO)
+    fun getAppPermissions(packageName: String): List<String> {
+        return try {
+            val packageInfo = context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+            packageInfo.requestedPermissions?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * 检查应用是否请求了指定权限
+     */
+    fun hasAppPermission(packageName: String, permission: String): Boolean {
+        return try {
+            context.packageManager.checkPermission(permission, packageName) == PackageManager.PERMISSION_GRANTED
+        } catch (e: Exception) {
+            false
+        }
+    }
+}

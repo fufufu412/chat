@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="10dp">
+
+        <!-- Section Header -->
+        <TextView
+            android:id="@+id/textSectionTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/miku_primary"
+            android:textSize="14sp"
+            tools:text="HTTP Request" />
+
+        <!-- Headers -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Headers"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textHeaders"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/miku_input_bg"
+            android:fontFamily="monospace"
+            android:padding="8dp"
+            android:textColor="@color/miku_text"
+            android:textSize="11sp"
+            tools:text="Content-Type: application/json\nAuthorization: Bearer ***" />
+
+        <!-- Body -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Body"
+            android:textColor="@color/miku_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/textBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/miku_input_bg"
+            android:fontFamily="monospace"
+            android:padding="8dp"
+            android:textColor="@color/miku_text"
+            android:textSize="11sp"
+            tools:text="{...json content...}" />
+
+    </LinearLayout>
+
+    </ScrollView>
+
+    <ProgressBar
+        android:id="@+id/progressBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
+</FrameLayout>

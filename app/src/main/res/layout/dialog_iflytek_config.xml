@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:text="请在讯飞开放平台注册获取凭证：\nhttps://console.xfyun.cn/"
+        android:textColor="@color/miku_text_secondary"
+        android:textSize="12sp" />
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:hint="APP ID"
+        app:boxBackgroundColor="@color/miku_input_bg"
+        app:boxStrokeColor="@color/miku_primary"
+        app:hintTextColor="@color/miku_text_secondary">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editAppId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:inputType="text"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:hint="API Key"
+        app:boxBackgroundColor="@color/miku_input_bg"
+        app:boxStrokeColor="@color/miku_primary"
+        app:endIconMode="password_toggle"
+        app:hintTextColor="@color/miku_text_secondary">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:inputType="textPassword"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:hint="API Secret"
+        app:boxBackgroundColor="@color/miku_input_bg"
+        app:boxStrokeColor="@color/miku_primary"
+        app:endIconMode="password_toggle"
+        app:hintTextColor="@color/miku_text_secondary">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/editApiSecret"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:inputType="textPassword"
+            android:textColor="@color/miku_text"
+            android:textSize="16sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+</LinearLayout>

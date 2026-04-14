@@ -1,0 +1,498 @@
+package com.example.chat.ui.chat
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.text.method.LinkMovementMethod
+import android.util.Log
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.bumptech.glide.Glide
+import com.example.chat.R
+import com.example.chat.core.memory.Sender
+import com.example.chat.databinding.ItemMessageBotBinding
+import com.example.chat.databinding.ItemMessageTypingBinding
+import com.example.chat.databinding.ItemMessageUserBinding
+import com.example.chat.databinding.ItemMessageImageGenLoadingBinding
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import androidx.core.net.toUri
+
+/**
+ * Shared animation helper for thinking indicator desk pet animation
+ */
+object ThinkingAnimationHelper {
+    private val frames = mutableListOf<Bitmap?>()
+    private var currentFrame = 0
+    private var isAnimating = false
+    private val frameDuration = 80L
+    private val handler = Handler(Looper.getMainLooper())
+    private val subscribedViews = mutableSetOf<ImageView>()
+    private var isLoaded = false
+
+    private val frameRunnable = object : Runnable {
+        override fun run() {
+            if (isAnimating && frames.isNotEmpty()) {
+                currentFrame = (currentFrame + 1) % frames.size
+                subscribedViews.forEach { view ->
+                    frames.getOrNull(currentFrame)?.let { view.setImageBitmap(it) }
+                }
+                handler.postDelayed(this, frameDuration)
+            }
+        }
+    }
+
+    fun loadFrames(context: android.content.Context, onLoaded: (() -> Unit)? = null) {
+        if (isLoaded) {
+            onLoaded?.invoke()
+            return
+        }
+        isLoaded = true
+
+        // Load first frame synchronously so animation can start immediately
+        val firstFrameResId = context.resources.getIdentifier("desk_pet_frame_0000", "drawable", context.packageName)
+        if (firstFrameResId != 0) {
+            try {
+                val bitmap = BitmapFactory.decodeResource(context.resources, firstFrameResId)
+                frames.add(bitmap)
+            } catch (e: Exception) {
+                frames.add(null)
+            }
+        } else {
+            frames.add(null)
+        }
+
+        // Load remaining frames in background thread
+        Thread {
+            val frameCount = 35
+            for (i in 1 until frameCount) {
+                val resName = String.format("desk_pet_frame_%04d", i)
+                val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
+                if (resId != 0) {
+                    try {
+                        val bitmap = BitmapFactory.decodeResource(context.resources, resId)
+                        frames.add(bitmap)
+                    } catch (e: Exception) {
+                        frames.add(null)
+                    }
+                } else {
+                    frames.add(null)
+                }
+            }
+            // Notify on main thread when done
+            handler.post {
+                onLoaded?.invoke()
+            }
+        }.start()
+    }
+
+    /**
+     * Synchronous frame loading - blocks until all frames are loaded
+     * Use this for SplashScreen where animation must work immediately
+     */
+    fun loadFramesSync(context: android.content.Context) {
+        if (isLoaded) return
+        isLoaded = true
+        val frameCount = 35
+        for (i in 0 until frameCount) {
+            val resName = String.format("desk_pet_frame_%04d", i)
+            val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
+            if (resId != 0) {
+                try {
+                    val bitmap = BitmapFactory.decodeResource(context.resources, resId)
+                    frames.add(bitmap)
+                } catch (e: Exception) {
+                    frames.add(null)
+                }
+            } else {
+                frames.add(null)
+            }
+        }
+    }
+
+    fun startAnimation(view: ImageView) {
+        subscribedViews.add(view)
+        if (!isAnimating && frames.isNotEmpty()) {
+            isAnimating = true
+            handler.post(frameRunnable)
+        }
+    }
+
+    fun stopAnimation(view: ImageView) {
+        subscribedViews.remove(view)
+        if (subscribedViews.isEmpty()) {
+            isAnimating = false
+            handler.removeCallbacks(frameRunnable)
+        }
+    }
+}
+
+/**
+ * Chat message adapter with pixel-style rendering
+ */
+class ChatMessageAdapter(
+    private val onImageClick: ((String) -> Unit)? = null,
+    private val onBotImageClick: ((String) -> Unit)? = null,
+    private val onViewLog: ((String) -> Unit)? = null,  // messageId -> view HTTP log
+    private var userAvatarPath: String? = null,
+    private var botAvatarPath: String? = null
+) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
+
+    fun setBotAvatarPath(path: String?) {
+        botAvatarPath = path
+    }
+
+    companion object {
+        private const val VIEW_TYPE_USER = 0
+        private const val VIEW_TYPE_BOT = 1
+        private const val VIEW_TYPE_TYPING = 2
+        private const val VIEW_TYPE_IMAGE_GEN_LOADING = 3
+    }
+
+    override fun getItemViewType(position: Int): Int {
+        val message = getItem(position)
+        return when {
+            message.type == "IMAGE_GEN_LOADING" -> VIEW_TYPE_IMAGE_GEN_LOADING
+            message.sender == Sender.USER -> VIEW_TYPE_USER
+            message.sender == Sender.BOT -> VIEW_TYPE_BOT
+            message.sender == Sender.TYPING -> VIEW_TYPE_TYPING
+            else -> VIEW_TYPE_BOT
+        }
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        return when (viewType) {
+            VIEW_TYPE_USER -> {
+                val binding = ItemMessageUserBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                UserMessageViewHolder(binding, onImageClick)
+            }
+            VIEW_TYPE_TYPING -> {
+                val binding = ItemMessageTypingBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                TypingMessageViewHolder(binding)
+            }
+            VIEW_TYPE_IMAGE_GEN_LOADING -> {
+                val binding = ItemMessageImageGenLoadingBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                ImageGenLoadingViewHolder(binding)
+            }
+            else -> {
+                val binding = ItemMessageBotBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                BotMessageViewHolder(binding, onBotImageClick, onViewLog)
+            }
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val message = getItem(position)
+        val showTimestamp = shouldShowTimestamp(position)
+
+        when (holder) {
+            is UserMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
+            is BotMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
+            is TypingMessageViewHolder -> holder.bind(message)
+            is ImageGenLoadingViewHolder -> holder.bind(message)
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        super.onViewRecycled(holder)
+        when (holder) {
+            is TypingMessageViewHolder -> holder.unbind()
+            is ImageGenLoadingViewHolder -> holder.unbind()
+        }
+    }
+
+    /**
+     * WeChat style: show timestamp only when time gap between messages is > 5 minutes
+     */
+    private fun shouldShowTimestamp(position: Int): Boolean {
+        if (position >= itemCount - 1) return false
+        val currentMessage = getItem(position)
+        val previousMessage = getItem(position + 1)
+
+        val timeGap = currentMessage.timestamp - previousMessage.timestamp
+        return timeGap > TimeUnit.MINUTES.toMillis(5)
+    }
+
+    class UserMessageViewHolder(
+        private val binding: ItemMessageUserBinding,
+        private val onImageClick: ((String) -> Unit)?
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
+            // 如果是表情包消息（hideTextInBubble=true），隐藏整个气泡；否则显示气泡和文字
+            binding.textMessage.text = message.content
+            if (message.hideTextInBubble) {
+                binding.messageBubble.visibility = View.GONE
+            } else {
+                binding.messageBubble.visibility = View.VISIBLE
+                binding.textMessage.visibility = View.VISIBLE
+            }
+
+            // Show time only if there's a significant gap (>5 minutes)
+            binding.textTime.isVisible = showTimestamp
+            if (showTimestamp) {
+                binding.textTime.text = formatTime(message.timestamp)
+            }
+
+            // User avatar
+            if (avatarPath != null) {
+                val avatarFile = java.io.File(avatarPath)
+                if (avatarFile.exists()) {
+                    binding.imageUserAvatar.load(avatarFile) {
+                        crossfade(true)
+                        transformations(coil.transform.CircleCropTransformation())
+                        placeholder(R.drawable.icon)
+                    }
+                    binding.imageUserAvatar.isVisible = true
+                } else {
+                    binding.imageUserAvatar.isVisible = false
+                }
+            } else {
+                binding.imageUserAvatar.isVisible = false
+            }
+
+            // Local image (user attached) - show as actual image
+            if (message.localImageUri != null) {
+                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
+                binding.imageUserContent.visibility = android.view.View.VISIBLE
+
+                // Load local image (supports GIF animation)
+                val uri = message.localImageUri.toUri()
+                Glide.with(binding.imageUserContent.context)
+                    .asGif()
+                    .load(uri)
+                    .dontTransform()
+                    .into(binding.imageUserContent)
+                binding.imageUserContent.setOnClickListener {
+                    onImageClick?.invoke(message.localImageUri)
+                }
+            } else {
+                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
+                binding.imageUserContent.visibility = android.view.View.GONE
+            }
+        }
+
+        private fun formatTime(timestamp: Long): String {
+            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+            return sdf.format(Date(timestamp))
+        }
+    }
+
+    class BotMessageViewHolder(
+        private val binding: ItemMessageBotBinding,
+        private val onBotImageClick: ((String) -> Unit)?,
+        private val onViewLog: ((String) -> Unit)?
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        private val httpClient = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+            // For IMAGE type messages, hide the text bubble and show only image
+            val isImageMessage = message.type == "IMAGE"
+            val isEmojiMessage = message.type == "EMOJI"
+            Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
+            binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
+            binding.textMessage.text = message.content
+            // Enable URL clicking
+            binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
+
+            // For EMOJI type messages, load and display the GIF sticker
+            if (isEmojiMessage) {
+                if (message.localImageUri != null) {
+                    // Use Glide to load GIF from local cache (same as user emoji)
+                    binding.imageEmojiSticker.visibility = View.VISIBLE
+                    Log.d("ChatMessageAdapter", "Loading emoji from localImageUri: ${message.localImageUri}")
+                    val uri = android.net.Uri.parse(message.localImageUri)
+                    Glide.with(binding.imageEmojiSticker.context)
+                        .asGif()
+                        .load(uri)
+                        .dontTransform()
+                        .into(binding.imageEmojiSticker)
+                } else if (!message.emojis.isNullOrEmpty()) {
+                    // Fallback: load from assets
+                    val stickerName = message.emojis.first()
+                    val fileName = com.example.chat.core.emotion.StickerEmotionMapping.getFileName(stickerName)
+                    if (fileName != null) {
+                        binding.imageEmojiSticker.visibility = View.VISIBLE
+                        val assetUri = "file:///android_asset/emoji/$fileName"
+                        Log.d("ChatMessageAdapter", "Loading emoji from assets: $assetUri")
+                        binding.imageEmojiSticker.load(assetUri) {
+                            crossfade(true)
+                        }
+                    }
+                } else {
+                    binding.imageEmojiSticker.visibility = View.GONE
+                }
+            } else {
+                binding.imageEmojiSticker.visibility = View.GONE
+            }
+
+            // Bot avatar
+            if (botAvatarPath != null) {
+                val avatarFile = java.io.File(botAvatarPath)
+                if (avatarFile.exists()) {
+                    binding.avatar.load(avatarFile) {
+                        crossfade(true)
+                        placeholder(R.drawable.icon)
+                        error(R.drawable.icon)
+                    }
+                }
+            }
+
+            // Show time only if there's a significant gap (>5 minutes)
+            binding.textTime.isVisible = showTimestamp
+            if (showTimestamp) {
+                binding.textTime.text = formatTime(message.timestamp)
+            }
+
+            // Image - download first then load
+            val hasImageUrl = message.imageUrl != null
+            Log.d("ChatMessageAdapter", "imageContent visibility: $hasImageUrl, url=$hasImageUrl")
+            binding.imageContent.visibility = if (hasImageUrl) View.VISIBLE else View.GONE
+            message.imageUrl?.let { url ->
+                // Download image to cache
+                downloadAndLoadImage(url, binding.imageContent) { localPath ->
+                    Log.d("ChatMessageAdapter", "Image loaded from: $localPath")
+                    if (localPath.startsWith("/data/") || localPath.startsWith("file://")) {
+                        // 本地文件用 Uri 加载
+                        binding.imageContent.load(android.net.Uri.fromFile(File(localPath))) {
+                            crossfade(true)
+                        }
+                    } else {
+                        binding.imageContent.load(File(localPath)) {
+                            crossfade(true)
+                        }
+                    }
+                }
+                binding.imageContent.setOnClickListener {
+                    onBotImageClick?.invoke(url)
+                }
+            }
+
+            // Emojis
+            binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
+            binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
+
+            // Streaming indicator
+            binding.streamingIndicator.isVisible = message.isStreaming
+
+            // Long press to view log
+            binding.root.setOnLongClickListener {
+                onViewLog?.invoke(message.id)
+                true
+            }
+        }
+
+        private fun downloadAndLoadImage(url: String, imageView: ImageView, onLoaded: (String) -> Unit) {
+            val context = imageView.context
+            Thread {
+                try {
+                    // 判断是否为本地文件路径
+                    if (url.startsWith("/data/") || url.startsWith("file://")) {
+                        Handler(Looper.getMainLooper()).post {
+                            onLoaded(url)
+                        }
+                        return@Thread
+                    }
+                    val request = Request.Builder().url(url).build()
+                    val response = httpClient.newCall(request).execute()
+                    if (response.isSuccessful) {
+                        val inputStream = response.body?.byteStream()
+                        val tempFile = File(context.cacheDir, "img_${System.currentTimeMillis()}.jpg")
+                        FileOutputStream(tempFile).use { fos ->
+                            inputStream?.copyTo(fos)
+                        }
+                        Handler(Looper.getMainLooper()).post {
+                            Log.d("ChatMessageAdapter", "Image downloaded to: ${tempFile.absolutePath}")
+                            onLoaded(tempFile.absolutePath)
+                        }
+                    } else {
+                        Log.e("ChatMessageAdapter", "Download failed: ${response.code}")
+                    }
+                } catch (e: Exception) {
+                    Log.e("ChatMessageAdapter", "Download error: ${e.message}")
+                }
+            }.start()
+        }
+
+        private fun formatTime(timestamp: Long): String {
+            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+            return sdf.format(Date(timestamp))
+        }
+    }
+
+    class TypingMessageViewHolder(
+        private val binding: ItemMessageTypingBinding
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(message: ChatUiMessage) {
+            binding.textTypingMessage.text = message.content.ifEmpty { "思考中..." }
+            ThinkingAnimationHelper.startAnimation(binding.imageThinkingAnimation)
+        }
+
+        fun unbind() {
+            ThinkingAnimationHelper.stopAnimation(binding.imageThinkingAnimation)
+        }
+    }
+
+    class ImageGenLoadingViewHolder(
+        private val binding: ItemMessageImageGenLoadingBinding
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(message: ChatUiMessage) {
+            binding.textImageGenStatus.text = message.content.ifEmpty { "绘制中..." }
+            ThinkingAnimationHelper.startAnimation(binding.imageThinkingAnimation)
+        }
+
+        fun unbind() {
+            ThinkingAnimationHelper.stopAnimation(binding.imageThinkingAnimation)
+        }
+    }
+
+    fun setUserAvatarPath(path: String?) {
+        userAvatarPath = path
+    }
+
+    class DiffCallback : DiffUtil.ItemCallback<ChatUiMessage>() {
+        override fun areItemsTheSame(oldItem: ChatUiMessage, newItem: ChatUiMessage): Boolean {
+            return oldItem.id == newItem.id
+        }
+
+        override fun areContentsTheSame(oldItem: ChatUiMessage, newItem: ChatUiMessage): Boolean {
+            return oldItem == newItem
+        }
+    }
+}

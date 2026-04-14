@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp"
+    android:background="@drawable/miku_input_bg"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/textToolName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/miku_primary"
+            android:textSize="12sp"
+            tools:text="get_weather" />
+
+        <ProgressBar
+            android:id="@+id/progressTool"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:indeterminateTint="@color/miku_secondary"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <ImageView
+            android:id="@+id/iconToolSuccess"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:src="@drawable/ic_check"
+            android:visibility="gone"
+            app:tint="@color/miku_success"
+            tools:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/iconToolError"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="8dp"
+            android:src="@drawable/ic_error"
+            android:visibility="gone"
+            app:tint="@color/morandi_error"
+            tools:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/textToolArguments"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/miku_text_secondary"
+        android:textSize="11sp"
+        tools:text="location: 北京, format: celsius" />
+
+    <TextView
+        android:id="@+id/textToolResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/miku_text"
+        android:textSize="11sp"
+        android:visibility="gone"
+        tools:text="25C，晴"
+        tools:visibility="visible" />
+
+</LinearLayout>

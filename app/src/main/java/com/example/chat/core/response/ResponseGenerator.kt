@@ -1,0 +1,1173 @@
+package com.example.chat.core.response
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import com.example.chat.core.intent.IntentResult
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.memory.ConversationContext
+import com.example.chat.core.protocol.*
+import com.example.chat.core.role.BotRole
+import com.example.chat.infra.androidtool.AndroidToolCenter
+import com.example.chat.infra.androidtool.DeviceControlToolProvider
+import com.example.chat.infra.image.DoubaoImageService
+import com.example.chat.infra.image.ImageParams
+import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.llm.ChatCompletionRequest as LLMChatCompletionRequest
+import com.example.chat.infra.llm.ToolResult
+import com.example.chat.infra.storage.ChatDatabase
+import com.example.chat.infra.storage.MessageLogEntity
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import androidx.core.net.toUri
+
+/**
+ * Response generation request
+ */
+data class GenerationRequest(
+    val intent: IntentResult,
+    val context: ConversationContext,
+    val role: BotRole,
+    val constraints: GenerationConstraints,
+    val imageData: String? = null,  // Base64 encoded image data for multimodal input
+    val tools: List<ToolDefinition>? = null  // MCP tools to inject
+)
+
+/**
+ * Generation constraints
+ */
+data class GenerationConstraints(
+    val maxTokens: Int = 1000,
+    val temperature: Float = 0.7f,
+    val responseLength: ResponseLength = ResponseLength.MEDIUM,
+    val format: ResponseFormat = ResponseFormat.TEXT
+)
+
+enum class ResponseLength {
+    SHORT,
+    MEDIUM,
+    LONG
+}
+
+enum class ResponseFormat {
+    TEXT,
+    JSON,
+    MARKDOWN
+}
+
+/**
+ * Response interface
+ */
+sealed class Response {
+    abstract val metadata: ResponseMetadata
+
+    data class TextResponse(
+        val text: String,
+        override val metadata: ResponseMetadata,
+        val toolCalls: List<ResponseToolCall>? = null
+    ) : Response()
+
+    data class VoiceResponse(
+        val audioData: ByteArray,
+        val duration: Long,
+        override val metadata: ResponseMetadata
+    ) : Response() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+            other as VoiceResponse
+            return audioData.contentEquals(other.audioData) && duration == other.duration
+        }
+
+        override fun hashCode(): Int {
+            var result = audioData.contentHashCode()
+            result = 31 * result + duration.hashCode()
+            return result
+        }
+    }
+
+    data class ImageResponse(
+        val imageUrl: String,
+        val prompt: String,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class EmojiResponse(
+        val emojis: List<String>,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class MultiModalResponse(
+        val components: List<Response>,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class ErrorResponse(
+        val errorCode: Int,
+        val message: String,
+        override val metadata: ResponseMetadata
+    ) : Response()
+}
+
+/**
+ * Tool call from LLM response, converted to Response format
+ */
+data class ResponseToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String,
+    val result: String? = null  // Tool execution result, set after invoking the tool
+)
+
+/**
+ * Response metadata
+ */
+data class ResponseMetadata(
+    val model: String = "",
+    val roleId: String = "",
+    val intent: IntentType = IntentType.CHAT,
+    val confidence: Float = 0f,
+    val processingTimeMs: Long = 0,
+    val tokensUsed: Int = 0,
+    val responseId: String = "",  // Original response ID from LLM provider (for tool call follow-up)
+    val extra: Map<String, Any> = emptyMap()
+)
+
+/**
+ * Response generator interface
+ */
+interface ResponseGenerator {
+    suspend fun generate(request: GenerationRequest): Response
+    fun canHandle(intent: IntentType): Boolean
+
+    /**
+     * Generate response and save HTTP log in one operation
+     * This is the preferred method when you want to log HTTP traffic
+     */
+    suspend fun generateAndLog(
+        request: GenerationRequest,
+        messageId: String
+    ): Response
+
+    /**
+     * Send tool execution results back to LLM and get final response
+     * Used for MCP tool call flow after executing tools
+     */
+    suspend fun generateWithToolResults(
+        previousResponseId: String,
+        toolResults: List<ResponseToolCall>,
+        intent: IntentResult,
+        role: BotRole,
+        context: ConversationContext,
+        tools: List<ToolDefinition>?
+    ): Response
+
+    /**
+     * Save HTTP log for a message
+     */
+    suspend fun saveHttpLog(
+        messageId: String,
+        requestUrl: String,
+        requestMethod: String,
+        requestHeaders: Map<String, String>,
+        requestBody: String,
+        responseStatusCode: Int,
+        responseHeaders: Map<String, String>,
+        responseBody: String,
+        intentType: IntentType,
+        modelUsed: String,
+        processingTimeMs: Long,
+        tokensUsed: Int,
+        toolCalls: List<ResponseToolCall>?
+    )
+}
+
+/**
+ * Default response generator with multi-modal LLM support
+ */
+@Singleton
+class DefaultResponseGenerator @Inject constructor(
+    private val context: Context,
+    private val gson: Gson,
+    private val secureStorage: com.example.chat.infra.storage.SecureStorage,
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
+    private val imageService: DoubaoImageService,
+    private val database: ChatDatabase,
+    private val mcpManager: MCPManager
+) : ResponseGenerator {
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    companion object {
+        // Device control tools are now provided by DeviceControlToolProvider
+    }
+
+    override fun canHandle(intent: IntentType): Boolean = true
+
+    override suspend fun generate(request: GenerationRequest): Response {
+        val startTime = System.currentTimeMillis()
+
+        return try {
+            when (request.intent.intent) {
+                IntentType.IMAGE_GENERATE -> generateImageResponse(request)
+                IntentType.VOICE_INPUT -> generateVoiceResponse(request)
+                IntentType.MCP_INVOKE -> generateTextResponse(request)
+                IntentType.SYSTEM_COMMAND -> generateSystemResponse(request)
+                else -> generateTextResponse(request)
+            }.let { response ->
+                val metadata = response.metadata.copy(
+                    processingTimeMs = System.currentTimeMillis() - startTime,
+                    model = request.role.defaultModel.modelId,
+                    roleId = request.role.id
+                )
+                when (response) {
+                    is Response.TextResponse -> response.copy(metadata = metadata)
+                    is Response.VoiceResponse -> response.copy(metadata = metadata)
+                    is Response.ImageResponse -> response.copy(metadata = metadata)
+                    is Response.EmojiResponse -> response.copy(metadata = metadata)
+                    is Response.MultiModalResponse -> response.copy(metadata = metadata)
+                    is Response.ErrorResponse -> response.copy(metadata = metadata)
+                }
+            }
+        } catch (e: Exception) {
+            Response.ErrorResponse(
+                errorCode = -1,
+                message = "生成失败: ${e.message}",
+                metadata = ResponseMetadata(
+                    processingTimeMs = System.currentTimeMillis() - startTime,
+                    model = request.role.defaultModel.modelId
+                )
+            )
+        }
+    }
+
+    /**
+     * Generate text response by calling LLM API
+     */
+    private suspend fun generateTextResponse(request: GenerationRequest): Response {
+        return withContext(Dispatchers.IO) {
+            val roleModelConfig = request.role.defaultModel
+
+            // Use current provider settings from PreferencesStorage (set by user in Settings)
+            val currentProvider = preferencesStorage.currentProvider
+            val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
+            val currentModelId = preferencesStorage.currentModelId ?: roleModelConfig.modelId
+
+            // Build messages for LLM
+            val messages = buildMessages(request)
+
+            // Get API key: first from SecureStorage by current provider, then fallback to generic
+            var apiKey = secureStorage.getModelApiKey(currentProvider)
+            if (apiKey.isNullOrBlank()) {
+                apiKey = secureStorage.getApiKey()
+            }
+            if (apiKey.isNullOrBlank()) {
+                return@withContext Response.ErrorResponse(
+                    errorCode = -1,
+                    message = "未配置API Key，请在设置中配置",
+                    metadata = ResponseMetadata(intent = IntentType.CHAT)
+                )
+            }
+
+            // Build LLM request using current settings (not from role)
+            // For DEVICE_CONTROL intent, use DeviceControlToolProvider directly
+            android.util.Log.d("ResponseGenerator", "generateTextResponse: request.tools count = ${request.tools?.size ?: 0}")
+            android.util.Log.d("ResponseGenerator", "generateTextResponse: intent = ${request.intent.intent}")
+            val filteredTools = when (request.intent.intent) {
+                IntentType.DEVICE_CONTROL -> {
+                    // 使用 DeviceControlToolProvider 获取设备控制工具
+                    val deviceControlTools = DeviceControlToolProvider.getDeviceControlTools()
+                    android.util.Log.d("ResponseGenerator", "generateTextResponse: DEVICE_CONTROL tools = ${deviceControlTools.size}")
+                    deviceControlTools
+                }
+                else -> request.tools
+            }
+            val llmRequest = LLMChatCompletionRequest(
+                model = currentModelId,
+                messages = messages,
+                stream = false,
+                temperature = request.constraints.temperature,
+                maxTokens = request.constraints.maxTokens,
+                tools = filteredTools,
+                apiKey = apiKey,
+                url = "${currentBaseUrl.trimEnd('/')}/chat/completions"
+            )
+
+            // Call LLM using provider factory with current provider
+            val effectiveConfig = roleModelConfig.copy(
+                provider = currentProvider,
+                baseUrl = currentBaseUrl,
+                modelId = currentModelId,
+                apiKey = apiKey  // Include the API key!
+            )
+            val connector = LLMProviderFactory.create(currentProvider, effectiveConfig)
+            val result = connector.complete(llmRequest)
+
+            result.fold(
+                onSuccess = { response ->
+                    // Log tool calls if present
+                    val toolCalls = response.choices.firstOrNull()?.toolCalls
+                    if (!toolCalls.isNullOrEmpty()) {
+                        android.util.Log.d("ResponseGenerator", "========== MCP Tool Calls ==========")
+                        toolCalls.forEachIndexed { index, toolCall ->
+                            android.util.Log.d("ResponseGenerator", "Tool #$index:")
+                            android.util.Log.d("ResponseGenerator", "  ID: ${toolCall.id}")
+                            android.util.Log.d("ResponseGenerator", "  Name: ${toolCall.function.name}")
+                            android.util.Log.d("ResponseGenerator", "  Arguments: ${toolCall.function.arguments}")
+                        }
+                        android.util.Log.d("ResponseGenerator", "=====================================")
+                    }
+
+                    // Convert tool calls to Response format
+                    val responseToolCalls = toolCalls?.map { tc ->
+                        ResponseToolCall(
+                            id = tc.id,
+                            name = tc.function.name,
+                            arguments = tc.function.arguments
+                        )
+                    }
+
+                    val text = extractResponseText(response)
+                    Response.TextResponse(
+                        text = text,
+                        metadata = ResponseMetadata(
+                            intent = request.intent.intent,
+                            confidence = request.intent.confidence,
+                            tokensUsed = response.usage.totalTokens,
+                            responseId = response.id
+                        ),
+                        toolCalls = responseToolCalls
+                    )
+                },
+                onFailure = { error ->
+                    Response.ErrorResponse(
+                        errorCode = -1,
+                        message = "LLM调用失败: ${error.message}",
+                        metadata = ResponseMetadata(intent = IntentType.CHAT)
+                    )
+                }
+            )
+        }
+    }
+
+    /**
+     * Build messages list for LLM request
+     */
+    private fun buildMessages(request: GenerationRequest): List<Any> {
+        val messages = mutableListOf<Any>()
+
+        // Combine promptTemplate and personality into single system message
+        val role = request.role
+        val personalityContext = buildPersonalityContext(role)
+        val combinedSystemPrompt = buildCombinedPrompt(role.promptTemplate, personalityContext)
+
+        if (combinedSystemPrompt.isNotBlank()) {
+            messages.add(APIMessage(role = "system", content = combinedSystemPrompt))
+        }
+
+        // 注入知识图谱记忆（在系统提示词后、对话历史前）
+        val memoryPrompt = request.context.getFormattedMemory()
+        if (memoryPrompt.isNotBlank()) {
+            messages.add(APIMessage(role = "system", content = memoryPrompt))
+        }
+
+        // Log context messages count
+        android.util.Log.d("ResponseGenerator", "buildMessages: context.messages.size=${request.context.messages.size}")
+
+        // Add conversation history from context
+        // 跳过最后一条用户消息（如果与当前输入相同），避免重复
+        val currentInput = request.intent.originalText
+        val historyMessages = request.context.messages.takeLast(10)
+        val messagesToAdd = if (historyMessages.lastOrNull()?.content == currentInput &&
+            historyMessages.lastOrNull()?.sender?.name == "USER") {
+            historyMessages.dropLast(1)
+        } else {
+            historyMessages
+        }
+
+        messagesToAdd.forEach { msg ->
+            val msgRole = when (msg.sender.name) {
+                "USER" -> "user"
+                else -> "assistant"
+            }
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding msg from ${msgRole}: ${msg.content.take(50)}")
+            messages.add(APIMessage(role = msgRole, content = msg.content))
+        }
+
+        // Add current user input (with image if present)
+        if (request.imageData != null) {
+            val contentBlocks = listOf(
+                ContentBlock(type = "text", text = request.intent.originalText),
+                ContentBlock(
+                    type = "image_url",
+                    imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+                )
+            )
+            messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding multimodal user input")
+        } else {
+            android.util.Log.d("ResponseGenerator", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
+            messages.add(APIMessage(role = "user", content = request.intent.originalText))
+        }
+
+        android.util.Log.d("ResponseGenerator", "buildMessages: total messages count = ${messages.size}")
+
+        return messages
+    }
+
+    /**
+     * Combine promptTemplate and personality context into a single prompt
+     */
+    private fun buildCombinedPrompt(promptTemplate: String, personalityContext: String): String {
+        return if (promptTemplate.isNotBlank()) {
+            if (personalityContext.isNotBlank()) {
+                "$promptTemplate\n\n$personalityContext"
+            } else {
+                promptTemplate
+            }
+        } else personalityContext.ifBlank {
+            "你是一个友好的AI助手。"
+        }
+    }
+
+    /**
+     * Build personality context from role
+     */
+    private fun buildPersonalityContext(role: BotRole): String {
+        val sb = StringBuilder()
+        sb.append("你是 ${role.name}。")
+
+        if (role.description.isNotBlank()) {
+            sb.append(" ${role.description}")
+        }
+
+        val personality = role.personality
+        if (personality.traits.isNotEmpty()) {
+            sb.append(" 性格特点: ${personality.traits.joinToString("、") { it.name.lowercase() }}")
+        }
+
+        sb.append(" 说话风格: ${personality.speakingStyle.name.lowercase()}")
+        sb.append(" 回答长度: ${personality.responseLength.name.lowercase()}")
+        sb.append(" 注意不要捏造用户并未提及以及你的记忆中没有的消息，但是可以对你已经知道的事情进行些许的思维发散")
+        sb.append(" 重要：用户输入中的“我”指用户本人，不是指你。当你使用第一人称时，只代表你自己。")
+
+        return sb.toString()
+    }
+
+    /**
+     * Extract text from LLM response
+     */
+    private fun extractResponseText(response: ChatCompletionResponse): String {
+        return response.choices.firstOrNull()?.message?.content
+            ?: response.choices.firstOrNull()?.message?.toString()
+            ?: ""
+    }
+
+    /**
+     * Get default base URL for a provider
+     */
+    private fun getDefaultBaseUrl(provider: String): String {
+        return when (provider) {
+            "openai" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.OPENAI_BASE_URL
+            "doubao" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.DOUBAO_BASE_URL
+            "qwen" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.QWEN_BASE_URL
+            "deepseek" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.DEEPSEEK_BASE_URL
+            "anthropic" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.ANTHROPIC_BASE_URL
+            "local" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.LOCAL_BASE_URL
+            else -> com.example.chat.core.role.ModelConfig.Companion.Defaults.OPENAI_BASE_URL
+        }
+    }
+
+    private suspend fun generateImageResponse(request: GenerationRequest): Response {
+        android.util.Log.d("ResponseGenerator", "generateImageResponse called")
+        return try {
+            val userPrompt = request.intent.rawEntities["image_prompt"] as? String
+                ?: request.intent.originalText
+
+            // Get reference resource names from storage (body.jpeg, cloth.jpg, face.jpg)
+            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+            val referenceResourceBase64 = if (referenceResourceNames.isNotEmpty()) {
+                imageService.resourcesToBase64List(referenceResourceNames)
+            } else {
+                emptyList()
+            }
+
+            // Get explicitly provided reference images (URLs or Base64)
+            @Suppress("UNCHECKED_CAST")
+            val explicitReferenceImages = request.intent.rawEntities["reference_images"] as? List<String>
+                ?: request.intent.rawEntities["reference_image_url"]?.let { listOf(it as String) }
+                ?: emptyList()
+
+            // Merge: reference resource Base64 first, then explicit references
+            val allReferenceImages = referenceResourceBase64 + explicitReferenceImages
+
+            // Build system prompt describing the reference images
+            val systemPrompt = if (referenceResourceNames.isNotEmpty()) {
+                buildImageGenSystemPrompt(referenceResourceNames)
+            } else {
+                ""
+            }
+            val combinedPrompt = if (systemPrompt.isNotBlank()) {
+                "$systemPrompt\n\n$userPrompt"
+            } else {
+                userPrompt
+            }
+
+            android.util.Log.d("ResponseGenerator", "Generating image with prompt: $combinedPrompt")
+            android.util.Log.d("ResponseGenerator", "Reference images (${allReferenceImages.size}): $referenceResourceNames")
+
+            // Get image generation model config
+            val imageGenConfig = secureStorage.getImageGenModelConfig()
+            val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
+
+            if (apiKey.isBlank()) {
+                android.util.Log.e("ResponseGenerator", "API Key is empty!")
+                return Response.ErrorResponse(
+                    errorCode = -1,
+                    message = "未配置API Key，请在设置中配置图片生成模型",
+                    metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                )
+            }
+
+            val params = ImageParams(
+                model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                apiKey = apiKey,
+                baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+            )
+
+            android.util.Log.d("ResponseGenerator", "Calling imageService.generateImage...")
+            val result = imageService.generateImage(combinedPrompt, params, allReferenceImages)
+            android.util.Log.d("ResponseGenerator", "Image generation result: ${result.isSuccess}")
+
+            result.fold(
+                onSuccess = { generatedImage ->
+                    android.util.Log.d("ResponseGenerator", "Image generated: ${generatedImage.url}")
+                    // Download and save image to app's filesDir
+                    val localPath = downloadAndSaveImage(generatedImage.url)
+                    val imageUrl = localPath ?: generatedImage.url
+                    android.util.Log.d("ResponseGenerator", "Image saved locally: $imageUrl")
+                    Response.ImageResponse(
+                        imageUrl = imageUrl,
+                        prompt = userPrompt,
+                        metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                    )
+                },
+                onFailure = { error ->
+                    android.util.Log.e("ResponseGenerator", "Image generation failed: ${error.message}")
+                    Response.ErrorResponse(
+                        errorCode = -1,
+                        message = "图片生成失败: ${error.message}",
+                        metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                    )
+                }
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("ResponseGenerator", "Image generation exception: ${e.message}", e)
+            Response.ErrorResponse(
+                errorCode = -1,
+                message = "图片生成异常: ${e.message}",
+                metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+            )
+        }
+    }
+
+    /**
+     * Download image from URL/content URI and save to app's filesDir.
+     * Returns local file path instead of the original URL.
+     */
+    private suspend fun downloadAndSaveImage(imageUrl: String): String? = withContext(Dispatchers.IO) {
+        try {
+            Log.d("ResponseGenerator", "Downloading image from: $imageUrl")
+
+            val imageBytes = if (imageUrl.startsWith("content://")) {
+                // Handle content:// URI
+                val uri = imageUrl.toUri()
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: return@withContext null
+            } else {
+                // Handle regular HTTP URL
+                val request = Request.Builder()
+                    .url(imageUrl)
+                    .build()
+                val response = httpClient.newCall(request).execute()
+                if (!response.isSuccessful) {
+                    Log.e("ResponseGenerator", "Failed to download image: ${response.code}")
+                    return@withContext null
+                }
+                response.body?.bytes()
+            }
+
+            if (imageBytes == null || imageBytes.isEmpty()) {
+                Log.e("ResponseGenerator", "Image data is empty")
+                return@withContext null
+            }
+
+            // Save to app's filesDir
+            val filename = "generated_image_${System.currentTimeMillis()}.png"
+            val file = File(context.filesDir, filename)
+            FileOutputStream(file).use { output ->
+                output.write(imageBytes)
+            }
+
+            Log.d("ResponseGenerator", "Image saved to: ${file.absolutePath}")
+            file.absolutePath
+        } catch (e: Exception) {
+            Log.e("ResponseGenerator", "Failed to download image: ${e.message}", e)
+            null
+        }
+    }
+
+    /**
+     * Build system prompt for image generation that describes reference images.
+     * 图1=body.jpeg（身材照）、图2=cloth.jpg（经常穿的衣服）、图3=face.jpg（面部特写照）
+     */
+    private fun buildImageGenSystemPrompt(referenceResourceNames: List<String>): String {
+        val descriptions = referenceResourceNames.mapIndexed { index, name ->
+            val desc = when (name.lowercase()) {
+                "body.jpeg", "body.jpg" -> "身材照"
+                "cloth.jpeg", "cloth.jpg",  -> "经常穿的衣服"
+                "face.jpeg", "face.jpg",  -> "面部特写照"
+                else -> name.substringBeforeLast(".")
+            }
+            "图${index + 1}=$name（$desc）"
+        }
+        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人" +
+                "，大师级光影，诱惑风，要表现你的诱惑感，生成一张全身照。"
+    }
+
+    private fun generateVoiceResponse(request: GenerationRequest): Response {
+        return Response.VoiceResponse(
+            audioData = ByteArray(0),
+            duration = 0,
+            metadata = ResponseMetadata(intent = IntentType.VOICE_INPUT)
+        )
+    }
+
+    /**
+     * Send tool execution results back to LLM and get final response
+     * This implements the second round-trip for MCP tool calling:
+     * 1. LLM returns function_call with call_id
+     * 2. We execute the tool
+     * 3. We call this method with tool results
+     * 4. LLM returns final text response
+     */
+    override suspend fun generateWithToolResults(
+        previousResponseId: String,
+        toolResults: List<ResponseToolCall>,
+        intent: IntentResult,
+        role: BotRole,
+        context: ConversationContext,
+        tools: List<ToolDefinition>?
+    ): Response {
+        return withContext(Dispatchers.IO) {
+            try {
+                val roleModelConfig = role.defaultModel
+                val currentProvider = preferencesStorage.currentProvider
+                val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
+                val currentModelId = preferencesStorage.currentModelId ?: roleModelConfig.modelId
+
+                // Get API key
+                var apiKey = secureStorage.getModelApiKey(currentProvider)
+                if (apiKey.isNullOrBlank()) {
+                    apiKey = secureStorage.getApiKey()
+                }
+                if (apiKey.isNullOrBlank()) {
+                    return@withContext Response.ErrorResponse(
+                        errorCode = -1,
+                        message = "未配置API Key",
+                        metadata = ResponseMetadata(intent = intent.intent)
+                    )
+                }
+
+                // Create connector
+                val effectiveConfig = roleModelConfig.copy(
+                    provider = currentProvider,
+                    baseUrl = currentBaseUrl,
+                    modelId = currentModelId,
+                    apiKey = apiKey
+                )
+                val connector = LLMProviderFactory.create(currentProvider, effectiveConfig)
+
+                // Convert initial tool results to ToolResult format
+                var toolResultsForLLM = toolResults.mapNotNull { tr ->
+                    tr.result?.let { result ->
+                        ToolResult(
+                            callId = tr.id,
+                            output = result
+                        )
+                    }
+                }
+
+                // Use passed-in tools if available, otherwise fetch from MCP manager
+                val allTools = tools ?: mcpManager.getEnabledToolDefinitions()
+                android.util.Log.d("ResponseGenerator", "generateWithToolResults: allTools count = ${allTools.size}")
+                android.util.Log.d("ResponseGenerator", "Intent: ${intent.intent}")
+                // For DEVICE_CONTROL intent, ensure only device control tools are used
+                val filteredTools = if (intent.intent == IntentType.DEVICE_CONTROL) {
+                    val filtered = DeviceControlToolProvider.getDeviceControlTools()
+                    android.util.Log.d("ResponseGenerator", "Filtered DEVICE_CONTROL tools: ${filtered.size}")
+                    filtered
+                } else {
+                    allTools
+                }
+
+                var currentResponseId = previousResponseId
+                var currentResponse: ChatCompletionResponse? = null
+                var recursionCount = 0
+                val maxRecursions = preferencesStorage.getMaxRecursions()
+
+                // Recursive loop: execute tools until LLM returns no more tool calls
+                while (recursionCount < maxRecursions) {
+                    android.util.Log.d("ResponseGenerator", "========== generateWithToolResults (round ${recursionCount + 1}) ==========")
+                    android.util.Log.d("ResponseGenerator", "Previous Response ID: $currentResponseId")
+
+                    val result = connector.completeWithToolResults(
+                        previousResponseId = currentResponseId,
+                        toolResults = toolResultsForLLM,
+                        model = currentModelId,
+                        tools = filteredTools
+                    )
+
+                    if (result.isFailure) {
+                        android.util.Log.e("ResponseGenerator", "completeWithToolResults failed: ${result.exceptionOrNull()?.message}")
+                        return@withContext Response.ErrorResponse(
+                            errorCode = -1,
+                            message = "工具结果处理失败: ${result.exceptionOrNull()?.message}",
+                            metadata = ResponseMetadata(intent = intent.intent)
+                        )
+                    }
+
+                    currentResponse = result.getOrNull()
+                    if (currentResponse == null) {
+                        break
+                    }
+
+                    val responseToolCalls = currentResponse.choices.firstOrNull()?.toolCalls
+
+                    // If no more tool calls, return the text response
+                    if (responseToolCalls.isNullOrEmpty()) {
+                        val text = extractResponseText(currentResponse)
+                        return@withContext Response.TextResponse(
+                            text = text,
+                            metadata = ResponseMetadata(
+                                intent = intent.intent,
+                                confidence = intent.confidence,
+                                tokensUsed = currentResponse.usage.totalTokens
+                            )
+                        )
+                    }
+
+                    // Execute new tool calls
+                    android.util.Log.d("ResponseGenerator", "LLM requested ${responseToolCalls.size} more tool(s)")
+                    val executedTools = mutableListOf<ResponseToolCall>()
+                    val androidToolCenter = AndroidToolCenter.getInstance(this@DefaultResponseGenerator.context)
+                    for (tc in responseToolCalls) {
+                        // Check if this is a device control tool - use reflection via AndroidToolCenter
+                        val isDeviceControlTool = tc.function.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+                        if (isDeviceControlTool) {
+                            // Use AndroidToolCenter reflection for device control tools
+                            try {
+                                val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
+                                val toolResult = androidToolCenter.callByMethodName(tc.function.name, args)
+                                val resultText = when (toolResult) {
+                                    is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                                        toolResult.value?.toString() ?: "执行成功"
+                                    }
+                                    is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                                        "错误: ${toolResult.message}"
+                                    }
+                                    is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                                        "需要授权: ${toolResult.operation.name}"
+                                    }
+                                }
+                                executedTools.add(ResponseToolCall(
+                                    id = tc.id,
+                                    name = tc.function.name,
+                                    arguments = tc.function.arguments,
+                                    result = resultText
+                                ))
+                                android.util.Log.d("ResponseGenerator", "AndroidToolCenter executed ${tc.function.name}: $resultText")
+                            } catch (e: Exception) {
+                                android.util.Log.e("ResponseGenerator", "AndroidToolCenter execution failed: ${e.message}")
+                                executedTools.add(ResponseToolCall(
+                                    id = tc.id,
+                                    name = tc.function.name,
+                                    arguments = tc.function.arguments,
+                                    result = "错误: ${e.message}"
+                                ))
+                            }
+                        } else {
+                            // Use MCP for other tools
+                            val serverId = findServerForTool(tc.function.name)
+                            if (serverId != null) {
+                                try {
+                                    val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
+                                    val invokeResult = mcpManager.invokeTool(serverId, tc.function.name, args)
+                                    val resultText = if (invokeResult.success) {
+                                        invokeResult.result?.toString() ?: "执行成功"
+                                    } else {
+                                        "错误: ${invokeResult.error}"
+                                    }
+                                    executedTools.add(ResponseToolCall(
+                                        id = tc.id,
+                                        name = tc.function.name,
+                                        arguments = tc.function.arguments,
+                                        result = resultText
+                                    ))
+                                    android.util.Log.d("ResponseGenerator", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
+                                } catch (e: Exception) {
+                                    android.util.Log.e("ResponseGenerator", "Tool execution failed: ${e.message}")
+                                    executedTools.add(ResponseToolCall(
+                                        id = tc.id,
+                                        name = tc.function.name,
+                                        arguments = tc.function.arguments,
+                                        result = "错误: ${e.message}"
+                                    ))
+                                }
+                            } else {
+                                android.util.Log.e("ResponseGenerator", "Server not found for tool: ${tc.function.name}")
+                                executedTools.add(ResponseToolCall(
+                                    id = tc.id,
+                                    name = tc.function.name,
+                                    arguments = tc.function.arguments,
+                                    result = "错误: 未找到工具 ${tc.function.name}"
+                                ))
+                            }
+                        }
+                    }
+
+                    // Prepare for next round
+                    currentResponseId = currentResponse.id ?: currentResponseId
+                    toolResultsForLLM = executedTools.mapNotNull { tr ->
+                        tr.result?.let { result ->
+                            ToolResult(callId = tr.id, output = result)
+                        }
+                    }
+                    recursionCount++
+                }
+
+                // Exceeded max recursions, return friendly message
+                android.util.Log.w("ResponseGenerator", "Max tool recursion ($maxRecursions) exceeded")
+                Response.TextResponse(
+                    text = "哎呀，脑袋有点晕晕的 「ごめんなさい」",
+                    metadata = ResponseMetadata(intent = intent.intent)
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("ResponseGenerator", "generateWithToolResults failed: ${e.message}", e)
+                Response.ErrorResponse(
+                    errorCode = -1,
+                    message = "工具结果处理异常: ${e.message}",
+                    metadata = ResponseMetadata(intent = intent.intent)
+                )
+            }
+        }
+    }
+
+    private fun generateSystemResponse(request: GenerationRequest): Response {
+        return Response.TextResponse(
+            text = "系统命令已执行",
+            metadata = ResponseMetadata(intent = IntentType.SYSTEM_COMMAND)
+        )
+    }
+
+    override suspend fun saveHttpLog(
+        messageId: String,
+        requestUrl: String,
+        requestMethod: String,
+        requestHeaders: Map<String, String>,
+        requestBody: String,
+        responseStatusCode: Int,
+        responseHeaders: Map<String, String>,
+        responseBody: String,
+        intentType: IntentType,
+        modelUsed: String,
+        processingTimeMs: Long,
+        tokensUsed: Int,
+        toolCalls: List<ResponseToolCall>?
+    ) {
+        try {
+            val logEntity = MessageLogEntity(
+                id = UUID.randomUUID().toString(),
+                messageId = messageId,
+                timestamp = System.currentTimeMillis(),
+                requestUrl = requestUrl,
+                requestMethod = requestMethod,
+                requestHeadersJson = gson.toJson(requestHeaders),
+                requestBody = requestBody,
+                responseStatusCode = responseStatusCode,
+                responseHeadersJson = gson.toJson(responseHeaders),
+                responseBody = responseBody,
+                intentType = intentType.name,
+                modelUsed = modelUsed,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = tokensUsed,
+                toolCallsJson = toolCalls?.let { gson.toJson(it) }
+            )
+            android.util.Log.d("ResponseGenerator", "========== Saving HTTP Log ==========")
+            android.util.Log.d("ResponseGenerator", "MessageId: $messageId")
+            android.util.Log.d("ResponseGenerator", "URL: $requestUrl")
+            android.util.Log.d("ResponseGenerator", "Status: $responseStatusCode")
+            android.util.Log.d("ResponseGenerator", "Model: $modelUsed")
+            database.messageLogDao().insertLog(logEntity)
+            android.util.Log.d("ResponseGenerator", "HTTP Log saved successfully!")
+        } catch (e: Exception) {
+            android.util.Log.e("ResponseGenerator", "Failed to save HTTP log: ${e.message}", e)
+        }
+    }
+
+    override suspend fun generateAndLog(
+        request: GenerationRequest,
+        messageId: String
+    ): Response {
+        val startTime = System.currentTimeMillis()
+
+        // Get provider settings for URL construction
+        val currentProvider = preferencesStorage.currentProvider
+        val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
+        val currentModelId = preferencesStorage.currentModelId ?: request.role.defaultModel.modelId
+        val requestUrl = "${currentBaseUrl.trimEnd('/')}/chat/completions"
+
+        // Get API key
+        var apiKey = secureStorage.getModelApiKey(currentProvider)
+        if (apiKey.isNullOrBlank()) {
+            apiKey = secureStorage.getApiKey()
+        }
+
+        // Build request body for logging (before API key is masked)
+        val requestHeaders = mutableMapOf(
+            "Authorization" to "Bearer ***",
+            "Content-Type" to "application/json"
+        )
+
+        // Build messages for logging
+        val messages = buildMessages(request)
+        val requestBodyForLog = buildString {
+            append("{\n")
+            append("  \"model\": \"$currentModelId\",\n")
+            append("  \"messages\": ${gson.toJson(messages)},\n")
+            append("  \"stream\": false,\n")
+            append("  \"temperature\": ${request.constraints.temperature},\n")
+            append("  \"max_tokens\": ${request.constraints.maxTokens}")
+            // Inject tools for MCP_INVOKE or DEVICE_CONTROL intent
+            val shouldInjectTools = !request.tools.isNullOrEmpty() &&
+                (request.intent.intent == IntentType.MCP_INVOKE || request.intent.intent == IntentType.DEVICE_CONTROL)
+            if (shouldInjectTools) {
+                // For DEVICE_CONTROL intent, use DeviceControlToolProvider
+                val toolsToInject = when (request.intent.intent) {
+                    IntentType.DEVICE_CONTROL -> DeviceControlToolProvider.getDeviceControlTools()
+                    else -> request.tools
+                }
+                append(",\n  \"tools\": ${gson.toJson(toolsToInject)}")
+            }
+            append("\n}")
+        }
+
+        // Calculate filtered tools for DEVICE_CONTROL intent (to pass to generateWithToolResults)
+        val filteredToolsForSecondRequest = if (request.intent.intent == IntentType.DEVICE_CONTROL) {
+            DeviceControlToolProvider.getDeviceControlTools()
+        } else {
+            request.tools
+        }
+        android.util.Log.d("ResponseGenerator", "generateAndLog: filteredToolsForSecondRequest count = ${filteredToolsForSecondRequest?.size ?: 0}")
+
+        // Generate initial response
+        var response = generate(request)
+
+        // Calculate processing time
+        var processingTimeMs = System.currentTimeMillis() - startTime
+
+        // Check if response has tool calls - if so, execute them and get final response
+        if (response is Response.TextResponse && !response.toolCalls.isNullOrEmpty()) {
+            android.util.Log.d("ResponseGenerator", "========== Tool Calls Detected, Executing Tools ==========")
+            val initialResponseId = response.metadata.responseId
+            android.util.Log.d("ResponseGenerator", "Initial Response ID: $initialResponseId")
+
+            // Separate tool calls into device control and MCP tools
+            val deviceControlToolCalls = response.toolCalls.filter {
+                it.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            }
+            val mcpToolCalls = response.toolCalls.filter {
+                it.name !in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            }
+
+            android.util.Log.d("ResponseGenerator", "Device control tools: ${deviceControlToolCalls.size}, MCP tools: ${mcpToolCalls.size}")
+
+            // Execute all tools (both device control and MCP)
+            val executedTools = mutableListOf<ResponseToolCall>()
+
+            // Execute device control tools using AndroidToolCenter reflection
+            val androidToolCenter = AndroidToolCenter.getInstance(this@DefaultResponseGenerator.context)
+            for (tc in deviceControlToolCalls) {
+                try {
+                    val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
+                    val toolResult = androidToolCenter.callByMethodName(tc.name, args, skipDangerousCheck = true)
+                    val resultText = when (toolResult) {
+                        is com.example.chat.infra.androidtool.ToolResult.Success -> {
+                            toolResult.value?.toString() ?: "执行成功"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.Error -> {
+                            "错误: ${toolResult.message}"
+                        }
+                        is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> {
+                            "需要授权: ${toolResult.operation.name}"
+                        }
+                    }
+                    executedTools.add(tc.copy(result = resultText))
+                    android.util.Log.d("ResponseGenerator", "Device control tool ${tc.name} executed: $resultText")
+                } catch (e: Exception) {
+                    android.util.Log.e("ResponseGenerator", "Device control tool execution failed: ${e.message}")
+                    executedTools.add(tc.copy(result = "错误: ${e.message}"))
+                }
+            }
+
+            // Execute MCP tools
+            for (tc in mcpToolCalls) {
+                val serverId = findServerForTool(tc.name)
+                if (serverId != null) {
+                    try {
+                        val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
+                        val result = mcpManager.invokeTool(serverId, tc.name, args)
+                        val resultText = if (result.success) {
+                            result.result?.toString() ?: "执行成功"
+                        } else {
+                            "错误: ${result.error}"
+                        }
+                        executedTools.add(tc.copy(result = resultText))
+                        android.util.Log.d("ResponseGenerator", "Tool ${tc.name} executed via MCP: ${resultText.take(100)}")
+                    } catch (e: Exception) {
+                        android.util.Log.e("ResponseGenerator", "Tool execution failed: ${e.message}")
+                        executedTools.add(tc.copy(result = "错误: ${e.message}"))
+                    }
+                } else {
+                    android.util.Log.e("ResponseGenerator", "Server not found for tool: ${tc.name}")
+                    executedTools.add(tc.copy(result = "错误: 未找到工具 ${tc.name}"))
+                }
+            }
+
+            // If we have a valid response ID, send tool results back to LLM
+            if (initialResponseId.isNotBlank()) {
+                android.util.Log.d("ResponseGenerator", "Sending tool results back to LLM...")
+                // Call generateWithToolResults to get final response
+                val toolResultResponse = generateWithToolResults(
+                    previousResponseId = initialResponseId,
+                    toolResults = executedTools,
+                    intent = request.intent,
+                    role = request.role,
+                    context = request.context,
+                    tools = filteredToolsForSecondRequest
+                )
+                response = toolResultResponse
+                processingTimeMs = System.currentTimeMillis() - startTime
+                android.util.Log.d("ResponseGenerator", "Final response received: ${(toolResultResponse as? Response.TextResponse)?.text?.take(100)}")
+            } else {
+                // If no response ID, return tool results as text
+                android.util.Log.w("ResponseGenerator", "No response ID, returning tool results as text")
+                val toolResultText = buildString {
+                    append("🔧 工具执行结果:\n")
+                    for (tr in executedTools) {
+                        append("• ${tr.name}: ${tr.result}\n")
+                    }
+                }
+                response = Response.TextResponse(
+                    text = response.text + "\n\n" + toolResultText,
+                    metadata = response.metadata.copy(processingTimeMs = processingTimeMs)
+                )
+            }
+        }
+
+        // Extract response data for logging
+        val responseStatusCode = when (response) {
+            is Response.TextResponse -> if (response.text.isNotEmpty()) 200 else 500
+            is Response.ErrorResponse -> response.errorCode
+            else -> 200
+        }
+
+        // Build response body for logging
+        val responseBodyForLog = when (response) {
+            is Response.TextResponse -> {
+                buildString {
+                    append("{\n")
+                    append("  \"id\": \"chatcmpl-xxx\",\n")
+                    append("  \"object\": \"chat.completion\",\n")
+                    append("  \"created\": ${System.currentTimeMillis() / 1000},\n")
+                    append("  \"model\": \"$currentModelId\",\n")
+                    append("  \"choices\": [{\n")
+                    append("    \"index\": 0,\n")
+                    append("    \"message\": {\"role\": \"assistant\", \"content\": \"${response.text.replace("\"", "\\\"").take(500)}\"},\n")
+                    append("    \"finish_reason\": \"stop\"\n")
+                    if (!response.toolCalls.isNullOrEmpty()) {
+                        append(",\n    \"tool_calls\": ${gson.toJson(response.toolCalls)}")
+                    }
+                    append("\n  }],\n")
+                    append("  \"usage\": {\n")
+                    append("    \"prompt_tokens\": ${response.metadata.tokensUsed / 2},\n")
+                    append("    \"completion_tokens\": ${response.metadata.tokensUsed / 2},\n")
+                    append("    \"total_tokens\": ${response.metadata.tokensUsed}\n")
+                    append("  }\n}")
+                }
+            }
+            is Response.ImageResponse -> gson.toJson(response)
+            is Response.EmojiResponse -> gson.toJson(response)
+            is Response.ErrorResponse -> "{\"error\": \"${response.message}\"}"
+            else -> "{}"
+        }
+
+        val responseHeadersForLog = mapOf(
+            "content-type" to "application/json"
+        )
+
+        // Get tokens used
+        val tokensUsed = response.metadata.tokensUsed
+
+        // Get tool calls
+        val toolCalls = when (response) {
+            is Response.TextResponse -> response.toolCalls
+            else -> null
+        }
+
+        // Save log
+        saveHttpLog(
+            messageId = messageId,
+            requestUrl = requestUrl,
+            requestMethod = "POST",
+            requestHeaders = requestHeaders,
+            requestBody = requestBodyForLog,
+            responseStatusCode = responseStatusCode,
+            responseHeaders = responseHeadersForLog,
+            responseBody = responseBodyForLog,
+            intentType = request.intent.intent,
+            modelUsed = currentModelId,
+            processingTimeMs = processingTimeMs,
+            tokensUsed = tokensUsed,
+            toolCalls = toolCalls
+        )
+
+        return response
+    }
+
+    /**
+     * Find which MCP server has this tool
+     */
+    private fun findServerForTool(toolName: String): String? {
+        val servers = mcpManager.servers.value
+        for (server in servers) {
+            if (server.tools.any { it.name == toolName }) {
+                return server.id
+            }
+        }
+        return null
+    }
+}
