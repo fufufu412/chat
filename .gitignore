@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Memory service models (too large for Git)
+memory-service/models/*.bin
+memory-service/models/*.onnx
+memory-service/models/*.pkl
+
+# Node modules cache
+memory-service/frontend/knowledge-graph/node_modules/.cache
