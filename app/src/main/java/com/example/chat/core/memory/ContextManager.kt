@@ -1,6 +1,14 @@
 package com.example.chat.core.memory
 
+import android.util.Log
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.memory.model.MemoryItem
+import com.example.chat.core.memory.model.MemoryFragment
+import com.example.chat.core.memory.model.SourceType
 import com.example.chat.infra.storage.PreferencesStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -12,13 +20,23 @@ import javax.inject.Singleton
  * 1. 所有消息都存储在 slidingWindowMemory 中
  * 2. activeContexts 只存储上下文元数据（不含消息列表）
  * 3. 获取消息统一从 slidingWindowMemory 读取
+ * 4. 记忆提取使用 V2 API (add-batch / search)
  */
 @Singleton
 class ContextManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
-    private val knowledgeGraphMemory: KnowledgeGraphMemory,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    private val memoryApiClient: MemoryApiClient
 ) {
+    companion object {
+        private const val TAG = "ContextManager"
+        private const val MAX_CONTEXT_MESSAGES = 20
+        private const val SUMMARIZE_THRESHOLD = 10
+        private const val CACHE_TTL_MS = 5 * 60 * 1000L  // 缓存5分钟
+        private const val CACHE_MSG_THRESHOLD = 3  // 每3条新消息刷新缓存
+        private const val BATCH_SIZE = 6  // 3对对话，满6条消息时触发批量添加
+    }
+
     // Long-term memory summary per session
     private val longTermSummaries = mutableMapOf<String, String>()
 
@@ -37,12 +55,12 @@ class ContextManager @Inject constructor(
     private val retrievalCache = mutableMapOf<String, CachedRetrieval>()
     private val cacheMutex = Mutex()
 
-    companion object {
-        private const val MAX_CONTEXT_MESSAGES = 20
-        private const val SUMMARIZE_THRESHOLD = 10
-        private const val CACHE_TTL_MS = 5 * 60 * 1000L  // 缓存5分钟
-        private const val CACHE_MSG_THRESHOLD = 3  // 每3条新消息刷新缓存
-    }
+    // 待批量发送的记忆（积累到 BATCH_SIZE 条后发送）
+    private val pendingMemories = mutableMapOf<String, MutableList<MemoryItem>>()
+    private val pendingMutex = Mutex()
+
+    // 协程作用域用于后台发送
+    private val ioScope = CoroutineScope(Dispatchers.IO)
 
     /**
      * 缓存的检索结果
@@ -113,6 +131,9 @@ class ContextManager @Inject constructor(
             activeContexts.remove(sessionId)
             slidingWindowMemory.forget(sessionId)
             longTermSummaries.remove(sessionId)
+            pendingMutex.withLock {
+                pendingMemories.remove(sessionId)
+            }
             cacheMutex.withLock {
                 retrievalCache.remove(sessionId)
             }
@@ -197,20 +218,26 @@ class ContextManager @Inject constructor(
             }
         }
 
-        // 缓存过期或不存在，重新检索
+        // 缓存过期或不存在，使用 V2 API 搜索
         val userName = sessionUserNames[sessionId] ?: "用户"
-        val botName = sessionBotNames[sessionId] ?: "助手"
-        val result = knowledgeGraphMemory.getEnhancedContext(sessionId, baseMessages, userName, botName)
+        val lastMessage = baseMessages.lastOrNull()
+        val query = lastMessage?.content ?: ""
+
+        val memoryFragments = if (query.isNotEmpty()) {
+            searchMemoriesFromApi(sessionId, query)
+        } else {
+            emptyList()
+        }
 
         // 更新缓存
         cacheMutex.withLock {
             retrievalCache[sessionId] = CachedRetrieval(
-                fragments = result.memoryFragments,
-                summary = result.summary,
+                fragments = memoryFragments,
+                summary = "",
                 cachedAt = System.currentTimeMillis(),
                 messageCount = currentMessageCount,
-                entityCount = result.entityCount,
-                relationCount = result.relationCount
+                entityCount = 0,
+                relationCount = 0
             )
         }
 
@@ -220,21 +247,51 @@ class ContextManager @Inject constructor(
             messages = baseMessages,
             longTermSummary = longTermSummaries[sessionId] ?: "",
             metadata = ContextMetadata(),
-            memoryFragments = result.memoryFragments,
-            entityCount = result.entityCount,
-            relationCount = result.relationCount
+            memoryFragments = memoryFragments,
+            entityCount = memoryFragments.size,
+            relationCount = 0
         )
     }
 
     /**
+     * 从 V2 API 搜索记忆
+     */
+    private suspend fun searchMemoriesFromApi(sessionId: String, query: String): List<MemoryFragment> {
+        return try {
+            val userId = sessionUserNames[sessionId] ?: sessionId
+            val result = memoryApiClient.searchMemories(query, userId, limit = 10)
+            result.getOrNull()?.results?.map { item ->
+                MemoryFragment(
+                    content = item.text,
+                    sourceType = SourceType.KG_FACT,
+                    relevanceScore = item.score,
+                    metadata = mapOf(
+                        "memory_id" to item.memoryId,
+                        "semantic_score" to item.semanticScore
+                    )
+                )
+            } ?: emptyList()
+        } catch (e: Exception) {
+            Log.e(TAG, "Search memories failed: ${e.message}", e)
+            emptyList()
+        }
+    }
+
+    /**
      * Add a message to the knowledge graph memory
+     * 仅当 IntentType 为 CHAT 时才提取记忆
      * 传递最近 N 条消息作为上下文，而非单条消息
+     *
+     * @param sessionId 会话ID
+     * @param message 新消息
+     * @param intent 意图类型，仅 CHAT 时提取记忆
      * @param userName 用户昵称
      * @param botName 机器人名称
      */
     suspend fun rememberWithKG(
         sessionId: String,
         message: Message,
+        intent: IntentType,
         userName: String = "用户",
         botName: String = "助手"
     ) {
@@ -248,16 +305,89 @@ class ContextManager @Inject constructor(
             return
         }
 
-        // 获取最近的消息作为上下文（用于提取知识）
-        val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
-        knowledgeGraphMemory.remember(sessionId, message, recentMessages, userName, botName)
+        // 仅当 IntentType 为 CHAT 时才提取记忆
+        if (intent != IntentType.CHAT) {
+            Log.d(TAG, "Intent is $intent, skipping memory extraction")
+            return
+        }
+
+        // 将消息格式化为记忆项，加入待发送队列
+        val memoryItem = MemoryItem(
+            userId = sessionUserNames[sessionId] ?: userName,
+            content = message.content,
+            metadata = mapOf(
+                "sender" to message.sender.name,
+                "type" to message.type.name,
+                "timestamp" to message.timestamp
+            ),
+            observationDate = null
+        )
+
+        // 加入待发送队列
+        pendingMutex.withLock {
+            val sessionPending = pendingMemories.getOrPut(sessionId) { mutableListOf() }
+            sessionPending.add(memoryItem)
+            Log.d(TAG, "Added memory to batch, pending count: ${sessionPending.size}")
+
+            // 检查是否达到批量大小或窗口溢出
+            val windowSize = slidingWindowMemory.getWindowSize(sessionId)
+            val shouldFlush = sessionPending.size >= BATCH_SIZE || windowSize >= 10
+
+            if (shouldFlush && sessionPending.isNotEmpty()) {
+                // 复制并清空队列
+                val memoriesToSend = sessionPending.toList()
+                sessionPending.clear()
+
+                // 后台发送
+                ioScope.launch {
+                    sendMemoryBatch(sessionId, memoriesToSend)
+                }
+            }
+        }
+    }
+
+    /**
+     * 发送批量记忆到 V2 API
+     */
+    private suspend fun sendMemoryBatch(sessionId: String, memories: List<MemoryItem>) {
+        if (memories.isEmpty()) return
+
+        Log.d(TAG, "Sending batch of ${memories.size} memories for session $sessionId")
+        val result = memoryApiClient.addMemoryBatch(memories)
+        result.onSuccess { response ->
+            Log.d(TAG, "Batch add success: ${response.successCount}/${response.total}")
+        }.onFailure { e ->
+            Log.e(TAG, "Batch add failed: ${e.message}", e)
+            // 失败时重新加入队列
+            pendingMutex.withLock {
+                val sessionPending = pendingMemories.getOrPut(sessionId) { mutableListOf() }
+                sessionPending.addAll(memories)
+            }
+        }
+    }
+
+    /**
+     * 强制发送待处理的记忆批次
+     */
+    suspend fun flushPendingMemories(sessionId: String) {
+        pendingMutex.withLock {
+            val sessionPending = pendingMemories[sessionId]
+            if (sessionPending.isNullOrEmpty()) return@withLock
+
+            val memoriesToSend = sessionPending.toList()
+            sessionPending.clear()
+
+            ioScope.launch {
+                sendMemoryBatch(sessionId, memoriesToSend)
+            }
+        }
     }
 
     /**
      * Retrieve related memories from knowledge graph
      */
     suspend fun retrieveMemories(sessionId: String, query: String, limit: Int = 10, botName: String = "助手"): List<MemoryFragment> {
-        return knowledgeGraphMemory.retrieve(sessionId, query, limit, botName = botName)
+        return searchMemoriesFromApi(sessionId, query)
     }
 }
 

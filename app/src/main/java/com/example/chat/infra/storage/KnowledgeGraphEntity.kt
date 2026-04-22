@@ -52,7 +52,8 @@ enum class RelationType {
         Index(value = ["sessionId"]),
         Index(value = ["name"]),
         Index(value = ["type"]),
-        Index(value = ["importance"])
+        Index(value = ["importance"]),
+        Index(value = ["lastAccessAt"])
     ]
 )
 data class KnowledgeEntity(
@@ -65,6 +66,7 @@ data class KnowledgeEntity(
     @ColumnInfo(name = "mentionCount") val mentionCount: Int = 1,  // 被提及次数
     @ColumnInfo(name = "firstMentionedAt") val firstMentionedAt: Long,  // 首次提及时间
     @ColumnInfo(name = "lastMentionedAt") val lastMentionedAt: Long,  // 最近提及时间
+    @ColumnInfo(name = "lastAccessAt") val lastAccessAt: Long = System.currentTimeMillis(),  // V2: 最后访问时间，用于冷热分析
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -174,7 +176,8 @@ data class KgSessionMeta(
     @ColumnInfo(name = "entityCount") val entityCount: Int = 0,  // 实体数量
     @ColumnInfo(name = "relationCount") val relationCount: Int = 0,  // 关系数量
     @ColumnInfo(name = "lastMessageId") val lastMessageId: String? = null,  // 最后处理的消息ID
-    @ColumnInfo(name = "isEnabled") val isEnabled: Boolean = true  // 是否启用知识图谱
+    @ColumnInfo(name = "isEnabled") val isEnabled: Boolean = true,  // 是否启用知识图谱
+    @ColumnInfo(name = "sharedEntityCount") val sharedEntityCount: Int = 0  // V2: 共享实体数量
 )
 
 /**
@@ -210,5 +213,179 @@ data class FactEmbedding(
     @ColumnInfo(name = "vectorJson") val vectorJson: String,  // 向量序列化为JSON存储
     @ColumnInfo(name = "dimension") val dimension: Int,  // 向量维度
     @ColumnInfo(name = "modelName") val modelName: String = "doubao-embedding-vision-251215",  // 嵌入模型名称
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+// ========== V2 新增数据模型 ==========
+
+/**
+ * V2: 实体别名表
+ * 用于存储实体的同义词/别名，支持跨语言检索
+ */
+@Entity(
+    tableName = "kg_entity_aliases",
+    indices = [
+        Index(value = ["entityId"]),
+        Index(value = ["alias"]),
+        Index(value = ["language"])
+    ]
+)
+data class EntityAlias(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "entityId") val entityId: String,  // 关联的实体ID
+    @ColumnInfo(name = "alias") val alias: String,  // 别名
+    @ColumnInfo(name = "language") val language: String = "zh-CN",  // 语言
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 实体标签表
+ * 用于对实体进行分类和标记
+ */
+@Entity(
+    tableName = "kg_entity_tags",
+    indices = [
+        Index(value = ["entityId"]),
+        Index(value = ["tag"]),
+        Index(value = ["tagCategory"])
+    ]
+)
+data class EntityTag(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "entityId") val entityId: String,  // 关联的实体ID
+    @ColumnInfo(name = "tag") val tag: String,  // 标签
+    @ColumnInfo(name = "tagCategory") val tagCategory: TagCategory = TagCategory.AUTO,  // 标签分类
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 标签分类
+ */
+enum class TagCategory {
+    SYSTEM,  // 系统标签（如实体类型）
+    USER,    // 用户手动添加
+    AUTO     // 自动生成（基于内容分析）
+}
+
+/**
+ * V2: 记忆聚类类型
+ */
+enum class ClusterType {
+    TOPIC,     // 主题聚类
+    PERSON,    // 人物聚类
+    TIME,      // 时间聚类
+    EVENT      // 事件聚类
+}
+
+/**
+ * V2: 记忆聚类表
+ * 用于层级化组织记忆，将相关的实体和事实归类到同一聚类
+ */
+@Entity(
+    tableName = "kg_memory_clusters",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["clusterType"]),
+        Index(value = ["importance"])
+    ]
+)
+data class MemoryCluster(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "sessionId") val sessionId: String,  // 会话ID
+    @ColumnInfo(name = "name") val name: String,  // 聚类名称
+    @ColumnInfo(name = "description") val description: String = "",  // 聚类描述
+    @ColumnInfo(name = "clusterType") val clusterType: ClusterType,  // 聚类类型
+    @ColumnInfo(name = "keywords") val keywords: String = "",  // 关键词列表（JSON格式）
+    @ColumnInfo(name = "importance") val importance: Float = 0.5f,  // 聚类重要性
+    @ColumnInfo(name = "entityCount") val entityCount: Int = 0,  // 包含的实体数量
+    @ColumnInfo(name = "factCount") val factCount: Int = 0,  // 包含的事实数量
+    @ColumnInfo(name = "lastAccessedAt") val lastAccessedAt: Long = System.currentTimeMillis(),  // 最后访问时间
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 记忆策略表
+ * 控制智能遗忘机制的各项参数
+ */
+@Entity(tableName = "kg_memory_policy")
+data class MemoryPolicy(
+    @PrimaryKey val sessionId: String,
+    @ColumnInfo(name = "decayFactor") val decayFactor: Float = 0.95f,  // 重要性衰减因子
+    @ColumnInfo(name = "minImportance") val minImportance: Float = 0.3f,  // 最低重要性阈值
+    @ColumnInfo(name = "retentionDays") val retentionDays: Int = 90,  // 保留天数
+    @ColumnInfo(name = "autoForgetEnabled") val autoForgetEnabled: Boolean = true,  // 是否启用自动遗忘
+    @ColumnInfo(name = "lastForgetRunAt") val lastForgetRunAt: Long = 0,  // 上次遗忘运行时间
+    @ColumnInfo(name = "forgottenEntityCount") val forgottenEntityCount: Int = 0,  // 已遗忘实体数
+    @ColumnInfo(name = "forgottenFactCount") val forgottenFactCount: Int = 0,  // 已遗忘事实数
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "updatedAt") val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 共享类型
+ */
+enum class ShareType {
+    FULL,       // 完全共享（复制所有数据）
+    LINKED,     // 链接共享（只引用ID）
+    REFERENCED  // 参考共享（只共享摘要）
+}
+
+/**
+ * V2: 跨会话共享记忆表
+ * 支持将重要记忆共享给其他会话
+ */
+@Entity(
+    tableName = "kg_shared_memories",
+    indices = [
+        Index(value = ["entityId"]),
+        Index(value = ["originalSessionId"]),
+        Index(value = ["shareType"])
+    ]
+)
+data class SharedMemory(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "entityId") val entityId: String,  // 共享的实体ID
+    @ColumnInfo(name = "originalSessionId") val originalSessionId: String,  // 来源会话
+    @ColumnInfo(name = "sharedWithSessions") val sharedWithSessions: String = "",  // 共享到的会话列表（JSON）
+    @ColumnInfo(name = "shareType") val shareType: ShareType = ShareType.LINKED,  // 共享类型
+    @ColumnInfo(name = "importance") val importance: Float = 0.8f,  // 共享时的重要性
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 实体-聚类关联表
+ * 建立实体与聚类的多对多关系
+ */
+@Entity(
+    tableName = "kg_entity_cluster_refs",
+    indices = [
+        Index(value = ["entityId"]),
+        Index(value = ["clusterId"])
+    ],
+    primaryKeys = ["entityId", "clusterId"]
+)
+data class EntityClusterRef(
+    @ColumnInfo(name = "entityId") val entityId: String,
+    @ColumnInfo(name = "clusterId") val clusterId: String,
+    @ColumnInfo(name = "relevanceScore") val relevanceScore: Float = 0.5f,  // 关联相关性
+    @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * V2: 事实-聚类关联表
+ * 建立事实与聚类的多对多关系
+ */
+@Entity(
+    tableName = "kg_fact_cluster_refs",
+    indices = [
+        Index(value = ["factId"]),
+        Index(value = ["clusterId"])
+    ],
+    primaryKeys = ["factId", "clusterId"]
+)
+data class FactClusterRef(
+    @ColumnInfo(name = "factId") val factId: String,
+    @ColumnInfo(name = "clusterId") val clusterId: String,
+    @ColumnInfo(name = "relevanceScore") val relevanceScore: Float = 0.5f,
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
 )

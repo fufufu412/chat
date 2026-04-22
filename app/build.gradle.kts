@@ -105,6 +105,11 @@ dependencies {
 
     // OkHttp for WebSocket
     implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+
+    // Retrofit for V2 Memory API
+    implementation(libs.retrofit)
+    implementation("com.squareup.retrofit2:converter-gson:${libs.versions.retrofit.get()}")
 
     // Security
     implementation(libs.androidx.security.crypto)

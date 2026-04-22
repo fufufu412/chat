@@ -64,6 +64,12 @@ interface KnowledgeEntityDao {
 
     @Query("SELECT * FROM kg_entities WHERE sessionId = :sessionId AND name = :name LIMIT 1")
     suspend fun findBySessionAndName(sessionId: String, name: String): KnowledgeEntity?
+
+    @Query("DELETE FROM kg_entities WHERE id = :id")
+    suspend fun deleteEntityById(id: String)
+
+    @Query("UPDATE kg_entities SET lastAccessAt = :timestamp WHERE id = :id")
+    suspend fun updateLastAccess(id: String, timestamp: Long)
 }
 
 /**

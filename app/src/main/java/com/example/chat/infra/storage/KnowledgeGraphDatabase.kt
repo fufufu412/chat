@@ -23,4 +23,23 @@ class Converters {
 
     @TypeConverter
     fun toFactCategory(value: String): FactCategory = FactCategory.valueOf(value)
+
+    // V2 新增类型转换器
+    @TypeConverter
+    fun fromTagCategory(value: TagCategory): String = value.name
+
+    @TypeConverter
+    fun toTagCategory(value: String): TagCategory = TagCategory.valueOf(value)
+
+    @TypeConverter
+    fun fromClusterType(value: ClusterType): String = value.name
+
+    @TypeConverter
+    fun toClusterType(value: String): ClusterType = ClusterType.valueOf(value)
+
+    @TypeConverter
+    fun fromShareType(value: ShareType): String = value.name
+
+    @TypeConverter
+    fun toShareType(value: String): ShareType = ShareType.valueOf(value)
 }

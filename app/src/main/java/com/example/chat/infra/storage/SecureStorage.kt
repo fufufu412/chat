@@ -349,6 +349,31 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_KNOWLEDGE_GRAPH_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_KNOWLEDGE_GRAPH_ENABLED, value).apply()
 
+    // V2: 智能遗忘功能开关
+    var memoryAutoForgetEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MEMORY_AUTO_FORGET_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_MEMORY_AUTO_FORGET_ENABLED, value).apply()
+
+    // V2: 记忆保留天数
+    var memoryRetentionDays: Int
+        get() = prefs.getInt(KEY_MEMORY_RETENTION_DAYS, 90)
+        set(value) = prefs.edit().putInt(KEY_MEMORY_RETENTION_DAYS, value).apply()
+
+    // V2: 最低重要性阈值
+    var memoryMinImportance: Float
+        get() = prefs.getFloat(KEY_MEMORY_MIN_IMPORTANCE, 0.3f)
+        set(value) = prefs.edit().putFloat(KEY_MEMORY_MIN_IMPORTANCE, value).apply()
+
+    // V2: 衰减因子
+    var memoryDecayFactor: Float
+        get() = prefs.getFloat(KEY_MEMORY_DECAY_FACTOR, 0.95f)
+        set(value) = prefs.edit().putFloat(KEY_MEMORY_DECAY_FACTOR, value).apply()
+
+    // V2: 跨会话记忆共享开关
+    var memoryShareEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MEMORY_SHARE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MEMORY_SHARE_ENABLED, value).apply()
+
     // 设备控制功能开关（打开应用等）
     var deviceControlEnabled: Boolean
         get() = prefs.getBoolean(KEY_DEVICE_CONTROL_ENABLED, false)
@@ -379,6 +404,12 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
         private const val KEY_DEVICE_CONTROL_ENABLED = "device_control_enabled"
+        // V2 知识图谱配置
+        private const val KEY_MEMORY_AUTO_FORGET_ENABLED = "memory_auto_forget_enabled"
+        private const val KEY_MEMORY_RETENTION_DAYS = "memory_retention_days"
+        private const val KEY_MEMORY_MIN_IMPORTANCE = "memory_min_importance"
+        private const val KEY_MEMORY_DECAY_FACTOR = "memory_decay_factor"
+        private const val KEY_MEMORY_SHARE_ENABLED = "memory_share_enabled"
     }
 
     var userAvatarPath: String?

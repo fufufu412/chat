@@ -6,9 +6,8 @@ import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.memory.ContextManager
-import com.example.chat.core.memory.KnowledgeGraphMemory
 import com.example.chat.core.memory.KnowledgeGraphExtractor
-import com.example.chat.core.memory.EmbeddingService
+import com.example.chat.core.memory.MemoryApiClient
 import com.example.chat.core.response.DefaultResponseGenerator
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.PersistentRoleManager
@@ -23,7 +22,6 @@ import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
-import com.example.chat.core.memory.DoubaoEmbeddingService
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
@@ -35,6 +33,8 @@ import com.example.chat.infra.storage.KnowledgeRelationDao
 import com.example.chat.infra.storage.EmbeddingDao
 import com.example.chat.infra.storage.FactEmbeddingDao
 import com.example.chat.infra.storage.KgSessionMetaDao
+import com.example.chat.infra.storage.EntityAliasDao
+import com.example.chat.infra.storage.EntityTagDao
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.RoleDao
@@ -160,6 +160,17 @@ object AppModule {
     fun provideFactEmbeddingDao(database: ChatDatabase): FactEmbeddingDao =
         database.factEmbeddingDao()
 
+    // V2 DAO Providers
+    @Provides
+    @Singleton
+    fun provideEntityAliasDao(database: ChatDatabase): EntityAliasDao =
+        database.entityAliasDao()
+
+    @Provides
+    @Singleton
+    fun provideEntityTagDao(database: ChatDatabase): EntityTagDao =
+        database.entityTagDao()
+
     // Core
     @Provides
     @Singleton
@@ -185,30 +196,15 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideKnowledgeGraphMemory(
+    fun provideContextManager(
         slidingWindowMemory: SlidingWindowMemory,
-        extractor: KnowledgeGraphExtractor,
-        entityDao: KnowledgeEntityDao,
-        relationDao: KnowledgeRelationDao,
-        factDao: KnowledgeFactDao,
-        eventDao: KnowledgeEventDao,
-        embeddingDao: EmbeddingDao,
-        factEmbeddingDao: FactEmbeddingDao,
-        embeddingService: EmbeddingService,
-        secureStorage: SecureStorage,
-        gson: Gson
-    ): KnowledgeGraphMemory = KnowledgeGraphMemory(
-        slidingWindowMemory, extractor, entityDao, relationDao, factDao, eventDao,
-        embeddingDao, factEmbeddingDao, embeddingService, secureStorage, gson
-    )
+        preferencesStorage: PreferencesStorage,
+        memoryApiClient: MemoryApiClient
+    ): ContextManager = ContextManager(slidingWindowMemory, preferencesStorage, memoryApiClient)
 
     @Provides
     @Singleton
-    fun provideContextManager(
-        slidingWindowMemory: SlidingWindowMemory,
-        knowledgeGraphMemory: KnowledgeGraphMemory,
-        preferencesStorage: PreferencesStorage
-    ): ContextManager = ContextManager(slidingWindowMemory, knowledgeGraphMemory, preferencesStorage)
+    fun provideMemoryApiClient(gson: Gson): MemoryApiClient = MemoryApiClient(gson)
 
     @Provides
     @Singleton
@@ -315,12 +311,6 @@ object AppModule {
         bitmapCache: BitmapCache,
         gson: Gson
     ): ImageGenerationService = DoubaoImageService(context, bitmapCache, gson)
-
-    // Embedding
-    @Provides
-    @Singleton
-    fun provideEmbeddingService(secureStorage: SecureStorage): EmbeddingService =
-        DoubaoEmbeddingService(secureStorage)
 
     // Location
     @Provides

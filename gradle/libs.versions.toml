@@ -23,6 +23,7 @@ datastore = "1.1.1"
 gson = "2.11.0"
 securityCrypto = "1.1.0-alpha06"
 okhttp = "4.12.0"
+retrofit = "2.9.0"
 work = "2.9.0"
 
 [plugins]
@@ -99,6 +100,9 @@ gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 
 # OkHttp
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 
 # Security
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }

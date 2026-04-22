@@ -102,4 +102,10 @@
         <item name="android:textColor">@color/miku_text</item>
         <item name="android:textSize">24sp</item>
     </style>
+
+    <!-- Circle Image Style -->
+    <style name="CircleImageStyle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
 </resources>

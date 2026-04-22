@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#fdfdfd"
+    android:background="@color/miku_bg"
     android:orientation="vertical">
 
     <androidx.appcompat.widget.Toolbar
@@ -16,1274 +16,1079 @@
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="16dp">
+        android:layout_height="match_parent">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
 
-            <!-- 系统配置 Section -->
+            <!-- 用户卡片 -->
             <LinearLayout
-                android:id="@+id/sectionSystem"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/miku_surface_rounded_bg"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="16dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:id="@+id/imageUserAvatar"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_bot"
+                    android:contentDescription="User Avatar" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="用户设置"
+                        android:textColor="@color/miku_text"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:id="@+id/textCurrentModel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:fontFamily="sans-serif"
+                        android:text="gpt-4o @ OpenAI"
+                        android:textColor="@color/miku_text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnSelectProvider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:padding="8dp"
+                    android:text="配置"
+                    android:textColor="@color/miku_accent"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- API Key 卡片 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="12dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Section Header -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="API Key"
+                    android:textColor="@color/miku_text"
+                    android:textSize="15sp" />
+
+                <EditText
+                    android:id="@+id/editApiKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/miku_input_bg"
+                    android:fontFamily="sans-serif"
+                    android:hint="输入 API Key"
+                    android:inputType="textPassword"
+                    android:paddingHorizontal="14dp"
+                    android:textColor="@color/miku_text"
+                    android:textColorHint="@color/miku_input_hint"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btnSaveApiKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:padding="12dp"
+                    android:text="保存 API Key"
+                    android:textColor="@color/miku_accent"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- 生成参数 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="生成参数"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <!-- Temperature -->
                 <LinearLayout
-                    android:id="@+id/headerSystem"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_settings"
-                        app:tint="@color/miku_primary" />
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif"
+                        android:text="温度"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/textTemperatureValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="0.7"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderTemperature"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:thumbTint="@color/miku_primary"
+                    android:valueFrom="0.0"
+                    android:valueTo="2.0"
+                    android:stepSize="0.1"
+                    app:trackTint="@color/miku_secondary" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- Max Tokens -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
                         android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="系统配置"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandSystem"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- System Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentSystem"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- User Avatar -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="头像"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <ImageView
-                            android:id="@+id/imageUserAvatar"
-                            android:layout_width="60dp"
-                            android:layout_height="60dp"
-                            android:background="@drawable/miku_avatar_bg"
-                            android:padding="12dp"
-                            android:src="@drawable/ic_bot"
-                            app:tint="@color/miku_white" />
-
-                        <Button
-                            android:id="@+id/btnUploadAvatar"
-                            style="@style/PixelButtonSecondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="16dp"
-                            android:text="上传头像" />
-                    </LinearLayout>
-
-                    <!-- Divider -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="16dp"
-                        android:background="#E0E0E0" />
-
-                    <!-- API Key -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="API Key"
+                        android:fontFamily="sans-serif"
+                        android:text="最大 Token"
                         android:textColor="@color/miku_text"
                         android:textSize="15sp" />
 
                     <EditText
-                        android:id="@+id/editApiKey"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:id="@+id/editMaxTokens"
+                        android:layout_width="64dp"
+                        android:layout_height="36dp"
                         android:background="@drawable/miku_input_bg"
                         android:fontFamily="sans-serif"
-                        android:hint="输入 API Key"
-                        android:inputType="textPassword"
-                        android:padding="14dp"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:paddingHorizontal="8dp"
+                        android:text="1000"
                         android:textColor="@color/miku_text"
-                        android:textColorHint="@color/miku_input_hint"
-                        android:textSize="15sp" />
+                        android:textSize="14sp" />
 
-                    <Button
-                        android:id="@+id/btnSaveApiKey"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="保存 API Key" />
-
-                    <!-- Divider -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="16dp"
-                        android:background="#E0E0E0" />
-
-                    <!-- Provider Selection -->
                     <TextView
+                        android:id="@+id/btnSaveMaxTokens"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:background="?attr/selectableItemBackground"
                         android:fontFamily="sans-serif-medium"
-                        android:text="AI 提供商"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/textCurrentProvider"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="sans-serif"
-                            android:text="OpenAI"
-                            android:textColor="@color/miku_accent"
-                            android:textSize="15sp" />
-
-                        <Button
-                            android:id="@+id/btnSelectProvider"
-                            style="@style/PixelButtonSecondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minWidth="80dp"
-                            android:text="选择" />
-                    </LinearLayout>
-
-                    <!-- Model Selection -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="模型配置"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textCurrentModel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="gpt-4o"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="保存"
                         android:textColor="@color/miku_accent"
-                        android:textSize="13sp" />
+                        android:textSize="14sp" />
+                </LinearLayout>
 
-                    <Button
-                        android:id="@+id/btnSelectModel"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="配置模型" />
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/miku_light_gray" />
 
-                    <!-- Divider -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="16dp"
-                        android:background="#E0E0E0" />
+                <!-- Stream -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                    <!-- Generation Parameters -->
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="生成参数"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif"
+                        android:text="流式输出"
                         android:textColor="@color/miku_text"
                         android:textSize="15sp" />
 
-                    <!-- Temperature -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="sans-serif"
-                            android:text="温度 (Temperature)"
-                            android:textColor="@color/miku_text"
-                            android:textSize="14sp" />
-
-                        <TextView
-                            android:id="@+id/textTemperatureValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="sans-serif-medium"
-                            android:text="0.7"
-                            android:textColor="@color/miku_accent"
-                            android:textSize="14sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/sliderTemperature"
-                        android:layout_width="match_parent"
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchStream"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:thumbTint="@color/miku_primary"
-                        android:valueFrom="0.0"
-                        android:valueTo="2.0"
-                        android:stepSize="0.1" />
+                        app:trackTint="@color/miku_secondary" />
+                </LinearLayout>
+            </LinearLayout>
 
-                    <!-- Max Tokens -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:fontFamily="sans-serif"
-                        android:text="最大 Token 数"
-                        android:textColor="@color/miku_text"
-                        android:textSize="14sp" />
+            <!-- 记忆 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="记忆"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 知识图谱 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
-
-                        <EditText
-                            android:id="@+id/editMaxTokens"
-                            android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/miku_input_bg"
-                            android:fontFamily="sans-serif"
-                            android:inputType="number"
-                            android:paddingHorizontal="14dp"
-                            android:text="1000"
-                            android:textColor="@color/miku_text"
-                            android:textSize="14sp" />
-
-                        <Button
-                            android:id="@+id/btnSaveMaxTokens"
-                            style="@style/PixelButtonSecondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="10dp"
-                            android:minWidth="80dp"
-                            android:text="保存" />
-                    </LinearLayout>
-
-                    <!-- Streaming -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
                         <TextView
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
                             android:fontFamily="sans-serif"
-                            android:text="流式输出"
+                            android:text="知识图谱"
                             android:textColor="@color/miku_text"
-                            android:textSize="14sp" />
+                            android:textSize="15sp" />
 
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchStream"
+                        <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:thumbTint="@color/miku_primary"
-                            app:trackTint="@color/miku_secondary" />
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="启用向量检索功能"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
                     </LinearLayout>
 
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchKnowledgeGraph"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:thumbTint="@color/miku_primary"
+                        app:trackTint="@color/miku_secondary" />
                 </LinearLayout>
 
-            </LinearLayout>
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
 
-            <!-- 识别模块 Section -->
-            <LinearLayout
-                android:id="@+id/sectionIntent"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
+                <!-- ARK API Key -->
                 <LinearLayout
-                    android:id="@+id/headerIntent"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:padding="16dp">
 
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_bot"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
                         android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="意图识别"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:orientation="vertical">
 
-                    <ImageView
-                        android:id="@+id/iconExpandIntent"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- Intent Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentIntent"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- Enable LLM Intent Recognition -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif"
-                                android:text="使用大模型识别"
-                                android:textColor="@color/miku_text"
-                                android:textSize="15sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="sans-serif"
-                                android:text="开启后使用AI分析用户意图"
-                                android:textColor="@color/miku_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchIntentLLM"
+                        <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:thumbTint="@color/miku_primary"
-                            app:trackTint="@color/miku_secondary" />
+                            android:fontFamily="sans-serif"
+                            android:text="ARK API Key"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textArkApiKeyStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="未配置"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
                     </LinearLayout>
 
-                    <!-- Divider -->
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="16dp"
-                        android:background="#E0E0E0" />
-
-                    <!-- Intent LLM Provider -->
                     <TextView
+                        android:id="@+id/btnConfigArkApiKey"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
                         android:fontFamily="sans-serif-medium"
-                        android:text="意图识别模型"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textIntentProvider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="gpt-4o"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="配置"
                         android:textColor="@color/miku_accent"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnConfigIntentLLM"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="配置意图识别模型" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 图片生成 Section -->
-            <LinearLayout
-                android:id="@+id/sectionImageGen"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerImageGen"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_image"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="图片生成"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandImageGen"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- Image Gen Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentImageGen"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- Image Generation Model -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="图片生成模型"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textImageGenProvider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="doubao-seedream-4-5-251128"
-                        android:textColor="@color/miku_accent"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnConfigImageGen"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="配置图片生成模型" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- MCP Section -->
-            <LinearLayout
-                android:id="@+id/sectionMCP"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerMCP"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_mcp"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="MCP"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandMCP"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- MCP Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentMCP"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="MCP 服务器"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="连接 MCP 服务器以启用工具调用"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnOpenMCPManager"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="打开 MCP 管理器" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 语音识别 Section -->
-            <LinearLayout
-                android:id="@+id/sectionVoice"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerVoice"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_mic"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="语音识别"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandVoice"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- Voice Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentVoice"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="豆包语音识别"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textDoubaoStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="未配置"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnConfigDoubao"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="配置豆包语音" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 语音合成 Section -->
-            <LinearLayout
-                android:id="@+id/sectionTTS"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerTTS"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_mic"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="语音合成"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandTTS"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- TTS Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentTTS"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="TTS音色"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textCurrentTTSVoice"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="默认"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnSelectTTSVoice"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="选择音色" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 思维链 Section -->
-            <LinearLayout
-                android:id="@+id/sectionThinking"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerThinking"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_bot"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="思维链"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandThinking"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- Thinking Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentThinking"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- 工具递归级别 -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="工具递归级别"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textCurrentMaxRecursions"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="有点难的东东（5次）"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnSelectMaxRecursions"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="选择级别" />
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 智能表情包 Section -->
-            <LinearLayout
-                android:id="@+id/sectionEmoji"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerEmoji"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_emoji"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="智能表情包"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandEmoji"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- Emoji Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentEmoji"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- 自动发送表情包开关 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif"
-                                android:text="自动发送表情包"
-                                android:textColor="@color/miku_text"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="sans-serif"
-                                android:text="AI根据回复情感自动发送匹配的表情包"
-                                android:textColor="@color/miku_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchAutoSendEmoji"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:thumbTint="@color/miku_primary"
-                            app:trackTint="@color/miku_secondary" />
-                    </LinearLayout>
-
-                </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- 关于本机 Section -->
-            <LinearLayout
-                android:id="@+id/sectionAboutDevice"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Section Header -->
-                <LinearLayout
-                    android:id="@+id/headerAboutDevice"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_info"
-                        app:tint="@color/miku_primary" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="关于本机"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <ImageView
-                        android:id="@+id/iconExpandAboutDevice"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
-                        app:tint="@color/miku_text_secondary" />
-                </LinearLayout>
-
-                <!-- About Device Content (Expandable) -->
-                <LinearLayout
-                    android:id="@+id/contentAboutDevice"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <!-- 设备控制授权开关 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif"
-                                android:text="允许打开应用"
-                                android:textColor="@color/miku_text"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="sans-serif"
-                                android:text="允许AI助手打开微信、设置等应用"
-                                android:textColor="@color/miku_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchDeviceControl"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:thumbTint="@color/miku_primary"
-                            app:trackTint="@color/miku_secondary" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="16dp"
-                        android:background="#E0E0E0" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="查看本机信息和已安装应用"
-                        android:textColor="@color/miku_text"
                         android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/btnOpenDeviceInfo"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="打开关于本机" />
-
                 </LinearLayout>
-
             </LinearLayout>
 
-            <!-- 数据管理 Section -->
-            <LinearLayout
-                android:id="@+id/sectionData"
+            <!-- 意图识别 -->
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/miku_surface_rounded_bg"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="意图识别"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 使用AI识别 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="使用 AI 识别"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="自动识别用户意图"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchIntentLLM"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:thumbTint="@color/miku_primary"
+                        app:trackTint="@color/miku_secondary" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 识别模型 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="识别模型"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textIntentProvider"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="gpt-4o"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnConfigIntentLLM"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="配置"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 语音 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="语音"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 语音识别 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="语音识别"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textDoubaoStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="未配置"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnConfigDoubao"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="配置"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- TTS 音色 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="TTS 音色"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textCurrentTTSVoice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="默认"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnSelectTTSVoice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="选择"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 图片生成 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="图片生成"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Section Header -->
                 <LinearLayout
-                    android:id="@+id/headerData"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_settings"
-                        app:tint="@color/miku_primary" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="图片生成模型"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textImageGenProvider"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="doubao-seedream-4-5-251128"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnConfigImageGen"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="配置"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- MCP -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="MCP"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:text="MCP 服务器"
+                    android:textColor="@color/miku_text"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/btnOpenMCPManager"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:padding="8dp"
+                    android:text="管理"
+                    android:textColor="@color/miku_accent"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- 工具 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="工具"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 工具递归 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="工具递归级别"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textCurrentMaxRecursions"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="5次"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnSelectMaxRecursions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="选择"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 自动表情 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="自动发送表情包"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="AI 根据回复情感自动发送"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchAutoSendEmoji"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:thumbTint="@color/miku_primary"
+                        app:trackTint="@color/miku_secondary" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 设备控制 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="设备控制授权"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="允许 AI 打开其他应用"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchDeviceControl"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:thumbTint="@color/miku_primary"
+                        app:trackTint="@color/miku_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 数据管理 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="数据"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 日历 -->
+                <LinearLayout
+                    android:id="@+id/btnOpenCalendar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
                         android:layout_weight="1"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="数据管理"
-                        android:textColor="@color/miku_primary_dark"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:fontFamily="sans-serif"
+                        android:text="日历"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
 
                     <ImageView
-                        android:id="@+id/iconExpandData"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_expand_more"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_arrow_right"
                         app:tint="@color/miku_text_secondary" />
                 </LinearLayout>
 
-                <!-- Data Content (Expandable) -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 定时任务 -->
                 <LinearLayout
-                    android:id="@+id/contentData"
+                    android:id="@+id/btnOpenTaskRule"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <Button
-                        android:id="@+id/btnOpenCalendar"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="日历" />
-
-                    <Button
-                        android:id="@+id/btnOpenTaskRule"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="定时任务" />
-
-                    <!-- 知识图谱开关 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="sans-serif"
-                                android:text="长期记忆"
-                                android:textColor="@color/miku_text"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="sans-serif"
-                                android:text="启用知识图谱和向量检索功能"
-                                android:textColor="@color/miku_text_secondary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchKnowledgeGraph"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:thumbTint="@color/miku_primary"
-                            app:trackTint="@color/miku_secondary" />
-                    </LinearLayout>
-
-                    <Button
-                        android:id="@+id/btnOpenKnowledgeGraph"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="知识图谱" />
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="ARK API Key (向量检索)"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif"
+                        android:text="定时任务"
                         android:textColor="@color/miku_text"
                         android:textSize="15sp" />
 
-                    <TextView
-                        android:id="@+id/textArkApiKeyStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="未配置"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnConfigArkApiKey"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="配置 ARK API Key" />
-
-                    <Button
-                        android:id="@+id/btnOpenKnowledgeGraph"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="知识图谱" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="ARK API Key (向量检索)"
-                        android:textColor="@color/miku_text"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/textArkApiKeyStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif"
-                        android:text="未配置"
-                        android:textColor="@color/miku_text_secondary"
-                        android:textSize="13sp" />
-
-                    <Button
-                        android:id="@+id/btnConfigArkApiKey"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="配置 ARK API Key" />
-
-                    <Button
-                        android:id="@+id/btnClearChat"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="清除聊天记录" />
-
-                    <Button
-                        android:id="@+id/btnClearLogs"
-                        style="@style/PixelButtonSecondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="清除执行日志" />
-
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_arrow_right"
+                        app:tint="@color/miku_text_secondary" />
                 </LinearLayout>
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 清除聊天 -->
+                <LinearLayout
+                    android:id="@+id/btnClearChat"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif"
+                        android:text="清除聊天"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_arrow_right"
+                        app:tint="@color/miku_text_secondary" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="16dp"
+                    android:background="@color/miku_light_gray" />
+
+                <!-- 清除日志 -->
+                <LinearLayout
+                    android:id="@+id/btnClearLogs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif"
+                        android:text="清除日志"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_arrow_right"
+                        app:tint="@color/miku_text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 关于 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="关于"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="16dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="16dp">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_info"
+                    app:tint="@color/miku_primary" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif"
+                        android:text="关于本机"
+                        android:textColor="@color/miku_text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif"
+                        android:text="查看设备信息和已安装应用"
+                        android:textColor="@color/miku_text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnOpenDeviceInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:padding="8dp"
+                    android:text="查看"
+                    android:textColor="@color/miku_accent"
+                    android:textSize="14sp" />
             </LinearLayout>
 
         </LinearLayout>

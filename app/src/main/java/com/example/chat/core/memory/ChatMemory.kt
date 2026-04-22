@@ -50,7 +50,7 @@ enum class MessageType {
 @Singleton
 class SlidingWindowMemory @Inject constructor() : ChatMemory {
 
-    private val maxWindowSize: Int = 5
+    private val maxWindowSize: Int = 10
     private val maxTotalSize: Int = 500
 
     // Session ID -> Messages (using ArrayDeque-like LinkedList)
