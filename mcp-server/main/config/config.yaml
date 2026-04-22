@@ -1,0 +1,172 @@
+application:
+  # 临时文件路径配置
+  temp:
+    csv_download: "./temp/csv_download"
+
+  # 影视搜索API配置
+  search_movies:
+    api_url: "http://localhost:5000/run"
+    api_token: "Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6IjIyZWVjYTQyLTAwNzgtNDM4MS04MTM0LThjYmFjMTAyOTgzOCJ9.eyJpc3MiOiJodHRwczovL2FwaS5jb3plLmNuIiwiYXVkIjpbInJDR0c1aFJ4dDVrQkdHamE4MmZrTjZoVEFFVXh4bkJHIl0sImV4cCI6ODIxMDI2Njg3Njc5OSwiaWF0IjoxNzY4NjQ5ODQwLCJzdWIiOiJzcGlmZmU6Ly9hcGkuY296ZS5jbi93b3JrbG9hZF9pZGVudGl0eS9pZDo3NTk2MjU4NDgzNjQ5OTA0NjQ2Iiwic3JjIjoiaW5ib3VuZF9hdXRoX2FjY2Vzc190b2tlbl9pZDo3NTk2MjkzMjIyODc2MzE1NjY3In0.MWvS3QFpIYPWmaDSuSjQg2G8IAfsuaUpuPsJXkpSYcqXrMKgigDqxQqJZKXaNq01ifpLciF8cx7HETJYNtlY4sOoH9hRXuO32aLfbS-GiGgqvUtP2KnOgpiOnOZAukJbEoaoU0bHQYt3Bh_DdkEcYfV0pQOS3QnLBQfUe7QVuXqBm6NAYKi46lnAZGX7I_D2vWtiPvRfiNeWc-k6LgZdgX-egDsem4B2RxDJc8owkIBOD18STVBtZuXPufIfB8TEzxDs5LxtUBYJD_ugPI_BQHRWaj8hcNIdPa1K2MaglfOx7AllwQdIx-Pl6AFPw1rmuHMZNN0x4gWaUJ3BrQefmg"
+
+  # MQTT 配置
+  mqtt:
+    broker_host: "127.0.0.1"
+    broker_port: 1883
+    username: "xiaozhismart"
+    password: "xiaozhi"
+    topic:
+      data: "data/#"
+    keepalive: 60
+    status_topic: "device/+/status"
+    qos: 1
+    logout_device: logout
+
+  mqtt_status_daemon:
+    http_port: 8080
+
+  # 工具函数配置
+  tools:
+    get_location_info:
+      name: "get_location_info"
+      description: |
+        获取当前位置信息的工具函数，你可以用这个工具获取经纬度信息
+        该工具用于运行预定义的 Location.exe 程序，获取系统或用户的位置信息。
+        不需要任何参数输入，直接执行位置定位功能并返回结果。
+
+    get_current_time:
+      name: "get_current_time"
+      description: |
+        获取当前时间信息的工具函数，你可以用这个工具获取当前时间信息。
+        该工具用于获取当前时间信息，返回格式为"2026-03-04 15:30:00 星期三"。
+
+    search_movies:
+      name: "search_movies"
+      description: |
+        搜索影视资源并下载 CSV 文件，可选择是否发送邮件
+        
+        Args:
+            search_key: 搜索关键词，例如"阿凡达"、"流浪地球"等
+            selected_index: 选择的索引，默认为"0"，表示选择第一个搜索结果
+            send_email_after: 是否下载后发送邮件，默认为 True
+            to_email: 收件人邮箱地址，当 send_email_after 为 True 时必须提供
+            email_content: 邮件内容，可选，默认使用搜索关键词生成内容
+            cc_emails: 抄送邮箱列表，多个邮箱用逗号分隔，可选
+            
+        Returns:
+            dict: 包含搜索结果和邮件发送状态的字典
+
+    send_email:
+      name: "send_email"
+      description: |
+        发送电子邮件到指定收件人 (支持附件)
+        Args:
+            to_email: 收件人邮箱地址 默认为 3055242563@qq.com
+            content: 邮件内容 (支持 HTML 格式)
+            subject: 邮件主题
+            cc_emails: 抄送邮箱列表，多个邮箱用逗号分隔，可选
+            is_html: 是否为 HTML 格式，默认为 false
+            attachments: 附件文件路径列表，可选
+
+    search_songs:
+      name: "search_songs"
+      description: |
+        搜索歌曲并获取歌词、下载链接、专辑图片等信息
+        Args:
+            music_name: 歌曲名称，必填
+        Returns:
+            dict: 包含歌曲名称、歌曲页面URL
+
+    send_device_command_message:
+      name: "send_mqtt_message"
+      description: |
+        发布 MQTT 消息到指定主题，可以按照约定的协议控制设备的开关,做到设备控制
+        Args:
+          topic : 主题
+          payload：负载 json格式{
+            "deviceId"，(设备ID)
+            "command"： "开"（1）、"关"(0)
+          }
+        qos:
+          - 普通消息推送：推荐使用 QoS 1
+          - 高频传感器数据：推荐使用 QoS 0
+          - 关键控制指令：推荐使用 QoS 2
+
+    get_sensor_data_transform_trends:
+      name: "get_sensor_data_transform_trends"
+      description: |
+        读取传感器数据变换趋势日志，默认查看24h的数据（温湿度，co2 浓度等）
+        Args:
+            lines: 要读取的行数，正整数，默认为 50，建议取值范围1-1000
+            roomId : 房间 ID，必填
+            time_value: 时间数值，必填，正整数，示例：10、30、60
+            time_unit: 时间单位，必填，仅支持以下值：s(秒)、m(分钟)、h(小时)
+            data_type: 数据类型，必填，支持值：temperature(温度)、humidity(湿度)、pm25、co2、tvoc、light、noise、pressure
+        Returns:
+            dict: 包含查询的状态、详细数据，总行数和日志内容的字典
+        
+    get_online_nodes:
+      name: "get_online_nodes"
+      description: |
+        查询当前在线的 MQTT 设备节点
+        该工具通过 HTTP 请求查询 MQTT 状态守护进程暴露的端点，获取所有在线设备的信息
+        不需要任何参数，直接返回当前所有在线设备的列表和详细信息
+        Returns:
+            dict: 包含在线设备总数、设备列表和时间戳的字典
+
+    get_current_room_sensor_data:
+      name: "get_current_room_sensor_data"
+      description: |
+        获取房间的当前的传感器数据
+        Args:
+            roomId: 房间 ID，必填
+            data_type：传感器数据类型，必填
+        Returns:
+            dict: 包含房间的各个传感器数据，时间戳，时间戳信息json格式数据的列表
+
+  # MySQL 数据库配置
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    user: "root"
+    password: "123456"
+    database: "xiaozhi"
+    charset: "utf8mb4"
+    pool_size: 10
+    pool_recycle: 3600
+
+  # Redis缓存配置
+  redis:
+    host: "127.0.0.1"
+    port: 6379
+    db: 0
+    password: ""
+    timeout: 5
+    prefix:
+      status: "device:status:"
+      data: "device:data:"
+
+  influxdb:
+      host: "localhost"
+      port: 8086
+      org: "manager"
+      token: "84BFtSoVUQWSmhwLDwhaXM0KeN9NzePAik8YYXBTM_t7enVjAt-rsoBQnKj2qs8xbWSwXsXb4sJHp4PgY4wQqQ=="
+      bucket: "sensor_data"
+
+# 用户配置
+user:
+  QQ_Mail: "3055242563@qq.com"
+
+# 邮件发送配置
+email:
+  smtp_server: "smtp.qq.com"
+  smtp_port: 587
+  sender_email: "3055242563@qq.com"
+  sender_password: "pjictzurnnuddchj"
+  default_to_email: "3055242563@qq.com"
+
+# 业务配置
+business:
+  idle_timeout: 61        # 设备闲置超时（秒）
+  check_interval: 61     # 闲置检查间隔（秒）
+  redis_expire: 86400     # Redis缓存过期时间（秒）
+  redis_sensor_data_expire: 60     # Redis缓存传感器数据过期时间（秒）

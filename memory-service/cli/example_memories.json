@@ -1,0 +1,54 @@
+{
+  "memories": [
+    {
+      "user_id": "user_001",
+      "content": "我喜欢吃川菜和火锅",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "我住在上海浦东新区",
+      "metadata": {"source": "profile"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "我是一名软件工程师，专注于 AI 开发",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "我上个月去了北京出差",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "我喜欢打篮球，每周去三次",
+      "metadata": {"source": "hobby"}
+    },
+    {
+      "user_id": "user_002",
+      "content": "我喜欢吃日料",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_002",
+      "content": "我住在深圳南山区",
+      "metadata": {"source": "profile"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "张三是我的同事，我们一起工作两年了",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "张三和李四是大学同学",
+      "metadata": {"source": "chat"}
+    },
+    {
+      "user_id": "user_001",
+      "content": "李四是一名产品经理",
+      "metadata": {"source": "chat"}
+    }
+  ]
+}
