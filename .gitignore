@@ -13,6 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+/memory-service/frontend/knowledge-graph/build
+/memory-service/frontend/knowledge-graph/node_modules
+/memory-service/models/intent_classifier.bin
+/memory-service/.env
 
 # Memory service models (too large for Git)
 memory-service/models/*.bin
