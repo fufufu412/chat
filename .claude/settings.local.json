@@ -1,5 +1,4 @@
 {
-  "enabledMcpjsonServers": ["git"],
   "permissions": {
     "allow": [
       "Bash(find D:/APP/chat -type f -name *.kt -o -name *.java -o -name *.xml)",
@@ -33,7 +32,11 @@
       "WebFetch(domain:developer.baidu.com)",
       "Bash(./gradlew kaptDebugKotlin --info)",
       "Bash(./gradlew compileDebugKotlin)",
-      "Bash(./gradlew kaptDebugKotlin --stacktrace)"
+      "Bash(./gradlew kaptDebugKotlin --stacktrace)",
+      "Bash(claude mcp:*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "git"
+  ]
 }

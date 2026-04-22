@@ -13,6 +13,12 @@
         <domain includeSubdomains="true">11ya7am131998.vicp.fun</domain>
     </domain-config>
 
+    <!-- ngrok/tunnel endpoints -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">eggshell-freckled-posted.ngrok-free.dev</domain>
+        <domain includeSubdomains="true">*.ngrok-free.app</domain>
+    </domain-config>
+
     <!-- API Endpoints -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">api.openai.com</domain>

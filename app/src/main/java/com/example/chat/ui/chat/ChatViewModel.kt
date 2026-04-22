@@ -207,14 +207,9 @@ class ChatViewModel @Inject constructor(
             // Persist user message
             saveMessage(uiMessage)
 
-            // Store in memory (短期 + 长期) - only if sessionId is valid
+            // Store in memory (短期记忆)
             if (sessionId.isNotEmpty()) {
-                val userNickname = preferencesStorage.userNickname ?: "用户"
-                val botName = roleManager.getActiveRole()?.name ?: "助手"
                 slidingWindowMemory.remember(userMessage)
-                viewModelScope.launch {
-                    contextManager.rememberWithKG(sessionId, userMessage, userNickname, botName)
-                }
             } else {
                 android.util.Log.w("ChatViewModel", "Session not initialized, skipping memory storage")
             }
@@ -250,6 +245,15 @@ class ChatViewModel @Inject constructor(
                 }
                 val isGeneratingImage = intentResult.intent == IntentType.IMAGE_GENERATE
                 _uiState.update { it.copy(typingMessage = typingMessage, isGeneratingImage = isGeneratingImage) }
+
+                // 记忆提取：仅当 IntentType 为 CHAT 时才提取到后端
+                if (sessionId.isNotEmpty()) {
+                    val userNickname = preferencesStorage.userNickname ?: "用户"
+                    val botName = roleManager.getActiveRole()?.name ?: "助手"
+                    viewModelScope.launch {
+                        contextManager.rememberWithKG(sessionId, userMessage, intentResult.intent, userNickname, botName)
+                    }
+                }
 
                 // Generate response (使用增强上下文，包含知识图谱记忆)
                 val context = contextManager.getEnhancedContext(sessionId)
@@ -350,8 +354,9 @@ class ChatViewModel @Inject constructor(
                     val userNickname = preferencesStorage.userNickname ?: "用户"
                     val botName = roleManager.getActiveRole()?.name ?: "助手"
                     slidingWindowMemory.remember(botMsg)
+                    // Bot messages are part of conversation, use CHAT intent for memory extraction
                     viewModelScope.launch {
-                        contextManager.rememberWithKG(sessionId, botMsg, userNickname, botName)
+                        contextManager.rememberWithKG(sessionId, botMsg, IntentType.CHAT, userNickname, botName)
                     }
                 }
 

@@ -7,28 +7,15 @@
           <value>
             <TabSessionState>
               <option name="provider" value="claude" />
-              <option name="sessionId" value="75627fe9-8316-4050-b450-0d9cb82444a2" />
+              <option name="sessionId" value="654d9e6d-e6ec-4a55-90b4-5670dc3574ee" />
               <option name="cwd" value="$PROJECT_DIR$" />
               <option name="model" value="claude-sonnet-4-6" />
-              <option name="permissionMode" value="acceptEdits" />
-              <option name="reasoningEffort" value="medium" />
-            </TabSessionState>
-          </value>
-        </entry>
-        <entry key="1">
-          <value>
-            <TabSessionState>
-              <option name="provider" value="claude" />
-              <option name="sessionId" value="4e5061ed-ccbe-40e7-a043-3c267b107711" />
-              <option name="cwd" value="$PROJECT_DIR$" />
-              <option name="model" value="claude-sonnet-4-6" />
-              <option name="permissionMode" value="acceptEdits" />
+              <option name="permissionMode" value="plan" />
               <option name="reasoningEffort" value="medium" />
             </TabSessionState>
           </value>
         </entry>
       </map>
     </option>
-    <option name="tabCount" value="2" />
   </component>
 </project>

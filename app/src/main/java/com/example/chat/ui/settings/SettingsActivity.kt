@@ -129,8 +129,7 @@ class SettingsActivity : AppCompatActivity() {
             currentModelId = preferencesStorage.currentModelId ?: getDefaultModelId(currentProvider)
 
             // Display provider info
-            textCurrentProvider.text = getProviderDisplayName(currentProvider)
-            textCurrentModel.text = "$currentModelId @ $currentBaseUrl"
+            textCurrentModel.text = "$currentModelId @ ${getProviderDisplayName(currentProvider)}"
 
             // API Key (show provider-specific first, fallback to generic)
             val apiKey = secureStorage.getModelApiKey(currentProvider)
@@ -215,57 +214,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.apply {
-            // Section expand/collapse
-            headerSystem.setOnClickListener {
-                val isVisible = contentSystem.isVisible
-                contentSystem.isVisible = !isVisible
-                iconExpandSystem.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerIntent.setOnClickListener {
-                val isVisible = contentIntent.isVisible
-                contentIntent.isVisible = !isVisible
-                iconExpandIntent.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerImageGen.setOnClickListener {
-                val isVisible = contentImageGen.isVisible
-                contentImageGen.isVisible = !isVisible
-                iconExpandImageGen.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerMCP.setOnClickListener {
-                val isVisible = contentMCP.isVisible
-                contentMCP.isVisible = !isVisible
-                iconExpandMCP.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerVoice.setOnClickListener {
-                val isVisible = contentVoice.isVisible
-                contentVoice.isVisible = !isVisible
-                iconExpandVoice.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerTTS.setOnClickListener {
-                val isVisible = contentTTS.isVisible
-                contentTTS.isVisible = !isVisible
-                iconExpandTTS.rotation = if (isVisible) 0f else 180f
-            }
-
-            headerThinking.setOnClickListener {
-                val isVisible = contentThinking.isVisible
-                contentThinking.isVisible = !isVisible
-                iconExpandThinking.rotation = if (isVisible) 0f else 180f
-            }
-
-            btnSelectTTSVoice.setOnClickListener {
-                showDoubaoTTSConfigDialog()
-            }
-
-            btnSelectMaxRecursions.setOnClickListener {
-                showMaxRecursionsDialog()
-            }
-
             // Load max recursions display
             updateMaxRecursionsDisplay()
 
@@ -304,11 +252,6 @@ class SettingsActivity : AppCompatActivity() {
                 showProviderSelectionDialog()
             }
 
-            // Model configuration
-            btnSelectModel.setOnClickListener {
-                showModelConfigDialog()
-            }
-
             // Intent LLM toggle
             switchIntentLLM.setOnCheckedChangeListener { _, isChecked ->
                 preferencesStorage.intentRecognitionEnabled = isChecked
@@ -324,7 +267,7 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.knowledgeGraphEnabled = isChecked
             }
 
-// Device Control toggle
+            // Device Control toggle
             switchDeviceControl.setOnCheckedChangeListener { _, isChecked ->
                 preferencesStorage.deviceControlEnabled = isChecked
             }
@@ -349,35 +292,19 @@ class SettingsActivity : AppCompatActivity() {
                 showDoubaoConfigDialog()
             }
 
-            // Avatar Upload
-            btnUploadAvatar.setOnClickListener {
-                avatarPickerLauncher.launch("image/*")
+            // TTS Voice selection
+            btnSelectTTSVoice.setOnClickListener {
+                showDoubaoTTSConfigDialog()
             }
 
-            // Smart Emoji - Expand/Collapse
-            headerEmoji.setOnClickListener {
-                val isVisible = contentEmoji.isVisible
-                contentEmoji.isVisible = !isVisible
-                iconExpandEmoji.rotation = if (isVisible) 0f else 180f
-            }
-
-            // About Device - Expand/Collapse
-            headerAboutDevice.setOnClickListener {
-                val isVisible = contentAboutDevice.isVisible
-                contentAboutDevice.isVisible = !isVisible
-                iconExpandAboutDevice.rotation = if (isVisible) 0f else 180f
+            // Max Recursions selection
+            btnSelectMaxRecursions.setOnClickListener {
+                showMaxRecursionsDialog()
             }
 
             // Open Device Info
             btnOpenDeviceInfo.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
-            }
-
-            // Data Management - Expand/Collapse
-            headerData.setOnClickListener {
-                val isVisible = contentData.isVisible
-                contentData.isVisible = !isVisible
-                iconExpandData.rotation = if (isVisible) 0f else 180f
             }
 
             // Clear Logs
@@ -398,11 +325,6 @@ class SettingsActivity : AppCompatActivity() {
             // Open Task Rule
             btnOpenTaskRule.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, com.example.chat.ui.task.TaskRuleListActivity::class.java))
-            }
-
-            // Open Knowledge Graph Viewer
-            btnOpenKnowledgeGraph.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, KnowledgeGraphViewerActivity::class.java))
             }
 
             // Configure ARK API Key
@@ -599,8 +521,7 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.currentBaseUrl = selected.defaultBaseUrl
                 preferencesStorage.currentModelId = currentModelId
 
-                binding.textCurrentProvider.text = selected.name
-                binding.textCurrentModel.text = "$currentModelId @ $currentBaseUrl"
+                binding.textCurrentModel.text = "$currentModelId @ ${selected.name}"
 
                 // Load API key for this provider
                 val apiKey = secureStorage.getModelApiKey(currentProvider)

@@ -21,9 +21,17 @@ import kotlinx.coroutines.flow.Flow
         KnowledgeFact::class,
         KgSessionMeta::class,
         EntityEmbedding::class,
-        FactEmbedding::class
+        FactEmbedding::class,
+        // V2 新增实体
+        EntityAlias::class,
+        EntityTag::class,
+        MemoryCluster::class,
+        MemoryPolicy::class,
+        SharedMemory::class,
+        EntityClusterRef::class,
+        FactClusterRef::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -41,6 +49,12 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun kgSessionMetaDao(): KgSessionMetaDao
     abstract fun embeddingDao(): EmbeddingDao
     abstract fun factEmbeddingDao(): FactEmbeddingDao
+    // V2 新增 DAO
+    abstract fun entityAliasDao(): EntityAliasDao
+    abstract fun entityTagDao(): EntityTagDao
+    abstract fun memoryClusterDao(): MemoryClusterDao
+    abstract fun memoryPolicyDao(): MemoryPolicyDao
+    abstract fun sharedMemoryDao(): SharedMemoryDao
 }
 
 /**
@@ -373,4 +387,162 @@ interface TaskRuleDao {
 
     @Query("UPDATE task_rules SET nextTriggerAt = :nextTime WHERE id = :id")
     suspend fun updateNextTriggerTime(id: String, nextTime: Long)
+}
+
+// ========== V2 长期记忆 DAO ==========
+
+/**
+ * V2: 实体别名 DAO
+ */
+@Dao
+interface EntityAliasDao {
+    @Query("SELECT * FROM kg_entity_aliases WHERE entityId = :entityId")
+    suspend fun getAliasesByEntity(entityId: String): List<EntityAlias>
+
+    @Query("SELECT * FROM kg_entity_aliases WHERE alias = :alias LIMIT 1")
+    suspend fun getByAlias(alias: String): EntityAlias?
+
+    @Query("SELECT * FROM kg_entity_aliases WHERE entityId IN (SELECT entityId FROM kg_entity_aliases WHERE alias LIKE '%' || :keyword || '%')")
+    suspend fun searchByAlias(keyword: String): List<EntityAlias>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(alias: EntityAlias)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(aliases: List<EntityAlias>)
+
+    @Delete
+    suspend fun delete(alias: EntityAlias)
+
+    @Query("DELETE FROM kg_entity_aliases WHERE entityId = :entityId")
+    suspend fun deleteByEntity(entityId: String)
+}
+
+/**
+ * V2: 实体标签 DAO
+ */
+@Dao
+interface EntityTagDao {
+    @Query("SELECT * FROM kg_entity_tags WHERE entityId = :entityId")
+    suspend fun getTagsByEntity(entityId: String): List<EntityTag>
+
+    @Query("SELECT * FROM kg_entity_tags WHERE tag = :tag")
+    suspend fun getEntitiesByTag(tag: String): List<EntityTag>
+
+    @Query("SELECT * FROM kg_entity_tags WHERE tagCategory = :category")
+    suspend fun getTagsByCategory(category: TagCategory): List<EntityTag>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(tag: EntityTag)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(tags: List<EntityTag>)
+
+    @Delete
+    suspend fun delete(tag: EntityTag)
+
+    @Query("DELETE FROM kg_entity_tags WHERE entityId = :entityId")
+    suspend fun deleteByEntity(entityId: String)
+
+    @Query("DELETE FROM kg_entity_tags WHERE entityId = :entityId AND tag = :tag")
+    suspend fun deleteTag(entityId: String, tag: String)
+}
+
+/**
+ * V2: 记忆聚类 DAO
+ */
+@Dao
+interface MemoryClusterDao {
+    @Query("SELECT * FROM kg_memory_clusters WHERE sessionId = :sessionId ORDER BY importance DESC")
+    suspend fun getClustersBySession(sessionId: String): List<MemoryCluster>
+
+    @Query("SELECT * FROM kg_memory_clusters WHERE sessionId = :sessionId AND clusterType = :type ORDER BY importance DESC")
+    suspend fun getClustersByType(sessionId: String, type: ClusterType): List<MemoryCluster>
+
+    @Query("SELECT * FROM kg_memory_clusters WHERE id = :clusterId")
+    suspend fun getClusterById(clusterId: String): MemoryCluster?
+
+    @Query("SELECT * FROM kg_memory_clusters WHERE sessionId = :sessionId ORDER BY lastAccessedAt DESC LIMIT :limit")
+    suspend fun getRecentlyAccessedClusters(sessionId: String, limit: Int): List<MemoryCluster>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(cluster: MemoryCluster)
+
+    @Update
+    suspend fun update(cluster: MemoryCluster)
+
+    @Delete
+    suspend fun delete(cluster: MemoryCluster)
+
+    @Query("DELETE FROM kg_memory_clusters WHERE sessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: String)
+
+    @Query("UPDATE kg_memory_clusters SET lastAccessedAt = :timestamp WHERE id = :clusterId")
+    suspend fun updateLastAccessed(clusterId: String, timestamp: Long)
+
+    @Query("UPDATE kg_memory_clusters SET entityCount = :count WHERE id = :clusterId")
+    suspend fun updateEntityCount(clusterId: String, count: Int)
+
+    @Query("UPDATE kg_memory_clusters SET factCount = :count WHERE id = :clusterId")
+    suspend fun updateFactCount(clusterId: String, count: Int)
+}
+
+/**
+ * V2: 记忆策略 DAO
+ */
+@Dao
+interface MemoryPolicyDao {
+    @Query("SELECT * FROM kg_memory_policy WHERE sessionId = :sessionId")
+    suspend fun getPolicy(sessionId: String): MemoryPolicy?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(policy: MemoryPolicy)
+
+    @Update
+    suspend fun update(policy: MemoryPolicy)
+
+    @Query("DELETE FROM kg_memory_policy WHERE sessionId = :sessionId")
+    suspend fun delete(sessionId: String)
+
+    @Query("UPDATE kg_memory_policy SET lastForgetRunAt = :timestamp WHERE sessionId = :sessionId")
+    suspend fun updateLastForgetRun(sessionId: String, timestamp: Long)
+
+    @Query("UPDATE kg_memory_policy SET forgottenEntityCount = forgottenEntityCount + :count WHERE sessionId = :sessionId")
+    suspend fun incrementForgottenEntities(sessionId: String, count: Int)
+
+    @Query("UPDATE kg_memory_policy SET forgottenFactCount = forgottenFactCount + :count WHERE sessionId = :sessionId")
+    suspend fun incrementForgottenFacts(sessionId: String, count: Int)
+}
+
+/**
+ * V2: 共享记忆 DAO
+ */
+@Dao
+interface SharedMemoryDao {
+    @Query("SELECT * FROM kg_shared_memories WHERE originalSessionId = :sessionId")
+    suspend fun getSharedBySession(sessionId: String): List<SharedMemory>
+
+    @Query("SELECT * FROM kg_shared_memories WHERE entityId = :entityId")
+    suspend fun getSharedByEntity(entityId: String): List<SharedMemory>
+
+    @Query("SELECT * FROM kg_shared_memories WHERE entityId = :entityId AND originalSessionId = :originalSessionId")
+    suspend fun getShared(entityId: String, originalSessionId: String): SharedMemory?
+
+    @Query("SELECT * FROM kg_shared_memories WHERE id = :id")
+    suspend fun getSharedById(id: String): SharedMemory?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(shared: SharedMemory)
+
+    @Update
+    suspend fun update(shared: SharedMemory)
+
+    @Delete
+    suspend fun delete(shared: SharedMemory)
+
+    @Query("DELETE FROM kg_shared_memories WHERE entityId = :entityId")
+    suspend fun deleteByEntity(entityId: String)
+
+    @Query("DELETE FROM kg_shared_memories WHERE originalSessionId = :sessionId")
+    suspend fun deleteBySession(sessionId: String)
 }
