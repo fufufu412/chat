@@ -287,18 +287,21 @@ function App() {
       .attr('style', 'text-shadow: 1px 1px 0 rgba(0,0,0,0.3)')
       .text(d => (d.name || '未命名').substring(0, d.type === 'person' ? 4 : 5));
 
-    // Node hover effect
+    // Node hover effect - Smooth animation
     node.on('mouseenter', function(event, d) {
       d3.select(this).select('.node-body')
         .transition()
-        .duration(100)
-        .attr('stroke-width', 4);
+        .duration(200)
+        .ease(d3.easeCubicOut)
+        .attr('stroke-width', 4)
+        .attr('filter', 'brightness(1.1)');
 
       d3.select(this).select('.node-shadow')
         .transition()
-        .duration(100)
-        .attr('x', d.type === 'person' ? -32 : -24)
-        .attr('y', d.type === 'person' ? -32 : -24);
+        .duration(200)
+        .ease(d3.easeCubicOut)
+        .attr('x', d.type === 'person' ? -30 : -22)
+        .attr('y', d.type === 'person' ? -30 : -22);
 
       setHoveredNode(d);
     });
@@ -306,12 +309,15 @@ function App() {
     node.on('mouseleave', function(event, d) {
       d3.select(this).select('.node-body')
         .transition()
-        .duration(100)
-        .attr('stroke-width', 3);
+        .duration(200)
+        .ease(d3.easeCubicOut)
+        .attr('stroke-width', 3)
+        .attr('filter', 'brightness(1)');
 
       d3.select(this).select('.node-shadow')
         .transition()
-        .duration(100)
+        .duration(200)
+        .ease(d3.easeCubicOut)
         .attr('x', d.type === 'person' ? -34 : -26)
         .attr('y', d.type === 'person' ? -34 : -26);
 
@@ -323,14 +329,22 @@ function App() {
       setHoveredNode(d);
     });
 
-    // Edge interactions
+    // Edge interactions - Smooth animation
     linkHitArea.on('mouseenter', function(event, d) {
-      link.attr('stroke-opacity', 0.9).attr('stroke-width', 4);
+      link.transition()
+        .duration(200)
+        .ease(d3.easeCubicOut)
+        .attr('stroke-opacity', 0.9)
+        .attr('stroke-width', 4);
       setClickedEdge(d);
     });
 
     linkHitArea.on('mouseleave', function() {
-      link.attr('stroke-opacity', 0.6).attr('stroke-width', 3);
+      link.transition()
+        .duration(200)
+        .ease(d3.easeCubicOut)
+        .attr('stroke-opacity', 0.6)
+        .attr('stroke-width', 3);
       setClickedEdge(null);
     });
 
@@ -354,17 +368,19 @@ function App() {
       node.attr('transform', d => `translate(${d.x},${d.y})`);
     });
 
-    // Entrance animation
+    // Entrance animation - Smooth with bounce effect
     node.attr('opacity', 0)
       .transition()
       .duration(600)
       .delay((d, i) => i * 40)
+      .ease(d3.easeCubicOut)
       .attr('opacity', 1);
 
     link.attr('opacity', 0)
       .transition()
       .duration(600)
       .delay((d, i) => i * 30 + 200)
+      .ease(d3.easeCubicOut)
       .attr('opacity', 0.6);
 
     function dragstarted(event, d) {
@@ -387,6 +403,7 @@ function App() {
     setTimeout(() => {
       svg.transition()
         .duration(800)
+        .ease(d3.easeCubicOut)
         .call(zoom.transform, d3.zoomIdentity.translate(0, 0).scale(1));
     }, 800);
   };
