@@ -31,6 +31,7 @@ import com.example.chat.infra.image.ImageGenerationService
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
+import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.KnowledgeEntityDao
@@ -171,6 +172,11 @@ object AppModule {
     @Singleton
     fun provideEntityTagDao(database: ChatDatabase): EntityTagDao =
         database.entityTagDao()
+
+    @Provides
+    @Singleton
+    fun provideItineraryDao(database: ChatDatabase): com.example.chat.infra.scheduler.ItineraryDao =
+        database.itineraryDao()
 
     // Core
     @Provides
@@ -339,7 +345,7 @@ object AppModule {
     // LLM
     @Provides
     @Singleton
-    fun provideLLMConnector(gson: Gson): DefaultLLMConnector = DefaultLLMConnector(gson)
+    fun provideLLMConnector(gson: Gson): LLMConnector = DefaultLLMConnector(gson)
 
     // Image
     @Provides
