@@ -17,6 +17,7 @@ import com.example.chat.R
 import com.example.chat.databinding.ActivityItineraryBinding
 import com.example.chat.infra.scheduler.EventEngine
 import com.example.chat.infra.scheduler.IcsParser
+import com.example.chat.infra.scheduler.ItineraryDao
 import com.example.chat.infra.scheduler.ScheduleItemJsonConverter
 import com.example.chat.infra.scheduler.SyncResult
 import com.example.chat.infra.scheduler.model.ScheduleItem
@@ -25,6 +26,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -49,6 +51,9 @@ class ItineraryActivity : AppCompatActivity() {
 
     @Inject
     lateinit var icsParser: IcsParser
+
+    @Inject
+    lateinit var itineraryDao: ItineraryDao
 
     private lateinit var binding: ActivityItineraryBinding
 
@@ -348,17 +353,18 @@ class FileImportFragment : Fragment(R.layout.fragment_itinerary_file_import) {
 }
 
 /**
- * History Fragment
+ * History Fragment - 通过父Activity访问注入的依赖
  */
 class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
 
-    @Inject
-    lateinit var eventEngine: EventEngine
-
-    @Inject
-    lateinit var itineraryDao: com.example.chat.infra.scheduler.ItineraryDao
-
     private lateinit var adapter: ItineraryHistoryAdapter
+
+    // 通过父Activity访问注入的依赖
+    private val itineraryDao: ItineraryDao
+        get() = (requireActivity() as ItineraryActivity).itineraryDao
+
+    private val eventEngine: EventEngine
+        get() = (requireActivity() as ItineraryActivity).eventEngine
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
