@@ -456,8 +456,15 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
         val dateFormatter = DateTimeFormatter.ofPattern("MM月dd日 HH:mm")
 
-        val itemStrings = items.map { item ->
-            "${item.datetime.format(dateFormatter)} - ${item.activity}"
+        val itemStrings = items.mapNotNull { item ->
+            item.datetime?.let { dt ->
+                "${dt.format(dateFormatter)} - ${item.activity}"
+            }
+        }
+
+        if (itemStrings.isEmpty()) {
+            Snackbar.make(requireView(), "行程数据格式错误", Snackbar.LENGTH_SHORT).show()
+            return
         }
 
         MaterialAlertDialogBuilder(requireContext(), R.style.PixelDialog)

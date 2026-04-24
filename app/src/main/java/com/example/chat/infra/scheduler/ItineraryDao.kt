@@ -2,6 +2,7 @@ package com.example.chat.infra.scheduler
 
 import androidx.room.*
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.Flow
 
@@ -55,14 +56,43 @@ data class ItineraryEntity(
 object ScheduleItemJsonConverter {
     private val gson = Gson()
 
+    // 自定义LocalDateTime适配器
+    private val localDateTimeAdapter = object : com.google.gson.TypeAdapter<java.time.LocalDateTime>() {
+        private val formatter = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME
+
+        override fun write(out: com.google.gson.stream.JsonWriter, value: java.time.LocalDateTime?) {
+            if (value == null) {
+                out.nullValue()
+            } else {
+                out.value(value.format(formatter))
+            }
+        }
+
+        override fun read(`in`: com.google.gson.stream.JsonReader): java.time.LocalDateTime? {
+            val value = `in`.nextString()
+            if (value.isNullOrBlank()) return null
+            return try {
+                java.time.LocalDateTime.parse(value, formatter)
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    private val gsonWithAdapter: Gson by lazy {
+        GsonBuilder()
+            .registerTypeAdapter(java.time.LocalDateTime::class.java, localDateTimeAdapter)
+            .create()
+    }
+
     fun fromScheduleItems(items: List<com.example.chat.infra.scheduler.model.ScheduleItem>): String {
-        return gson.toJson(items)
+        return gsonWithAdapter.toJson(items)
     }
 
     fun toScheduleItems(json: String): List<com.example.chat.infra.scheduler.model.ScheduleItem> {
         return try {
             val type = object : TypeToken<List<com.example.chat.infra.scheduler.model.ScheduleItem>>() {}.type
-            gson.fromJson(json, type)
+            gsonWithAdapter.fromJson(json, type) ?: emptyList()
         } catch (e: Exception) {
             emptyList()
         }
