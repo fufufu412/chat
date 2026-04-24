@@ -1,94 +1,143 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Miku Theme - Cute Green/White/Cyan palette -->
+    <!-- ============================================
+         Morandi Color Palette - 主色调
+         ============================================ -->
 
-    <!-- Primary Colors - Miku Teal/Green -->
-    <color name="miku_primary">#39C5BB</color>
-    <color name="miku_primary_dark">#2BA39D</color>
-    <color name="miku_primary_light">#6DD9D2</color>
+    <!-- Primary Colors - 灰绿色系 -->
+    <color name="primary">#8B9A82</color>
+    <color name="primary_dark">#6B7A62</color>
+    <color name="primary_light">#A8B89F</color>
 
-    <!-- Secondary Colors - Soft Green -->
-    <color name="miku_secondary">#98D9C2</color>
-    <color name="miku_secondary_dark">#7BC4A8</color>
-    <color name="miku_secondary_light">#B8E8D8</color>
+    <!-- Secondary - 灰紫色系 -->
+    <color name="secondary">#B4A7C7</color>
+    <color name="secondary_dark">#9689A8</color>
+    <color name="secondary_light">#D1C4DB</color>
 
-    <!-- Accent - Pink (Miku's hair accent) -->
-    <color name="miku_accent">#FF6B9D</color>
-    <color name="miku_accent_light">#FF9DBF</color>
+    <!-- Accent - 暖杏色系 -->
+    <color name="accent">#C4A484</color>
+    <color name="accent_light">#D9C4A8</color>
+    <color name="accent_dark">#A68A64</color>
 
-    <!-- White/Light Colors -->
+    <!-- Background & Surface -->
+    <color name="background">#FAFAF8</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_variant">#F5F4F2</color>
+
+    <!-- Text Colors -->
+    <color name="text_primary">#3D3D3D</color>
+    <color name="text_secondary">#8A8A8A</color>
+    <color name="text_hint">#B0B0B0</color>
+
+    <!-- ============================================
+         消息气泡颜色
+         ============================================ -->
+    <color name="bubble_user">#E8DDD4</color>
+    <color name="bubble_user_border">#D4C8BC</color>
+    <color name="bubble_bot">#F0EFEB</color>
+    <color name="bubble_bot_border">#E0DED6</color>
+
+    <!-- ============================================
+         状态颜色
+         ============================================ -->
+    <color name="success">#9CAF88</color>
+    <color name="warning">#E8C4A5</color>
+    <color name="error">#C79B9B</color>
+
+    <!-- ============================================
+         组件专用颜色
+         ============================================ -->
+    <color name="button_text">#FFFFFF</color>
+    <color name="button_secondary_bg">#EEEBE6</color>
+    <color name="button_secondary_text">#6B7A62</color>
+
+    <color name="input_bg">#FFFFFF</color>
+    <color name="input_border">#A8B89F</color>
+    <color name="input_hint">#B0B0B0</color>
+
+    <color name="overlay">#80000000</color>
+    <color name="divider">#E8E6E3</color>
+
+    <!-- ============================================
+         兼容性别名 - 旧miku_颜色 (保留以兼容现有代码)
+         ============================================ -->
+    <!-- 这些颜色将被逐步废弃，仅用于过渡期兼容 -->
+    <color name="miku_primary">#8B9A82</color>
+    <color name="miku_primary_dark">#6B7A62</color>
+    <color name="miku_primary_light">#A8B89F</color>
+
+    <color name="miku_secondary">#B4A7C7</color>
+    <color name="miku_secondary_dark">#9689A8</color>
+    <color name="miku_secondary_light">#D1C4DB</color>
+
+    <color name="miku_accent">#C4A484</color>
+    <color name="miku_accent_light">#D9C4A8</color>
+
     <color name="miku_white">#FFFFFF</color>
-    <color name="miku_cream">#F5FBFA</color>
-    <color name="miku_light_gray">#E8F4F2</color>
-    <color name="miku_gray">#98D9C2</color>
+    <color name="miku_cream">#FAFAF8</color>
+    <color name="miku_light_gray">#E8E6E3</color>
+    <color name="miku_gray">#A8B89F</color>
 
-    <!-- Background Colors -->
-    <color name="miku_bg">#F0FAF8</color>
-    <color name="miku_background">#F5FBFA</color>
-    <color name="miku_bg_dark">#1A2A28</color>
+    <color name="miku_bg">#FAFAF8</color>
+    <color name="miku_background">#FAFAF8</color>
+    <color name="miku_bg_dark">#3D3D3D</color>
     <color name="miku_surface">#FFFFFF</color>
     <color name="miku_surface_rounded">#FFFFFF</color>
 
-    <!-- Panel Colors -->
-    <color name="miku_panel">#E0F2EF</color>
-    <color name="miku_panel_dark">#2D3F3C</color>
+    <color name="miku_panel">#F0EFEB</color>
+    <color name="miku_panel_dark">#3D3D3D</color>
 
-    <!-- Text Colors -->
-    <color name="miku_text">#1A3C39</color>
-    <color name="miku_text_light">#F5FBFA</color>
-    <color name="miku_text_secondary">#5A8A84</color>
+    <color name="miku_text">#3D3D3D</color>
+    <color name="miku_text_light">#FAFAF8</color>
+    <color name="miku_text_secondary">#8A8A8A</color>
 
-    <!-- Bubble Colors - User (Soft Pink) -->
-    <color name="miku_bubble_user">#FFB6C1</color>
-    <color name="miku_bubble_user_light">#FFD5DC</color>
+    <color name="miku_bubble_user">#E8DDD4</color>
+    <color name="miku_bubble_user_light">#F0EBE4</color>
+    <color name="miku_bubble_bot">#F0EFEB</color>
+    <color name="miku_bubble_bot_border">#E0DED6</color>
 
-    <!-- Bubble Colors - Bot (White with green border) -->
-    <color name="miku_bubble_bot">#FFFFFF</color>
-    <color name="miku_bubble_bot_border">#39C5BB</color>
+    <color name="miku_success">#9CAF88</color>
+    <color name="miku_warning">#E8C4A5</color>
+    <color name="miku_error">#C79B9B</color>
 
-    <!-- Status Colors -->
-    <color name="miku_success">#4CAF50</color>
-    <color name="miku_warning">#FFC107</color>
-    <color name="miku_error">#F44336</color>
-
-    <!-- Button Colors -->
     <color name="miku_button_text">#FFFFFF</color>
-    <color name="miku_button_secondary_bg">#E0F2EF</color>
-    <color name="miku_button_secondary_text">#2BA39D</color>
+    <color name="miku_button_secondary_bg">#EEEBE6</color>
+    <color name="miku_button_secondary_text">#6B7A62</color>
 
-    <!-- Input Colors -->
     <color name="miku_input_bg">#FFFFFF</color>
-    <color name="miku_input_border">#98D9C2</color>
-    <color name="miku_input_hint">#7BC4A8</color>
+    <color name="miku_input_border">#A8B89F</color>
+    <color name="miku_input_hint">#B0B0B0</color>
 
-    <!-- Overlay -->
     <color name="miku_overlay">#80000000</color>
 
-    <!-- Legacy compatibility colors -->
-    <color name="pixel_border">#98D9C2</color>
+    <!-- ============================================
+         兼容性别名 - 旧pixel_颜色 (保留以兼容)
+         ============================================ -->
+    <color name="pixel_border">#A8B89F</color>
     <color name="pixel_overlay">#80000000</color>
-
-    <color name="pixel_blue">#39C5BB</color>
-    <color name="pixel_dark_blue">#2BA39D</color>
-    <color name="pixel_cyan">#39C5BB</color>
-    <color name="pixel_purple">#FF6B9D</color>
-    <color name="pixel_dark_purple">#E55A8A</color>
-    <color name="pixel_gold">#FFD700</color>
-    <color name="pixel_green">#4CAF50</color>
-    <color name="pixel_red">#F44336</color>
-    <color name="pixel_dark_bg">#1A2A28</color>
-    <color name="pixel_dark_panel">#2D3F3C</color>
-    <color name="pixel_dark_surface">#3D504C</color>
+    <color name="pixel_blue">#8B9A82</color>
+    <color name="pixel_dark_blue">#6B7A62</color>
+    <color name="pixel_cyan">#8B9A82</color>
+    <color name="pixel_purple">#B4A7C7</color>
+    <color name="pixel_dark_purple">#9689A8</color>
+    <color name="pixel_gold">#C4A484</color>
+    <color name="pixel_green">#9CAF88</color>
+    <color name="pixel_red">#C79B9B</color>
+    <color name="pixel_dark_bg">#3D3D3D</color>
+    <color name="pixel_dark_panel">#4A4A4A</color>
+    <color name="pixel_dark_surface">#5A5A5A</color>
     <color name="pixel_white">#FFFFFF</color>
-    <color name="pixel_gray">#7BC4A8</color>
-    <color name="pixel_dark_text">#1A3C39</color>
-    <color name="pixel_bubble_user">#FFB6C1</color>
-    <color name="pixel_bubble_bot">#2D3F3C</color>
-    <color name="pixel_success">#4CAF50</color>
-    <color name="pixel_warning">#FFC107</color>
-    <color name="pixel_error">#F44336</color>
+    <color name="pixel_gray">#A8B89F</color>
+    <color name="pixel_dark_text">#3D3D3D</color>
+    <color name="pixel_bubble_user">#E8DDD4</color>
+    <color name="pixel_bubble_bot">#F0EFEB</color>
+    <color name="pixel_success">#9CAF88</color>
+    <color name="pixel_warning">#E8C4A5</color>
+    <color name="pixel_error">#C79B9B</color>
 
-    <!-- Morandi colors kept for compatibility -->
+    <!-- ============================================
+         兼容性别名 - 旧morandi_颜色 (保留以兼容)
+         ============================================ -->
     <color name="morandi_dusty_rose">#D4A5A5</color>
     <color name="morandi_dusty_rose_dark">#B88888</color>
     <color name="morandi_rose_light">#E8C4C4</color>
@@ -104,13 +153,13 @@
     <color name="morandi_cream">#F5F0E8</color>
     <color name="morandi_beige">#E8E0D5</color>
     <color name="morandi_light_beige">#F8F5F0</color>
-    <color name="morandi_dark_bg">#2D2A2E</color>
-    <color name="morandi_dark_panel">#3D383E</color>
-    <color name="morandi_dark_surface">#4A444A</color>
+    <color name="morandi_dark_bg">#3D383E</color>
+    <color name="morandi_dark_panel">#4A444A</color>
+    <color name="morandi_dark_surface">#5A545A</color>
     <color name="morandi_dark_text">#3D383E</color>
     <color name="morandi_light_text">#F5F0E8</color>
-    <color name="morandi_bubble_user">#D4A5A5</color>
-    <color name="morandi_bubble_bot">#B4A7C7</color>
+    <color name="morandi_bubble_user">#E8DDD4</color>
+    <color name="morandi_bubble_bot">#F0EFEB</color>
     <color name="morandi_success">#9CAF88</color>
     <color name="morandi_warning">#E8C4A5</color>
     <color name="morandi_error">#C79B9B</color>

@@ -24,6 +24,21 @@ object NotificationHelper {
     const val CHANNEL_TASK_RESULTS = "task_results"
     const val CHANNEL_TASK_ALERTS = "task_alerts"
 
+    // 追踪每个角色最近的通知ID，便于在进入聊天时清除
+    private val recentNotificationIds = mutableMapOf<String, Int>()
+
+    /**
+     * 清除指定角色的所有最近任务通知
+     */
+    fun cancelRecentTaskNotifications(context: Context, roleId: String) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        recentNotificationIds[roleId]?.let { notificationId ->
+            android.util.Log.d(TAG, "Canceling notification $notificationId for role $roleId")
+            notificationManager.cancel(notificationId)
+            recentNotificationIds.remove(roleId)
+        }
+    }
+
     /**
      * Create notification channels for Android O+
      */
@@ -99,8 +114,10 @@ object NotificationHelper {
             .setVibrate(longArrayOf(0, 300, 200, 300))
             .build()
 
-        notificationManager.notify(roleId.hashCode() + System.currentTimeMillis().toInt(), notification)
-        android.util.Log.d(TAG, "Notification sent successfully")
+        val notificationId = roleId.hashCode() + System.currentTimeMillis().toInt()
+        recentNotificationIds[roleId] = notificationId
+        notificationManager.notify(notificationId, notification)
+        android.util.Log.d(TAG, "Notification sent successfully with ID: $notificationId")
     }
 
     /**

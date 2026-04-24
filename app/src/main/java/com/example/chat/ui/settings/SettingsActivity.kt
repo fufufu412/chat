@@ -19,7 +19,9 @@ import com.example.chat.databinding.DialogProviderSelectionBinding
 import com.example.chat.databinding.DialogDoubaoTtsConfigBinding
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ProviderInfo
+import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageDao
+import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.SessionDao
@@ -45,6 +47,9 @@ class SettingsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var secureStorage: SecureStorage
+
+    @Inject
+    lateinit var chatDatabase: ChatDatabase
 
     @Inject
     lateinit var messageDao: MessageDao
@@ -341,6 +346,11 @@ class SettingsActivity : AppCompatActivity() {
                 showClearChatDialog()
             }
 
+            // Clear Logs
+            btnClearLogs.setOnClickListener {
+                showClearLogsDialog()
+            }
+
             // Open Calendar
             btnOpenCalendar.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, com.example.chat.ui.calendar.CalendarActivity::class.java))
@@ -419,6 +429,21 @@ class SettingsActivity : AppCompatActivity() {
                 kotlinx.coroutines.GlobalScope.launch(Dispatchers.Main) {
                     messageDao.deleteMessagesBySession(item.session.id)
                     showToast("已清除与「${item.roleName}」的聊天记录")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun showClearLogsDialog() {
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setTitle("清除日志")
+            .setMessage("确定要清除所有 HTTP 请求日志吗？此操作不可撤销。")
+            .setPositiveButton("清除") { _, _ ->
+                kotlinx.coroutines.GlobalScope.launch(Dispatchers.Main) {
+                    chatDatabase.messageLogDao().deleteAllLogs()
+                    showToast("已清除所有日志")
                 }
             }
             .setNegativeButton("取消", null)
@@ -765,10 +790,10 @@ class SettingsActivity : AppCompatActivity() {
         val config = secureStorage.getDoubaoConfig()
         if (config != null) {
             binding.textDoubaoStatus.text = "已配置"
-            binding.textDoubaoStatus.setTextColor(getColor(R.color.miku_accent))
+            binding.textDoubaoStatus.setTextColor(getColor(R.color.accent))
         } else {
             binding.textDoubaoStatus.text = "未配置"
-            binding.textDoubaoStatus.setTextColor(getColor(R.color.miku_text_secondary))
+            binding.textDoubaoStatus.setTextColor(getColor(R.color.text_secondary))
         }
 
         // Load TTS voice display name
@@ -788,10 +813,10 @@ class SettingsActivity : AppCompatActivity() {
         val arkApiKey = secureStorage.arkApiKey
         if (!arkApiKey.isNullOrBlank()) {
             binding.textArkApiKeyStatus.text = "已配置"
-            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_accent))
+            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.accent))
         } else {
             binding.textArkApiKeyStatus.text = "未配置"
-            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_text_secondary))
+            binding.textArkApiKeyStatus.setTextColor(getColor(R.color.text_secondary))
         }
     }
 
@@ -815,7 +840,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (appId.isNotBlank() && token.isNotBlank()) {
                     secureStorage.storeDoubaoConfig(appId, token)
                     binding.textDoubaoStatus.text = "已配置"
-                    binding.textDoubaoStatus.setTextColor(getColor(R.color.miku_accent))
+                    binding.textDoubaoStatus.setTextColor(getColor(R.color.accent))
                     showToast("豆包语音配置已保存")
                 } else {
                     showToast("请填写完整信息")
@@ -844,7 +869,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (apiKey.isNotBlank()) {
                     secureStorage.arkApiKey = apiKey
                     binding.textArkApiKeyStatus.text = "已配置"
-                    binding.textArkApiKeyStatus.setTextColor(getColor(R.color.miku_accent))
+                    binding.textArkApiKeyStatus.setTextColor(getColor(R.color.accent))
                     showToast("ARK API Key 已保存")
                 } else {
                     showToast("请输入 API Key")

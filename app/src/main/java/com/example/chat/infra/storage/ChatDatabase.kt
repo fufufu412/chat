@@ -33,7 +33,7 @@ import kotlinx.parcelize.Parcelize
         FactClusterRef::class,
         MessageLogEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -496,16 +496,21 @@ data class MessageLogEntity(
     @ColumnInfo(name = "messageId") val messageId: String,
     @ColumnInfo(name = "timestamp") val timestamp: Long,
 
-    // Request info
+    // Round info (for MCP multi-round tracking)
+    // 0 = initial LLM call, 1+ = subsequent tool-result rounds
+    @ColumnInfo(name = "roundIndex") val roundIndex: Int = 0,
+
+    // Request info (minimal - URL and method only)
     @ColumnInfo(name = "requestUrl") val requestUrl: String,
     @ColumnInfo(name = "requestMethod") val requestMethod: String,
-    @ColumnInfo(name = "requestHeadersJson") val requestHeadersJson: String,
-    @ColumnInfo(name = "requestBody") val requestBody: String,
+
+    // Tool call summary (human-readable: "get_weather, send_email")
+    @ColumnInfo(name = "toolCallSummary") val toolCallSummary: String? = null,
 
     // Response info
     @ColumnInfo(name = "responseStatusCode") val responseStatusCode: Int,
-    @ColumnInfo(name = "responseHeadersJson") val responseHeadersJson: String,
-    @ColumnInfo(name = "responseBody") val responseBody: String,
+    // Response summary: first 200 chars of assistant message (truncated)
+    @ColumnInfo(name = "responseSummary") val responseSummary: String? = null,
 
     // Processing info
     @ColumnInfo(name = "intentType") val intentType: String,
@@ -513,8 +518,16 @@ data class MessageLogEntity(
     @ColumnInfo(name = "processingTimeMs") val processingTimeMs: Long,
     @ColumnInfo(name = "tokensUsed") val tokensUsed: Int,
 
-    // Tool calls (serialized as JSON array)
-    @ColumnInfo(name = "toolCallsJson") val toolCallsJson: String?
+    // Tool calls detail (serialized as JSON array, contains args and results)
+    @ColumnInfo(name = "toolCallsJson") val toolCallsJson: String? = null,
+
+    // Full content (optional, only stored when explicitly needed, e.g., errors)
+    @ColumnInfo(name = "requestBody") val requestBody: String? = null,
+    @ColumnInfo(name = "responseBody") val responseBody: String? = null,
+
+    // Content hash for integrity check (SHA-256, first 16 chars)
+    @ColumnInfo(name = "requestBodyHash") val requestBodyHash: String? = null,
+    @ColumnInfo(name = "responseBodyHash") val responseBodyHash: String? = null
 ) : Parcelable
 
 /**

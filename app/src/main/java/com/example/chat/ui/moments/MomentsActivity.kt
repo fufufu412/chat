@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityMomentsBinding
+import com.example.chat.ui.fadeIn
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.AndroidEntryPoint
@@ -92,6 +93,14 @@ class MomentsActivity : AppCompatActivity() {
             // 背景图点击事件
             backgroundPickerLauncher.launch("image/*")
         }
+
+        // 列表加载淡入动画
+        recyclerMoments.alpha = 0f
+        recyclerMoments.animate()
+            .alpha(1f)
+            .setDuration(300)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     private fun buildMomentsData(): List<MomentsItem> {

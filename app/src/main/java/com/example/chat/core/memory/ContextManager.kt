@@ -2,6 +2,8 @@ package com.example.chat.core.memory
 
 import android.util.Log
 import com.example.chat.core.intent.IntentType
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import com.example.chat.core.memory.model.MemoryItem
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.memory.model.SourceType
@@ -156,6 +158,13 @@ class ContextManager @Inject constructor(
      */
     fun getContextPrompt(sessionId: String): String {
         val builder = StringBuilder()
+
+        // 注入当前时间信息
+        val now = LocalDateTime.now()
+        val currentTimeStr = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        val weekdayStr = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.CHINA)
+        builder.appendLine("[系统时间] $currentTimeStr ($weekdayStr)")
+
         val longTermSummary = longTermSummaries[sessionId] ?: ""
 
         if (longTermSummary.isNotEmpty()) {
@@ -430,5 +439,8 @@ data class ContextMetadata(
     val model: String = "",
     val roleId: String = "",
     val language: String = "zh-CN",
-    val extra: Map<String, Any> = emptyMap()
+    val extra: Map<String, Any> = emptyMap(),
+    // 当前时间信息 - 每次创建 ContextMetadata 时自动注入
+    val currentTime: String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
+    val currentTimestamp: Long = System.currentTimeMillis()
 )

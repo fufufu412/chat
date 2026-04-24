@@ -60,20 +60,49 @@ class LogContentFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val (title, headers, body) = withContext(Dispatchers.IO) {
-                    val gson = GsonBuilder().setPrettyPrinting().create()
                     val titleText = when (contentType) {
-                        TYPE_REQUEST -> "HTTP 请求"
-                        TYPE_RESPONSE -> "HTTP 响应"
+                        TYPE_REQUEST -> "请求信息 (Round ${log.roundIndex})"
+                        TYPE_RESPONSE -> "响应摘要"
                         else -> ""
                     }
-                    val headersText = when (contentType) {
-                        TYPE_REQUEST -> formatHeaders(log.requestHeadersJson)
-                        TYPE_RESPONSE -> formatHeaders(log.responseHeadersJson)
-                        else -> ""
+                    // Headers now show basic request info
+                    val headersText = buildString {
+                        append("Method: ${log.requestMethod}\n")
+                        append("URL: ${log.requestUrl}\n")
+                        append("Model: ${log.modelUsed}\n")
+                        append("Status: ${log.responseStatusCode}\n")
+                        append("Tokens: ${log.tokensUsed}\n")
+                        append("Time: ${log.processingTimeMs}ms\n")
+                        append("Intent: ${log.intentType}\n")
+                        log.toolCallSummary?.let {
+                            append("Tools: $it\n")
+                        }
                     }
+                    // Body shows response summary or tool call details
                     val bodyText = when (contentType) {
-                        TYPE_REQUEST -> formatJson(log.requestBody)
-                        TYPE_RESPONSE -> formatJson(log.responseBody)
+                        TYPE_REQUEST -> {
+                            // Show tool call details if available
+                            log.toolCallsJson?.let { toolCallsJson ->
+                                try {
+                                    val toolCalls = Gson().fromJson(toolCallsJson, Array<com.example.chat.core.response.ResponseToolCall>::class.java)
+                                    buildString {
+                                        append("Tool Calls (${toolCalls.size}):\n\n")
+                                        toolCalls.forEachIndexed { index, tc ->
+                                            append("[$index] ${tc.name}\n")
+                                            append("   ID: ${tc.id}\n")
+                                            append("   Arguments: ${tc.arguments}\n")
+                                            tc.result?.let { result ->
+                                                append("   Result: $result\n")
+                                            }
+                                            append("\n")
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    toolCallsJson
+                                }
+                            } ?: "No tool calls"
+                        }
+                        TYPE_RESPONSE -> log.responseSummary ?: "No response summary"
                         else -> ""
                     }
                     Triple(titleText, headersText, bodyText)
@@ -88,24 +117,6 @@ class LogContentFragment : Fragment() {
             } finally {
                 binding.progressBar.visibility = View.GONE
             }
-        }
-    }
-
-    private fun formatHeaders(headersJson: String): String {
-        return try {
-            val headers = Gson().fromJson(headersJson, Map::class.java) as Map<String, Any>
-            headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-        } catch (e: Exception) {
-            headersJson
-        }
-    }
-
-    private fun formatJson(json: String): String {
-        return try {
-            val parsed = JsonParser.parseString(json)
-            GsonBuilder().setPrettyPrinting().create().toJson(parsed)
-        } catch (e: Exception) {
-            json
         }
     }
 

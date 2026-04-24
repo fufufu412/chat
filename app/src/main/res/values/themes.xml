@@ -1,111 +1,154 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Miku Theme - Cute, Cartoon Style -->
+    <!-- ============================================
+         Morandi Pixel Theme - 莫兰迪色系 + 简约像素风
+         ============================================ -->
 
     <!-- Base application theme -->
     <style name="Base.Theme.Chat" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/miku_primary</item>
-        <item name="colorPrimaryDark">@color/miku_primary_dark</item>
-        <item name="colorAccent">@color/miku_accent</item>
-        <item name="android:windowBackground">@color/miku_bg</item>
-        <item name="android:statusBarColor">@color/miku_primary_dark</item>
-        <item name="android:navigationBarColor">@color/miku_panel</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorPrimaryDark">@color/primary_dark</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/surface</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="Theme.Chat" parent="Base.Theme.Chat">
-        <item name="android:windowBackground">#fdfdfd</item>
-        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <!-- Splash Screen Theme -->
     <style name="Theme.Chat.Splash" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_background</item>
-        <item name="android:statusBarColor">@color/miku_primary</item>
-        <item name="android:navigationBarColor">@color/miku_panel</item>
+        <item name="android:statusBarColor">@color/primary</item>
+        <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 
-    <!-- Miku Button Style - Rounded, large font -->
+    <!-- ============================================
+         Button Styles - 8dp圆角 简约像素风
+         ============================================ -->
+
+    <!-- Primary Button - 灰绿色主按钮 -->
     <style name="PixelButton" parent="Widget.AppCompat.Button">
         <item name="android:background">@drawable/miku_button_primary</item>
-        <item name="android:textColor">@color/miku_button_text</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:padding">14dp</item>
-        <item name="android:minHeight">52dp</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:minHeight">44dp</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="cornerRadius">24dp</item>
     </style>
 
+    <!-- Secondary Button - 次级按钮 -->
     <style name="PixelButtonSecondary" parent="Widget.AppCompat.Button">
         <item name="android:background">@drawable/miku_button_secondary</item>
-        <item name="android:textColor">@color/miku_button_secondary_text</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:padding">14dp</item>
-        <item name="android:minHeight">52dp</item>
+        <item name="android:textColor">@color/button_secondary_text</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:minHeight">44dp</item>
         <item name="android:stateListAnimator">@null</item>
-        <item name="cornerRadius">24dp</item>
     </style>
 
-    <!-- Miku Dialog -->
+    <!-- Text Button - 文字按钮 -->
+    <style name="PixelTextButton" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textColor">@color/primary</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- ============================================
+         Dialog Style
+         ============================================ -->
     <style name="PixelDialog" parent="Theme.Material3.Light.Dialog.Alert">
-        <item name="android:windowBackground">@color/miku_surface</item>
+        <item name="android:windowBackground">@color/surface</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="colorPrimary">@color/miku_primary</item>
-        <item name="colorAccent">@color/miku_accent</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textColorPrimary">#1A3C39</item>
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
     </style>
 
-    <!-- Miku Text Styles - Larger fonts -->
+    <!-- ============================================
+         Text Styles - 清晰简洁
+         ============================================ -->
     <style name="PixelText">
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textColor">@color/miku_text</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/text_primary</item>
     </style>
 
     <style name="PixelText.Title">
-        <item name="android:textSize">20sp</item>
-        <item name="android:textColor">@color/miku_primary_dark</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/primary_dark</item>
+        <item name="android:textStyle">normal</item>
     </style>
 
     <style name="PixelText.Body">
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">15sp</item>
     </style>
 
     <style name="PixelText.Caption">
-        <item name="android:textSize">14sp</item>
-        <item name="android:textColor">@color/miku_text_secondary</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_secondary</item>
     </style>
 
-    <!-- Large Label Style for forms -->
     <style name="PixelText.Label">
-        <item name="android:textSize">16sp</item>
-        <item name="android:textColor">@color/miku_primary_dark</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/primary_dark</item>
+        <item name="android:textStyle">normal</item>
     </style>
 
-    <!-- Input Field Style -->
+    <!-- ============================================
+         Input Field Style - 12dp圆角
+         ============================================ -->
     <style name="PixelEditText" parent="Widget.AppCompat.EditText">
         <item name="android:background">@drawable/miku_input_bg</item>
-        <item name="android:textColor">@color/miku_text</item>
-        <item name="android:textColorHint">@color/miku_input_hint</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:padding">16dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:padding">14dp</item>
     </style>
 
-    <!-- Wheel Time Picker Style -->
+    <!-- ============================================
+         Wheel Time Picker Style
+         ============================================ -->
     <style name="WheelTimePicker">
-        <item name="android:textColor">@color/miku_text</item>
-        <item name="android:textSize">24sp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">22sp</item>
     </style>
 
-    <!-- Circle Image Style -->
+    <!-- ============================================
+         Circle Image Style
+         ============================================ -->
     <style name="CircleImageStyle" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- ============================================
+         Chip Style
+         ============================================ -->
+    <style name="PixelChip" parent="Widget.Material3.Chip.Suggestion">
+        <item name="chipBackgroundColor">@color/surface_variant</item>
+        <item name="chipStrokeColor">@color/primary_light</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipCornerRadius">6dp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="chipMinHeight">32dp</item>
     </style>
 </resources>

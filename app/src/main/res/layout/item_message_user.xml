@@ -80,6 +80,7 @@
             android:fontFamily="sans-serif"
             android:textColor="@color/miku_text"
             android:textSize="16sp"
+            android:textIsSelectable="true"
             tools:text="你好，这是用户消息" />
 
     </LinearLayout>

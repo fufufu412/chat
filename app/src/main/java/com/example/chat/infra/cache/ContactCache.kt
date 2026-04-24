@@ -15,7 +15,8 @@ import javax.inject.Singleton
 data class ContactItem(
     val role: BotRole,
     val latestMessage: String?,
-    val latestMessageTime: Long? = null
+    val latestMessageTime: Long? = null,
+    val latestMessageType: String? = null // 消息类型，用于区分表情包等特殊消息
 )
 
 /**
@@ -38,16 +39,16 @@ class ContactCache @Inject constructor(
         withContext(Dispatchers.IO) {
             val roles = roleManager.listRoles()
             val contactItems = roles.map { role ->
-                val latestMessage = try {
+                val latestMsg = try {
                     val session = sessionDao.getSessionByRole(role.id)
                     if (session != null) {
                         val messages = messageDao.getRecentMessages(session.id, 50)
-                        messages.lastOrNull()?.content
+                        messages.maxByOrNull { it.timestamp }
                     } else null
                 } catch (e: Exception) {
                     null
                 }
-                ContactItem(role, latestMessage)
+                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type)
             }
             cachedContacts = contactItems
             cacheTime = System.currentTimeMillis()

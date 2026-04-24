@@ -4,7 +4,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#fdfdfd">
+    android:background="@color/background">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,6 +15,7 @@
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
+            android:layout_marginTop="24dp"
             android:background="@drawable/miku_top_bar_bg"
             android:paddingHorizontal="12dp">
 
@@ -29,16 +30,16 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/miku_primary" />
+                app:tint="@color/primary" />
 
             <TextView
                 android:id="@+id/textTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif"
                 android:text="提醒管理"
-                android:textColor="@color/miku_primary"
-                android:textSize="18sp"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
@@ -54,7 +55,7 @@
             android:layout_marginTop="8dp"
             android:fontFamily="sans-serif"
             android:text="左滑删除提醒"
-            android:textColor="@color/miku_text_secondary"
+            android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
         <!-- Reminders List -->
@@ -79,9 +80,9 @@
             <ImageView
                 android:layout_width="80dp"
                 android:layout_height="80dp"
-                android:src="@drawable/ic_calendar"
                 android:alpha="0.3"
-                app:tint="@color/miku_primary" />
+                android:src="@drawable/ic_calendar"
+                app:tint="@color/primary" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -89,8 +90,8 @@
                 android:layout_marginTop="16dp"
                 android:fontFamily="sans-serif"
                 android:text="暂无提醒"
-                android:textColor="@color/miku_text_secondary"
-                android:textSize="16sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
 
         </LinearLayout>
 

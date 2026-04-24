@@ -172,6 +172,7 @@ interface ResponseGenerator {
      * Used for MCP tool call flow after executing tools
      * @param executedToolsCollector if provided, all executed tools will be collected here for logging
      * @param skipLogUpdate if true, don't create a new log entry (called as part of tool execution flow)
+     * @param roundLogCollector if provided, each LLM interaction round will be collected for detailed logging
      */
     suspend fun generateWithToolResults(
         previousResponseId: String,
@@ -181,27 +182,64 @@ interface ResponseGenerator {
         context: ConversationContext,
         tools: List<ToolDefinition>?,
         executedToolsCollector: MutableList<ResponseToolCall>? = null,
-        skipLogUpdate: Boolean = false
+        skipLogUpdate: Boolean = false,
+        roundLogCollector: RoundLogCollector? = null
     ): Response
 
     /**
      * Save HTTP log for a message
+     * @param roundIndex 0=initial call, 1+=subsequent tool-result rounds
+     * @param toolCallSummary comma-separated tool names for quick overview
+     * @param responseSummary first 200 chars of assistant message
+     * @param requestBody optional, only stored for errors or when explicitly needed
+     * @param responseBody optional, only stored for errors or when explicitly needed
+     * @param requestBodyHash SHA-256 hash of requestBody for integrity check
+     * @param responseBodyHash SHA-256 hash of responseBody for integrity check
      */
     suspend fun saveHttpLog(
         messageId: String,
         requestUrl: String,
         requestMethod: String,
-        requestHeaders: Map<String, String>,
-        requestBody: String,
         responseStatusCode: Int,
-        responseHeaders: Map<String, String>,
-        responseBody: String,
         intentType: IntentType,
         modelUsed: String,
         processingTimeMs: Long,
         tokensUsed: Int,
-        toolCalls: List<ResponseToolCall>?
+        toolCallSummary: String?,
+        responseSummary: String?,
+        roundIndex: Int = 0,
+        toolCalls: List<ResponseToolCall>? = null,
+        requestBody: String? = null,
+        responseBody: String? = null,
+        requestBodyHash: String? = null,
+        responseBodyHash: String? = null
     )
+}
+
+/**
+ * Data class representing a single LLM interaction round for logging purposes
+ * Lightweight - only stores summaries, not full request/response bodies
+ */
+data class RoundLogEntry(
+    val roundIndex: Int,
+    val responseStatusCode: Int,
+    val modelUsed: String,
+    val tokensUsed: Int,
+    val processingTimeMs: Long,
+    val toolCalls: List<ResponseToolCall>?,
+    val responseSummary: String?  // Extracted text summary from response
+)
+
+/**
+ * Collector for gathering round logs during multi-round LLM interactions
+ */
+class RoundLogCollector {
+    private val _logs = mutableListOf<RoundLogEntry>()
+    val logs: List<RoundLogEntry> get() = _logs
+
+    fun addLog(log: RoundLogEntry) {
+        _logs.add(log)
+    }
 }
 
 /**
@@ -532,6 +570,24 @@ class DefaultResponseGenerator @Inject constructor(
     }
 
     /**
+     * Extract text summary (first 200 chars) from raw JSON response body
+     * Used for logging when we don't need the full response
+     */
+    private fun extractResponseTextSummary(responseBody: String): String? {
+        return try {
+            val parsed = gson.fromJson(responseBody, Map::class.java)
+            val choices = parsed["choices"] as? List<Map<String, Any>>
+            val firstChoice = choices?.firstOrNull()
+            val message = firstChoice?.get("message") as? Map<String, Any>
+            val content = message?.get("content") as? String
+            content?.take(200)
+        } catch (e: Exception) {
+            // If parsing fails, just take first 200 chars of raw body
+            responseBody.take(200)
+        }
+    }
+
+    /**
      * Get default base URL for a provider
      */
     private fun getDefaultBaseUrl(provider: String): String {
@@ -651,16 +707,19 @@ class DefaultResponseGenerator @Inject constructor(
                         messageId = messageId,
                         requestUrl = requestUrl,
                         requestMethod = "POST",
-                        requestHeaders = requestHeaders,
-                        requestBody = requestBody,
                         responseStatusCode = 200,
-                        responseHeaders = mapOf("Content-Type" to "application/json"),
-                        responseBody = responseBody,
                         intentType = IntentType.IMAGE_GENERATE,
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
-                        toolCalls = null
+                        toolCallSummary = null,
+                        responseSummary = responseBody.take(200),
+                        roundIndex = 0,
+                        toolCalls = null,
+                        requestBody = requestBody,
+                        responseBody = responseBody,
+                        requestBodyHash = null,
+                        responseBodyHash = null
                     )
 
                     Response.ImageResponse(
@@ -688,16 +747,19 @@ class DefaultResponseGenerator @Inject constructor(
                         messageId = messageId,
                         requestUrl = requestUrl,
                         requestMethod = "POST",
-                        requestHeaders = requestHeaders,
-                        requestBody = requestBody,
                         responseStatusCode = 500,
-                        responseHeaders = mapOf("Content-Type" to "application/json"),
-                        responseBody = responseBody,
                         intentType = IntentType.IMAGE_GENERATE,
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
-                        toolCalls = null
+                        toolCallSummary = null,
+                        responseSummary = responseBody.take(200),
+                        roundIndex = 0,
+                        toolCalls = null,
+                        requestBody = requestBody,
+                        responseBody = responseBody,
+                        requestBodyHash = null,
+                        responseBodyHash = null
                     )
 
                     Response.ErrorResponse(
@@ -727,16 +789,19 @@ class DefaultResponseGenerator @Inject constructor(
                 messageId = messageId,
                 requestUrl = requestUrl,
                 requestMethod = "POST",
-                requestHeaders = emptyMap(),
-                requestBody = "",
                 responseStatusCode = 500,
-                responseHeaders = mapOf("Content-Type" to "application/json"),
-                responseBody = responseBody,
                 intentType = IntentType.IMAGE_GENERATE,
                 modelUsed = "",
                 processingTimeMs = processingTimeMs,
                 tokensUsed = 0,
-                toolCalls = null
+                toolCallSummary = null,
+                responseSummary = responseBody.take(200),
+                roundIndex = 0,
+                toolCalls = null,
+                requestBody = null,
+                responseBody = responseBody,
+                requestBodyHash = null,
+                responseBodyHash = null
             )
 
             Response.ErrorResponse(
@@ -826,6 +891,7 @@ class DefaultResponseGenerator @Inject constructor(
      * 2. We execute the tool
      * 3. We call this method with tool results
      * 4. LLM returns final text response
+     * @param roundLogCollector if provided, each LLM interaction round will be collected for detailed logging
      */
     override suspend fun generateWithToolResults(
         previousResponseId: String,
@@ -835,7 +901,8 @@ class DefaultResponseGenerator @Inject constructor(
         context: ConversationContext,
         tools: List<ToolDefinition>?,
         executedToolsCollector: MutableList<ResponseToolCall>?,
-        skipLogUpdate: Boolean
+        skipLogUpdate: Boolean,
+        roundLogCollector: RoundLogCollector?
     ): Response {
         return withContext(Dispatchers.IO) {
             try {
@@ -843,6 +910,7 @@ class DefaultResponseGenerator @Inject constructor(
                 val currentProvider = preferencesStorage.currentProvider
                 val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
                 val currentModelId = preferencesStorage.currentModelId ?: roleModelConfig.modelId
+                val requestUrl = "${currentBaseUrl.trimEnd('/')}/chat/completions"
 
                 // Get API key
                 var apiKey = secureStorage.getModelApiKey(currentProvider)
@@ -893,11 +961,19 @@ class DefaultResponseGenerator @Inject constructor(
                 var currentResponse: ChatCompletionResponse? = null
                 var recursionCount = 0
                 val maxRecursions = preferencesStorage.getMaxRecursions()
+                val roundStartTime = System.currentTimeMillis()
 
                 // Recursive loop: execute tools until LLM returns no more tool calls
                 while (recursionCount < maxRecursions) {
-                    android.util.Log.d("ResponseGenerator", "========== generateWithToolResults (round ${recursionCount + 1}) ==========")
+                    val roundIndex = recursionCount + 1
+                    val roundRequestStartTime = System.currentTimeMillis()
+                    android.util.Log.d("ResponseGenerator", "========== generateWithToolResults (round $roundIndex) ==========")
                     android.util.Log.d("ResponseGenerator", "Previous Response ID: $currentResponseId")
+
+                    // Build request body for logging (before LLM call) - no longer needed, kept for debugging only
+                    val toolResultsJson = gson.toJson(toolResultsForLLM)
+                    val toolsJson = gson.toJson(filteredTools)
+                    android.util.Log.d("ResponseGenerator", "Tool results: $toolResultsJson, Tools: $toolsJson")
 
                     val result = connector.completeWithToolResults(
                         previousResponseId = currentResponseId,
@@ -921,12 +997,29 @@ class DefaultResponseGenerator @Inject constructor(
                     }
 
                     val responseToolCalls = currentResponse.choices.firstOrNull()?.toolCalls
+                    val roundProcessingTimeMs = System.currentTimeMillis() - roundRequestStartTime
+                    // Extract text summary from response (lightweight, first 200 chars)
+                    val responseText = extractResponseText(currentResponse)
+                    val responseSummary = responseText.take(200)
 
-                    // If no more tool calls, return the text response
+                    // If no more tool calls, this is the final round
                     if (responseToolCalls.isNullOrEmpty()) {
-                        val text = extractResponseText(currentResponse)
+                        // Collect round log for this final round
+                        if (roundLogCollector != null) {
+                            val finalRoundLog = RoundLogEntry(
+                                roundIndex = roundIndex,
+                                responseStatusCode = 200,
+                                modelUsed = currentModelId,
+                                tokensUsed = currentResponse.usage.totalTokens,
+                                processingTimeMs = roundProcessingTimeMs,
+                                toolCalls = null,  // No tool calls in final response
+                                responseSummary = responseSummary
+                            )
+                            roundLogCollector.addLog(finalRoundLog)
+                        }
+
                         return@withContext Response.TextResponse(
-                            text = text,
+                            text = responseText,
                             metadata = ResponseMetadata(
                                 intent = intent.intent,
                                 confidence = intent.confidence,
@@ -1014,6 +1107,23 @@ class DefaultResponseGenerator @Inject constructor(
                         }
                     }
 
+                    // Collect round log with tool execution results
+                    if (roundLogCollector != null) {
+                        val roundLog = RoundLogEntry(
+                            roundIndex = roundIndex,
+                            responseStatusCode = 200,
+                            modelUsed = currentModelId,
+                            tokensUsed = currentResponse.usage.totalTokens,
+                            processingTimeMs = roundProcessingTimeMs,
+                            toolCalls = executedTools.toList(),  // Tool calls WITH execution results
+                            responseSummary = responseSummary
+                        )
+                        roundLogCollector.addLog(roundLog)
+                    }
+
+                    // Add to collector if provided
+                    executedToolsCollector?.addAll(executedTools)
+
                     // Prepare for next round
                     currentResponseId = currentResponse.id ?: currentResponseId
                     toolResultsForLLM = executedTools.mapNotNull { tr ->
@@ -1052,40 +1162,46 @@ class DefaultResponseGenerator @Inject constructor(
         messageId: String,
         requestUrl: String,
         requestMethod: String,
-        requestHeaders: Map<String, String>,
-        requestBody: String,
         responseStatusCode: Int,
-        responseHeaders: Map<String, String>,
-        responseBody: String,
         intentType: IntentType,
         modelUsed: String,
         processingTimeMs: Long,
         tokensUsed: Int,
-        toolCalls: List<ResponseToolCall>?
+        toolCallSummary: String?,
+        responseSummary: String?,
+        roundIndex: Int,
+        toolCalls: List<ResponseToolCall>?,
+        requestBody: String?,
+        responseBody: String?,
+        requestBodyHash: String?,
+        responseBodyHash: String?
     ) {
         try {
             val logEntity = MessageLogEntity(
                 id = UUID.randomUUID().toString(),
                 messageId = messageId,
                 timestamp = System.currentTimeMillis(),
+                roundIndex = roundIndex,
                 requestUrl = requestUrl,
                 requestMethod = requestMethod,
-                requestHeadersJson = gson.toJson(requestHeaders),
-                requestBody = requestBody,
+                toolCallSummary = toolCallSummary,
                 responseStatusCode = responseStatusCode,
-                responseHeadersJson = gson.toJson(responseHeaders),
-                responseBody = responseBody,
+                responseSummary = responseSummary,
                 intentType = intentType.name,
                 modelUsed = modelUsed,
                 processingTimeMs = processingTimeMs,
                 tokensUsed = tokensUsed,
-                toolCallsJson = toolCalls?.let { gson.toJson(it) }
+                toolCallsJson = toolCalls?.let { gson.toJson(it) },
+                requestBody = requestBody,
+                responseBody = responseBody,
+                requestBodyHash = requestBodyHash,
+                responseBodyHash = responseBodyHash
             )
             android.util.Log.d("ResponseGenerator", "========== Saving HTTP Log ==========")
-            android.util.Log.d("ResponseGenerator", "MessageId: $messageId")
-            android.util.Log.d("ResponseGenerator", "URL: $requestUrl")
-            android.util.Log.d("ResponseGenerator", "Status: $responseStatusCode")
-            android.util.Log.d("ResponseGenerator", "Model: $modelUsed")
+            android.util.Log.d("ResponseGenerator", "MessageId: $messageId, Round: $roundIndex")
+            android.util.Log.d("ResponseGenerator", "URL: $requestUrl, Status: $responseStatusCode")
+            android.util.Log.d("ResponseGenerator", "Model: $modelUsed, Tokens: $tokensUsed")
+            android.util.Log.d("ResponseGenerator", "Tools: $toolCallSummary")
             database.messageLogDao().insertLog(logEntity)
             android.util.Log.d("ResponseGenerator", "HTTP Log saved successfully!")
         } catch (e: Exception) {
@@ -1111,7 +1227,7 @@ class DefaultResponseGenerator @Inject constructor(
             apiKey = secureStorage.getApiKey()
         }
 
-        // Build request body for logging (before API key is masked)
+        // Build request body for logging (before API key is masked) - kept for chatLogger only
         val requestHeaders = mutableMapOf(
             "Authorization" to "Bearer ***",
             "Content-Type" to "application/json"
@@ -1119,29 +1235,7 @@ class DefaultResponseGenerator @Inject constructor(
 
         // Build messages for logging
         val messages = buildMessages(request)
-        val requestBodyForLog = buildString {
-            append("{\n")
-            append("  \"model\": \"$currentModelId\",\n")
-            append("  \"messages\": ${gson.toJson(messages)},\n")
-            append("  \"stream\": false,\n")
-            append("  \"temperature\": ${request.constraints.temperature},\n")
-            append("  \"max_tokens\": ${request.constraints.maxTokens}")
-            // Only inject tools for MCP_INVOKE or DEVICE_CONTROL intent, not for CHAT or other intents
-            val shouldInjectTools = !request.tools.isNullOrEmpty() &&
-                (request.intent.intent == IntentType.MCP_INVOKE || request.intent.intent == IntentType.DEVICE_CONTROL)
-            if (shouldInjectTools) {
-                // For DEVICE_CONTROL intent, use DeviceControlToolProvider; for MCP_INVOKE, use request.tools
-                val toolsToInject = when (request.intent.intent) {
-                    IntentType.DEVICE_CONTROL -> DeviceControlToolProvider.getDeviceControlTools()
-                    IntentType.MCP_INVOKE -> request.tools
-                    else -> null
-                }
-                if (toolsToInject != null) {
-                    append(",\n  \"tools\": ${gson.toJson(toolsToInject)}")
-                }
-            }
-            append("\n}")
-        }
+        android.util.Log.d("ResponseGenerator", "generateAndLog: messages count = ${messages.size}")
 
         // Calculate filtered tools for DEVICE_CONTROL intent (to pass to generateWithToolResults)
         val filteredToolsForSecondRequest = if (request.intent.intent == IntentType.DEVICE_CONTROL) {
@@ -1151,11 +1245,16 @@ class DefaultResponseGenerator @Inject constructor(
         }
         android.util.Log.d("ResponseGenerator", "generateAndLog: filteredToolsForSecondRequest count = ${filteredToolsForSecondRequest?.size ?: 0}")
 
+        // Create round log collector for multi-round LLM interaction logging
+        val roundLogCollector = RoundLogCollector()
+
         // Track executed tools for logging (initialized empty, will be populated if tool calls are executed)
         val executedTools = mutableListOf<ResponseToolCall>()
 
         // Generate initial response
+        val initialGenerateStartTime = System.currentTimeMillis()
         var response = generate(request)
+        val initialGenerateTimeMs = System.currentTimeMillis() - initialGenerateStartTime
 
         // Calculate processing time
         var processingTimeMs = System.currentTimeMillis() - startTime
@@ -1165,6 +1264,9 @@ class DefaultResponseGenerator @Inject constructor(
             android.util.Log.d("ResponseGenerator", "========== Tool Calls Detected, Executing Tools ==========")
             val initialResponseId = response.metadata.responseId
             android.util.Log.d("ResponseGenerator", "Initial Response ID: $initialResponseId")
+
+            // Extract response summary (first 200 chars) - lightweight alternative to full JSON
+            val initialResponseSummary = response.text.take(200)
 
             // Separate tool calls into device control and MCP tools
             val deviceControlToolCalls = response.toolCalls.filter {
@@ -1231,6 +1333,19 @@ class DefaultResponseGenerator @Inject constructor(
             // If we have a valid response ID, send tool results back to LLM
             if (initialResponseId.isNotBlank()) {
                 android.util.Log.d("ResponseGenerator", "Sending tool results back to LLM...")
+
+                // Save round 0 log: initial LLM call with tool calls (before execution)
+                val round0Log = RoundLogEntry(
+                    roundIndex = 0,
+                    responseStatusCode = 200,
+                    modelUsed = currentModelId,
+                    tokensUsed = response.metadata.tokensUsed,
+                    processingTimeMs = initialGenerateTimeMs,
+                    toolCalls = executedTools.toList(),  // Tool calls WITH execution results from round 0
+                    responseSummary = initialResponseSummary
+                )
+                roundLogCollector.addLog(round0Log)
+
                 // Call generateWithToolResults to get final response
                 val toolResultResponse = generateWithToolResults(
                     previousResponseId = initialResponseId,
@@ -1240,7 +1355,8 @@ class DefaultResponseGenerator @Inject constructor(
                     context = request.context,
                     tools = filteredToolsForSecondRequest,
                     executedToolsCollector = executedTools,  // Collect all executed tools for logging
-                    skipLogUpdate = true  // Don't create a new log entry, we'll log after tool execution
+                    skipLogUpdate = true,  // Don't create a new log entry, we'll log after tool execution
+                    roundLogCollector = roundLogCollector  // Pass collector for multi-round logging
                 )
                 response = toolResultResponse
                 processingTimeMs = System.currentTimeMillis() - startTime
@@ -1248,6 +1364,19 @@ class DefaultResponseGenerator @Inject constructor(
             } else {
                 // If no response ID, return tool results as text
                 android.util.Log.w("ResponseGenerator", "No response ID, returning tool results as text")
+
+                // Save round 0 log even without valid response ID
+                val round0Log = RoundLogEntry(
+                    roundIndex = 0,
+                    responseStatusCode = 200,
+                    modelUsed = currentModelId,
+                    tokensUsed = response.metadata.tokensUsed,
+                    processingTimeMs = initialGenerateTimeMs,
+                    toolCalls = executedTools.toList(),
+                    responseSummary = initialResponseSummary
+                )
+                roundLogCollector.addLog(round0Log)
+
                 val toolResultText = buildString {
                     append("🔧 工具执行结果:\n")
                     for (tr in executedTools) {
@@ -1261,74 +1390,90 @@ class DefaultResponseGenerator @Inject constructor(
             }
         }
 
-        // Extract response data for logging
-        val responseStatusCode = when (response) {
-            is Response.TextResponse -> if (response.text.isNotEmpty()) 200 else 500
-            is Response.ErrorResponse -> response.errorCode
-            else -> 200
-        }
-
-        // Build response body for logging
-        val responseBodyForLog = when (response) {
-            is Response.TextResponse -> {
-                buildString {
-                    append("{\n")
-                    append("  \"id\": \"chatcmpl-xxx\",\n")
-                    append("  \"object\": \"chat.completion\",\n")
-                    append("  \"created\": ${System.currentTimeMillis() / 1000},\n")
-                    append("  \"model\": \"$currentModelId\",\n")
-                    append("  \"choices\": [{\n")
-                    append("    \"index\": 0,\n")
-                    append("    \"message\": {\"role\": \"assistant\", \"content\": \"${response.text.replace("\"", "\\\"").take(500)}\"},\n")
-                    append("    \"finish_reason\": \"stop\"\n")
-                    if (!response.toolCalls.isNullOrEmpty()) {
-                        append(",\n    \"tool_calls\": ${gson.toJson(response.toolCalls)}")
-                    }
-                    append("\n  }],\n")
-                    append("  \"usage\": {\n")
-                    append("    \"prompt_tokens\": ${response.metadata.tokensUsed / 2},\n")
-                    append("    \"completion_tokens\": ${response.metadata.tokensUsed / 2},\n")
-                    append("    \"total_tokens\": ${response.metadata.tokensUsed}\n")
-                    append("  }\n}")
-                }
+        // If we have round logs from multi-round LLM interaction, save each round as a separate log entry
+        if (roundLogCollector.logs.isNotEmpty()) {
+            android.util.Log.d("ResponseGenerator", "========== Saving ${roundLogCollector.logs.size} Round Logs ==========")
+            for (roundLog in roundLogCollector.logs) {
+                android.util.Log.d("ResponseGenerator", "Saving round ${roundLog.roundIndex}: ${roundLog.toolCalls?.size ?: 0} tool calls")
+                // Build tool call summary
+                val toolCallSummary = roundLog.toolCalls?.joinToString(", ") { it.name }
+                // Use responseSummary directly from roundLog
+                val responseSummary = roundLog.responseSummary
+                saveHttpLog(
+                    messageId = messageId,
+                    requestUrl = requestUrl,
+                    requestMethod = "POST",
+                    responseStatusCode = roundLog.responseStatusCode,
+                    intentType = request.intent.intent,
+                    modelUsed = roundLog.modelUsed,
+                    processingTimeMs = roundLog.processingTimeMs,
+                    tokensUsed = roundLog.tokensUsed,
+                    toolCallSummary = toolCallSummary,
+                    responseSummary = responseSummary,
+                    roundIndex = roundLog.roundIndex,
+                    toolCalls = roundLog.toolCalls,
+                    requestBody = null,  // Don't store full request body for space efficiency
+                    responseBody = null,  // Don't store full response body for space efficiency
+                    requestBodyHash = null,
+                    responseBodyHash = null
+                )
             }
-            is Response.ImageResponse -> gson.toJson(response)
-            is Response.EmojiResponse -> gson.toJson(response)
-            is Response.ErrorResponse -> "{\"error\": \"${response.message}\"}"
-            else -> "{}"
+            android.util.Log.d("ResponseGenerator", "==========================================================")
+        } else {
+            // No multi-round interaction - save single log entry (non-MCP_INVOKE or no tool calls)
+            val responseStatusCode = when (response) {
+                is Response.TextResponse -> if (response.text.isNotEmpty()) 200 else 500
+                is Response.ErrorResponse -> response.errorCode
+                else -> 200
+            }
+
+            // Get tokens used
+            val tokensUsed = response.metadata.tokensUsed
+
+            // Get tool calls summary
+            val toolCallSummary = when {
+                executedTools.isNotEmpty() -> executedTools.joinToString(", ") { it.name }
+                response is Response.TextResponse && !response.toolCalls.isNullOrEmpty() ->
+                    response.toolCalls.joinToString(", ") { it.name }
+                else -> null
+            }
+
+            // Get response summary (first 200 chars of text)
+            val responseSummary = when (response) {
+                is Response.TextResponse -> response.text.take(200)
+                is Response.ErrorResponse -> response.message.take(200)
+                is Response.ImageResponse -> "[Image generated]"
+                is Response.EmojiResponse -> response.emojis.joinToString(" ")
+                else -> null
+            }
+
+            // Get tool calls for logging
+            val toolCallsToLog = when {
+                executedTools.isNotEmpty() -> executedTools
+                response is Response.TextResponse -> response.toolCalls
+                else -> null
+            }
+
+            // Save single log entry
+            saveHttpLog(
+                messageId = messageId,
+                requestUrl = requestUrl,
+                requestMethod = "POST",
+                responseStatusCode = responseStatusCode,
+                intentType = request.intent.intent,
+                modelUsed = currentModelId,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = tokensUsed,
+                toolCallSummary = toolCallSummary,
+                responseSummary = responseSummary,
+                roundIndex = 0,
+                toolCalls = toolCallsToLog,
+                requestBody = null,  // Don't store full request body for space efficiency
+                responseBody = null,  // Don't store full response body for space efficiency
+                requestBodyHash = null,
+                responseBodyHash = null
+            )
         }
-
-        val responseHeadersForLog = mapOf(
-            "content-type" to "application/json"
-        )
-
-        // Get tokens used
-        val tokensUsed = response.metadata.tokensUsed
-
-        // Get tool calls - use executedTools if available (from tool execution flow),
-        // otherwise use response.toolCalls (for non-tool-call responses)
-        val toolCallsToLog = when {
-            executedTools.isNotEmpty() -> executedTools
-            response is Response.TextResponse -> response.toolCalls
-            else -> null
-        }
-
-        // Save log
-        saveHttpLog(
-            messageId = messageId,
-            requestUrl = requestUrl,
-            requestMethod = "POST",
-            requestHeaders = requestHeaders,
-            requestBody = requestBodyForLog,
-            responseStatusCode = responseStatusCode,
-            responseHeaders = responseHeadersForLog,
-            responseBody = responseBodyForLog,
-            intentType = request.intent.intent,
-            modelUsed = currentModelId,
-            processingTimeMs = processingTimeMs,
-            tokensUsed = tokensUsed,
-            toolCalls = toolCallsToLog
-        )
 
         return response
     }

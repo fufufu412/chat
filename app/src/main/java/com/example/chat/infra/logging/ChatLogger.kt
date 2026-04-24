@@ -112,18 +112,21 @@ class ChatLogger @Inject constructor(
                     id = UUID.randomUUID().toString(),
                     messageId = currentMessageId ?: "",
                     timestamp = System.currentTimeMillis(),
+                    roundIndex = 0,
                     requestUrl = "",
                     requestMethod = "POST",
-                    requestHeadersJson = gson.toJson(currentRequestHeaders ?: emptyMap<String, Any>()),
-                    requestBody = currentRequestBody ?: "",
+                    toolCallSummary = null,
                     responseStatusCode = statusCode,
-                    responseHeadersJson = gson.toJson(headers),
-                    responseBody = body.take(5000),
+                    responseSummary = body.take(200),
                     intentType = currentIntentType,
                     modelUsed = modelUsed,
                     processingTimeMs = processingTime,
                     tokensUsed = tokensUsed,
-                    toolCallsJson = if (currentToolCalls.isNotEmpty()) gson.toJson(currentToolCalls) else null
+                    toolCallsJson = if (currentToolCalls.isNotEmpty()) gson.toJson(currentToolCalls) else null,
+                    requestBody = currentRequestBody,
+                    responseBody = body.take(5000),
+                    requestBodyHash = null,
+                    responseBodyHash = null
                 )
                 database.messageLogDao().insertLog(logEntity)
                 Log.d(TAG, "Log saved to database for message: $currentMessageId")

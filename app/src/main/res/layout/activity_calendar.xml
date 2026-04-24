@@ -4,7 +4,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#fdfdfd">
+    android:background="@color/background">
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -29,10 +29,10 @@
                     android:id="@+id/textTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
+                    android:fontFamily="sans-serif"
                     android:text="日历"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="18sp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="17sp"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
@@ -49,7 +49,7 @@
                 android:fontFamily="sans-serif"
                 android:gravity="center"
                 android:text="点击日期查看 · 长按添加提醒"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <!-- Calendar Container -->
@@ -58,9 +58,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                app:cardBackgroundColor="@color/miku_surface"
+                app:cardBackgroundColor="@color/surface"
                 app:cardCornerRadius="16dp"
-                app:cardElevation="2dp">
+                app:cardElevation="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -80,10 +80,10 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
-                            android:textColor="@color/miku_primary"
-                            android:textSize="18sp" />
+                            android:textColor="@color/primary_dark"
+                            android:textSize="17sp" />
 
                     </LinearLayout>
 
@@ -98,70 +98,70 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="日"
-                            android:textColor="@color/miku_error"
+                            android:textColor="@color/error"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="一"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="二"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="三"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="四"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="五"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="sans-serif-medium"
+                            android:fontFamily="sans-serif"
                             android:gravity="center"
                             android:text="六"
-                            android:textColor="@color/miku_error"
+                            android:textColor="@color/error"
                             android:textSize="13sp" />
 
                     </LinearLayout>
@@ -189,10 +189,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
+                    android:fontFamily="sans-serif"
                     android:text="今日提醒"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="16sp" />
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/recyclerTodayReminders"
@@ -209,7 +209,7 @@
                     android:fontFamily="sans-serif"
                     android:gravity="center"
                     android:text="今日暂无提醒"
-                    android:textColor="@color/miku_text_secondary"
+                    android:textColor="@color/text_secondary"
                     android:textSize="14sp"
                     android:visibility="gone" />
 
@@ -228,7 +228,7 @@
         android:layout_margin="16dp"
         android:contentDescription="添加提醒"
         android:src="@drawable/ic_add"
-        app:backgroundTint="@color/miku_primary"
-        app:tint="@color/miku_white" />
+        app:backgroundTint="@color/primary"
+        app:tint="@color/button_text" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

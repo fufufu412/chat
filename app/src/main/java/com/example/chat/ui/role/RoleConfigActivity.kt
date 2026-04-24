@@ -39,7 +39,9 @@ import com.example.chat.ui.settings.ProviderAdapter
 import com.example.chat.ui.settings.SettingsActivity
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -59,6 +61,9 @@ sealed class ContactListItem {
 class RoleConfigActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRoleConfigBinding
+
+    // 标记是否正在刷新，避免重复触发
+    private var isRefreshing = false
 
     // 缓存的公众号列表，避免重复创建
     private var cachedOfficialAccounts: List<ContactListItem.OfficialAccount>? = null
@@ -504,42 +509,30 @@ class RoleConfigActivity : AppCompatActivity() {
         }
     }
 
-    // 信息界面 - 不排序，显示原始列表
+    // 信息界面 - 不排序，每次从数据库读取最新数据
     private fun loadContactsForMessage() {
         lifecycleScope.launch {
-            // 使缓存失效，避免使用Splash期间预加载的旧数据（此时公众号可能还未创建）
-            contactCache.invalidate()
-
             // 获取公众号
             val officialAccounts = getOfficialAccounts()
-
-            if (contactCache.isCacheValid()) {
-                contactCache.getContacts()?.let {
-                    // 从缓存中过滤掉公众号
-                    val filteredContacts = it.filter { contact ->
-                        !contact.role.isOfficialAccount
-                    }
-                    val sortedList = buildMessageContactList(filteredContacts, officialAccounts)
-                    binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
-                    return@launch
-                }
-            }
 
             // 普通角色 = 所有角色 - 公众号角色
             val officialIds = officialAccounts.map { it.roleId }.toSet()
             val normalRoles = roleManager.listRoles().filter { it.id !in officialIds }
 
-            val contactItems = normalRoles.map { role ->
-                val latestMessageData = try {
-                    val session = sessionDao.getSessionByRole(role.id)
-                    if (session != null) {
-                        val messages = messageDao.getRecentMessages(session.id, 50)
-                        if (messages.isNotEmpty()) messages.last() else null
-                    } else null
-                } catch (e: Exception) {
-                    null
+            // 每次从数据库读取最新数据，不使用缓存
+            val contactItems = withContext(Dispatchers.IO) {
+                normalRoles.map { role ->
+                    val latestMsg = try {
+                        val session = sessionDao.getSessionByRole(role.id)
+                        if (session != null) {
+                            val messages = messageDao.getRecentMessages(session.id, 50)
+                            messages.maxByOrNull { it.timestamp }
+                        } else null
+                    } catch (e: Exception) {
+                        null
+                    }
+                    ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type)
                 }
-                ContactItem(role, latestMessageData?.content, latestMessageData?.timestamp)
             }
             val sortedList = buildMessageContactList(contactItems, officialAccounts)
             binding.recyclerContacts.adapter = ContactsAdapter(sortedList)
@@ -550,8 +543,9 @@ class RoleConfigActivity : AppCompatActivity() {
         val result = mutableListOf<ContactListItem>()
         // 添加公众号在最前面
         result.addAll(officialAccounts)
-        // 添加普通联系人
-        result.addAll(contacts.map { ContactListItem.Contact(it) })
+        // 普通联系人按最新消息时间降序排列（最新的在最上面）
+        val sortedContacts = contacts.sortedByDescending { it.latestMessageTime ?: 0L }
+        result.addAll(sortedContacts.map { ContactListItem.Contact(it) })
         return result
     }
 
@@ -836,7 +830,12 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textContactName.text = role.name
 
                 if (showMessageInfo) {
-                    binding.textLatestMessage.text = item.latestMessage ?: "暂无消息"
+                    // 根据消息类型格式化预览文本
+                    val previewText = when (item.latestMessageType) {
+                        "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"
+                        else -> item.latestMessage ?: "暂无消息"
+                    }
+                    binding.textLatestMessage.text = previewText
                     item.latestMessageTime?.let { timestamp ->
                         binding.textTime.text = formatTime(timestamp)
                     } ?: run {
@@ -922,7 +921,10 @@ class RoleConfigActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 重新加载当前 Tab 的数据
+        if (isRefreshing) return
+        isRefreshing = true
+
+        // 强制重新加载当前 Tab 的数据
         if (binding.recyclerContacts.visibility == android.view.View.VISIBLE) {
             if (binding.sidebarContainer.visibility == android.view.View.VISIBLE) {
                 loadContactsForContacts()
@@ -934,5 +936,8 @@ class RoleConfigActivity : AppCompatActivity() {
         if (binding.meContent.root.visibility == android.view.View.VISIBLE) {
             setupMeContent()
         }
+
+        // 重置标志
+        binding.root.postDelayed({ isRefreshing = false }, 500)
     }
 }

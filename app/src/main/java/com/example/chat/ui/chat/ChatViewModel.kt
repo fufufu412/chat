@@ -541,7 +541,7 @@ class ChatViewModel @Inject constructor(
                                                 id = emojiMessageId,
                                                 sender = Sender.BOT,
                                                 type = "EMOJI",
-                                                content = matchedStickerName,
+                                                content = matchedStickerName, // 表情包描述，用于预览显示
                                                 timestamp = System.currentTimeMillis(),
                                                 hideTextInBubble = true,
                                                 localImageUri = cacheUri.toString(),

@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityChatBinding
+import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.service.ChatBackgroundService
 import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.Snackbar
@@ -40,6 +41,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.net.toUri
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.ui.scaleIn
+import com.example.chat.ui.scaleOut
+import com.example.chat.ui.slideUp
+import com.example.chat.ui.slideDown
+import com.example.chat.ui.fadeIn
+import com.example.chat.ui.fadeOut
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -69,7 +76,19 @@ class ChatActivity : AppCompatActivity() {
             // 长按 Bot 消息显示对应日志
             showLogForMessage(messageId)
         }
-    )
+    ).also { chatAdapter ->
+        // 注册适配器数据观察者，在列表实际更新后滚动到底部
+        chatAdapter.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
+            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                // 新消息插入时滚动到底部
+                if (positionStart == chatAdapter.itemCount - itemCount) {
+                    binding.recyclerMessages.post {
+                        binding.recyclerMessages.scrollToPosition(chatAdapter.itemCount - 1)
+                    }
+                }
+            }
+        })
+    }
 
     // Pending image URI (not sent yet)
     private var pendingImageUri: Uri? = null
@@ -214,6 +233,13 @@ class ChatActivity : AppCompatActivity() {
         // Update foreground state and hide foreground notification
         viewModel.setInForeground(true)
         ChatBackgroundService.hideNotification(this)
+
+        // 清除该角色的任务通知（无论是通过通知点击还是手动进入）
+        val roleId = viewModel.uiState.value.currentRole?.id
+            ?: intent.getStringExtra(EXTRA_ROLE_ID)
+        roleId?.let {
+            NotificationHelper.cancelRecentTaskNotifications(this, it)
+        }
     }
 
     override fun onPause() {
@@ -225,9 +251,12 @@ class ChatActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupUI() {
-        // RecyclerView - oldest at top, newest at bottom
+        // RecyclerView - oldest at top, newest at bottom（标准聊天布局）
+        val lm = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
         binding.recyclerMessages.apply {
-            layoutManager = LinearLayoutManager(this@ChatActivity, LinearLayoutManager.VERTICAL, false)
+            layoutManager = lm
+            // 禁用 item 加载动画，避免首次加载时从顶部滑动
+            itemAnimator = null
             adapter = this@ChatActivity.adapter
         }
 
@@ -350,7 +379,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun showImagePreviewForSending(uri: Uri) {
-        binding.imagePreviewContainer.isVisible = true
+        binding.imagePreviewContainer.scaleIn(300)
         binding.imagePreview.load(uri) {
             crossfade(true)
             placeholder(R.drawable.pixel_placeholder)
@@ -360,8 +389,9 @@ class ChatActivity : AppCompatActivity() {
 
     private fun clearPendingImage() {
         pendingImageUri = null
-        binding.imagePreviewContainer.isVisible = false
-        binding.imagePreview.setImageDrawable(null)
+        binding.imagePreviewContainer.scaleOut(200) {
+            binding.imagePreview.setImageDrawable(null)
+        }
         updateSendButtonState()
     }
 
@@ -377,14 +407,16 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun showExpandMenu() {
+        if (isExpandMenuVisible) return
         isExpandMenuVisible = true
-        binding.expandMenuContainer.isVisible = true
         hideEmojiPicker()
+        binding.expandMenuContainer.slideUp(150)
     }
 
     private fun hideExpandMenu() {
+        if (!isExpandMenuVisible) return
         isExpandMenuVisible = false
-        binding.expandMenuContainer.isVisible = false
+        binding.expandMenuContainer.slideDown(120)
     }
 
     // Emoji picker state
@@ -398,7 +430,11 @@ class ChatActivity : AppCompatActivity() {
         }
 
         isEmojiPickerVisible = true
-        binding.emojiPickerContainer.isVisible = true
+        hideExpandMenu()
+
+        // 隐藏表情包和图片按钮
+        binding.btnSelectEmoji.isVisible = false
+        binding.btnSelectImage.isVisible = false
 
         // Load emoji stickers if not already loaded
         if (emojiStickerAdapter == null) {
@@ -411,11 +447,17 @@ class ChatActivity : AppCompatActivity() {
                 adapter = emojiStickerAdapter
             }
         }
+        binding.emojiPickerContainer.fadeIn(120)
     }
 
     private fun hideEmojiPicker() {
+        if (!isEmojiPickerVisible) return
         isEmojiPickerVisible = false
-        binding.emojiPickerContainer.isVisible = false
+        binding.emojiPickerContainer.fadeOut(80) {
+            // 动画结束后显示表情包和图片按钮
+            binding.btnSelectEmoji.isVisible = true
+            binding.btnSelectImage.isVisible = true
+        }
     }
 
     private fun onEmojiStickerSelected(sticker: EmojiSticker) {
@@ -460,11 +502,17 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun scrollToBottom() {
+    private fun scrollToBottom(animate: Boolean = false) {
         val itemCount = adapter.itemCount
         if (itemCount > 0) {
+            val position = itemCount - 1 // 最新消息在最后
+            // 使用 post 确保在列表更新完成后再滚动
             binding.recyclerMessages.post {
-                binding.recyclerMessages.smoothScrollToPosition(itemCount - 1)
+                if (animate) {
+                    binding.recyclerMessages.smoothScrollToPosition(position)
+                } else {
+                    binding.recyclerMessages.scrollToPosition(position)
+                }
             }
         }
     }
@@ -472,10 +520,8 @@ class ChatActivity : AppCompatActivity() {
     private fun updateUI(state: ChatUiState) {
         // Messages - NO typing indicator in message list anymore (显示在顶部栏)
         val displayMessages = state.messages.toList()
-
-        adapter.submitList(displayMessages) {
-            scrollToBottom()
-        }
+        adapter.submitList(displayMessages)
+        scrollToBottom()
 
         // Top bar typing status (类似微信)
         binding.textTypingStatus.apply {
@@ -530,11 +576,14 @@ class ChatActivity : AppCompatActivity() {
         binding.speakingIndicator.isVisible = state.isSpeaking
 
         // Tools panel
-        binding.toolsContainer.isVisible = state.isToolsExpanded
+        if (state.isToolsExpanded) {
+            binding.toolsContainer.fadeIn(200)
+        } else {
+            binding.toolsContainer.fadeOut(150)
+        }
         updateToolsChips(state)
 
-        // Tool calls panel
-        updateToolCallsPanel(state)
+        // Tool calls - only show in pill (top), bottom panel is hidden
         updateToolCallPill(state)
 
         // Error
@@ -550,8 +599,8 @@ class ChatActivity : AppCompatActivity() {
             message,
             com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
         ).apply {
-            setBackgroundTint(getColor(R.color.morandi_error))
-            setTextColor(getColor(R.color.morandi_light_text))
+            setBackgroundTint(getColor(R.color.error))
+            setTextColor(getColor(R.color.button_text))
         }.show()
     }
 
@@ -662,25 +711,25 @@ class ChatActivity : AppCompatActivity() {
         android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, currentToolCalls.size=${state.currentToolCalls.size}")
 
         // Always hide the bottom panel - we only show in the pill now
-        binding.toolCallsContainer.isVisible = false
+        binding.toolCallsContainer.fadeOut(150)
 
         if (!hasToolCalls || firstTool == null) {
             // No tool calls - hide pill only when not waiting for tool results
-            binding.toolCallPill.isVisible = state.isWaitingForToolResults
+            if (state.isWaitingForToolResults) {
+                binding.toolCallPill.scaleIn(300)
+            } else {
+                binding.toolCallPill.scaleOut(200)
+            }
             return
         }
 
-        // Format pill text with execution status
+        // Format pill text - only show tool name and key args
         val name = firstTool.name
         val args = formatJsonConcise(firstTool.arguments)
-        val baseText = if (args.isNotEmpty()) "$name: $args" else name
+        val displayText = if (args.isNotEmpty()) "$name: $args" else name
 
-        // Show status: executing or completed (waiting for response)
-        val allComplete = state.currentToolCalls.all { !it.isLoading }
-        val statusText = if (allComplete) "完成" else "执行中..."
-
-        binding.toolCallPill.text = "$baseText $statusText"
-        binding.toolCallPill.isVisible = true
+        binding.toolCallPill.text = displayText
+        binding.toolCallPill.scaleIn(350)
     }
 
     private fun formatJsonConcise(json: String): String {

@@ -16,13 +16,15 @@ object StickerEmotionMapping {
             emotions = mapOf(
                 EmotionType.SADNESS to 0.9f,
                 EmotionType.JOY to 0.1f,
-                EmotionType.FEAR to 0.2f
+                EmotionType.FEAR to 0.2f,
+                EmotionType.LONELINESS to 0.3f
             )
         ),
         "欢乐的给你比许多爱心的表情" to EmotionVector(
             emotions = mapOf(
                 EmotionType.JOY to 0.9f,
                 EmotionType.LOVE to 0.95f,
+                EmotionType.AFFECTION to 0.9f,
                 EmotionType.SADNESS to 0.0f
             )
         ),
@@ -30,28 +32,32 @@ object StickerEmotionMapping {
             emotions = mapOf(
                 EmotionType.NEUTRAL to 0.7f,
                 EmotionType.FEAR to 0.3f,
-                EmotionType.DISGUST to 0.1f
+                EmotionType.DISGUST to 0.1f,
+                EmotionType.CURIOSITY to 0.2f
             )
         ),
         "惊讶的连扣问号和感叹号的表情" to EmotionVector(
             emotions = mapOf(
                 EmotionType.SURPRISE to 0.9f,
                 EmotionType.FEAR to 0.3f,
-                EmotionType.JOY to 0.1f
+                EmotionType.JOY to 0.1f,
+                EmotionType.CURIOSITY to 0.4f
             )
         ),
         "生病难受躺在床上脸颊发烧烧到红彤彤的表情" to EmotionVector(
             emotions = mapOf(
                 EmotionType.SADNESS to 0.8f,
                 EmotionType.FEAR to 0.4f,
-                EmotionType.DISGUST to 0.2f
+                EmotionType.DISGUST to 0.2f,
+                EmotionType.EXHAUSTION to 0.5f
             )
         ),
         "生无可恋的坐在电脑前工作的表情" to EmotionVector(
             emotions = mapOf(
                 EmotionType.DISGUST to 0.7f,
                 EmotionType.SADNESS to 0.5f,
-                EmotionType.NEUTRAL to 0.3f
+                EmotionType.NEUTRAL to 0.3f,
+                EmotionType.EXHAUSTION to 0.6f
             )
         )
     )
