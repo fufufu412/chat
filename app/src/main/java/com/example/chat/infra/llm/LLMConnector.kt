@@ -339,16 +339,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                // Log tools being sent
-                if (!request.tools.isNullOrEmpty()) {
-                    android.util.Log.d(tag, "========== Sending ${request.tools.size} Tools to Doubao LLM ==========")
-                    request.tools.forEachIndexed { index, tool ->
-                        android.util.Log.d(tag, "Tool #$index: ${tool.function.name}")
-                        android.util.Log.d(tag, "  Description: ${tool.function.description}")
-                    }
-                    android.util.Log.d(tag, "============================================================")
-                }
-
                 // Build Doubao API request format (with image upload if needed)
                 val doubaoRequest = buildDoubaoRequestWithUpload(request)
                 val json = gson.toJson(doubaoRequest)
@@ -471,10 +461,10 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 is com.example.chat.core.protocol.APIMessage -> {
                     when (msg.role) {
                         "system" -> {
-                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content.toString()))
+                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content))
                         }
                         "user" -> {
-                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content.toString()))
+                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content))
                         }
                         "assistant" -> {
                             inputContent.add(DoubaoContent(type = "input_text", text = "[助理]: ${msg.content}"))
@@ -582,10 +572,10 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 is com.example.chat.core.protocol.APIMessage -> {
                     when (msg.role) {
                         "system" -> {
-                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content.toString()))
+                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content))
                         }
                         "user" -> {
-                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content.toString()))
+                            inputContent.add(DoubaoContent(type = "input_text", text = msg.content))
                         }
                         "assistant" -> {
                             inputContent.add(DoubaoContent(type = "input_text", text = "[助理]: ${msg.content}"))
@@ -825,7 +815,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
 data class DoubaoRequest(
     val model: String,
     val input: List<DoubaoInput>,
-    val stream: Boolean = false,
+    @com.google.gson.annotations.SerializedName("stream") val stream: Boolean = false,
     val preprocessConfigs: DoubaoPreprocessConfigs? = null,
     val tools: List<DoubaoTool>? = null
 )

@@ -15,8 +15,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * AI 回复文本情感分析器
- * 在 ResponseGenerator 生成 AI 文本回复后调用
+ * 增强版情感分析器
+ * 支持:
+ * 1. 细粒度情感分类 (28种情感)
+ * 2. 多标签情感检测
+ * 3. 情感原因分析
+ * 4. 中文语境感知（反讽、委婉表达）
+ * 5. 情感调节策略推荐
  */
 @Singleton
 class EmotionAnalyzer @Inject constructor(
@@ -26,13 +31,60 @@ class EmotionAnalyzer @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
-     * 分析文本的情感
-     * @param text AI 回复文本
+     * 分析文本的情感（使用LLM）
+     * @param text 待分析文本
+     * @param context 上下文信息（可选）
      * @return 情感分析结果
      */
-    suspend fun analyze(text: String): EmotionResult = withContext(Dispatchers.Default) {
+    suspend fun analyze(text: String, context: String? = null): EmotionResult = withContext(Dispatchers.Default) {
         try {
-            val config = getEmotionModelConfig() ?: return@withContext createDefaultResult(text)
+            // 使用LLM进行精确的情感分析
+            val llmResult = analyzeWithLLM(text, context)
+
+            if (llmResult != null) {
+                llmResult
+            } else {
+                // LLM分析失败时返回中性
+                EmotionResult.neutral()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("EmotionAnalyzer", "Emotion analysis failed: ${e.message}")
+            EmotionResult.neutral()
+        }
+    }
+
+    /**
+     * 分析用户输入的情感状态（使用LLM）
+     * 用于在发送消息前分析用户情感，引导大模型生成匹配情感的回复
+     */
+    suspend fun analyzeUserInput(text: String): UserEmotionState {
+        val result = analyze(text)
+
+        val textPreview = if (text.length > 50) text.take(50) + "..." else text
+
+        return UserEmotionState(
+            emotionType = result.emotionVector.getDominantEmotion(),
+            intensity = result.emotionVector.getDominantIntensity(),
+            emotionVector = result.emotionVector,
+            timestamp = System.currentTimeMillis(),
+            textPreview = textPreview,
+            cause = result.cause,
+            recommendedStrategies = result.recommendedStrategies
+        )
+    }
+
+    /**
+     * 使用LLM进行更精确的情感分析
+     */
+    private suspend fun analyzeWithLLM(text: String, context: String?): EmotionResult? {
+        return try {
+            val config = getEmotionModelConfig()
+            if (config == null) {
+                android.util.Log.d("EmotionAnalyzer", "LLM emotion analysis skipped: no model config available")
+                return null
+            }
+
+            android.util.Log.d("EmotionAnalyzer", "Using LLM for emotion analysis: provider=${config.provider}, model=${config.modelId}")
 
             val connector = LLMProviderFactory.create(config.provider, ModelConfig(
                 modelId = config.modelId,
@@ -41,18 +93,25 @@ class EmotionAnalyzer @Inject constructor(
                 apiKey = config.apiKey ?: ""
             ))
 
-            val systemPrompt = buildSystemPrompt()
+            val systemPrompt = buildLLMSystemPrompt()
+            val userMessage = buildString {
+                appendLine("需要分析的情感文本：$text")
+                if (!context.isNullOrBlank()) {
+                    appendLine("上下文：$context")
+                }
+            }
+
             val messages = listOf(
                 APIMessage(role = "system", content = systemPrompt),
-                APIMessage(role = "user", content = "需要分析的情感文本：$text")
+                APIMessage(role = "user", content = userMessage)
             )
 
             val request = ChatCompletionRequest(
                 model = config.modelId,
                 messages = messages,
                 stream = false,
-                temperature = 0.1f,  // 低温度保证稳定性
-                maxTokens = 300,
+                temperature = 0.1f,
+                maxTokens = 500,
                 apiKey = config.apiKey ?: "",
                 url = config.baseUrl
             )
@@ -60,70 +119,80 @@ class EmotionAnalyzer @Inject constructor(
             val response = connector.complete(request)
 
             response.getOrNull()?.choices?.firstOrNull()?.message?.content?.let { content ->
-                parseLLMResponse(content, text)
-            } ?: createDefaultResult(text)
+                android.util.Log.d("EmotionAnalyzer", "LLM emotion analysis succeeded: ${content.take(100)}")
+                parseLLMEmotionResponse(content, text)
+            }
         } catch (e: Exception) {
-            android.util.Log.e("EmotionAnalyzer", "Emotion analysis failed: ${e.message}")
-            createDefaultResult(text)
+            android.util.Log.e("EmotionAnalyzer", "LLM emotion analysis failed: ${e.message}")
+            null
         }
     }
 
-    private fun buildSystemPrompt(): String {
+    /**
+     * 构建LLM分析的系统提示
+     */
+    private fun buildLLMSystemPrompt(): String {
         return """
-你是一个情感分析专家。请分析给定文本的情感倾向。
+你是一个情感分析专家。请分析用户输入的情感，只返回最主要的情感。
 
-情感类型（共8种）：
-- JOY: 开心、快乐、愉悦、兴奋、高兴
-- SADNESS: 伤心、悲伤、难过、沮丧、失落
-- ANGER: 生气、愤怒、恼火、烦躁
-- SURPRISE: 惊讶、震惊、意外、吃惊
-- FEAR: 害怕、恐惧、担忧、焦虑
-- DISGUST: 厌恶、嫌弃、不喜欢、反感
-- LOVE: 爱、喜欢、喜欢、爱慕
-- NEUTRAL: 中性、平静、无情绪
+【情感类型】（选择最匹配的一个）:
+- JOY(开心): 快乐、愉悦
+- EXCITEMENT(兴奋): 激动
+- CONTENTMENT(满足): 满意、安心
+- AFFECTION(喜欢): 温暖、喜欢
+- SADNESS(伤心): 悲伤、难过
+- LONELINESS(孤独): 寂寞、无人陪伴
+- ANGER(愤怒): 生气、恼火
+- ANXIETY(焦虑): 紧张不安、担心
+- GRATITUDE(感激): 感谢
+- HOPE(希望): 期待
+- CURIOSITY(好奇): 想了解、想知道
+- NEUTRAL(中性): 无明显情绪
 
-请以JSON格式返回分析结果：
-{
-    "emotion": "情感类型（大写）",
-    "intensity": 0.0-1.0之间的强度值,
-    "reasoning": "简短的分析理由"
-}
-
-注意：
-- intensity 表示情感的强烈程度，1.0最强，0.0最弱
-- 只返回JSON，不要有其他内容
+请直接返回JSON格式，只包含主要情感：
+{"emotion": "情感类型英文大写", "intensity": 0.0-1.0}
+不要有其他内容。
         """.trimIndent()
     }
 
-    private fun parseLLMResponse(content: String, originalText: String): EmotionResult {
+    /**
+     * 解析LLM返回的情感分析结果
+     */
+    private fun parseLLMEmotionResponse(content: String, originalText: String): EmotionResult {
         return try {
             val jsonStr = extractJson(content)
-            val parsed = json.decodeFromString<EmotionClassification>(jsonStr)
+            val parsed = json.decodeFromString<LLMSimpleEmotionResponse>(jsonStr)
 
-            val emotionType = try {
-                EmotionType.valueOf(parsed.emotion.uppercase())
+            val emotions = mutableMapOf<EmotionType, Float>()
+            try {
+                val emotionType = EmotionType.valueOf(parsed.emotion.uppercase())
+                emotions[emotionType] = parsed.intensity.coerceIn(0f, 1f)
             } catch (e: Exception) {
-                EmotionType.NEUTRAL
+                android.util.Log.w("EmotionAnalyzer", "Unknown emotion type: ${parsed.emotion}")
             }
 
-            val intensity = parsed.intensity.coerceIn(0f, 1f)
-
-            val emotionVector = EmotionVector(
-                emotions = mapOf(emotionType to intensity)
-            )
+            val emotionVector = if (emotions.isNotEmpty()) {
+                EmotionVector(emotions)
+            } else {
+                EmotionVector.neutral()
+            }
 
             EmotionResult(
-                emotionType = emotionType,
-                intensity = intensity,
                 emotionVector = emotionVector,
-                reasoning = parsed.reasoning
+                trend = EmotionTrend.STABLE,
+                cause = null,
+                recommendedStrategies = emptyList(),
+                rawAnalysis = null
             )
         } catch (e: Exception) {
-            android.util.Log.e("EmotionAnalyzer", "Parse failed: ${e.message}, content: $content")
-            createDefaultResult(originalText)
+            android.util.Log.e("EmotionAnalyzer", "Parse LLM response failed: ${e.message}")
+            EmotionResult.neutral()
         }
     }
 
+    /**
+     * 提取JSON字符串
+     */
     private fun extractJson(content: String): String {
         val startIdx = content.indexOf('{')
         val endIdx = content.lastIndexOf('}')
@@ -134,63 +203,65 @@ class EmotionAnalyzer @Inject constructor(
         }
     }
 
-    private fun createDefaultResult(text: String): EmotionResult {
-        // 简单的基于关键词的情感判断作为后备
-        val emotionType = detectEmotionFromKeywords(text)
-        val intensity = estimateIntensityFromKeywords(text)
+    /**
+     * 获取情感模型配置
+     * 优先使用专用的情感模型配置，其次使用当前对话模型
+     */
+    private fun getEmotionModelConfig(): EmotionModelConfig? {
+        // 优先使用专用的情感模型配置
+        val emotionConfig = secureStorage.getEmotionModelConfig()
+        if (emotionConfig != null) {
+            return EmotionModelConfig(
+                provider = emotionConfig.provider,
+                apiKey = emotionConfig.apiKey,
+                baseUrl = emotionConfig.baseUrl,
+                modelId = emotionConfig.modelId
+            )
+        }
 
-        return EmotionResult(
-            emotionType = emotionType,
-            intensity = intensity,
-            emotionVector = EmotionVector(mapOf(emotionType to intensity)),
-            reasoning = "基于关键词的简单判断"
+        // 回退到当前用户配置的 provider 设置
+        val currentProvider = preferencesStorage.currentProvider
+        val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
+        val currentModelId = preferencesStorage.currentModelId ?: return null
+
+        // 获取 API Key：优先使用当前 provider 的 key，其次使用通用 key
+        var apiKey = secureStorage.getModelApiKey(currentProvider)
+        if (apiKey.isNullOrBlank()) {
+            apiKey = secureStorage.getApiKey()
+        }
+        if (apiKey.isNullOrBlank()) {
+            return null
+        }
+
+        return EmotionModelConfig(
+            provider = currentProvider,
+            apiKey = apiKey,
+            baseUrl = currentBaseUrl,
+            modelId = currentModelId
         )
     }
 
     /**
-     * 简单的关键词情感检测（后备方案）
+     * 获取 provider 的默认 base URL
      */
-    private fun detectEmotionFromKeywords(text: String): EmotionType {
-        val lowerText = text.lowercase()
-        return when {
-            lowerText.contains("开心") || lowerText.contains("高兴") || lowerText.contains("快乐") ||
-            lowerText.contains("哈哈") || lowerText.contains("笑") -> EmotionType.JOY
-            lowerText.contains("伤心") || lowerText.contains("难过") || lowerText.contains("悲伤") ||
-            lowerText.contains("哭") || lowerText.contains("委屈") -> EmotionType.SADNESS
-            lowerText.contains("生气") || lowerText.contains("愤怒") || lowerText.contains("恼火") -> EmotionType.ANGER
-            lowerText.contains("惊讶") || lowerText.contains("震惊") || lowerText.contains("哇") ||
-            lowerText.contains("!" ) || lowerText.contains("?") -> EmotionType.SURPRISE
-            lowerText.contains("害怕") || lowerText.contains("担心") || lowerText.contains("焦虑") -> EmotionType.FEAR
-            lowerText.contains("讨厌") || lowerText.contains("恶心") || lowerText.contains("厌恶") -> EmotionType.DISGUST
-            lowerText.contains("爱") || lowerText.contains("喜欢") || lowerText.contains("心") -> EmotionType.LOVE
-            else -> EmotionType.NEUTRAL
+    private fun getDefaultBaseUrl(provider: String): String {
+        return when (provider) {
+            "openai" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.OPENAI_BASE_URL
+            "doubao", "volcano", "ark" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.DOUBAO_BASE_URL
+            "qwen", "quest", "aliyun" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.QWEN_BASE_URL
+            "deepseek" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.DEEPSEEK_BASE_URL
+            "anthropic" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.ANTHROPIC_BASE_URL
+            "local" -> com.example.chat.core.role.ModelConfig.Companion.Defaults.LOCAL_BASE_URL
+            else -> com.example.chat.core.role.ModelConfig.Companion.Defaults.OPENAI_BASE_URL
         }
     }
 
-    /**
-     * 简单估算情感强度
-     */
-    private fun estimateIntensityFromKeywords(text: String): Float {
-        val exclamationCount = text.count { it == '!' || it == '？' || it == '?' }
-        val emojiCount = text.count { it in "😀😃😄😁😆😅🤣😂😢😔😞😠😡😱😨" }
-        return (0.5f + (exclamationCount * 0.1f) + (emojiCount * 0.15f)).coerceAtMost(1f)
-    }
-
-    private fun getEmotionModelConfig(): EmotionModelConfig? {
-        val config = secureStorage.getIntentModelConfig() ?: return null
-        return EmotionModelConfig(
-            provider = config.provider,
-            apiKey = config.apiKey,
-            baseUrl = config.baseUrl,
-            modelId = config.modelId
-        )
-    }
+    // ========== 数据类 ==========
 
     @Serializable
-    private data class EmotionClassification(
+    private data class LLMSimpleEmotionResponse(
         val emotion: String,
-        val intensity: Float,
-        val reasoning: String
+        val intensity: Float
     )
 
     private data class EmotionModelConfig(

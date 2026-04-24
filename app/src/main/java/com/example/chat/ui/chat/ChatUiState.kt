@@ -1,5 +1,6 @@
 package com.example.chat.ui.chat
 
+import com.example.chat.core.emotion.BotEmotionState
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.protocol.MCPToolWithEnabled
@@ -22,12 +23,13 @@ data class ChatUiState(
     val recordingDuration: Int = 0,  // 录音时长（秒）
     val isSpeaking: Boolean = false,
     val ttsEnabled: Boolean = true,  // TTS 开关状态
-    val streamingContent: String = "",
     val availableTools: List<MCPToolWithEnabled> = emptyList(),
     val enabledToolIds: Set<String> = emptySet(),
     val isToolsExpanded: Boolean = false,
     val currentToolCalls: List<ToolCallInfo> = emptyList(),  // MCP tool calls in progress
-    val isInForeground: Boolean = true  // 应用是否在前台
+    val isWaitingForToolResults: Boolean = false,  // 是否正在等待工具执行结果
+    val isInForeground: Boolean = true,  // 应用是否在前台
+    val botEmotionState: BotEmotionState = BotEmotionState.neutral()  // Bot情绪状态
 )
 
 /**
@@ -55,7 +57,6 @@ data class ChatUiMessage(
     val imageUrl: String? = null,      // Remote image URL (from AI response)
     val localImageUri: String? = null, // Local image URI (user attached)
     val emojis: List<String>? = null,
-    val isStreaming: Boolean = false,
     val hideTextInBubble: Boolean = false  // 表情包消息时隐藏气泡中的文本，只显示图片
 )
 

@@ -12,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.MediaController
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.activity.OnBackPressedCallback
@@ -20,7 +19,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -67,11 +65,9 @@ class ChatActivity : AppCompatActivity() {
             // Download bot image to gallery
             downloadImageToGallery(imageUrl)
         },
-        onViewLog = { messageId ->
-            // Open message log activity
-            val intent = Intent(this, com.example.chat.ui.log.MessageLogActivity::class.java)
-            intent.putExtra(com.example.chat.ui.log.MessageLogActivity.EXTRA_MESSAGE_ID, messageId)
-            startActivity(intent)
+        onBotMessageLongClick = { messageId ->
+            // 长按 Bot 消息显示对应日志
+            showLogForMessage(messageId)
         }
     )
 
@@ -156,8 +152,13 @@ class ChatActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
 
-                // Device control is enabled, auto-authorize
-                onResult(true)
+                // 显示危险操作确认对话框
+                com.example.chat.infra.androidtool.DangerousOperationConfirmDialog.show(
+                    activity = this@ChatActivity,
+                    operation = operation,
+                    targetPackage = targetPackage,
+                    onResult = onResult
+                )
             }
         }
     }
@@ -469,29 +470,25 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun updateUI(state: ChatUiState) {
-        // Messages - include typing indicator if needed
-        val displayMessages = if (state.isTyping) {
-            val typingContent = if (state.isGeneratingImage) {
-                "IMAGE_GEN_LOADING"
-            } else {
-                "TEXT"
-            }
-            val baseMessages = state.messages.toList()
-            val typingMsg = ChatUiMessage(
-                id = "typing_${System.currentTimeMillis()}",
-                sender = com.example.chat.core.memory.Sender.TYPING,
-                type = typingContent,
-                content = if (state.isGeneratingImage) "正在火急火燎的绘制中..." else state.typingMessage,
-                timestamp = System.currentTimeMillis()
-            )
-            baseMessages + typingMsg
-        } else {
-            state.messages.toList()
-        }
+        // Messages - NO typing indicator in message list anymore (显示在顶部栏)
+        val displayMessages = state.messages.toList()
 
         adapter.submitList(displayMessages) {
             scrollToBottom()
         }
+
+        // Top bar typing status (类似微信)
+        binding.textTypingStatus.apply {
+            isVisible = state.isTyping
+            text = when {
+                state.isGeneratingImage -> "正在火急火燎的绘制中..."
+                state.typingMessage.isNotBlank() -> state.typingMessage
+                else -> "思考中..."
+            }
+        }
+
+        // 思考时隐藏昵称，不思考时显示昵称
+        binding.textRoleName.isVisible = !state.isTyping
 
         // Input
         binding.editTextInput.setText(state.inputText)
@@ -538,6 +535,7 @@ class ChatActivity : AppCompatActivity() {
 
         // Tool calls panel
         updateToolCallsPanel(state)
+        updateToolCallPill(state)
 
         // Error
         state.error?.let { error ->
@@ -556,6 +554,18 @@ class ChatActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.morandi_light_text))
         }.show()
     }
+
+    /**
+     * 显示指定消息的日志（长按Bot消息气泡触发）
+     */
+    private fun showLogForMessage(messageId: String) {
+        android.util.Log.d("ChatActivity", "showLogForMessage called: $messageId")
+        val intent = Intent(this, com.example.chat.ui.log.MessageLogActivity::class.java).apply {
+            putExtra(com.example.chat.ui.log.MessageLogActivity.EXTRA_MESSAGE_ID, messageId)
+        }
+        startActivity(intent)
+    }
+
 
     private fun updateToolsChips(state: ChatUiState) {
         binding.chipGroupTools.removeAllViews()
@@ -635,41 +645,49 @@ class ChatActivity : AppCompatActivity() {
     private fun updateToolCallView(view: android.view.View, info: ToolCallInfo) {
         val textToolName = view.findViewById<TextView>(R.id.textToolName)
         val textToolArguments = view.findViewById<TextView>(R.id.textToolArguments)
-        val textToolResult = view.findViewById<TextView>(R.id.textToolResult)
-        val progressTool = view.findViewById<ProgressBar>(R.id.progressTool)
-        val iconSuccess = view.findViewById<ImageView>(R.id.iconToolSuccess)
-        val iconError = view.findViewById<ImageView>(R.id.iconToolError)
 
         textToolName.text = info.name
-        textToolArguments.text = formatJson(info.arguments)
-
-        if (info.isLoading) {
-            progressTool.isVisible = true
-            iconSuccess.isVisible = false
-            iconError.isVisible = false
-            textToolResult.isVisible = false
-        } else {
-            progressTool.isVisible = false
-            textToolResult.isVisible = true
-            textToolResult.text = info.result ?: ""
-
-            if (info.error != null) {
-                iconError.isVisible = true
-                iconSuccess.isVisible = false
-                textToolResult.setTextColor(getColor(R.color.morandi_error))
-            } else {
-                iconSuccess.isVisible = true
-                iconError.isVisible = false
-                textToolResult.setTextColor(getColor(R.color.miku_text))
-            }
-        }
+        textToolArguments.text = formatJsonConcise(info.arguments)
     }
 
-    private fun formatJson(json: String): String {
+    /**
+     * Update the floating pill indicator for tool calls (Live Island style)
+     * Tool calls only show in the pill at the top, not in bottom panel
+     * Pill stays visible until the final bot response appears
+     */
+    private fun updateToolCallPill(state: ChatUiState) {
+        val hasToolCalls = state.currentToolCalls.isNotEmpty()
+        val firstTool = state.currentToolCalls.firstOrNull()
+
+        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, currentToolCalls.size=${state.currentToolCalls.size}")
+
+        // Always hide the bottom panel - we only show in the pill now
+        binding.toolCallsContainer.isVisible = false
+
+        if (!hasToolCalls || firstTool == null) {
+            // No tool calls - hide pill only when not waiting for tool results
+            binding.toolCallPill.isVisible = state.isWaitingForToolResults
+            return
+        }
+
+        // Format pill text with execution status
+        val name = firstTool.name
+        val args = formatJsonConcise(firstTool.arguments)
+        val baseText = if (args.isNotEmpty()) "$name: $args" else name
+
+        // Show status: executing or completed (waiting for response)
+        val allComplete = state.currentToolCalls.all { !it.isLoading }
+        val statusText = if (allComplete) "完成" else "执行中..."
+
+        binding.toolCallPill.text = "$baseText $statusText"
+        binding.toolCallPill.isVisible = true
+    }
+
+    private fun formatJsonConcise(json: String): String {
         return try {
-            val gson = com.google.gson.GsonBuilder().setPrettyPrinting().create()
+            val gson = com.google.gson.GsonBuilder().create()
             val parsed = gson.fromJson(json, Map::class.java)
-            gson.toJson(parsed)
+            parsed.entries.joinToString(", ") { "${it.key}: ${it.value}" }
         } catch (e: Exception) {
             json
         }
@@ -696,24 +714,42 @@ class ChatActivity : AppCompatActivity() {
             try {
                 android.util.Log.d("ChatActivity", "Downloading image: $imageUrl")
 
-                // Download image on IO thread
-                val client = okhttp3.OkHttpClient()
-                val request = okhttp3.Request.Builder().url(imageUrl).build()
-                val imageBytes = withContext(Dispatchers.IO) {
-                    val response = client.newCall(request).execute()
-                    android.util.Log.d("ChatActivity", "Download response code: ${response.code}")
+                val imageBytes: ByteArray
 
-                    if (!response.isSuccessful) {
-                        throw Exception("HTTP ${response.code}")
+                // 判断是否为本地文件路径
+                if (imageUrl.startsWith("/data/") || imageUrl.startsWith("file://")) {
+                    // 本地文件：直接读取文件
+                    withContext(Dispatchers.IO) {
+                        val file = if (imageUrl.startsWith("file://")) {
+                            java.io.File(imageUrl.removePrefix("file://"))
+                        } else {
+                            java.io.File(imageUrl)
+                        }
+                        if (!file.exists()) {
+                            throw Exception("文件不存在")
+                        }
+                        imageBytes = file.readBytes()
                     }
+                } else {
+                    // 网络 URL：下载图片
+                    val client = okhttp3.OkHttpClient()
+                    val request = okhttp3.Request.Builder().url(imageUrl).build()
+                    imageBytes = withContext(Dispatchers.IO) {
+                        val response = client.newCall(request).execute()
+                        android.util.Log.d("ChatActivity", "Download response code: ${response.code}")
 
-                    val body = response.body ?: throw Exception("响应为空")
+                        if (!response.isSuccessful) {
+                            throw Exception("HTTP ${response.code}")
+                        }
 
-                    val bytes = body.bytes()
-                    if (bytes.isEmpty()) {
-                        throw Exception("图片数据为空")
+                        val body = response.body ?: throw Exception("响应为空")
+
+                        val bytes = body.bytes()
+                        if (bytes.isEmpty()) {
+                            throw Exception("图片数据为空")
+                        }
+                        bytes
                     }
-                    bytes
                 }
 
                 android.util.Log.d("ChatActivity", "Image size: ${imageBytes.size}")

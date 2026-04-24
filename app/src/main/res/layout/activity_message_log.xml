@@ -7,26 +7,13 @@
     android:background="#fdfdfd"
     android:orientation="vertical">
 
-    <!-- Top Bar -->
+    <!-- Top Bar - 无返回按钮，居中标题 -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:background="@drawable/miku_top_bar_bg"
-        android:paddingHorizontal="12dp">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/miku_button_secondary"
-            android:contentDescription="Back"
-            android:padding="8dp"
-            android:src="@drawable/ic_arrow_left"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:tint="@color/miku_primary" />
+        android:paddingHorizontal="16dp">
 
         <TextView
             android:id="@+id/textTitle"

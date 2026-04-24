@@ -25,9 +25,6 @@ enum class IntentType {
     /** Model switch request */
     MODEL_SWITCH,
 
-    /** Simple greeting intent - quick reply without LLM */
-    GREETING,
-
     /** 操作本机（打开应用、设置等） */
     DEVICE_CONTROL,
 

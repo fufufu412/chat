@@ -90,6 +90,19 @@ class AndroidToolCenter private constructor(context: Context) {
      * @return ToolResult
      */
     fun call(toolClass: String, methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false): ToolResult {
+        // 安全验证：在执行任何操作前验证参数
+        val toolName = "$toolClass.$methodName"
+        val validation = SecurityValidator.validateToolArguments(toolName, args)
+        if (!validation.isValid) {
+            android.util.Log.e("AndroidToolCenter", "Security validation failed for $toolName: ${validation.errorMessage}")
+            return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
+        }
+
+        // 记录安全警告
+        if (validation.warningMessage != null) {
+            android.util.Log.w("AndroidToolCenter", "Security warning for $toolName: ${validation.warningMessage}")
+        }
+
         return invoker.invoke(toolClass, methodName, args, skipDangerousCheck)
     }
 
@@ -127,6 +140,8 @@ class AndroidToolCenter private constructor(context: Context) {
      * 获取危险操作的描述
      */
     fun getDangerousOperationDescription(operation: DangerousOperation): String {
+        // 使用SecurityValidator获取带警告的描述
+        val warning = SecurityValidator.getDangerousOperationWarning(operation)
         return when (operation) {
             DangerousOperation.UNINSTALL_APP -> "卸载应用将导致应用被删除，所有相关数据将被移除"
             DangerousOperation.LAUNCH_APP -> "启动应用将打开指定的第三方应用"
@@ -157,6 +172,13 @@ class AndroidToolCenter private constructor(context: Context) {
         val toolClass = inferToolClass(methodName)
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
+        // 安全验证
+        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args)
+        if (!validation.isValid) {
+            android.util.Log.e("AndroidToolCenter", "Security validation failed: ${validation.errorMessage}")
+            return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
+        }
+
         return call(toolClass, methodName, args, skipDangerousCheck)
     }
 
@@ -169,6 +191,13 @@ class AndroidToolCenter private constructor(context: Context) {
     suspend fun callByMethodNameSuspend(methodName: String, args: Map<String, Any?> = emptyMap()): ToolResult {
         val toolClass = inferToolClass(methodName)
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
+
+        // 安全验证
+        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args)
+        if (!validation.isValid) {
+            android.util.Log.e("AndroidToolCenter", "Security validation failed: ${validation.errorMessage}")
+            return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
+        }
 
         return callWithAuthorization(toolClass, methodName, args)
     }

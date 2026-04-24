@@ -18,10 +18,6 @@ class IntentRecognizer @Inject constructor() {
 
     // Intent patterns with priorities (higher = more specific)
     private val intentPatterns = mapOf(
-        IntentType.GREETING to listOf(
-            Pattern.compile("^(你好|您好|你好呀|你好啊|嗨|在吗|在不在|早上好|上午好|中午好|下午好|晚上好|晚安|哈喽|哈啰|hello|hi|hey|拜拜|再见)$", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("^(见到你很高兴|好久不见)$", Pattern.CASE_INSENSITIVE)
-        ),
         IntentType.IMAGE_GENERATE to listOf(
             Pattern.compile("生成图片|画图|创建图像|生成图像|生成一张|生成一只|生成一幅|生成个|画一个|给我画|画个|draw|paint|generate image|create picture|generate a|create an", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(帮我)?(生成|画)(一个?|一张|一只|一幅)?", Pattern.CASE_INSENSITIVE)
@@ -122,7 +118,6 @@ class IntentRecognizer @Inject constructor() {
         // Check patterns in order of specificity
         val sortedPatterns = intentPatterns.entries.sortedByDescending { entry ->
             when (entry.key) {
-                IntentType.GREETING -> 110
                 IntentType.IMAGE_GENERATE -> 100
                 IntentType.VOICE_INPUT -> 95
                 IntentType.ROLE_SWITCH -> 90

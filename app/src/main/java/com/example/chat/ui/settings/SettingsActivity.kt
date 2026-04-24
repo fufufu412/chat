@@ -19,7 +19,6 @@ import com.example.chat.databinding.DialogProviderSelectionBinding
 import com.example.chat.databinding.DialogDoubaoTtsConfigBinding
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ProviderInfo
-import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -48,9 +47,6 @@ class SettingsActivity : AppCompatActivity() {
     lateinit var secureStorage: SecureStorage
 
     @Inject
-    lateinit var messageLogDao: MessageLogDao
-
-    @Inject
     lateinit var messageDao: MessageDao
 
     @Inject
@@ -66,6 +62,10 @@ class SettingsActivity : AppCompatActivity() {
     private var intentProvider: String = "openai"
     private var intentBaseUrl: String = ""
     private var intentModelId: String = ""
+
+    private var emotionProvider: String = "openai"
+    private var emotionBaseUrl: String = ""
+    private var emotionModelId: String = ""
 
     private var imageGenProvider: String = "doubao"
     private var imageGenBaseUrl: String = ""
@@ -149,6 +149,10 @@ class SettingsActivity : AppCompatActivity() {
             switchIntentLLM.isChecked = preferencesStorage.intentRecognitionEnabled
             loadIntentRecognitionSettings()
 
+            // Emotion Recognition Settings
+            switchEmotionLLM.isChecked = preferencesStorage.emotionRecognitionEnabled
+            loadEmotionSettings()
+
             // Auto Send Emoji Settings
             switchAutoSendEmoji.isChecked = preferencesStorage.autoSendEmojiEnabled
 
@@ -194,6 +198,21 @@ class SettingsActivity : AppCompatActivity() {
             intentBaseUrl = getDefaultBaseUrl(intentProvider)
             intentModelId = getDefaultModelId(intentProvider)
             binding.textIntentProvider.text = intentModelId
+        }
+    }
+
+    private fun loadEmotionSettings() {
+        val config = secureStorage.getEmotionModelConfig()
+        if (config != null) {
+            emotionProvider = config.provider
+            emotionBaseUrl = config.baseUrl
+            emotionModelId = config.modelId
+            binding.textEmotionProvider.text = "${config.modelId} @ ${config.provider}"
+        } else {
+            emotionProvider = "openai"
+            emotionBaseUrl = getDefaultBaseUrl(emotionProvider)
+            emotionModelId = getDefaultModelId(emotionProvider)
+            binding.textEmotionProvider.text = emotionModelId
         }
     }
 
@@ -257,6 +276,11 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.intentRecognitionEnabled = isChecked
             }
 
+            // Emotion LLM toggle
+            switchEmotionLLM.setOnCheckedChangeListener { _, isChecked ->
+                preferencesStorage.emotionRecognitionEnabled = isChecked
+            }
+
             // Auto Send Emoji toggle
             switchAutoSendEmoji.setOnCheckedChangeListener { _, isChecked ->
                 preferencesStorage.autoSendEmojiEnabled = isChecked
@@ -275,6 +299,11 @@ class SettingsActivity : AppCompatActivity() {
             // Intent LLM configuration
             btnConfigIntentLLM.setOnClickListener {
                 showIntentLLMConfigDialog()
+            }
+
+            // Emotion LLM configuration
+            btnConfigEmotionLLM.setOnClickListener {
+                showEmotionLLMConfigDialog()
             }
 
             // Image Generation configuration
@@ -307,11 +336,6 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
             }
 
-            // Clear Logs
-            btnClearLogs.setOnClickListener {
-                showClearLogsConfirmation()
-            }
-
             // Clear Chat
             btnClearChat.setOnClickListener {
                 showClearChatDialog()
@@ -332,22 +356,6 @@ class SettingsActivity : AppCompatActivity() {
                 showArkApiKeyConfigDialog()
             }
         }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class)
-    private fun showClearLogsConfirmation() {
-        if (isFinishing || isDestroyed) return
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("清除执行日志")
-            .setMessage("确定要清除所有执行日志吗？此操作不可撤销。")
-            .setPositiveButton("清除") { _, _ ->
-                kotlinx.coroutines.GlobalScope.launch {
-                    messageLogDao.deleteAllLogs()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     @OptIn(DelicateCoroutinesApi::class)
@@ -626,6 +634,62 @@ class SettingsActivity : AppCompatActivity() {
 
                 binding.textIntentProvider.text = "$newModelId @ $intentProvider"
                 showToast("意图识别模型配置已保存")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showEmotionLLMConfigDialog() {
+        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
+        val providers = LLMProviderFactory.supportedProviders()
+
+        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
+            .setView(dialogBinding.root)
+            .create()
+
+        dialogBinding.recyclerProviders.apply {
+            layoutManager = LinearLayoutManager(this@SettingsActivity)
+            adapter = ProviderAdapter(providers) { selected ->
+                dialog.dismiss()
+                emotionProvider = selected.id
+                emotionBaseUrl = selected.defaultBaseUrl
+                emotionModelId = getDefaultModelId(selected.id)
+
+                showEmotionModelConfigDialog()
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun showEmotionModelConfigDialog() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
+        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
+        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
+        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
+
+        // Pre-fill current values
+        editBaseUrl.setText(emotionBaseUrl)
+        editModelId.setText(emotionModelId)
+        val existingApiKey = secureStorage.getModelApiKey(emotionProvider)
+            ?: secureStorage.getApiKey()
+        editApiKey.setText(existingApiKey ?: "")
+
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setTitle("情感识别模型配置")
+            .setView(dialogView)
+            .setPositiveButton("保存") { _, _ ->
+                val newBaseUrl = editBaseUrl.text.toString().trim()
+                val newModelId = editModelId.text.toString().trim()
+                val newApiKey = editApiKey.text.toString().trim()
+
+                secureStorage.storeEmotionModelConfig(emotionProvider, newApiKey, newBaseUrl, newModelId)
+
+                emotionBaseUrl = newBaseUrl
+                emotionModelId = newModelId
+
+                binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
+                showToast("情感识别模型配置已保存")
             }
             .setNegativeButton("取消", null)
             .show()

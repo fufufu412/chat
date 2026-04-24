@@ -182,6 +182,20 @@ class AppTool(private val context: Context) {
     @DangerousOp(DangerousOperation.LAUNCH_APP)
     fun launchApp(packageName: String): Boolean {
         android.util.Log.d("AppTool", "launchApp start: $packageName")
+
+        // 安全验证：检查包名格式
+        val validation = SecurityValidator.validatePackageName(packageName)
+        if (!validation.isValid) {
+            android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
+            return false
+        }
+
+        // 安全验证：检查是否是系统关键包
+        if (SecurityValidator.isSystemCriticalPackage(packageName)) {
+            android.util.Log.e("AppTool", "Attempted to launch system critical package: $packageName")
+            return false
+        }
+
         return try {
             // 先检查包是否存在
             val packageInfo = try {
@@ -283,6 +297,13 @@ class AppTool(private val context: Context) {
      */
     @DangerousOp(DangerousOperation.OPEN_APP_SETTINGS)
     fun openAppSettings(packageName: String): Boolean {
+        // 安全验证
+        val validation = SecurityValidator.validatePackageName(packageName)
+        if (!validation.isValid) {
+            android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
+            return false
+        }
+
         return try {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
@@ -301,6 +322,19 @@ class AppTool(private val context: Context) {
      */
     @DangerousOp(DangerousOperation.UNINSTALL_APP)
     fun uninstallApp(packageName: String): Boolean {
+        // 安全验证：检查包名格式
+        val validation = SecurityValidator.validatePackageName(packageName)
+        if (!validation.isValid) {
+            android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
+            return false
+        }
+
+        // 安全验证：禁止卸载系统关键应用
+        if (SecurityValidator.isSystemCriticalPackage(packageName)) {
+            android.util.Log.e("AppTool", "Attempted to uninstall system critical package: $packageName")
+            return false
+        }
+
         return try {
             val intent = Intent(Intent.ACTION_DELETE).apply {
                 data = Uri.parse("package:$packageName")

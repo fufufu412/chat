@@ -25,7 +25,7 @@ class IntentLLMRecognizer @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val mcpManager: MCPManager
 ) {
-    private val intentTypes = IntentType.entries.filter { it != IntentType.UNKNOWN && it != IntentType.GREETING }
+    private val intentTypes = IntentType.entries.filter { it != IntentType.UNKNOWN }
 
     /**
      * Build system prompt with available MCP tools information
@@ -40,6 +40,9 @@ ${intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }
 ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
 
 重要说明：
+- "你好"只有在作为独立问候语使用时才识别为GREETING，例如用户只发送"你好"、"你好啊"、"你好呀"
+- 如果"你好"是嵌入在其他句子中（如"今天晚上有你好受的"、"你别得意"、"你不好"、"你好无聊"），应识别为CHAT
+- "晚上好"、"早上好"等时间问候语只有单独使用时才是GREETING
 - 发送或回复表情包（如"委屈伤心到哭的表情"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE
 - 只有明确请求"生成一张图片"、"画一张图"，用户想看你的穿搭或是现在在干嘛时才是IMAGE_GENERATE
 - 表情包是预设好的图片，不是AI生成的
@@ -81,12 +84,6 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
     suspend fun recognize(input: UserInput): IntentResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val text = input.text ?: return@withContext createDefaultResult(input, startTime)
-
-        // Check for greeting intent first (quick reply without LLM)
-        val greetingResult = checkGreetingIntent(text, startTime)
-        if (greetingResult != null) {
-            return@withContext greetingResult
-        }
 
         try {
             val config = getIntentModelConfig() ?: return@withContext createDefaultResult(input, startTime)
@@ -195,38 +192,6 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
         )
     }
 
-    // Greeting patterns for quick detection
-    private val greetingPatterns = listOf(
-        "你好", "您好", "你好呀", "你好啊", "嗨", "嗨~", "在吗", "在不在",
-        "早上好", "上午好", "中午好", "下午好", "晚上好", "晚安",
-        "哈喽", "哈啰", "hello", "hi", "hey",
-        "很高兴见到你", "见到你很高兴", "好久不见",
-        "拜拜", "再见", "下次见", "回头见"
-    )
-
-    private fun checkGreetingIntent(text: String, startTime: Long): IntentResult? {
-        val trimmedText = text.trim().lowercase()
-        val isGreeting = greetingPatterns.any { pattern ->
-            trimmedText == pattern.lowercase() ||
-            trimmedText.startsWith(pattern.lowercase()) ||
-            trimmedText.contains(pattern.lowercase())
-        }
-
-        return if (isGreeting) {
-            IntentResult(
-                intent = IntentType.GREETING,
-                entities = emptyList(),
-                sentiment = Sentiment.POSITIVE,
-                confidence = 0.95f,
-                rawEntities = mapOf("greeting_type" to "simple_greeting"),
-                originalText = text,
-                processingTimeMs = System.currentTimeMillis() - startTime
-            )
-        } else {
-            null
-        }
-    }
-
     private fun getIntentDescription(intent: IntentType): String {
         return when (intent) {
             IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如“委屈伤心到哭的表情”）或回复表情包都归类为CHAT"
@@ -236,7 +201,6 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
             IntentType.MCP_INVOKE -> "调用MCP工具，如搜索、查天气、路径规划，打开网页等，具体参考提供给你的tool列表"
             IntentType.ROLE_SWITCH -> "切换角色"
             IntentType.MODEL_SWITCH -> "切换模型"
-            IntentType.GREETING -> "简单问候语，如你好、在吗等，快速回复"
             IntentType.DEVICE_CONTROL -> "操作本机，如打开应用（\"打开微信\"、\"打开设置\"）、打开应用设置、查看已安装应用等"
             IntentType.UNKNOWN -> "未知"
         }

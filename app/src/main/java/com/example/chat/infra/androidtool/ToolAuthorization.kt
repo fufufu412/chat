@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -146,4 +147,154 @@ class ToolSecurityChecker(private val context: Context) {
         _authorizationRequests.value.forEach { it.callback(false) }
         _authorizationRequests.value = emptyList()
     }
+}
+
+/**
+ * 危险操作确认对话框
+ * 用于在执行危险操作前请求用户确认
+ */
+object DangerousOperationConfirmDialog {
+
+    /**
+     * 显示危险操作确认对话框
+     * @param activity 当前的Activity
+     * @param operation 危险操作类型
+     * @param targetPackage 目标包名（可选）
+     * @param onConfirm 确认回调
+     * @param onCancel 取消回调（可选）
+     */
+    fun show(
+        activity: Activity,
+        operation: DangerousOperation,
+        targetPackage: String?,
+        onConfirm: () -> Unit,
+        onCancel: (() -> Unit)? = null
+    ) {
+        val (title, message) = getDialogContent(operation, targetPackage)
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("确认") { dialog, _ ->
+                dialog.dismiss()
+                onConfirm()
+            }
+            .setNegativeButton("取消") { dialog, _ ->
+                dialog.dismiss()
+                onCancel?.invoke()
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    /**
+     * 显示危险操作确认对话框（使用lambda回调）
+     */
+    fun show(
+        activity: Activity,
+        operation: DangerousOperation,
+        targetPackage: String?,
+        onResult: (confirmed: Boolean) -> Unit
+    ) {
+        val (title, message) = getDialogContent(operation, targetPackage)
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("确认") { dialog, _ ->
+                dialog.dismiss()
+                onResult(true)
+            }
+            .setNegativeButton("取消") { dialog, _ ->
+                dialog.dismiss()
+                onResult(false)
+            }
+            .setCancelable(false)
+            .show()
+    }
+
+    /**
+     * 获取对话框内容
+     */
+    private fun getDialogContent(
+        operation: DangerousOperation,
+        targetPackage: String?
+    ): DialogContent {
+        return when (operation) {
+            DangerousOperation.UNINSTALL_APP -> DialogContent(
+                title = "确认卸载应用",
+                message = buildString {
+                    appendLine("即将卸载应用：$targetPackage")
+                    appendLine()
+                    appendLine("警告：")
+                    appendLine("• 卸载后应用的所有数据将被删除")
+                    appendLine("• 部分系统应用卸载后可能影响系统运行")
+                    appendLine("• 如需重新安装，可能需要从应用商店下载")
+                    appendLine()
+                    appendLine("确定要继续吗？")
+                }
+            )
+
+            DangerousOperation.LAUNCH_APP -> DialogContent(
+                title = "确认启动应用",
+                message = buildString {
+                    appendLine("即将启动应用：$targetPackage")
+                    appendLine()
+                    appendLine("说明：")
+                    appendLine("• 将打开第三方应用")
+                    appendLine("• 请确保该应用是您信任的应用")
+                    appendLine()
+                    appendLine("确定要继续吗？")
+                }
+            )
+
+            DangerousOperation.OPEN_APP_SETTINGS -> DialogContent(
+                title = "确认打开应用设置",
+                message = buildString {
+                    appendLine("即将打开应用设置：$targetPackage")
+                    appendLine()
+                    appendLine("说明：")
+                    appendLine("• 可以查看和修改应用的权限")
+                    appendLine("• 可以卸载应用（需系统确认）")
+                    appendLine()
+                    appendLine("确定要继续吗？")
+                }
+            )
+
+            DangerousOperation.INSTALL_APP -> DialogContent(
+                title = "确认安装应用",
+                message = buildString {
+                    appendLine("即将安装新应用")
+                    if (!targetPackage.isNullOrBlank()) {
+                        appendLine("包名：$targetPackage")
+                    }
+                    appendLine()
+                    appendLine("警告：")
+                    appendLine("• 安装未知来源应用可能存在安全风险")
+                    appendLine("• 请确保应用来源可信")
+                    appendLine("• 恶意应用可能窃取个人信息")
+                    appendLine()
+                    appendLine("确定要继续吗？")
+                }
+            )
+
+            DangerousOperation.QUERY_APP_INFO -> DialogContent(
+                title = "查询应用信息",
+                message = buildString {
+                    appendLine("即将查询应用信息：$targetPackage")
+                    appendLine()
+                    appendLine("说明：")
+                    appendLine("• 将访问应用的系统信息")
+                    appendLine("• 包括版本、权限、存储使用等")
+                    appendLine()
+                    appendLine("确定要继续吗？")
+                }
+            )
+        }
+    }
+
+    private data class DialogContent(
+        val title: String,
+        val message: String
+    )
 }

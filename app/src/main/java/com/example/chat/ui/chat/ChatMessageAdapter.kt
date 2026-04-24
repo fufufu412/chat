@@ -147,7 +147,7 @@ object ThinkingAnimationHelper {
 class ChatMessageAdapter(
     private val onImageClick: ((String) -> Unit)? = null,
     private val onBotImageClick: ((String) -> Unit)? = null,
-    private val onViewLog: ((String) -> Unit)? = null,  // messageId -> view HTTP log
+    private val onBotMessageLongClick: ((String) -> Unit)? = null,
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
@@ -206,7 +206,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onViewLog)
+                BotMessageViewHolder(binding, onBotImageClick, onBotMessageLongClick)
             }
         }
     }
@@ -311,7 +311,7 @@ class ChatMessageAdapter(
     class BotMessageViewHolder(
         private val binding: ItemMessageBotBinding,
         private val onBotImageClick: ((String) -> Unit)?,
-        private val onViewLog: ((String) -> Unit)?
+        private val onBotMessageLongClick: ((String) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private val httpClient = OkHttpClient.Builder()
@@ -326,8 +326,23 @@ class ChatMessageAdapter(
             Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
             binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
             binding.textMessage.text = message.content
-            // Enable URL clicking
+            // Enable URL clicking but allow touch events to pass through to parent for long press
             binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
+            binding.textMessage.setOnTouchListener { v, event ->
+                // Allow long press to bubble up to parent (bubble)
+                false
+            }
+
+            // 确保 bubble 可点击且可聚焦
+            binding.bubble.isClickable = true
+            binding.bubble.isFocusable = true
+
+            // 长按头像显示日志
+            binding.avatar.setOnLongClickListener {
+                Log.d("ChatMessageAdapter", "Avatar long click triggered for message: ${message.id}")
+                onBotMessageLongClick?.invoke(message.id)
+                true
+            }
 
             // For EMOJI type messages, load and display the GIF sticker
             if (isEmojiMessage) {
@@ -386,15 +401,9 @@ class ChatMessageAdapter(
                 // Download image to cache
                 downloadAndLoadImage(url, binding.imageContent) { localPath ->
                     Log.d("ChatMessageAdapter", "Image loaded from: $localPath")
-                    if (localPath.startsWith("/data/") || localPath.startsWith("file://")) {
-                        // 本地文件用 Uri 加载
-                        binding.imageContent.load(android.net.Uri.fromFile(File(localPath))) {
-                            crossfade(true)
-                        }
-                    } else {
-                        binding.imageContent.load(File(localPath)) {
-                            crossfade(true)
-                        }
+                    // 直接使用 File 加载本地文件（更可靠）
+                    binding.imageContent.load(File(localPath)) {
+                        crossfade(true)
                     }
                 }
                 binding.imageContent.setOnClickListener {
@@ -405,15 +414,6 @@ class ChatMessageAdapter(
             // Emojis
             binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
             binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
-
-            // Streaming indicator
-            binding.streamingIndicator.isVisible = message.isStreaming
-
-            // Long press to view log
-            binding.root.setOnLongClickListener {
-                onViewLog?.invoke(message.id)
-                true
-            }
         }
 
         private fun downloadAndLoadImage(url: String, imageView: ImageView, onLoaded: (String) -> Unit) {

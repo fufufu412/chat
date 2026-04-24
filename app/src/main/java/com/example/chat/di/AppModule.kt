@@ -4,7 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
+import com.example.chat.core.emotion.EmotionContextBuilder
+import com.example.chat.core.emotion.EmpathyConversationManager
+import com.example.chat.core.emotion.UserEmotionHistory
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.personality.PersonalityExamples
+import com.example.chat.core.personality.PersonalityPromptBuilder
+import com.example.chat.core.personality.SpeakingStyleGuide
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.KnowledgeGraphExtractor
 import com.example.chat.core.memory.MemoryApiClient
@@ -22,6 +28,7 @@ import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
+import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
@@ -36,7 +43,6 @@ import com.example.chat.infra.storage.KgSessionMetaDao
 import com.example.chat.infra.storage.EntityAliasDao
 import com.example.chat.infra.storage.EntityTagDao
 import com.example.chat.infra.storage.MessageDao
-import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.RoleDao
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.TaskRuleDao
@@ -107,11 +113,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideMessageLogDao(database: ChatDatabase): MessageLogDao =
-        database.messageLogDao()
-
-    @Provides
-    @Singleton
     fun provideMessageDao(database: ChatDatabase): MessageDao =
         database.messageDao()
 
@@ -178,6 +179,33 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideEmotionContextBuilder(
+        empathyManager: EmpathyConversationManager,
+        gson: Gson
+    ): EmotionContextBuilder = EmotionContextBuilder(empathyManager, gson)
+
+    @Provides
+    @Singleton
+    fun provideUserEmotionHistory(): UserEmotionHistory = UserEmotionHistory()
+
+    // Personality
+    @Provides
+    @Singleton
+    fun provideSpeakingStyleGuide(): SpeakingStyleGuide = SpeakingStyleGuide()
+
+    @Provides
+    @Singleton
+    fun providePersonalityExamples(): PersonalityExamples = PersonalityExamples()
+
+    @Provides
+    @Singleton
+    fun providePersonalityPromptBuilder(
+        speakingStyleGuide: SpeakingStyleGuide,
+        personalityExamples: PersonalityExamples
+    ): PersonalityPromptBuilder = PersonalityPromptBuilder(speakingStyleGuide, personalityExamples)
+
+    @Provides
+    @Singleton
     fun provideSlidingWindowMemory(): SlidingWindowMemory = SlidingWindowMemory()
 
     @Provides
@@ -215,8 +243,11 @@ object AppModule {
         preferencesStorage: PreferencesStorage,
         imageService: DoubaoImageService,
         database: ChatDatabase,
-        mcpManager: MCPManager
-    ): ResponseGenerator = DefaultResponseGenerator(context, gson, secureStorage, preferencesStorage, imageService, database, mcpManager)
+        mcpManager: MCPManager,
+        emotionContextBuilder: EmotionContextBuilder,
+        chatLogger: ChatLogger,
+        personalityPromptBuilder: PersonalityPromptBuilder
+    ): ResponseGenerator = DefaultResponseGenerator(context, gson, secureStorage, preferencesStorage, imageService, database, mcpManager, emotionContextBuilder, chatLogger, personalityPromptBuilder)
 
     @Provides
     @Singleton
@@ -233,6 +264,13 @@ object AppModule {
     @Provides
     @Singleton
     fun provideMCPManager(gson: Gson): MCPManager = MCPManager(gson)
+
+    @Provides
+    @Singleton
+    fun provideChatLogger(
+        @ApplicationContext context: Context,
+        database: ChatDatabase
+    ): ChatLogger = ChatLogger(context, database)
 
     @Provides
     @Singleton

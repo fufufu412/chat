@@ -6,7 +6,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.example.chat.databinding.ActivityMessageLogBinding
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageLogEntity
@@ -59,8 +58,6 @@ class MessageLogActivity : AppCompatActivity() {
     }
 
     private fun setupUI() {
-        binding.btnBack.setOnClickListener { finish() }
-
         // Setup ViewPager with tabs
         val adapter = LogPagerAdapter(this)
         binding.viewPager.adapter = adapter
@@ -123,19 +120,6 @@ class MessageLogActivity : AppCompatActivity() {
             binding.textIntent.text = log.intentType
         } catch (e: Exception) {
             android.util.Log.e("MessageLogActivity", "Error updating info card: ${e.message}", e)
-        }
-    }
-
-    private class LogPagerAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
-        override fun getItemCount(): Int = 3
-
-        override fun createFragment(position: Int): androidx.fragment.app.Fragment {
-            return when (position) {
-                0 -> LogContentFragment.newInstance(LogContentFragment.TYPE_REQUEST)
-                1 -> LogContentFragment.newInstance(LogContentFragment.TYPE_RESPONSE)
-                2 -> ToolCallsFragment()
-                else -> throw IllegalArgumentException("Invalid position")
-            }
         }
     }
 

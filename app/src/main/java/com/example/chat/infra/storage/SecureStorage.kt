@@ -92,6 +92,33 @@ class SecureStorage @Inject constructor(
         val modelId: String
     )
 
+    // Emotion Recognition Model Config
+    fun storeEmotionModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_EMOTION_PREFIX}provider", provider)
+            .putString("${KEY_EMOTION_PREFIX}api_key", apiKey)
+            .putString("${KEY_EMOTION_PREFIX}base_url", baseUrl)
+            .putString("${KEY_EMOTION_PREFIX}model_id", modelId)
+            .apply()
+    }
+
+    fun getEmotionModelConfig(): EmotionModelConfigStorage? {
+        val provider = encryptedPrefs.getString("${KEY_EMOTION_PREFIX}provider", null) ?: return null
+        val apiKey = encryptedPrefs.getString("${KEY_EMOTION_PREFIX}api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_EMOTION_PREFIX}base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_EMOTION_PREFIX}model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            EmotionModelConfigStorage(provider, apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    data class EmotionModelConfigStorage(
+        val provider: String,
+        val apiKey: String?,
+        val baseUrl: String,
+        val modelId: String
+    )
+
     // Image Generation Model Config
     fun storeImageGenModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
         encryptedPrefs.edit()
@@ -223,6 +250,7 @@ class SecureStorage @Inject constructor(
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_MODEL_PREFIX = "model_api_key_"
         private const val KEY_INTENT_PREFIX = "intent_model_"
+        private const val KEY_EMOTION_PREFIX = "emotion_model_"
         private const val KEY_IMAGE_GEN_PREFIX = "image_gen_model_"
         private const val KEY_IMAGE_GEN_REFERENCE_RESOURCES = "image_gen_reference_resources"
         private const val KEY_MCP_SERVERS = "mcp_servers"
@@ -316,6 +344,15 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getString(KEY_INTENT_PROVIDER, "openai") ?: "openai"
         set(value) = prefs.edit().putString(KEY_INTENT_PROVIDER, value).apply()
 
+    // Emotion Recognition Settings
+    var emotionRecognitionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EMOTION_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_EMOTION_ENABLED, value).apply()
+
+    var emotionRecognitionProvider: String
+        get() = prefs.getString(KEY_EMOTION_PROVIDER, "openai") ?: "openai"
+        set(value) = prefs.edit().putString(KEY_EMOTION_PROVIDER, value).apply()
+
     var ttsVoiceName: String?
         get() = prefs.getString(KEY_TTS_VOICE, null)
         set(value) = prefs.edit().putString(KEY_TTS_VOICE, value).apply()
@@ -395,6 +432,8 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_INTENT_ENABLED = "intent_enabled"
         private const val KEY_INTENT_PROVIDER = "intent_provider"
+        private const val KEY_EMOTION_ENABLED = "emotion_enabled"
+        private const val KEY_EMOTION_PROVIDER = "emotion_provider"
         private const val KEY_TTS_VOICE = "tts_voice"
         private const val KEY_TTS_ENABLED = "tts_enabled"
         private const val KEY_USER_AVATAR = "user_avatar"

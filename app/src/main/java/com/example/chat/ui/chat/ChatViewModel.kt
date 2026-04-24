@@ -4,22 +4,30 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.example.chat.core.emotion.BotEmotionManager
+import com.example.chat.core.emotion.BotEmotionState
 import com.example.chat.core.emotion.EmotionAnalyzer
 import com.example.chat.core.emotion.EmotionMatcher
+import com.example.chat.core.emotion.EmotionResponseStrategy
+import com.example.chat.core.emotion.UserEmotionHistory
+import com.example.chat.core.emotion.UserEmotionState
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentLLMRecognizer
+import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.intent.UserInput
 import com.example.chat.core.memory.*
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.toToolDefinition
 import com.example.chat.core.response.*
+import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.infra.tts.TTSState
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.notification.NotificationHelper
+import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageEntity
 import com.example.chat.infra.storage.PreferencesStorage
@@ -48,6 +56,10 @@ class ChatViewModel @Inject constructor(
     private val messageDao: MessageDao,
     private val sessionDao: SessionDao,
     private val emotionAnalyzer: EmotionAnalyzer,
+    private val userEmotionHistory: UserEmotionHistory,
+    private val botEmotionManager: BotEmotionManager,
+    private val emotionResponseStrategy: EmotionResponseStrategy,
+    private val chatLogger: ChatLogger,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -215,6 +227,13 @@ class ChatViewModel @Inject constructor(
             }
 
             try {
+                // 分析用户输入的情感（使用LLM）
+                val userEmotionState = emotionAnalyzer.analyzeUserInput(text)
+                android.util.Log.d("ChatViewModel", "User emotion: ${userEmotionState.getEmotionLabel()}, intensity: ${userEmotionState.intensity}")
+
+                // 记录用户情感到历史
+                userEmotionHistory.addEmotion(userEmotionState)
+
                 // Intent recognition - use LLM if enabled
                 val intentResult = if (preferencesStorage.intentRecognitionEnabled) {
                     intentLLMRecognizer.recognize(
@@ -238,7 +257,7 @@ class ChatViewModel @Inject constructor(
 
                 // Update typing message based on intent
                 val typingMessage = when (intentResult.intent) {
-                    IntentType.IMAGE_GENERATE -> "正在火急火燎的绘制中..."
+                    IntentType.IMAGE_GENERATE -> "正在翻找相册..."
                     IntentType.VOICE_INPUT -> "正在处理语音..."
                     IntentType.SYSTEM_COMMAND -> "正在处理命令..."
                     else -> "思考中..."
@@ -261,23 +280,34 @@ class ChatViewModel @Inject constructor(
 
                 // Create message ID upfront for logging
                 val botMessageId = UUID.randomUUID().toString()
-
+                // 设置当前消息ID，用于日志关联
+                chatLogger.setCurrentMessageId(botMessageId)
+                // 记录意图识别结果（在设置消息ID之后）
+                chatLogger.logIntent(text, intentResult)
                 val enabledTools = mcpManager.getEnabledToolDefinitions()
-                android.util.Log.d("ChatViewModel", "========== Intent: ${intentResult.intent} ==========")
-                android.util.Log.d("ChatViewModel", "Enabled tools count: ${enabledTools.size}")
-                enabledTools.forEach { tool ->
-                    android.util.Log.d("ChatViewModel", "  Tool: ${tool.function.name}")
+
+                if(intentResult.intent == IntentType.MCP_INVOKE || intentResult.intent == IntentType.DEVICE_CONTROL){
+                    android.util.Log.d("ChatViewModel", "========== Intent: ${intentResult.intent} ==========")
+                    android.util.Log.d("ChatViewModel", "Enabled tools count: ${enabledTools.size}")
+                    enabledTools.forEach { tool ->
+                        android.util.Log.d("ChatViewModel", "  Tool: ${tool.function.name}")
+                    }
                 }
 
-                // Handle greeting intent - quick reply without LLM
-                if (intentResult.intent == IntentType.GREETING) {
-                    val greetingResponse = generateGreetingResponse(intentResult.originalText)
+                // 更新Bot情绪状态（基于用户输入）
+                botEmotionManager.updateOnUserMessage(text, userEmotionState)
+                updateBotEmotionState()
+                android.util.Log.d("ChatViewModel", "Bot emotion: ${botEmotionManager.getCurrentState().mood}, anger=${botEmotionManager.getCurrentState().angerLevel}")
+
+                // 检查是否应该使用冷淡回复（愤怒状态）
+                if (botEmotionManager.shouldUseColdResponse()) {
+                    val coldResponse = botEmotionManager.getColdResponse()
                     val botMessageId = UUID.randomUUID().toString()
                     val botMessage = ChatUiMessage(
                         id = botMessageId,
                         sender = Sender.BOT,
-                        type = "text",
-                        content = greetingResponse,
+                        type = "TEXT",
+                        content = coldResponse,
                         timestamp = System.currentTimeMillis()
                     )
                     _uiState.update {
@@ -287,8 +317,8 @@ class ChatViewModel @Inject constructor(
                             isTyping = false
                         )
                     }
-                    // Persist bot greeting message
                     saveMessage(botMessage)
+                    // 不执行工具调用，直接返回
                     return@launch
                 }
 
@@ -301,63 +331,160 @@ class ChatViewModel @Inject constructor(
                         temperature = preferencesStorage.temperature
                     ),
                     imageData = imageData,
-                    tools = enabledTools
+                    tools = enabledTools,
+                    userEmotionState = userEmotionState,
+                    botEmotionState = botEmotionManager.getCurrentState(),
+                    emotionHistory = userEmotionHistory,
+                    messageId = botMessageId
                 )
 
-                // Generate response with HTTP logging
-                android.util.Log.d("ChatViewModel", "========== Calling generateAndLog ==========")
+                // Generate response
+                android.util.Log.d("ChatViewModel", "========== Calling generate ==========")
                 android.util.Log.d("ChatViewModel", "botMessageId: $botMessageId")
-                val response = responseGenerator.generateAndLog(request, botMessageId)
+                val response = responseGenerator.generate(request)
                 android.util.Log.d("ChatViewModel", "Response type: ${response::class.simpleName}")
                 if (response is Response.TextResponse) {
                     android.util.Log.d("ChatViewModel", "Tool calls in response: ${response.toolCalls?.size ?: 0}")
                 }
-                android.util.Log.d("ChatViewModel", "========== generateAndLog completed ==========")
+                android.util.Log.d("ChatViewModel", "========== generate completed ==========")
 
                 // Handle tool calls if present
                 var finalResponse = response
                 if (response is Response.TextResponse && !response.toolCalls.isNullOrEmpty()) {
-                    finalResponse = handleToolCallsAndContinue(response, response.toolCalls)
+                    android.util.Log.d("ChatViewModel", "Found ${response.toolCalls?.size} tool calls, executing...")
+                    finalResponse = handleToolCallsAndContinue(response, response.toolCalls, intentResult, role)
+                    android.util.Log.d("ChatViewModel", "Tool calls execution done, finalResponse text: ${(finalResponse as? Response.TextResponse)?.text?.take(100)}")
                 }
 
-                // Add bot response to UI
-                val botMessage = messageFromResponse(finalResponse, botMessageId)
-                android.util.Log.d("ChatViewModel", "Bot message type: ${botMessage.type}, imageUrl: ${botMessage.imageUrl}")
-                _uiState.update {
-                    it.copy(
-                        messages = it.messages + botMessage,
-                        isLoading = false,
-                        isTyping = false,
-                        isGeneratingImage = false,
-                        currentToolCalls = emptyList()  // Clear tool calls after done
-                    )
+                // 处理文本响应：按句子分割成多个消息气泡，逐个显示
+                // 注意：ImageResponse 需要单独处理，不放入 responseText 以免创建 TEXT 类型消息
+                val responseText = when (finalResponse) {
+                    is Response.TextResponse -> finalResponse.text
+                    is Response.EmojiResponse -> finalResponse.emojis.joinToString("")
+                    else -> null
                 }
 
-                // Persist bot response message
-                saveMessage(botMessage)
-
-                // Store bot message with the same ID used for logging
-                val botMsg = Message(
-                    id = botMessageId,
+                // 记录对话上下文
+                chatLogger.logConversationContext(
                     sessionId = sessionId,
-                    sender = Sender.BOT,
-                    type = MessageType.TEXT,
-                    content = when (finalResponse) {
-                        is Response.TextResponse -> finalResponse.text
-                        is Response.ImageResponse -> "[图片] ${finalResponse.imageUrl}"
-                        is Response.EmojiResponse -> finalResponse.emojis.joinToString("")
-                        else -> "[响应]"
-                    },
-                    timestamp = System.currentTimeMillis()
+                    messages = _uiState.value.messages,
+                    intent = intentResult.intent,
+                    botEmotionState = botEmotionManager.getCurrentState().toString(),
+                    userEmotionState = userEmotionState.getEmotionLabel()
                 )
-                if (sessionId.isNotEmpty()) {
-                    val userNickname = preferencesStorage.userNickname ?: "用户"
-                    val botName = roleManager.getActiveRole()?.name ?: "助手"
-                    slidingWindowMemory.remember(botMsg)
-                    // Bot messages are part of conversation, use CHAT intent for memory extraction
-                    viewModelScope.launch {
-                        contextManager.rememberWithKG(sessionId, botMsg, IntentType.CHAT, userNickname, botName)
+
+                // 记录LLM响应
+                val hasToolCalls = finalResponse is Response.TextResponse && !finalResponse.toolCalls.isNullOrEmpty()
+                val toolCallsCount = (finalResponse as? Response.TextResponse)?.toolCalls?.size ?: 0
+                chatLogger.logLLMResponse(responseText ?: "", hasToolCalls, toolCallsCount)
+
+                // 处理 ImageResponse - 直接创建 IMAGE 类型消息
+                if (finalResponse is Response.ImageResponse) {
+                    val botMessage = messageFromResponse(finalResponse, botMessageId)
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + botMessage,
+                            isLoading = false,
+                            isTyping = false,
+                            isGeneratingImage = false,
+                            currentToolCalls = emptyList()
+                        )
                     }
+                    saveMessage(botMessage)
+
+                    // 存入记忆
+                    if (sessionId.isNotEmpty()) {
+                        val botMsg = Message(
+                            id = botMessageId,
+                            sessionId = sessionId,
+                            sender = Sender.BOT,
+                            type = MessageType.IMAGE,
+                            content = "图片",
+                            timestamp = System.currentTimeMillis()
+                        )
+                        slidingWindowMemory.remember(botMsg)
+                    }
+                } else if (responseText != null) {
+                    // 按句子分割
+                    val sentences = splitIntoSentences(responseText)
+                    android.util.Log.d("ChatViewModel", "Split response into ${sentences.size} sentences")
+
+                    // 先添加第一个句子
+                    val firstMsg = ChatUiMessage(
+                        id = botMessageId,
+                        sender = Sender.BOT,
+                        type = "TEXT",
+                        content = sentences.firstOrNull() ?: "",
+                        timestamp = System.currentTimeMillis()
+                    )
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + firstMsg,
+                            isLoading = false,
+                            isTyping = true,
+                            isGeneratingImage = false,
+                            currentToolCalls = emptyList()
+                        )
+                    }
+                    saveMessage(firstMsg)
+
+                    // 逐个显示剩余句子，每隔100ms添加一个
+                    sentences.drop(1).forEachIndexed { index, sentence ->
+                        delay(100)
+                        val msgId = UUID.randomUUID().toString()
+                        val msg = ChatUiMessage(
+                            id = msgId,
+                            sender = Sender.BOT,
+                            type = "TEXT",
+                            content = sentence,
+                            timestamp = System.currentTimeMillis()
+                        )
+                        _uiState.update {
+                            it.copy(messages = it.messages + msg)
+                        }
+                        saveMessage(msg)
+                    }
+
+                    // 所有句子显示完成
+                    _uiState.update {
+                        it.copy(
+                            isTyping = false,
+                            isWaitingForToolResults = false,
+                            currentToolCalls = emptyList()
+                        )
+                    }
+
+                    // 合并所有句子内容存入记忆
+                    val fullContent = sentences.joinToString("")
+                    val botMsg = Message(
+                        id = botMessageId,
+                        sessionId = sessionId,
+                        sender = Sender.BOT,
+                        type = MessageType.TEXT,
+                        content = fullContent,
+                        timestamp = System.currentTimeMillis()
+                    )
+                    if (sessionId.isNotEmpty()) {
+                        val userNickname = preferencesStorage.userNickname ?: "用户"
+                        val botName = roleManager.getActiveRole()?.name ?: "助手"
+                        slidingWindowMemory.remember(botMsg)
+                        viewModelScope.launch {
+                            contextManager.rememberWithKG(sessionId, botMsg, IntentType.CHAT, userNickname, botName)
+                        }
+                    }
+                } else {
+                    // 其他响应类型（VoiceResponse, MultiModalResponse, ErrorResponse）直接显示
+                    val botMessage = messageFromResponse(finalResponse, botMessageId)
+                    _uiState.update {
+                        it.copy(
+                            messages = it.messages + botMessage,
+                            isLoading = false,
+                            isTyping = false,
+                            isGeneratingImage = false,
+                            currentToolCalls = emptyList()
+                        )
+                    }
+                    saveMessage(botMessage)
                 }
 
                 // Show notification for final response (only when app is in background)
@@ -449,24 +576,114 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
+     * Split text into sentences by delimiters: 。！？……；：,.!?:
+     * 【】和（）成对出现，不会单独分割
+     * 注意：逗号（，）和顿号（、）不作为分隔符
+     */
+    private fun splitIntoSentences(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+
+        val sentences = mutableListOf<String>()
+        val singleDelimiters = setOf('。', '！', '？', '；', '：', '!', '?', ':', '\n')
+        // 中文省略号 … (U+2026)
+        val chineseEllipsis = '…'
+        val bracketPairs = mapOf('【' to '】', '（' to '）')
+        val sb = StringBuilder()
+        var i = 0
+
+        while (i < text.length) {
+            val char = text[i]
+
+            // 处理英文省略号 ... - 不分句，直接追加到当前句子
+            if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
+                sb.append(char)
+                sb.append(char)
+                sb.append(char)
+                i += 3
+                continue
+            }
+
+            // 检查是否是成对括号的开头
+            if (char in bracketPairs.keys) {
+                sb.append(char)
+                val closingBracket = bracketPairs[char]!!
+                i++
+                // 收集到对应的闭括号
+                while (i < text.length) {
+                    val c = text[i]
+                    sb.append(c)
+                    if (c == closingBracket) {
+                        break
+                    }
+                    i++
+                }
+                // 把括号对作为一句
+                val sentence = sb.toString().trim()
+                if (sentence.isNotEmpty()) {
+                    sentences.add(sentence)
+                }
+                sb.clear()
+                i++
+                continue
+            }
+
+            sb.append(char)
+
+            // 检查是否是单字符分隔符（不包括逗号和顿号）
+            if (char in singleDelimiters || char == chineseEllipsis) {
+                val sentence = sb.toString().trim()
+                if (sentence.isNotEmpty()) {
+                    sentences.add(sentence)
+                }
+                sb.clear()
+            }
+            i++
+        }
+
+        // 处理剩余的文本
+        val remaining = sb.toString().trim()
+        if (remaining.isNotEmpty()) {
+            sentences.add(remaining)
+        }
+
+        return sentences
+    }
+
+    /**
      * Handle MCP tool calls and continue response generation
      */
     private suspend fun handleToolCallsAndContinue(
         response: Response.TextResponse,
-        toolCalls: List<ResponseToolCall>
+        toolCalls: List<ResponseToolCall>,
+        intentResult: IntentResult,
+        activeRole: BotRole
     ): Response.TextResponse {
         val toolCallInfos = mutableListOf<ToolCallInfo>()
 
         // Show tool calls in UI
         _uiState.update {
-            it.copy(currentToolCalls = toolCalls.map { tc ->
-                ToolCallInfo(
-                    id = tc.id,
-                    name = tc.name,
-                    arguments = tc.arguments,
-                    isLoading = true
-                )
-            })
+            it.copy(
+                currentToolCalls = toolCalls.map { tc ->
+                    ToolCallInfo(
+                        id = tc.id,
+                        name = tc.name,
+                        arguments = tc.arguments,
+                        isLoading = true
+                    )
+                },
+                isWaitingForToolResults = true
+            )
+        }
+        android.util.Log.d("ChatViewModel", "handleToolCallsAndContinue: currentToolCalls set to ${toolCalls.size} items, isWaitingForToolResults=true")
+
+        // 记录工具调用开始日志
+        toolCalls.forEach { tc ->
+            val args = try {
+                com.google.gson.Gson().fromJson(tc.arguments, Map::class.java) as? Map<String, Any?>
+            } catch (e: Exception) {
+                emptyMap<String, Any?>()
+            }
+            chatLogger.logToolCallStart(tc.name, args ?: emptyMap())
         }
 
         // Get AndroidToolCenter instance
@@ -477,6 +694,7 @@ class ChatViewModel @Inject constructor(
         for (tc in toolCalls) {
             // Check if it's a device control tool
             val isDeviceControlTool = tc.name in com.example.chat.infra.androidtool.DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            val args = com.google.gson.Gson().fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
 
             if (isDeviceControlTool) {
                 // Device control tool - use AndroidToolCenter with authorization
@@ -499,6 +717,10 @@ class ChatViewModel @Inject constructor(
                     }
 
                     results.add(tc.id to resultText)
+
+                    // 记录工具执行结果
+                    val isSuccess = toolResult is com.example.chat.infra.androidtool.ToolResult.Success
+                    chatLogger.logToolCallResult(tc.name, isSuccess, resultText)
 
                     // Update UI
                     _uiState.update { state ->
@@ -533,6 +755,7 @@ class ChatViewModel @Inject constructor(
             } else {
                 // MCP tool - use mcpManager
                 val serverId = findServerForTool(tc.name)
+                android.util.Log.d("ChatViewModel", "MCP tool ${tc.name}: serverId=$serverId")
                 if (serverId != null) {
                     try {
                         // Parse arguments
@@ -548,6 +771,9 @@ class ChatViewModel @Inject constructor(
                         }
 
                         results.add(tc.id to resultText)
+
+                        // 记录MCP工具执行结果
+                        chatLogger.logToolCallResult(tc.name, result.success, resultText)
 
                         // Update UI
                         _uiState.update { state ->
@@ -585,17 +811,54 @@ class ChatViewModel @Inject constructor(
             }
         }
 
-        // Build tool result message for UI
-        val toolResultText = buildString {
-            append("🔧 工具调用结果:\n")
-            for ((id, result) in results) {
-                val tc = toolCalls.find { it.id == id }
-                append("• ${tc?.name}: $result\n")
+        // 记录批量工具调用结果
+        chatLogger.logToolCallsBatch(results)
+
+        // Collect tool results for LLM follow-up
+        val toolResultsWithResults = results.map { (id, resultText) ->
+            ResponseToolCall(
+                id = id,
+                name = toolCalls.find { it.id == id }?.name ?: "",
+                arguments = toolCalls.find { it.id == id }?.arguments ?: "{}",
+                result = resultText
+            )
+        }
+
+        // Send tool results back to LLM to get final response
+        val responseId = (response as? Response.TextResponse)?.metadata?.responseId ?: ""
+        if (responseId.isNotEmpty()) {
+            try {
+                val finalResponseText = responseGenerator.generateWithToolResults(
+                    previousResponseId = responseId,
+                    toolResults = toolResultsWithResults,
+                    intent = intentResult,
+                    role = activeRole,
+                    context = ConversationContext(
+                        sessionId = sessionId,
+                        messages = emptyList(),
+                        longTermSummary = "",
+                        metadata = ContextMetadata()
+                    ),
+                    tools = mcpManager.getEnabledToolDefinitions(),
+                    executedToolsCollector = null,
+                    skipLogUpdate = false
+                )
+                // Return the final response with text from LLM
+                return if (finalResponseText is Response.TextResponse) {
+                    finalResponseText.copy(toolCalls = null) // Clear tool calls to avoid reprocessing
+                } else {
+                    finalResponseText as? Response.TextResponse ?: response
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("ChatViewModel", "generateWithToolResults failed: ${e.message}")
+                // Fall back to returning the original response
             }
         }
 
-        // Update the response text with tool results
-        return response.copy(text = response.text + "\n\n" + toolResultText)
+        // 注意：工具执行结果已经在 currentToolCalls 中显示
+        // Bot的回复保持原始的自然语言格式，不追加工具结果
+        // 这样用户看到的回复是"已经打开微信啦"而不是"🔧 工具调用结果: launchApp: true"
+        return response
     }
 
     /**
@@ -773,29 +1036,6 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    // Greeting responses based on user's greeting
-    private fun generateGreetingResponse(userText: String): String {
-        val trimmedText = userText.trim().lowercase()
-        return when {
-            trimmedText == "你好" || trimmedText == "您好" -> "嗨~ o(*￣▽￣*)ブ 你好呀！有什么想聊的吗？"
-            trimmedText == "你好呀" || trimmedText == "你好啊" -> "嘿嘿~ (≧◡≦) 很高兴见到你！今天心情怎么样？"
-            trimmedText == "嗨" || trimmedText == "嗨~" -> "嗨嗨~ (・ω・)ノ 欢迎回来！有什么需要帮忙的吗？"
-            trimmedText == "在吗" || trimmedText == "在不在" -> "在在在！ヾ(≧▽≦*)o 在的呢！想说些什么呀？"
-            trimmedText == "早上好" -> "早安呀~ ☀新的一天开始啦！要元气满满哦！"
-            trimmedText == "上午好" -> "上午好~ (๑•̀ㅂ•́)و✧ 工作顺利吗？加油！"
-            trimmedText == "中午好" -> "中午好~ (´▽｀) 吃午饭了吗？别饿着肚子哦~"
-            trimmedText == "下午好" -> "下午好~ (｡･ω･｡) 下午也要继续保持好状态！"
-            trimmedText == "晚上好" -> "晚上好~ 忙碌了一天，辛苦啦！"
-            trimmedText == "晚安" -> "晚安~ (๑˘ᵕ˘)zzZ 好梦哦，明天见！"
-            trimmedText == "哈喽" || trimmedText == "哈啰" -> "哈喽~ ٩(๑❛ᴗ❛๑)۶ 怎么了怎么了？"
-            trimmedText == "hello" || trimmedText == "hi" || trimmedText == "hey" -> "Hey hey! ヾ(•ω•`)o How can I help you today?"
-            trimmedText == "很高兴见到你" || trimmedText == "见到你很高兴" -> "嘿嘿，我也很高兴见到你！(≧◡≦) 我们开始聊天吧~"
-            trimmedText == "好久不见" -> "哇！好久不见！(*´▽`*) 最近怎么样？有没有什么有趣的事想分享？"
-            trimmedText == "拜拜" || trimmedText == "再见" || trimmedText == "下次见" || trimmedText == "回头见" -> "拜拜~ (｡･ω･｡)ﾉ♡ 有需要随时叫我哦！"
-            else -> "嗨~ o(*￣▽￣*)ブ 你好呀！想说些什么呢？"
-        }
-    }
-
     private fun messageFromResponse(response: Response, messageId: String): ChatUiMessage {
         return when (response) {
             is Response.TextResponse -> ChatUiMessage(
@@ -810,7 +1050,7 @@ class ChatViewModel @Inject constructor(
                 id = messageId,
                 sender = Sender.BOT,
                 type = "IMAGE",
-                content = "以下是根据您的描述生成的图片:\n\n${response.prompt}",
+                content = "图片",
                 timestamp = System.currentTimeMillis(),
                 imageUrl = response.imageUrl,
                 intent = response.metadata.intent
@@ -977,6 +1217,14 @@ class ChatViewModel @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("ChatViewModel", "Failed to save message: ${e.message}")
         }
+    }
+
+    /**
+     * 更新UI中的Bot情绪状态
+     */
+    private fun updateBotEmotionState() {
+        val emotionState = botEmotionManager.getCurrentState()
+        _uiState.update { it.copy(botEmotionState = emotionState) }
     }
 
     override fun onCleared() {

@@ -151,11 +151,10 @@ class TaskExecutor @Inject constructor(
             tools = enabledTools  // Inject MCP tools
         )
 
-        // 5. Call LLM using ResponseGenerator.generateAndLog (same as normal chat)
-        android.util.Log.d("TaskExecutor", "Calling ResponseGenerator.generateAndLog()...")
+        // 5. Call LLM using ResponseGenerator.generate (same as normal chat)
+        android.util.Log.d("TaskExecutor", "Calling ResponseGenerator.generate()...")
         return try {
-            val botMessageId = UUID.randomUUID().toString()
-            val response = responseGenerator.generateAndLog(request, botMessageId)
+            val response = responseGenerator.generate(request)
             android.util.Log.d("TaskExecutor", "ResponseGenerator returned: ${response::class.simpleName}")
 
             when (response) {

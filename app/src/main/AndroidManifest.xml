@@ -104,12 +104,6 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
-        <!-- Message Log Activity -->
-        <activity
-            android:name=".ui.log.MessageLogActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.chat.ChatActivity" />
-
         <!-- Calendar Activity -->
         <activity
             android:name=".ui.calendar.CalendarActivity"
@@ -176,6 +170,12 @@
         <!-- Task Rule List Activity -->
         <activity
             android:name=".ui.task.TaskRuleListActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Message Log Activity -->
+        <activity
+            android:name=".ui.log.MessageLogActivity"
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 

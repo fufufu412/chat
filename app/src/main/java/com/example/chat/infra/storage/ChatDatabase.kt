@@ -1,8 +1,10 @@
 package com.example.chat.infra.storage
 
 import android.content.Context
+import android.os.Parcelable
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.parcelize.Parcelize
 
 /**
  * Chat database for persisting messages and sessions
@@ -12,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
         MessageEntity::class,
         SessionEntity::class,
         RoleEntity::class,
-        MessageLogEntity::class,
         CalendarEventEntity::class,
         TaskRuleEntity::class,
         KnowledgeEntity::class,
@@ -29,9 +30,10 @@ import kotlinx.coroutines.flow.Flow
         MemoryPolicy::class,
         SharedMemory::class,
         EntityClusterRef::class,
-        FactClusterRef::class
+        FactClusterRef::class,
+        MessageLogEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -39,7 +41,6 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun sessionDao(): SessionDao
     abstract fun roleDao(): RoleDao
-    abstract fun messageLogDao(): MessageLogDao
     abstract fun calendarEventDao(): CalendarEventDao
     abstract fun taskRuleDao(): TaskRuleDao
     abstract fun knowledgeEntityDao(): KnowledgeEntityDao
@@ -55,6 +56,7 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun memoryClusterDao(): MemoryClusterDao
     abstract fun memoryPolicyDao(): MemoryPolicyDao
     abstract fun sharedMemoryDao(): SharedMemoryDao
+    abstract fun messageLogDao(): MessageLogDao
 }
 
 /**
@@ -200,72 +202,6 @@ interface RoleDao {
 
     @Query("DELETE FROM roles WHERE id = :roleId AND isDefault = 0")
     suspend fun deleteRoleById(roleId: String): Int
-}
-
-/**
- * Message log entity - stores HTTP request/response logs for each bot message
- */
-@Entity(
-    tableName = "message_logs",
-    indices = [Index("messageId")]
-)
-data class MessageLogEntity(
-    @PrimaryKey val id: String,
-    @ColumnInfo(name = "messageId") val messageId: String,
-    @ColumnInfo(name = "timestamp") val timestamp: Long,
-
-    // Request info
-    @ColumnInfo(name = "requestUrl") val requestUrl: String,
-    @ColumnInfo(name = "requestMethod") val requestMethod: String,
-    @ColumnInfo(name = "requestHeaders") val requestHeadersJson: String,
-    @ColumnInfo(name = "requestBody") val requestBody: String,
-
-    // Response info
-    @ColumnInfo(name = "responseStatusCode") val responseStatusCode: Int,
-    @ColumnInfo(name = "responseHeadersJson") val responseHeadersJson: String,
-    @ColumnInfo(name = "responseBody") val responseBody: String,
-
-    // Processing info
-    @ColumnInfo(name = "intentType") val intentType: String,
-    @ColumnInfo(name = "modelUsed") val modelUsed: String,
-    @ColumnInfo(name = "processingTimeMs") val processingTimeMs: Long,
-    @ColumnInfo(name = "tokensUsed") val tokensUsed: Int,
-
-    // Tool calls (serialized as JSON array)
-    @ColumnInfo(name = "toolCallsJson") val toolCallsJson: String?
-)
-
-/**
- * Message Log DAO
- */
-@Dao
-interface MessageLogDao {
-    @Query("SELECT * FROM message_logs WHERE messageId = :messageId ORDER BY timestamp ASC")
-    suspend fun getLogsByMessage(messageId: String): List<MessageLogEntity>
-
-    @Query("SELECT * FROM message_logs WHERE messageId = :messageId ORDER BY timestamp ASC")
-    fun getLogsByMessageFlow(messageId: String): Flow<List<MessageLogEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLog(log: MessageLogEntity)
-
-    @Query("SELECT COUNT(*) FROM message_logs")
-    suspend fun getLogCount(): Int
-
-    @Query("SELECT * FROM message_logs ORDER BY timestamp DESC LIMIT 10")
-    suspend fun getRecentLogs(): List<MessageLogEntity>
-
-    @Delete
-    suspend fun deleteLog(log: MessageLogEntity)
-
-    @Query("DELETE FROM message_logs WHERE messageId = :messageId")
-    suspend fun deleteLogsByMessage(messageId: String)
-
-    @Query("DELETE FROM message_logs WHERE timestamp < :olderThan")
-    suspend fun deleteOldLogs(olderThan: Long)
-
-    @Query("DELETE FROM message_logs")
-    suspend fun deleteAllLogs()
 }
 
 /**
@@ -545,4 +481,71 @@ interface SharedMemoryDao {
 
     @Query("DELETE FROM kg_shared_memories WHERE originalSessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
+}
+
+/**
+ * Message Log Entity - stores HTTP request/response logs for debugging
+ */
+@Entity(
+    tableName = "message_logs",
+    indices = [Index("messageId")]
+)
+@Parcelize
+data class MessageLogEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "messageId") val messageId: String,
+    @ColumnInfo(name = "timestamp") val timestamp: Long,
+
+    // Request info
+    @ColumnInfo(name = "requestUrl") val requestUrl: String,
+    @ColumnInfo(name = "requestMethod") val requestMethod: String,
+    @ColumnInfo(name = "requestHeadersJson") val requestHeadersJson: String,
+    @ColumnInfo(name = "requestBody") val requestBody: String,
+
+    // Response info
+    @ColumnInfo(name = "responseStatusCode") val responseStatusCode: Int,
+    @ColumnInfo(name = "responseHeadersJson") val responseHeadersJson: String,
+    @ColumnInfo(name = "responseBody") val responseBody: String,
+
+    // Processing info
+    @ColumnInfo(name = "intentType") val intentType: String,
+    @ColumnInfo(name = "modelUsed") val modelUsed: String,
+    @ColumnInfo(name = "processingTimeMs") val processingTimeMs: Long,
+    @ColumnInfo(name = "tokensUsed") val tokensUsed: Int,
+
+    // Tool calls (serialized as JSON array)
+    @ColumnInfo(name = "toolCallsJson") val toolCallsJson: String?
+) : Parcelable
+
+/**
+ * Message Log DAO
+ */
+@Dao
+interface MessageLogDao {
+    @Query("SELECT * FROM message_logs WHERE messageId = :messageId ORDER BY timestamp ASC")
+    suspend fun getLogsByMessage(messageId: String): List<MessageLogEntity>
+
+    @Query("SELECT * FROM message_logs WHERE messageId = :messageId ORDER BY timestamp ASC")
+    fun getLogsByMessageFlow(messageId: String): Flow<List<MessageLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: MessageLogEntity)
+
+    @Query("SELECT COUNT(*) FROM message_logs")
+    suspend fun getLogCount(): Int
+
+    @Query("SELECT * FROM message_logs ORDER BY timestamp DESC LIMIT 10")
+    suspend fun getRecentLogs(): List<MessageLogEntity>
+
+    @Delete
+    suspend fun deleteLog(log: MessageLogEntity)
+
+    @Query("DELETE FROM message_logs WHERE messageId = :messageId")
+    suspend fun deleteLogsByMessage(messageId: String)
+
+    @Query("DELETE FROM message_logs WHERE timestamp < :olderThan")
+    suspend fun deleteOldLogs(olderThan: Long)
+
+    @Query("DELETE FROM message_logs")
+    suspend fun deleteAllLogs()
 }
