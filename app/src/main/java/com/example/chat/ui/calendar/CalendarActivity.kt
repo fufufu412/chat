@@ -3,6 +3,7 @@ package com.example.chat.ui.calendar
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
@@ -19,6 +20,7 @@ import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -126,6 +128,11 @@ class CalendarActivity : AppCompatActivity() {
         // FAB to add new reminder
         findViewById<FloatingActionButton>(R.id.fabAddReminder).setOnClickListener {
             showAddEventDialog()
+        }
+
+        // Upload itinerary button - 跳转到独立行程管理界面
+        findViewById<ImageButton>(R.id.btnUploadItinerary).setOnClickListener {
+            startActivity(android.content.Intent(this, ItineraryActivity::class.java))
         }
     }
 
