@@ -1,0 +1,122 @@
+package com.example.chat.ui.calendar
+
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.chat.infra.scheduler.EventEngine
+import com.example.chat.infra.scheduler.ItineraryDao
+import com.example.chat.infra.scheduler.ScheduleItemJsonConverter
+import com.example.chat.infra.scheduler.SyncResult
+import com.example.chat.infra.scheduler.model.ScheduleItem
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+
+/**
+ * ViewModel for Itinerary upload and management
+ */
+@HiltViewModel
+class ItineraryViewModel @Inject constructor(
+    private val eventEngine: EventEngine,
+    private val itineraryDao: ItineraryDao
+) : ViewModel() {
+
+    private val _selectedDate = MutableLiveData<LocalDate>(LocalDate.now())
+    val selectedDate: LiveData<LocalDate> = _selectedDate
+
+    private val _uploadState = MutableLiveData<UploadState>(UploadState.Idle)
+    val uploadState: LiveData<UploadState> = _uploadState
+
+    private val _parsedItems = MutableLiveData<List<ScheduleItem>>(emptyList())
+    val parsedItems: LiveData<List<ScheduleItem>> = _parsedItems
+
+    private val _syncResult = MutableLiveData<SyncResult?>()
+    val syncResult: LiveData<SyncResult?> = _syncResult
+
+    /**
+     * Set selected date for itinerary
+     */
+    fun setSelectedDate(date: LocalDate) {
+        _selectedDate.value = date
+    }
+
+    /**
+     * Upload and parse itinerary
+     * @param rawText Raw itinerary description from user
+     */
+    fun uploadItinerary(rawText: String) {
+        val date = _selectedDate.value ?: LocalDate.now()
+
+        viewModelScope.launch {
+            _uploadState.value = UploadState.Loading
+
+            try {
+                // 调用EventEngine解析并创建任务
+                val result = eventEngine.syncItinerary(rawText, date)
+                _syncResult.value = result
+
+                if (result.success) {
+                    // 获取解析出的items用于预览
+                    val itinerary = itineraryDao.getByDate(date.format(DateTimeFormatter.ISO_LOCAL_DATE))
+                    if (itinerary != null) {
+                        val items = com.example.chat.infra.scheduler.ScheduleItemJsonConverter
+                            .toScheduleItems(itinerary.scheduleItemsJson)
+                        _parsedItems.value = items
+                    }
+                    _uploadState.value = UploadState.Success(result)
+                } else {
+                    _uploadState.value = UploadState.Error(result.error ?: "解析失败")
+                }
+            } catch (e: Exception) {
+                _uploadState.value = UploadState.Error(e.message ?: "未知错误")
+            }
+        }
+    }
+
+    /**
+     * Get existing itinerary for a date
+     */
+    fun getItinerary(date: LocalDate, callback: (List<ScheduleItem>?) -> Unit) {
+        viewModelScope.launch {
+            val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val itinerary = itineraryDao.getByDate(dateStr)
+            if (itinerary != null) {
+                val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
+                callback(items)
+            } else {
+                callback(null)
+            }
+        }
+    }
+
+    /**
+     * Delete itinerary for a date
+     */
+    fun deleteItinerary(date: LocalDate, callback: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = eventEngine.deleteItinerary(date)
+            callback(result)
+        }
+    }
+
+    /**
+     * Reset upload state
+     */
+    fun resetState() {
+        _uploadState.value = UploadState.Idle
+        _syncResult.value = null
+    }
+}
+
+/**
+ * Upload state sealed class
+ */
+sealed class UploadState {
+    data object Idle : UploadState()
+    data object Loading : UploadState()
+    data class Success(val result: SyncResult) : UploadState()
+    data class Error(val message: String) : UploadState()
+}

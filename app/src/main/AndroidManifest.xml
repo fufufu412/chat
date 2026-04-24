@@ -110,6 +110,12 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
+        <!-- Itinerary Activity -->
+        <activity
+            android:name=".ui.calendar.ItineraryActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.calendar.CalendarActivity" />
+
         <!-- Reminder Management Activity -->
         <activity
             android:name=".ui.calendar.ReminderManagementActivity"
