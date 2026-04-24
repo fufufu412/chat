@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
-import android.widget.ImageButton
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -55,19 +54,19 @@ class ItineraryActivity : AppCompatActivity() {
 
     private val viewModel: ItineraryViewModel by viewModels()
 
-    // File picker result
+    // File picker result - 使用更简单的GetContent
     private val filePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.data?.let { uri ->
-                handleFileSelected(uri)
-            }
-        }
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let { handleFileSelected(it) }
     }
 
     // Current selected date
     private var selectedDate: LocalDate = LocalDate.now()
+
+    // For fragments to update UI
+    var pendingParsedItems: List<ScheduleItem> = emptyList()
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,10 +76,19 @@ class ItineraryActivity : AppCompatActivity() {
         initViews()
         setupViewPager()
         observeState()
+        updateDateDisplay()
     }
 
     private fun initViews() {
         binding.btnBack.setOnClickListener { finish() }
+
+        binding.btnSelectDate.setOnClickListener {
+            showDatePicker()
+        }
+
+        binding.cardDate.setOnClickListener {
+            showDatePicker()
+        }
     }
 
     private fun setupViewPager() {
@@ -100,7 +108,7 @@ class ItineraryActivity : AppCompatActivity() {
         viewModel.uploadState.observe(this) { state ->
             when (state) {
                 is UploadState.Loading -> {
-                    // Show loading in fragments if needed
+                    Snackbar.make(binding.root, "正在解析行程...", Snackbar.LENGTH_SHORT).show()
                 }
                 is UploadState.Success -> {
                     showSuccessAndFinish(state.result)
@@ -125,112 +133,104 @@ class ItineraryActivity : AppCompatActivity() {
         viewModel.resetState()
     }
 
+    private fun updateDateDisplay() {
+        val textView = binding.textSelectedDate
+        textView.text = if (selectedDate == LocalDate.now()) {
+            "今天"
+        } else {
+            selectedDate.format(DateTimeFormatter.ofPattern("yyyy年 MM月 dd日"))
+        }
+    }
+
     /**
      * Handle file selection from file picker
      */
-    fun handleFileSelected(uri: Uri) {
+    private fun handleFileSelected(uri: Uri) {
         try {
-            val contentResolver = contentResolver
-            val inputStream = contentResolver.openInputStream(uri)
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val reader = BufferedReader(InputStreamReader(inputStream))
+                val content = reader.readText()
 
-            if (inputStream == null) {
-                Snackbar.make(binding.root, "无法读取文件", Snackbar.LENGTH_SHORT).show()
-                return
-            }
+                val fileName = getFileName(uri)
 
-            val reader = BufferedReader(InputStreamReader(inputStream))
-            val content = reader.readText()
-            reader.close()
-
-            // Detect if it's ICS format
-            if (icsParser.isIcsFormat(content)) {
-                // Parse ICS
-                val items = icsParser.parse(content, selectedDate)
-                if (items.isEmpty()) {
-                    Snackbar.make(binding.root, "未能从文件中解析出日程", Snackbar.LENGTH_SHORT).show()
-                } else {
-                    // Show preview and confirm
-                    showPreviewDialog(items) {
-                        // User confirmed, import
-                        val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(items)
-                        viewModel.setSelectedDate(selectedDate)
-                        viewModel.uploadItinerary(jsonContent)
+                // Detect if it's ICS format
+                if (icsParser.isIcsFormat(content)) {
+                    // Parse ICS
+                    val items = icsParser.parse(content, selectedDate)
+                    if (items.isEmpty()) {
+                        Snackbar.make(binding.root, "未能从文件中解析出日程", Snackbar.LENGTH_SHORT).show()
+                    } else {
+                        pendingParsedItems = items
+                        // Switch to preview/confirm in fragment
+                        showPreviewDialog(fileName, items.size) {
+                            val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(items)
+                            viewModel.setSelectedDate(selectedDate)
+                            viewModel.uploadItinerary(jsonContent)
+                        }
                     }
+                } else {
+                    Snackbar.make(binding.root, "不支持的文件格式，请选择ICS文件", Snackbar.LENGTH_SHORT).show()
                 }
-            } else {
-                Snackbar.make(binding.root, "不支持的文件格式，请选择ICS文件", Snackbar.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
             Snackbar.make(binding.root, "读取文件失败：${e.message}", Snackbar.LENGTH_SHORT).show()
         }
     }
 
+    private fun getFileName(uri: Uri): String {
+        var name = "file"
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && nameIndex >= 0) {
+                name = cursor.getString(nameIndex)
+            }
+        }
+        return name
+    }
+
     /**
      * Show preview dialog before importing
      */
-    private fun showPreviewDialog(items: List<ScheduleItem>, onConfirm: () -> Unit) {
-        val dateFormatter = DateTimeFormatter.ofPattern("MM月dd日 HH:mm")
-
-        val itemStrings = items.map { item ->
-            "${item.datetime.format(dateFormatter)} - ${item.activity}"
-        }.toTypedArray()
-
+    private fun showPreviewDialog(fileName: String, itemCount: Int, onConfirm: () -> Unit) {
         MaterialAlertDialogBuilder(this, R.style.PixelDialog)
-            .setTitle("即将导入 ${items.size} 个日程")
-            .setItems(itemStrings) { _, _ -> }
+            .setTitle("即将导入 $fileName")
+            .setMessage("共找到 $itemCount 个日程，是否确认导入？")
             .setPositiveButton("确认导入") { _, _ -> onConfirm() }
             .setNegativeButton("取消", null)
             .show()
     }
 
     /**
-     * Open file picker
+     * Open file picker - 简化版本
      */
     fun openFilePicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
-                "text/calendar",
-                "application/x-ics",
-                "text/plain"
-            ))
+        try {
+            filePickerLauncher.launch("text/*")
+        } catch (e: Exception) {
+            Snackbar.make(binding.root, "无法打开文件选择器", Snackbar.LENGTH_SHORT).show()
         }
-        filePickerLauncher.launch(intent)
-    }
-
-    /**
-     * Get current selected date
-     */
-    fun getSelectedDate(): LocalDate = selectedDate
-
-    /**
-     * Set selected date
-     */
-    fun setSelectedDate(date: LocalDate) {
-        selectedDate = date
     }
 
     /**
      * Show date picker
      */
-    fun showDatePicker(currentDate: LocalDate = selectedDate, onDateSelected: (LocalDate) -> Unit) {
+    private fun showDatePicker() {
         val datePicker = MaterialDatePicker.Builder.datePicker()
             .setTitleText("选择行程日期")
             .setSelection(
-                if (currentDate == LocalDate.now()) {
+                if (selectedDate == LocalDate.now()) {
                     MaterialDatePicker.todayInUtcMilliseconds()
                 } else {
-                    currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    selectedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 }
             )
             .build()
 
         datePicker.addOnPositiveButtonClickListener { selection ->
-            val date = Instant.ofEpochMilli(selection)
+            selectedDate = Instant.ofEpochMilli(selection)
                 .atZone(ZoneId.systemDefault())
                 .toLocalDate()
-            onDateSelected(date)
+            updateDateDisplay()
         }
 
         datePicker.show(supportFragmentManager, "DATE_PICKER")
@@ -246,6 +246,18 @@ class ItineraryActivity : AppCompatActivity() {
         }
         viewModel.setSelectedDate(selectedDate)
         viewModel.uploadItinerary(text)
+    }
+
+    /**
+     * Get current selected date
+     */
+    fun getSelectedDate(): LocalDate = selectedDate
+
+    /**
+     * Clear pending parsed items (called from fragments)
+     */
+    fun clearPendingParsedItems() {
+        pendingParsedItems = emptyList()
     }
 
     /**
@@ -272,41 +284,17 @@ class ItineraryActivity : AppCompatActivity() {
  */
 class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
 
-    private var selectedDate: LocalDate = LocalDate.now()
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val activity = requireActivity() as ItineraryActivity
 
-        updateDateDisplay(view, selectedDate)
-
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSelectDate)
-            .setOnClickListener {
-                activity.showDatePicker(selectedDate) { date ->
-                    selectedDate = date
-                    activity.setSelectedDate(date)
-                    updateDateDisplay(view, date)
-                }
-            }
-
         view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnParse)
             .setOnClickListener {
                 val text = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editItinerary)
-                    .text?.toString() ?: ""
+                    ?.text?.toString() ?: ""
                 activity.parseItinerary(text)
             }
-    }
-
-    private fun updateDateDisplay(view: View, date: LocalDate) {
-        val textView = view.findViewById<TextView>(R.id.textSelectedDate)
-        val dateFormatter = DateTimeFormatter.ofPattern("yyyy年 MM月 dd日")
-
-        textView.text = if (date == LocalDate.now()) {
-            "今天"
-        } else {
-            date.format(dateFormatter)
-        }
     }
 }
 
@@ -315,59 +303,42 @@ class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
  */
 class FileImportFragment : Fragment(R.layout.fragment_itinerary_file_import) {
 
-    private var selectedDate: LocalDate = LocalDate.now()
-    private var parsedItems: List<ScheduleItem> = emptyList()
+    private var selectedFileName: String = ""
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val activity = requireActivity() as ItineraryActivity
 
-        updateDateDisplay(view, selectedDate)
-
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSelectDate)
-            .setOnClickListener {
-                activity.showDatePicker(selectedDate) { date ->
-                    selectedDate = date
-                    activity.setSelectedDate(date)
-                    updateDateDisplay(view, date)
-                }
-            }
-
         view.findViewById<View>(R.id.cardFileImport).setOnClickListener {
             activity.openFilePicker()
         }
 
-        view.findViewById<ImageButton>(R.id.btnClearFile).setOnClickListener {
+        view.findViewById<android.widget.ImageButton>(R.id.btnClearFile).setOnClickListener {
             clearFileSelection(view)
         }
 
         view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnImport)
             .setOnClickListener {
-                if (parsedItems.isNotEmpty()) {
-                    val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(parsedItems)
+                val items = activity.pendingParsedItems
+                if (items.isNotEmpty()) {
+                    val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(items)
                     activity.parseItinerary(jsonContent)
                 }
             }
     }
 
-    private fun updateDateDisplay(view: View, date: LocalDate) {
-        val textView = view.findViewById<TextView>(R.id.textSelectedDate)
-        textView.text = if (date == LocalDate.now()) {
-            "今天"
-        } else {
-            date.format(DateTimeFormatter.ofPattern("yyyy年 MM月 dd日"))
-        }
-    }
-
     private fun clearFileSelection(view: View) {
-        parsedItems = emptyList()
+        activity?.let { act ->
+            (act as ItineraryActivity).clearPendingParsedItems()
+        }
         view.findViewById<View>(R.id.cardFileImport).visibility = View.VISIBLE
         view.findViewById<View>(R.id.cardSelectedFile).visibility = View.GONE
         view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnImport).isEnabled = false
     }
 
-    private fun updateFileSelection(view: View, fileName: String, itemCount: Int) {
+    fun updateFileSelection(view: View, fileName: String, itemCount: Int) {
+        selectedFileName = fileName
         view.findViewById<View>(R.id.cardFileImport).visibility = View.GONE
         view.findViewById<View>(R.id.cardSelectedFile).visibility = View.VISIBLE
         view.findViewById<TextView>(R.id.textFileName).text = fileName
@@ -485,27 +456,25 @@ class ItineraryHistoryAdapter(
         val itinerary = getItem(position)
         val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
 
-        // Format date
         val date = try {
             LocalDate.parse(itinerary.date, DateTimeFormatter.ISO_LOCAL_DATE)
         } catch (e: Exception) {
             null
         }
 
-        holder.textDate.text = if (date == LocalDate.now()) {
-            "今天"
-        } else if (date == LocalDate.now().plusDays(1)) {
-            "明天"
-        } else {
-            date?.format(DateTimeFormatter.ofPattern("yyyy年 MM月 dd日")) ?: itinerary.date
+        holder.textDate.text = when (date) {
+            LocalDate.now() -> "今天"
+            LocalDate.now().plusDays(1) -> "明天"
+            LocalDate.now().minusDays(1) -> "昨天"
+            else -> date?.format(DateTimeFormatter.ofPattern("yyyy年 MM月 dd日")) ?: itinerary.date
         }
 
         holder.textItemCount.text = "${items.size}项"
 
         holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnView)
-            .setOnClickListener { onViewClick(itinerary) }
+            ?.setOnClickListener { onViewClick(itinerary) }
 
         holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnDelete)
-            .setOnClickListener { onDeleteClick(itinerary) }
+            ?.setOnClickListener { onDeleteClick(itinerary) }
     }
 }
