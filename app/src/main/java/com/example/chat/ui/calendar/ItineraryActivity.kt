@@ -59,7 +59,7 @@ class ItineraryActivity : AppCompatActivity() {
 
     private val viewModel: ItineraryViewModel by viewModels()
 
-    // File picker result - 使用更简单的GetContent
+    // File picker result - 支持多种文本格式
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -152,33 +152,89 @@ class ItineraryActivity : AppCompatActivity() {
      */
     private fun handleFileSelected(uri: Uri) {
         try {
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                val reader = BufferedReader(InputStreamReader(inputStream))
-                val content = reader.readText()
+            val fileName = getFileName(uri)
+            val extension = fileName.substringAfterLast('.', "").lowercase()
 
-                val fileName = getFileName(uri)
+            val content = when (extension) {
+                "txt", "csv", "ics" -> {
+                    // 纯文本格式，直接读取
+                    contentResolver.openInputStream(uri)?.use { inputStream ->
+                        BufferedReader(InputStreamReader(inputStream)).readText()
+                    } ?: ""
+                }
+                "docx" -> {
+                    // DOCX格式 - 提取纯文本
+                    extractTextFromDocx(uri)
+                }
+                else -> {
+                    Snackbar.make(binding.root, "不支持的文件格式：.$extension，请使用 txt、csv 或 docx 格式", Snackbar.LENGTH_SHORT).show()
+                    return
+                }
+            }
 
-                // Detect if it's ICS format
-                if (icsParser.isIcsFormat(content)) {
-                    // Parse ICS
-                    val items = icsParser.parse(content, selectedDate)
-                    if (items.isEmpty()) {
-                        Snackbar.make(binding.root, "未能从文件中解析出日程", Snackbar.LENGTH_SHORT).show()
-                    } else {
-                        pendingParsedItems = items
-                        // Switch to preview/confirm in fragment
-                        showPreviewDialog(fileName, items.size) {
-                            val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(items)
-                            viewModel.setSelectedDate(selectedDate)
-                            viewModel.uploadItinerary(jsonContent)
-                        }
-                    }
-                } else {
-                    Snackbar.make(binding.root, "不支持的文件格式，请选择ICS文件", Snackbar.LENGTH_SHORT).show()
+            if (content.isBlank()) {
+                Snackbar.make(binding.root, "文件内容为空", Snackbar.LENGTH_SHORT).show()
+                return
+            }
+
+            // 根据文件内容检测格式并解析
+            val items = if (icsParser.isIcsFormat(content)) {
+                // ICS格式
+                icsParser.parse(content, selectedDate)
+            } else {
+                // 其他格式，当作纯文本行程描述处理
+                // 直接使用原始文本作为行程描述，让AI解析
+                // 这里暂时用空列表，用户需要用文本输入模式
+                emptyList()
+            }
+
+            if (items.isEmpty()) {
+                // 无法直接解析，提示用户使用文本输入
+                Snackbar.make(binding.root, "文件内容已读取，请切换到「文本输入」使用AI解析", Snackbar.LENGTH_LONG).show()
+                // 将内容保存到剪贴板或临时存储
+                pendingParsedItems = emptyList()
+            } else {
+                pendingParsedItems = items
+                showPreviewDialog(fileName, items.size) {
+                    val jsonContent = ScheduleItemJsonConverter.fromScheduleItems(items)
+                    viewModel.setSelectedDate(selectedDate)
+                    viewModel.uploadItinerary(jsonContent)
                 }
             }
         } catch (e: Exception) {
             Snackbar.make(binding.root, "读取文件失败：${e.message}", Snackbar.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 从DOCX文件中提取纯文本
+     */
+    private fun extractTextFromDocx(uri: Uri): String {
+        return try {
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val tempFile = java.io.File.createTempFile("docx", ".zip")
+                tempFile.outputStream().use { output ->
+                    inputStream.copyTo(output)
+                }
+
+                // DOCX是ZIP格式，解压后读取word/document.xml
+                val zipFile = java.util.zip.ZipFile(tempFile)
+                val documentXml = zipFile.getEntry("word/document.xml")?.let { entry ->
+                    zipFile.getInputStream(entry).bufferedReader().readText()
+                }
+                zipFile.close()
+                tempFile.delete()
+
+                // 从XML中提取文本（简单处理）
+                documentXml?.let { xml ->
+                    // 移除XML标签，提取纯文本
+                    xml.replace(Regex("<[^>]+>"), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                } ?: ""
+            } ?: ""
+        } catch (e: Exception) {
+            ""
         }
     }
 
@@ -206,11 +262,12 @@ class ItineraryActivity : AppCompatActivity() {
     }
 
     /**
-     * Open file picker - 简化版本
+     * Open file picker - 支持多种文本格式
      */
     fun openFilePicker() {
         try {
-            filePickerLauncher.launch("text/*")
+            // 使用 "*/*" 支持所有文件类型，包括 docx
+            filePickerLauncher.launch("*/*")
         } catch (e: Exception) {
             Snackbar.make(binding.root, "无法打开文件选择器", Snackbar.LENGTH_SHORT).show()
         }

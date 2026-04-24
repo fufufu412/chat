@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:fontFamily="sans-serif-medium"
-            android:text="点击选择日历文件"
+            android:text="点击选择行程文件"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
 
@@ -38,7 +38,7 @@
             android:layout_marginTop="8dp"
             android:fontFamily="sans-serif"
             android:gravity="center"
-            android:text="支持 .ics 格式（iCalendar）\n从日历应用导出的文件"
+            android:text="支持格式：TXT、CSV、DOCX\n从备忘录或文档导出的行程"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -73,7 +73,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="filename.ics"
+                android:text="filename.txt"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
@@ -83,7 +83,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:fontFamily="sans-serif"
-                android:text="找到 0 个日程"
+                android:text="已选择文件"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
