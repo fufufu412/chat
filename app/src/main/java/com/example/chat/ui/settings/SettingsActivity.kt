@@ -132,11 +132,6 @@ class SettingsActivity : AppCompatActivity() {
             // Display provider info
             textCurrentModel.text = "$currentModelId @ ${getProviderDisplayName(currentProvider)}"
 
-            // API Key (show provider-specific first, fallback to generic)
-            val apiKey = secureStorage.getModelApiKey(currentProvider)
-                ?: secureStorage.getApiKey()
-            editApiKey.setText(apiKey ?: "")
-
             // Update params summary
             updateParamsSummary()
 
@@ -261,16 +256,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.apply {
             // Load max recursions display
             updateMaxRecursionsDisplay()
-
-            // Save API Key (save to both generic and provider-specific)
-            btnSaveApiKey.setOnClickListener {
-                val apiKey = editApiKey.text.toString()
-                // Save to generic key (for backward compatibility)
-                secureStorage.storeApiKey(apiKey)
-                // Also save to provider-specific key
-                secureStorage.storeModelApiKey(currentProvider, apiKey)
-                showToast("API Key已保存")
-            }
 
             // Memory API URL
             btnSaveMemoryApiUrl.setOnClickListener {
@@ -609,10 +594,6 @@ class SettingsActivity : AppCompatActivity() {
             preferencesStorage.currentModelId = currentModelId
 
             binding.textCurrentModel.text = "$currentModelId @ ${selected.name}"
-
-            // Load API key for this provider
-            val apiKey = secureStorage.getModelApiKey(currentProvider)
-            binding.editApiKey.setText(apiKey ?: "")
 
             // 跳转到模型配置弹窗
             showModelConfigDialog()

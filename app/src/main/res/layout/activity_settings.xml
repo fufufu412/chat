@@ -87,53 +87,6 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- API Key 卡片 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/settings_card_bg"
-                android:elevation="2dp"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="API Key"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp" />
-
-                <EditText
-                    android:id="@+id/editApiKey"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/miku_input_modern"
-                    android:fontFamily="sans-serif"
-                    android:hint="输入 API Key"
-                    android:inputType="textPassword"
-                    android:paddingHorizontal="16dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_hint"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/btnSaveApiKey"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/miku_button_modern"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:padding="14dp"
-                    android:text="保存 API Key"
-                    android:textColor="@color/button_text"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
             <!-- 生成参数 -->
             <LinearLayout
                 android:layout_width="match_parent"
