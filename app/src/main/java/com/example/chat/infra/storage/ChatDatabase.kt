@@ -35,7 +35,7 @@ import kotlinx.parcelize.Parcelize
         // 行程实体
         com.example.chat.infra.scheduler.ItineraryEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

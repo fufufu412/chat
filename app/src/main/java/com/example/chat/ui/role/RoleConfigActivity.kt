@@ -316,6 +316,16 @@ class RoleConfigActivity : AppCompatActivity() {
             startActivity(Intent(this, com.example.chat.ui.task.TaskRuleListActivity::class.java))
         }
 
+        // 行程管理
+        meBinding.menuItinerary.setOnClickListener {
+            startActivity(Intent(this, com.example.chat.ui.calendar.ItineraryActivity::class.java))
+        }
+
+        // AI今日行程
+        meBinding.menuAIDailyItinerary.setOnClickListener {
+            startActivity(Intent(this, com.example.chat.ui.calendar.AIDailyItineraryActivity::class.java))
+        }
+
         // 设置
         meBinding.menuSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))

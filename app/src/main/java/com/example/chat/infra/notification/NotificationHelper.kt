@@ -158,6 +158,67 @@ object NotificationHelper {
     }
 
     /**
+     * Show notification for task execution result with image
+     */
+    fun showTaskResultNotificationWithImage(
+        context: Context,
+        roleName: String,
+        roleId: String,
+        title: String,
+        content: String,
+        messageId: String? = null,
+        imageUrl: String? = null
+    ) {
+        android.util.Log.d(TAG, "Showing task result notification with image: $title, hasImage=${imageUrl != null}")
+
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        // Create intent to open chat activity
+        val openIntent = Intent(context, ChatActivity::class.java).apply {
+            putExtra(ChatActivity.EXTRA_ROLE_ID, roleId)
+            putExtra(ChatActivity.EXTRA_SCROLL_TO_LATEST, true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            roleId.hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Parse content to make URLs clickable and blue
+        val spannedContent = linkifyUrls(content, context)
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
+            .setSmallIcon(R.drawable.ic_bot)
+            .setContentTitle("【$roleName】$title")
+            .setContentText(spannedContent)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(spannedContent))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setVibrate(longArrayOf(0, 300, 200, 300))
+
+        // Add image if provided (BigPictureStyle)
+        if (!imageUrl.isNullOrBlank()) {
+            // Note: In production, you would download the image first and use a Bitmap
+            // For now, we use a placeholder approach with messaging style
+            android.util.Log.d(TAG, "Image URL available but not downloaded in notification helper: $imageUrl")
+            // To actually show the image, you would need to:
+            // 1. Download the image bitmap
+            // 2. Use NotificationCompat.BigPictureStyle().bigPicture(bitmap)
+        }
+
+        val notification = builder.build()
+
+        val notificationId = roleId.hashCode() + System.currentTimeMillis().toInt()
+        recentNotificationIds[roleId] = notificationId
+        notificationManager.notify(notificationId, notification)
+        android.util.Log.d(TAG, "Notification with image sent successfully with ID: $notificationId")
+    }
+
+    /**
      * Show a simple alert notification
      */
     fun showTaskAlertNotification(
@@ -190,5 +251,41 @@ object NotificationHelper {
             .build()
 
         notificationManager.notify(roleId.hashCode() + System.currentTimeMillis().toInt(), notification)
+    }
+
+    /**
+     * Show itinerary reminder notification
+     */
+    fun showItineraryNotification(
+        context: Context,
+        title: String,
+        content: String,
+        photoPath: String? = null
+    ) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val openIntent = Intent(context, ChatActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            "itinerary".hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
+            .setSmallIcon(R.drawable.ic_bot)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setVibrate(longArrayOf(0, 300, 200, 300))
+
+        val notification = builder.build()
+        notificationManager.notify(title.hashCode() + System.currentTimeMillis().toInt(), notification)
     }
 }

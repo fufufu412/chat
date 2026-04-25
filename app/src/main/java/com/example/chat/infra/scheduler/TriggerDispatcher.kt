@@ -33,6 +33,21 @@ class TriggerDispatcher @Inject constructor(
     }
 
     /**
+     * 调度行程触发器
+     * @param trigger 触发器
+     * @param itineraryDate 行程日期 (yyyy-MM-dd)
+     * @param roleId 角色ID（用于区分AI行程和用户行程）
+     */
+    fun scheduleItinerary(trigger: Trigger, itineraryDate: String, roleId: String) {
+        Log.d(tag, "Scheduling itinerary trigger: type=${trigger.type}, id=${trigger.id}, date=$itineraryDate, roleId=$roleId")
+
+        when (trigger.type) {
+            Trigger.Type.TIME -> timeTriggerHandler.scheduleItinerary(trigger, itineraryDate, roleId)
+            Trigger.Type.GEOFENCE -> locationTriggerHandler.register(trigger)
+        }
+    }
+
+    /**
      * 取消触发器
      */
     fun cancel(trigger: Trigger) {

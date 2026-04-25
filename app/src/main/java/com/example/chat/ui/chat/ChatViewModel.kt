@@ -1118,12 +1118,40 @@ class ChatViewModel @Inject constructor(
 
         _uiState.update { it.copy(sessionId = sessionId) }
 
-        // Load messages for this session
-        loadMessages()
+        // Observe messages using Flow for real-time updates
+        observeMessages()
     }
 
     /**
-     * Load persisted messages for the current session
+     * Observe messages using Flow for real-time updates
+     * This will automatically refresh the UI when new messages are saved
+     */
+    private fun observeMessages() {
+        if (sessionId.isEmpty()) return
+
+        viewModelScope.launch {
+            messageDao.getMessagesBySession(sessionId).collect { entities ->
+                val messages = entities.map { entity ->
+                    val metadata = extractMetadataFromJson(entity.metadataJson)
+                    ChatUiMessage(
+                        id = entity.id,
+                        sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
+                        type = entity.type,
+                        content = entity.content,
+                        timestamp = entity.timestamp,
+                        imageUrl = metadata["imageUrl"],
+                        localImageUri = metadata["localImageUri"],
+                        hideTextInBubble = metadata["hideTextInBubble"] == "true"
+                    )
+                }
+                _uiState.update { it.copy(messages = messages) }
+                android.util.Log.d("ChatViewModel", "Messages updated via Flow: ${messages.size}")
+            }
+        }
+    }
+
+    /**
+     * Load persisted messages for the current session (legacy, use observeMessages instead)
      */
     private suspend fun loadMessages() {
         try {

@@ -13,7 +13,8 @@ data class ScheduleItem(
     val location: String? = null,        // 地点（可选）
     val needPhoto: Boolean = false,       // 是否需要拍照（LLM判断）
     val photoContext: String? = null,    // 生图上下文描述
-    val dressCode: String? = null        // 穿着打扮描述
+    val dressCode: String? = null,        // 穿着打扮描述
+    val roleId: String? = null           // 关联的AI角色ID（可选）
 ) {
     companion object {
         fun generateId(): String = java.util.UUID.randomUUID().toString()

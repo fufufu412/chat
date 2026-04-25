@@ -72,6 +72,10 @@ class SettingsActivity : AppCompatActivity() {
     private var emotionBaseUrl: String = ""
     private var emotionModelId: String = ""
 
+    private var itineraryProvider: String = "doubao"
+    private var itineraryBaseUrl: String = ""
+    private var itineraryModelId: String = ""
+
     private var imageGenProvider: String = "doubao"
     private var imageGenBaseUrl: String = ""
     private var imageGenModelId: String = ""
@@ -158,6 +162,9 @@ class SettingsActivity : AppCompatActivity() {
             switchEmotionLLM.isChecked = preferencesStorage.emotionRecognitionEnabled
             loadEmotionSettings()
 
+            // Itinerary Parsing Settings
+            loadItinerarySettings()
+
             // Auto Send Emoji Settings
             switchAutoSendEmoji.isChecked = preferencesStorage.autoSendEmojiEnabled
 
@@ -218,6 +225,21 @@ class SettingsActivity : AppCompatActivity() {
             emotionBaseUrl = getDefaultBaseUrl(emotionProvider)
             emotionModelId = getDefaultModelId(emotionProvider)
             binding.textEmotionProvider.text = emotionModelId
+        }
+    }
+
+    private fun loadItinerarySettings() {
+        val config = secureStorage.getItineraryModelConfig()
+        if (config != null) {
+            itineraryProvider = config.provider
+            itineraryBaseUrl = config.baseUrl
+            itineraryModelId = config.modelId
+            binding.textItineraryProvider.text = "${config.modelId} @ ${config.provider}"
+        } else {
+            itineraryProvider = "doubao"
+            itineraryBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
+            itineraryModelId = getDefaultModelId(itineraryProvider)
+            binding.textItineraryProvider.text = "使用全局设置"
         }
     }
 
@@ -309,6 +331,11 @@ class SettingsActivity : AppCompatActivity() {
             // Emotion LLM configuration
             btnConfigEmotionLLM.setOnClickListener {
                 showEmotionLLMConfigDialog()
+            }
+
+            // Itinerary LLM configuration
+            btnConfigItineraryLLM.setOnClickListener {
+                showItineraryLLMConfigDialog()
             }
 
             // Image Generation configuration
@@ -715,6 +742,62 @@ class SettingsActivity : AppCompatActivity() {
 
                 binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
                 showToast("情感识别模型配置已保存")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showItineraryLLMConfigDialog() {
+        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
+        val providers = LLMProviderFactory.supportedProviders()
+
+        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
+            .setView(dialogBinding.root)
+            .create()
+
+        dialogBinding.recyclerProviders.apply {
+            layoutManager = LinearLayoutManager(this@SettingsActivity)
+            adapter = ProviderAdapter(providers) { selected ->
+                dialog.dismiss()
+                itineraryProvider = selected.id
+                itineraryBaseUrl = selected.defaultBaseUrl
+                itineraryModelId = getDefaultModelId(selected.id)
+
+                showItineraryModelConfigDialog()
+            }
+        }
+
+        dialog.show()
+    }
+
+    private fun showItineraryModelConfigDialog() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
+        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
+        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
+        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
+
+        // Pre-fill current values
+        editBaseUrl.setText(itineraryBaseUrl)
+        editModelId.setText(itineraryModelId)
+        val existingApiKey = secureStorage.getModelApiKey(itineraryProvider)
+            ?: secureStorage.getApiKey()
+        editApiKey.setText(existingApiKey ?: "")
+
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setTitle("行程解析模型配置")
+            .setView(dialogView)
+            .setPositiveButton("保存") { _, _ ->
+                val newBaseUrl = editBaseUrl.text.toString().trim()
+                val newModelId = editModelId.text.toString().trim()
+                val newApiKey = editApiKey.text.toString().trim()
+
+                secureStorage.storeItineraryModelConfig(itineraryProvider, newApiKey, newBaseUrl, newModelId)
+
+                itineraryBaseUrl = newBaseUrl
+                itineraryModelId = newModelId
+
+                binding.textItineraryProvider.text = "$newModelId @ $itineraryProvider"
+                showToast("行程解析模型配置已保存")
             }
             .setNegativeButton("取消", null)
             .show()

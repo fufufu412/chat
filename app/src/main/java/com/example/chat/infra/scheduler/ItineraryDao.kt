@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface ItineraryDao {
+    @Query("SELECT * FROM itineraries WHERE date = :date AND roleId = :roleId LIMIT 1")
+    suspend fun getByDateAndRole(date: String, roleId: String): ItineraryEntity?
+
     @Query("SELECT * FROM itineraries WHERE date = :date LIMIT 1")
     suspend fun getByDate(date: String): ItineraryEntity?
 
@@ -20,6 +23,9 @@ interface ItineraryDao {
 
     @Query("SELECT * FROM itineraries WHERE date >= :startDate AND date <= :endDate ORDER BY date ASC")
     suspend fun getByDateRange(startDate: String, endDate: String): List<ItineraryEntity>
+
+    @Query("SELECT * FROM itineraries ORDER BY date DESC")
+    suspend fun getAllItinerariesOnce(): List<ItineraryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(itinerary: ItineraryEntity)
@@ -44,6 +50,7 @@ interface ItineraryDao {
 data class ItineraryEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "date") val date: String,  // yyyy-MM-dd
+    @ColumnInfo(name = "roleId") val roleId: String,  // 关联的AI角色ID
     @ColumnInfo(name = "rawText") val rawText: String,  // 原始输入
     @ColumnInfo(name = "scheduleItemsJson") val scheduleItemsJson: String,  // JSON序列化的ScheduleItem列表
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis(),

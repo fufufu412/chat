@@ -129,11 +129,6 @@ class CalendarActivity : AppCompatActivity() {
         findViewById<FloatingActionButton>(R.id.fabAddReminder).setOnClickListener {
             showAddEventDialog()
         }
-
-        // Upload itinerary button - 跳转到独立行程管理界面
-        findViewById<ImageButton>(R.id.btnUploadItinerary).setOnClickListener {
-            startActivity(android.content.Intent(this, ItineraryActivity::class.java))
-        }
     }
 
     private fun setupCalendar() {

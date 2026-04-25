@@ -21,11 +21,15 @@ import javax.inject.Inject
 @HiltViewModel
 class ItineraryViewModel @Inject constructor(
     private val eventEngine: EventEngine,
-    private val itineraryDao: ItineraryDao
+    private val itineraryDao: ItineraryDao,
+    private val roleManager: com.example.chat.core.role.RoleManager
 ) : ViewModel() {
 
     private val _selectedDate = MutableLiveData<LocalDate>(LocalDate.now())
     val selectedDate: LiveData<LocalDate> = _selectedDate
+
+    private val _selectedRoleId = MutableLiveData<String?>(null)
+    val selectedRoleId: LiveData<String?> = _selectedRoleId
 
     private val _uploadState = MutableLiveData<UploadState>(UploadState.Idle)
     val uploadState: LiveData<UploadState> = _uploadState
@@ -37,6 +41,32 @@ class ItineraryViewModel @Inject constructor(
     val syncResult: LiveData<SyncResult?> = _syncResult
 
     /**
+     * 获取所有可用的AI角色列表（排除公众号）
+     */
+    fun getAvailableRoles(): List<com.example.chat.core.role.BotRole> {
+        return roleManager.listRoles().filter { !it.isOfficialAccount }
+    }
+
+    /**
+     * 获取当前选中的角色ID（排除公众号）
+     */
+    fun getCurrentRoleId(): String? {
+        val activeRole = roleManager.getActiveRole()
+        return _selectedRoleId.value ?: if (activeRole != null && !activeRole.isOfficialAccount) {
+            activeRole.id
+        } else {
+            roleManager.listRoles().firstOrNull { !it.isOfficialAccount }?.id
+        }
+    }
+
+    /**
+     * 设置选中的角色
+     */
+    fun setSelectedRole(roleId: String) {
+        _selectedRoleId.value = roleId
+    }
+
+    /**
      * Set selected date for itinerary
      */
     fun setSelectedDate(date: LocalDate) {
@@ -46,16 +76,18 @@ class ItineraryViewModel @Inject constructor(
     /**
      * Upload and parse itinerary
      * @param rawText Raw itinerary description from user
+     * @param roleId AI角色ID（可选）
      */
-    fun uploadItinerary(rawText: String) {
+    fun uploadItinerary(rawText: String, roleId: String? = null) {
         val date = _selectedDate.value ?: LocalDate.now()
+        val effectiveRoleId = roleId ?: _selectedRoleId.value ?: roleManager.getActiveRole()?.id
 
         viewModelScope.launch {
             _uploadState.value = UploadState.Loading
 
             try {
                 // 调用EventEngine解析并创建任务
-                val result = eventEngine.syncItinerary(rawText, date)
+                val result = eventEngine.syncItinerary(rawText, date, effectiveRoleId)
                 _syncResult.value = result
 
                 if (result.success) {

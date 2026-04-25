@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.ImageButton
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -14,6 +15,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.example.chat.R
+import com.example.chat.core.role.BotRole
 import com.example.chat.databinding.ActivityItineraryBinding
 import com.example.chat.infra.scheduler.EventEngine
 import com.example.chat.infra.scheduler.IcsParser
@@ -55,6 +57,9 @@ class ItineraryActivity : AppCompatActivity() {
     @Inject
     lateinit var itineraryDao: ItineraryDao
 
+    @Inject
+    lateinit var roleManager: com.example.chat.core.role.RoleManager
+
     private lateinit var binding: ActivityItineraryBinding
 
     private val viewModel: ItineraryViewModel by viewModels()
@@ -69,6 +74,9 @@ class ItineraryActivity : AppCompatActivity() {
     // Current selected date
     private var selectedDate: LocalDate = LocalDate.now()
 
+    // Current selected role
+    private var selectedRole: BotRole? = null
+
     // For fragments to update UI
     var pendingParsedItems: List<ScheduleItem> = emptyList()
         private set
@@ -78,10 +86,14 @@ class ItineraryActivity : AppCompatActivity() {
         binding = ActivityItineraryBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // 初始化当前选中的角色
+        selectedRole = roleManager.getActiveRole()
+
         initViews()
         setupViewPager()
         observeState()
         updateDateDisplay()
+        updateRoleDisplay()
     }
 
     private fun initViews() {
@@ -93,6 +105,14 @@ class ItineraryActivity : AppCompatActivity() {
 
         binding.cardDate.setOnClickListener {
             showDatePicker()
+        }
+
+        binding.btnSelectRole.setOnClickListener {
+            showRoleSelector()
+        }
+
+        binding.cardRole.setOnClickListener {
+            showRoleSelector()
         }
     }
 
@@ -145,6 +165,39 @@ class ItineraryActivity : AppCompatActivity() {
         } else {
             selectedDate.format(DateTimeFormatter.ofPattern("yyyy年 MM月 dd日"))
         }
+    }
+
+    /**
+     * 更新角色显示
+     */
+    private fun updateRoleDisplay() {
+        val roleName = selectedRole?.name ?: "未选择"
+        binding.textSelectedRole.text = roleName
+    }
+
+    /**
+     * 显示角色选择对话框
+     */
+    private fun showRoleSelector() {
+        val roles = roleManager.listRoles()
+        if (roles.isEmpty()) {
+            Snackbar.make(binding.root, "没有可用的AI角色", Snackbar.LENGTH_SHORT).show()
+            return
+        }
+
+        val roleNames = roles.map { it.name }.toTypedArray()
+        val currentIndex = roles.indexOfFirst { it.id == selectedRole?.id }.coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(this, R.style.PixelDialog)
+            .setTitle("选择关联角色")
+            .setSingleChoiceItems(roleNames, currentIndex) { dialog, which ->
+                selectedRole = roles[which]
+                viewModel.setSelectedRole(roles[which].id)
+                updateRoleDisplay()
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /**
@@ -307,13 +360,19 @@ class ItineraryActivity : AppCompatActivity() {
             return
         }
         viewModel.setSelectedDate(selectedDate)
-        viewModel.uploadItinerary(text)
+        viewModel.setSelectedRole(selectedRole?.id ?: "")
+        viewModel.uploadItinerary(text, selectedRole?.id)
     }
 
     /**
      * Get current selected date
      */
     fun getSelectedDate(): LocalDate = selectedDate
+
+    /**
+     * Get current selected role
+     */
+    fun getSelectedRole(): BotRole? = selectedRole
 
     /**
      * Clear pending parsed items (called from fragments)
@@ -429,7 +488,9 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         val recyclerView = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerHistory)
         adapter = ItineraryHistoryAdapter(
             onViewClick = { itinerary -> showItineraryDetail(itinerary) },
-            onDeleteClick = { itinerary -> confirmDelete(itinerary) }
+            onDeleteClick = { itinerary -> confirmDelete(itinerary) },
+            onEditItemClick = { itinerary, item -> showEditItemDialog(itinerary, item) },
+            onDeleteItemClick = { itinerary, item -> confirmDeleteItem(itinerary, item) }
         )
         recyclerView.adapter = adapter
         recyclerView.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(requireContext())
@@ -440,13 +501,16 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
     private fun loadHistory() {
         lifecycleScope.launch {
             itineraryDao.getAllItineraries().collect { itineraries ->
-                if (itineraries.isEmpty()) {
+                // 过滤掉AI行程（roleId以"AI_AGENT:"开头），只显示用户行程
+                val userItineraries = itineraries.filter { !it.roleId.startsWith("AI_AGENT:") }
+
+                if (userItineraries.isEmpty()) {
                     view?.findViewById<View>(R.id.layoutEmpty)?.visibility = View.VISIBLE
                     view?.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerHistory)?.visibility = View.GONE
                 } else {
                     view?.findViewById<View>(R.id.layoutEmpty)?.visibility = View.GONE
                     view?.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerHistory)?.visibility = View.VISIBLE
-                    adapter.submitList(itineraries)
+                    adapter.submitList(userItineraries)
                 }
             }
         }
@@ -488,6 +552,108 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .setNegativeButton("取消", null)
             .show()
     }
+
+    private fun confirmDeleteItem(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+        MaterialAlertDialogBuilder(requireContext(), R.style.PixelDialog)
+            .setTitle("删除行程项")
+            .setMessage("确定要删除「${item.activity}」吗？")
+            .setPositiveButton("删除") { _, _ ->
+                lifecycleScope.launch {
+                    deleteScheduleItem(itinerary, item)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showEditItemDialog(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_edit_schedule_item, null)
+        val editActivity = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editActivity)
+        val editTime = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editTime)
+        val editLocation = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editLocation)
+
+        editActivity.setText(item.activity)
+        editTime.setText(item.datetime?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "")
+        editLocation.setText(item.location ?: "")
+
+        MaterialAlertDialogBuilder(requireContext(), R.style.PixelDialog)
+            .setTitle("编辑行程项")
+            .setView(dialogView)
+            .setPositiveButton("保存") { _, _ ->
+                val newActivity = editActivity.text.toString().trim()
+                val newTime = editTime.text.toString().trim()
+                val newLocation = editLocation.text.toString().trim()
+
+                if (newActivity.isNotEmpty()) {
+                    lifecycleScope.launch {
+                        updateScheduleItem(itinerary, item, newActivity, newTime, newLocation)
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private suspend fun deleteScheduleItem(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+        val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson).toMutableList()
+        items.removeAll { it.id == item.id }
+
+        if (items.isEmpty()) {
+            // 如果没有剩余项，删除整个行程
+            eventEngine.deleteItinerary(LocalDate.parse(itinerary.date, DateTimeFormatter.ISO_LOCAL_DATE))
+        } else {
+            // 否则更新行程，移除该项
+            val updatedJson = ScheduleItemJsonConverter.fromScheduleItems(items)
+            val updatedEntity = itinerary.copy(scheduleItemsJson = updatedJson)
+            itineraryDao.insert(updatedEntity)
+            // 重新同步触发器
+            eventEngine.syncItinerary(
+                itinerary.rawText,
+                LocalDate.parse(itinerary.date, DateTimeFormatter.ISO_LOCAL_DATE),
+                itinerary.roleId
+            )
+        }
+    }
+
+    private suspend fun updateScheduleItem(
+        itinerary: com.example.chat.infra.scheduler.ItineraryEntity,
+        item: com.example.chat.infra.scheduler.model.ScheduleItem,
+        newActivity: String,
+        newTime: String,
+        newLocation: String
+    ) {
+        val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson).toMutableList()
+        val index = items.indexOfFirst { it.id == item.id }
+
+        if (index >= 0 && item.datetime != null) {
+            // 解析新时间
+            val newDateTime = try {
+                val timeParts = newTime.split(":")
+                if (timeParts.size == 2) {
+                    item.datetime?.withHour(timeParts[0].toInt())?.withMinute(timeParts[1].toInt())
+                } else item.datetime
+            } catch (e: Exception) {
+                item.datetime
+            }
+
+            val updatedItem = item.copy(
+                activity = newActivity,
+                datetime = newDateTime ?: item.datetime!!,
+                location = newLocation.ifBlank { null }
+            )
+            items[index] = updatedItem
+
+            val updatedJson = ScheduleItemJsonConverter.fromScheduleItems(items)
+            val updatedEntity = itinerary.copy(scheduleItemsJson = updatedJson)
+            itineraryDao.insert(updatedEntity)
+            // 重新同步触发器
+            eventEngine.syncItinerary(
+                itinerary.rawText,
+                LocalDate.parse(itinerary.date, DateTimeFormatter.ISO_LOCAL_DATE),
+                itinerary.roleId
+            )
+        }
+    }
 }
 
 /**
@@ -495,7 +661,9 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
  */
 class ItineraryHistoryAdapter(
     private val onViewClick: (com.example.chat.infra.scheduler.ItineraryEntity) -> Unit,
-    private val onDeleteClick: (com.example.chat.infra.scheduler.ItineraryEntity) -> Unit
+    private val onDeleteClick: (com.example.chat.infra.scheduler.ItineraryEntity) -> Unit,
+    private val onEditItemClick: (com.example.chat.infra.scheduler.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit,
+    private val onDeleteItemClick: (com.example.chat.infra.scheduler.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit
 ) : androidx.recyclerview.widget.ListAdapter<com.example.chat.infra.scheduler.ItineraryEntity,
     ItineraryHistoryAdapter.ViewHolder>(
     object : androidx.recyclerview.widget.DiffUtil.ItemCallback<com.example.chat.infra.scheduler.ItineraryEntity>() {
@@ -514,6 +682,8 @@ class ItineraryHistoryAdapter(
     class ViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
         val textDate: TextView = view.findViewById(R.id.textDate)
         val textItemCount: TextView = view.findViewById(R.id.textItemCount)
+        val layoutPreview: android.view.ViewGroup = view.findViewById(R.id.layoutPreview)
+        val textMoreItems: TextView = view.findViewById(R.id.textMoreItems)
     }
 
     override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): ViewHolder {
@@ -540,6 +710,59 @@ class ItineraryHistoryAdapter(
         }
 
         holder.textItemCount.text = "${items.size}项"
+
+        // Populate timeline preview (show first 3 items)
+        holder.layoutPreview.removeAllViews()
+        val displayItems = items.sortedBy { it.datetime }.take(3)
+        val inflater = LayoutInflater.from(holder.itemView.context)
+
+        displayItems.forEachIndexed { index, item ->
+            val itemView = inflater.inflate(R.layout.item_itinerary_timeline, holder.layoutPreview, false)
+            val textTime = itemView.findViewById<TextView>(R.id.textTime)
+            val textActivity = itemView.findViewById<TextView>(R.id.textActivity)
+            val iconStatus = itemView.findViewById<android.widget.ImageView>(R.id.iconStatus)
+            val viewLine = itemView.findViewById<View>(R.id.viewLine)
+            val btnEdit = itemView.findViewById<ImageButton>(R.id.btnEdit)
+            val btnDelete = itemView.findViewById<ImageButton>(R.id.btnDeleteItem)
+
+            // Determine status: completed (past) vs pending (future)
+            val isCompleted = item.datetime?.isBefore(java.time.LocalDateTime.now()) == true
+
+            // Hide line for last item
+            if (index == displayItems.lastIndex) {
+                viewLine.visibility = View.INVISIBLE
+            }
+
+            // Set status icon and color
+            if (isCompleted) {
+                iconStatus.setImageResource(R.drawable.ic_check)
+                iconStatus.setColorFilter(holder.itemView.context.getColor(R.color.success))
+                textTime.setTextColor(holder.itemView.context.getColor(R.color.text_hint))
+                textActivity.setTextColor(holder.itemView.context.getColor(R.color.text_hint))
+            } else {
+                iconStatus.setImageResource(R.drawable.ic_timer)
+                iconStatus.setColorFilter(holder.itemView.context.getColor(R.color.primary))
+                textTime.setTextColor(holder.itemView.context.getColor(R.color.primary))
+                textActivity.setTextColor(holder.itemView.context.getColor(R.color.text_primary))
+            }
+
+            textTime.text = item.datetime?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "--:--"
+            textActivity.text = item.activity
+
+            // Set edit and delete button click listeners
+            btnEdit.setOnClickListener { onEditItemClick(itinerary, item) }
+            btnDelete.setOnClickListener { onDeleteItemClick(itinerary, item) }
+
+            holder.layoutPreview.addView(itemView)
+        }
+
+        // Show "more items" indicator if there are more than 3 items
+        if (items.size > 3) {
+            holder.textMoreItems.visibility = View.VISIBLE
+            holder.textMoreItems.text = "还有 ${items.size - 3} 项"
+        } else {
+            holder.textMoreItems.visibility = View.GONE
+        }
 
         holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnView)
             ?.setOnClickListener { onViewClick(itinerary) }

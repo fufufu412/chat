@@ -1,6 +1,7 @@
 package com.example.chat.infra.scheduler
 
 import android.util.Log
+import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.scheduler.model.*
 import com.example.chat.infra.scheduler.model.Action
 import com.google.gson.Gson
@@ -26,6 +27,7 @@ class EventEngine @Inject constructor(
     private val scheduleValidator: ScheduleValidator,
     private val triggerDispatcher: TriggerDispatcher,
     private val itineraryDao: ItineraryDao,
+    private val roleManager: RoleManager,
     private val gson: Gson
 ) {
     private val tag = "EventEngine"
@@ -36,17 +38,23 @@ class EventEngine @Inject constructor(
      *
      * @param rawItinerary 用户输入的行程（自然语言/表单/ICS等）
      * @param date 行程日期
+     * @param roleId 关联的AI角色ID（可选，为空则使用默认角色）
      * @return 同步结果
      */
-    suspend fun syncItinerary(rawItinerary: String, date: LocalDate): SyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncItinerary(rawItinerary: String, date: LocalDate, roleId: String? = null): SyncResult = withContext(Dispatchers.IO) {
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
         Log.d(tag, "Syncing itinerary for date: $dateStr, text length: ${rawItinerary.length}")
 
-        // 1. 获取该日期的旧行程
-        val oldItinerary = itineraryDao.getByDate(dateStr)
+        // 1. 获取该日期的旧行程（按roleId过滤，确保AI行程和用户行程分离）
+        val effectiveRoleId = roleId ?: roleManager.getActiveRole()?.id ?: "default"
+        val oldItinerary = if (effectiveRoleId != "default") {
+            itineraryDao.getByDateAndRole(dateStr, effectiveRoleId)
+        } else {
+            itineraryDao.getByDate(dateStr)
+        }
 
-        // 2. 解析新行程
-        val newItems = itineraryParser.parse(rawItinerary, date)
+        // 2. 解析新行程（传入roleId以使用角色绑定的模型配置）
+        val newItems = itineraryParser.parse(rawItinerary, date, effectiveRoleId)
 
         if (newItems.isEmpty()) {
             Log.w(tag, "No valid items parsed from itinerary")
@@ -65,10 +73,11 @@ class EventEngine @Inject constructor(
             }
         }
 
-        // 4. 创建新任务
+        // 4. 创建新任务（使用解析时确定的effectiveRoleId）
+        val finalRoleId = effectiveRoleId
         var addedCount = 0
         newItems.forEach { item ->
-            createAndScheduleTask(item)
+            createAndScheduleTask(item, finalRoleId, dateStr)
             addedCount++
         }
 
@@ -76,6 +85,7 @@ class EventEngine @Inject constructor(
         val itineraryEntity = ItineraryEntity(
             id = oldItinerary?.id ?: java.util.UUID.randomUUID().toString(),
             date = dateStr,
+            roleId = finalRoleId,
             rawText = rawItinerary,
             scheduleItemsJson = ScheduleItemJsonConverter.fromScheduleItems(newItems)
         )
@@ -90,14 +100,14 @@ class EventEngine @Inject constructor(
     /**
      * 创建并调度任务
      */
-    private fun createAndScheduleTask(item: ScheduleItem) {
+    private fun createAndScheduleTask(item: ScheduleItem, roleId: String, itineraryDate: String) {
         val taskId = item.id
 
         // 1. 创建触发器
         val trigger = createTimeTrigger(taskId, item.datetime)
 
-        // 2. 构建Action列表
-        val actions = buildActions(item)
+        // 2. 构建Action列表（传入roleId用于获取角色信息构建prompt）
+        val actions = buildActions(item, roleId)
 
         // 3. 创建执行ID（用于幂等）
         val executionId = ItineraryTask.generateExecutionId()
@@ -106,10 +116,43 @@ class EventEngine @Inject constructor(
         // 目前简化为直接调度触发器 + 存储ScheduleItem
         // 后续可扩展为完整的ItineraryTask持久化
 
-        // 5. 分发触发器
-        triggerDispatcher.dispatch(trigger)
+        // 5. 调度行程触发器（包含行程日期和角色ID，用于触发时查询）
+        triggerDispatcher.scheduleItinerary(trigger, itineraryDate, roleId)
 
-        Log.d(tag, "Task created and scheduled: id=$taskId, datetime=${item.datetime}")
+        Log.d(tag, "Task created and scheduled: id=$taskId, datetime=${item.datetime}, date=$itineraryDate, roleId=$roleId")
+    }
+
+    /**
+     * 为单个行程项创建触发器（用于手动添加行程项）
+     */
+    fun createTriggerForItem(item: ScheduleItem, roleId: String, itineraryDate: String) {
+        // 使用 item.id 作为 trigger.id，确保可以追溯和取消
+        val trigger = Trigger(
+            id = item.id,
+            type = Trigger.Type.TIME,
+            config = TriggerConfig.TimeConfig(
+                datetime = item.datetime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            ),
+            taskId = item.id
+        )
+        triggerDispatcher.scheduleItinerary(trigger, itineraryDate, roleId)
+        Log.d(tag, "Trigger created for item: id=${item.id}, datetime=${item.datetime}")
+    }
+
+    /**
+     * 取消单个行程项的触发器（用于删除行程项）
+     */
+    fun cancelTriggerForItem(item: ScheduleItem) {
+        val trigger = Trigger(
+            id = item.id,
+            type = Trigger.Type.TIME,
+            config = TriggerConfig.TimeConfig(
+                datetime = item.datetime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            ),
+            taskId = item.id
+        )
+        triggerDispatcher.cancel(trigger)
+        Log.d(tag, "Trigger cancelled for item: id=${item.id}")
     }
 
     /**
@@ -128,14 +171,28 @@ class EventEngine @Inject constructor(
 
     /**
      * 构建Action列表
+     * @param item 行程项
+     * @param roleId AI角色ID，用于获取角色信息构建个性化prompt
      */
-    private fun buildActions(item: ScheduleItem): List<Action> {
+    private fun buildActions(item: ScheduleItem, roleId: String): List<Action> {
         val actions = mutableListOf<Action>()
 
+        // 获取角色信息用于构建个性化prompt
+        val role = roleManager.getRole(roleId)
+        val roleName = role?.name ?: "助手"
+
         // Action 0: LLM查询（主任务）
+        // 使用角色信息构建更智能的prompt
         actions.add(
             Action.LLMQuery(
-                promptTemplate = "提醒事项：{{activity}}\n时间：{{time}}\n地点：{{location}}",
+                promptTemplate = """【角色设定】
+你是一个名为${roleName}的智能助手。
+
+【提醒事项】
+时间：{{time}}
+地点：{{location}}
+
+请根据以上信息，用${roleName}的语气和风格，提醒用户即将到来的行程，并给出适当的建议。""",
                 variables = mapOf(
                     "activity" to item.activity,
                     "time" to item.datetime.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -156,7 +213,7 @@ class EventEngine @Inject constructor(
         // Action 2: 发送通知（总是添加，作为最终动作）
         actions.add(
             Action.SendNotification(
-                title = item.activity,
+                title = "${roleName}提醒：${item.activity}",
                 content = buildString {
                     append(item.datetime.format(DateTimeFormatter.ofPattern("HH:mm")))
                     append(" - ")

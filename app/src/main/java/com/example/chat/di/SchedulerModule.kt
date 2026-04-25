@@ -1,11 +1,16 @@
 package com.example.chat.di
 
 import android.content.Context
-import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.core.intent.IntentLLMRecognizer
+import com.example.chat.core.intent.IntentRecognizer
+import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.scheduler.*
-import com.example.chat.infra.scheduler.model.ScheduleItem
+import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.storage.SessionDao
 import com.google.gson.Gson
 import dagger.Module
 import dagger.Provides
@@ -36,13 +41,13 @@ object SchedulerModule {
     @Provides
     @Singleton
     fun provideItineraryParser(
-        llmConnector: LLMConnector,
-        scheduleValidator: ScheduleValidator,
         secureStorage: SecureStorage,
+        scheduleValidator: ScheduleValidator,
+        roleManager: RoleManager,
         preferencesStorage: PreferencesStorage,
         gson: Gson
     ): ItineraryParser {
-        return ItineraryParser(llmConnector, scheduleValidator, secureStorage, preferencesStorage, gson)
+        return ItineraryParser(secureStorage, scheduleValidator, roleManager, preferencesStorage, gson)
     }
 
     @Provides
@@ -80,5 +85,29 @@ object SchedulerModule {
     @Singleton
     fun provideIcsParser(): IcsParser {
         return IcsParser()
+    }
+
+    @Provides
+    @Singleton
+    fun provideItineraryTaskExecutor(
+        itineraryDao: ItineraryDao,
+        roleManager: RoleManager,
+        responseGenerator: ResponseGenerator,
+        intentRecognizer: IntentRecognizer,
+        intentLLMRecognizer: IntentLLMRecognizer,
+        mcpManager: MCPManager,
+        preferencesStorage: PreferencesStorage,
+        messageDao: MessageDao,
+        sessionDao: SessionDao,
+        gson: Gson,
+        imageService: com.example.chat.infra.image.DoubaoImageService,
+        secureStorage: SecureStorage
+    ): ItineraryTaskExecutor {
+        return ItineraryTaskExecutor(
+            itineraryDao, roleManager, responseGenerator,
+            intentRecognizer, intentLLMRecognizer, mcpManager,
+            preferencesStorage, messageDao, sessionDao, gson,
+            imageService, secureStorage
+        )
     }
 }

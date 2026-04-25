@@ -119,6 +119,33 @@ class SecureStorage @Inject constructor(
         val modelId: String
     )
 
+    // Itinerary Parsing Model Config
+    fun storeItineraryModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_ITINERARY_PREFIX}provider", provider)
+            .putString("${KEY_ITINERARY_PREFIX}api_key", apiKey)
+            .putString("${KEY_ITINERARY_PREFIX}base_url", baseUrl)
+            .putString("${KEY_ITINERARY_PREFIX}model_id", modelId)
+            .apply()
+    }
+
+    fun getItineraryModelConfig(): ItineraryModelConfigStorage? {
+        val provider = encryptedPrefs.getString("${KEY_ITINERARY_PREFIX}provider", null) ?: return null
+        val apiKey = encryptedPrefs.getString("${KEY_ITINERARY_PREFIX}api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_ITINERARY_PREFIX}base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_ITINERARY_PREFIX}model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            ItineraryModelConfigStorage(provider, apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    data class ItineraryModelConfigStorage(
+        val provider: String,
+        val apiKey: String?,
+        val baseUrl: String,
+        val modelId: String
+    )
+
     // Image Generation Model Config
     fun storeImageGenModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
         encryptedPrefs.edit()
@@ -251,6 +278,7 @@ class SecureStorage @Inject constructor(
         private const val KEY_MODEL_PREFIX = "model_api_key_"
         private const val KEY_INTENT_PREFIX = "intent_model_"
         private const val KEY_EMOTION_PREFIX = "emotion_model_"
+        private const val KEY_ITINERARY_PREFIX = "itinerary_model_"
         private const val KEY_IMAGE_GEN_PREFIX = "image_gen_model_"
         private const val KEY_IMAGE_GEN_REFERENCE_RESOURCES = "image_gen_reference_resources"
         private const val KEY_MCP_SERVERS = "mcp_servers"

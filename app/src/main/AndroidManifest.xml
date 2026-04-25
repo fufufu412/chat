@@ -116,6 +116,12 @@
             android:exported="false"
             android:parentActivityName=".ui.calendar.CalendarActivity" />
 
+        <!-- AI Daily Itinerary Activity -->
+        <activity
+            android:name=".ui.calendar.AIDailyItineraryActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
         <!-- Reminder Management Activity -->
         <activity
             android:name=".ui.calendar.ReminderManagementActivity"

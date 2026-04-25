@@ -17,6 +17,8 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.notification.NotificationHelper
+import com.example.chat.infra.scheduler.EventBus
+import com.example.chat.infra.scheduler.model.TaskExecutedEvent
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageEntity
@@ -46,7 +48,8 @@ class TaskExecutor @Inject constructor(
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
     private val responseGenerator: ResponseGenerator,
-    private val gson: Gson
+    private val gson: Gson,
+    private val eventBus: EventBus? = null  // Optional - may be null if not injected
 ) {
 
     /**
@@ -85,6 +88,25 @@ class TaskExecutor @Inject constructor(
                 content = displayContent,
                 messageId = messageId
             )
+
+            // 5. Publish TaskExecutedEvent for PhotoWorker to consume asynchronously
+            eventBus?.let { bus ->
+                try {
+                    val event = TaskExecutedEvent(
+                        taskId = "task_${rule.id}",
+                        ruleId = rule.id,
+                        result = response,
+                        activity = rule.name,
+                        location = parseLocationFromRule(rule),
+                        needPhoto = parseNeedPhotoFromRule(rule),
+                        photoContext = parsePhotoContextFromRule(rule)
+                    )
+                    bus.publish(event)
+                    android.util.Log.d("TaskExecutor", "Published TaskExecutedEvent for rule: ${rule.id}")
+                } catch (e: Exception) {
+                    android.util.Log.e("TaskExecutor", "Failed to publish event: ${e.message}")
+                }
+            }
 
             TaskResult.Success(response, messageId)
         } catch (e: Exception) {
@@ -190,6 +212,42 @@ class TaskExecutor @Inject constructor(
 
         // In production, this would call the actual MCP tool
         return "MCP调用完成：$toolName (服务器: $serverId)"
+    }
+
+    /**
+     * 从 rule 中解析位置信息（如果 triggerConfig 中包含）
+     */
+    private fun parseLocationFromRule(rule: TaskRuleEntity): String? {
+        return try {
+            val triggerConfig = gson.fromJson(rule.triggerConfig, Map::class.java)
+            triggerConfig["location"] as? String
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 从 rule 中解析是否需要拍照
+     */
+    private fun parseNeedPhotoFromRule(rule: TaskRuleEntity): Boolean {
+        return try {
+            val triggerConfig = gson.fromJson(rule.triggerConfig, Map::class.java)
+            (triggerConfig["needPhoto"] as? Boolean) ?: false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 从 rule 中解析拍照上下文
+     */
+    private fun parsePhotoContextFromRule(rule: TaskRuleEntity): String? {
+        return try {
+            val triggerConfig = gson.fromJson(rule.triggerConfig, Map::class.java)
+            triggerConfig["photoContext"] as? String
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private suspend fun saveMessageToSession(roleId: String, content: String, senderName: String): String? {

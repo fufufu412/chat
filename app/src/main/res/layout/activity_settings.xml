@@ -607,6 +607,73 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- 行程解析模型 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="20dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="行程解析"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/miku_surface"
+                android:elevation="2dp"
+                android:orientation="vertical">
+
+                <!-- 行程解析模型 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="行程解析模型"
+                            android:textColor="@color/miku_text"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/textItineraryProvider"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="sans-serif"
+                            android:text="使用全局设置"
+                            android:textColor="@color/miku_text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnConfigItineraryLLM"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:padding="8dp"
+                        android:text="配置"
+                        android:textColor="@color/miku_accent"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- 语音 -->
             <TextView
                 android:layout_width="match_parent"
