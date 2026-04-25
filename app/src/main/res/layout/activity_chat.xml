@@ -13,14 +13,13 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top Bar - 现代毛玻璃效果 -->
+        <!-- Top Bar -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="24dp"
-            android:background="@drawable/miku_top_bar_bg"
-            android:elevation="4dp"
+            android:background="#fdfdfd"
             android:paddingHorizontal="16dp">
 
             <TextView
