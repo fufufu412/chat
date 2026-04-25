@@ -109,7 +109,7 @@
                 android:textColor="@color/text_primary"
                 android:textSize="15sp" />
 
-            <EditText
+            <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/editMaxTokens"
                 android:layout_width="64dp"
                 android:layout_height="36dp"
