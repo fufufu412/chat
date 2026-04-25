@@ -200,7 +200,7 @@
         <item name="cardCornerRadius">16dp</item>
         <item name="cardElevation">4dp</item>
         <item name="cardBackgroundColor">@color/surface</item>
-        <item name="strokeColor">@color/glass_border</item>
+        <item name="strokeColor">@color/divider</item>
         <item name="strokeWidth">1dp</item>
     </style>
 
@@ -208,8 +208,8 @@
     <style name="ModernCardGlass" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">16dp</item>
         <item name="cardElevation">2dp</item>
-        <item name="cardBackgroundColor">@color/glass_bg</item>
-        <item name="strokeColor">@color/glass_border</item>
+        <item name="cardBackgroundColor">@color/surface</item>
+        <item name="strokeColor">@color/divider</item>
         <item name="strokeWidth">1dp</item>
     </style>
 
@@ -234,6 +234,34 @@
         <item name="colorAccent">@color/accent</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
+    </style>
+
+    <!-- Bottom Sheet Dialog - 底部弹窗 -->
+    <style name="ThemeOverlay.Chat.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Chat.BottomSheet</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+    </style>
+
+    <style name="Widget.Chat.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Chat.BottomSheet</item>
+    </style>
+
+    <style name="ShapeAppearance.Chat.BottomSheet" parent="ShapeAppearance.Material3.Corner.Large">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">20dp</item>
+        <item name="cornerSizeTopRight">20dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <!-- Dialog Slide Animation -->
+    <style name="DialogSlideAnimation" parent="android:Animation">
+        <item name="android:windowEnterAnimation">@anim/slide_up</item>
+        <item name="android:windowExitAnimation">@anim/slide_down</item>
     </style>
 
     <!-- Rounded Corner Shapes - 圆角形状 -->
