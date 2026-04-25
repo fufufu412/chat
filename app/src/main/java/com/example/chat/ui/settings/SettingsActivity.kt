@@ -161,6 +161,9 @@ class SettingsActivity : AppCompatActivity() {
             // Doubao Voice Settings
             loadDoubaoSettings()
 
+            // Memory API URL Settings
+            loadMemoryApiUrlSettings()
+
             // User Avatar
             loadUserAvatar()
         }
@@ -244,11 +247,16 @@ class SettingsActivity : AppCompatActivity() {
             imageGenModelId = "doubao-seedream-4-5-251128"
             binding.textImageGenProvider.text = imageGenModelId
         }
+    }
 
-        // Load Memory API URL
+    private fun loadMemoryApiUrlSettings() {
         val memoryApiUrl = preferencesStorage.memoryApiBaseUrl
         if (!memoryApiUrl.isNullOrBlank()) {
-            binding.editMemoryApiUrl.setText(memoryApiUrl)
+            binding.textMemoryApiUrlStatus.text = memoryApiUrl
+            binding.textMemoryApiUrlStatus.setTextColor(getColor(R.color.accent))
+        } else {
+            binding.textMemoryApiUrlStatus.text = "未配置"
+            binding.textMemoryApiUrlStatus.setTextColor(getColor(R.color.text_secondary))
         }
     }
 
@@ -256,21 +264,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.apply {
             // Load max recursions display
             updateMaxRecursionsDisplay()
-
-            // Memory API URL
-            btnSaveMemoryApiUrl.setOnClickListener {
-                val url = editMemoryApiUrl.text.toString().trim()
-                if (url.isNotBlank()) {
-                    // 确保 URL 以 / 结尾
-                    val normalizedUrl = if (url.endsWith("/")) url else "$url/"
-                    preferencesStorage.memoryApiBaseUrl = normalizedUrl
-                    showToast("Memory API URL已保存")
-                } else {
-                    preferencesStorage.memoryApiBaseUrl = null
-                    editMemoryApiUrl.setText("")
-                    showToast("Memory API URL已清除")
-                }
-            }
 
             // Model params configuration
             btnConfigParams.setOnClickListener {
@@ -375,6 +368,11 @@ class SettingsActivity : AppCompatActivity() {
             // Configure ARK API Key
             btnConfigArkApiKey.setOnClickListener {
                 showArkApiKeyConfigDialog()
+            }
+
+            // Configure Memory API URL
+            btnConfigMemoryApiUrl.setOnClickListener {
+                showMemoryApiUrlDialog()
             }
         }
     }
@@ -870,6 +868,32 @@ class SettingsActivity : AppCompatActivity() {
                 showToast("ARK API Key 已保存")
             } else {
                 showToast("请输入 API Key")
+            }
+        }
+    }
+
+    private fun showMemoryApiUrlDialog() {
+        val currentUrl = preferencesStorage.memoryApiBaseUrl ?: ""
+
+        ModernDialogHelper.showSingleInputDialog(
+            context = this,
+            title = "Memory API URL 配置",
+            hint = "http://localhost:8080",
+            value = currentUrl,
+            showHint = true,
+            hintText = "输入记忆服务的 API 地址。留空则使用默认地址。"
+        ) { url ->
+            if (url.isNotBlank()) {
+                val normalizedUrl = if (url.endsWith("/")) url else "$url/"
+                preferencesStorage.memoryApiBaseUrl = normalizedUrl
+                binding.textMemoryApiUrlStatus.text = normalizedUrl
+                binding.textMemoryApiUrlStatus.setTextColor(getColor(R.color.accent))
+                showToast("Memory API URL 已保存")
+            } else {
+                preferencesStorage.memoryApiBaseUrl = null
+                binding.textMemoryApiUrlStatus.text = "未配置"
+                binding.textMemoryApiUrlStatus.setTextColor(getColor(R.color.text_secondary))
+                showToast("Memory API URL 已清除")
             }
         }
     }
