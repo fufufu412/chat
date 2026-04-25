@@ -322,7 +322,6 @@ class ChatMessageAdapter(
             // 判断是否有文字内容
             val hasText = message.content.isNotBlank()
             val isEmoji = message.hideTextInBubble
-            val hasImage = message.localImageUri != null
 
             // 显示文字气泡：只有当文字不为空且不是表情包时才显示
             if (hasText && !isEmoji) {
@@ -340,8 +339,8 @@ class ChatMessageAdapter(
                 binding.textTime.text = formatTimestampStatic(message.timestamp)
             }
 
-            // User avatar - 只有当不是表情包时才显示头像
-            if (avatarPath != null && !isEmoji) {
+            // User avatar
+            if (avatarPath != null) {
                 val avatarFile = java.io.File(avatarPath)
                 if (avatarFile.exists()) {
                     binding.imageUserAvatar.load(avatarFile) {
@@ -357,42 +356,24 @@ class ChatMessageAdapter(
                 binding.imageUserAvatar.isVisible = false
             }
 
-            // 处理图片显示
-            binding.imageAttachmentIndicator.visibility = android.view.View.GONE
+            // Local image (user attached) - show as actual image
+            if (message.localImageUri != null) {
+                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
+                binding.imageUserContent.visibility = android.view.View.VISIBLE
 
-            if (hasImage) {
+                // Load local image (supports GIF animation)
                 val uri = message.localImageUri.toUri()
-
-                if (isEmoji) {
-                    // 表情包：显示在头像旁边（imageEmojiContent）
-                    binding.imageUserContent.visibility = android.view.View.GONE
-                    binding.imageEmojiContent.visibility = android.view.View.VISIBLE
-
-                    Glide.with(binding.imageEmojiContent.context)
-                        .load(uri)
-                        .dontTransform()
-                        .error(R.drawable.pixel_placeholder)
-                        .into(binding.imageEmojiContent)
-                    binding.imageEmojiContent.setOnClickListener {
-                        onImageClick?.invoke(message.localImageUri)
-                    }
-                } else {
-                    // 普通图片：显示在气泡下方（imageUserContent）
-                    binding.imageEmojiContent.visibility = android.view.View.GONE
-                    binding.imageUserContent.visibility = android.view.View.VISIBLE
-
-                    Glide.with(binding.imageUserContent.context)
-                        .load(uri)
-                        .dontTransform()
-                        .error(R.drawable.pixel_placeholder)
-                        .into(binding.imageUserContent)
-                    binding.imageUserContent.setOnClickListener {
-                        onImageClick?.invoke(message.localImageUri)
-                    }
+                Glide.with(binding.imageUserContent.context)
+                    .load(uri)
+                    .dontTransform()
+                    .error(R.drawable.pixel_placeholder)
+                    .into(binding.imageUserContent)
+                binding.imageUserContent.setOnClickListener {
+                    onImageClick?.invoke(message.localImageUri)
                 }
             } else {
+                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.GONE
-                binding.imageEmojiContent.visibility = android.view.View.GONE
             }
 
             // 长按引用消息
