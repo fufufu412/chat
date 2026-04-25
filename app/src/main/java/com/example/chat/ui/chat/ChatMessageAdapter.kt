@@ -147,12 +147,52 @@ class ChatMessageAdapter(
     private val onImageClick: ((String) -> Unit)? = null,
     private val onBotImageClick: ((String) -> Unit)? = null,
     private val onBotMessageLongClick: ((String) -> Unit)? = null,
+    private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
         botAvatarPath = path
+    }
+
+    /**
+     * 拆分用户消息：将包含图片和文字的消息拆分成多条消息
+     * 先显示图片，再显示文字
+     */
+    private fun splitUserMessages(messages: List<ChatUiMessage>): List<ChatUiMessage> {
+        val result = mutableListOf<ChatUiMessage>()
+        for (message in messages) {
+            if (message.sender == Sender.USER && message.localImageUri != null && message.content.isNotBlank()) {
+                // 拆分成图片消息和文字消息
+                // 先添加图片消息（使用原始时间戳）
+                result.add(message.copy(
+                    id = "${message.id}_img",
+                    content = "",
+                    hideTextInBubble = true
+                ))
+                // 再添加文字消息（使用稍后的时间戳，避免重复显示时间）
+                result.add(message.copy(
+                    id = "${message.id}_text",
+                    localImageUri = null,
+                    type = "TEXT",
+                    timestamp = message.timestamp + 1 // 确保不会触发时间戳显示
+                ))
+            } else {
+                result.add(message)
+            }
+        }
+        return result
+    }
+
+    override fun submitList(list: List<ChatUiMessage>?) {
+        // 拆分用户消息后再提交
+        super.submitList(list?.let { splitUserMessages(it) })
+    }
+
+    override fun submitList(list: List<ChatUiMessage>?, commitCallback: Runnable?) {
+        // 拆分用户消息后再提交
+        super.submitList(list?.let { splitUserMessages(it) }, commitCallback)
     }
 
     companion object {
@@ -211,7 +251,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserMessageViewHolder(binding, onImageClick)
+                UserMessageViewHolder(binding, onImageClick, onQuoteMessage)
             }
             VIEW_TYPE_TYPING -> {
                 val binding = ItemMessageTypingBinding.inflate(
@@ -235,7 +275,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onBotMessageLongClick)
+                BotMessageViewHolder(binding, onBotImageClick, onBotMessageLongClick, onQuoteMessage)
             }
         }
     }
@@ -274,17 +314,23 @@ class ChatMessageAdapter(
 
     class UserMessageViewHolder(
         private val binding: ItemMessageUserBinding,
-        private val onImageClick: ((String) -> Unit)?
+        private val onImageClick: ((String) -> Unit)?,
+        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
-            // 如果是表情包消息（hideTextInBubble=true），隐藏整个气泡；否则显示气泡和文字
-            binding.textMessage.text = message.content
-            if (message.hideTextInBubble) {
-                binding.messageBubble.visibility = View.GONE
-            } else {
+            // 判断是否有文字内容
+            val hasText = message.content.isNotBlank()
+            val isEmoji = message.hideTextInBubble
+
+            // 显示文字气泡：只有当文字不为空且不是表情包时才显示
+            if (hasText && !isEmoji) {
                 binding.messageBubble.visibility = View.VISIBLE
                 binding.textMessage.visibility = View.VISIBLE
+                binding.textMessage.text = message.content
+            } else {
+                binding.messageBubble.visibility = View.GONE
+                binding.textMessage.visibility = View.GONE
             }
 
             // WeChat style centered timestamp
@@ -329,13 +375,20 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.GONE
             }
+
+            // 长按引用消息
+            binding.root.setOnLongClickListener {
+                onQuoteMessage?.invoke(message)
+                true
+            }
         }
     }
 
     class BotMessageViewHolder(
         private val binding: ItemMessageBotBinding,
         private val onBotImageClick: ((String) -> Unit)?,
-        private val onBotMessageLongClick: ((String) -> Unit)?
+        private val onBotMessageLongClick: ((String) -> Unit)?,
+        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private val httpClient = OkHttpClient.Builder()
@@ -438,6 +491,12 @@ class ChatMessageAdapter(
             // Emojis
             binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
             binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
+
+            // 长按引用消息
+            binding.root.setOnLongClickListener {
+                onQuoteMessage?.invoke(message)
+                true
+            }
         }
 
         private fun downloadAndLoadImage(url: String, imageView: ImageView, onLoaded: (String) -> Unit) {
