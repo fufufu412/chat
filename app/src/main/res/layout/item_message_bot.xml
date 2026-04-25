@@ -7,6 +7,25 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="10dp">
 
+    <!-- Time - centered, WeChat style -->
+    <TextView
+        android:id="@+id/textTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_timestamp"
+        android:fontFamily="sans-serif"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="3dp"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:text="12:34"
+        tools:visibility="visible" />
+
     <!-- Avatar - Rounded -->
     <ImageView
         android:id="@+id/avatar"
@@ -15,7 +34,7 @@
         android:src="@drawable/icon"
         android:scaleType="centerCrop"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:ignore="ContentDescription" />
 
     <!-- Message Bubble -->
@@ -31,7 +50,7 @@
         android:orientation="vertical"
         android:padding="12dp"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime"
         app:layout_constraintWidth_max="280dp">
 
         <!-- Message Content -->
@@ -72,24 +91,8 @@
         android:scaleType="fitCenter"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintTop_toBottomOf="@id/avatar"
+        app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:src="@color/miku_secondary"
-        tools:visibility="visible" />
-
-    <!-- Time - below bubble, only shown when needed -->
-    <TextView
-        android:id="@+id/textTime"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="2dp"
-        android:fontFamily="sans-serif"
-        android:textColor="@color/miku_text_secondary"
-        android:textSize="11sp"
-        android:visibility="gone"
-        app:layout_constraintStart_toStartOf="@id/bubble"
-        app:layout_constraintTop_toBottomOf="@id/bubble"
-        tools:text="12:34"
         tools:visibility="visible" />
 
     <!-- Streaming Indicator -->

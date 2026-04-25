@@ -26,9 +26,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import androidx.core.net.toUri
 
@@ -161,6 +160,36 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_BOT = 1
         private const val VIEW_TYPE_TYPING = 2
         private const val VIEW_TYPE_IMAGE_GEN_LOADING = 3
+
+        /**
+         * Static timestamp formatter accessible from ViewHolders
+         */
+        fun formatTimestampStatic(timestamp: Long): String {
+            val sdf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            val timeStr = sdf.format(Date(timestamp))
+
+            val now = Calendar.getInstance()
+            val msgTime = Calendar.getInstance().apply { timeInMillis = timestamp }
+
+            return when {
+                isSameDay(now, msgTime) -> timeStr
+                isYesterday(now, msgTime) -> "昨天 $timeStr"
+                else -> {
+                    val dateSdf = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                    dateSdf.format(Date(timestamp))
+                }
+            }
+        }
+
+        private fun isSameDay(cal1: Calendar, cal2: Calendar): Boolean {
+            return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&
+                    cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR)
+        }
+
+        private fun isYesterday(today: Calendar, other: Calendar): Boolean {
+            val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+            return isSameDay(yesterday, other)
+        }
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -235,9 +264,9 @@ class ChatMessageAdapter(
      * WeChat style: show timestamp only when time gap between messages is > 5 minutes
      */
     private fun shouldShowTimestamp(position: Int): Boolean {
-        if (position >= itemCount - 1) return false
+        if (position == 0) return true
         val currentMessage = getItem(position)
-        val previousMessage = getItem(position + 1)
+        val previousMessage = getItem(position - 1)
 
         val timeGap = currentMessage.timestamp - previousMessage.timestamp
         return timeGap > TimeUnit.MINUTES.toMillis(5)
@@ -258,10 +287,10 @@ class ChatMessageAdapter(
                 binding.textMessage.visibility = View.VISIBLE
             }
 
-            // Show time only if there's a significant gap (>5 minutes)
+            // WeChat style centered timestamp
             binding.textTime.isVisible = showTimestamp
             if (showTimestamp) {
-                binding.textTime.text = formatTime(message.timestamp)
+                binding.textTime.text = formatTimestampStatic(message.timestamp)
             }
 
             // User avatar
@@ -289,9 +318,9 @@ class ChatMessageAdapter(
                 // Load local image (supports GIF animation)
                 val uri = message.localImageUri.toUri()
                 Glide.with(binding.imageUserContent.context)
-                    .asGif()
                     .load(uri)
                     .dontTransform()
+                    .error(R.drawable.pixel_placeholder)
                     .into(binding.imageUserContent)
                 binding.imageUserContent.setOnClickListener {
                     onImageClick?.invoke(message.localImageUri)
@@ -300,11 +329,6 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.GONE
             }
-        }
-
-        private fun formatTime(timestamp: Long): String {
-            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-            return sdf.format(Date(timestamp))
         }
     }
 
@@ -387,10 +411,10 @@ class ChatMessageAdapter(
                 }
             }
 
-            // Show time only if there's a significant gap (>5 minutes)
+            // WeChat style centered timestamp
             binding.textTime.isVisible = showTimestamp
             if (showTimestamp) {
-                binding.textTime.text = formatTime(message.timestamp)
+                binding.textTime.text = formatTimestampStatic(message.timestamp)
             }
 
             // Image - download first then load
@@ -446,11 +470,6 @@ class ChatMessageAdapter(
                     Log.e("ChatMessageAdapter", "Download error: ${e.message}")
                 }
             }.start()
-        }
-
-        private fun formatTime(timestamp: Long): String {
-            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-            return sdf.format(Date(timestamp))
         }
     }
 
