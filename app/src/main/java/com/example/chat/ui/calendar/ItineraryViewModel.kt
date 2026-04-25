@@ -17,6 +17,11 @@ import javax.inject.Inject
 
 /**
  * ViewModel for Itinerary upload and management
+ *
+ * TODO: 重构回调模式为 Flow
+ * getItinerary() 和 deleteItinerary() 使用回调模式，与其他 ViewModel 不一致
+ * 应该改为返回 Flow<List<ScheduleItem>> 和 Flow<Boolean>
+ * 需要同步更新调用方代码
  */
 @HiltViewModel
 class ItineraryViewModel @Inject constructor(

@@ -238,7 +238,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideMemoryApiClient(gson: Gson): MemoryApiClient = MemoryApiClient(gson)
+    fun provideMemoryApiClient(gson: Gson, preferencesStorage: PreferencesStorage): MemoryApiClient = MemoryApiClient(gson, preferencesStorage)
 
     @Provides
     @Singleton

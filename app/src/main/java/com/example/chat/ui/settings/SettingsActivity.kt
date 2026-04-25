@@ -29,8 +29,8 @@ import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.google.android.material.textfield.TextInputEditText
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -395,9 +395,8 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
     private fun showClearChatDialog() {
-        kotlinx.coroutines.GlobalScope.launch {
+        lifecycleScope.launch {
             val sessions = sessionDao.getAllSessions()
             sessions.collect { sessionList ->
                 if (sessionList.isEmpty()) {
@@ -453,7 +452,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("确认清除")
             .setMessage("确定要清除与「${item.roleName}」的聊天记录吗？此操作不可撤销。")
             .setPositiveButton("清除") { _, _ ->
-                kotlinx.coroutines.GlobalScope.launch(Dispatchers.Main) {
+                lifecycleScope.launch(Dispatchers.Main) {
                     messageDao.deleteMessagesBySession(item.session.id)
                     showToast("已清除与「${item.roleName}」的聊天记录")
                 }
@@ -462,13 +461,12 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
     private fun showClearLogsDialog() {
         AlertDialog.Builder(this, R.style.PixelDialog)
             .setTitle("清除日志")
             .setMessage("确定要清除所有 HTTP 请求日志吗？此操作不可撤销。")
             .setPositiveButton("清除") { _, _ ->
-                kotlinx.coroutines.GlobalScope.launch(Dispatchers.Main) {
+                lifecycleScope.launch(Dispatchers.Main) {
                     chatDatabase.messageLogDao().deleteAllLogs()
                     showToast("已清除所有日志")
                 }

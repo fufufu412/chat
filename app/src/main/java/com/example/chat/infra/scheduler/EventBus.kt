@@ -2,6 +2,7 @@ package com.example.chat.infra.scheduler
 
 import android.util.Log
 import com.example.chat.infra.scheduler.model.ScheduleEvent
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import javax.inject.Inject
@@ -19,8 +20,9 @@ class EventBus @Inject constructor() {
     private val tag = "EventBus"
 
     private val _events = MutableSharedFlow<ScheduleEvent>(
-        extraBufferCapacity = 64,
-        replay = 0
+        extraBufferCapacity = 256,  // 增大缓冲区，避免丢失关键事件
+        replay = 0,
+        onBufferOverflow = BufferOverflow.SUSPEND  // 缓冲区满时挂起而非丢弃
     )
     val events = _events.asSharedFlow()
 

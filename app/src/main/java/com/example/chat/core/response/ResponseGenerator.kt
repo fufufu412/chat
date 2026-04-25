@@ -243,7 +243,10 @@ class RoundLogCollector {
 }
 
 /**
- * Default response generator with multi-modal LLM support
+ * TODO: 重构单一职责问题
+ * DefaultResponseGenerator 不应该直接访问 database 进行日志记录
+ * 应该将日志记录逻辑委托给专门的 ChatLogger 或 HttpLogger 类
+ * 当前 database 依赖仅用于日志记录，违反了单一职责原则
  */
 @Singleton
 class DefaultResponseGenerator @Inject constructor(

@@ -13,6 +13,10 @@ import java.time.LocalDate
 /**
  * Worker for daily AI itinerary generation.
  * Runs at 6:00 AM every day to generate daily itineraries for all AI roles.
+ *
+ * TODO: 使用 Hilt Worker 注入依赖
+ * 当前通过 unsafe cast 获取 AIAgentItineraryHolder，如果 Application 未实现该接口会静默失败
+ * 应该使用 @HiltWorker 和 @AssistedInject 进行依赖注入
  */
 class DailyItineraryGeneratorWorker(
     appContext: Context,
@@ -29,8 +33,12 @@ class DailyItineraryGeneratorWorker(
             Log.d(TAG, "Starting daily AI itinerary generation")
 
             // Get dependencies from application context
+            // TODO: Replace with Hilt Worker injection for better type safety
             val holder = applicationContext as? AIAgentItineraryHolder
-                ?: return@withContext Result.failure()
+            if (holder == null) {
+                Log.e(TAG, "Application does not implement AIAgentItineraryHolder")
+                return@withContext Result.failure()
+            }
 
             val generator = holder.aiAgentItineraryGenerator
             val roleManager = holder.roleManager

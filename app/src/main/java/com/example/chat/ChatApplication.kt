@@ -36,7 +36,13 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     override val roleManager: RoleManager
         get() = _roleManager
 
+    /**
+     * TODO: 移除静态 appContext 反模式
+     * 应该使用 @ApplicationContext 注入 Context，而不是静态可变单例
+     * 目前仅在 ChatViewModel 中使用，后续重构时移除
+     */
     companion object {
+        @Deprecated("Use @ApplicationContext injection instead", ReplaceWith("@ApplicationContext context: Context"))
         lateinit var appContext: Application
             private set
     }

@@ -439,6 +439,11 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_MEMORY_SHARE_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_MEMORY_SHARE_ENABLED, value).apply()
 
+    // V2: Memory API Base URL
+    var memoryApiBaseUrl: String?
+        get() = prefs.getString(KEY_MEMORY_API_BASE_URL, null)
+        set(value) = prefs.edit().putString(KEY_MEMORY_API_BASE_URL, value).apply()
+
     // 设备控制功能开关（打开应用等）
     var deviceControlEnabled: Boolean
         get() = prefs.getBoolean(KEY_DEVICE_CONTROL_ENABLED, false)
@@ -477,6 +482,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_MIN_IMPORTANCE = "memory_min_importance"
         private const val KEY_MEMORY_DECAY_FACTOR = "memory_decay_factor"
         private const val KEY_MEMORY_SHARE_ENABLED = "memory_share_enabled"
+        private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
     }
 
     var userAvatarPath: String?

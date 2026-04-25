@@ -127,18 +127,19 @@ class ContextManager @Inject constructor(
 
     /**
      * Clear session context
+     * 使用单一锁避免死锁风险
      */
     suspend fun clearContext(sessionId: String) {
         contextMutex.withLock {
             activeContexts.remove(sessionId)
             slidingWindowMemory.forget(sessionId)
             longTermSummaries.remove(sessionId)
-            pendingMutex.withLock {
-                pendingMemories.remove(sessionId)
-            }
-            cacheMutex.withLock {
-                retrievalCache.remove(sessionId)
-            }
+        }
+        pendingMutex.withLock {
+            pendingMemories.remove(sessionId)
+        }
+        cacheMutex.withLock {
+            retrievalCache.remove(sessionId)
         }
     }
 

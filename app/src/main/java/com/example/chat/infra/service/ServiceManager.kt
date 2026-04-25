@@ -8,6 +8,10 @@ import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.scheduler.TaskScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,24 +55,26 @@ class ServiceManager @Inject constructor(
 
     /**
      * Schedule all enabled task rules
+     * Uses coroutine scope internally to avoid blocking the main thread
      */
     fun scheduleAllTasks() {
-        try {
-            val scheduler = TaskScheduler(context)
+        // Launch coroutine to avoid blocking main thread
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            try {
+                val scheduler = TaskScheduler(context)
 
-            // Get enabled rules synchronously using runBlocking
-            val rules = runBlocking {
-                taskRuleManager.getEnabledRulesOnce()
-            }
-            rules.forEach { rule ->
-                val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
-                if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
-                    scheduler.scheduleOneTime(rule, nextTriggerTime)
-                    Log.d(TAG, "Scheduled task ${rule.id} for ${nextTriggerTime}")
+                // Get enabled rules using coroutine
+                val rules = taskRuleManager.getEnabledRulesOnce()
+                rules.forEach { rule ->
+                    val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
+                    if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
+                        scheduler.scheduleOneTime(rule, nextTriggerTime)
+                        Log.d(TAG, "Scheduled task ${rule.id} for ${nextTriggerTime}")
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to schedule tasks: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to schedule tasks: ${e.message}")
         }
     }
 

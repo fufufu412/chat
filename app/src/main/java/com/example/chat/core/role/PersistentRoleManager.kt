@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,7 @@ class PersistentRoleManager @Inject constructor(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val roles = ConcurrentHashMap<String, BotRole>()
+    private val rolesLock = ReentrantReadWriteLock()
 
     @Volatile
     private var activeRoleId: String? = null
@@ -47,14 +49,19 @@ class PersistentRoleManager @Inject constructor(
     private suspend fun loadRolesFromDatabase() {
         val entities = roleDao.getAllRoles()
         entities.collect { roleEntities ->
-            roles.clear()
-            roleEntities.forEach { entity ->
-                roles[entity.id] = entity.toBotRole()
-            }
-            // Set active role from secure storage or use first available
-            if (activeRoleId == null) {
-                activeRoleId = secureStorage.currentRoleId?.takeIf { roles.containsKey(it) }
-                    ?: roles.values.firstOrNull()?.id
+            rolesLock.writeLock().lock()
+            try {
+                roles.clear()
+                roleEntities.forEach { entity ->
+                    roles[entity.id] = entity.toBotRole()
+                }
+                // Set active role from secure storage or use first available
+                if (activeRoleId == null) {
+                    activeRoleId = secureStorage.currentRoleId?.takeIf { roles.containsKey(it) }
+                        ?: roles.values.firstOrNull()?.id
+                }
+            } finally {
+                rolesLock.writeLock().unlock()
             }
         }
     }
@@ -199,15 +206,30 @@ class PersistentRoleManager @Inject constructor(
     }
 
     override fun getRole(roleId: String): BotRole? {
-        return roles[roleId]
+        rolesLock.readLock().lock()
+        try {
+            return roles[roleId]
+        } finally {
+            rolesLock.readLock().unlock()
+        }
     }
 
     override fun listRoles(): List<BotRole> {
-        return roles.values.toList()
+        rolesLock.readLock().lock()
+        try {
+            return roles.values.toList()
+        } finally {
+            rolesLock.readLock().unlock()
+        }
     }
 
     override fun listOfficialAccounts(): List<BotRole> {
-        return roles.values.filter { it.isOfficialAccount }
+        rolesLock.readLock().lock()
+        try {
+            return roles.values.filter { it.isOfficialAccount }
+        } finally {
+            rolesLock.readLock().unlock()
+        }
     }
 
     override fun setActiveRole(roleId: String) {
@@ -218,6 +240,11 @@ class PersistentRoleManager @Inject constructor(
     }
 
     override fun getActiveRole(): BotRole? {
-        return activeRoleId?.let { roles[it] }
+        rolesLock.readLock().lock()
+        try {
+            return activeRoleId?.let { roles[it] }
+        } finally {
+            rolesLock.readLock().unlock()
+        }
     }
 }

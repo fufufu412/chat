@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.util.PatternsCompat
 import com.example.chat.R
 import com.example.chat.ui.chat.ChatActivity
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Helper class for showing task-related notifications
@@ -25,7 +26,7 @@ object NotificationHelper {
     const val CHANNEL_TASK_ALERTS = "task_alerts"
 
     // 追踪每个角色最近的通知ID，便于在进入聊天时清除
-    private val recentNotificationIds = mutableMapOf<String, Int>()
+    private val recentNotificationIds = ConcurrentHashMap<String, Int>()
 
     /**
      * 清除指定角色的所有最近任务通知

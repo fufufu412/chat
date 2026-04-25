@@ -20,6 +20,8 @@ import javax.inject.Singleton
 /**
  * ChatLogger - 基于数据库的日志系统
  * 记录每次对话的请求、响应、意图和工具调用
+ *
+ * 使用 ThreadLocal 存储消息上下文，确保多线程安全
  */
 @Singleton
 class ChatLogger @Inject constructor(
@@ -33,26 +35,26 @@ class ChatLogger @Inject constructor(
         private const val TAG = "ChatLogger"
     }
 
-    // 当前活跃的消息ID
-    private var currentMessageId: String? = null
-    private var currentRequestBody: String? = null
-    private var currentRequestHeaders: Map<String, Any>? = null
-    private var currentToolCalls: MutableList<ResponseToolCall> = mutableListOf()
-    private var currentIntentType: String = ""
-    private var currentModelUsed: String = ""
-    private var requestStartTime: Long = 0
+    /**
+     * 消息上下文 - 使用 ThreadLocal 存储，确保线程安全
+     */
+    private data class MessageContext(
+        val messageId: String,
+        var requestBody: String? = null,
+        var requestHeaders: Map<String, Any>? = null,
+        val toolCalls: MutableList<ResponseToolCall> = mutableListOf(),
+        var intentType: String = "",
+        var modelUsed: String = "",
+        val requestStartTime: Long = System.currentTimeMillis()
+    )
+
+    private val messageContext = ThreadLocal<MessageContext>()
 
     /**
      * 设置当前消息ID，开始新的日志记录
      */
     fun setCurrentMessageId(messageId: String) {
-        currentMessageId = messageId
-        currentToolCalls.clear()
-        currentIntentType = ""
-        currentModelUsed = ""
-        currentRequestBody = null
-        currentRequestHeaders = null
-        requestStartTime = System.currentTimeMillis()
+        messageContext.set(MessageContext(messageId))
         Log.d(TAG, "Started logging for message: $messageId")
     }
 
@@ -60,7 +62,7 @@ class ChatLogger @Inject constructor(
      * 记录意图识别结果
      */
     fun logIntent(userInput: String, intentResult: IntentResult) {
-        currentIntentType = intentResult.intent.name
+        messageContext.get()?.intentType = intentResult.intent.name
         Log.d(TAG, "Intent logged: ${intentResult.intent}, confidence: ${intentResult.confidence}")
     }
 
@@ -88,8 +90,10 @@ class ChatLogger @Inject constructor(
      * 记录请求发送
      */
     fun logRequest(url: String, method: String, headers: Map<String, Any>, body: String) {
-        currentRequestBody = body
-        currentRequestHeaders = headers
+        messageContext.get()?.let { ctx ->
+            ctx.requestBody = body
+            ctx.requestHeaders = headers
+        }
         Log.d(TAG, "Request logged: $method $url")
     }
 
@@ -103,14 +107,15 @@ class ChatLogger @Inject constructor(
         modelUsed: String,
         tokensUsed: Int
     ) {
-        val processingTime = System.currentTimeMillis() - requestStartTime
-        currentModelUsed = modelUsed
+        val ctx = messageContext.get() ?: return
+        val processingTime = System.currentTimeMillis() - ctx.requestStartTime
+        ctx.modelUsed = modelUsed
 
         scope.launch {
             try {
                 val logEntity = MessageLogEntity(
                     id = UUID.randomUUID().toString(),
-                    messageId = currentMessageId ?: "",
+                    messageId = ctx.messageId,
                     timestamp = System.currentTimeMillis(),
                     roundIndex = 0,
                     requestUrl = "",
@@ -118,18 +123,18 @@ class ChatLogger @Inject constructor(
                     toolCallSummary = null,
                     responseStatusCode = statusCode,
                     responseSummary = body.take(200),
-                    intentType = currentIntentType,
+                    intentType = ctx.intentType,
                     modelUsed = modelUsed,
                     processingTimeMs = processingTime,
                     tokensUsed = tokensUsed,
-                    toolCallsJson = if (currentToolCalls.isNotEmpty()) gson.toJson(currentToolCalls) else null,
-                    requestBody = currentRequestBody,
+                    toolCallsJson = if (ctx.toolCalls.isNotEmpty()) gson.toJson(ctx.toolCalls) else null,
+                    requestBody = ctx.requestBody,
                     responseBody = body.take(5000),
                     requestBodyHash = null,
                     responseBodyHash = null
                 )
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "Log saved to database for message: $currentMessageId")
+                Log.d(TAG, "Log saved to database for message: ${ctx.messageId}")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save log: ${e.message}", e)
             }
@@ -161,8 +166,15 @@ class ChatLogger @Inject constructor(
      * 记录工具调用
      */
     fun logToolCall(toolCall: ResponseToolCall) {
-        currentToolCalls.add(toolCall)
+        messageContext.get()?.toolCalls?.add(toolCall)
         Log.d(TAG, "Tool call logged: ${toolCall.name}")
+    }
+
+    /**
+     * 清除当前线程的消息上下文
+     */
+    fun clearCurrentContext() {
+        messageContext.remove()
     }
 
     /**

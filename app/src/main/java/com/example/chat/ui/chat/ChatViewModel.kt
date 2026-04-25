@@ -40,6 +40,16 @@ import kotlinx.coroutines.flow.*
 import java.util.UUID
 import javax.inject.Inject
 
+/**
+ * TODO: 重构 God Class - ChatViewModel 承担了太多职责
+ * 应该拆分为以下 Manager 类：
+ * - MessageManager: 消息发送/接收/持久化
+ * - ToolExecutionManager: 工具调用执行
+ * - MediaManager: 图片/表情包/ASR/TTS
+ * - SessionManager: 会话管理
+ *
+ * 当前有 18 个构造函数参数，需要简化为 4-5 个 Manager 依赖
+ */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val intentRecognizer: IntentRecognizer,

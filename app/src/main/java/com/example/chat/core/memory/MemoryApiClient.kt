@@ -12,10 +12,10 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
 import java.util.concurrent.TimeUnit
+import com.example.chat.infra.storage.PreferencesStorage
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val BASE_URL = "https://eggshell-freckled-posted.ngrok-free.dev/memory/"
 private const val TAG = "MemoryApiClient"
 
 /**
@@ -38,8 +38,12 @@ interface MemoryApiService {
  */
 @Singleton
 class MemoryApiClient @Inject constructor(
-    private val gson: Gson
+    private val gson: Gson,
+    private val preferencesStorage: PreferencesStorage
 ) {
+    private val BASE_URL: String
+        get() = preferencesStorage.memoryApiBaseUrl ?: "https://api.example.com/memory/"
+
     private val service: MemoryApiService by lazy {
         val loggingInterceptor = HttpLoggingInterceptor { message ->
             Log.d(TAG, "OkHttp: $message")
