@@ -77,17 +77,7 @@ class ChatActivity : AppCompatActivity() {
             showLogForMessage(messageId)
         }
     ).also { chatAdapter ->
-        // 注册适配器数据观察者，在列表实际更新后滚动到底部
-        chatAdapter.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
-            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
-                // 新消息插入时滚动到底部
-                if (positionStart == chatAdapter.itemCount - itemCount) {
-                    binding.recyclerMessages.post {
-                        binding.recyclerMessages.scrollToPosition(chatAdapter.itemCount - 1)
-                    }
-                }
-            }
-        })
+        // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动
     }
 
     // Pending image URI (not sent yet)
@@ -252,7 +242,9 @@ class ChatActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupUI() {
         // RecyclerView - oldest at top, newest at bottom（标准聊天布局）
-        val lm = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
+        val lm = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false).apply {
+            stackFromEnd = true  // 从底部开始堆叠，确保新消息在底部可见
+        }
         binding.recyclerMessages.apply {
             layoutManager = lm
             // 禁用 item 加载动画，避免首次加载时从顶部滑动
@@ -517,11 +509,28 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private var isFirstMessagesLoad = true
+
     private fun updateUI(state: ChatUiState) {
         // Messages - NO typing indicator in message list anymore (显示在顶部栏)
         val displayMessages = state.messages.toList()
-        adapter.submitList(displayMessages)
-        scrollToBottom()
+        adapter.submitList(displayMessages) {
+            // commitCallback: diff 已应用到 adapter，但 RecyclerView 可能还没完成布局
+            // 使用嵌套 post 确保在布局完成后再滚动
+            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
+                isFirstMessagesLoad = false
+                android.util.Log.d("ChatActivity", "submitList commitCallback: messages=${displayMessages.size}")
+                binding.recyclerMessages.post {
+                    binding.recyclerMessages.post {
+                        val itemCount = adapter.itemCount
+                        android.util.Log.d("ChatActivity", "Scrolling to position ${itemCount - 1}, adapter.itemCount=$itemCount")
+                        if (itemCount > 0) {
+                            binding.recyclerMessages.scrollToPosition(itemCount - 1)
+                        }
+                    }
+                }
+            }
+        }
 
         // Top bar typing status (类似微信)
         binding.textTypingStatus.apply {
