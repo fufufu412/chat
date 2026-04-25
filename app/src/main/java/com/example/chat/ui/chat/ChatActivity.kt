@@ -30,6 +30,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
+import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.service.ChatBackgroundService
@@ -75,6 +76,13 @@ class ChatActivity : AppCompatActivity() {
         onBotMessageLongClick = { messageId ->
             // 长按 Bot 消息显示对应日志
             showLogForMessage(messageId)
+        },
+        onQuoteMessage = { message ->
+            // 长按消息引用
+            val isImage = message.localImageUri != null || message.imageUrl != null
+            val content = if (isImage) "[图片]" else message.content
+            val sender = if (message.sender == Sender.USER) "我" else viewModel.uiState.value.currentRole?.name ?: "AI"
+            viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage))
         }
     ).also { chatAdapter ->
         // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动
@@ -346,6 +354,11 @@ class ChatActivity : AppCompatActivity() {
             clearPendingImage()
         }
 
+        // Remove quote button
+        binding.btnRemoveQuote.setOnClickListener {
+            viewModel.onEvent(ChatUiEvent.RemoveQuote)
+        }
+
         // Tools toggle (long press on attach button)
         binding.btnAttachImage.setOnLongClickListener {
             viewModel.onEvent(ChatUiEvent.ToggleToolsPanel)
@@ -514,16 +527,35 @@ class ChatActivity : AppCompatActivity() {
     private fun updateUI(state: ChatUiState) {
         // Messages - NO typing indicator in message list anymore (显示在顶部栏)
         val displayMessages = state.messages.toList()
+
+        // 在 submitList 前记录旧的 itemCount 和用户是否在底部
+        val oldItemCount = adapter.itemCount
+        val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
+        val wasAtBottom = lm?.let {
+            val lastVisible = it.findLastVisibleItemPosition()
+            oldItemCount == 0 || lastVisible >= oldItemCount - 3
+        } ?: true
+        val hasNewMessages = displayMessages.size > oldItemCount
+
         adapter.submitList(displayMessages) {
-            // commitCallback: diff 已应用到 adapter，但 RecyclerView 可能还没完成布局
+            // commitCallback: diff 已应用到 adapter
             // 使用嵌套 post 确保在布局完成后再滚动
-            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
-                isFirstMessagesLoad = false
-                android.util.Log.d("ChatActivity", "submitList commitCallback: messages=${displayMessages.size}")
+            val shouldScroll = when {
+                // 首次加载：始终滚动到底部
+                isFirstMessagesLoad && displayMessages.isNotEmpty() -> {
+                    isFirstMessagesLoad = false
+                    true
+                }
+                // 新消息到达且用户在底部：自动滚动
+                wasAtBottom && hasNewMessages -> true
+                // 流式输出时：如果用户在底部，持续滚动
+                state.isTyping && wasAtBottom -> true
+                else -> false
+            }
+            if (shouldScroll) {
                 binding.recyclerMessages.post {
                     binding.recyclerMessages.post {
                         val itemCount = adapter.itemCount
-                        android.util.Log.d("ChatActivity", "Scrolling to position ${itemCount - 1}, adapter.itemCount=$itemCount")
                         if (itemCount > 0) {
                             binding.recyclerMessages.scrollToPosition(itemCount - 1)
                         }
@@ -547,6 +579,16 @@ class ChatActivity : AppCompatActivity() {
 
         // Input
         binding.editTextInput.setText(state.inputText)
+
+        // Quote preview
+        val quotedMessage = state.quotedMessage
+        if (quotedMessage != null) {
+            binding.quotePreviewContainer.visibility = View.VISIBLE
+            binding.textQuoteSender.text = quotedMessage.sender
+            binding.textQuoteContent.text = quotedMessage.content
+        } else {
+            binding.quotePreviewContainer.visibility = View.GONE
+        }
 
         // Recording state
         binding.btnVoice.setImageResource(

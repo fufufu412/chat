@@ -19,7 +19,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="24dp"
-            android:background="@drawable/miku_glass_bg"
+            android:background="@drawable/miku_top_bar_bg"
             android:elevation="4dp"
             android:paddingHorizontal="16dp">
 
@@ -189,6 +189,69 @@
             android:layout_height="wrap_content"
             android:animateLayoutChanges="true"
             android:orientation="vertical">
+
+            <!-- Quote Preview -->
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/quotePreviewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/miku_quote_bg"
+                android:padding="12dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <View
+                    android:id="@+id/quoteIndicator"
+                    android:layout_width="3dp"
+                    android:layout_height="0dp"
+                    android:background="@color/miku_primary"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/textQuoteSender"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:textColor="@color/miku_primary"
+                    android:textSize="13sp"
+                    app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote"
+                    app:layout_constraintStart_toEndOf="@id/quoteIndicator"
+                    app:layout_constraintTop_toTopOf="parent"
+                    tools:text="用户" />
+
+                <TextView
+                    android:id="@+id/textQuoteContent"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/miku_text_secondary"
+                    android:textSize="13sp"
+                    app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote"
+                    app:layout_constraintStart_toEndOf="@id/quoteIndicator"
+                    app:layout_constraintTop_toBottomOf="@id/textQuoteSender"
+                    tools:text="这是一条被引用的消息内容" />
+
+                <ImageButton
+                    android:id="@+id/btnRemoveQuote"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/miku_icon_button_bg"
+                    android:contentDescription="Remove Quote"
+                    android:padding="4dp"
+                    android:src="@drawable/ic_close"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:tint="@color/miku_text_secondary" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
             <!-- Image Preview -->
             <androidx.constraintlayout.widget.ConstraintLayout
