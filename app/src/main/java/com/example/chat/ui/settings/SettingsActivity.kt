@@ -256,6 +256,12 @@ class SettingsActivity : AppCompatActivity() {
             imageGenModelId = "doubao-seedream-4-5-251128"
             binding.textImageGenProvider.text = imageGenModelId
         }
+
+        // Load Memory API URL
+        val memoryApiUrl = preferencesStorage.memoryApiBaseUrl
+        if (!memoryApiUrl.isNullOrBlank()) {
+            binding.editMemoryApiUrl.setText(memoryApiUrl)
+        }
     }
 
     private fun setupListeners() {
@@ -286,6 +292,21 @@ class SettingsActivity : AppCompatActivity() {
                 val maxTokens = editMaxTokens.text.toString().toIntOrNull() ?: 1000
                 preferencesStorage.maxTokens = maxTokens.coerceIn(100, 8000)
                 showToast("Max Tokens已保存")
+            }
+
+            // Memory API URL
+            btnSaveMemoryApiUrl.setOnClickListener {
+                val url = editMemoryApiUrl.text.toString().trim()
+                if (url.isNotBlank()) {
+                    // 确保 URL 以 / 结尾
+                    val normalizedUrl = if (url.endsWith("/")) url else "$url/"
+                    preferencesStorage.memoryApiBaseUrl = normalizedUrl
+                    showToast("Memory API URL已保存")
+                } else {
+                    preferencesStorage.memoryApiBaseUrl = null
+                    editMemoryApiUrl.setText("")
+                    showToast("Memory API URL已清除")
+                }
             }
 
             // Stream toggle
