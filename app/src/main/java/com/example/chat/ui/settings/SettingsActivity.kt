@@ -614,7 +614,8 @@ class SettingsActivity : AppCompatActivity() {
             val apiKey = secureStorage.getModelApiKey(currentProvider)
             binding.editApiKey.setText(apiKey ?: "")
 
-            showToast("已切换到 ${selected.name}")
+            // 跳转到模型配置弹窗
+            showModelConfigDialog()
         }
     }
 
