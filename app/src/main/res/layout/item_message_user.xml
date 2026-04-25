@@ -7,17 +7,15 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="10dp">
 
-    <!-- Time - centered, WeChat style -->
+    <!-- Time - centered, embedded in layout -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/bg_timestamp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="2dp"
         android:fontFamily="sans-serif"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="3dp"
-        android:textColor="#FFFFFF"
+        android:textColor="#999999"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -104,7 +102,7 @@
 
     </LinearLayout>
 
-    <!-- User Image Content - below bubble -->
+    <!-- User Image Content - below bubble (for normal images) or beside avatar (for emoji) -->
     <ImageView
         android:id="@+id/imageUserContent"
         android:layout_width="wrap_content"
@@ -117,6 +115,22 @@
         android:visibility="gone"
         app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintTop_toBottomOf="@id/messageBubble"
+        tools:src="@color/miku_secondary"
+        tools:visibility="visible" />
+
+    <!-- Emoji Image Content - at same position as bubble, beside avatar -->
+    <ImageView
+        android:id="@+id/imageEmojiContent"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="8dp"
+        android:adjustViewBounds="true"
+        android:maxWidth="180dp"
+        android:maxHeight="180dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:src="@color/miku_secondary"
         tools:visibility="visible" />
 
