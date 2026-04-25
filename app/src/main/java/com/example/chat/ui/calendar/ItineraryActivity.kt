@@ -86,8 +86,13 @@ class ItineraryActivity : AppCompatActivity() {
         binding = ActivityItineraryBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // 初始化当前选中的角色
-        selectedRole = roleManager.getActiveRole()
+        // 初始化当前选中的角色（排除公众号）
+        val activeRole = roleManager.getActiveRole()
+        selectedRole = if (activeRole != null && !activeRole.isOfficialAccount) {
+            activeRole
+        } else {
+            roleManager.listRoles().firstOrNull { !it.isOfficialAccount }
+        }
 
         initViews()
         setupViewPager()
@@ -179,25 +184,21 @@ class ItineraryActivity : AppCompatActivity() {
      * 显示角色选择对话框
      */
     private fun showRoleSelector() {
-        val roles = roleManager.listRoles()
+        val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
         if (roles.isEmpty()) {
             Snackbar.make(binding.root, "没有可用的AI角色", Snackbar.LENGTH_SHORT).show()
             return
         }
 
-        val roleNames = roles.map { it.name }.toTypedArray()
-        val currentIndex = roles.indexOfFirst { it.id == selectedRole?.id }.coerceAtLeast(0)
-
-        MaterialAlertDialogBuilder(this, R.style.PixelDialog)
-            .setTitle("选择关联角色")
-            .setSingleChoiceItems(roleNames, currentIndex) { dialog, which ->
-                selectedRole = roles[which]
-                viewModel.setSelectedRole(roles[which].id)
-                updateRoleDisplay()
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        RoleSelectorDialog(
+            context = this,
+            roles = roles,
+            selectedRoleId = selectedRole?.id
+        ) { role ->
+            selectedRole = role
+            viewModel.setSelectedRole(role.id)
+            updateRoleDisplay()
+        }.show()
     }
 
     /**

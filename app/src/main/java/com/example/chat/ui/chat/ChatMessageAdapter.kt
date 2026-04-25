@@ -163,7 +163,7 @@ class ChatMessageAdapter(
     private fun splitUserMessages(messages: List<ChatUiMessage>): List<ChatUiMessage> {
         val result = mutableListOf<ChatUiMessage>()
         for (message in messages) {
-            if (message.sender == Sender.USER && message.localImageUri != null && message.content.isNotBlank()) {
+            if (message.sender == Sender.USER && message.localImageUri != null && message.content.isNotBlank() && !message.hideTextInBubble) {
                 // 拆分成图片消息和文字消息
                 // 先添加图片消息（使用原始时间戳）
                 result.add(message.copy(
@@ -295,6 +295,7 @@ class ChatMessageAdapter(
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         super.onViewRecycled(holder)
         when (holder) {
+            is UserMessageViewHolder -> holder.unbind()
             is TypingMessageViewHolder -> holder.unbind()
             is ImageGenLoadingViewHolder -> holder.unbind()
         }
@@ -317,6 +318,11 @@ class ChatMessageAdapter(
         private val onImageClick: ((String) -> Unit)?,
         private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun unbind() {
+            Glide.with(binding.imageUserContent.context).clear(binding.imageUserContent)
+            binding.imageUserContent.setImageDrawable(null)
+        }
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
             // 判断是否有文字内容
@@ -372,9 +378,11 @@ class ChatMessageAdapter(
 
                 // Load local image (supports GIF animation)
                 val uri = message.localImageUri.toUri()
+                val maxSize = (240 * binding.imageUserContent.resources.displayMetrics.density).toInt()
                 Glide.with(binding.imageUserContent.context)
                     .load(uri)
-                    .dontTransform()
+                    .override(maxSize, maxSize)
+                    .placeholder(R.drawable.pixel_placeholder)
                     .error(R.drawable.pixel_placeholder)
                     .into(binding.imageUserContent)
                 binding.imageUserContent.setOnClickListener {

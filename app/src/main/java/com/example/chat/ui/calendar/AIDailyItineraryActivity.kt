@@ -179,14 +179,14 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             return
         }
 
-        val roleNames = roles.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("选择AI角色")
-            .setItems(roleNames) { _, which ->
-                currentRoleId = roles[which].id
-                loadItinerary()
-            }
-            .show()
+        RoleSelectorDialog(
+            context = this,
+            roles = roles,
+            selectedRoleId = currentRoleId
+        ) { role ->
+            currentRoleId = role.id
+            loadItinerary()
+        }.show()
     }
 
     private fun showAddItemDialog() {

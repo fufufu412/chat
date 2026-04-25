@@ -2,23 +2,24 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/settings_card_bg"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="20dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
+        android:layout_marginBottom="18dp"
         android:fontFamily="sans-serif-medium"
         android:text="选择 AI 提供商"
-        android:textColor="@color/miku_primary_dark"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:textColor="@color/text_primary"
+        android:textSize="18sp" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerProviders"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:maxHeight="400dp" />
+        android:maxHeight="400dp"
+        android:overScrollMode="never" />
 
 </LinearLayout>

@@ -104,7 +104,7 @@
 
     </LinearLayout>
 
-    <!-- User Image Content - below bubble -->
+    <!-- User Image Content - below bubble, wrap_content to stay snug against avatar -->
     <ImageView
         android:id="@+id/imageUserContent"
         android:layout_width="wrap_content"
@@ -113,6 +113,7 @@
         android:layout_marginEnd="8dp"
         android:adjustViewBounds="true"
         android:maxWidth="240dp"
+        android:maxHeight="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
         app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"

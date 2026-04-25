@@ -29,7 +29,18 @@ data class ChatUiState(
     val currentToolCalls: List<ToolCallInfo> = emptyList(),  // MCP tool calls in progress
     val isWaitingForToolResults: Boolean = false,  // 是否正在等待工具执行结果
     val isInForeground: Boolean = true,  // 应用是否在前台
-    val botEmotionState: BotEmotionState = BotEmotionState.neutral()  // Bot情绪状态
+    val botEmotionState: BotEmotionState = BotEmotionState.neutral(),  // Bot情绪状态
+    val quotedMessage: QuotedMessage? = null  // 引用的消息
+)
+
+/**
+ * 引用的消息数据类
+ */
+data class QuotedMessage(
+    val messageId: String,
+    val sender: String,  // 发送者名称
+    val content: String,  // 引用的内容
+    val isImage: Boolean = false  // 是否是图片消息
 )
 
 /**
@@ -82,4 +93,6 @@ sealed class ChatUiEvent {
     data object ToggleSpeaker : ChatUiEvent()
     data object ToggleExpandMenu : ChatUiEvent()  // 展开/收起 + 按钮菜单
     data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
+    data class QuoteMessage(val messageId: String, val sender: String, val content: String, val isImage: Boolean = false) : ChatUiEvent()  // 引用消息
+    data object RemoveQuote : ChatUiEvent()  // 取消引用
 }

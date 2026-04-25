@@ -3,45 +3,54 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
-    android:background="@drawable/miku_provider_card_bg"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/settings_item_ripple"
     android:padding="16dp">
+
+    <View
+        android:id="@+id/iconBg"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/settings_icon_bg"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
     <ImageView
         android:id="@+id/iconProvider"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
         android:src="@drawable/ic_bot"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:tint="@color/miku_primary" />
+        app:layout_constraintBottom_toBottomOf="@id/iconBg"
+        app:layout_constraintEnd_toEndOf="@id/iconBg"
+        app:layout_constraintStart_toStartOf="@id/iconBg"
+        app:layout_constraintTop_toTopOf="@id/iconBg"
+        app:tint="@color/primary" />
 
     <TextView
         android:id="@+id/textProviderName"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="14dp"
         android:fontFamily="sans-serif-medium"
         android:text="OpenAI"
-        android:textColor="@color/miku_primary_dark"
-        android:textSize="16sp"
-        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        android:textSize="15sp"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/iconProvider"
-        app:layout_constraintTop_toTopOf="@id/iconProvider" />
+        app:layout_constraintStart_toEndOf="@id/iconBg"
+        app:layout_constraintTop_toTopOf="@id/iconBg" />
 
     <TextView
         android:id="@+id/textProviderModels"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="2dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="3dp"
         android:fontFamily="sans-serif"
         android:text="GPT-4, GPT-4o, GPT-3.5"
-        android:textColor="@color/miku_text_secondary"
+        android:textColor="@color/text_secondary"
         android:textSize="13sp"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/iconProvider"
+        app:layout_constraintStart_toEndOf="@id/iconBg"
         app:layout_constraintTop_toBottomOf="@id/textProviderName" />
 
     <ImageView
@@ -51,6 +60,6 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:tint="@color/miku_text_secondary" />
+        app:tint="@color/text_hint" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -165,7 +165,32 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.ToggleSpeaker -> toggleSpeaker()
             ChatUiEvent.ToggleExpandMenu -> { /* Handled in Activity */ }
             ChatUiEvent.ToggleEmojiPicker -> { /* Handled in Activity */ }
+            is ChatUiEvent.QuoteMessage -> quoteMessage(event.messageId, event.sender, event.content, event.isImage)
+            ChatUiEvent.RemoveQuote -> removeQuote()
         }
+    }
+
+    /**
+     * 引用消息
+     */
+    private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean) {
+        _uiState.update {
+            it.copy(
+                quotedMessage = QuotedMessage(
+                    messageId = messageId,
+                    sender = sender,
+                    content = if (isImage) "[图片]" else content,
+                    isImage = isImage
+                )
+            )
+        }
+    }
+
+    /**
+     * 取消引用
+     */
+    private fun removeQuote() {
+        _uiState.update { it.copy(quotedMessage = null) }
     }
 
     private fun sendMessage(text: String, imageUri: String? = null, hideTextInBubble: Boolean = false) {
@@ -193,8 +218,19 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // 获取引用消息
+            val quotedMessage = _uiState.value.quotedMessage
+
             // Determine message type
             val messageType = if (imageUri != null) "IMAGE" else "TEXT"
+
+            // 构建消息内容（包含引用）
+            val messageContent = if (quotedMessage != null) {
+                val quotePrefix = "「${quotedMessage.sender}: ${quotedMessage.content}」\n"
+                quotePrefix + text
+            } else {
+                text
+            }
 
             // Create user message
             val userMessage = Message(
@@ -202,7 +238,7 @@ class ChatViewModel @Inject constructor(
                 sessionId = sessionId,
                 sender = Sender.USER,
                 type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
-                content = text,
+                content = messageContent,
                 timestamp = System.currentTimeMillis()
             )
 
@@ -211,7 +247,7 @@ class ChatViewModel @Inject constructor(
                 id = userMessage.id,
                 sender = Sender.USER,
                 type = messageType,
-                content = text,
+                content = messageContent,
                 timestamp = userMessage.timestamp,
                 localImageUri = imageUri,
                 hideTextInBubble = hideTextInBubble
@@ -220,6 +256,7 @@ class ChatViewModel @Inject constructor(
                 it.copy(
                     messages = it.messages + uiMessage,
                     inputText = "",
+                    quotedMessage = null,  // 清除引用
                     isLoading = true,
                     isTyping = true,
                     typingMessage = "思考中..."
@@ -351,7 +388,7 @@ class ChatViewModel @Inject constructor(
                 // Generate response
                 android.util.Log.d("ChatViewModel", "========== Calling generate ==========")
                 android.util.Log.d("ChatViewModel", "botMessageId: $botMessageId")
-                val response = responseGenerator.generate(request)
+                val response = responseGenerator.generateAndLog(request, botMessageId)
                 android.util.Log.d("ChatViewModel", "Response type: ${response::class.simpleName}")
                 if (response is Response.TextResponse) {
                     android.util.Log.d("ChatViewModel", "Tool calls in response: ${response.toolCalls?.size ?: 0}")

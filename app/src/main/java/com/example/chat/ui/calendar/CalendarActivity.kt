@@ -206,7 +206,7 @@ class CalendarActivity : AppCompatActivity() {
             calendarEventDao.getEventsForDay(startOfDay, endOfDay).collectLatest { events ->
                 val sorted = events.sortedBy { it.eventTime }
                 todayRemindersAdapter.submitList(sorted)
-                findViewById<TextView>(R.id.textNoReminders).visibility =
+                findViewById<View>(R.id.textNoReminders).visibility =
                     if (sorted.isEmpty()) View.VISIBLE else View.GONE
             }
         }

@@ -149,7 +149,8 @@ class PersistentRoleManager @Inject constructor(
             skills = config.skills,
             defaultModel = config.defaultModel,
             promptTemplate = config.promptTemplate,
-            mcpServers = config.mcpServers
+            mcpServers = config.mcpServers,
+            isOfficialAccount = config.isOfficialAccount
         )
 
         roles[role.id] = role
@@ -173,7 +174,8 @@ class PersistentRoleManager @Inject constructor(
             skills = config.skills,
             defaultModel = config.defaultModel,
             promptTemplate = config.promptTemplate,
-            mcpServers = config.mcpServers
+            mcpServers = config.mcpServers,
+            isOfficialAccount = config.isOfficialAccount
         )
 
         roles[roleId] = updated

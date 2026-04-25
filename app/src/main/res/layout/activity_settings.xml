@@ -11,8 +11,8 @@
         android:layout_width="match_parent"
         android:layout_height="60dp"
         android:layout_marginTop="24dp"
-        android:background="@drawable/miku_glass_bg"
-        android:elevation="4dp"
+        android:background="@color/miku_bg"
+        android:elevation="0dp"
         app:titleTextColor="@color/primary_dark" />
 
     <ScrollView
