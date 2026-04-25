@@ -361,6 +361,15 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
+                // 动态修改约束：表情包时约束到 textTime，否则约束到 messageBubble
+                val params = binding.imageUserContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                if (isEmoji) {
+                    params.topToBottom = binding.textTime.id
+                } else {
+                    params.topToBottom = binding.messageBubble.id
+                }
+                binding.imageUserContent.layoutParams = params
+
                 // Load local image (supports GIF animation)
                 val uri = message.localImageUri.toUri()
                 Glide.with(binding.imageUserContent.context)
