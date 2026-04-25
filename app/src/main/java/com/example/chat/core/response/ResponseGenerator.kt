@@ -20,8 +20,6 @@ import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ChatCompletionRequest as LLMChatCompletionRequest
 import com.example.chat.infra.llm.ToolResult
-import com.example.chat.infra.storage.ChatDatabase
-import com.example.chat.infra.storage.MessageLogEntity
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -243,10 +241,8 @@ class RoundLogCollector {
 }
 
 /**
- * TODO: 重构单一职责问题
- * DefaultResponseGenerator 不应该直接访问 database 进行日志记录
- * 应该将日志记录逻辑委托给专门的 ChatLogger 或 HttpLogger 类
- * 当前 database 依赖仅用于日志记录，违反了单一职责原则
+ * DefaultResponseGenerator - 响应生成器
+ * 日志记录已委托给 ChatLogger，遵循单一职责原则
  */
 @Singleton
 class DefaultResponseGenerator @Inject constructor(
@@ -255,7 +251,6 @@ class DefaultResponseGenerator @Inject constructor(
     private val secureStorage: com.example.chat.infra.storage.SecureStorage,
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
     private val imageService: DoubaoImageService,
-    private val database: ChatDatabase,
     private val mcpManager: MCPManager,
     private val emotionContextBuilder: EmotionContextBuilder,
     private val chatLogger: com.example.chat.infra.logging.ChatLogger,
@@ -1179,37 +1174,25 @@ class DefaultResponseGenerator @Inject constructor(
         requestBodyHash: String?,
         responseBodyHash: String?
     ) {
-        try {
-            val logEntity = MessageLogEntity(
-                id = UUID.randomUUID().toString(),
-                messageId = messageId,
-                timestamp = System.currentTimeMillis(),
-                roundIndex = roundIndex,
-                requestUrl = requestUrl,
-                requestMethod = requestMethod,
-                toolCallSummary = toolCallSummary,
-                responseStatusCode = responseStatusCode,
-                responseSummary = responseSummary,
-                intentType = intentType.name,
-                modelUsed = modelUsed,
-                processingTimeMs = processingTimeMs,
-                tokensUsed = tokensUsed,
-                toolCallsJson = toolCalls?.let { gson.toJson(it) },
-                requestBody = requestBody,
-                responseBody = responseBody,
-                requestBodyHash = requestBodyHash,
-                responseBodyHash = responseBodyHash
-            )
-            android.util.Log.d("ResponseGenerator", "========== Saving HTTP Log ==========")
-            android.util.Log.d("ResponseGenerator", "MessageId: $messageId, Round: $roundIndex")
-            android.util.Log.d("ResponseGenerator", "URL: $requestUrl, Status: $responseStatusCode")
-            android.util.Log.d("ResponseGenerator", "Model: $modelUsed, Tokens: $tokensUsed")
-            android.util.Log.d("ResponseGenerator", "Tools: $toolCallSummary")
-            database.messageLogDao().insertLog(logEntity)
-            android.util.Log.d("ResponseGenerator", "HTTP Log saved successfully!")
-        } catch (e: Exception) {
-            android.util.Log.e("ResponseGenerator", "Failed to save HTTP log: ${e.message}", e)
-        }
+        // 委托给 ChatLogger 保存日志，遵循单一职责原则
+        chatLogger.saveHttpLog(
+            messageId = messageId,
+            requestUrl = requestUrl,
+            requestMethod = requestMethod,
+            responseStatusCode = responseStatusCode,
+            intentType = intentType,
+            modelUsed = modelUsed,
+            processingTimeMs = processingTimeMs,
+            tokensUsed = tokensUsed,
+            toolCallSummary = toolCallSummary,
+            responseSummary = responseSummary,
+            roundIndex = roundIndex,
+            toolCalls = toolCalls,
+            requestBody = requestBody,
+            responseBody = responseBody,
+            requestBodyHash = requestBodyHash,
+            responseBodyHash = responseBodyHash
+        )
     }
 
     override suspend fun generateAndLog(

@@ -204,4 +204,59 @@ class ChatLogger @Inject constructor(
     suspend fun clearAllLogs() {
         database.messageLogDao().deleteAllLogs()
     }
+
+    /**
+     * 保存 HTTP 请求日志
+     * 从 ResponseGenerator 迁移过来，遵循单一职责原则
+     */
+    suspend fun saveHttpLog(
+        messageId: String,
+        requestUrl: String,
+        requestMethod: String,
+        responseStatusCode: Int,
+        intentType: com.example.chat.core.intent.IntentType,
+        modelUsed: String,
+        processingTimeMs: Long,
+        tokensUsed: Int,
+        toolCallSummary: String?,
+        responseSummary: String?,
+        roundIndex: Int,
+        toolCalls: List<ResponseToolCall>?,
+        requestBody: String?,
+        responseBody: String?,
+        requestBodyHash: String?,
+        responseBodyHash: String?
+    ) {
+        try {
+            val logEntity = MessageLogEntity(
+                id = UUID.randomUUID().toString(),
+                messageId = messageId,
+                timestamp = System.currentTimeMillis(),
+                roundIndex = roundIndex,
+                requestUrl = requestUrl,
+                requestMethod = requestMethod,
+                toolCallSummary = toolCallSummary,
+                responseStatusCode = responseStatusCode,
+                responseSummary = responseSummary,
+                intentType = intentType.name,
+                modelUsed = modelUsed,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = tokensUsed,
+                toolCallsJson = toolCalls?.let { gson.toJson(it) },
+                requestBody = requestBody,
+                responseBody = responseBody,
+                requestBodyHash = requestBodyHash,
+                responseBodyHash = responseBodyHash
+            )
+            Log.d(TAG, "========== Saving HTTP Log ==========")
+            Log.d(TAG, "MessageId: $messageId, Round: $roundIndex")
+            Log.d(TAG, "URL: $requestUrl, Status: $responseStatusCode")
+            Log.d(TAG, "Model: $modelUsed, Tokens: $tokensUsed")
+            Log.d(TAG, "Tools: $toolCallSummary")
+            database.messageLogDao().insertLog(logEntity)
+            Log.d(TAG, "HTTP Log saved successfully!")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save HTTP log: ${e.message}", e)
+        }
+    }
 }

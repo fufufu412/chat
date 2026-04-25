@@ -18,10 +18,7 @@ import javax.inject.Inject
 /**
  * ViewModel for Itinerary upload and management
  *
- * TODO: 重构回调模式为 Flow
- * getItinerary() 和 deleteItinerary() 使用回调模式，与其他 ViewModel 不一致
- * 应该改为返回 Flow<List<ScheduleItem>> 和 Flow<Boolean>
- * 需要同步更新调用方代码
+ * 已重构：使用 LiveData 替代回调模式，与其他 ViewModel 保持一致
  */
 @HiltViewModel
 class ItineraryViewModel @Inject constructor(
@@ -44,6 +41,14 @@ class ItineraryViewModel @Inject constructor(
 
     private val _syncResult = MutableLiveData<SyncResult?>()
     val syncResult: LiveData<SyncResult?> = _syncResult
+
+    // 新增：行程数据 LiveData
+    private val _itineraryData = MutableLiveData<List<ScheduleItem>?>()
+    val itineraryData: LiveData<List<ScheduleItem>?> = _itineraryData
+
+    // 新增：删除结果 LiveData
+    private val _deleteResult = MutableLiveData<Boolean>()
+    val deleteResult: LiveData<Boolean> = _deleteResult
 
     /**
      * 获取所有可用的AI角色列表（排除公众号）
@@ -115,27 +120,29 @@ class ItineraryViewModel @Inject constructor(
 
     /**
      * Get existing itinerary for a date
+     * 结果通过 itineraryData LiveData 返回
      */
-    fun getItinerary(date: LocalDate, callback: (List<ScheduleItem>?) -> Unit) {
+    fun getItinerary(date: LocalDate) {
         viewModelScope.launch {
             val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
             val itinerary = itineraryDao.getByDate(dateStr)
             if (itinerary != null) {
                 val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
-                callback(items)
+                _itineraryData.value = items
             } else {
-                callback(null)
+                _itineraryData.value = null
             }
         }
     }
 
     /**
      * Delete itinerary for a date
+     * 结果通过 deleteResult LiveData 返回
      */
-    fun deleteItinerary(date: LocalDate, callback: (Boolean) -> Unit) {
+    fun deleteItinerary(date: LocalDate) {
         viewModelScope.launch {
             val result = eventEngine.deleteItinerary(date)
-            callback(result)
+            _deleteResult.value = result
         }
     }
 
@@ -145,6 +152,8 @@ class ItineraryViewModel @Inject constructor(
     fun resetState() {
         _uploadState.value = UploadState.Idle
         _syncResult.value = null
+        _itineraryData.value = null
+        _deleteResult.value = false
     }
 }
 

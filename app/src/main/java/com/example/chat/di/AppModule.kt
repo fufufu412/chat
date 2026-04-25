@@ -248,12 +248,11 @@ object AppModule {
         secureStorage: SecureStorage,
         preferencesStorage: PreferencesStorage,
         imageService: DoubaoImageService,
-        database: ChatDatabase,
         mcpManager: MCPManager,
         emotionContextBuilder: EmotionContextBuilder,
         chatLogger: ChatLogger,
         personalityPromptBuilder: PersonalityPromptBuilder
-    ): ResponseGenerator = DefaultResponseGenerator(context, gson, secureStorage, preferencesStorage, imageService, database, mcpManager, emotionContextBuilder, chatLogger, personalityPromptBuilder)
+    ): ResponseGenerator = DefaultResponseGenerator(context, gson, secureStorage, preferencesStorage, imageService, mcpManager, emotionContextBuilder, chatLogger, personalityPromptBuilder)
 
     @Provides
     @Singleton
