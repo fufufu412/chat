@@ -9,10 +9,11 @@
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="60dp"
         android:layout_marginTop="24dp"
-        android:background="@drawable/miku_top_bar_bg"
-        app:titleTextColor="@color/miku_primary_dark" />
+        android:background="@drawable/miku_glass_bg"
+        android:elevation="4dp"
+        app:titleTextColor="@color/primary_dark" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -24,14 +25,14 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
-            <!-- 用户卡片 -->
+            <!-- 用户卡片 - 现代卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="16dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="horizontal"
                 android:padding="16dp">
 
@@ -56,7 +57,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-medium"
                         android:text="用户设置"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="17sp" />
 
                     <TextView
@@ -66,7 +67,7 @@
                         android:layout_marginTop="3dp"
                         android:fontFamily="sans-serif"
                         android:text="gpt-4o @ OpenAI"
-                        android:textColor="@color/miku_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -80,18 +81,18 @@
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="配置"
-                    android:textColor="@color/miku_accent"
+                    android:textColor="@color/accent"
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- API Key 卡片 -->
+            <!-- API Key 卡片 - 现代卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="12dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -100,34 +101,34 @@
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-medium"
                     android:text="API Key"
-                    android:textColor="@color/miku_text"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp" />
 
                 <EditText
                     android:id="@+id/editApiKey"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/miku_input_bg"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/miku_input_modern"
                     android:fontFamily="sans-serif"
                     android:hint="输入 API Key"
                     android:inputType="textPassword"
-                    android:paddingHorizontal="14dp"
-                    android:textColor="@color/miku_text"
-                    android:textColorHint="@color/miku_input_hint"
+                    android:paddingHorizontal="16dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_hint"
                     android:textSize="14sp" />
 
                 <TextView
                     android:id="@+id/btnSaveApiKey"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="?attr/selectableItemBackground"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/miku_button_modern"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
-                    android:padding="12dp"
+                    android:padding="14dp"
                     android:text="保存 API Key"
-                    android:textColor="@color/miku_accent"
+                    android:textColor="@color/button_text"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -139,7 +140,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="生成参数"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -147,8 +148,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -165,7 +166,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="温度"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <TextView
@@ -174,7 +175,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-medium"
                         android:text="0.7"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -207,20 +208,20 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="最大 Token"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <EditText
                         android:id="@+id/editMaxTokens"
                         android:layout_width="64dp"
                         android:layout_height="36dp"
-                        android:background="@drawable/miku_input_bg"
+                        android:background="@drawable/miku_input_modern"
                         android:fontFamily="sans-serif"
                         android:gravity="center"
                         android:inputType="number"
                         android:paddingHorizontal="8dp"
                         android:text="1000"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="14sp" />
 
                     <TextView
@@ -233,7 +234,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="保存"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -256,7 +257,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="流式输出"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -276,7 +277,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="记忆"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -284,8 +285,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 知识图谱 -->
@@ -307,7 +308,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="知识图谱"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -316,7 +317,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="启用向量检索功能"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -353,7 +354,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="ARK API Key"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -363,7 +364,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="未配置"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -376,7 +377,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -389,7 +390,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="意图识别"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -397,8 +398,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 使用AI识别 -->
@@ -420,7 +421,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="使用 AI 识别"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -429,7 +430,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="自动识别用户意图"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -466,7 +467,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="识别模型"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -476,7 +477,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="gpt-4o"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -489,7 +490,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -502,7 +503,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="情感识别"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -510,8 +511,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 使用AI识别 -->
@@ -533,7 +534,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="使用 AI 识别"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -542,7 +543,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="细粒度情感分析（28种情感）"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -579,7 +580,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="识别模型"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -589,7 +590,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="gpt-4o"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -602,7 +603,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -615,7 +616,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="行程解析"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -623,8 +624,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 行程解析模型 -->
@@ -646,7 +647,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="行程解析模型"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -656,7 +657,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="使用全局设置"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -669,7 +670,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -682,7 +683,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="语音"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -690,8 +691,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 语音识别 -->
@@ -713,7 +714,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="语音识别"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -723,7 +724,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="未配置"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -736,7 +737,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -765,7 +766,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="TTS 音色"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -775,7 +776,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="默认"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -788,7 +789,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="选择"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -801,7 +802,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="图片生成"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -809,8 +810,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -831,7 +832,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="图片生成模型"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -841,7 +842,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="doubao-seedream-4-5-251128"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -854,7 +855,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="配置"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -867,7 +868,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="MCP"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -875,8 +876,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="horizontal"
                 android:padding="16dp">
 
@@ -886,7 +887,7 @@
                     android:layout_weight="1"
                     android:fontFamily="sans-serif"
                     android:text="MCP 服务器"
-                    android:textColor="@color/miku_text"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp" />
 
                 <TextView
@@ -898,7 +899,7 @@
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="管理"
-                    android:textColor="@color/miku_accent"
+                    android:textColor="@color/accent"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -910,7 +911,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="工具"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -918,8 +919,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 工具递归 -->
@@ -941,7 +942,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="工具递归级别"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -951,7 +952,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="5次"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -964,7 +965,7 @@
                         android:gravity="center"
                         android:padding="8dp"
                         android:text="选择"
-                        android:textColor="@color/miku_accent"
+                        android:textColor="@color/accent"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -993,7 +994,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="自动发送表情包"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -1002,7 +1003,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="AI 根据回复情感自动发送"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1039,7 +1040,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
                             android:text="设备控制授权"
-                            android:textColor="@color/miku_text"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
                         <TextView
@@ -1048,7 +1049,7 @@
                             android:layout_marginTop="2dp"
                             android:fontFamily="sans-serif"
                             android:text="允许 AI 打开其他应用"
-                            android:textColor="@color/miku_text_secondary"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1069,7 +1070,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="数据"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -1077,8 +1078,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical">
 
                 <!-- 日历 -->
@@ -1097,7 +1098,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="日历"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <ImageView
@@ -1129,7 +1130,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="定时任务"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <ImageView
@@ -1161,7 +1162,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="清除聊天"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <ImageView
@@ -1193,7 +1194,7 @@
                         android:layout_weight="1"
                         android:fontFamily="sans-serif"
                         android:text="清除日志"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <ImageView
@@ -1212,7 +1213,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="记忆服务"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -1220,8 +1221,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -1230,7 +1231,7 @@
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif"
                     android:text="Memory API URL"
-                    android:textColor="@color/miku_text"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp" />
 
                 <TextView
@@ -1239,7 +1240,7 @@
                     android:layout_marginTop="4dp"
                     android:fontFamily="sans-serif"
                     android:text="V2 记忆服务 API 地址"
-                    android:textColor="@color/miku_text_secondary"
+                    android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
                 <com.google.android.material.textfield.TextInputLayout
@@ -1256,7 +1257,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif"
                         android:inputType="textUri"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="14sp" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -1271,7 +1272,7 @@
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="保存"
-                    android:textColor="@color/miku_accent"
+                    android:textColor="@color/accent"
                     android:textSize="14sp" />
             </LinearLayout>
 
@@ -1283,7 +1284,7 @@
                 android:layout_marginTop="20dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="关于"
-                android:textColor="@color/miku_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -1292,8 +1293,8 @@
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="16dp"
-                android:background="@color/miku_surface"
-                android:elevation="2dp"
+                android:background="@drawable/miku_card_modern"
+                android:elevation="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -1316,7 +1317,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif"
                         android:text="关于本机"
-                        android:textColor="@color/miku_text"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <TextView
@@ -1325,7 +1326,7 @@
                         android:layout_marginTop="2dp"
                         android:fontFamily="sans-serif"
                         android:text="查看设备信息和已安装应用"
-                        android:textColor="@color/miku_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -1338,7 +1339,7 @@
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="查看"
-                    android:textColor="@color/miku_accent"
+                    android:textColor="@color/accent"
                     android:textSize="14sp" />
             </LinearLayout>
 
