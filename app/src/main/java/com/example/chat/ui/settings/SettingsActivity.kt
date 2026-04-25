@@ -7,28 +7,20 @@ import android.os.Bundle
 import android.view.MenuItem
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.isVisible
-import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
-import com.example.chat.databinding.DialogProviderSelectionBinding
-import com.example.chat.databinding.DialogDoubaoTtsConfigBinding
 import com.example.chat.infra.llm.LLMProviderFactory
-import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageDao
-import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
-import com.google.android.material.textfield.TextInputEditText
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -145,14 +137,8 @@ class SettingsActivity : AppCompatActivity() {
                 ?: secureStorage.getApiKey()
             editApiKey.setText(apiKey ?: "")
 
-            // Temperature
-            sliderTemperature.value = preferencesStorage.temperature
-
-            // Max tokens
-            editMaxTokens.setText(preferencesStorage.maxTokens.toString())
-
-            // Stream
-            switchStream.isChecked = preferencesStorage.streamEnabled
+            // Update params summary
+            updateParamsSummary()
 
             // Intent Recognition Settings
             switchIntentLLM.isChecked = preferencesStorage.intentRecognitionEnabled
@@ -183,6 +169,13 @@ class SettingsActivity : AppCompatActivity() {
             // User Avatar
             loadUserAvatar()
         }
+    }
+
+    private fun updateParamsSummary() {
+        val temp = preferencesStorage.temperature
+        val maxTokens = preferencesStorage.maxTokens
+        val stream = if (preferencesStorage.streamEnabled) "开" else "关"
+        binding.textParamsSummary.text = "温度 ${String.format("%.1f", temp)} / Token $maxTokens / 流式$stream"
     }
 
     private fun loadUserAvatar() {
@@ -279,21 +272,6 @@ class SettingsActivity : AppCompatActivity() {
                 showToast("API Key已保存")
             }
 
-            // Temperature slider
-            sliderTemperature.addOnChangeListener { _, value, fromUser ->
-                if (fromUser) {
-                    textTemperatureValue.text = String.format("%.1f", value)
-                    preferencesStorage.temperature = value
-                }
-            }
-
-            // Max tokens
-            btnSaveMaxTokens.setOnClickListener {
-                val maxTokens = editMaxTokens.text.toString().toIntOrNull() ?: 1000
-                preferencesStorage.maxTokens = maxTokens.coerceIn(100, 8000)
-                showToast("Max Tokens已保存")
-            }
-
             // Memory API URL
             btnSaveMemoryApiUrl.setOnClickListener {
                 val url = editMemoryApiUrl.text.toString().trim()
@@ -309,9 +287,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
-            // Stream toggle
-            switchStream.setOnCheckedChangeListener { _, isChecked ->
-                preferencesStorage.streamEnabled = isChecked
+            // Model params configuration
+            btnConfigParams.setOnClickListener {
+                showModelParamsDialog()
             }
 
             // Provider selection
@@ -456,44 +434,44 @@ class SettingsActivity : AppCompatActivity() {
 
         val items = sessionItems.map { "${it.roleName} (${it.session.title ?: "默认会话"})" }.toTypedArray()
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("选择要清除的聊天")
-            .setItems(items) { _, which ->
-                val selected = sessionItems[which]
-                showConfirmClearChat(selected)
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        ModernDialogHelper.showListDialog(
+            context = this,
+            title = "选择要清除的聊天",
+            items = items
+        ) { which ->
+            val selected = sessionItems[which]
+            showConfirmClearChat(selected)
+        }
     }
 
     private fun showConfirmClearChat(item: SessionItem) {
         if (isFinishing || isDestroyed) return
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("确认清除")
-            .setMessage("确定要清除与「${item.roleName}」的聊天记录吗？此操作不可撤销。")
-            .setPositiveButton("清除") { _, _ ->
-                lifecycleScope.launch(Dispatchers.Main) {
-                    messageDao.deleteMessagesBySession(item.session.id)
-                    showToast("已清除与「${item.roleName}」的聊天记录")
-                }
+        ModernDialogHelper.showConfirmDialog(
+            context = this,
+            title = "确认清除",
+            message = "确定要清除与「${item.roleName}」的聊天记录吗？此操作不可撤销。",
+            confirmText = "清除"
+        ) {
+            lifecycleScope.launch(Dispatchers.Main) {
+                messageDao.deleteMessagesBySession(item.session.id)
+                showToast("已清除与「${item.roleName}」的聊天记录")
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private fun showClearLogsDialog() {
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("清除日志")
-            .setMessage("确定要清除所有 HTTP 请求日志吗？此操作不可撤销。")
-            .setPositiveButton("清除") { _, _ ->
-                lifecycleScope.launch(Dispatchers.Main) {
-                    chatDatabase.messageLogDao().deleteAllLogs()
-                    showToast("已清除所有日志")
-                }
+        ModernDialogHelper.showConfirmDialog(
+            context = this,
+            title = "清除日志",
+            message = "确定要清除所有 HTTP 请求日志吗？此操作不可撤销。",
+            confirmText = "清除"
+        ) {
+            lifecycleScope.launch(Dispatchers.Main) {
+                chatDatabase.messageLogDao().deleteAllLogs()
+                showToast("已清除所有日志")
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private data class SessionItem(
@@ -502,71 +480,105 @@ class SettingsActivity : AppCompatActivity() {
     )
 
     private fun showDoubaoTTSConfigDialog() {
-        val dialogBinding = com.example.chat.databinding.DialogDoubaoTtsConfigBinding.inflate(layoutInflater)
-
-        // Pre-fill current values
         val currentConfig = secureStorage.getDoubaoTTSConfig()
-        if (currentConfig != null) {
-            dialogBinding.editAppId.setText(currentConfig.appId)
-            dialogBinding.editToken.setText(currentConfig.token)
-            // Select the current voice
-            when (currentConfig.voice) {
-                com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE -> dialogBinding.radioGaolengyujie.isChecked = true
-                com.example.chat.infra.storage.SecureStorage.VOICE_LINJIANVHAI -> dialogBinding.radioLinjianvhai.isChecked = true
-                com.example.chat.infra.storage.SecureStorage.VOICE_MEILINVYOU -> dialogBinding.radioMeilinvyou.isChecked = true
-                else -> dialogBinding.radioGaolengyujie.isChecked = true
+        val voices = arrayOf(
+            com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE to "高冷御姐",
+            com.example.chat.infra.storage.SecureStorage.VOICE_LINJIANVHAI to "邻家女孩",
+            com.example.chat.infra.storage.SecureStorage.VOICE_MEILINVYOU to "魅力女友"
+        )
+
+        ModernDialogHelper.showTtsConfigDialog(
+            context = this,
+            appId = currentConfig?.appId ?: "",
+            token = currentConfig?.token ?: "",
+            selectedVoice = currentConfig?.voice ?: com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE,
+            voices = voices
+        ) { appId, token, voice ->
+            if (appId.isNotBlank() && token.isNotBlank()) {
+                secureStorage.storeDoubaoTTSConfig(appId, token, voice)
+                preferencesStorage.ttsVoiceName = voice
+                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "高冷御姐"
+                binding.textCurrentTTSVoice.text = voiceDisplayName
+                showToast("豆包语音合成配置已保存")
+            } else {
+                showToast("请填写完整信息")
             }
-        } else {
-            // Default to gaolengyujie
-            dialogBinding.radioGaolengyujie.isChecked = true
         }
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("豆包语音合成配置")
-            .setView(dialogBinding.root)
-            .setPositiveButton("保存") { _, _ ->
-                val appId = dialogBinding.editAppId.text.toString().trim()
-                val token = dialogBinding.editToken.text.toString().trim()
-                val voice = when (dialogBinding.radioGroupVoice.checkedRadioButtonId) {
-                    R.id.radioGaolengyujie -> com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE
-                    R.id.radioLinjianvhai -> com.example.chat.infra.storage.SecureStorage.VOICE_LINJIANVHAI
-                    R.id.radioMeilinvyou -> com.example.chat.infra.storage.SecureStorage.VOICE_MEILINVYOU
-                    else -> com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE
-                }
-                val voiceDisplayName = when (voice) {
-                    com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE -> "高冷御姐"
-                    com.example.chat.infra.storage.SecureStorage.VOICE_LINJIANVHAI -> "邻家女孩"
-                    com.example.chat.infra.storage.SecureStorage.VOICE_MEILINVYOU -> "魅力女友"
-                    else -> "高冷御姐"
-                }
-
-                if (appId.isNotBlank() && token.isNotBlank()) {
-                    secureStorage.storeDoubaoTTSConfig(appId, token, voice)
-                    preferencesStorage.ttsVoiceName = voice
-                    binding.textCurrentTTSVoice.text = voiceDisplayName
-                    showToast("豆包语音合成配置已保存")
-                } else {
-                    showToast("请填写完整信息")
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun showMaxRecursionsDialog() {
         val options = arrayOf("干简单活（2次）", "有点难的东东（5次）", "世纪难题（10次）")
         val currentLevel = preferencesStorage.maxRecursionsLevel
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("选择工具递归级别")
-            .setSingleChoiceItems(options, currentLevel) { dialog, which ->
-                preferencesStorage.maxRecursionsLevel = which
-                updateMaxRecursionsDisplay()
-                dialog.dismiss()
-                showToast("工具递归级别已保存")
+        ModernDialogHelper.showListDialog(
+            context = this,
+            title = "选择工具递归级别",
+            items = options
+        ) { which ->
+            preferencesStorage.maxRecursionsLevel = which
+            updateMaxRecursionsDisplay()
+            showToast("工具递归级别已保存")
+        }
+    }
+
+    private fun showModelParamsDialog() {
+        if (isFinishing || isDestroyed) return
+
+        val dialog = android.app.Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            val view = layoutInflater.inflate(R.layout.dialog_model_params, null)
+            setContentView(view)
+
+            window?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            window?.setGravity(android.view.Gravity.BOTTOM)
+            window?.setWindowAnimations(R.style.DialogSlideAnimation)
+
+            // 初始化控件
+            val textTemperatureValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
+            val sliderTemperature = view.findViewById<com.google.android.material.slider.Slider>(R.id.sliderTemperature)
+            val editMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editMaxTokens)
+            val switchStream = view.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchStream)
+            val btnClose = view.findViewById<android.widget.ImageView>(R.id.btnClose)
+            val btnSave = view.findViewById<android.widget.TextView>(R.id.btnSave)
+
+            // 加载当前值
+            sliderTemperature.value = preferencesStorage.temperature
+            textTemperatureValue.text = String.format("%.1f", preferencesStorage.temperature)
+            editMaxTokens.setText(preferencesStorage.maxTokens.toString())
+            switchStream.isChecked = preferencesStorage.streamEnabled
+
+            // 温度滑块监听
+            sliderTemperature.addOnChangeListener { _, value, _ ->
+                textTemperatureValue.text = String.format("%.1f", value)
             }
-            .setNegativeButton("取消", null)
-            .show()
+
+            // 关闭按钮
+            btnClose.setOnClickListener { dismiss() }
+
+            // 保存按钮
+            btnSave.setOnClickListener {
+                // 保存温度
+                preferencesStorage.temperature = sliderTemperature.value
+
+                // 保存最大Token
+                val maxTokens = editMaxTokens.text.toString().toIntOrNull() ?: 1000
+                preferencesStorage.maxTokens = maxTokens.coerceIn(100, 8000)
+
+                // 保存流式输出
+                preferencesStorage.streamEnabled = switchStream.isChecked
+
+                // 更新摘要显示
+                updateParamsSummary()
+
+                android.widget.Toast.makeText(this@SettingsActivity, "参数配置已保存", android.widget.Toast.LENGTH_SHORT).show()
+                dismiss()
+            }
+
+            setCanceledOnTouchOutside(true)
+        }
+        dialog.show()
     }
 
     private fun updateMaxRecursionsDisplay() {
@@ -581,278 +593,190 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showProviderSelectionDialog() {
-        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
         val providers = LLMProviderFactory.supportedProviders()
 
-        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogBinding.root)
-            .create()
+        ModernDialogHelper.showProviderDialog(
+            context = this,
+            title = "选择 AI 提供商",
+            providers = providers
+        ) { selected ->
+            currentProvider = selected.id
+            currentBaseUrl = selected.defaultBaseUrl
+            currentModelId = getDefaultModelId(selected.id)
 
-        dialogBinding.recyclerProviders.apply {
-            layoutManager = LinearLayoutManager(this@SettingsActivity)
-            adapter = ProviderAdapter(providers) { selected ->
-                dialog.dismiss()
-                currentProvider = selected.id
-                currentBaseUrl = selected.defaultBaseUrl
-                currentModelId = getDefaultModelId(selected.id)
+            preferencesStorage.currentProvider = selected.id
+            preferencesStorage.currentBaseUrl = selected.defaultBaseUrl
+            preferencesStorage.currentModelId = currentModelId
 
-                preferencesStorage.currentProvider = selected.id
-                preferencesStorage.currentBaseUrl = selected.defaultBaseUrl
-                preferencesStorage.currentModelId = currentModelId
+            binding.textCurrentModel.text = "$currentModelId @ ${selected.name}"
 
-                binding.textCurrentModel.text = "$currentModelId @ ${selected.name}"
+            // Load API key for this provider
+            val apiKey = secureStorage.getModelApiKey(currentProvider)
+            binding.editApiKey.setText(apiKey ?: "")
 
-                // Load API key for this provider
-                val apiKey = secureStorage.getModelApiKey(currentProvider)
-                binding.editApiKey.setText(apiKey ?: "")
-
-                showToast("已切换到 ${selected.name}")
-            }
+            showToast("已切换到 ${selected.name}")
         }
-
-        dialog.show()
     }
 
     private fun showModelConfigDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
-        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
-        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
-        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
-
-        // Pre-fill current values (show provider-specific, fallback to generic)
-        editBaseUrl.setText(currentBaseUrl)
-        editModelId.setText(currentModelId)
         val existingApiKey = secureStorage.getModelApiKey(currentProvider)
             ?: secureStorage.getApiKey()
-        editApiKey.setText(existingApiKey ?: "")
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("模型配置")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val newBaseUrl = editBaseUrl.text.toString().trim()
-                val newModelId = editModelId.text.toString().trim()
-                val newApiKey = editApiKey.text.toString().trim()
+        ModernDialogHelper.showModelConfigDialog(
+            context = this,
+            title = "模型配置",
+            baseUrl = currentBaseUrl,
+            modelId = currentModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            // Save to generic key (for backward compatibility)
+            secureStorage.storeApiKey(newApiKey)
+            // Save to provider-specific key
+            secureStorage.storeModelApiKey(currentProvider, newApiKey)
+            // Save full model config
+            secureStorage.storeModelConfig(currentProvider, newApiKey, newBaseUrl, newModelId)
 
-                // Save to generic key (for backward compatibility)
-                secureStorage.storeApiKey(newApiKey)
-                // Save to provider-specific key
-                secureStorage.storeModelApiKey(currentProvider, newApiKey)
-                // Save full model config
-                secureStorage.storeModelConfig(currentProvider, newApiKey, newBaseUrl, newModelId)
+            currentBaseUrl = newBaseUrl
+            currentModelId = newModelId
 
-                currentBaseUrl = newBaseUrl
-                currentModelId = newModelId
+            preferencesStorage.currentBaseUrl = newBaseUrl
+            preferencesStorage.currentModelId = newModelId
 
-                preferencesStorage.currentBaseUrl = newBaseUrl
-                preferencesStorage.currentModelId = newModelId
-
-                binding.textCurrentModel.text = "$newModelId @ $newBaseUrl"
-                showToast("模型配置已保存")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            binding.textCurrentModel.text = "$newModelId @ $newBaseUrl"
+            showToast("模型配置已保存")
+        }
     }
 
     private fun showIntentLLMConfigDialog() {
-        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
         val providers = LLMProviderFactory.supportedProviders()
 
-        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogBinding.root)
-            .create()
+        ModernDialogHelper.showProviderDialog(
+            context = this,
+            title = "选择意图识别提供商",
+            providers = providers
+        ) { selected ->
+            intentProvider = selected.id
+            intentBaseUrl = selected.defaultBaseUrl
+            intentModelId = getDefaultModelId(selected.id)
 
-        dialogBinding.recyclerProviders.apply {
-            layoutManager = LinearLayoutManager(this@SettingsActivity)
-            adapter = ProviderAdapter(providers) { selected ->
-                dialog.dismiss()
-                intentProvider = selected.id
-                intentBaseUrl = selected.defaultBaseUrl
-                intentModelId = getDefaultModelId(selected.id)
-
-                showIntentModelConfigDialog()
-            }
+            showIntentModelConfigDialog()
         }
-
-        dialog.show()
     }
 
     private fun showIntentModelConfigDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
-        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
-        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
-        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
-
-        // Pre-fill current values
-        editBaseUrl.setText(intentBaseUrl)
-        editModelId.setText(intentModelId)
         val existingApiKey = secureStorage.getModelApiKey(intentProvider)
             ?: secureStorage.getApiKey()
-        editApiKey.setText(existingApiKey ?: "")
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("意图识别模型配置")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val newBaseUrl = editBaseUrl.text.toString().trim()
-                val newModelId = editModelId.text.toString().trim()
-                val newApiKey = editApiKey.text.toString().trim()
+        ModernDialogHelper.showModelConfigDialog(
+            context = this,
+            title = "意图识别模型配置",
+            baseUrl = intentBaseUrl,
+            modelId = intentModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            secureStorage.storeIntentModelConfig(intentProvider, newApiKey, newBaseUrl, newModelId)
 
-                secureStorage.storeIntentModelConfig(intentProvider, newApiKey, newBaseUrl, newModelId)
+            intentBaseUrl = newBaseUrl
+            intentModelId = newModelId
 
-                intentBaseUrl = newBaseUrl
-                intentModelId = newModelId
-
-                binding.textIntentProvider.text = "$newModelId @ $intentProvider"
-                showToast("意图识别模型配置已保存")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            binding.textIntentProvider.text = "$newModelId @ $intentProvider"
+            showToast("意图识别模型配置已保存")
+        }
     }
 
     private fun showEmotionLLMConfigDialog() {
-        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
         val providers = LLMProviderFactory.supportedProviders()
 
-        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogBinding.root)
-            .create()
+        ModernDialogHelper.showProviderDialog(
+            context = this,
+            title = "选择情感识别提供商",
+            providers = providers
+        ) { selected ->
+            emotionProvider = selected.id
+            emotionBaseUrl = selected.defaultBaseUrl
+            emotionModelId = getDefaultModelId(selected.id)
 
-        dialogBinding.recyclerProviders.apply {
-            layoutManager = LinearLayoutManager(this@SettingsActivity)
-            adapter = ProviderAdapter(providers) { selected ->
-                dialog.dismiss()
-                emotionProvider = selected.id
-                emotionBaseUrl = selected.defaultBaseUrl
-                emotionModelId = getDefaultModelId(selected.id)
-
-                showEmotionModelConfigDialog()
-            }
+            showEmotionModelConfigDialog()
         }
-
-        dialog.show()
     }
 
     private fun showEmotionModelConfigDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
-        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
-        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
-        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
-
-        // Pre-fill current values
-        editBaseUrl.setText(emotionBaseUrl)
-        editModelId.setText(emotionModelId)
         val existingApiKey = secureStorage.getModelApiKey(emotionProvider)
             ?: secureStorage.getApiKey()
-        editApiKey.setText(existingApiKey ?: "")
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("情感识别模型配置")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val newBaseUrl = editBaseUrl.text.toString().trim()
-                val newModelId = editModelId.text.toString().trim()
-                val newApiKey = editApiKey.text.toString().trim()
+        ModernDialogHelper.showModelConfigDialog(
+            context = this,
+            title = "情感识别模型配置",
+            baseUrl = emotionBaseUrl,
+            modelId = emotionModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            secureStorage.storeEmotionModelConfig(emotionProvider, newApiKey, newBaseUrl, newModelId)
 
-                secureStorage.storeEmotionModelConfig(emotionProvider, newApiKey, newBaseUrl, newModelId)
+            emotionBaseUrl = newBaseUrl
+            emotionModelId = newModelId
 
-                emotionBaseUrl = newBaseUrl
-                emotionModelId = newModelId
-
-                binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
-                showToast("情感识别模型配置已保存")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
+            showToast("情感识别模型配置已保存")
+        }
     }
 
     private fun showItineraryLLMConfigDialog() {
-        val dialogBinding = DialogProviderSelectionBinding.inflate(layoutInflater)
         val providers = LLMProviderFactory.supportedProviders()
 
-        val dialog = AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogBinding.root)
-            .create()
+        ModernDialogHelper.showProviderDialog(
+            context = this,
+            title = "选择行程解析提供商",
+            providers = providers
+        ) { selected ->
+            itineraryProvider = selected.id
+            itineraryBaseUrl = selected.defaultBaseUrl
+            itineraryModelId = getDefaultModelId(selected.id)
 
-        dialogBinding.recyclerProviders.apply {
-            layoutManager = LinearLayoutManager(this@SettingsActivity)
-            adapter = ProviderAdapter(providers) { selected ->
-                dialog.dismiss()
-                itineraryProvider = selected.id
-                itineraryBaseUrl = selected.defaultBaseUrl
-                itineraryModelId = getDefaultModelId(selected.id)
-
-                showItineraryModelConfigDialog()
-            }
+            showItineraryModelConfigDialog()
         }
-
-        dialog.show()
     }
 
     private fun showItineraryModelConfigDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
-        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
-        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
-        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
-
-        // Pre-fill current values
-        editBaseUrl.setText(itineraryBaseUrl)
-        editModelId.setText(itineraryModelId)
         val existingApiKey = secureStorage.getModelApiKey(itineraryProvider)
             ?: secureStorage.getApiKey()
-        editApiKey.setText(existingApiKey ?: "")
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("行程解析模型配置")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val newBaseUrl = editBaseUrl.text.toString().trim()
-                val newModelId = editModelId.text.toString().trim()
-                val newApiKey = editApiKey.text.toString().trim()
+        ModernDialogHelper.showModelConfigDialog(
+            context = this,
+            title = "行程解析模型配置",
+            baseUrl = itineraryBaseUrl,
+            modelId = itineraryModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            secureStorage.storeItineraryModelConfig(itineraryProvider, newApiKey, newBaseUrl, newModelId)
 
-                secureStorage.storeItineraryModelConfig(itineraryProvider, newApiKey, newBaseUrl, newModelId)
+            itineraryBaseUrl = newBaseUrl
+            itineraryModelId = newModelId
 
-                itineraryBaseUrl = newBaseUrl
-                itineraryModelId = newModelId
-
-                binding.textItineraryProvider.text = "$newModelId @ $itineraryProvider"
-                showToast("行程解析模型配置已保存")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            binding.textItineraryProvider.text = "$newModelId @ $itineraryProvider"
+            showToast("行程解析模型配置已保存")
+        }
     }
 
     private fun showImageGenConfigDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_model_config, null)
-        val editBaseUrl = dialogView.findViewById<TextInputEditText>(R.id.editBaseUrl)
-        val editModelId = dialogView.findViewById<TextInputEditText>(R.id.editModelId)
-        val editApiKey = dialogView.findViewById<TextInputEditText>(R.id.editApiKey)
-
-        // Pre-fill current values
-        editBaseUrl.setText(imageGenBaseUrl)
-        editModelId.setText(imageGenModelId)
         val existingApiKey = secureStorage.getModelApiKey(imageGenProvider)
             ?: secureStorage.getApiKey()
-        editApiKey.setText(existingApiKey ?: "")
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("图片生成模型配置")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val newBaseUrl = editBaseUrl.text.toString().trim()
-                val newModelId = editModelId.text.toString().trim()
-                val newApiKey = editApiKey.text.toString().trim()
+        ModernDialogHelper.showModelConfigDialog(
+            context = this,
+            title = "图片生成模型配置",
+            baseUrl = imageGenBaseUrl,
+            modelId = imageGenModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            secureStorage.storeImageGenModelConfig(imageGenProvider, newApiKey, newBaseUrl, newModelId)
 
-                secureStorage.storeImageGenModelConfig(imageGenProvider, newApiKey, newBaseUrl, newModelId)
+            imageGenBaseUrl = newBaseUrl
+            imageGenModelId = newModelId
 
-                imageGenBaseUrl = newBaseUrl
-                imageGenModelId = newModelId
-
-                binding.textImageGenProvider.text = "$newModelId @ $imageGenProvider"
-                showToast("图片生成模型配置已保存")
-            }
-            .setNegativeButton("取消", null)
-            .show()
+            binding.textImageGenProvider.text = "$newModelId @ $imageGenProvider"
+            showToast("图片生成模型配置已保存")
+        }
     }
 
     private fun getProviderDisplayName(provider: String): String {
@@ -923,62 +847,49 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showDoubaoConfigDialog() {
-        val dialogBinding = com.example.chat.databinding.DialogDoubaoConfigBinding.inflate(layoutInflater)
-
-        // Pre-fill current values
         val currentConfig = secureStorage.getDoubaoConfig()
-        if (currentConfig != null) {
-            dialogBinding.editAppId.setText(currentConfig.appId)
-            dialogBinding.editToken.setText(currentConfig.token)
-        }
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("豆包语音识别配置")
-            .setView(dialogBinding.root)
-            .setPositiveButton("保存") { _, _ ->
-                val appId = dialogBinding.editAppId.text.toString().trim()
-                val token = dialogBinding.editToken.text.toString().trim()
-
-                if (appId.isNotBlank() && token.isNotBlank()) {
-                    secureStorage.storeDoubaoConfig(appId, token)
-                    binding.textDoubaoStatus.text = "已配置"
-                    binding.textDoubaoStatus.setTextColor(getColor(R.color.accent))
-                    showToast("豆包语音配置已保存")
-                } else {
-                    showToast("请填写完整信息")
-                }
+        ModernDialogHelper.showDualInputDialog(
+            context = this,
+            title = "豆包语音识别配置",
+            hint1 = "APP ID",
+            hint2 = "Token",
+            value1 = currentConfig?.appId ?: "",
+            value2 = currentConfig?.token ?: "",
+            showHint = true,
+            hintText = "请在火山引擎控制台获取凭证：\nhttps://console.volcengine.com/"
+        ) { appId, token ->
+            if (appId.isNotBlank() && token.isNotBlank()) {
+                secureStorage.storeDoubaoConfig(appId, token)
+                binding.textDoubaoStatus.text = "已配置"
+                binding.textDoubaoStatus.setTextColor(getColor(R.color.accent))
+                showToast("豆包语音配置已保存")
+            } else {
+                showToast("请填写完整信息")
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private fun showArkApiKeyConfigDialog() {
-        val dialogBinding = com.example.chat.databinding.DialogArkApiKeyBinding.inflate(layoutInflater)
-
-        // Pre-fill current value
         val currentKey = secureStorage.arkApiKey
-        if (!currentKey.isNullOrBlank()) {
-            dialogBinding.editArkApiKey.setText(currentKey)
-        }
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("ARK API Key 配置")
-            .setMessage("用于知识图谱向量语义检索。请输入火山引擎 ARK API Key。")
-            .setView(dialogBinding.root)
-            .setPositiveButton("保存") { _, _ ->
-                val apiKey = dialogBinding.editArkApiKey.text.toString().trim()
-
-                if (apiKey.isNotBlank()) {
-                    secureStorage.arkApiKey = apiKey
-                    binding.textArkApiKeyStatus.text = "已配置"
-                    binding.textArkApiKeyStatus.setTextColor(getColor(R.color.accent))
-                    showToast("ARK API Key 已保存")
-                } else {
-                    showToast("请输入 API Key")
-                }
+        ModernDialogHelper.showSingleInputDialog(
+            context = this,
+            title = "ARK API Key 配置",
+            hint = "ARK API Key",
+            value = currentKey ?: "",
+            showHint = true,
+            hintText = "用于知识图谱向量语义检索。请输入火山引擎 ARK API Key。"
+        ) { apiKey ->
+            if (apiKey.isNotBlank()) {
+                secureStorage.arkApiKey = apiKey
+                binding.textArkApiKeyStatus.text = "已配置"
+                binding.textArkApiKeyStatus.setTextColor(getColor(R.color.accent))
+                showToast("ARK API Key 已保存")
+            } else {
+                showToast("请输入 API Key")
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

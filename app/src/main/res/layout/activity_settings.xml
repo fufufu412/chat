@@ -17,7 +17,9 @@
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -25,21 +27,22 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
-            <!-- 用户卡片 - 现代卡片 -->
+            <!-- 用户卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="16dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
 
                 <ImageView
                     android:id="@+id/imageUserAvatar"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:scaleType="centerCrop"
                     android:src="@drawable/ic_bot"
                     android:contentDescription="User Avatar" />
@@ -47,52 +50,51 @@
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
                     android:layout_marginStart="14dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="用户设置"
-                        android:textColor="@color/text_primary"
-                        android:textSize="17sp" />
-
-                    <TextView
                         android:id="@+id/textCurrentModel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:fontFamily="sans-serif"
+                        android:fontFamily="sans-serif-medium"
                         android:text="gpt-4o @ OpenAI"
+                        android:textColor="@color/text_primary"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif"
+                        android:text="当前模型"
                         android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnSelectProvider"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_vertical"
-                    android:background="?attr/selectableItemBackground"
+                    android:background="@drawable/miku_button_primary"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
-                    android:padding="8dp"
-                    android:text="配置"
-                    android:textColor="@color/accent"
-                    android:textSize="14sp" />
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="切换"
+                    android:textColor="@color/button_text"
+                    android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- API Key 卡片 - 现代卡片 -->
+            <!-- API Key 卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="12dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -133,160 +135,109 @@
             </LinearLayout>
 
             <!-- 生成参数 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="生成参数"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="生成参数"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
-                android:orientation="vertical"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:padding="16dp">
 
-                <!-- Temperature -->
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:fontFamily="sans-serif"
-                        android:text="温度"
+                        android:text="参数配置"
                         android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
                     <TextView
-                        android:id="@+id/textTemperatureValue"
+                        android:id="@+id/textParamsSummary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="0.7"
-                        android:textColor="@color/accent"
-                        android:textSize="14sp" />
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif"
+                        android:text="温度 / 最大Token / 流式输出"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sliderTemperature"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/btnConfigParams"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:thumbTint="@color/miku_primary"
-                    android:valueFrom="0.0"
-                    android:valueTo="2.0"
-                    android:stepSize="0.1"
-                    app:trackTint="@color/miku_secondary" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginVertical="12dp"
-                    android:background="@color/miku_light_gray" />
-
-                <!-- Max Tokens -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif"
-                        android:text="最大 Token"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp" />
-
-                    <EditText
-                        android:id="@+id/editMaxTokens"
-                        android:layout_width="64dp"
-                        android:layout_height="36dp"
-                        android:background="@drawable/miku_input_modern"
-                        android:fontFamily="sans-serif"
-                        android:gravity="center"
-                        android:inputType="number"
-                        android:paddingHorizontal="8dp"
-                        android:text="1000"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:id="@+id/btnSaveMaxTokens"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:background="?attr/selectableItemBackground"
-                        android:fontFamily="sans-serif-medium"
-                        android:gravity="center"
-                        android:padding="8dp"
-                        android:text="保存"
-                        android:textColor="@color/accent"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginVertical="12dp"
-                    android:background="@color/miku_light_gray" />
-
-                <!-- Stream -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="sans-serif"
-                        android:text="流式输出"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switchStream"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
-                </LinearLayout>
+                    android:background="?attr/selectableItemBackground"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:padding="8dp"
+                    android:text="配置"
+                    android:textColor="@color/accent"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- 记忆 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="记忆"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="记忆"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 知识图谱 -->
@@ -311,14 +262,6 @@
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFamily="sans-serif"
-                            android:text="启用向量检索功能"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -333,7 +276,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- ARK API Key -->
                 <LinearLayout
@@ -383,23 +326,36 @@
             </LinearLayout>
 
             <!-- 意图识别 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="意图识别"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="意图识别"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 使用AI识别 -->
@@ -424,14 +380,6 @@
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFamily="sans-serif"
-                            android:text="自动识别用户意图"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -446,7 +394,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 识别模型 -->
                 <LinearLayout
@@ -496,23 +444,36 @@
             </LinearLayout>
 
             <!-- 情感识别 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="情感识别"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="情感识别"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 使用AI识别 -->
@@ -537,14 +498,6 @@
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFamily="sans-serif"
-                            android:text="细粒度情感分析（28种情感）"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -559,7 +512,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 识别模型 -->
                 <LinearLayout
@@ -609,23 +562,36 @@
             </LinearLayout>
 
             <!-- 行程解析模型 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="行程解析"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="行程解析"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 行程解析模型 -->
@@ -676,23 +642,36 @@
             </LinearLayout>
 
             <!-- 语音 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="语音"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="语音"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 语音识别 -->
@@ -745,7 +724,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- TTS 音色 -->
                 <LinearLayout
@@ -795,23 +774,36 @@
             </LinearLayout>
 
             <!-- 图片生成 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="图片生成"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="图片生成"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical"
                 android:padding="16dp">
 
@@ -861,23 +853,36 @@
             </LinearLayout>
 
             <!-- MCP -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="MCP"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="MCP"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="horizontal"
                 android:padding="16dp">
 
@@ -904,23 +909,36 @@
             </LinearLayout>
 
             <!-- 工具 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="工具"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="工具"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 工具递归 -->
@@ -973,7 +991,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 自动表情 -->
                 <LinearLayout
@@ -997,14 +1015,6 @@
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFamily="sans-serif"
-                            android:text="AI 根据回复情感自动发送"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -1019,7 +1029,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 设备控制 -->
                 <LinearLayout
@@ -1043,14 +1053,6 @@
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:fontFamily="sans-serif"
-                            android:text="允许 AI 打开其他应用"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp" />
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -1063,23 +1065,36 @@
             </LinearLayout>
 
             <!-- 数据管理 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="数据"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="数据"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:orientation="vertical">
 
                 <!-- 日历 -->
@@ -1112,7 +1127,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 定时任务 -->
                 <LinearLayout
@@ -1144,7 +1159,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 清除聊天 -->
                 <LinearLayout
@@ -1176,7 +1191,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginStart="16dp"
-                    android:background="@color/miku_light_gray" />
+                    android:background="@color/divider" />
 
                 <!-- 清除日志 -->
                 <LinearLayout
@@ -1206,48 +1221,45 @@
             </LinearLayout>
 
             <!-- 记忆服务 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="记忆服务"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="记忆服务"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif"
-                    android:text="Memory API URL"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="sans-serif"
-                    android:text="V2 记忆服务 API 地址"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                android:layout_marginTop="10dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
 
                 <com.google.android.material.textfield.TextInputLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="API Base URL"
+                    android:layout_weight="1"
+                    android:hint="Memory API URL"
                     app:boxStrokeColor="@color/miku_primary"
                     app:hintTextColor="@color/miku_primary">
 
@@ -1265,8 +1277,7 @@
                     android:id="@+id/btnSaveMemoryApiUrl"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginStart="8dp"
                     android:background="?attr/selectableItemBackground"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
@@ -1277,58 +1288,49 @@
             </LinearLayout>
 
             <!-- 关于 -->
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="关于"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
+                android:layout_marginTop="24dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="18dp"
+                    android:background="@color/primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="关于"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:layout_marginBottom="16dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:background="@drawable/settings_card_bg"
+                android:elevation="2dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
 
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:src="@drawable/ic_info"
-                    app:tint="@color/miku_primary" />
-
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="sans-serif"
-                        android:text="关于本机"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:fontFamily="sans-serif"
-                        android:text="查看设备信息和已安装应用"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-                </LinearLayout>
+                    android:fontFamily="sans-serif"
+                    android:text="关于本机"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
 
                 <TextView
                     android:id="@+id/btnOpenDeviceInfo"
@@ -1340,7 +1342,7 @@
                     android:padding="8dp"
                     android:text="查看"
                     android:textColor="@color/accent"
-                    android:textSize="14sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
         </LinearLayout>
