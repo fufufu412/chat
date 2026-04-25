@@ -59,6 +59,30 @@
     <color name="divider">#E8E6E3</color>
 
     <!-- ============================================
+         现代化设计颜色
+         ============================================ -->
+    <!-- 渐变色 -->
+    <color name="gradient_start">#8B9A82</color>
+    <color name="gradient_end">#A8B89F</color>
+    <color name="gradient_secondary_start">#B4A7C7</color>
+    <color name="gradient_secondary_end">#D1C4DB</color>
+
+    <!-- 阴影色 -->
+    <color name="shadow_light">#1A000000</color>
+    <color name="shadow_medium">#33000000</color>
+    <color name="shadow_dark">#4D000000</color>
+
+    <!-- 毛玻璃效果 -->
+    <color name="glass_bg">#CCFFFFFF</color>
+    <color name="glass_bg_light">#E6FFFFFF</color>
+    <color name="glass_border">#33FFFFFF</color>
+    <color name="glass_shadow">#1A000000</color>
+
+    <!-- 状态指示器 -->
+    <color name="ripple_light">#20000000</color>
+    <color name="pressed_state">#10000000</color>
+
+    <!-- ============================================
          兼容性别名 - 旧miku_颜色 (保留以兼容现有代码)
          ============================================ -->
     <!-- 这些颜色将被逐步废弃，仅用于过渡期兼容 -->
