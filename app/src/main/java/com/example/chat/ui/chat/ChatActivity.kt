@@ -250,8 +250,9 @@ class ChatActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupUI() {
         // RecyclerView - oldest at top, newest at bottom（标准聊天布局）
-        val lm = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false).apply {
-            stackFromEnd = true  // 从底部开始堆叠，确保新消息在底部可见
+        val lm = LinearLayoutManager(this).apply {
+            reverseLayout = false  // 正常顺序：顶部最旧，底部最新
+            stackFromEnd = false     // 从顶部开始堆叠，新消息向下扩展
         }
         binding.recyclerMessages.apply {
             layoutManager = lm
@@ -541,14 +542,14 @@ class ChatActivity : AppCompatActivity() {
             // commitCallback: diff 已应用到 adapter
             // 使用嵌套 post 确保在布局完成后再滚动
             val shouldScroll = when {
-                // 首次加载：始终滚动到底部
+                // 首次加载：滚动到顶部（最旧的消息）
                 isFirstMessagesLoad && displayMessages.isNotEmpty() -> {
                     isFirstMessagesLoad = false
                     true
                 }
-                // 新消息到达且用户在底部：自动滚动
+                // 新消息到达且用户在底部：自动滚动到底部（最新的消息）
                 wasAtBottom && hasNewMessages -> true
-                // 流式输出时：如果用户在底部，持续滚动
+                // 流式输出时：如果用户在底部，持续滚动到底部
                 state.isTyping && wasAtBottom -> true
                 else -> false
             }
@@ -557,6 +558,7 @@ class ChatActivity : AppCompatActivity() {
                     binding.recyclerMessages.post {
                         val itemCount = adapter.itemCount
                         if (itemCount > 0) {
+                            // 滚动到底部显示最新消息
                             binding.recyclerMessages.scrollToPosition(itemCount - 1)
                         }
                     }

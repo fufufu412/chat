@@ -219,7 +219,6 @@ interface ResponseGenerator {
 
 /**
  * Data class representing a single LLM interaction round for logging purposes
- * Lightweight - only stores summaries, not full request/response bodies
  */
 data class RoundLogEntry(
     val roundIndex: Int,
@@ -228,7 +227,9 @@ data class RoundLogEntry(
     val tokensUsed: Int,
     val processingTimeMs: Long,
     val toolCalls: List<ResponseToolCall>?,
-    val responseSummary: String?  // Extracted text summary from response
+    val responseSummary: String?,  // Extracted text summary from response
+    val requestBody: String? = null,  // Full request body
+    val responseBody: String? = null  // Full response body
 )
 
 /**
@@ -381,14 +382,6 @@ class DefaultResponseGenerator @Inject constructor(
             )
             val connector = LLMProviderFactory.create(currentProvider, effectiveConfig)
 
-            // 记录请求日志
-            val requestHeaders = mapOf(
-                "Content-Type" to "application/json",
-                "Authorization" to "Bearer ***"
-            )
-            val requestBodyJson = gson.toJson(llmRequest)
-            chatLogger.logRequest(llmRequest.url, "POST", requestHeaders, requestBodyJson)
-
             val result = connector.complete(llmRequest)
 
             result.fold(
@@ -402,28 +395,9 @@ class DefaultResponseGenerator @Inject constructor(
                             android.util.Log.d("ResponseGenerator", "  ID: ${toolCall.id}")
                             android.util.Log.d("ResponseGenerator", "  Name: ${toolCall.function.name}")
                             android.util.Log.d("ResponseGenerator", "  Arguments: ${toolCall.function.arguments}")
-
-                            // 记录工具调用
-                            val responseToolCall = ResponseToolCall(
-                                id = toolCall.id,
-                                name = toolCall.function.name,
-                                arguments = toolCall.function.arguments
-                            )
-                            chatLogger.logToolCall(responseToolCall)
                         }
                         android.util.Log.d("ResponseGenerator", "=====================================")
                     }
-
-                    // 记录响应
-                    val responseBody = gson.toJson(response)
-                    val responseHeaders = mapOf("Content-Type" to "application/json")
-                    chatLogger.logResponse(
-                        statusCode = 200,
-                        headers = responseHeaders,
-                        body = responseBody,
-                        modelUsed = currentModelId,
-                        tokensUsed = response.usage.totalTokens
-                    )
 
                     // Convert tool calls to Response format
                     val responseToolCalls = toolCalls?.map { tc ->
@@ -678,7 +652,6 @@ class DefaultResponseGenerator @Inject constructor(
                 "size" to params.size,
                 "response_format" to params.responseFormat
             ))
-            chatLogger.logRequest(requestUrl, "POST", requestHeaders, requestBody)
 
             android.util.Log.d("ResponseGenerator", "Calling imageService.generateImage...")
             val result = imageService.generateImage(combinedPrompt, params, allReferenceImages)
@@ -692,38 +665,25 @@ class DefaultResponseGenerator @Inject constructor(
                     val imageUrl = localPath ?: generatedImage.url
                     android.util.Log.d("ResponseGenerator", "Image saved locally: $imageUrl")
 
-                    // 记录响应日志
+                    // 保存 HTTP 日志到数据库
                     val processingTimeMs = System.currentTimeMillis() - startTime
                     val responseBody = gson.toJson(mapOf(
                         "url" to generatedImage.url,
                         "revised_prompt" to (generatedImage.revisedPrompt ?: "")
                     ))
-                    chatLogger.logResponse(
-                        statusCode = 200,
-                        headers = mapOf("Content-Type" to "application/json"),
-                        body = responseBody,
-                        modelUsed = params.model,
-                        tokensUsed = 0
-                    )
-
-                    // 保存 HTTP 日志到数据库
-                    saveHttpLog(
+                    chatLogger.saveCompleteLog(
                         messageId = messageId,
                         requestUrl = requestUrl,
                         requestMethod = "POST",
+                        requestBody = requestBody,
                         responseStatusCode = 200,
+                        responseBody = responseBody,
                         intentType = IntentType.IMAGE_GENERATE,
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
-                        toolCallSummary = null,
                         responseSummary = responseBody.take(200),
-                        roundIndex = 0,
-                        toolCalls = null,
-                        requestBody = requestBody,
-                        responseBody = responseBody,
-                        requestBodyHash = null,
-                        responseBodyHash = null
+                        roundIndex = 0
                     )
 
                     Response.ImageResponse(
@@ -735,35 +695,22 @@ class DefaultResponseGenerator @Inject constructor(
                 onFailure = { error ->
                     android.util.Log.e("ResponseGenerator", "Image generation failed: ${error.message}")
 
-                    // 记录错误响应日志
+                    // 保存 HTTP 日志到数据库
                     val processingTimeMs = System.currentTimeMillis() - startTime
                     val responseBody = gson.toJson(mapOf("error" to error.message))
-                    chatLogger.logResponse(
-                        statusCode = 500,
-                        headers = mapOf("Content-Type" to "application/json"),
-                        body = responseBody,
-                        modelUsed = params.model,
-                        tokensUsed = 0
-                    )
-
-                    // 保存 HTTP 日志到数据库
-                    saveHttpLog(
+                    chatLogger.saveCompleteLog(
                         messageId = messageId,
                         requestUrl = requestUrl,
                         requestMethod = "POST",
+                        requestBody = requestBody,
                         responseStatusCode = 500,
+                        responseBody = responseBody,
                         intentType = IntentType.IMAGE_GENERATE,
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
-                        toolCallSummary = null,
                         responseSummary = responseBody.take(200),
-                        roundIndex = 0,
-                        toolCalls = null,
-                        requestBody = requestBody,
-                        responseBody = responseBody,
-                        requestBodyHash = null,
-                        responseBodyHash = null
+                        roundIndex = 0
                     )
 
                     Response.ErrorResponse(
@@ -776,36 +723,23 @@ class DefaultResponseGenerator @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("ResponseGenerator", "Image generation exception: ${e.message}", e)
 
-            // 记录错误响应日志
+            // 保存 HTTP 日志到数据库
             val processingTimeMs = System.currentTimeMillis() - startTime
             val requestUrl = "image-generation"
             val responseBody = gson.toJson(mapOf("error" to e.message))
-            chatLogger.logResponse(
-                statusCode = 500,
-                headers = mapOf("Content-Type" to "application/json"),
-                body = responseBody,
-                modelUsed = "",
-                tokensUsed = 0
-            )
-
-            // 保存 HTTP 日志到数据库
-            saveHttpLog(
+            chatLogger.saveCompleteLog(
                 messageId = messageId,
                 requestUrl = requestUrl,
                 requestMethod = "POST",
+                requestBody = null,
                 responseStatusCode = 500,
+                responseBody = responseBody,
                 intentType = IntentType.IMAGE_GENERATE,
                 modelUsed = "",
                 processingTimeMs = processingTimeMs,
                 tokensUsed = 0,
-                toolCallSummary = null,
                 responseSummary = responseBody.take(200),
-                roundIndex = 0,
-                toolCalls = null,
-                requestBody = null,
-                responseBody = responseBody,
-                requestBodyHash = null,
-                responseBodyHash = null
+                roundIndex = 0
             )
 
             Response.ErrorResponse(
@@ -1181,23 +1115,20 @@ class DefaultResponseGenerator @Inject constructor(
         responseBodyHash: String?
     ) {
         // 委托给 ChatLogger 保存日志，遵循单一职责原则
-        chatLogger.saveHttpLog(
+        chatLogger.saveCompleteLog(
             messageId = messageId,
             requestUrl = requestUrl,
             requestMethod = requestMethod,
+            requestBody = requestBody,
             responseStatusCode = responseStatusCode,
+            responseBody = responseBody,
             intentType = intentType,
             modelUsed = modelUsed,
             processingTimeMs = processingTimeMs,
             tokensUsed = tokensUsed,
-            toolCallSummary = toolCallSummary,
-            responseSummary = responseSummary,
-            roundIndex = roundIndex,
             toolCalls = toolCalls,
-            requestBody = requestBody,
-            responseBody = responseBody,
-            requestBodyHash = requestBodyHash,
-            responseBodyHash = responseBodyHash
+            responseSummary = responseSummary,
+            roundIndex = roundIndex
         )
     }
 
@@ -1229,6 +1160,32 @@ class DefaultResponseGenerator @Inject constructor(
 
         // Track executed tools for logging
         val executedTools = mutableListOf<ResponseToolCall>()
+
+        // Build request body for logging (before generate call)
+        val messages = buildMessages(request)
+        val roleModelConfig = request.role.defaultModel
+        var apiKey = secureStorage.getModelApiKey(currentProvider)
+        if (apiKey.isNullOrBlank()) {
+            apiKey = secureStorage.getApiKey()
+        }
+        
+        val filteredTools = when (request.intent.intent) {
+            IntentType.DEVICE_CONTROL -> DeviceControlToolProvider.getDeviceControlTools()
+            IntentType.MCP_INVOKE -> request.tools
+            else -> null
+        }
+        
+        val llmRequest = LLMChatCompletionRequest(
+            model = currentModelId,
+            messages = messages,
+            stream = false,
+            temperature = request.constraints.temperature,
+            maxTokens = request.constraints.maxTokens,
+            tools = filteredTools,
+            apiKey = apiKey ?: "",
+            url = requestUrl
+        )
+        val requestBodyJson = gson.toJson(llmRequest)
 
         // Generate initial response
         val initialGenerateStartTime = System.currentTimeMillis()
@@ -1291,7 +1248,8 @@ class DefaultResponseGenerator @Inject constructor(
                 roundLogCollector.addLog(RoundLogEntry(
                     roundIndex = 0, responseStatusCode = 200, modelUsed = currentModelId,
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
-                    toolCalls = executedTools.toList(), responseSummary = initialResponseSummary
+                    toolCalls = executedTools.toList(), responseSummary = initialResponseSummary,
+                    requestBody = requestBodyJson
                 ))
 
                 val toolResultResponse = generateWithToolResults(
@@ -1306,7 +1264,8 @@ class DefaultResponseGenerator @Inject constructor(
                 roundLogCollector.addLog(RoundLogEntry(
                     roundIndex = 0, responseStatusCode = 200, modelUsed = currentModelId,
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
-                    toolCalls = executedTools.toList(), responseSummary = initialResponseSummary
+                    toolCalls = executedTools.toList(), responseSummary = initialResponseSummary,
+                    requestBody = requestBodyJson
                 ))
                 val toolResultText = buildString {
                     append("工具执行结果:\n")
@@ -1317,6 +1276,19 @@ class DefaultResponseGenerator @Inject constructor(
                     metadata = response.metadata.copy(processingTimeMs = processingTimeMs)
                 )
             }
+        }
+
+        // Build response body for logging
+        val responseBodyJson = when (response) {
+            is Response.TextResponse -> gson.toJson(mapOf(
+                "text" to response.text,
+                "toolCalls" to response.toolCalls?.size
+            ))
+            is Response.ErrorResponse -> gson.toJson(mapOf(
+                "error" to response.message,
+                "errorCode" to response.errorCode
+            ))
+            else -> gson.toJson(mapOf("type" to response::class.simpleName))
         }
 
         // ========== 异步保存日志，不阻塞响应返回 ==========
@@ -1333,7 +1305,9 @@ class DefaultResponseGenerator @Inject constructor(
                     currentModelId = currentModelId,
                     processingTimeMs = finalProcessingTimeMs,
                     executedTools = finalExecutedTools,
-                    roundLogCollector = roundLogCollector
+                    roundLogCollector = roundLogCollector,
+                    originalRequestBody = requestBodyJson,
+                    originalResponseBody = responseBodyJson
                 )
             } catch (e: Exception) {
                 android.util.Log.e("ResponseGenerator", "Async log save failed: ${e.message}")
@@ -1354,20 +1328,27 @@ class DefaultResponseGenerator @Inject constructor(
         currentModelId: String,
         processingTimeMs: Long,
         executedTools: List<ResponseToolCall>,
-        roundLogCollector: RoundLogCollector
+        roundLogCollector: RoundLogCollector,
+        originalRequestBody: String? = null,
+        originalResponseBody: String? = null
     ) {
         if (roundLogCollector.logs.isNotEmpty()) {
             for (roundLog in roundLogCollector.logs) {
                 val toolCallSummary = roundLog.toolCalls?.joinToString(", ") { it.name }
-                saveHttpLog(
-                    messageId = messageId, requestUrl = requestUrl, requestMethod = "POST",
-                    responseStatusCode = roundLog.responseStatusCode, intentType = request.intent.intent,
-                    modelUsed = roundLog.modelUsed, processingTimeMs = roundLog.processingTimeMs,
-                    tokensUsed = roundLog.tokensUsed, toolCallSummary = toolCallSummary,
-                    responseSummary = roundLog.responseSummary, roundIndex = roundLog.roundIndex,
+                chatLogger.saveCompleteLog(
+                    messageId = messageId,
+                    requestUrl = requestUrl,
+                    requestMethod = "POST",
+                    requestBody = roundLog.requestBody ?: originalRequestBody,
+                    responseStatusCode = roundLog.responseStatusCode,
+                    responseBody = roundLog.responseBody ?: originalResponseBody,
+                    intentType = request.intent.intent,
+                    modelUsed = roundLog.modelUsed,
+                    processingTimeMs = roundLog.processingTimeMs,
+                    tokensUsed = roundLog.tokensUsed,
                     toolCalls = roundLog.toolCalls,
-                    requestBody = null, responseBody = null,
-                    requestBodyHash = null, responseBodyHash = null
+                    responseSummary = roundLog.responseSummary,
+                    roundIndex = roundLog.roundIndex
                 )
             }
         } else {
@@ -1394,14 +1375,21 @@ class DefaultResponseGenerator @Inject constructor(
                 response is Response.TextResponse -> response.toolCalls
                 else -> null
             }
-            saveHttpLog(
-                messageId = messageId, requestUrl = requestUrl, requestMethod = "POST",
-                responseStatusCode = responseStatusCode, intentType = request.intent.intent,
-                modelUsed = currentModelId, processingTimeMs = processingTimeMs,
-                tokensUsed = response.metadata.tokensUsed, toolCallSummary = toolCallSummary,
-                responseSummary = responseSummary, roundIndex = 0, toolCalls = toolCallsToLog,
-                requestBody = null, responseBody = null,
-                requestBodyHash = null, responseBodyHash = null
+            
+            chatLogger.saveCompleteLog(
+                messageId = messageId,
+                requestUrl = requestUrl,
+                requestMethod = "POST",
+                requestBody = originalRequestBody,
+                responseStatusCode = responseStatusCode,
+                responseBody = originalResponseBody,
+                intentType = request.intent.intent,
+                modelUsed = currentModelId,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = response.metadata.tokensUsed,
+                toolCalls = toolCallsToLog,
+                responseSummary = responseSummary,
+                roundIndex = 0
             )
         }
     }

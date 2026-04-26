@@ -449,6 +449,11 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_DEVICE_CONTROL_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_DEVICE_CONTROL_ENABLED, value).apply()
 
+    // AI 每日行程定时生成开关
+    var aiDailyItineraryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, value).apply()
+
     companion object {
         const val MAX_RECURSIONS_EASY = 0    // 干简单活
         const val MAX_RECURSIONS_MEDIUM = 1  // 有点难的东东
@@ -483,6 +488,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_DECAY_FACTOR = "memory_decay_factor"
         private const val KEY_MEMORY_SHARE_ENABLED = "memory_share_enabled"
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
+        private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
     }
 
     var userAvatarPath: String?

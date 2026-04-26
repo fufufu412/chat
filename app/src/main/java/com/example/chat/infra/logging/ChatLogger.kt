@@ -1,14 +1,11 @@
 package com.example.chat.infra.logging
 
-import android.content.Context
 import android.util.Log
-import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageLogEntity
 import com.google.gson.Gson
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,14 +15,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ChatLogger - 基于数据库的日志系统
- * 记录每次对话的请求、响应、意图和工具调用
- *
- * 使用 ThreadLocal 存储消息上下文，确保多线程安全
+ * ChatLogger - 简化版日志系统
+ * 
+ * 设计原则：
+ * 1. 每次对话调用直接创建完整的日志记录
+ * 2. 不使用ThreadLocal，避免上下文丢失问题
+ * 3. 确保requestBody和responseBody都能正确保存和显示
  */
 @Singleton
 class ChatLogger @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val database: ChatDatabase
 ) {
     private val gson = Gson()
@@ -36,227 +34,165 @@ class ChatLogger @Inject constructor(
     }
 
     /**
-     * 消息上下文 - 使用 ThreadLocal 存储，确保线程安全
+     * 保存完整的HTTP请求日志
+     * 这是主要的日志保存方法，一次性保存所有信息
      */
-    private data class MessageContext(
-        val messageId: String,
-        var requestBody: String? = null,
-        var requestHeaders: Map<String, Any>? = null,
-        val toolCalls: MutableList<ResponseToolCall> = mutableListOf(),
-        var intentType: String = "",
-        var modelUsed: String = "",
-        val requestStartTime: Long = System.currentTimeMillis()
-    )
-
-    private val messageContext = ThreadLocal<MessageContext>()
-
-    /**
-     * 设置当前消息ID，开始新的日志记录
-     */
-    fun setCurrentMessageId(messageId: String) {
-        messageContext.set(MessageContext(messageId))
-        Log.d(TAG, "Started logging for message: $messageId")
-    }
-
-    /**
-     * 记录意图识别结果
-     */
-    fun logIntent(userInput: String, intentResult: IntentResult) {
-        messageContext.get()?.intentType = intentResult.intent.name
-        Log.d(TAG, "Intent logged: ${intentResult.intent}, confidence: ${intentResult.confidence}")
-    }
-
-    /**
-     * 记录对话上下文
-     */
-    fun logConversationContext(
-        sessionId: String,
-        messages: List<com.example.chat.ui.chat.ChatUiMessage>,
-        intent: IntentType,
-        botEmotionState: String,
-        userEmotionState: String
-    ) {
-        Log.d(TAG, "Context logged - sessionId: $sessionId, intent: $intent")
-    }
-
-    /**
-     * 记录 LLM 响应
-     */
-    fun logLLMResponse(responseText: String, hasToolCalls: Boolean, toolCallsCount: Int) {
-        Log.d(TAG, "LLM Response logged - text length: ${responseText.length}, hasToolCalls: $hasToolCalls, count: $toolCallsCount")
-    }
-
-    /**
-     * 记录请求发送
-     */
-    fun logRequest(url: String, method: String, headers: Map<String, Any>, body: String) {
-        messageContext.get()?.let { ctx ->
-            ctx.requestBody = body
-            ctx.requestHeaders = headers
-        }
-        Log.d(TAG, "Request logged: $method $url")
-    }
-
-    /**
-     * 记录响应接收
-     */
-    fun logResponse(
-        statusCode: Int,
-        headers: Map<String, Any>,
-        body: String,
+    fun saveCompleteLog(
+        messageId: String,
+        requestUrl: String,
+        requestMethod: String,
+        requestBody: String?,
+        responseStatusCode: Int,
+        responseBody: String?,
+        intentType: IntentType,
         modelUsed: String,
-        tokensUsed: Int
+        processingTimeMs: Long,
+        tokensUsed: Int,
+        toolCalls: List<ResponseToolCall>? = null,
+        responseSummary: String? = null,
+        roundIndex: Int = 0
     ) {
-        val ctx = messageContext.get() ?: return
-        val processingTime = System.currentTimeMillis() - ctx.requestStartTime
-        ctx.modelUsed = modelUsed
-
         scope.launch {
             try {
+                val toolCallSummary = toolCalls?.joinToString(", ") { it.name }
+                val toolCallsJson = toolCalls?.let { gson.toJson(it) }
+                
+                // 计算摘要（如果未提供）
+                val finalResponseSummary = responseSummary ?: run {
+                    when {
+                        responseBody.isNullOrBlank() -> null
+                        else -> responseBody.take(200)
+                    }
+                }
+
                 val logEntity = MessageLogEntity(
                     id = UUID.randomUUID().toString(),
-                    messageId = ctx.messageId,
+                    messageId = messageId,
                     timestamp = System.currentTimeMillis(),
-                    roundIndex = 0,
-                    requestUrl = "",
-                    requestMethod = "POST",
-                    toolCallSummary = null,
-                    responseStatusCode = statusCode,
-                    responseSummary = body.take(200),
-                    intentType = ctx.intentType,
+                    roundIndex = roundIndex,
+                    requestUrl = requestUrl,
+                    requestMethod = requestMethod,
+                    requestBody = requestBody,
+                    responseBody = responseBody,
+                    toolCallsJson = toolCallsJson,
+                    toolCallSummary = toolCallSummary,
+                    responseStatusCode = responseStatusCode,
+                    responseSummary = finalResponseSummary,
+                    intentType = intentType.name,
                     modelUsed = modelUsed,
-                    processingTimeMs = processingTime,
+                    processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
-                    toolCallsJson = if (ctx.toolCalls.isNotEmpty()) gson.toJson(ctx.toolCalls) else null,
-                    requestBody = ctx.requestBody,
-                    responseBody = body.take(5000),
-                    requestBodyHash = null,
-                    responseBodyHash = null
+                    requestBodyHash = requestBody?.let { computeHash(it) },
+                    responseBodyHash = responseBody?.let { computeHash(it) }
                 )
+
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "Log saved to database for message: ${ctx.messageId}")
+                Log.d(TAG, "✅ Log saved: messageId=$messageId, round=$roundIndex, status=$responseStatusCode")
+                Log.d(TAG, "   Request body size: ${requestBody?.length ?: 0} bytes")
+                Log.d(TAG, "   Response body size: ${responseBody?.length ?: 0} bytes")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to save log: ${e.message}", e)
+                Log.e(TAG, "❌ Failed to save log: ${e.message}", e)
             }
         }
     }
 
     /**
-     * 记录工具调用开始
+     * 保存多轮对话的日志（带工具调用）
+     * 用于MCP工具调用场景，保存每一轮的交互
      */
-    fun logToolCallStart(toolName: String, arguments: Map<String, Any?>) {
-        Log.d(TAG, "Tool call start logged: $toolName")
+    fun saveMultiRoundLog(
+        messageId: String,
+        requestUrl: String,
+        requestMethod: String,
+        requestBody: String?,
+        responseStatusCode: Int,
+        responseBody: String?,
+        intentType: IntentType,
+        modelUsed: String,
+        processingTimeMs: Long,
+        tokensUsed: Int,
+        toolCalls: List<ResponseToolCall>? = null,
+        responseSummary: String? = null,
+        roundIndex: Int,
+        previousLogId: String? = null
+    ) {
+        saveCompleteLog(
+            messageId = messageId,
+            requestUrl = requestUrl,
+            requestMethod = requestMethod,
+            requestBody = requestBody,
+            responseStatusCode = responseStatusCode,
+            responseBody = responseBody,
+            intentType = intentType,
+            modelUsed = modelUsed,
+            processingTimeMs = processingTimeMs,
+            tokensUsed = tokensUsed,
+            toolCalls = toolCalls,
+            responseSummary = responseSummary,
+            roundIndex = roundIndex
+        )
     }
 
     /**
-     * 记录工具调用结果
-     */
-    fun logToolCallResult(toolName: String, success: Boolean, result: String) {
-        Log.d(TAG, "Tool call result logged: $toolName, success: $success")
-    }
-
-    /**
-     * 记录批量工具调用完成
-     */
-    fun logToolCallsBatch(results: List<Pair<String, String>>) {
-        Log.d(TAG, "Tool calls batch logged: ${results.size} calls")
-    }
-
-    /**
-     * 记录工具调用
-     */
-    fun logToolCall(toolCall: ResponseToolCall) {
-        messageContext.get()?.toolCalls?.add(toolCall)
-        Log.d(TAG, "Tool call logged: ${toolCall.name}")
-    }
-
-    /**
-     * 清除当前线程的消息上下文
-     */
-    fun clearCurrentContext() {
-        messageContext.remove()
-    }
-
-    /**
-     * 获取指定消息ID的日志
+     * 获取指定消息的所有日志
      */
     suspend fun getLogsForMessage(messageId: String): List<MessageLogEntity> {
         return database.messageLogDao().getLogsByMessage(messageId)
     }
 
     /**
-     * 获取最近的所有日志
+     * 获取最近的日志
      */
     suspend fun getRecentLogs(): List<MessageLogEntity> {
         return database.messageLogDao().getRecentLogs()
     }
 
     /**
-     * 清空指定消息的日志
+     * 删除指定消息的日志
      */
-    suspend fun clearLogsForMessage(messageId: String) {
+    suspend fun deleteLogsForMessage(messageId: String) {
         database.messageLogDao().deleteLogsByMessage(messageId)
     }
 
     /**
-     * 清空所有日志
+     * 删除所有日志
      */
-    suspend fun clearAllLogs() {
+    suspend fun deleteAllLogs() {
         database.messageLogDao().deleteAllLogs()
     }
 
     /**
-     * 保存 HTTP 请求日志
-     * 从 ResponseGenerator 迁移过来，遵循单一职责原则
+     * 获取日志总数
      */
-    suspend fun saveHttpLog(
-        messageId: String,
-        requestUrl: String,
-        requestMethod: String,
-        responseStatusCode: Int,
-        intentType: com.example.chat.core.intent.IntentType,
-        modelUsed: String,
-        processingTimeMs: Long,
-        tokensUsed: Int,
-        toolCallSummary: String?,
-        responseSummary: String?,
-        roundIndex: Int,
-        toolCalls: List<ResponseToolCall>?,
-        requestBody: String?,
-        responseBody: String?,
-        requestBodyHash: String?,
-        responseBodyHash: String?
-    ) {
-        try {
-            val logEntity = MessageLogEntity(
-                id = UUID.randomUUID().toString(),
-                messageId = messageId,
-                timestamp = System.currentTimeMillis(),
-                roundIndex = roundIndex,
-                requestUrl = requestUrl,
-                requestMethod = requestMethod,
-                toolCallSummary = toolCallSummary,
-                responseStatusCode = responseStatusCode,
-                responseSummary = responseSummary,
-                intentType = intentType.name,
-                modelUsed = modelUsed,
-                processingTimeMs = processingTimeMs,
-                tokensUsed = tokensUsed,
-                toolCallsJson = toolCalls?.let { gson.toJson(it) },
-                requestBody = requestBody,
-                responseBody = responseBody,
-                requestBodyHash = requestBodyHash,
-                responseBodyHash = responseBodyHash
-            )
-            Log.d(TAG, "========== Saving HTTP Log ==========")
-            Log.d(TAG, "MessageId: $messageId, Round: $roundIndex")
-            Log.d(TAG, "URL: $requestUrl, Status: $responseStatusCode")
-            Log.d(TAG, "Model: $modelUsed, Tokens: $tokensUsed")
-            Log.d(TAG, "Tools: $toolCallSummary")
-            database.messageLogDao().insertLog(logEntity)
-            Log.d(TAG, "HTTP Log saved successfully!")
+    suspend fun getLogCount(): Int {
+        return database.messageLogDao().getLogCount()
+    }
+
+    /**
+     * 计算字符串的简单哈希（用于完整性校验）
+     */
+    private fun computeHash(input: String): String {
+        return try {
+            val bytes = input.toByteArray(Charsets.UTF_8)
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val hashBytes = digest.digest(bytes)
+            hashBytes.take(8).joinToString("") { "%02x".format(it) }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to save HTTP log: ${e.message}", e)
+            input.hashCode().toString().take(16)
+        }
+    }
+
+    /**
+     * 格式化JSON字符串以便显示
+     */
+    fun formatJsonForDisplay(json: String?): String {
+        if (json.isNullOrBlank()) return "No data available"
+        
+        return try {
+            val parsed = com.google.gson.JsonParser.parseString(json)
+            com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(parsed)
+        } catch (e: Exception) {
+            json
         }
     }
 }

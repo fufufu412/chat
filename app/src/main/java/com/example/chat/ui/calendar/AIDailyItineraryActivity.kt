@@ -11,11 +11,13 @@ import com.example.chat.R
 import com.example.chat.core.role.RoleManager
 import com.example.chat.databinding.ActivityAiDailyItineraryBinding
 import com.example.chat.infra.scheduler.AIAgentItineraryGenerator
+import com.example.chat.infra.scheduler.DailyItineraryScheduler
 import com.example.chat.infra.scheduler.EventEngine
 import com.example.chat.infra.scheduler.ItineraryDao
 import com.example.chat.infra.scheduler.ItineraryEntity
 import com.example.chat.infra.scheduler.ScheduleItemJsonConverter
 import com.example.chat.infra.scheduler.model.ScheduleItem
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -45,6 +47,9 @@ class AIDailyItineraryActivity : AppCompatActivity() {
     @Inject
     lateinit var eventEngine: EventEngine
 
+    @Inject
+    lateinit var preferencesStorage: PreferencesStorage
+
     private var currentDate: LocalDate = LocalDate.now()
     private var currentRoleId: String? = null
 
@@ -67,6 +72,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         setupFab()
         setupDateNavigation()
         setupRoleSelector()
+        setupSwitchAutoGenerate()
 
         // 加载数据（排除公众号，使用第一个非公众号角色）
         val activeRole = roleManager.getActiveRole()
@@ -124,6 +130,26 @@ class AIDailyItineraryActivity : AppCompatActivity() {
     private fun setupRoleSelector() {
         binding.btnRoleSelect.setOnClickListener {
             showRoleSelectorDialog()
+        }
+    }
+
+    private fun setupSwitchAutoGenerate() {
+        // 初始化开关状态
+        binding.switchAutoGenerate.isChecked = preferencesStorage.aiDailyItineraryEnabled
+
+        // 监听开关变化
+        binding.switchAutoGenerate.setOnCheckedChangeListener { _, isChecked ->
+            preferencesStorage.aiDailyItineraryEnabled = isChecked
+
+            if (isChecked) {
+                // 启用每日定时生成
+                DailyItineraryScheduler.schedule(this)
+                Toast.makeText(this, "已启用每日自动生成行程", Toast.LENGTH_SHORT).show()
+            } else {
+                // 禁用每日定时生成
+                DailyItineraryScheduler.cancel(this)
+                Toast.makeText(this, "已禁用每日自动生成行程", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

@@ -272,10 +272,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideChatLogger(
-        @ApplicationContext context: Context,
-        database: ChatDatabase
-    ): ChatLogger = ChatLogger(context, database)
+    fun provideChatLogger(database: ChatDatabase): ChatLogger = ChatLogger(database)
 
     @Provides
     @Singleton

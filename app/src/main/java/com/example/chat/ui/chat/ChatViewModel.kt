@@ -327,10 +327,6 @@ class ChatViewModel @Inject constructor(
 
                 // Create message ID upfront for logging
                 val botMessageId = UUID.randomUUID().toString()
-                // 设置当前消息ID，用于日志关联
-                chatLogger.setCurrentMessageId(botMessageId)
-                // 记录意图识别结果（在设置消息ID之后）
-                chatLogger.logIntent(text, intentResult)
                 val enabledTools = mcpManager.getEnabledToolDefinitions()
 
                 if(intentResult.intent == IntentType.MCP_INVOKE || intentResult.intent == IntentType.DEVICE_CONTROL){
@@ -410,20 +406,6 @@ class ChatViewModel @Inject constructor(
                     is Response.EmojiResponse -> finalResponse.emojis.joinToString("")
                     else -> null
                 }
-
-                // 记录对话上下文
-                chatLogger.logConversationContext(
-                    sessionId = sessionId,
-                    messages = _uiState.value.messages,
-                    intent = intentResult.intent,
-                    botEmotionState = botEmotionManager.getCurrentState().toString(),
-                    userEmotionState = userEmotionState.getEmotionLabel()
-                )
-
-                // 记录LLM响应
-                val hasToolCalls = finalResponse is Response.TextResponse && !finalResponse.toolCalls.isNullOrEmpty()
-                val toolCallsCount = (finalResponse as? Response.TextResponse)?.toolCalls?.size ?: 0
-                chatLogger.logLLMResponse(responseText ?: "", hasToolCalls, toolCallsCount)
 
                 // 处理 ImageResponse - 直接创建 IMAGE 类型消息
                 if (finalResponse is Response.ImageResponse) {
@@ -723,16 +705,6 @@ class ChatViewModel @Inject constructor(
         }
         android.util.Log.d("ChatViewModel", "handleToolCallsAndContinue: currentToolCalls set to ${toolCalls.size} items, isWaitingForToolResults=true")
 
-        // 记录工具调用开始日志
-        toolCalls.forEach { tc ->
-            val args = try {
-                com.google.gson.Gson().fromJson(tc.arguments, Map::class.java) as? Map<String, Any?>
-            } catch (e: Exception) {
-                emptyMap<String, Any?>()
-            }
-            chatLogger.logToolCallStart(tc.name, args ?: emptyMap())
-        }
-
         // Get AndroidToolCenter instance
         val androidToolCenter = com.example.chat.infra.androidtool.AndroidToolCenter.getInstance(appContext)
 
@@ -764,10 +736,6 @@ class ChatViewModel @Inject constructor(
                     }
 
                     results.add(tc.id to resultText)
-
-                    // 记录工具执行结果
-                    val isSuccess = toolResult is com.example.chat.infra.androidtool.ToolResult.Success
-                    chatLogger.logToolCallResult(tc.name, isSuccess, resultText)
 
                     // Update UI
                     _uiState.update { state ->
@@ -819,9 +787,6 @@ class ChatViewModel @Inject constructor(
 
                         results.add(tc.id to resultText)
 
-                        // 记录MCP工具执行结果
-                        chatLogger.logToolCallResult(tc.name, result.success, resultText)
-
                         // Update UI
                         _uiState.update { state ->
                             state.copy(
@@ -857,9 +822,6 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }
-
-        // 记录批量工具调用结果
-        chatLogger.logToolCallsBatch(results)
 
         // Collect tool results for LLM follow-up
         val toolResultsWithResults = results.map { (id, resultText) ->
