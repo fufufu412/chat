@@ -1,74 +1,174 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
-    <!-- Text Input Card -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/miku_surface_rounded_bg"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="行程描述"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp" />
-
-        <com.google.android.material.textfield.TextInputLayout
+        <!-- Text Input Card -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="12dp"
             android:layout_weight="1"
-            app:boxBackgroundMode="outline"
-            app:boxCornerRadiusBottomEnd="12dp"
-            app:boxCornerRadiusBottomStart="12dp"
-            app:boxCornerRadiusTopEnd="12dp"
-            app:boxCornerRadiusTopStart="12dp"
-            app:boxStrokeColor="@color/input_border"
-            app:hintTextColor="@color/text_hint">
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/editItinerary"
+            <!-- 标题行：行程描述 + 麦克风按钮 -->
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="top"
-                android:hint="描述你的行程安排...\n\n例如：上午9点公司开会，10点结束。下午2点拜访客户张总，地点在客户办公室。5点回家接孩子。"
-                android:inputType="textMultiLine"
-                android:maxLength="1000"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        </com.google.android.material.textfield.TextInputLayout>
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="行程描述"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
 
-        <TextView
+                <!-- 麦克风按钮 - 长按录音 -->
+                <FrameLayout
+                    android:id="@+id/btnVoiceInput"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_voice_button"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/iconMic"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="语音输入"
+                        android:src="@drawable/ic_mic"
+                        app:tint="@color/primary" />
+
+                    <!-- 录音动画指示器 -->
+                    <ImageView
+                        android:id="@+id/iconRecording"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="正在录音"
+                        android:src="@drawable/ic_mic"
+                        android:visibility="gone"
+                        app:tint="@color/error" />
+
+                </FrameLayout>
+
+            </LinearLayout>
+
+            <!-- 输入框提示 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="sans-serif"
+                android:text="长按右侧麦克风语音输入，或直接打字描述"
+                android:textColor="@color/text_hint"
+                android:textSize="12sp" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/textInputLayout"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="12dp"
+                android:layout_weight="1"
+                app:boxBackgroundMode="outline"
+                app:boxCornerRadiusBottomEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusTopStart="12dp"
+                app:boxStrokeColor="@color/input_border"
+                app:boxStrokeWidthFocused="1.5dp"
+                app:hintTextColor="@color/text_hint">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/editItinerary"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="top"
+                    android:hint="上午9点公司开会，10点结束。\n下午2点拜访客户张总。\n5点回家接孩子。"
+                    android:inputType="textMultiLine"
+                    android:maxLength="1000"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:lineSpacingMultiplier="1.3" />
+
+            </com.google.android.material.textfield.TextInputLayout>
+
+        </LinearLayout>
+
+        <!-- Create Button -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnParse"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:fontFamily="sans-serif"
-            android:text="支持自然语言描述，系统会自动识别时间、地点和活动类型"
-            android:textColor="@color/text_hint"
-            android:textSize="12sp" />
+            android:layout_height="52dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="16dp"
+            android:text="解析并创建行程"
+            android:textSize="15sp"
+            android:textAllCaps="false"
+            app:backgroundTint="@color/primary"
+            app:cornerRadius="16dp"
+            app:rippleColor="@color/primary_light" />
 
     </LinearLayout>
 
-    <!-- Create Button -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnParse"
+    <!-- 录音蒙版背景 - 全屏半透明遮罩 -->
+    <View
+        android:id="@+id/voiceMaskBackground"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="16dp"
-        android:text="解析并创建行程"
-        android:textSize="15sp"
-        app:backgroundTint="@color/primary"
-        app:cornerRadius="16dp"
-        app:rippleColor="@color/primary_light" />
+        android:layout_height="match_parent"
+        android:background="@color/overlay"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true" />
 
-</LinearLayout>
+    <!-- 录音中的覆盖层 - 简洁脉冲动画 -->
+    <FrameLayout
+        android:id="@+id/voiceRecordingOverlay"
+        android:layout_width="80dp"
+        android:layout_height="80dp"
+        android:layout_gravity="center"
+        android:visibility="gone"
+        android:elevation="8dp">
+
+        <!-- 外圈脉冲1 -->
+        <View
+            android:id="@+id/pulseOuter"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_pulse_ring"
+            android:alpha="0" />
+
+        <!-- 内圈脉冲2 -->
+        <View
+            android:id="@+id/pulseInner"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_pulse_ring"
+            android:alpha="0" />
+
+        <!-- 中心圆 -->
+        <View
+            android:id="@+id/pulseCenter"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_pulse_center" />
+
+    </FrameLayout>
+
+</FrameLayout>

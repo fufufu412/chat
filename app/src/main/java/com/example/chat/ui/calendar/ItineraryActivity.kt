@@ -1,5 +1,6 @@
 package com.example.chat.ui.calendar
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -7,6 +8,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -402,21 +404,332 @@ class ItineraryActivity : AppCompatActivity() {
 }
 
 /**
- * Text Input Fragment
+ * Text Input Fragment - 支持长按语音输入（类似微信）
  */
+@AndroidEntryPoint
 class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
 
+    @Inject
+    lateinit var asrService: com.example.chat.infra.asr.ASRService
+
+    private var isRecording = false
+    private var recordingStartTime = 0L
+
+    // 触摸起始位置，用于检测上滑取消
+    private var touchStartY = 0f
+    private val cancelThreshold = 100f // 上滑取消的阈值（像素）
+
+    // UI 组件
+    private lateinit var btnVoiceInput: View
+    private lateinit var iconMic: ImageView
+    private lateinit var iconRecording: ImageView
+    private lateinit var voiceRecordingOverlay: View
+    private lateinit var voiceMaskBackground: View
+    private lateinit var pulseOuter: View
+    private lateinit var pulseInner: View
+    private lateinit var pulseCenter: View
+    private lateinit var editItinerary: com.google.android.material.textfield.TextInputEditText
+
+    // 动画
+    private var pulseAnimatorSet: android.animation.AnimatorSet? = null
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            startRecording()
+        } else {
+            Snackbar.make(requireView(), "需要麦克风权限才能使用语音输入", Snackbar.LENGTH_SHORT).show()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val activity = requireActivity() as ItineraryActivity
 
+        // 初始化 UI 组件
+        editItinerary = view.findViewById(R.id.editItinerary)
+        btnVoiceInput = view.findViewById(R.id.btnVoiceInput)
+        iconMic = view.findViewById(R.id.iconMic)
+        iconRecording = view.findViewById(R.id.iconRecording)
+        voiceRecordingOverlay = view.findViewById(R.id.voiceRecordingOverlay)
+        voiceMaskBackground = view.findViewById(R.id.voiceMaskBackground)
+        pulseOuter = view.findViewById(R.id.pulseOuter)
+        pulseInner = view.findViewById(R.id.pulseInner)
+        pulseCenter = view.findViewById(R.id.pulseCenter)
+
+        // 解析按钮点击
         view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnParse)
             .setOnClickListener {
-                val text = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editItinerary)
-                    ?.text?.toString() ?: ""
+                val text = editItinerary.text?.toString() ?: ""
                 activity.parseItinerary(text)
             }
+
+        // 麦克风按钮 - 长按录音，类似微信
+        btnVoiceInput.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    touchStartY = event.y
+                    checkPermissionAndStartRecording()
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dy = touchStartY - event.y
+                    if (dy > cancelThreshold) {
+                        // 上滑取消
+                        cancelRecording()
+                    } else {
+                        // 松手停止并识别
+                        stopRecording()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    cancelRecording()
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    true
+                }
+                else -> false
+            }
+        }
+
+        // 监听 ASR 结果
+        viewLifecycleOwner.lifecycleScope.launch {
+            asrService.transcription.collect { text ->
+                if (text.isNotEmpty() && !isRecording) {
+                    // 录音结束后，将识别结果追加到输入框
+                    val currentText = editItinerary.text?.toString() ?: ""
+                    val newText = if (currentText.isEmpty()) text else "$currentText $text"
+                    editItinerary.setText(newText)
+                    editItinerary.setSelection(newText.length)
+                }
+            }
+        }
+
+        // 监听 ASR 错误
+        viewLifecycleOwner.lifecycleScope.launch {
+            asrService.error.collect { error ->
+                if (error != null) {
+                    Snackbar.make(view, error, Snackbar.LENGTH_SHORT).show()
+                    hideRecordingOverlay()
+                }
+            }
+        }
+
+        // 监听录音状态
+        viewLifecycleOwner.lifecycleScope.launch {
+            asrService.isListening.collect { listening ->
+                if (!listening && isRecording) {
+                    // ASR 自动停止（例如识别完成）
+                    hideRecordingOverlay()
+                }
+            }
+        }
+    }
+
+    private fun checkPermissionAndStartRecording() {
+        if (android.content.pm.PackageManager.PERMISSION_GRANTED ==
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                requireContext(),
+                android.Manifest.permission.RECORD_AUDIO
+            )
+        ) {
+            startRecording()
+        } else {
+            permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun startRecording() {
+        isRecording = true
+        recordingStartTime = System.currentTimeMillis()
+
+        // 更新 UI
+        showRecordingOverlay()
+
+        // 开始录音
+        viewLifecycleOwner.lifecycleScope.launch {
+            asrService.startListening()
+        }
+    }
+
+    private fun stopRecording() {
+        if (!isRecording) return
+
+        val duration = System.currentTimeMillis() - recordingStartTime
+        if (duration < 500) {
+            // 录音时间太短，取消
+            cancelRecording()
+            return
+        }
+
+        isRecording = false
+        hideRecordingOverlay()
+
+        // 停止录音，等待识别结果
+        asrService.stopListening()
+    }
+
+    private fun cancelRecording() {
+        if (!isRecording) return
+
+        isRecording = false
+        hideRecordingOverlay()
+
+        // 取消录音，不使用识别结果
+        asrService.stopListening()
+
+        view?.let {
+            Snackbar.make(it, "已取消语音输入", Snackbar.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showRecordingOverlay() {
+        // 更新麦克风按钮状态
+        iconMic.visibility = View.GONE
+        iconRecording.visibility = View.VISIBLE
+
+        // 显示蒙版背景
+        voiceMaskBackground.visibility = View.VISIBLE
+        voiceMaskBackground.alpha = 0f
+        voiceMaskBackground.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+
+        // 显示录音覆盖层
+        voiceRecordingOverlay.visibility = View.VISIBLE
+        voiceRecordingOverlay.scaleX = 0.5f
+        voiceRecordingOverlay.scaleY = 0.5f
+        voiceRecordingOverlay.alpha = 0f
+        voiceRecordingOverlay.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(200)
+            .setInterpolator(android.view.animation.OvershootInterpolator())
+            .start()
+
+        // 开始脉冲动画
+        startPulseAnimation()
+    }
+
+    private fun hideRecordingOverlay() {
+        // 更新麦克风按钮状态
+        iconMic.visibility = View.VISIBLE
+        iconRecording.visibility = View.GONE
+
+        // 停止脉冲动画
+        stopPulseAnimation()
+
+        // 隐藏蒙版背景
+        voiceMaskBackground.animate()
+            .alpha(0f)
+            .setDuration(150)
+            .withEndAction {
+                voiceMaskBackground.visibility = View.GONE
+            }
+            .start()
+
+        // 隐藏录音覆盖层
+        voiceRecordingOverlay.animate()
+            .scaleX(0.5f)
+            .scaleY(0.5f)
+            .alpha(0f)
+            .setDuration(150)
+            .withEndAction {
+                voiceRecordingOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    private fun startPulseAnimation() {
+        // 重置动画状态
+        pulseOuter.alpha = 0f
+        pulseInner.alpha = 0f
+        pulseOuter.scaleX = 1f
+        pulseOuter.scaleY = 1f
+        pulseInner.scaleX = 1f
+        pulseInner.scaleY = 1f
+
+        // 外圈动画 - 扩散并淡出
+        val outerAnimator = android.animation.AnimatorSet().apply {
+            playTogether(
+                android.animation.ObjectAnimator.ofFloat(pulseOuter, "scaleX", 1f, 1.8f),
+                android.animation.ObjectAnimator.ofFloat(pulseOuter, "scaleY", 1f, 1.8f),
+                android.animation.ObjectAnimator.ofFloat(pulseOuter, "alpha", 0.6f, 0f)
+            )
+            duration = 1200
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        }
+
+        // 内圈动画 - 延迟启动，扩散并淡出
+        val innerAnimator = android.animation.AnimatorSet().apply {
+            playTogether(
+                android.animation.ObjectAnimator.ofFloat(pulseInner, "scaleX", 1f, 1.5f),
+                android.animation.ObjectAnimator.ofFloat(pulseInner, "scaleY", 1f, 1.5f),
+                android.animation.ObjectAnimator.ofFloat(pulseInner, "alpha", 0.4f, 0f)
+            )
+            duration = 1200
+            startDelay = 400
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        }
+
+        // 中心圆 - 呼吸效果
+        val centerAnimator = android.animation.AnimatorSet().apply {
+            playTogether(
+                android.animation.ObjectAnimator.ofFloat(pulseCenter, "scaleX", 1f, 1.15f, 1f),
+                android.animation.ObjectAnimator.ofFloat(pulseCenter, "scaleY", 1f, 1.15f, 1f),
+                android.animation.ObjectAnimator.ofFloat(pulseCenter, "alpha", 1f, 0.7f, 1f)
+            )
+            duration = 1200
+            interpolator = android.view.animation.LinearInterpolator()
+        }
+
+        // 组合动画并循环播放
+        pulseAnimatorSet = android.animation.AnimatorSet().apply {
+            playTogether(outerAnimator, innerAnimator, centerAnimator)
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (isRecording) {
+                        // 重置并重新开始
+                        pulseOuter.alpha = 0f
+                        pulseOuter.scaleX = 1f
+                        pulseOuter.scaleY = 1f
+                        pulseInner.alpha = 0f
+                        pulseInner.scaleX = 1f
+                        pulseInner.scaleY = 1f
+                        start()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun stopPulseAnimation() {
+        pulseAnimatorSet?.cancel()
+        pulseAnimatorSet = null
+
+        // 重置动画状态
+        pulseOuter.alpha = 0f
+        pulseInner.alpha = 0f
+        pulseCenter.scaleX = 1f
+        pulseCenter.scaleY = 1f
+        pulseCenter.alpha = 1f
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        if (isRecording) {
+            asrService.stopListening()
+        }
+        stopPulseAnimation()
     }
 }
 

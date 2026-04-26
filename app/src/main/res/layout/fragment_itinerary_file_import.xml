@@ -11,15 +11,15 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@drawable/miku_surface_rounded_bg"
+        android:background="@drawable/bg_card"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="32dp">
 
         <ImageView
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:alpha="0.7"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:alpha="0.6"
             android:src="@drawable/ic_add"
             app:tint="@color/primary" />
 
@@ -30,7 +30,7 @@
             android:fontFamily="sans-serif-medium"
             android:text="点击选择行程文件"
             android:textColor="@color/text_primary"
-            android:textSize="16sp" />
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -40,7 +40,8 @@
             android:gravity="center"
             android:text="支持格式：TXT、CSV、DOCX\n从备忘录或文档导出的行程"
             android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            android:textSize="13sp"
+            android:lineSpacingMultiplier="1.2" />
 
     </LinearLayout>
 
@@ -49,7 +50,8 @@
         android:id="@+id/cardSelectedFile"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/miku_surface_rounded_bg"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="16dp"
@@ -107,9 +109,11 @@
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="16dp"
+        android:layout_marginBottom="16dp"
         android:enabled="false"
         android:text="导入并创建行程"
         android:textSize="15sp"
+        android:textAllCaps="false"
         app:backgroundTint="@color/primary"
         app:cornerRadius="16dp"
         app:rippleColor="@color/primary_light" />
