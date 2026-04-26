@@ -64,7 +64,24 @@ data class IntentResult(
     val rawEntities: Map<String, Any>,
     val originalText: String,
     val processingTimeMs: Long
-)
+) {
+    companion object {
+        /**
+         * 创建默认的 CHAT 意图结果（用于识别失败时）
+         */
+        fun defaultChat(originalText: String): IntentResult {
+            return IntentResult(
+                intent = IntentType.CHAT,
+                entities = emptyList(),
+                sentiment = Sentiment.NEUTRAL,
+                confidence = 0.5f,
+                rawEntities = emptyMap(),
+                originalText = originalText,
+                processingTimeMs = 0
+            )
+        }
+    }
+}
 
 /**
  * User input wrapper
