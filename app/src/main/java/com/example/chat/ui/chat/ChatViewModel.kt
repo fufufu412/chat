@@ -113,11 +113,12 @@ class ChatViewModel @Inject constructor(
             mcpManager.connectAllEnabled()
         }
 
-        // Observe ASR state
+        // Observe ASR state - 实时更新 liveTranscription（录音过程中显示在浮层）
         viewModelScope.launch {
             asrService.transcription.collect { text ->
-                if (text.isNotEmpty()) {
-                    _uiState.update { it.copy(inputText = text) }
+                // 只有在录音过程中才更新 liveTranscription
+                if (_uiState.value.isRecording) {
+                    _uiState.update { it.copy(liveTranscription = text) }
                 }
             }
         }
@@ -195,12 +196,14 @@ class ChatViewModel @Inject constructor(
 
     private fun sendMessage(text: String, imageUri: String? = null, hideTextInBubble: Boolean = false) {
         viewModelScope.launch {
-            // Immediately show loading state
+            // Immediately show loading state and clear previous tool calls
             _uiState.update {
                 it.copy(
                     isLoading = true,
                     isTyping = true,
-                    typingMessage = "思考中..."
+                    typingMessage = "思考中...",
+                    currentToolCalls = emptyList(),  // 发送新消息时清空之前的工具调用状态
+                    isWaitingForToolResults = false
                 )
             }
 
@@ -384,20 +387,59 @@ class ChatViewModel @Inject constructor(
                 // Generate response
                 android.util.Log.d("ChatViewModel", "========== Calling generate ==========")
                 android.util.Log.d("ChatViewModel", "botMessageId: $botMessageId")
-                val response = responseGenerator.generateAndLog(request, botMessageId)
+
+                // Create tool execution callback to update UI
+                val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
+                    override fun onToolStart(toolName: String, arguments: String) {
+                        android.util.Log.d("ChatViewModel", "Tool started: $toolName")
+                        // Update UI to show loading state
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = listOf(
+                                    ToolCallInfo(
+                                        id = "current",
+                                        name = toolName,
+                                        arguments = arguments,
+                                        isLoading = true
+                                    )
+                                ),
+                                isWaitingForToolResults = true
+                            )
+                        }
+                    }
+
+                    override fun onToolResult(toolName: String, result: String, isError: Boolean) {
+                        android.util.Log.d("ChatViewModel", "Tool result: $toolName -> $result (error=$isError)")
+                        // Update UI to show result
+                        _uiState.update { state ->
+                            state.copy(
+                                currentToolCalls = listOf(
+                                    ToolCallInfo(
+                                        id = "current",
+                                        name = toolName,
+                                        arguments = "",
+                                        result = result,
+                                        isLoading = false,
+                                        error = if (isError) result else null,
+                                        resultTimestamp = System.currentTimeMillis()
+                                    )
+                                ),
+                                isWaitingForToolResults = false
+                            )
+                        }
+                    }
+                }
+
+                val response = responseGenerator.generateAndLog(request, botMessageId, toolCallback)
                 android.util.Log.d("ChatViewModel", "Response type: ${response::class.simpleName}")
                 if (response is Response.TextResponse) {
                     android.util.Log.d("ChatViewModel", "Tool calls in response: ${response.toolCalls?.size ?: 0}")
                 }
                 android.util.Log.d("ChatViewModel", "========== generate completed ==========")
 
-                // Handle tool calls if present
-                var finalResponse = response
-                if (response is Response.TextResponse && !response.toolCalls.isNullOrEmpty()) {
-                    android.util.Log.d("ChatViewModel", "Found ${response.toolCalls?.size} tool calls, executing...")
-                    finalResponse = handleToolCallsAndContinue(response, response.toolCalls, intentResult, role)
-                    android.util.Log.d("ChatViewModel", "Tool calls execution done, finalResponse text: ${(finalResponse as? Response.TextResponse)?.text?.take(100)}")
-                }
+                // Note: Tool calls are now handled inside generateAndLog with callback
+                // The response returned is already the final response after tool execution
+                val finalResponse = response
 
                 // 处理文本响应：按句子分割成多个消息气泡，逐个显示
                 // 注意：ImageResponse 需要单独处理，不放入 responseText 以免创建 TEXT 类型消息
@@ -416,6 +458,7 @@ class ChatViewModel @Inject constructor(
                             isLoading = false,
                             isTyping = false,
                             isGeneratingImage = false,
+                            isWaitingForToolResults = false,
                             currentToolCalls = emptyList()
                         )
                     }
@@ -452,7 +495,8 @@ class ChatViewModel @Inject constructor(
                             isLoading = false,
                             isTyping = true,
                             isGeneratingImage = false,
-                            currentToolCalls = emptyList()
+                            isWaitingForToolResults = false
+                            // 注意：不清空 currentToolCalls，让灵动岛自动隐藏
                         )
                     }
                     saveMessage(firstMsg)
@@ -474,7 +518,7 @@ class ChatViewModel @Inject constructor(
                         saveMessage(msg)
                     }
 
-                    // 所有句子显示完成
+                    // 所有句子显示完成，清空工具调用状态
                     _uiState.update {
                         it.copy(
                             isTyping = false,
@@ -510,6 +554,7 @@ class ChatViewModel @Inject constructor(
                             isLoading = false,
                             isTyping = false,
                             isGeneratingImage = false,
+                            isWaitingForToolResults = false,
                             currentToolCalls = emptyList()
                         )
                     }
@@ -940,12 +985,13 @@ class ChatViewModel @Inject constructor(
         recordingTimerJob = null
         viewModelScope.launch {
             asrService.stopListening()
-            _uiState.update { it.copy(recordingDuration = 0) }
-            // Put transcription in input box for user to send manually
+            // 获取最终识别结果并注入到输入框
             val text = asrService.transcription.value
-            if (text.isNotEmpty()) {
-                _uiState.update { it.copy(inputText = text) }
-            }
+            _uiState.update { it.copy(
+                recordingDuration = 0,
+                liveTranscription = "",  // 清除实时显示
+                inputText = text  // 将识别结果注入输入框
+            ) }
         }
     }
 
@@ -954,8 +1000,12 @@ class ChatViewModel @Inject constructor(
         recordingTimerJob = null
         viewModelScope.launch {
             asrService.stopListening()
-            // Clear transcription since we canceled
-            _uiState.update { it.copy(inputText = "", recordingDuration = 0) }
+            // 清除所有录音相关状态
+            _uiState.update { it.copy(
+                inputText = "",
+                recordingDuration = 0,
+                liveTranscription = ""
+            ) }
         }
     }
 
@@ -1153,7 +1203,11 @@ class ChatViewModel @Inject constructor(
                         hideTextInBubble = metadata["hideTextInBubble"] == "true"
                     )
                 }
-                _uiState.update { it.copy(messages = messages) }
+                // 首次加载完成后关闭加载状态
+                _uiState.update { it.copy(
+                    messages = messages,
+                    isInitialLoading = false
+                ) }
                 android.util.Log.d("ChatViewModel", "Messages updated via Flow: ${messages.size}")
             }
         }

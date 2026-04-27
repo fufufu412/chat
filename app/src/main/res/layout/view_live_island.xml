@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 灵动岛布局 - 简洁居中设计 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/islandContainer"
+    android:layout_width="wrap_content"
+    android:layout_height="56dp"
+    android:background="@drawable/live_island_bg"
+    android:elevation="12dp"
+    android:minWidth="180dp"
+    android:paddingHorizontal="24dp">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <!-- 左侧：图标容器 -->
+        <FrameLayout
+            android:id="@+id/iconContainer"
+            android:layout_width="32dp"
+            android:layout_height="32dp">
+
+            <!-- 波纹扩散背景 -->
+            <View
+                android:id="@+id/rippleBackground"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:background="@drawable/live_island_ripple" />
+
+            <!-- 图标 -->
+            <ImageView
+                android:id="@+id/islandIcon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_tool"
+                app:tint="#FFFFFF" />
+
+            <!-- 加载进度环 -->
+            <ProgressBar
+                android:id="@+id/islandProgress"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_gravity="center"
+                android:indeterminate="true"
+                android:indeterminateTint="#FFFFFF"
+                android:visibility="gone" />
+
+        </FrameLayout>
+
+        <!-- 中间：文本区域 -->
+        <TextView
+            android:id="@+id/islandTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxWidth="120dp"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <!-- 副标题 - 隐藏但保留引用 -->
+        <TextView
+            android:id="@+id/islandSubtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <!-- 状态指示点 - 隐藏但保留引用 -->
+        <View
+            android:id="@+id/statusDot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:visibility="gone" />
+
+    </LinearLayout>
+
+</FrameLayout>

@@ -469,12 +469,13 @@ class ChatMessageAdapter(
                 binding.imageEmojiSticker.visibility = View.GONE
             }
 
-            // Bot avatar
+            // Bot avatar - circular crop
             if (botAvatarPath != null) {
                 val avatarFile = java.io.File(botAvatarPath)
                 if (avatarFile.exists()) {
                     binding.avatar.load(avatarFile) {
                         crossfade(true)
+                        transformations(coil.transform.CircleCropTransformation())
                         placeholder(R.drawable.icon)
                         error(R.drawable.icon)
                     }

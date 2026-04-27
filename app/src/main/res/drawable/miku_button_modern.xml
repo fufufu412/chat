@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modern send button with gradient and shadow -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="@color/ripple_light">
-    <item>
+    <!-- Shadow layer -->
+    <item android:bottom="2dp">
         <shape android:shape="rectangle">
-            <corners android:radius="12dp"/>
+            <corners android:radius="16dp"/>
+            <solid android:color="#20000000"/>
+        </shape>
+    </item>
+    <!-- Main button with gradient -->
+    <item android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="16dp"/>
             <gradient
                 android:startColor="@color/primary"
                 android:endColor="@color/primary_dark"

@@ -18,7 +18,7 @@ import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.CalendarEventEntity
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
@@ -74,6 +74,19 @@ class CalendarActivity : AppCompatActivity() {
             showYearMonthPicker()
         }
 
+        // Month navigation buttons
+        findViewById<ImageButton>(R.id.btnPrevMonth).setOnClickListener {
+            val currentPos = viewPager.currentItem
+            if (currentPos > 0) {
+                viewPager.setCurrentItem(currentPos - 1, true)
+            }
+        }
+
+        findViewById<ImageButton>(R.id.btnNextMonth).setOnClickListener {
+            val currentPos = viewPager.currentItem
+            viewPager.setCurrentItem(currentPos + 1, true)
+        }
+
         // Setup ViewPager2 for swipe month navigation
         viewPager = findViewById(R.id.viewPagerCalendar)
         monthPagerAdapter = CalendarMonthPagerAdapter(
@@ -126,7 +139,7 @@ class CalendarActivity : AppCompatActivity() {
         ItemTouchHelper(swipeHandler).attachToRecyclerView(todayRecyclerView)
 
         // FAB to add new reminder
-        findViewById<FloatingActionButton>(R.id.fabAddReminder).setOnClickListener {
+        findViewById<ExtendedFloatingActionButton>(R.id.fabAddReminder).setOnClickListener {
             showAddEventDialog()
         }
     }

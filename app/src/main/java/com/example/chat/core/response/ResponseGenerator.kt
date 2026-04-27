@@ -162,11 +162,28 @@ interface ResponseGenerator {
     /**
      * Generate response and save HTTP log in one operation
      * This is the preferred method when you want to log HTTP traffic
+     * @param toolExecutionCallback optional callback for tool execution progress updates
      */
     suspend fun generateAndLog(
         request: GenerationRequest,
-        messageId: String
+        messageId: String,
+        toolExecutionCallback: ToolExecutionCallback? = null
     ): Response
+
+    /**
+     * Callback interface for tool execution progress
+     */
+    interface ToolExecutionCallback {
+        /**
+         * Called when a tool starts executing
+         */
+        fun onToolStart(toolName: String, arguments: String)
+
+        /**
+         * Called when a tool finishes executing
+         */
+        fun onToolResult(toolName: String, result: String, isError: Boolean)
+    }
 
     /**
      * Send tool execution results back to LLM and get final response
@@ -434,7 +451,7 @@ class DefaultResponseGenerator @Inject constructor(
     /**
      * Build messages list for LLM request
      */
-    private fun buildMessages(request: GenerationRequest): List<Any> {
+    private suspend fun buildMessages(request: GenerationRequest): List<Any> {
         val messages = mutableListOf<Any>()
 
         val role = request.role
@@ -1138,7 +1155,8 @@ class DefaultResponseGenerator @Inject constructor(
      */
     override suspend fun generateAndLog(
         request: GenerationRequest,
-        messageId: String
+        messageId: String,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
     ): Response {
         val startTime = System.currentTimeMillis()
 
@@ -1212,22 +1230,35 @@ class DefaultResponseGenerator @Inject constructor(
             // Execute device control tools
             val androidToolCenter = AndroidToolCenter.getInstance(this@DefaultResponseGenerator.context)
             for (tc in deviceControlToolCalls) {
+                // Notify callback that tool is starting
+                toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
+
                 try {
                     val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
-                    val toolResult = androidToolCenter.callByMethodName(tc.name, args, skipDangerousCheck = true)
+                    // 使用挂起函数，在危险操作前会请求授权
+                    val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
                     val resultText = when (toolResult) {
                         is com.example.chat.infra.androidtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
                         is com.example.chat.infra.androidtool.ToolResult.Error -> "错误: ${toolResult.message}"
                         is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                     }
                     executedTools.add(tc.copy(result = resultText))
+
+                    // Notify callback of result
+                    val isError = toolResult is com.example.chat.infra.androidtool.ToolResult.Error
+                    toolExecutionCallback?.onToolResult(tc.name, resultText, isError)
                 } catch (e: Exception) {
-                    executedTools.add(tc.copy(result = "错误: ${e.message}"))
+                    val errorText = "错误: ${e.message}"
+                    executedTools.add(tc.copy(result = errorText))
+                    toolExecutionCallback?.onToolResult(tc.name, errorText, true)
                 }
             }
 
             // Execute MCP tools
             for (tc in mcpToolCalls) {
+                // Notify callback that tool is starting
+                toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
+
                 val serverId = findServerForTool(tc.name)
                 if (serverId != null) {
                     try {
@@ -1235,11 +1266,18 @@ class DefaultResponseGenerator @Inject constructor(
                         val result = mcpManager.invokeTool(serverId, tc.name, args)
                         val resultText = if (result.success) result.result?.toString() ?: "执行成功" else "错误: ${result.error}"
                         executedTools.add(tc.copy(result = resultText))
+
+                        // Notify callback of result
+                        toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success)
                     } catch (e: Exception) {
-                        executedTools.add(tc.copy(result = "错误: ${e.message}"))
+                        val errorText = "错误: ${e.message}"
+                        executedTools.add(tc.copy(result = errorText))
+                        toolExecutionCallback?.onToolResult(tc.name, errorText, true)
                     }
                 } else {
-                    executedTools.add(tc.copy(result = "错误: 未找到工具 ${tc.name}"))
+                    val errorText = "错误: 未找到工具 ${tc.name}"
+                    executedTools.add(tc.copy(result = errorText))
+                    toolExecutionCallback?.onToolResult(tc.name, errorText, true)
                 }
             }
 

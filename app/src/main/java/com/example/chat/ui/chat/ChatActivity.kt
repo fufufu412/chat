@@ -48,7 +48,13 @@ import com.example.chat.ui.slideUp
 import com.example.chat.ui.slideDown
 import com.example.chat.ui.fadeIn
 import com.example.chat.ui.fadeOut
+import com.example.chat.ui.components.VoiceRecordingOverlay
 import javax.inject.Inject
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 @AndroidEntryPoint
 class ChatActivity : AppCompatActivity() {
@@ -91,9 +97,10 @@ class ChatActivity : AppCompatActivity() {
     // Pending image URI (not sent yet)
     private var pendingImageUri: Uri? = null
 
-    // Voice recording touch tracking
-    private var voiceTouchStartY = 0f
-    private val cancelThreshold = 100f  // pixels to slide up to cancel
+    // Voice recording overlay state
+    private var isVoiceRecordingVisible = false
+    private var voiceRecordingDuration = 0
+    private var voiceTranscriptionText = ""  // 实时识别的文字
 
     // Permission request launcher
     private val permissionLauncher = registerForActivityResult(
@@ -286,40 +293,27 @@ class ChatActivity : AppCompatActivity() {
         // Send button
         binding.btnSend.setOnClickListener { sendMessage() }
 
+        // Setup Compose voice recording overlay
+        setupVoiceRecordingCompose()
+
         // Voice button - press and hold to record
         binding.btnVoice.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    voiceTouchStartY = event.y
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                         == PackageManager.PERMISSION_GRANTED) {
                         viewModel.onEvent(ChatUiEvent.StartRecording)
-                        binding.voiceRecordingOverlay.isVisible = true
+                        showVoiceRecordingOverlay(true)
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dy = voiceTouchStartY - event.y
                     binding.btnVoice.performClick()
-                    if (dy > cancelThreshold) {
-                        // Slid up - cancel recording
-                        viewModel.onEvent(ChatUiEvent.CancelRecording)
-                    } else {
-                        // Released - stop and send
-                        viewModel.onEvent(ChatUiEvent.StopRecording)
-                    }
-                    binding.voiceRecordingOverlay.isVisible = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dy = voiceTouchStartY - event.y
-                    if (dy > cancelThreshold) {
-                        binding.textRecordingHint.text = "松开发送"
-                    } else {
-                        binding.textRecordingHint.text = "手指上滑取消"
-                    }
+                    // Released - stop and send
+                    viewModel.onEvent(ChatUiEvent.StopRecording)
+                    showVoiceRecordingOverlay(false)
                     true
                 }
                 else -> false
@@ -381,6 +375,38 @@ class ChatActivity : AppCompatActivity() {
             if (avatarFile.exists()) {
                 adapter.setUserAvatarPath(avatarPath)
             }
+        }
+    }
+
+    /**
+     * Setup Compose voice recording overlay
+     */
+    private fun setupVoiceRecordingCompose() {
+        binding.voiceRecordingComposeView.setContent {
+            VoiceRecordingOverlay(
+                isVisible = isVoiceRecordingVisible,
+                duration = voiceRecordingDuration,
+                transcriptionText = voiceTranscriptionText
+            )
+        }
+    }
+
+    /**
+     * Show/hide voice recording overlay
+     */
+    private fun showVoiceRecordingOverlay(show: Boolean) {
+        isVoiceRecordingVisible = show
+        if (!show) {
+            voiceRecordingDuration = 0
+            voiceTranscriptionText = ""
+        }
+        binding.voiceRecordingComposeView.isVisible = show
+        binding.voiceRecordingComposeView.setContent {
+            VoiceRecordingOverlay(
+                isVisible = isVoiceRecordingVisible,
+                duration = voiceRecordingDuration,
+                transcriptionText = voiceTranscriptionText
+            )
         }
     }
 
@@ -526,6 +552,17 @@ class ChatActivity : AppCompatActivity() {
     private var isFirstMessagesLoad = true
 
     private fun updateUI(state: ChatUiState) {
+        // 处理加载遮罩层 - 首次加载完成后淡出
+        if (!state.isInitialLoading && binding.loadingOverlay.visibility == View.VISIBLE) {
+            binding.loadingOverlay.animate()
+                .alpha(0f)
+                .setDuration(300)
+                .withEndAction {
+                    binding.loadingOverlay.visibility = View.GONE
+                }
+                .start()
+        }
+
         // Messages - NO typing indicator in message list anymore (显示在顶部栏)
         val displayMessages = state.messages.toList()
 
@@ -542,7 +579,7 @@ class ChatActivity : AppCompatActivity() {
             // commitCallback: diff 已应用到 adapter
             // 使用嵌套 post 确保在布局完成后再滚动
             val shouldScroll = when {
-                // 首次加载：滚动到顶部（最旧的消息）
+                // 首次加载：滚动到底部（最新的消息）
                 isFirstMessagesLoad && displayMessages.isNotEmpty() -> {
                     isFirstMessagesLoad = false
                     true
@@ -558,8 +595,12 @@ class ChatActivity : AppCompatActivity() {
                     binding.recyclerMessages.post {
                         val itemCount = adapter.itemCount
                         if (itemCount > 0) {
-                            // 滚动到底部显示最新消息
-                            binding.recyclerMessages.scrollToPosition(itemCount - 1)
+                            // 首次加载使用平滑滚动，其他情况直接滚动
+                            if (isFirstMessagesLoad) {
+                                binding.recyclerMessages.smoothScrollToPosition(itemCount - 1)
+                            } else {
+                                binding.recyclerMessages.scrollToPosition(itemCount - 1)
+                            }
                         }
                     }
                 }
@@ -603,13 +644,17 @@ class ChatActivity : AppCompatActivity() {
             if (!state.ttsEnabled || state.isSpeaking) R.drawable.ic_speaker_off else R.drawable.ic_speaker
         )
 
-        // Recording duration timer
-        if (state.isRecording && state.recordingDuration > 0) {
-            val minutes = state.recordingDuration / 60
-            val seconds = state.recordingDuration % 60
-            binding.textRecordingDuration.text = String.format("%d:%02d", minutes, seconds)
-        } else {
-            binding.textRecordingDuration.text = "0:00"
+        // Recording duration timer - update Compose overlay
+        if (state.isRecording) {
+            voiceRecordingDuration = state.recordingDuration
+            voiceTranscriptionText = state.liveTranscription  // 实时识别文字
+            binding.voiceRecordingComposeView.setContent {
+                VoiceRecordingOverlay(
+                    isVisible = isVoiceRecordingVisible,
+                    duration = voiceRecordingDuration,
+                    transcriptionText = voiceTranscriptionText
+                )
+            }
         }
 
         // Role name in title and avatar
@@ -753,36 +798,56 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * Update the floating pill indicator for tool calls (Live Island style)
-     * Tool calls only show in the pill at the top, not in bottom panel
-     * Pill stays visible until the final bot response appears
+     * Update the Live Island (灵动岛) for tool calls
+     * 现代简约设计，仅显示工具名
      */
     private fun updateToolCallPill(state: ChatUiState) {
         val hasToolCalls = state.currentToolCalls.isNotEmpty()
         val firstTool = state.currentToolCalls.firstOrNull()
 
-        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, currentToolCalls.size=${state.currentToolCalls.size}")
+        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, currentToolCalls.size=${state.currentToolCalls.size}, firstTool=$firstTool")
 
-        // Always hide the bottom panel - we only show in the pill now
+        // Always hide the bottom panel - we only show in the Live Island now
         binding.toolCallsContainer.fadeOut(150)
 
-        if (!hasToolCalls || firstTool == null) {
-            // No tool calls - hide pill only when not waiting for tool results
-            if (state.isWaitingForToolResults) {
-                binding.toolCallPill.scaleIn(300)
-            } else {
-                binding.toolCallPill.scaleOut(200)
+        when {
+            // 有工具调用
+            hasToolCalls && firstTool != null -> {
+                val isLoading = firstTool.isLoading
+                val hasError = firstTool.error != null
+                val hasResult = firstTool.result != null
+
+                android.util.Log.d("ChatActivity", "Tool state: isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
+
+                when {
+                    hasError -> {
+                        binding.liveIsland.setState(
+                            LiveIslandView.State.Error(firstTool.name)
+                        )
+                    }
+                    hasResult && !isLoading -> {
+                        binding.liveIsland.setState(
+                            LiveIslandView.State.Success(firstTool.name)
+                        )
+                    }
+                    else -> {
+                        binding.liveIsland.setState(
+                            LiveIslandView.State.Loading(firstTool.name)
+                        )
+                    }
+                }
             }
-            return
+            // 等待工具结果但没有工具调用
+            state.isWaitingForToolResults -> {
+                binding.liveIsland.setState(
+                    LiveIslandView.State.Loading("处理中")
+                )
+            }
+            // 其他情况隐藏灵动岛
+            else -> {
+                binding.liveIsland.setState(LiveIslandView.State.Hidden)
+            }
         }
-
-        // Format pill text - only show tool name and key args
-        val name = firstTool.name
-        val args = formatJsonConcise(firstTool.arguments)
-        val displayText = if (args.isNotEmpty()) "$name: $args" else name
-
-        binding.toolCallPill.text = displayText
-        binding.toolCallPill.scaleIn(350)
     }
 
     private fun formatJsonConcise(json: String): String {

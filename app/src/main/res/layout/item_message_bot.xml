@@ -7,15 +7,18 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="10dp">
 
-    <!-- Time - centered, embedded in layout -->
+    <!-- Time - centered, modern pill style -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="2dp"
-        android:fontFamily="sans-serif"
-        android:textColor="#999999"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_timestamp"
+        android:fontFamily="sans-serif-medium"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:textColor="#8A8A8A"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -24,16 +27,25 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- Avatar - Rounded -->
-    <ImageView
-        android:id="@+id/avatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:src="@drawable/icon"
-        android:scaleType="centerCrop"
+    <!-- Avatar - Modern style with border -->
+    <FrameLayout
+        android:id="@+id/avatarContainer"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_avatar_modern"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime"
-        tools:ignore="ContentDescription" />
+        app:layout_constraintTop_toBottomOf="@id/textTime">
+
+        <ImageView
+            android:id="@+id/avatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:src="@drawable/icon"
+            android:scaleType="centerCrop"
+            tools:ignore="ContentDescription" />
+    </FrameLayout>
 
     <!-- Message Bubble -->
     <LinearLayout
@@ -41,13 +53,14 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="60dp"
         android:background="@drawable/miku_bubble_bot"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:padding="12dp"
-        app:layout_constraintStart_toEndOf="@id/avatar"
+        android:padding="14dp"
+        app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toBottomOf="@id/textTime"
         app:layout_constraintWidth_max="280dp">
 
@@ -57,8 +70,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"
+            android:lineSpacingExtra="4dp"
             android:textColor="@color/miku_text"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textIsSelectable="true"
             android:autoLink="web"
             android:textColorLink="#1E88E5"
@@ -84,11 +98,11 @@
         android:layout_width="120dp"
         android:layout_height="120dp"
         android:layout_marginStart="8dp"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="60dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
-        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:src="@color/miku_secondary"
         tools:visibility="visible" />
@@ -117,7 +131,7 @@
         android:maxWidth="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
-        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toBottomOf="@id/bubble"
         tools:src="@color/miku_secondary"
         tools:visibility="visible" />

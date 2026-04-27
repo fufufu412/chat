@@ -1,26 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="48dp"
-    android:padding="2dp">
+    android:layout_height="52dp"
+    android:padding="4dp">
 
-    <TextView
-        android:id="@+id/textDay"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+    <!-- Day number container with ripple effect -->
+    <FrameLayout
+        android:id="@+id/dayContainer"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:layout_gravity="center"
-        android:fontFamily="sans-serif"
-        android:gravity="center"
-        android:textColor="#000000"
-        android:textSize="15sp" />
+        android:background="@drawable/calendar_day_ripple">
 
+        <!-- Background for today -->
+        <View
+            android:id="@+id/todayBackground"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="center"
+            android:background="@drawable/calendar_day_today_bg"
+            android:visibility="gone" />
+
+        <!-- Day number text -->
+        <TextView
+            android:id="@+id/textDay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+    </FrameLayout>
+
+    <!-- Event indicator dot -->
     <View
         android:id="@+id/eventIndicator"
-        android:layout_width="6dp"
-        android:layout_height="6dp"
+        android:layout_width="5dp"
+        android:layout_height="5dp"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="2dp"
-        android:background="@drawable/miku_dot_green"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/calendar_event_dot"
         android:visibility="gone" />
 
 </FrameLayout>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 灵动岛状态点 - 处理中（黄色） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#E8C547" />
+    <size
+        android:width="8dp"
+        android:height="8dp" />
+</shape>

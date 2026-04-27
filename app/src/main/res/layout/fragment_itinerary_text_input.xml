@@ -124,51 +124,11 @@
 
     </LinearLayout>
 
-    <!-- 录音蒙版背景 - 全屏半透明遮罩 -->
-    <View
-        android:id="@+id/voiceMaskBackground"
+    <!-- 语音录制浮层 - 使用 Compose -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/voiceRecordingComposeView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/overlay"
-        android:visibility="gone"
-        android:clickable="true"
-        android:focusable="true" />
-
-    <!-- 录音中的覆盖层 - 简洁脉冲动画 -->
-    <FrameLayout
-        android:id="@+id/voiceRecordingOverlay"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
-        android:layout_gravity="center"
-        android:visibility="gone"
-        android:elevation="8dp">
-
-        <!-- 外圈脉冲1 -->
-        <View
-            android:id="@+id/pulseOuter"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_pulse_ring"
-            android:alpha="0" />
-
-        <!-- 内圈脉冲2 -->
-        <View
-            android:id="@+id/pulseInner"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_pulse_ring"
-            android:alpha="0" />
-
-        <!-- 中心圆 -->
-        <View
-            android:id="@+id/pulseCenter"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_pulse_center" />
-
-    </FrameLayout>
+        android:visibility="gone" />
 
 </FrameLayout>

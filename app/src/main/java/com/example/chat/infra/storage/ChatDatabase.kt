@@ -33,9 +33,11 @@ import kotlinx.parcelize.Parcelize
         FactClusterRef::class,
         MessageLogEntity::class,
         // 行程实体
-        com.example.chat.infra.scheduler.ItineraryEntity::class
+        com.example.chat.infra.scheduler.ItineraryEntity::class,
+        // 对话示例实体
+        ConversationExampleEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -60,6 +62,8 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun sharedMemoryDao(): SharedMemoryDao
     abstract fun messageLogDao(): MessageLogDao
     abstract fun itineraryDao(): com.example.chat.infra.scheduler.ItineraryDao
+    // 对话示例 DAO
+    abstract fun conversationExampleDao(): ConversationExampleDao
 }
 
 /**

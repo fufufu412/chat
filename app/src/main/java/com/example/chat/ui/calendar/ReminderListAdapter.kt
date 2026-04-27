@@ -41,7 +41,7 @@ class ReminderListAdapter(
         private val timeFormat: SimpleDateFormat
     ) : RecyclerView.ViewHolder(itemView) {
 
-        private val checkComplete: CheckBox = itemView.findViewById(R.id.checkComplete)
+        private val checkComplete: android.widget.CheckBox = itemView.findViewById(R.id.checkComplete)
         private val textTitle: TextView = itemView.findViewById(R.id.textTitle)
         private val textContent: TextView = itemView.findViewById(R.id.textContent)
         private val textDateTime: TextView = itemView.findViewById(R.id.textDateTime)
@@ -61,18 +61,21 @@ class ReminderListAdapter(
 
             if (event.isCompleted) {
                 textTitle.alpha = 0.5f
+                textContent.alpha = 0.5f
                 textStatus.visibility = View.VISIBLE
                 textStatus.text = "已完成"
-                textStatus.setTextColor(ContextCompat.getColor(itemView.context, R.color.miku_success))
+                textStatus.setTextColor(ContextCompat.getColor(itemView.context, R.color.success))
             } else {
                 val now = System.currentTimeMillis()
                 if (event.eventTime < now) {
                     textTitle.alpha = 1f
+                    textContent.alpha = 1f
                     textStatus.visibility = View.VISIBLE
                     textStatus.text = "已过期"
-                    textStatus.setTextColor(ContextCompat.getColor(itemView.context, R.color.miku_error))
+                    textStatus.setTextColor(ContextCompat.getColor(itemView.context, R.color.error))
                 } else {
                     textTitle.alpha = 1f
+                    textContent.alpha = 1f
                     textStatus.visibility = View.GONE
                 }
             }

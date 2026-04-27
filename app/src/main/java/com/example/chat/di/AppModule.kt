@@ -8,8 +8,10 @@ import com.example.chat.core.emotion.EmotionContextBuilder
 import com.example.chat.core.emotion.EmpathyConversationManager
 import com.example.chat.core.emotion.UserEmotionHistory
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.personality.BehaviorGuidelinesManager
 import com.example.chat.core.personality.PersonalityExamples
 import com.example.chat.core.personality.PersonalityPromptBuilder
+import com.example.chat.core.personality.PersonalityProfileBuilder
 import com.example.chat.core.personality.SpeakingStyleGuide
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.KnowledgeGraphExtractor
@@ -34,6 +36,7 @@ import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
+import com.example.chat.infra.storage.ConversationExampleDao
 import com.example.chat.infra.storage.KnowledgeEntityDao
 import com.example.chat.infra.storage.KnowledgeEventDao
 import com.example.chat.infra.storage.KnowledgeFactDao
@@ -178,6 +181,11 @@ object AppModule {
     fun provideItineraryDao(database: ChatDatabase): com.example.chat.infra.scheduler.ItineraryDao =
         database.itineraryDao()
 
+    @Provides
+    @Singleton
+    fun provideConversationExampleDao(database: ChatDatabase): ConversationExampleDao =
+        database.conversationExampleDao()
+
     // Core
     @Provides
     @Singleton
@@ -201,14 +209,29 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providePersonalityExamples(): PersonalityExamples = PersonalityExamples()
+    fun providePersonalityExamples(
+        exampleDao: ConversationExampleDao
+    ): PersonalityExamples = PersonalityExamples(exampleDao)
+
+    @Provides
+    @Singleton
+    fun providePersonalityProfileBuilder(
+        contextManager: ContextManager,
+        preferencesStorage: PreferencesStorage
+    ): PersonalityProfileBuilder = PersonalityProfileBuilder(contextManager, preferencesStorage)
+
+    @Provides
+    @Singleton
+    fun provideBehaviorGuidelinesManager(): BehaviorGuidelinesManager = BehaviorGuidelinesManager()
 
     @Provides
     @Singleton
     fun providePersonalityPromptBuilder(
         speakingStyleGuide: SpeakingStyleGuide,
-        personalityExamples: PersonalityExamples
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(speakingStyleGuide, personalityExamples)
+        personalityExamples: PersonalityExamples,
+        profileBuilder: PersonalityProfileBuilder,
+        behaviorGuidelinesManager: BehaviorGuidelinesManager
+    ): PersonalityPromptBuilder = PersonalityPromptBuilder(speakingStyleGuide, personalityExamples, profileBuilder, behaviorGuidelinesManager)
 
     @Provides
     @Singleton

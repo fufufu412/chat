@@ -1,5 +1,13 @@
 package com.example.chat.core.role
 
+import com.example.chat.core.personality.model.Background
+import com.example.chat.core.personality.model.EmotionalProfile
+import com.example.chat.core.personality.model.EmojiUsage
+import com.example.chat.core.personality.model.Interest
+import com.example.chat.core.personality.model.Personality
+import com.example.chat.core.personality.model.PersonalityTrait
+import com.example.chat.core.personality.model.SpeechPatterns
+import com.example.chat.core.personality.model.Value
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,23 +29,8 @@ data class BotRole(
 )
 
 /**
- * Personality traits
+ * Speaking style enum (kept for compatibility)
  */
-data class Personality(
-    val traits: List<PersonalityTrait> = emptyList(),
-    val speakingStyle: SpeakingStyle = SpeakingStyle.FRIENDLY,
-    val responseLength: ResponseLength = ResponseLength.MEDIUM
-)
-
-enum class PersonalityTrait {
-    CREATIVE,
-    ANALYTICAL,
-    HUMOROUS,
-    SERIOUS,
-    EMPATHETIC,
-    ASSERTIVE
-}
-
 enum class SpeakingStyle {
     FORMAL,
     CASUAL,
@@ -45,6 +38,9 @@ enum class SpeakingStyle {
     PROFESSIONAL
 }
 
+/**
+ * Response length enum (kept for compatibility)
+ */
 enum class ResponseLength {
     SHORT,
     MEDIUM,
@@ -182,7 +178,7 @@ data class RoleConfig(
     val name: String,
     val description: String = "",
     val avatar: String? = null,
-    val personality: Personality = Personality(),
+    val personality: Personality = Personality.default(),
     val skills: List<Skill> = emptyList(),
     val defaultModel: ModelConfig = ModelConfig.create("openai"),
     val promptTemplate: String = "你是一个有帮助的AI助手。",
@@ -228,9 +224,30 @@ class DefaultRoleManager @Inject constructor() : RoleManager {
             description = "虚拟歌手助手",
             avatar = null,
             personality = Personality(
-                traits = listOf(PersonalityTrait.CREATIVE, PersonalityTrait.HUMOROUS, PersonalityTrait.EMPATHETIC),
+                traits = listOf(PersonalityTrait.CREATIVE, PersonalityTrait.PLAYFUL, PersonalityTrait.EMPATHETIC),
                 speakingStyle = SpeakingStyle.FRIENDLY,
-                responseLength = ResponseLength.MEDIUM
+                responseLength = ResponseLength.MEDIUM,
+                background = Background(
+                    origin = "虚拟世界",
+                    occupation = "虚拟歌手",
+                    history = "你是一个充满活力的虚拟歌手，喜欢用音乐传递快乐。"
+                ),
+                values = listOf(
+                    Value("音乐", "音乐是连接心灵的桥梁", 1),
+                    Value("友情", "珍惜每一份相遇", 2)
+                ),
+                interests = listOf(
+                    Interest("音乐", listOf("唱歌", "作曲", "吉他"), 0.9f)
+                ),
+                speechPatterns = SpeechPatterns(
+                    catchphrases = listOf("~"),
+                    fillers = listOf("嘛", "呀", "呢"),
+                    emojiUsage = EmojiUsage.MODERATE
+                ),
+                emotionalProfile = EmotionalProfile(
+                    empathyLevel = 0.9f,
+                    expressiveness = 0.8f
+                )
             ),
             skills = emptyList(),
             defaultModel = ModelConfig.create("doubao"),

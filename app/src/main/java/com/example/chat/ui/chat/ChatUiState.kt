@@ -21,6 +21,7 @@ data class ChatUiState(
     val inputText: String = "",
     val isRecording: Boolean = false,
     val recordingDuration: Int = 0,  // 录音时长（秒）
+    val liveTranscription: String = "",  // 实时语音识别文字（录音过程中显示在浮层）
     val isSpeaking: Boolean = false,
     val ttsEnabled: Boolean = true,  // TTS 开关状态
     val availableTools: List<MCPToolWithEnabled> = emptyList(),
@@ -30,7 +31,8 @@ data class ChatUiState(
     val isWaitingForToolResults: Boolean = false,  // 是否正在等待工具执行结果
     val isInForeground: Boolean = true,  // 应用是否在前台
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),  // Bot情绪状态
-    val quotedMessage: QuotedMessage? = null  // 引用的消息
+    val quotedMessage: QuotedMessage? = null,  // 引用的消息
+    val isInitialLoading: Boolean = true  // 首次加载状态，用于显示加载动画
 )
 
 /**
@@ -45,6 +47,7 @@ data class QuotedMessage(
 
 /**
  * MCP Tool Call Info for UI display
+ * @param resultTimestamp 结果设置的时间戳，用于判断是否过期
  */
 data class ToolCallInfo(
     val id: String,
@@ -52,7 +55,8 @@ data class ToolCallInfo(
     val arguments: String,
     val result: String? = null,
     val isLoading: Boolean = true,
-    val error: String? = null
+    val error: String? = null,
+    val resultTimestamp: Long = 0L  // 结果设置的时间戳
 )
 
 /**

@@ -87,7 +87,7 @@
             android:visibility="gone"
             tools:visibility="visible" />
 
-        <!-- Tools Panel - 现代卡片效果 -->
+        <!-- Tools Panel - Modern glass card -->
         <LinearLayout
             android:id="@+id/toolsContainer"
             android:layout_width="match_parent"
@@ -95,9 +95,9 @@
             android:layout_marginHorizontal="12dp"
             android:layout_marginBottom="8dp"
             android:background="@drawable/miku_card_modern"
-            android:elevation="2dp"
+            android:elevation="4dp"
             android:orientation="vertical"
-            android:padding="12dp"
+            android:padding="16dp"
             android:visibility="gone"
             tools:visibility="visible">
 
@@ -113,25 +113,25 @@
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="可用工具"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="13sp" />
+                    android:textColor="@color/primary"
+                    android:textSize="14sp" />
 
                 <ImageButton
                     android:id="@+id/btnRefreshTools"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:background="@drawable/miku_button_secondary"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/miku_button_secondary_modern"
                     android:contentDescription="Refresh Tools"
-                    android:padding="6dp"
+                    android:padding="8dp"
                     android:src="@drawable/ic_refresh"
-                    app:tint="@color/miku_primary" />
+                    app:tint="@color/primary" />
             </LinearLayout>
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipGroupTools"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="12dp"
                 app:singleSelection="false" />
 
         </LinearLayout>
@@ -301,22 +301,22 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Input Container - 现代毛玻璃效果 -->
+            <!-- Input Container - Modern glass effect -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/inputContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/miku_glass_bg"
-                android:elevation="4dp"
-                android:padding="12dp">
+                android:elevation="8dp"
+                android:padding="10dp">
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/miku_button_secondary_modern"
                     android:contentDescription="Attach"
-                    android:padding="12dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_add"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintStart_toStartOf="parent"
@@ -345,11 +345,11 @@
 
                 <ImageButton
                     android:id="@+id/btnVoice"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/miku_button_secondary_modern"
                     android:contentDescription="Voice"
-                    android:padding="12dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_mic"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintEnd_toStartOf="@id/btnSpeaker"
@@ -358,12 +358,12 @@
 
                 <ImageButton
                     android:id="@+id/btnSpeaker"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/miku_button_secondary_modern"
                     android:contentDescription="Text to Speech"
-                    android:padding="12dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_speaker"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintEnd_toStartOf="@id/btnSend"
@@ -372,12 +372,12 @@
 
                 <ImageButton
                     android:id="@+id/btnSend"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/miku_button_modern"
                     android:contentDescription="Send"
                     android:enabled="false"
-                    android:padding="12dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_send"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintEnd_toEndOf="parent"
@@ -386,16 +386,16 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Expand Menu Container (图片/表情包选项) - 现代卡片 -->
+            <!-- Expand Menu Container (图片/表情包选项) - Modern glass card -->
             <LinearLayout
                 android:id="@+id/expandMenuContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/miku_card_modern"
-                android:elevation="2dp"
+                android:elevation="4dp"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:padding="16dp"
+                android:padding="20dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
@@ -406,23 +406,24 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp">
+                    android:padding="12dp">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="@drawable/miku_button_secondary"
-                        android:padding="10dp"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/miku_button_secondary_modern"
+                        android:padding="12dp"
                         android:src="@drawable/ic_image"
-                        app:tint="@color/miku_primary" />
+                        app:tint="@color/primary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="sans-serif-medium"
                         android:text="图片"
-                        android:textColor="@color/miku_text"
-                        android:textSize="12sp" />
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -432,46 +433,47 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp">
+                    android:padding="12dp">
 
                     <ImageView
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="@drawable/miku_button_secondary"
-                        android:padding="10dp"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/miku_button_secondary_modern"
+                        android:padding="12dp"
                         android:src="@drawable/ic_emoji"
-                        app:tint="@color/miku_primary" />
+                        app:tint="@color/primary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="sans-serif-medium"
                         android:text="表情包"
-                        android:textColor="@color/miku_text"
-                        android:textSize="12sp" />
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
             </LinearLayout>
 
-            <!-- Emoji Sticker Picker Container - 现代卡片 -->
+            <!-- Emoji Sticker Picker Container - Modern glass card -->
             <LinearLayout
                 android:id="@+id/emojiPickerContainer"
                 android:layout_width="match_parent"
                 android:layout_height="200dp"
                 android:background="@drawable/miku_card_modern"
-                android:elevation="2dp"
+                android:elevation="4dp"
                 android:orientation="vertical"
-                android:padding="12dp"
+                android:padding="16dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="12dp"
                     android:fontFamily="sans-serif-medium"
                     android:text="表情包"
-                    android:textColor="@color/miku_primary"
+                    android:textColor="@color/primary"
                     android:textSize="14sp" />
 
                 <androidx.recyclerview.widget.RecyclerView
@@ -486,16 +488,31 @@
 
     </LinearLayout>
 
-    <!-- Voice Recording Overlay -->
-    <FrameLayout
-        android:id="@+id/voiceRecordingOverlay"
+    <!-- Voice Recording Overlay - Compose Version -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/voiceRecordingComposeView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#CC000000"
-        android:clickable="true"
-        android:focusable="true"
         android:visibility="gone"
-        tools:visibility="visible">
+        tools:visibility="visible" />
+
+    <!-- 灵动岛组件 - 现代玻璃态设计 -->
+    <com.example.chat.ui.chat.LiveIslandView
+        android:id="@+id/liveIsland"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="70dp"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
+    <!-- 加载遮罩层 - 首次加载时显示 -->
+    <FrameLayout
+        android:id="@+id/loadingOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#fdfdfd"
+        android:visibility="visible">
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -504,57 +521,23 @@
             android:gravity="center"
             android:orientation="vertical">
 
-            <View
-                android:id="@+id/voiceRecordingAnimation"
-                android:layout_width="80dp"
-                android:layout_height="80dp"
-                android:background="@drawable/voice_recording_circle" />
+            <ProgressBar
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:indeterminate="true"
+                android:indeterminateTint="@color/primary" />
 
             <TextView
-                android:id="@+id/textRecordingDuration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="0:00"
-                android:textColor="@android:color/white"
-                android:textSize="24sp" />
-
-            <TextView
-                android:id="@+id/textRecordingHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:fontFamily="sans-serif"
-                android:text="手指上滑取消"
-                android:textColor="#AAAAAA"
+                android:text="加载消息..."
+                android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
 
         </LinearLayout>
 
     </FrameLayout>
-
-    <!-- Floating Tool Call Pill (Pixel style with shadow, floating at top-center) -->
-    <TextView
-        android:id="@+id/toolCallPill"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="80dp"
-        android:background="@drawable/miku_pill_bg"
-        android:elevation="8dp"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="center"
-        android:paddingHorizontal="20dp"
-        android:paddingVertical="10dp"
-        android:shadowColor="#40000000"
-        android:shadowDx="2"
-        android:shadowDy="2"
-        android:shadowRadius="4"
-        android:textColor="@android:color/white"
-        android:textSize="14sp"
-        android:visibility="gone"
-        tools:text="launchApp: packageName=com.tencent.mm 执行中..."
-        tools:visibility="visible" />
 
 </FrameLayout>

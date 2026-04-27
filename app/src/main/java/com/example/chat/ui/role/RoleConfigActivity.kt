@@ -20,6 +20,8 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
+import com.example.chat.core.personality.model.Personality
+import com.example.chat.core.personality.model.PersonalityTrait
 import com.example.chat.core.role.*
 import com.example.chat.databinding.ActivityRoleConfigBinding
 import com.example.chat.databinding.ItemContactBinding

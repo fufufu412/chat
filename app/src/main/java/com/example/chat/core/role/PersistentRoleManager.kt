@@ -1,5 +1,7 @@
 package com.example.chat.core.role
 
+import com.example.chat.core.personality.model.Personality
+import com.example.chat.core.personality.model.PersonalityTrait
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.RoleEntity
 import com.example.chat.infra.storage.SecureStorage
@@ -102,7 +104,7 @@ class PersistentRoleManager @Inject constructor(
         val personality = try {
             gson.fromJson(personalityJson, Personality::class.java)
         } catch (e: Exception) {
-            Personality()
+            Personality.default()
         }
 
         val modelConfig = try {

@@ -6,6 +6,7 @@ import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageLogEntity
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,11 +17,12 @@ import javax.inject.Singleton
 
 /**
  * ChatLogger - 简化版日志系统
- * 
+ *
  * 设计原则：
  * 1. 每次对话调用直接创建完整的日志记录
  * 2. 不使用ThreadLocal，避免上下文丢失问题
  * 3. 确保requestBody和responseBody都能正确保存和显示
+ * 4. 自动处理base64图片数据，避免浪费存储空间
  */
 @Singleton
 class ChatLogger @Inject constructor(
@@ -31,6 +33,20 @@ class ChatLogger @Inject constructor(
 
     companion object {
         private const val TAG = "ChatLogger"
+
+        // Base64 图片检测正则
+        private val BASE64_IMAGE_PATTERN = Regex(
+            """data:image/(jpeg|jpg|png|gif|webp|bmp);base64,[A-Za-z0-9+/=]{100,}"""
+        )
+
+        // JSON 中的 base64 字段模式（常见的图片字段名）
+        private val IMAGE_FIELD_NAMES = listOf(
+            "image", "image_url", "image_data", "image_base64", "content",
+            "b64_json", "base64", "data", "url"
+        )
+
+        // 最大保留的 base64 长度（用于显示前几个字符）
+        private const val MAX_BASE64_PREVIEW = 50
     }
 
     /**
@@ -54,14 +70,20 @@ class ChatLogger @Inject constructor(
     ) {
         scope.launch {
             try {
+                // 处理 requestBody 中的 base64 图片数据
+                val processedRequestBody = processRequestBody(requestBody)
+
+                // 处理 responseBody 中的 base64 图片数据
+                val processedResponseBody = processResponseBody(responseBody)
+
                 val toolCallSummary = toolCalls?.joinToString(", ") { it.name }
                 val toolCallsJson = toolCalls?.let { gson.toJson(it) }
-                
+
                 // 计算摘要（如果未提供）
                 val finalResponseSummary = responseSummary ?: run {
                     when {
-                        responseBody.isNullOrBlank() -> null
-                        else -> responseBody.take(200)
+                        processedResponseBody.isNullOrBlank() -> null
+                        else -> processedResponseBody.take(200)
                     }
                 }
 
@@ -72,8 +94,8 @@ class ChatLogger @Inject constructor(
                     roundIndex = roundIndex,
                     requestUrl = requestUrl,
                     requestMethod = requestMethod,
-                    requestBody = requestBody,
-                    responseBody = responseBody,
+                    requestBody = processedRequestBody,
+                    responseBody = processedResponseBody,
                     toolCallsJson = toolCallsJson,
                     toolCallSummary = toolCallSummary,
                     responseStatusCode = responseStatusCode,
@@ -88,12 +110,208 @@ class ChatLogger @Inject constructor(
 
                 database.messageLogDao().insertLog(logEntity)
                 Log.d(TAG, "✅ Log saved: messageId=$messageId, round=$roundIndex, status=$responseStatusCode")
-                Log.d(TAG, "   Request body size: ${requestBody?.length ?: 0} bytes")
-                Log.d(TAG, "   Response body size: ${responseBody?.length ?: 0} bytes")
+                Log.d(TAG, "   Original request size: ${requestBody?.length ?: 0} bytes")
+                Log.d(TAG, "   Processed request size: ${processedRequestBody?.length ?: 0} bytes")
+                Log.d(TAG, "   Original response size: ${responseBody?.length ?: 0} bytes")
+                Log.d(TAG, "   Processed response size: ${processedResponseBody?.length ?: 0} bytes")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to save log: ${e.message}", e)
             }
         }
+    }
+
+    /**
+     * 处理请求体中的 base64 图片数据
+     * 将 base64 替换为简洁的占位符格式
+     */
+    private fun processRequestBody(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+
+        return try {
+            // 尝试解析为 JSON
+            val jsonElement = JsonParser.parseString(body)
+
+            if (jsonElement.isJsonObject) {
+                val jsonObject = jsonElement.asJsonObject
+                processJsonObject(jsonObject)
+                gson.toJson(jsonObject)
+            } else if (jsonElement.isJsonArray) {
+                val jsonArray = jsonElement.asJsonArray
+                processJsonArray(jsonArray)
+                gson.toJson(jsonArray)
+            } else {
+                // 非 JSON，直接处理字符串中的 base64
+                processBase64InString(body)
+            }
+        } catch (e: Exception) {
+            // JSON 解析失败，直接处理字符串中的 base64
+            processBase64InString(body)
+        }
+    }
+
+    /**
+     * 处理响应体中的 base64 图片数据
+     */
+    private fun processResponseBody(body: String?): String? {
+        if (body.isNullOrBlank()) return null
+
+        return try {
+            val jsonElement = JsonParser.parseString(body)
+
+            if (jsonElement.isJsonObject) {
+                val jsonObject = jsonElement.asJsonObject
+                processJsonObject(jsonObject)
+                gson.toJson(jsonObject)
+            } else if (jsonElement.isJsonArray) {
+                val jsonArray = jsonElement.asJsonArray
+                processJsonArray(jsonArray)
+                gson.toJson(jsonArray)
+            } else {
+                processBase64InString(body)
+            }
+        } catch (e: Exception) {
+            processBase64InString(body)
+        }
+    }
+
+    /**
+     * 处理 JSON 对象中的 base64 数据
+     */
+    private fun processJsonObject(jsonObject: com.google.gson.JsonObject) {
+        for (entry in jsonObject.entrySet()) {
+            val key = entry.key
+            val value = entry.value
+
+            when {
+                // 如果值是字符串且可能是 base64 图片
+                value.isJsonPrimitive && value.asJsonPrimitive.isString -> {
+                    val stringValue = value.asString
+
+                    // 检查是否是图片字段名
+                    if (IMAGE_FIELD_NAMES.any { key.contains(it, ignoreCase = true) }) {
+                        if (isBase64Image(stringValue)) {
+                            // 替换为简洁格式
+                            jsonObject.addProperty(key, createImagePlaceholder(stringValue))
+                        }
+                    }
+                }
+
+                // 如果值是嵌套对象
+                value.isJsonObject -> {
+                    processJsonObject(value.asJsonObject)
+                }
+
+                // 如果值是数组
+                value.isJsonArray -> {
+                    processJsonArray(value.asJsonArray)
+                }
+            }
+        }
+    }
+
+    /**
+     * 处理 JSON 数组中的 base64 数据
+     */
+    private fun processJsonArray(jsonArray: com.google.gson.JsonArray) {
+        for (i in 0 until jsonArray.size()) {
+            val element = jsonArray[i]
+
+            when {
+                element.isJsonObject -> {
+                    processJsonObject(element.asJsonObject)
+                }
+                element.isJsonArray -> {
+                    processJsonArray(element.asJsonArray)
+                }
+                element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                    val stringValue = element.asString
+                    if (isBase64Image(stringValue)) {
+                        jsonArray.set(i, com.google.gson.JsonPrimitive(createImagePlaceholder(stringValue)))
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 处理字符串中的 base64 数据（非 JSON 格式）
+     */
+    private fun processBase64InString(text: String): String {
+        return BASE64_IMAGE_PATTERN.replace(text) { matchResult ->
+            val fullMatch = matchResult.value
+            createImagePlaceholder(fullMatch)
+        }
+    }
+
+    /**
+     * 判断字符串是否是 base64 图片数据
+     */
+    private fun isBase64Image(text: String): Boolean {
+        // 检查是否以 data:image 开头
+        if (text.startsWith("data:image/")) {
+            return true
+        }
+
+        // 检查是否是纯 base64（长字符串，只包含 base64 字符）
+        if (text.length > 1000 && text.matches(Regex("^[A-Za-z0-9+/=]+$"))) {
+            return true
+        }
+
+        return false
+    }
+
+    /**
+     * 创建图片占位符
+     * 格式: [IMAGE: format=jpeg, size=123KB, preview=abc...]
+     */
+    private fun createImagePlaceholder(base64Data: String): String {
+        // 提取图片格式
+        val format = extractImageFormat(base64Data)
+
+        // 计算原始大小
+        val base64Length = if (base64Data.startsWith("data:image/")) {
+            // 移除 data:image/jpeg;base64, 前缀后的长度
+            val prefixEnd = base64Data.indexOf(",") + 1
+            base64Data.length - prefixEnd
+        } else {
+            base64Data.length
+        }
+
+        // base64 编码后的数据大小约为原始数据的 4/3
+        // 所以原始二进制大小约为 base64 长度的 3/4
+        val estimatedBytes = (base64Length * 3 / 4).toLong()
+        val sizeKB = estimatedBytes / 1024
+
+        // 保留前几个字符作为预览
+        val preview = if (base64Data.startsWith("data:image/")) {
+            val prefixEnd = base64Data.indexOf(",") + 1
+            if (base64Data.length > prefixEnd + MAX_BASE64_PREVIEW) {
+                base64Data.substring(prefixEnd, prefixEnd + MAX_BASE64_PREVIEW) + "..."
+            } else {
+                base64Data.substring(prefixEnd)
+            }
+        } else {
+            if (base64Data.length > MAX_BASE64_PREVIEW) {
+                base64Data.substring(0, MAX_BASE64_PREVIEW) + "..."
+            } else {
+                base64Data
+            }
+        }
+
+        return "[IMAGE: format=$format, size=${sizeKB}KB, preview=$preview]"
+    }
+
+    /**
+     * 从 base64 数据中提取图片格式
+     */
+    private fun extractImageFormat(base64Data: String): String {
+        if (base64Data.startsWith("data:image/")) {
+            val formatEnd = base64Data.indexOf(";")
+            if (formatEnd > 11) {
+                return base64Data.substring(11, formatEnd)
+            }
+        }
+        return "unknown"
     }
 
     /**

@@ -10,6 +10,9 @@ import com.example.chat.core.emotion.EmotionType
  * - 示例比规则更有效，因为 LLM 可以"模仿"而非"遵循"
  * - 每个示例都是具体场景，而非抽象规则
  * - 示例应该体现"角色灵魂"，而非"正确回复"
+ *
+ * 注意：完整的持久化版本请使用
+ * com.example.chat.infra.storage.ConversationExample
  */
 data class ConversationExample(
     /**
@@ -48,3 +51,30 @@ data class ExampleSet(
     val roleId: String,
     val examples: List<ConversationExample>
 )
+
+/**
+ * 扩展函数：转换为持久化模型
+ */
+fun ConversationExample.toPersistentModel(roleId: String): com.example.chat.infra.storage.ConversationExample {
+    return com.example.chat.infra.storage.ConversationExample(
+        roleId = roleId,
+        userMessage = this.userMessage,
+        botResponse = this.botResponse,
+        triggerEmotions = listOfNotNull(this.triggerEmotion),
+        context = this.context,
+        priority = this.priority
+    )
+}
+
+/**
+ * 扩展函数：从持久化模型转换
+ */
+fun com.example.chat.infra.storage.ConversationExample.toSimpleModel(): ConversationExample {
+    return ConversationExample(
+        userMessage = this.userMessage,
+        botResponse = this.botResponse,
+        triggerEmotion = this.triggerEmotions.firstOrNull(),
+        context = this.context,
+        priority = this.priority
+    )
+}

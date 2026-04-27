@@ -4,33 +4,43 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
-    <!-- Avatar - Rounded (hidden for image gen animation) -->
-    <ImageView
-        android:id="@+id/avatar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="@drawable/miku_avatar_bg"
-        android:padding="8dp"
-        android:src="@drawable/ic_bot"
-        android:visibility="gone"
+    <!-- Avatar Container - Modern style -->
+    <FrameLayout
+        android:id="@+id/avatarContainer"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/miku_avatar_modern"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:tint="@color/miku_white"
-        tools:ignore="ContentDescription" />
+        app:layout_constraintTop_toTopOf="parent">
 
+        <ImageView
+            android:id="@+id/avatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:background="@drawable/miku_avatar_bg"
+            android:padding="8dp"
+            android:src="@drawable/ic_bot"
+            android:visibility="gone"
+            app:tint="@color/miku_white"
+            tools:ignore="ContentDescription" />
+    </FrameLayout>
+
+    <!-- Image Gen Loading Bubble -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="48dp"
+        android:layout_marginStart="8dp"
         android:layout_marginEnd="56dp"
         android:background="@drawable/miku_bubble_bot"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp"
-        app:layout_constraintStart_toStartOf="parent"
+        android:paddingVertical="14dp"
+        app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toTopOf="parent">
 
         <!-- Desk Pet Animation View -->
@@ -47,7 +57,7 @@
             android:layout_marginStart="12dp"
             android:fontFamily="sans-serif-medium"
             android:text="绘制中..."
-            android:textColor="@color/miku_primary"
+            android:textColor="@color/primary"
             android:textSize="15sp" />
 
     </LinearLayout>
