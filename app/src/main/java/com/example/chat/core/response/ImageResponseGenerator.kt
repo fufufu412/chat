@@ -1,0 +1,273 @@
+package com.example.chat.core.response
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.core.net.toUri
+import com.example.chat.core.intent.IntentType
+import com.example.chat.infra.image.DoubaoImageService
+import com.example.chat.infra.image.ImageParams
+import com.example.chat.infra.logging.ChatLogger
+import com.example.chat.infra.storage.SecureStorage
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 图片响应生成器 - 负责处理图片生成请求
+ * 遵循单一职责原则
+ */
+@Singleton
+class ImageResponseGenerator @Inject constructor(
+    private val context: Context,
+    private val gson: Gson,
+    private val secureStorage: SecureStorage,
+    private val imageService: DoubaoImageService,
+    private val chatLogger: ChatLogger
+) {
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    /**
+     * Generate image response
+     */
+    suspend fun generateImageResponse(request: GenerationRequest): Response {
+        Log.d("ImageResponseGenerator", "generateImageResponse called")
+        val startTime = System.currentTimeMillis()
+        val messageId = request.messageId ?: java.util.UUID.randomUUID().toString()
+
+        return try {
+            val userPrompt = request.intent.rawEntities["image_prompt"] as? String
+                ?: request.intent.originalText
+
+            // Get reference resource names from storage (body.jpeg, cloth.jpg, face.jpg)
+            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+            val referenceResourceBase64 = if (referenceResourceNames.isNotEmpty()) {
+                imageService.resourcesToBase64List(referenceResourceNames)
+            } else {
+                emptyList()
+            }
+
+            // Get explicitly provided reference images (URLs or Base64)
+            @Suppress("UNCHECKED_CAST")
+            val explicitReferenceImages = request.intent.rawEntities["reference_images"] as? List<String>
+                ?: request.intent.rawEntities["reference_image_url"]?.let { listOf(it as String) }
+                ?: emptyList()
+
+            // Merge: reference resource Base64 first, then explicit references
+            val allReferenceImages = referenceResourceBase64 + explicitReferenceImages
+
+            // Build system prompt describing the reference images
+            val systemPrompt = if (referenceResourceNames.isNotEmpty()) {
+                buildImageGenSystemPrompt(referenceResourceNames)
+            } else {
+                ""
+            }
+            val combinedPrompt = if (systemPrompt.isNotBlank()) {
+                "$systemPrompt\n\n$userPrompt"
+            } else {
+                userPrompt
+            }
+
+            Log.d("ImageResponseGenerator", "Generating image with prompt: $combinedPrompt")
+            Log.d("ImageResponseGenerator", "Reference images (${allReferenceImages.size}): $referenceResourceNames")
+
+            // Get image generation model config
+            val imageGenConfig = secureStorage.getImageGenModelConfig()
+            val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
+
+            if (apiKey.isBlank()) {
+                Log.e("ImageResponseGenerator", "API Key is empty!")
+                return Response.ErrorResponse(
+                    errorCode = -1,
+                    message = "未配置API Key，请在设置中配置图片生成模型",
+                    metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                )
+            }
+
+            val params = ImageParams(
+                model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                apiKey = apiKey,
+                baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+            )
+
+            // 构建请求日志
+            val requestUrl = "${params.baseUrl.trimEnd('/')}/images/generations"
+            val requestBody = gson.toJson(mapOf(
+                "model" to params.model,
+                "prompt" to combinedPrompt,
+                "size" to params.size,
+                "response_format" to params.responseFormat
+            ))
+
+            Log.d("ImageResponseGenerator", "Calling imageService.generateImage...")
+            val result = imageService.generateImage(combinedPrompt, params, allReferenceImages)
+            Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
+
+            result.fold(
+                onSuccess = { generatedImage ->
+                    Log.d("ImageResponseGenerator", "Image generated: ${generatedImage.url}")
+                    // Download and save image to app's filesDir
+                    val localPath = downloadAndSaveImage(generatedImage.url)
+                    val imageUrl = localPath ?: generatedImage.url
+                    Log.d("ImageResponseGenerator", "Image saved locally: $imageUrl")
+
+                    // 保存 HTTP 日志到数据库
+                    val processingTimeMs = System.currentTimeMillis() - startTime
+                    val responseBody = gson.toJson(mapOf(
+                        "url" to generatedImage.url,
+                        "revised_prompt" to (generatedImage.revisedPrompt ?: "")
+                    ))
+                    chatLogger.saveCompleteLog(
+                        messageId = messageId,
+                        requestUrl = requestUrl,
+                        requestMethod = "POST",
+                        requestBody = requestBody,
+                        responseStatusCode = 200,
+                        responseBody = responseBody,
+                        intentType = IntentType.IMAGE_GENERATE,
+                        modelUsed = params.model,
+                        processingTimeMs = processingTimeMs,
+                        tokensUsed = 0,
+                        responseSummary = responseBody.take(200),
+                        roundIndex = 0
+                    )
+
+                    Response.ImageResponse(
+                        imageUrl = imageUrl,
+                        prompt = userPrompt,
+                        metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                    )
+                },
+                onFailure = { error ->
+                    Log.e("ImageResponseGenerator", "Image generation failed: ${error.message}")
+
+                    // 保存 HTTP 日志到数据库
+                    val processingTimeMs = System.currentTimeMillis() - startTime
+                    val responseBody = gson.toJson(mapOf("error" to error.message))
+                    chatLogger.saveCompleteLog(
+                        messageId = messageId,
+                        requestUrl = requestUrl,
+                        requestMethod = "POST",
+                        requestBody = requestBody,
+                        responseStatusCode = 500,
+                        responseBody = responseBody,
+                        intentType = IntentType.IMAGE_GENERATE,
+                        modelUsed = params.model,
+                        processingTimeMs = processingTimeMs,
+                        tokensUsed = 0,
+                        responseSummary = responseBody.take(200),
+                        roundIndex = 0
+                    )
+
+                    Response.ErrorResponse(
+                        errorCode = -1,
+                        message = "图片生成失败: ${error.message}",
+                        metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+                    )
+                }
+            )
+        } catch (e: Exception) {
+            Log.e("ImageResponseGenerator", "Image generation exception: ${e.message}", e)
+
+            // 保存 HTTP 日志到数据库
+            val processingTimeMs = System.currentTimeMillis() - startTime
+            val requestUrl = "image-generation"
+            val responseBody = gson.toJson(mapOf("error" to e.message))
+            chatLogger.saveCompleteLog(
+                messageId = messageId,
+                requestUrl = requestUrl,
+                requestMethod = "POST",
+                requestBody = null,
+                responseStatusCode = 500,
+                responseBody = responseBody,
+                intentType = IntentType.IMAGE_GENERATE,
+                modelUsed = "",
+                processingTimeMs = processingTimeMs,
+                tokensUsed = 0,
+                responseSummary = responseBody.take(200),
+                roundIndex = 0
+            )
+
+            Response.ErrorResponse(
+                errorCode = -1,
+                message = "图片生成异常: ${e.message}",
+                metadata = ResponseMetadata(intent = IntentType.IMAGE_GENERATE)
+            )
+        }
+    }
+
+    /**
+     * Download image from URL/content URI and save to app's filesDir.
+     * Returns local file path instead of the original URL.
+     */
+    private suspend fun downloadAndSaveImage(imageUrl: String): String? = withContext(Dispatchers.IO) {
+        try {
+            Log.d("ImageResponseGenerator", "Downloading image from: $imageUrl")
+
+            val imageBytes = if (imageUrl.startsWith("content://")) {
+                // Handle content:// URI
+                val uri: Uri = imageUrl.toUri()
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: return@withContext null
+            } else {
+                // Handle regular HTTP URL
+                val request = Request.Builder()
+                    .url(imageUrl)
+                    .build()
+                val response = httpClient.newCall(request).execute()
+                if (!response.isSuccessful) {
+                    Log.e("ImageResponseGenerator", "Failed to download image: ${response.code}")
+                    return@withContext null
+                }
+                response.body?.bytes()
+            }
+
+            if (imageBytes == null || imageBytes.isEmpty()) {
+                Log.e("ImageResponseGenerator", "Image data is empty")
+                return@withContext null
+            }
+
+            // Save to app's filesDir
+            val filename = "generated_image_${System.currentTimeMillis()}.png"
+            val file = File(context.filesDir, filename)
+            FileOutputStream(file).use { output ->
+                output.write(imageBytes)
+            }
+
+            Log.d("ImageResponseGenerator", "Image saved to: ${file.absolutePath}")
+            file.absolutePath
+        } catch (e: Exception) {
+            Log.e("ImageResponseGenerator", "Failed to download image: ${e.message}", e)
+            null
+        }
+    }
+
+    /**
+     * Build system prompt for image generation that describes reference images.
+     * 图1=body.jpeg（身材照）、图2=cloth.jpg（经常穿的衣服）、图3=face.jpg（面部特写照）
+     */
+    private fun buildImageGenSystemPrompt(referenceResourceNames: List<String>): String {
+        val descriptions = referenceResourceNames.mapIndexed { index, name ->
+            val desc = when (name.lowercase()) {
+                "body.jpeg", "body.jpg" -> "身材照"
+                "cloth.jpeg", "cloth.jpg" -> "经常穿的衣服"
+                "face.jpeg", "face.jpg" -> "面部特写照"
+                else -> name.substringBeforeLast(".")
+            }
+            "图${index + 1}=$name（$desc）"
+        }
+        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人" +
+                "，大师级光影，诱惑风，要表现你的诱惑感，生成一张全身照。"
+    }
+}

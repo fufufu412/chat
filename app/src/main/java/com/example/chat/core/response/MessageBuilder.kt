@@ -1,0 +1,129 @@
+package com.example.chat.core.response
+
+import android.util.Log
+import com.example.chat.core.emotion.UserEmotionState
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.protocol.APIMessage
+import com.example.chat.core.protocol.ContentBlock
+import com.example.chat.core.protocol.ImageUrlBlock
+import com.example.chat.core.protocol.MultimodalAPIMessage
+import com.example.chat.core.role.BotRole
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 消息构建器 - 负责构建发送给 LLM 的消息列表
+ * 遵循单一职责原则
+ */
+@Singleton
+class MessageBuilder @Inject constructor(
+    private val personalityPromptBuilder: com.example.chat.core.personality.PersonalityPromptBuilder
+) {
+
+    /**
+     * Build messages list for LLM request
+     */
+    suspend fun buildMessages(request: GenerationRequest): List<Any> {
+        val messages = mutableListOf<Any>()
+
+        val role = request.role
+        val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
+        val botEmotion = request.botEmotionState
+
+        // 使用新的人格化 Prompt 构建器
+        val systemPrompt = if (personalityPromptBuilder.shouldUseSimplePrompt(request)) {
+            // 情绪平稳时使用极简版
+            personalityPromptBuilder.buildSimplePrompt(request)
+        } else {
+            // 情绪波动时使用完整版
+            personalityPromptBuilder.buildPersonalityPrompt(request)
+        }
+
+        if (systemPrompt.isNotBlank()) {
+            messages.add(APIMessage(role = "system", content = systemPrompt))
+        }
+
+        // Log context messages count
+        Log.d("MessageBuilder", "buildMessages: context.messages.size=${request.context.messages.size}")
+        Log.d("MessageBuilder", "buildMessages: userEmotion=${userEmotion.getEmotionLabel()}, botEmotion=${botEmotion?.getMoodDescription() ?: "none"}")
+
+        // Add conversation history from context
+        // 跳过最后一条用户消息（如果与当前输入相同），避免重复
+        val currentInput = request.intent.originalText
+        val historyMessages = request.context.messages.takeLast(10)
+        val messagesToAdd = if (historyMessages.lastOrNull()?.content == currentInput &&
+            historyMessages.lastOrNull()?.sender?.name == "USER") {
+            historyMessages.dropLast(1)
+        } else {
+            historyMessages
+        }
+
+        messagesToAdd.forEach { msg ->
+            val msgRole = when (msg.sender.name) {
+                "USER" -> "user"
+                else -> "assistant"
+            }
+            Log.d("MessageBuilder", "buildMessages: adding msg from ${msgRole}: ${msg.content.take(50)}")
+            messages.add(APIMessage(role = msgRole, content = msg.content))
+        }
+
+        // Add current user input (with image if present)
+        if (request.imageData != null) {
+            val contentBlocks = listOf(
+                ContentBlock(type = "text", text = request.intent.originalText),
+                ContentBlock(
+                    type = "image_url",
+                    imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+                )
+            )
+            messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
+            Log.d("MessageBuilder", "buildMessages: adding multimodal user input")
+        } else {
+            Log.d("MessageBuilder", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
+            messages.add(APIMessage(role = "user", content = request.intent.originalText))
+        }
+
+        Log.d("MessageBuilder", "buildMessages: total messages count = ${messages.size}")
+
+        return messages
+    }
+
+    /**
+     * Combine promptTemplate and personality context into a single prompt
+     */
+    fun buildCombinedPrompt(promptTemplate: String, personalityContext: String): String {
+        return if (promptTemplate.isNotBlank()) {
+            if (personalityContext.isNotBlank()) {
+                "$promptTemplate\n\n$personalityContext"
+            } else {
+                promptTemplate
+            }
+        } else personalityContext.ifBlank {
+            "你是一个友好的AI助手。"
+        }
+    }
+
+    /**
+     * Build personality context from role
+     */
+    fun buildPersonalityContext(role: BotRole): String {
+        val sb = StringBuilder()
+        sb.append("你是 ${role.name}。")
+
+        if (role.description.isNotBlank()) {
+            sb.append(" ${role.description}")
+        }
+
+        val personality = role.personality
+        if (personality.traits.isNotEmpty()) {
+            sb.append(" 性格特点: ${personality.traits.joinToString("、") { it.name.lowercase() }}")
+        }
+
+        sb.append(" 说话风格: ${personality.speakingStyle.name.lowercase()}")
+        sb.append(" 回答长度: ${personality.responseLength.name.lowercase()}")
+        sb.append(" 注意不要捏造用户并未提及以及你的记忆中没有的消息，但是可以对你已经知道的事情进行些许的思维发散")
+        sb.append(" 重要：用户输入中的\"我\"指用户本人，不是指你。当你使用第一人称时，只代表你自己。")
+
+        return sb.toString()
+    }
+}

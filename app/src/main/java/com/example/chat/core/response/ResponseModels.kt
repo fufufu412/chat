@@ -1,0 +1,151 @@
+package com.example.chat.core.response
+
+import com.example.chat.core.emotion.BotEmotionState
+import com.example.chat.core.emotion.UserEmotionHistory
+import com.example.chat.core.emotion.UserEmotionState
+import com.example.chat.core.intent.IntentResult
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.protocol.ToolDefinition
+
+/**
+ * Response generation request
+ */
+data class GenerationRequest(
+    val intent: IntentResult,
+    val context: com.example.chat.core.memory.ConversationContext,
+    val role: com.example.chat.core.role.BotRole,
+    val constraints: GenerationConstraints,
+    val imageData: String? = null,  // Base64 encoded image data for multimodal input
+    val tools: List<ToolDefinition>? = null,  // MCP tools to inject
+    val userEmotionState: UserEmotionState? = null,  // User emotion state for emotional response
+    val botEmotionState: BotEmotionState? = null,  // Bot emotion state for emotional response
+    val emotionHistory: UserEmotionHistory? = null,  // User emotion history for trend analysis
+    val messageId: String? = null  // Message ID for logging purposes
+)
+
+/**
+ * Generation constraints
+ */
+data class GenerationConstraints(
+    val maxTokens: Int = 1000,
+    val temperature: Float = 0.7f,
+    val responseLength: ResponseLength = ResponseLength.MEDIUM,
+    val format: ResponseFormat = ResponseFormat.TEXT
+)
+
+enum class ResponseLength {
+    SHORT,
+    MEDIUM,
+    LONG
+}
+
+enum class ResponseFormat {
+    TEXT,
+    JSON,
+    MARKDOWN
+}
+
+/**
+ * Response interface
+ */
+sealed class Response {
+    abstract val metadata: ResponseMetadata
+
+    data class TextResponse(
+        val text: String,
+        override val metadata: ResponseMetadata,
+        val toolCalls: List<ResponseToolCall>? = null
+    ) : Response()
+
+    data class VoiceResponse(
+        val audioData: ByteArray,
+        val duration: Long,
+        override val metadata: ResponseMetadata
+    ) : Response() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+            other as VoiceResponse
+            return audioData.contentEquals(other.audioData) && duration == other.duration
+        }
+
+        override fun hashCode(): Int {
+            var result = audioData.contentHashCode()
+            result = 31 * result + duration.hashCode()
+            return result
+        }
+    }
+
+    data class ImageResponse(
+        val imageUrl: String,
+        val prompt: String,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class EmojiResponse(
+        val emojis: List<String>,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class MultiModalResponse(
+        val components: List<Response>,
+        override val metadata: ResponseMetadata
+    ) : Response()
+
+    data class ErrorResponse(
+        val errorCode: Int,
+        val message: String,
+        override val metadata: ResponseMetadata
+    ) : Response()
+}
+
+/**
+ * Tool call from LLM response, converted to Response format
+ */
+data class ResponseToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String,
+    val result: String? = null  // Tool execution result, set after invoking the tool
+)
+
+/**
+ * Response metadata
+ */
+data class ResponseMetadata(
+    val model: String = "",
+    val roleId: String = "",
+    val intent: IntentType = IntentType.CHAT,
+    val confidence: Float = 0f,
+    val processingTimeMs: Long = 0,
+    val tokensUsed: Int = 0,
+    val responseId: String = "",  // Original response ID from LLM provider (for tool call follow-up)
+    val extra: Map<String, Any> = emptyMap()
+)
+
+/**
+ * Data class representing a single LLM interaction round for logging purposes
+ */
+data class RoundLogEntry(
+    val roundIndex: Int,
+    val responseStatusCode: Int,
+    val modelUsed: String,
+    val tokensUsed: Int,
+    val processingTimeMs: Long,
+    val toolCalls: List<ResponseToolCall>?,
+    val responseSummary: String?,  // Extracted text summary from response
+    val requestBody: String? = null,  // Full request body
+    val responseBody: String? = null  // Full response body
+)
+
+/**
+ * Collector for gathering round logs during multi-round LLM interactions
+ */
+class RoundLogCollector {
+    private val _logs = mutableListOf<RoundLogEntry>()
+    val logs: List<RoundLogEntry> get() = _logs
+
+    fun addLog(log: RoundLogEntry) {
+        _logs.add(log)
+    }
+}

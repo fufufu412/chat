@@ -2,6 +2,7 @@ package com.example.chat.core.personality
 
 import com.example.chat.core.emotion.BotEmotionState
 import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.UserEmotionHistory
 import com.example.chat.core.emotion.UserEmotionState
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.personality.model.*
@@ -44,6 +45,7 @@ class PersonalityPromptBuilder @Inject constructor(
         val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
         val botEmotion = request.botEmotionState
         val memoryFragments = request.context.memoryFragments
+        val emotionHistory = request.emotionHistory
 
         // 构建动态人物画像
         val profile = profileBuilder.buildProfile(
@@ -74,12 +76,17 @@ class PersonalityPromptBuilder @Inject constructor(
             // 6. 当前情境（现在发生了什么）
             appendSection(buildAtmosphereSection(userEmotion, botEmotion))
 
-            // 7. 记忆线索（可选，帮助关联上下文）
+            // 7. 情感历史趋势（用户情感变化）
+            if (emotionHistory != null) {
+                appendSection(buildEmotionTrendSection(emotionHistory))
+            }
+
+            // 8. 记忆线索（可选，帮助关联上下文）
             if (memoryFragments.isNotEmpty()) {
                 appendSection(buildMemoryHints(memoryFragments))
             }
 
-            // 8. 回复指导（怎么回复）
+            // 9. 回复指导（怎么回复）
             appendSection(buildResponseGuidance(role, userEmotion, botEmotion, profile))
         }
     }
@@ -352,6 +359,48 @@ class PersonalityPromptBuilder @Inject constructor(
             appendLine("【相关记忆】")
             appendLine("你可能记得这些事情（可以自然地联想）：")
             hints.forEach { appendLine(it) }
+        }
+    }
+
+    /**
+     * 构建情感历史趋势部分
+     * 帮助 LLM 理解用户情感变化趋势
+     */
+    private fun buildEmotionTrendSection(emotionHistory: UserEmotionHistory): String {
+        val trendAnalysis = emotionHistory.calculateTrend()
+        val recentSnapshots = emotionHistory.getRecentHistory(3)
+
+        // 如果历史数据不足或趋势稳定，可以省略
+        if (recentSnapshots.size < 2 && trendAnalysis.trend == com.example.chat.core.emotion.EmotionTrend.STABLE) {
+            return ""
+        }
+
+        return buildString {
+            appendLine("【用户情感变化】")
+
+            // 描述趋势
+            when (trendAnalysis.trend) {
+                com.example.chat.core.emotion.EmotionTrend.ESCALATING -> {
+                    appendLine("用户情绪正在升温，可能需要更多关注和安抚。")
+                    if (trendAnalysis.consecutiveNegativeCount >= 3) {
+                        appendLine("注意：用户连续${trendAnalysis.consecutiveNegativeCount}条消息都是负面情感，请格外温柔对待。")
+                    }
+                }
+                com.example.chat.core.emotion.EmotionTrend.DEESCALATING -> {
+                    appendLine("用户情绪正在好转，可以继续保持轻松的对话氛围。")
+                }
+                com.example.chat.core.emotion.EmotionTrend.FLUCTUATING -> {
+                    appendLine("用户情绪波动较大，可能需要更多倾听和理解。")
+                }
+                com.example.chat.core.emotion.EmotionTrend.STABLE -> {
+                    // 稳定时不添加额外说明
+                }
+            }
+
+            // 如果有异常模式，给出提示
+            if (trendAnalysis.isAbnormal) {
+                appendLine("提示：用户当前情感状态可能需要特别关注，请用心回应。")
+            }
         }
     }
 

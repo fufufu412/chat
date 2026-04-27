@@ -270,12 +270,14 @@ object AppModule {
         gson: Gson,
         secureStorage: SecureStorage,
         preferencesStorage: PreferencesStorage,
-        imageService: DoubaoImageService,
-        mcpManager: MCPManager,
-        emotionContextBuilder: EmotionContextBuilder,
         chatLogger: ChatLogger,
-        personalityPromptBuilder: PersonalityPromptBuilder
-    ): ResponseGenerator = DefaultResponseGenerator(context, gson, secureStorage, preferencesStorage, imageService, mcpManager, emotionContextBuilder, chatLogger, personalityPromptBuilder)
+        strategyFactory: com.example.chat.core.response.strategy.ResponseStrategyFactory,
+        toolExecutionHandler: com.example.chat.core.response.ToolExecutionHandler,
+        mcpInvokeStrategy: com.example.chat.core.response.strategy.McpInvokeStrategy
+    ): ResponseGenerator = DefaultResponseGenerator(
+        context, gson, secureStorage, preferencesStorage, chatLogger,
+        strategyFactory, toolExecutionHandler, mcpInvokeStrategy
+    )
 
     @Provides
     @Singleton

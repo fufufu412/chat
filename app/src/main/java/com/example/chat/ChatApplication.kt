@@ -56,7 +56,11 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         _serviceManager.startService()
         // Schedule all pending tasks
         _serviceManager.scheduleAllTasks()
-        // Schedule daily AI itinerary generation at 6:00 AM
-        DailyItineraryScheduler.schedule(this)
+        // Schedule daily AI itinerary generation at 6:00 AM only if enabled
+        val prefs = getSharedPreferences("chat_prefs", MODE_PRIVATE)
+        val aiDailyItineraryEnabled = prefs.getBoolean("ai_daily_itinerary_enabled", false)
+        if (aiDailyItineraryEnabled) {
+            DailyItineraryScheduler.schedule(this)
+        }
     }
 }
