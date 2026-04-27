@@ -1,0 +1,162 @@
+package com.example.chat.core.session
+
+import android.util.Log
+import com.example.chat.core.memory.ContextManager
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.role.BotRole
+import com.example.chat.core.role.RoleManager
+import com.example.chat.infra.storage.MessageDao
+import com.example.chat.infra.storage.SessionDao
+import com.example.chat.infra.storage.SessionEntity
+import com.example.chat.ui.chat.ChatUiMessage
+import com.google.gson.Gson
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 会话管理器默认实现
+ */
+@Singleton
+class DefaultSessionManager @Inject constructor(
+    private val sessionDao: SessionDao,
+    private val messageDao: MessageDao,
+    private val roleManager: RoleManager,
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val contextManager: ContextManager,
+    private val gson: Gson
+) : SessionManager {
+
+    companion object {
+        private const val TAG = "SessionManager"
+    }
+
+    private val _currentSessionId = MutableStateFlow("")
+    override val currentSessionId: StateFlow<String> = _currentSessionId.asStateFlow()
+
+    private val _currentRole = MutableStateFlow<BotRole?>(null)
+    override val currentRole: StateFlow<BotRole?> = _currentRole.asStateFlow()
+
+    init {
+        // 初始化时加载当前角色
+        _currentRole.value = roleManager.getActiveRole()
+    }
+
+    override suspend fun initializeSessionForRole(roleId: String): Result<String> {
+        return try {
+            val role = roleManager.getRole(roleId)
+            if (role == null) {
+                return Result.failure(IllegalArgumentException("Role not found: $roleId"))
+            }
+
+            // 查找或创建会话
+            var session = sessionDao.getSessionByRole(roleId)
+            if (session == null) {
+                val newSessionId = java.util.UUID.randomUUID().toString()
+                session = SessionEntity(
+                    id = newSessionId,
+                    title = role.name,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                    roleId = roleId
+                )
+                sessionDao.insertSession(session)
+                Log.d(TAG, "Created new session $newSessionId for role $roleId")
+            }
+
+            _currentSessionId.value = session.id
+            _currentRole.value = role
+
+            Log.d(TAG, "Initialized session ${session.id} for role $roleId")
+            Result.success(session.id)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize session for role $roleId", e)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun switchRole(roleId: String): Result<String> {
+        return try {
+            roleManager.setActiveRole(roleId)
+            val role = roleManager.getActiveRole()
+            _currentRole.value = role
+
+            if (role != null) {
+                initializeSessionForRole(roleId)
+            } else {
+                Result.failure(IllegalArgumentException("Role not found: $roleId"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to switch role to $roleId", e)
+            Result.failure(e)
+        }
+    }
+
+    override fun getCurrentRole(): BotRole? {
+        return _currentRole.value
+    }
+
+    override fun refreshRole() {
+        _currentRole.value = roleManager.getActiveRole()
+    }
+
+    override suspend fun clearSession(sessionId: String) {
+        try {
+            // 清除记忆
+            slidingWindowMemory.forget(sessionId)
+            contextManager.clearContext(sessionId)
+
+            // 清除数据库中的消息
+            messageDao.deleteMessagesBySession(sessionId)
+
+            Log.d(TAG, "Cleared session $sessionId")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to clear session $sessionId", e)
+        }
+    }
+
+    override fun observeMessages(sessionId: String): Flow<List<ChatUiMessage>> {
+        return messageDao.getMessagesBySession(sessionId).map { entities ->
+            entities.map { entity ->
+                val metadata = extractMetadataFromJson(entity.metadataJson)
+                ChatUiMessage(
+                    id = entity.id,
+                    sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
+                    type = entity.type,
+                    content = entity.content,
+                    timestamp = entity.timestamp,
+                    imageUrl = metadata["imageUrl"],
+                    localImageUri = metadata["localImageUri"],
+                    hideTextInBubble = metadata["hideTextInBubble"] == "true"
+                )
+            }
+        }
+    }
+
+    override fun listRoles(): List<BotRole> {
+        return roleManager.listRoles()
+    }
+
+    override fun listOfficialAccounts(): List<BotRole> {
+        return roleManager.listOfficialAccounts()
+    }
+
+    /**
+     * 从 JSON 提取元数据
+     */
+    private fun extractMetadataFromJson(metadataJson: String?): Map<String, String> {
+        if (metadataJson.isNullOrBlank()) return emptyMap()
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            map.mapValues { it.value?.toString() ?: "" }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+}

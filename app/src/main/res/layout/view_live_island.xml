@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 灵动岛布局 - 简洁居中设计 -->
+<!-- 灵动岛布局 - iOS 风格磨砂玻璃设计 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/islandContainer"
     android:layout_width="wrap_content"
-    android:layout_height="56dp"
+    android:layout_height="52dp"
     android:background="@drawable/live_island_bg"
-    android:elevation="12dp"
-    android:minWidth="180dp"
-    android:paddingHorizontal="24dp">
+    android:elevation="16dp"
+    android:minWidth="160dp"
+    android:paddingHorizontal="20dp"
+    android:clipToPadding="false"
+    android:clipChildren="false">
 
     <LinearLayout
         android:layout_width="wrap_content"

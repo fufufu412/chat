@@ -48,7 +48,10 @@ class McpInvokeStrategy @Inject constructor(
                 val errorResponse = Response.ErrorResponse(
                     errorCode = -1,
                     message = "未配置API Key，请在设置中配置",
-                    metadata = ResponseMetadata(intent = IntentType.MCP_INVOKE)
+                    metadata = ResponseMetadata(
+                        intent = IntentType.MCP_INVOKE,
+                        logMessageId = request.messageId ?: ""
+                    )
                 )
                 return@withContext StrategyResult(
                     response = errorResponse,
@@ -112,7 +115,8 @@ class McpInvokeStrategy @Inject constructor(
                             intent = request.intent.intent,
                             confidence = request.intent.confidence,
                             tokensUsed = response.usage.totalTokens,
-                            responseId = response.id
+                            responseId = response.id,
+                            logMessageId = request.messageId ?: ""
                         ),
                         toolCalls = responseToolCalls
                     )
@@ -131,7 +135,10 @@ class McpInvokeStrategy @Inject constructor(
                     val errorResponse = Response.ErrorResponse(
                         errorCode = -1,
                         message = "LLM调用失败: ${error.message}",
-                        metadata = ResponseMetadata(intent = IntentType.MCP_INVOKE)
+                        metadata = ResponseMetadata(
+                            intent = IntentType.MCP_INVOKE,
+                            logMessageId = request.messageId ?: ""
+                        )
                     )
                     StrategyResult(
                         response = errorResponse,
@@ -225,7 +232,10 @@ class McpInvokeStrategy @Inject constructor(
                         val errorResponse = Response.ErrorResponse(
                             errorCode = -1,
                             message = "工具结果处理失败: ${result.exceptionOrNull()?.message}",
-                            metadata = ResponseMetadata(intent = request.intent.intent)
+                            metadata = ResponseMetadata(
+                                intent = request.intent.intent,
+                                logMessageId = request.messageId ?: ""
+                            )
                         )
                         return@withContext StrategyResult(
                             response = errorResponse,
@@ -254,7 +264,8 @@ class McpInvokeStrategy @Inject constructor(
                             metadata = ResponseMetadata(
                                 intent = request.intent.intent,
                                 confidence = request.intent.confidence,
-                                tokensUsed = totalTokensUsed
+                                tokensUsed = totalTokensUsed,
+                                logMessageId = request.messageId ?: ""
                             )
                         )
                         return@withContext StrategyResult(
@@ -283,7 +294,10 @@ class McpInvokeStrategy @Inject constructor(
                 Log.w("McpInvokeStrategy", "Max tool recursion ($maxRecursions) exceeded")
                 val finalResponse = Response.TextResponse(
                     text = "哎呀，脑袋有点晕晕的 「ごめんなさい」",
-                    metadata = ResponseMetadata(intent = request.intent.intent)
+                    metadata = ResponseMetadata(
+                        intent = request.intent.intent,
+                        logMessageId = request.messageId ?: ""
+                    )
                 )
                 StrategyResult(
                     response = finalResponse,
@@ -298,7 +312,10 @@ class McpInvokeStrategy @Inject constructor(
                 val errorResponse = Response.ErrorResponse(
                     errorCode = -1,
                     message = "工具调用异常: ${e.message}",
-                    metadata = ResponseMetadata(intent = request.intent.intent)
+                    metadata = ResponseMetadata(
+                        intent = request.intent.intent,
+                        logMessageId = request.messageId ?: ""
+                    )
                 )
                 StrategyResult(
                     response = errorResponse,

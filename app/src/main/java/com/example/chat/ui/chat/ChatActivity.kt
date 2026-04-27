@@ -799,25 +799,30 @@ class ChatActivity : AppCompatActivity() {
 
     /**
      * Update the Live Island (灵动岛) for tool calls
-     * 现代简约设计，仅显示工具名
+     * 现代简约设计，显示完整工具名
+     *
+     * 逻辑：
+     * 1. 有工具调用时显示对应状态（加载中/成功/错误）
+     * 2. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
+     * 3. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
      */
     private fun updateToolCallPill(state: ChatUiState) {
         val hasToolCalls = state.currentToolCalls.isNotEmpty()
         val firstTool = state.currentToolCalls.firstOrNull()
 
-        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, currentToolCalls.size=${state.currentToolCalls.size}, firstTool=$firstTool")
+        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}")
 
         // Always hide the bottom panel - we only show in the Live Island now
         binding.toolCallsContainer.fadeOut(150)
 
         when {
-            // 有工具调用
+            // 有工具调用 - 显示工具状态
             hasToolCalls && firstTool != null -> {
                 val isLoading = firstTool.isLoading
                 val hasError = firstTool.error != null
                 val hasResult = firstTool.result != null
 
-                android.util.Log.d("ChatActivity", "Tool state: isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
+                android.util.Log.d("ChatActivity", "Tool state: toolName=${firstTool.name}, isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
 
                 when {
                     hasError -> {
@@ -826,26 +831,32 @@ class ChatActivity : AppCompatActivity() {
                         )
                     }
                     hasResult && !isLoading -> {
+                        // 工具执行完成，显示成功状态，但不自动隐藏
                         binding.liveIsland.setState(
                             LiveIslandView.State.Success(firstTool.name)
                         )
                     }
                     else -> {
+                        // 工具正在执行
                         binding.liveIsland.setState(
                             LiveIslandView.State.Loading(firstTool.name)
                         )
                     }
                 }
             }
-            // 等待工具结果但没有工具调用
+            // 等待工具结果但没有工具调用 - 显示处理中
             state.isWaitingForToolResults -> {
                 binding.liveIsland.setState(
                     LiveIslandView.State.Loading("处理中")
                 )
             }
-            // 其他情况隐藏灵动岛
-            else -> {
+            // 最终回复完成（不在加载、不在打字、无工具调用）- 隐藏灵动岛
+            !state.isLoading && !state.isTyping -> {
                 binding.liveIsland.setState(LiveIslandView.State.Hidden)
+            }
+            // 其他情况保持当前状态，不主动隐藏
+            else -> {
+                // 保持当前状态
             }
         }
     }

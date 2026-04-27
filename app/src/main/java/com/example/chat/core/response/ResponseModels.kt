@@ -120,6 +120,7 @@ data class ResponseMetadata(
     val processingTimeMs: Long = 0,
     val tokensUsed: Int = 0,
     val responseId: String = "",  // Original response ID from LLM provider (for tool call follow-up)
+    val logMessageId: String = "",  // Message ID used for logging (to link with UI message)
     val extra: Map<String, Any> = emptyMap()
 )
 

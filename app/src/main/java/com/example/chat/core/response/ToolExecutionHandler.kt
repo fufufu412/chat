@@ -114,7 +114,8 @@ class ToolExecutionHandler @Inject constructor(
         tools: List<ToolDefinition>?,
         androidContext: android.content.Context,
         executedToolsCollector: MutableList<ResponseToolCall>? = null,
-        roundLogCollector: RoundLogCollector? = null
+        roundLogCollector: RoundLogCollector? = null,
+        messageId: String? = null
     ): Response {
         return withContext(Dispatchers.IO) {
             try {
@@ -133,7 +134,7 @@ class ToolExecutionHandler @Inject constructor(
                     return@withContext Response.ErrorResponse(
                         errorCode = -1,
                         message = "未配置API Key",
-                        metadata = ResponseMetadata(intent = intent.intent)
+                        metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
                     )
                 }
 
@@ -183,6 +184,14 @@ class ToolExecutionHandler @Inject constructor(
                     val toolsJson = gson.toJson(filteredTools)
                     Log.d("ToolExecutionHandler", "Tool results: $toolResultsJson, Tools: $toolsJson")
 
+                    // 构建请求体 JSON（用于日志）
+                    val roundRequestBody = gson.toJson(mapOf(
+                        "model" to currentModelId,
+                        "previous_response_id" to currentResponseId,
+                        "tool_results" to toolResultsForLLM,
+                        "tools" to filteredTools
+                    ))
+
                     val result = connector.completeWithToolResults(
                         previousResponseId = currentResponseId,
                         toolResults = toolResultsForLLM,
@@ -195,7 +204,7 @@ class ToolExecutionHandler @Inject constructor(
                         return@withContext Response.ErrorResponse(
                             errorCode = -1,
                             message = "工具结果处理失败: ${result.exceptionOrNull()?.message}",
-                            metadata = ResponseMetadata(intent = intent.intent)
+                            metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
                         )
                     }
 
@@ -208,6 +217,7 @@ class ToolExecutionHandler @Inject constructor(
                     val roundProcessingTimeMs = System.currentTimeMillis() - roundRequestStartTime
                     val responseText = extractResponseText(currentResponse)
                     val responseSummary = responseText.take(200)
+                    val roundResponseBody = buildFullResponseBodyJson(currentResponse)
 
                     // If no more tool calls, this is the final round
                     if (responseToolCalls.isNullOrEmpty()) {
@@ -219,7 +229,9 @@ class ToolExecutionHandler @Inject constructor(
                                 tokensUsed = currentResponse.usage.totalTokens,
                                 processingTimeMs = roundProcessingTimeMs,
                                 toolCalls = null,
-                                responseSummary = responseSummary
+                                responseSummary = responseSummary,
+                                requestBody = roundRequestBody,
+                                responseBody = roundResponseBody
                             )
                             roundLogCollector.addLog(finalRoundLog)
                         }
@@ -229,7 +241,8 @@ class ToolExecutionHandler @Inject constructor(
                             metadata = ResponseMetadata(
                                 intent = intent.intent,
                                 confidence = intent.confidence,
-                                tokensUsed = currentResponse.usage.totalTokens
+                                tokensUsed = currentResponse.usage.totalTokens,
+                                logMessageId = messageId ?: ""
                             )
                         )
                     }
@@ -314,7 +327,9 @@ class ToolExecutionHandler @Inject constructor(
                             tokensUsed = currentResponse.usage.totalTokens,
                             processingTimeMs = roundProcessingTimeMs,
                             toolCalls = executedTools.toList(),
-                            responseSummary = responseSummary
+                            responseSummary = responseSummary,
+                            requestBody = roundRequestBody,
+                            responseBody = roundResponseBody
                         )
                         roundLogCollector.addLog(roundLog)
                     }
@@ -335,14 +350,14 @@ class ToolExecutionHandler @Inject constructor(
                 Log.w("ToolExecutionHandler", "Max tool recursion ($maxRecursions) exceeded")
                 Response.TextResponse(
                     text = "哎呀，脑袋有点晕晕的 「ごめんなさい」",
-                    metadata = ResponseMetadata(intent = intent.intent)
+                    metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
                 )
             } catch (e: Exception) {
                 Log.e("ToolExecutionHandler", "generateWithToolResults failed: ${e.message}", e)
                 Response.ErrorResponse(
                     errorCode = -1,
                     message = "工具结果处理异常: ${e.message}",
-                    metadata = ResponseMetadata(intent = intent.intent)
+                    metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
                 )
             }
         }
@@ -368,6 +383,40 @@ class ToolExecutionHandler @Inject constructor(
         return response.choices.firstOrNull()?.message?.content
             ?: response.choices.firstOrNull()?.message?.toString()
             ?: ""
+    }
+
+    /**
+     * Build full response body JSON for logging
+     */
+    private fun buildFullResponseBodyJson(response: ChatCompletionResponse): String {
+        return gson.toJson(mapOf(
+            "id" to response.id,
+            "choices" to response.choices.map { choice ->
+                mapOf(
+                    "index" to choice.index,
+                    "message" to mapOf(
+                        "role" to choice.message.role,
+                        "content" to choice.message.content,
+                        "tool_calls" to choice.toolCalls?.map { tc ->
+                            mapOf(
+                                "id" to tc.id,
+                                "type" to tc.type,
+                                "function" to mapOf(
+                                    "name" to tc.function.name,
+                                    "arguments" to tc.function.arguments
+                                )
+                            )
+                        }
+                    ),
+                    "finish_reason" to choice.finishReason
+                )
+            },
+            "usage" to mapOf(
+                "prompt_tokens" to response.usage.promptTokens,
+                "completion_tokens" to response.usage.completionTokens,
+                "total_tokens" to response.usage.totalTokens
+            )
+        ))
     }
 
     /**

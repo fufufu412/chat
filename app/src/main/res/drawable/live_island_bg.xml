@@ -1,35 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 灵动岛背景 - 简洁现代风格 -->
+<!-- 灵动岛背景 - iOS 风格磨砂玻璃设计 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 柔和阴影 -->
+    <!-- 外层阴影 - 更柔和的扩散 -->
+    <item
+        android:left="4dp"
+        android:top="4dp"
+        android:right="4dp"
+        android:bottom="8dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#15000000" />
+            <corners android:radius="32dp" />
+        </shape>
+    </item>
+
+    <!-- 中层阴影 - 更深一点的阴影 -->
     <item
         android:left="2dp"
         android:top="2dp"
         android:right="2dp"
-        android:bottom="4dp">
+        android:bottom="5dp">
         <shape android:shape="rectangle">
-            <solid android:color="#20000000" />
-            <corners android:radius="28dp" />
+            <solid android:color="#25000000" />
+            <corners android:radius="30dp" />
         </shape>
     </item>
 
-    <!-- 主背景 - 渐变 -->
+    <!-- 主背景 - 半透明磨砂玻璃效果 -->
     <item
         android:left="0dp"
         android:top="0dp"
         android:right="0dp"
-        android:bottom="2dp">
+        android:bottom="3dp">
+        <shape android:shape="rectangle">
+            <!-- 使用半透明深色背景模拟磨砂玻璃 -->
+            <solid android:color="#CC1A1A1A" />
+            <corners android:radius="28dp" />
+            <!-- 微妙的内边框 - 高光效果 -->
+            <stroke
+                android:width="1.5dp"
+                android:color="#30FFFFFF" />
+        </shape>
+    </item>
+
+    <!-- 内层高光 - 顶部光泽 -->
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="3dp">
         <shape android:shape="rectangle">
             <gradient
-                android:angle="135"
-                android:startColor="#8B9A82"
-                android:endColor="#6B7A62"
+                android:angle="270"
+                android:startColor="#18FFFFFF"
+                android:centerColor="#00FFFFFF"
+                android:endColor="#00FFFFFF"
                 android:type="linear" />
-            <corners android:radius="28dp" />
-            <stroke
-                android:width="1dp"
-                android:color="#40FFFFFF" />
+            <corners android:radius="27dp" />
         </shape>
     </item>
 

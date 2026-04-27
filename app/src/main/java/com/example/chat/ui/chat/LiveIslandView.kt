@@ -72,9 +72,9 @@ class LiveIslandView @JvmOverloads constructor(
         statusDot = view.findViewById(R.id.statusDot)
         progressIndicator = view.findViewById(R.id.islandProgress)
 
-        // 尺寸 - 更大更清晰
-        collapsedWidth = 180.dpToPx()
-        expandedWidth = 220.dpToPx()
+        // 尺寸 - 紧凑精致
+        collapsedWidth = 160.dpToPx()
+        expandedWidth = 200.dpToPx()
 
         // 初始隐藏
         alpha = 0f
@@ -126,8 +126,8 @@ class LiveIslandView @JvmOverloads constructor(
     }
 
     private fun showLoading(toolName: String, animate: Boolean) {
-        // 设置内容 - 简洁显示
-        titleView.text = formatToolName(toolName)
+        // 设置内容 - 显示完整工具名
+        titleView.text = toolName
         subtitleView.isVisible = false  // 不显示副标题，更简洁
 
         // 图标设置 - 白色图标
@@ -152,8 +152,8 @@ class LiveIslandView @JvmOverloads constructor(
         // 停止加载动画
         stopRippleAnimation()
 
-        // 设置内容 - 简洁显示
-        titleView.text = formatToolName(toolName)
+        // 设置内容 - 显示完整工具名
+        titleView.text = toolName
         subtitleView.isVisible = false
 
         // 图标设置 - 白色勾选
@@ -172,16 +172,15 @@ class LiveIslandView @JvmOverloads constructor(
         // 收缩宽度
         animateWidth(collapsedWidth)
 
-        // 2秒后自动隐藏
-        scheduleHide(2000)
+        // 不自动隐藏，等待外部调用隐藏或新的工具信息
     }
 
     private fun showError(toolName: String, animate: Boolean) {
         // 停止加载动画
         stopRippleAnimation()
 
-        // 设置内容 - 简洁显示
-        titleView.text = formatToolName(toolName)
+        // 设置内容 - 显示完整工具名
+        titleView.text = toolName
         subtitleView.isVisible = false
 
         // 图标设置 - 白色错误图标
@@ -200,8 +199,7 @@ class LiveIslandView @JvmOverloads constructor(
         // 收缩宽度
         animateWidth(collapsedWidth)
 
-        // 2秒后自动隐藏
-        scheduleHide(2000)
+        // 不自动隐藏，等待外部调用隐藏或新的工具信息
     }
 
     // ==================== 动画效果 ====================

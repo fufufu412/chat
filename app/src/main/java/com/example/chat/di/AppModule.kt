@@ -2,6 +2,19 @@ package com.example.chat.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.chat.core.chat.ChatCoordinator
+import com.example.chat.core.chat.DefaultChatCoordinator
+import com.example.chat.core.chat.IntentProcessorFactory
+import com.example.chat.core.chat.ChatIntentProcessor
+import com.example.chat.core.chat.NonChatIntentProcessor
+import com.example.chat.core.media.MediaManager
+import com.example.chat.core.media.DefaultMediaManager
+import com.example.chat.core.message.MessageManager
+import com.example.chat.core.message.DefaultMessageManager
+import com.example.chat.core.message.MessageContextBuilder
+import com.example.chat.core.message.DefaultMessageContextBuilder
+import com.example.chat.core.session.SessionManager
+import com.example.chat.core.session.DefaultSessionManager
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.emotion.EmotionContextBuilder
@@ -383,4 +396,99 @@ object AppModule {
     fun provideLocationManager(
         @ApplicationContext context: Context
     ): LocationManager = LocationManager(context)
+
+    // ==================== 新增 Manager Providers ====================
+
+    // SessionManager - 会话管理
+    @Provides
+    @Singleton
+    fun provideSessionManager(
+        sessionDao: SessionDao,
+        messageDao: MessageDao,
+        roleManager: RoleManager,
+        slidingWindowMemory: SlidingWindowMemory,
+        contextManager: ContextManager,
+        gson: Gson
+    ): SessionManager = DefaultSessionManager(
+        sessionDao, messageDao, roleManager,
+        slidingWindowMemory, contextManager, gson
+    )
+
+    // MessageManager - 消息管理
+    @Provides
+    @Singleton
+    fun provideMessageManager(
+        messageDao: MessageDao,
+        sessionDao: SessionDao,
+        gson: Gson
+    ): MessageManager = DefaultMessageManager(messageDao, sessionDao, gson)
+
+    // MessageContextBuilder - 消息上下文构建器
+    @Provides
+    @Singleton
+    fun provideMessageContextBuilder(
+        @ApplicationContext context: Context
+    ): MessageContextBuilder = DefaultMessageContextBuilder(context)
+
+    // MediaManager - 媒体管理
+    @Provides
+    @Singleton
+    fun provideMediaManager(
+        @ApplicationContext context: Context,
+        asrService: ASRService,
+        ttsService: TTSService,
+        preferencesStorage: PreferencesStorage
+    ): MediaManager = DefaultMediaManager(context, asrService, ttsService, preferencesStorage)
+
+    // ==================== 意图处理器（策略模式） ====================
+
+    // ChatIntentProcessor - CHAT 意图处理器
+    @Provides
+    @Singleton
+    fun provideChatIntentProcessor(
+        emotionAnalyzer: com.example.chat.core.emotion.EmotionAnalyzer,
+        userEmotionHistory: UserEmotionHistory,
+        botEmotionManager: com.example.chat.core.emotion.BotEmotionManager,
+        contextManager: ContextManager,
+        slidingWindowMemory: SlidingWindowMemory,
+        preferencesStorage: PreferencesStorage,
+        roleManager: RoleManager
+    ): ChatIntentProcessor = ChatIntentProcessor(
+        emotionAnalyzer, userEmotionHistory, botEmotionManager,
+        contextManager, slidingWindowMemory, preferencesStorage, roleManager
+    )
+
+    // NonChatIntentProcessor - 非 CHAT 意图处理器
+    @Provides
+    @Singleton
+    fun provideNonChatIntentProcessor(
+        slidingWindowMemory: SlidingWindowMemory
+    ): NonChatIntentProcessor = NonChatIntentProcessor(slidingWindowMemory)
+
+    // IntentProcessorFactory - 意图处理器工厂
+    @Provides
+    @Singleton
+    fun provideIntentProcessorFactory(
+        chatIntentProcessor: ChatIntentProcessor,
+        nonChatIntentProcessor: NonChatIntentProcessor
+    ): IntentProcessorFactory = IntentProcessorFactory(chatIntentProcessor, nonChatIntentProcessor)
+
+    // ChatCoordinator - 聊天协调器
+    @Provides
+    @Singleton
+    fun provideChatCoordinator(
+        responseGenerator: ResponseGenerator,
+        intentRecognizer: IntentRecognizer,
+        intentLLMRecognizer: IntentLLMRecognizer,
+        intentProcessorFactory: IntentProcessorFactory,
+        roleManager: RoleManager,
+        mcpManager: MCPManager,
+        preferencesStorage: PreferencesStorage,
+        slidingWindowMemory: SlidingWindowMemory,
+        chatLogger: ChatLogger
+    ): ChatCoordinator = DefaultChatCoordinator(
+        responseGenerator, intentRecognizer, intentLLMRecognizer,
+        intentProcessorFactory, roleManager, mcpManager,
+        preferencesStorage, slidingWindowMemory, chatLogger
+    )
 }

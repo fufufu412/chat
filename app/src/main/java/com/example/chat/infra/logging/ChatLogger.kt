@@ -68,13 +68,25 @@ class ChatLogger @Inject constructor(
         responseSummary: String? = null,
         roundIndex: Int = 0
     ) {
+        Log.d(TAG, "========== saveCompleteLog called ==========")
+        Log.d(TAG, "messageId: $messageId")
+        Log.d(TAG, "requestUrl: $requestUrl")
+        Log.d(TAG, "intentType: ${intentType.name}")
+        Log.d(TAG, "modelUsed: $modelUsed")
+        Log.d(TAG, "tokensUsed: $tokensUsed")
+        Log.d(TAG, "processingTimeMs: $processingTimeMs")
+        Log.d(TAG, "roundIndex: $roundIndex")
+
         scope.launch {
             try {
+                Log.d(TAG, "开始处理日志数据...")
                 // 处理 requestBody 中的 base64 图片数据
                 val processedRequestBody = processRequestBody(requestBody)
+                Log.d(TAG, "processedRequestBody length: ${processedRequestBody?.length ?: 0}")
 
                 // 处理 responseBody 中的 base64 图片数据
                 val processedResponseBody = processResponseBody(responseBody)
+                Log.d(TAG, "processedResponseBody length: ${processedResponseBody?.length ?: 0}")
 
                 val toolCallSummary = toolCalls?.joinToString(", ") { it.name }
                 val toolCallsJson = toolCalls?.let { gson.toJson(it) }
@@ -108,6 +120,7 @@ class ChatLogger @Inject constructor(
                     responseBodyHash = responseBody?.let { computeHash(it) }
                 )
 
+                Log.d(TAG, "准备插入数据库...")
                 database.messageLogDao().insertLog(logEntity)
                 Log.d(TAG, "✅ Log saved: messageId=$messageId, round=$roundIndex, status=$responseStatusCode")
                 Log.d(TAG, "   Original request size: ${requestBody?.length ?: 0} bytes")

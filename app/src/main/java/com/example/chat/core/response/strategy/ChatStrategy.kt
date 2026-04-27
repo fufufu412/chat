@@ -46,7 +46,10 @@ class ChatStrategy @Inject constructor(
                 val errorResponse = Response.ErrorResponse(
                     errorCode = -1,
                     message = "未配置API Key，请在设置中配置",
-                    metadata = ResponseMetadata(intent = IntentType.CHAT)
+                    metadata = ResponseMetadata(
+                        intent = IntentType.CHAT,
+                        logMessageId = request.messageId ?: ""
+                    )
                 )
                 return@withContext StrategyResult(
                     response = errorResponse,
@@ -90,7 +93,8 @@ class ChatStrategy @Inject constructor(
                             intent = request.intent.intent,
                             confidence = request.intent.confidence,
                             tokensUsed = response.usage.totalTokens,
-                            responseId = response.id
+                            responseId = response.id,
+                            logMessageId = request.messageId ?: ""
                         )
                     )
 
@@ -108,7 +112,10 @@ class ChatStrategy @Inject constructor(
                     val errorResponse = Response.ErrorResponse(
                         errorCode = -1,
                         message = "LLM调用失败: ${error.message}",
-                        metadata = ResponseMetadata(intent = IntentType.CHAT)
+                        metadata = ResponseMetadata(
+                            intent = IntentType.CHAT,
+                            logMessageId = request.messageId ?: ""
+                        )
                     )
                     StrategyResult(
                         response = errorResponse,

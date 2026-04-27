@@ -1,0 +1,105 @@
+package com.example.chat.core.message
+
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import android.util.Log
+import com.example.chat.core.memory.Message
+import com.example.chat.core.memory.MessageType
+import com.example.chat.core.memory.Sender
+import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.QuotedMessage
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import androidx.core.net.toUri
+
+/**
+ * 消息上下文构建器默认实现
+ */
+@Singleton
+class DefaultMessageContextBuilder @Inject constructor(
+    private val context: Context
+) : MessageContextBuilder {
+
+    companion object {
+        private const val TAG = "MessageContextBuilder"
+    }
+
+    /**
+     * 构建消息内容（包含引用消息）
+     * 格式：「引用者: 引用内容」\n实际消息
+     */
+    override fun buildMessageContent(text: String, quotedMessage: QuotedMessage?): String {
+        return if (quotedMessage != null) {
+            "「${quotedMessage.sender}: ${quotedMessage.content}」\n$text"
+        } else {
+            text
+        }
+    }
+
+    /**
+     * 创建用户 UI 消息
+     */
+    override fun createUserUiMessage(
+        text: String,
+        imageUri: String?,
+        quotedMessage: QuotedMessage?,
+        hideTextInBubble: Boolean
+    ): ChatUiMessage {
+        val messageContent = buildMessageContent(text, quotedMessage)
+
+        return ChatUiMessage(
+            id = UUID.randomUUID().toString(),
+            sender = Sender.USER,
+            type = if (imageUri != null) "IMAGE" else "TEXT",
+            content = messageContent,
+            timestamp = System.currentTimeMillis(),
+            localImageUri = imageUri,
+            hideTextInBubble = hideTextInBubble
+        )
+    }
+
+    /**
+     * 创建用户消息（用于记忆存储）
+     */
+    override fun createUserMessage(
+        text: String,
+        sessionId: String,
+        imageUri: String?,
+        quotedMessage: QuotedMessage?
+    ): Message {
+        val messageContent = buildMessageContent(text, quotedMessage)
+
+        return Message(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            sender = Sender.USER,
+            type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
+            content = messageContent,
+            timestamp = System.currentTimeMillis()
+        )
+    }
+
+    /**
+     * 处理图片 URI，转换为 Base64
+     */
+    override suspend fun processImageToBase64(imageUri: String): Result<String> {
+        return try {
+            val parsedUri = imageUri.toUri()
+            val inputStream = context.contentResolver.openInputStream(parsedUri)
+            val bytes = inputStream?.readBytes()
+            inputStream?.close()
+
+            if (bytes != null) {
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                Result.success(base64)
+            } else {
+                Result.failure(Exception("Failed to read image bytes"))
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to process image URI: ${e.message}")
+            Result.failure(e)
+        }
+    }
+}

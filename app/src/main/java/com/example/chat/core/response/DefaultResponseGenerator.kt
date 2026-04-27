@@ -45,7 +45,8 @@ interface ResponseGenerator {
         tools: List<ToolDefinition>?,
         executedToolsCollector: MutableList<ResponseToolCall>? = null,
         skipLogUpdate: Boolean = false,
-        roundLogCollector: RoundLogCollector? = null
+        roundLogCollector: RoundLogCollector? = null,
+        messageId: String? = null
     ): Response
 
     suspend fun saveHttpLog(
@@ -146,7 +147,8 @@ class DefaultResponseGenerator @Inject constructor(
                 context = request.context,
                 tools = (strategyFactory.getStrategy(request.intent.intent) as? ToolAwareStrategy)
                     ?.getTools(request),
-                androidContext = this.context
+                androidContext = this.context,
+                messageId = request.messageId
             )
         }
 
@@ -184,7 +186,8 @@ class DefaultResponseGenerator @Inject constructor(
         tools: List<ToolDefinition>?,
         executedToolsCollector: MutableList<ResponseToolCall>?,
         skipLogUpdate: Boolean,
-        roundLogCollector: RoundLogCollector?
+        roundLogCollector: RoundLogCollector?,
+        messageId: String?
     ): Response {
         return toolExecutionHandler.generateWithToolResults(
             previousResponseId = previousResponseId,
@@ -195,7 +198,8 @@ class DefaultResponseGenerator @Inject constructor(
             tools = tools,
             androidContext = this.context,
             executedToolsCollector = executedToolsCollector,
-            roundLogCollector = roundLogCollector
+            roundLogCollector = roundLogCollector,
+            messageId = messageId
         )
     }
 
@@ -240,13 +244,19 @@ class DefaultResponseGenerator @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
     ): Response {
         val startTime = System.currentTimeMillis()
+        Log.d("ResponseGenerator", "========== generateAndLog START ==========")
+        Log.d("ResponseGenerator", "messageId: $messageId")
+        Log.d("ResponseGenerator", "intent: ${request.intent.intent}")
 
         val currentProvider = preferencesStorage.currentProvider
         val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
         val currentModelId = preferencesStorage.currentModelId ?: request.role.defaultModel.modelId
         val requestUrl = "${currentBaseUrl.trimEnd('/')}/chat/completions"
+        Log.d("ResponseGenerator", "requestUrl: $requestUrl")
 
         val strategy = strategyFactory.getStrategy(request.intent.intent)
+        Log.d("ResponseGenerator", "strategy: ${strategy::class.simpleName}")
+
         val filteredToolsForSecondRequest = (strategy as? ToolAwareStrategy)
             ?.getTools(request) ?: request.tools
 
@@ -259,10 +269,17 @@ class DefaultResponseGenerator @Inject constructor(
         var response = strategyResult.response
         val initialGenerateTimeMs = System.currentTimeMillis() - initialGenerateStartTime
 
+        Log.d("ResponseGenerator", "Strategy result - requestBody length: ${strategyResult.requestBody?.length ?: 0}")
+        Log.d("ResponseGenerator", "Strategy result - responseBody length: ${strategyResult.responseBody?.length ?: 0}")
+        Log.d("ResponseGenerator", "Strategy result - requestUrl: ${strategyResult.requestUrl}")
+        Log.d("ResponseGenerator", "Response type: ${response::class.simpleName}")
+
         var processingTimeMs = System.currentTimeMillis() - startTime
 
         // Check if response has tool calls
+        Log.d("ResponseGenerator", "Checking for tool calls...")
         if (response is Response.TextResponse && !response.toolCalls.isNullOrEmpty()) {
+            Log.d("ResponseGenerator", "Response has ${response.toolCalls.size} tool calls")
             val initialResponseId = response.metadata.responseId
             val initialResponseSummary = response.text.take(200)
 
@@ -275,9 +292,11 @@ class DefaultResponseGenerator @Inject constructor(
                 toolExecutionCallback = toolExecutionCallback
             )
             executedTools.addAll(toolResults)
+            Log.d("ResponseGenerator", "Executed ${executedTools.size} tools")
 
             // Send tool results back to LLM
             if (initialResponseId.isNotBlank()) {
+                Log.d("ResponseGenerator", "Sending tool results back to LLM...")
                 roundLogCollector.addLog(RoundLogEntry(
                     roundIndex = 0, responseStatusCode = 200, modelUsed = currentModelId,
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
@@ -295,11 +314,14 @@ class DefaultResponseGenerator @Inject constructor(
                     tools = filteredToolsForSecondRequest,
                     androidContext = context,
                     executedToolsCollector = executedTools,
-                    roundLogCollector = roundLogCollector
+                    roundLogCollector = roundLogCollector,
+                    messageId = messageId
                 )
                 response = toolResultResponse
                 processingTimeMs = System.currentTimeMillis() - startTime
+                Log.d("ResponseGenerator", "Tool result response received")
             } else {
+                Log.d("ResponseGenerator", "No responseId, building tool result text directly")
                 roundLogCollector.addLog(RoundLogEntry(
                     roundIndex = 0, responseStatusCode = 200, modelUsed = currentModelId,
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
@@ -316,6 +338,8 @@ class DefaultResponseGenerator @Inject constructor(
                     metadata = response.metadata.copy(processingTimeMs = processingTimeMs)
                 )
             }
+        } else {
+            Log.d("ResponseGenerator", "No tool calls in response - will save single round log")
         }
 
         // 异步保存日志
@@ -328,8 +352,19 @@ class DefaultResponseGenerator @Inject constructor(
         val finalModelUsed = strategyResult.modelUsed ?: currentModelId
         val finalTokensUsed = strategyResult.tokensUsed
 
+        Log.d("ResponseGenerator", "========== 准备保存日志 ==========")
+        Log.d("ResponseGenerator", "messageId: $messageId")
+        Log.d("ResponseGenerator", "requestUrl: $finalRequestUrl")
+        Log.d("ResponseGenerator", "modelUsed: $finalModelUsed")
+        Log.d("ResponseGenerator", "tokensUsed: $finalTokensUsed")
+        Log.d("ResponseGenerator", "roundLogCollector.logs.size: ${roundLogCollector.logs.size}")
+        Log.d("ResponseGenerator", "requestBody length: ${finalRequestBody?.length ?: 0}")
+        Log.d("ResponseGenerator", "responseBody length: ${finalResponseBody?.length ?: 0}")
+        Log.d("ResponseGenerator", "finalResponse type: ${finalResponse::class.simpleName}")
+
         logScope.launch {
             try {
+                Log.d("ResponseGenerator", "开始异步保存日志...")
                 saveLogsAsync(
                     messageId = messageId,
                     request = request,
@@ -346,11 +381,13 @@ class DefaultResponseGenerator @Inject constructor(
                     executedTools = finalExecutedTools,
                     roundLogCollector = roundLogCollector
                 )
+                Log.d("ResponseGenerator", "异步保存日志完成")
             } catch (e: Exception) {
-                Log.e("ResponseGenerator", "Async log save failed: ${e.message}")
+                Log.e("ResponseGenerator", "Async log save failed: ${e.message}", e)
             }
         }
 
+        Log.d("ResponseGenerator", "========== generateAndLog END ==========")
         return response
     }
 
@@ -363,8 +400,16 @@ class DefaultResponseGenerator @Inject constructor(
         executedTools: List<ResponseToolCall>,
         roundLogCollector: RoundLogCollector
     ) {
+        Log.d("ResponseGenerator", "saveLogsAsync: roundLogCollector.logs.size = ${roundLogCollector.logs.size}")
+        Log.d("ResponseGenerator", "saveLogsAsync: strategyResult.requestUrl = ${strategyResult.requestUrl}")
+        Log.d("ResponseGenerator", "saveLogsAsync: strategyResult.modelUsed = ${strategyResult.modelUsed}")
+        Log.d("ResponseGenerator", "saveLogsAsync: strategyResult.tokensUsed = ${strategyResult.tokensUsed}")
+        Log.d("ResponseGenerator", "saveLogsAsync: response type = ${response::class.simpleName}")
+
         if (roundLogCollector.logs.isNotEmpty()) {
+            Log.d("ResponseGenerator", "保存多轮日志...")
             for (roundLog in roundLogCollector.logs) {
+                Log.d("ResponseGenerator", "保存第 ${roundLog.roundIndex} 轮日志")
                 chatLogger.saveCompleteLog(
                     messageId = messageId,
                     requestUrl = roundLog.requestBody?.let { strategyResult.requestUrl } ?: "",
@@ -382,6 +427,7 @@ class DefaultResponseGenerator @Inject constructor(
                 )
             }
         } else {
+            Log.d("ResponseGenerator", "保存单轮日志...")
             val responseStatusCode = when (response) {
                 is Response.TextResponse -> if (response.text.isNotEmpty()) 200 else 500
                 is Response.ErrorResponse -> response.errorCode
@@ -400,6 +446,16 @@ class DefaultResponseGenerator @Inject constructor(
                 else -> null
             }
 
+            Log.d("ResponseGenerator", "单轮日志详情:")
+            Log.d("ResponseGenerator", "  responseStatusCode: $responseStatusCode")
+            Log.d("ResponseGenerator", "  responseSummary: ${responseSummary?.take(50)}")
+            Log.d("ResponseGenerator", "  toolCallsToLog: ${toolCallsToLog?.size ?: 0} tools")
+            Log.d("ResponseGenerator", "  requestUrl: ${strategyResult.requestUrl}")
+            Log.d("ResponseGenerator", "  modelUsed: ${strategyResult.modelUsed}")
+            Log.d("ResponseGenerator", "  tokensUsed: ${strategyResult.tokensUsed}")
+            Log.d("ResponseGenerator", "  intentType: ${request.intent.intent}")
+
+            Log.d("ResponseGenerator", "调用 chatLogger.saveCompleteLog...")
             chatLogger.saveCompleteLog(
                 messageId = messageId,
                 requestUrl = strategyResult.requestUrl ?: "",
@@ -415,6 +471,7 @@ class DefaultResponseGenerator @Inject constructor(
                 responseSummary = responseSummary,
                 roundIndex = 0
             )
+            Log.d("ResponseGenerator", "chatLogger.saveCompleteLog 调用完成")
         }
     }
 
