@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ============================================
+         设置页面设计系统 - 组件样式
+         ============================================ -->
+
+    <!-- Section 标题样式 -->
+    <style name="SettingsSectionTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/section_title_text</item>
+        <item name="android:textSize">@dimen/text_size_title</item>
+    </style>
+
+    <!-- Section 标题指示条 -->
+    <style name="SettingsSectionIndicator">
+        <item name="android:layout_width">@dimen/section_indicator_width</item>
+        <item name="android:layout_height">@dimen/section_indicator_height</item>
+        <item name="android:background">@drawable/settings_section_header_bg</item>
+    </style>
+
+    <!-- 卡片容器样式 -->
+    <style name="SettingsCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginHorizontal">@dimen/card_margin_horizontal</item>
+        <item name="android:layout_marginTop">@dimen/card_margin_top</item>
+        <item name="android:background">@drawable/settings_card_bg</item>
+        <item name="android:elevation">@dimen/card_elevation</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <!-- 列表项容器样式 -->
+    <style name="SettingsItemContainer">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:padding">@dimen/list_item_padding</item>
+        <item name="android:background">@drawable/settings_item_ripple</item>
+        <item name="android:minHeight">@dimen/list_item_height</item>
+    </style>
+
+    <!-- 列表项标题样式 -->
+    <style name="SettingsItemTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">@dimen/text_size_body</item>
+    </style>
+
+    <!-- 列表项描述/副标题样式 -->
+    <style name="SettingsItemCaption">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">@dimen/text_size_caption</item>
+    </style>
+
+    <!-- 配置按钮样式 (Text Button) -->
+    <style name="SettingsTextButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:padding">@dimen/spacing_2</item>
+        <item name="android:textColor">@color/accent</item>
+        <item name="android:textSize">@dimen/text_size_button</item>
+    </style>
+
+    <!-- 主要按钮样式 (Filled Button) -->
+    <style name="SettingsPrimaryButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/miku_button_primary</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">@dimen/button_padding_horizontal</item>
+        <item name="android:paddingVertical">@dimen/button_padding_vertical</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:textSize">@dimen/text_size_caption</item>
+    </style>
+
+    <!-- Switch 样式 - 绿色系 -->
+    <style name="SettingsSwitch" parent="Widget.MaterialComponents.CompoundButton.Switch">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="thumbTint">@color/switch_thumb_tint</item>
+        <item name="trackTint">@color/switch_track_tint</item>
+    </style>
+
+    <!-- 分隔线样式 -->
+    <style name="SettingsDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/divider_height</item>
+        <item name="android:layout_marginStart">@dimen/divider_margin_start</item>
+        <item name="android:background">@color/divider</item>
+    </style>
+
+    <!-- Icon 样式 -->
+    <style name="SettingsIcon">
+        <item name="android:layout_width">@dimen/icon_size</item>
+        <item name="android:layout_height">@dimen/icon_size</item>
+        <item name="android:scaleType">centerInside</item>
+    </style>
+
+    <!-- Icon 背景容器样式 -->
+    <style name="SettingsIconContainer">
+        <item name="android:layout_width">@dimen/icon_bg_size</item>
+        <item name="android:layout_height">@dimen/icon_bg_size</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/settings_icon_bg_green</item>
+    </style>
+
+    <!-- 箭头图标样式 -->
+    <style name="SettingsArrowIcon">
+        <item name="android:layout_width">@dimen/icon_size_small</item>
+        <item name="android:layout_height">@dimen/icon_size_small</item>
+        <item name="android:src">@drawable/ic_arrow_right</item>
+        <item name="tint">@color/text_secondary</item>
+    </style>
+
+    <!-- 用户卡片样式 -->
+    <style name="SettingsProfileCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginHorizontal">@dimen/card_margin_horizontal</item>
+        <item name="android:layout_marginTop">@dimen/spacing_4</item>
+        <item name="android:background">@drawable/settings_card_bg</item>
+        <item name="android:elevation">@dimen/card_elevation</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:padding">@dimen/card_padding</item>
+    </style>
+
+    <!-- 头像样式 -->
+    <style name="SettingsAvatar">
+        <item name="android:layout_width">@dimen/avatar_size</item>
+        <item name="android:layout_height">@dimen/avatar_size</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+
+    <!-- Toolbar 样式 -->
+    <style name="SettingsToolbar">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/toolbar_height</item>
+        <item name="android:layout_marginTop">@dimen/toolbar_margin_top</item>
+        <item name="android:background">@color/miku_bg</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+</resources>

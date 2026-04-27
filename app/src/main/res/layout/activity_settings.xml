@@ -6,6 +6,7 @@
     android:background="@color/miku_bg"
     android:orientation="vertical">
 
+    <!-- Toolbar -->
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
@@ -27,7 +28,7 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
-            <!-- 用户卡片 -->
+            <!-- ==================== 用户卡片 ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -39,6 +40,7 @@
                 android:orientation="horizontal"
                 android:padding="16dp">
 
+                <!-- 头像 -->
                 <ImageView
                     android:id="@+id/imageUserAvatar"
                     android:layout_width="48dp"
@@ -47,6 +49,7 @@
                     android:src="@drawable/ic_bot"
                     android:contentDescription="User Avatar" />
 
+                <!-- 模型信息 -->
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -73,6 +76,7 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- 切换按钮 -->
                 <TextView
                     android:id="@+id/btnSelectProvider"
                     android:layout_width="wrap_content"
@@ -87,7 +91,8 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- 生成参数 -->
+            <!-- ==================== 生成参数 Section ==================== -->
+            <!-- Section 标题 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -99,7 +104,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -111,6 +116,7 @@
                     android:textSize="15sp" />
             </LinearLayout>
 
+            <!-- 卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -160,7 +166,7 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- 记忆 -->
+            <!-- ==================== 记忆 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -172,7 +178,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -214,15 +220,14 @@
                             android:text="知识图谱"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
-
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchKnowledgeGraph"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
+                        android:thumbTint="@color/switch_thumb_tint"
+                        app:trackTint="@color/switch_track_tint" />
                 </LinearLayout>
 
                 <View
@@ -330,7 +335,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 意图识别 -->
+            <!-- ==================== 意图识别 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -342,7 +347,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -384,15 +389,14 @@
                             android:text="使用 AI 识别"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
-
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchIntentLLM"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
+                        android:thumbTint="@color/switch_thumb_tint"
+                        app:trackTint="@color/switch_track_tint" />
                 </LinearLayout>
 
                 <View
@@ -448,7 +452,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 情感识别 -->
+            <!-- ==================== 情感识别 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -460,7 +464,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -502,15 +506,14 @@
                             android:text="使用 AI 识别"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
-
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchEmotionLLM"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
+                        android:thumbTint="@color/switch_thumb_tint"
+                        app:trackTint="@color/switch_track_tint" />
                 </LinearLayout>
 
                 <View
@@ -566,7 +569,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 行程解析模型 -->
+            <!-- ==================== 行程解析 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -578,7 +581,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -599,7 +602,6 @@
                 android:elevation="2dp"
                 android:orientation="vertical">
 
-                <!-- 行程解析模型 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -646,7 +648,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 语音 -->
+            <!-- ==================== 语音 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -658,7 +660,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -778,7 +780,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 图片生成 -->
+            <!-- ==================== 图片生成 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -790,7 +792,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -857,7 +859,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- MCP -->
+            <!-- ==================== MCP Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -869,7 +871,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -913,7 +915,7 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- 工具 -->
+            <!-- ==================== 工具 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -925,7 +927,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -946,7 +948,7 @@
                 android:elevation="2dp"
                 android:orientation="vertical">
 
-                <!-- 工具递归 -->
+                <!-- 工具递归级别 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -998,7 +1000,7 @@
                     android:layout_marginStart="16dp"
                     android:background="@color/divider" />
 
-                <!-- 自动表情 -->
+                <!-- 自动发送表情包 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1019,15 +1021,14 @@
                             android:text="自动发送表情包"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
-
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchAutoSendEmoji"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
+                        android:thumbTint="@color/switch_thumb_tint"
+                        app:trackTint="@color/switch_track_tint" />
                 </LinearLayout>
 
                 <View
@@ -1036,7 +1037,7 @@
                     android:layout_marginStart="16dp"
                     android:background="@color/divider" />
 
-                <!-- 设备控制 -->
+                <!-- 设备控制授权 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1057,19 +1058,18 @@
                             android:text="设备控制授权"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp" />
-
                     </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchDeviceControl"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:thumbTint="@color/miku_primary"
-                        app:trackTint="@color/miku_secondary" />
+                        android:thumbTint="@color/switch_thumb_tint"
+                        app:trackTint="@color/switch_track_tint" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 数据管理 -->
+            <!-- ==================== 数据 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -1081,7 +1081,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -1125,7 +1125,7 @@
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="@color/miku_text_secondary" />
+                        app:tint="@color/text_secondary" />
                 </LinearLayout>
 
                 <View
@@ -1157,7 +1157,7 @@
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="@color/miku_text_secondary" />
+                        app:tint="@color/text_secondary" />
                 </LinearLayout>
 
                 <View
@@ -1189,7 +1189,7 @@
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="@color/miku_text_secondary" />
+                        app:tint="@color/text_secondary" />
                 </LinearLayout>
 
                 <View
@@ -1221,11 +1221,11 @@
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="@color/miku_text_secondary" />
+                        app:tint="@color/text_secondary" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 关于 -->
+            <!-- ==================== 关于 Section ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -1237,7 +1237,7 @@
                 <View
                     android:layout_width="4dp"
                     android:layout_height="18dp"
-                    android:background="@color/primary" />
+                    android:background="@drawable/settings_section_header_bg" />
 
                 <TextView
                     android:layout_width="wrap_content"

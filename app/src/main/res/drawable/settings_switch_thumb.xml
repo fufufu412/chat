@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Switch Thumb - 开启时绿色 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
-    <solid android:color="@color/surface"/>
+    <solid android:color="@color/switch_thumb_on"/>
     <size
         android:width="24dp"
         android:height="24dp"/>
+    <stroke
+        android:width="0dp"
+        android:color="@android:color/transparent"/>
 </shape>

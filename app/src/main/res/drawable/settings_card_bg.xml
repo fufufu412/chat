@@ -1,20 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 阴影层 -->
-    <item android:bottom="1dp">
+    <!-- 阴影层 - 增强层级感 -->
+    <item android:bottom="2dp" android:left="1dp" android:right="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="14dp"/>
-            <solid android:color="@color/shadow_light"/>
+            <corners android:radius="20dp"/>
+            <solid android:color="#15000000"/>
         </shape>
     </item>
-    <!-- 主背景 -->
+    <!-- 主背景 - 纯白卡片 -->
     <item android:top="1dp">
         <shape android:shape="rectangle">
-            <corners android:radius="14dp"/>
+            <corners android:radius="20dp"/>
             <solid android:color="@color/surface"/>
-            <stroke
-                android:width="0.5dp"
-                android:color="@color/divider"/>
         </shape>
     </item>
 </layer-list>
