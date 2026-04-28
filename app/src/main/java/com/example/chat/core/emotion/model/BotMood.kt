@@ -1,4 +1,4 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.model
 
 /**
  * Bot 情绪枚举

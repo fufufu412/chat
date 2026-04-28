@@ -1,7 +1,7 @@
 package com.example.chat.core.personality
 
 import android.util.Log
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.Sender

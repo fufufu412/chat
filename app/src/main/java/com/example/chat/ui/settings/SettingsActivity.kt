@@ -355,16 +355,6 @@ class SettingsActivity : AppCompatActivity() {
                 showClearLogsDialog()
             }
 
-            // Open Calendar
-            btnOpenCalendar.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.calendar.CalendarActivity::class.java))
-            }
-
-            // Open Task Rule
-            btnOpenTaskRule.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.task.TaskRuleListActivity::class.java))
-            }
-
             // Configure ARK API Key
             btnConfigArkApiKey.setOnClickListener {
                 showArkApiKeyConfigDialog()

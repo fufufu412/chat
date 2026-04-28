@@ -1,6 +1,6 @@
 package com.example.chat.core.personality.model
 
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 
 /**
  * 行为准则配置

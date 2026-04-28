@@ -11,9 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
-import android.widget.MediaController
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -42,19 +40,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.net.toUri
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.scaleIn
-import com.example.chat.ui.scaleOut
-import com.example.chat.ui.slideUp
-import com.example.chat.ui.slideDown
-import com.example.chat.ui.fadeIn
-import com.example.chat.ui.fadeOut
+import com.example.chat.ui.components.scaleIn
+import com.example.chat.ui.components.scaleOut
+import com.example.chat.ui.components.slideUp
+import com.example.chat.ui.components.slideDown
+import com.example.chat.ui.components.fadeIn
+import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import javax.inject.Inject
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 
 @AndroidEntryPoint
 class ChatActivity : AppCompatActivity() {

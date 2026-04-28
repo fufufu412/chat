@@ -1,5 +1,7 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.strategy
 
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.model.BotMood
 import javax.inject.Inject
 import javax.inject.Singleton
 

@@ -1,6 +1,6 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 
 /**
  * 情绪关键词映射工具

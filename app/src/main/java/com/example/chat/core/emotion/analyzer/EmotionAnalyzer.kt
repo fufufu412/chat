@@ -1,5 +1,10 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.analyzer
 
+import com.example.chat.core.emotion.model.EmotionResult
+import com.example.chat.core.emotion.model.EmotionTrend
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.model.EmotionVector
+import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest

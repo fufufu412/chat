@@ -1,18 +1,14 @@
 package com.example.chat.ui.moments
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityMomentsBinding
-import com.example.chat.ui.fadeIn
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.AndroidEntryPoint

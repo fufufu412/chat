@@ -1,6 +1,6 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.infra.storage.ConversationExample
 import com.example.chat.infra.storage.ConversationExampleDao
 import com.example.chat.infra.storage.ConversationExampleEntity

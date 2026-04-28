@@ -1,4 +1,4 @@
-package com.example.chat.ui
+package com.example.chat.ui.components
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -7,10 +7,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import android.view.ViewGroup
-import android.os.Handler
-import android.os.Looper
-import android.view.ViewTreeObserver
+import android.view.MotionEvent
 import androidx.core.view.isVisible
 
 /**
@@ -211,11 +208,11 @@ fun View.animatePressUp() {
 fun View.setTouchFeedback() {
     setOnTouchListener { v, event ->
         when (event.action) {
-            android.view.MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN -> {
                 animatePressDown()
             }
-            android.view.MotionEvent.ACTION_UP,
-            android.view.MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
                 animatePressUp()
             }
         }

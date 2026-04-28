@@ -1,9 +1,9 @@
 package com.example.chat.core.chat
 
 import android.util.Log
-import com.example.chat.core.emotion.BotEmotionManager
-import com.example.chat.core.emotion.EmotionAnalyzer
-import com.example.chat.core.emotion.UserEmotionHistory
+import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.emotion.analyzer.EmotionAnalyzer
+import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.Message
@@ -79,8 +79,8 @@ class ChatIntentProcessor @Inject constructor(
     }
 
     override fun getEmotionData(context: IntentProcessContext): Triple<
-            com.example.chat.core.emotion.UserEmotionState?,
-            com.example.chat.core.emotion.BotEmotionState?,
+            com.example.chat.core.emotion.model.UserEmotionState?,
+            com.example.chat.core.emotion.model.BotEmotionState?,
             UserEmotionHistory?> {
         return Triple(
             context.userEmotionState,

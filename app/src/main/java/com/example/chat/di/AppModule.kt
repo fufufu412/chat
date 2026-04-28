@@ -17,9 +17,9 @@ import com.example.chat.core.session.SessionManager
 import com.example.chat.core.session.DefaultSessionManager
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
-import com.example.chat.core.emotion.EmotionContextBuilder
-import com.example.chat.core.emotion.EmpathyConversationManager
-import com.example.chat.core.emotion.UserEmotionHistory
+import com.example.chat.core.emotion.analyzer.EmotionContextBuilder
+import com.example.chat.core.emotion.manager.EmpathyConversationManager
+import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.BehaviorGuidelinesManager
 import com.example.chat.core.personality.PersonalityExamples
@@ -446,9 +446,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideChatIntentProcessor(
-        emotionAnalyzer: com.example.chat.core.emotion.EmotionAnalyzer,
+        emotionAnalyzer: com.example.chat.core.emotion.analyzer.EmotionAnalyzer,
         userEmotionHistory: UserEmotionHistory,
-        botEmotionManager: com.example.chat.core.emotion.BotEmotionManager,
+        botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
         contextManager: ContextManager,
         slidingWindowMemory: SlidingWindowMemory,
         preferencesStorage: PreferencesStorage,
@@ -485,10 +485,12 @@ object AppModule {
         mcpManager: MCPManager,
         preferencesStorage: PreferencesStorage,
         slidingWindowMemory: SlidingWindowMemory,
-        chatLogger: ChatLogger
+        chatLogger: ChatLogger,
+        messageContextBuilder: MessageContextBuilder
     ): ChatCoordinator = DefaultChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
-        preferencesStorage, slidingWindowMemory, chatLogger
+        preferencesStorage, slidingWindowMemory, chatLogger,
+        messageContextBuilder
     )
 }

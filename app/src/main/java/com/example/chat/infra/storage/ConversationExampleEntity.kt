@@ -3,7 +3,7 @@ package com.example.chat.infra.storage
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 import java.util.UUID
 
 /**

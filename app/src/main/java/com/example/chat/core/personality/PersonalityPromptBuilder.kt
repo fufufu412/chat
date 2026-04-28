@@ -1,9 +1,9 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.BotEmotionState
-import com.example.chat.core.emotion.EmotionType
-import com.example.chat.core.emotion.UserEmotionHistory
-import com.example.chat.core.emotion.UserEmotionState
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.manager.UserEmotionHistory
+import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.personality.model.*
 import com.example.chat.core.response.GenerationRequest
@@ -371,7 +371,7 @@ class PersonalityPromptBuilder @Inject constructor(
         val recentSnapshots = emotionHistory.getRecentHistory(3)
 
         // 如果历史数据不足或趋势稳定，可以省略
-        if (recentSnapshots.size < 2 && trendAnalysis.trend == com.example.chat.core.emotion.EmotionTrend.STABLE) {
+        if (recentSnapshots.size < 2 && trendAnalysis.trend == com.example.chat.core.emotion.model.EmotionTrend.STABLE) {
             return ""
         }
 
@@ -380,19 +380,19 @@ class PersonalityPromptBuilder @Inject constructor(
 
             // 描述趋势
             when (trendAnalysis.trend) {
-                com.example.chat.core.emotion.EmotionTrend.ESCALATING -> {
+                com.example.chat.core.emotion.model.EmotionTrend.ESCALATING -> {
                     appendLine("用户情绪正在升温，可能需要更多关注和安抚。")
                     if (trendAnalysis.consecutiveNegativeCount >= 3) {
                         appendLine("注意：用户连续${trendAnalysis.consecutiveNegativeCount}条消息都是负面情感，请格外温柔对待。")
                     }
                 }
-                com.example.chat.core.emotion.EmotionTrend.DEESCALATING -> {
+                com.example.chat.core.emotion.model.EmotionTrend.DEESCALATING -> {
                     appendLine("用户情绪正在好转，可以继续保持轻松的对话氛围。")
                 }
-                com.example.chat.core.emotion.EmotionTrend.FLUCTUATING -> {
+                com.example.chat.core.emotion.model.EmotionTrend.FLUCTUATING -> {
                     appendLine("用户情绪波动较大，可能需要更多倾听和理解。")
                 }
-                com.example.chat.core.emotion.EmotionTrend.STABLE -> {
+                com.example.chat.core.emotion.model.EmotionTrend.STABLE -> {
                     // 稳定时不添加额外说明
                 }
             }

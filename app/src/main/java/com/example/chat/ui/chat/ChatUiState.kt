@@ -1,6 +1,6 @@
 package com.example.chat.ui.chat
 
-import com.example.chat.core.emotion.BotEmotionState
+import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.protocol.MCPToolWithEnabled

@@ -1,7 +1,7 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.BotEmotionState
-import com.example.chat.core.emotion.BotMood
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.model.BotMood
 import com.example.chat.core.role.SpeakingStyle
 import javax.inject.Inject
 import javax.inject.Singleton

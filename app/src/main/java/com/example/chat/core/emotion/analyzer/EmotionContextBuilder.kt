@@ -1,5 +1,18 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.analyzer
 
+import com.example.chat.core.emotion.manager.CrisisAction
+import com.example.chat.core.emotion.manager.CrisisDetectionResult
+import com.example.chat.core.emotion.manager.EmpathyConversationManager
+import com.example.chat.core.emotion.manager.EmpathyStage
+import com.example.chat.core.emotion.manager.EmotionSnapshot
+import com.example.chat.core.emotion.manager.EmotionTrendAnalysis
+import com.example.chat.core.emotion.manager.UserEmotionHistory
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.model.CauseType
+import com.example.chat.core.emotion.model.EmotionCause
+import com.example.chat.core.emotion.model.EmotionTrend
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.response.ResponseLength

@@ -1,6 +1,6 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 
 /**
  * 对话示例 - 用于 Few-shot learning

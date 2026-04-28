@@ -1,4 +1,4 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.model
 
 /**
  * 细粒度情感类型枚举 (参考 Ekman, Plutchik 和 Pi AI 的情感模型)

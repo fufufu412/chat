@@ -12,6 +12,7 @@ import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.GenerationConstraints
 import com.example.chat.core.response.GenerationRequest
@@ -41,7 +42,8 @@ class DefaultChatCoordinator @Inject constructor(
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
     private val slidingWindowMemory: SlidingWindowMemory,
-    private val chatLogger: ChatLogger
+    private val chatLogger: ChatLogger,
+    private val messageContextBuilder: MessageContextBuilder
 ) : ChatCoordinator {
 
     companion object {
@@ -143,7 +145,19 @@ class DefaultChatCoordinator @Inject constructor(
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
 
-            // 9. 构建生成请求
+            // 9. 处理图片数据（转换为Base64）
+            var imageBase64: String? = null
+            if (!imageUri.isNullOrEmpty()) {
+                val imageResult = messageContextBuilder.processImageToBase64(imageUri)
+                imageResult.onSuccess { base64 ->
+                    imageBase64 = base64
+                    Log.d(TAG, "Image converted to Base64, size: ${base64.length}")
+                }.onFailure { error ->
+                    Log.w(TAG, "Failed to process image: ${error.message}")
+                }
+            }
+
+            // 10. 构建生成请求
             val botMessageId = UUID.randomUUID().toString()
             val enabledTools = mcpManager.getEnabledToolDefinitions()
             val (userEmotion, botEmotion, emotionHistory) = processor.getEmotionData(processedContext)
@@ -156,7 +170,7 @@ class DefaultChatCoordinator @Inject constructor(
                     maxTokens = preferencesStorage.maxTokens,
                     temperature = preferencesStorage.temperature
                 ),
-                imageData = null,
+                imageData = imageBase64,
                 tools = enabledTools,
                 userEmotionState = userEmotion,
                 botEmotionState = botEmotion,
@@ -164,7 +178,7 @@ class DefaultChatCoordinator @Inject constructor(
                 messageId = botMessageId
             )
 
-            // 10. 生成响应
+            // 11. 生成响应
             Log.d(TAG, "Calling generate for messageId: $botMessageId")
             val response = responseGenerator.generateAndLog(request, botMessageId, toolExecutionCallback)
             Log.d(TAG, "Response type: ${response::class.simpleName}")

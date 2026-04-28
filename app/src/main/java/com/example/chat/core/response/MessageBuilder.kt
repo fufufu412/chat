@@ -1,7 +1,7 @@
 package com.example.chat.core.response
 
 import android.util.Log
-import com.example.chat.core.emotion.UserEmotionState
+import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ContentBlock

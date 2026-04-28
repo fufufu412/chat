@@ -1,6 +1,6 @@
 package com.example.chat.core.personality
 
-import com.example.chat.core.emotion.EmotionType
+import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.personality.model.*
 import com.example.chat.core.role.ResponseLength
 import com.example.chat.core.role.SpeakingStyle

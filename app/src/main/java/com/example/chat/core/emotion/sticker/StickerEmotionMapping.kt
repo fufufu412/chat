@@ -1,4 +1,7 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.sticker
+
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.model.EmotionVector
 
 /**
  * 表情包情感映射

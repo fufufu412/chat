@@ -1,4 +1,6 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.strategy
+
+import com.example.chat.core.emotion.model.EmotionType
 
 /**
  * 情感调节策略

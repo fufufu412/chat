@@ -367,12 +367,19 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
-                // 动态修改约束：表情包时约束到 textTime，否则约束到 messageBubble
+                // 动态修改约束：没有文字气泡时约束到 textTime，否则约束到 messageBubble
                 val params = binding.imageUserContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-                if (isEmoji) {
-                    params.topToBottom = binding.textTime.id
-                } else {
+                val hasVisibleBubble = hasText && !isEmoji
+                if (hasVisibleBubble) {
+                    // 有文字气泡时，图片在气泡下方
                     params.topToBottom = binding.messageBubble.id
+                    // 图片在气泡下方时使用较小的间隔 (4dp)
+                    params.topMargin = (4 * binding.imageUserContent.resources.displayMetrics.density).toInt()
+                } else {
+                    // 没有文字气泡时，图片直接约束到时间戳下方
+                    params.topToBottom = binding.textTime.id
+                    // 与文本气泡保持一致的间隔 (8dp)
+                    params.topMargin = (8 * binding.imageUserContent.resources.displayMetrics.density).toInt()
                 }
                 binding.imageUserContent.layoutParams = params
 
@@ -440,27 +447,32 @@ class ChatMessageAdapter(
 
             // For EMOJI type messages, load and display the GIF sticker
             if (isEmojiMessage) {
-                if (message.localImageUri != null) {
-                    // Use Glide to load GIF from local cache (same as user emoji)
-                    binding.imageEmojiSticker.visibility = View.VISIBLE
-                    Log.d("ChatMessageAdapter", "Loading emoji from localImageUri: ${message.localImageUri}")
-                    val uri = android.net.Uri.parse(message.localImageUri)
+                binding.imageEmojiSticker.visibility = View.VISIBLE
+                val emojiUri = when {
+                    message.localImageUri != null -> message.localImageUri
+                    message.imageUrl != null -> message.imageUrl
+                    else -> null
+                }
+
+                if (emojiUri != null) {
+                    Log.d("ChatMessageAdapter", "Loading emoji from: $emojiUri")
                     Glide.with(binding.imageEmojiSticker.context)
                         .asGif()
-                        .load(uri)
+                        .load(emojiUri)
                         .dontTransform()
                         .into(binding.imageEmojiSticker)
                 } else if (!message.emojis.isNullOrEmpty()) {
-                    // Fallback: load from assets
+                    // Fallback: load from assets using sticker name
                     val stickerName = message.emojis.first()
-                    val fileName = com.example.chat.core.emotion.StickerEmotionMapping.getFileName(stickerName)
+                    val fileName = com.example.chat.core.emotion.sticker.StickerEmotionMapping.getFileName(stickerName)
                     if (fileName != null) {
-                        binding.imageEmojiSticker.visibility = View.VISIBLE
                         val assetUri = "file:///android_asset/emoji/$fileName"
                         Log.d("ChatMessageAdapter", "Loading emoji from assets: $assetUri")
-                        binding.imageEmojiSticker.load(assetUri) {
-                            crossfade(true)
-                        }
+                        Glide.with(binding.imageEmojiSticker.context)
+                            .asGif()
+                            .load(assetUri)
+                            .dontTransform()
+                            .into(binding.imageEmojiSticker)
                     }
                 } else {
                     binding.imageEmojiSticker.visibility = View.GONE
@@ -492,6 +504,20 @@ class ChatMessageAdapter(
             val hasImageUrl = message.imageUrl != null
             Log.d("ChatMessageAdapter", "imageContent visibility: $hasImageUrl, url=$hasImageUrl")
             binding.imageContent.visibility = if (hasImageUrl) View.VISIBLE else View.GONE
+
+            // 动态修改约束：图片消息时约束到 textTime，否则约束到 bubble
+            val imageParams = binding.imageContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+            if (isImageMessage) {
+                imageParams.topToBottom = binding.textTime.id
+                // 与文本气泡保持一致的间隔 (8dp)
+                imageParams.topMargin = (8 * binding.imageContent.resources.displayMetrics.density).toInt()
+            } else {
+                imageParams.topToBottom = binding.bubble.id
+                // 图片在气泡下方时使用较小的间隔 (4dp)
+                imageParams.topMargin = (4 * binding.imageContent.resources.displayMetrics.density).toInt()
+            }
+            binding.imageContent.layoutParams = imageParams
+
             message.imageUrl?.let { url ->
                 // Download image to cache
                 downloadAndLoadImage(url, binding.imageContent) { localPath ->

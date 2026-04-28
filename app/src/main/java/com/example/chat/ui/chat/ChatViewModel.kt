@@ -3,7 +3,8 @@ package com.example.chat.ui.chat
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.chat.ChatCoordinator
-import com.example.chat.core.emotion.BotEmotionManager
+import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.emotion.sticker.StickerSelector
 import com.example.chat.core.media.MediaManager
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.message.MessageContextBuilder
@@ -48,6 +49,7 @@ class ChatViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val mcpManager: MCPManager,
     private val botEmotionManager: BotEmotionManager,
+    private val stickerSelector: StickerSelector,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage
 ) : ViewModel() {
@@ -399,13 +401,66 @@ class ChatViewModel @Inject constructor(
 
     /**
      * 自动发送表情包
+     * 仅对 CHAT 意图生效，其他意图不发送表情包
      */
     private suspend fun handleAutoEmoji(response: Response, sessionId: String) {
-        if (!preferencesStorage.autoSendEmojiEnabled || response !is Response.TextResponse) {
+        // 检查功能开关
+        if (!preferencesStorage.autoSendEmojiEnabled) {
+            Log.d(TAG, "Auto emoji is disabled")
             return
         }
 
-        // TODO: 实现自动表情包逻辑
+        // 仅对 CHAT 意图发送表情包
+        if (response.metadata.intent != com.example.chat.core.intent.IntentType.CHAT) {
+            Log.d(TAG, "Intent is not CHAT, skip auto emoji. Intent: ${response.metadata.intent}")
+            return
+        }
+
+        // 仅处理文本响应
+        if (response !is Response.TextResponse) {
+            Log.d(TAG, "Response is not TextResponse, skip auto emoji")
+            return
+        }
+
+        val botText = response.text
+        if (botText.isBlank()) {
+            Log.d(TAG, "Bot text is empty, skip auto emoji")
+            return
+        }
+
+        // 获取Bot当前情绪状态
+        val botEmotionState = botEmotionManager.getCurrentState()
+
+        // 选择最合适的表情包
+        val stickerFileName = stickerSelector.selectSticker(botText, botEmotionState)
+
+        if (stickerFileName == null) {
+            Log.d(TAG, "No suitable sticker found for response")
+            return
+        }
+
+        Log.d(TAG, "Auto sending sticker: $stickerFileName")
+
+        // 创建表情包消息
+        val emojiMessage = ChatUiMessage(
+            id = java.util.UUID.randomUUID().toString(),
+            sender = Sender.BOT,
+            type = "EMOJI",
+            content = stickerFileName,
+            timestamp = System.currentTimeMillis(),
+            imageUrl = "file:///android_asset/emoji/$stickerFileName",
+            hideTextInBubble = true
+        )
+
+        // 更新UI
+        _uiState.update {
+            it.copy(messages = it.messages + emojiMessage)
+        }
+
+        // 持久化消息
+        messageManager.saveMessage(emojiMessage, sessionId)
+
+        Log.d(TAG, "Auto emoji sent successfully: $stickerFileName")
     }
 
     // ==================== 媒体操作 ====================

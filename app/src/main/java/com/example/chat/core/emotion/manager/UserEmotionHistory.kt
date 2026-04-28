@@ -1,5 +1,11 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.manager
 
+import com.example.chat.core.emotion.model.CauseType
+import com.example.chat.core.emotion.model.EmotionCause
+import com.example.chat.core.emotion.model.EmotionTrend
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.model.EmotionVector
+import com.example.chat.core.emotion.model.UserEmotionState
 import javax.inject.Inject
 import javax.inject.Singleton
 

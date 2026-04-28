@@ -1,5 +1,7 @@
-package com.example.chat.core.emotion
+package com.example.chat.core.emotion.manager
 
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.response.ResponseLength
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -330,7 +332,7 @@ class EmpathyConversationManager @Inject constructor() {
                 StageStrategy(
                     promptAddition = """
                         进入探索引导阶段：
-                        - 帮助用户理清想法和感受
+                        - 師助用户理清想法和感受
                         - 可以问开放式问题
                         - 不要急于给建议或结论
                         - 引导用户自己思考解决方案
