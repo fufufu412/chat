@@ -40,6 +40,14 @@ class DailyItineraryGeneratorWorker(
                 return@withContext Result.failure()
             }
 
+            // 检查自动生成设置是否仍然启用
+            val prefs = applicationContext.getSharedPreferences("chat_prefs", android.content.Context.MODE_PRIVATE)
+            val isEnabled = prefs.getBoolean("ai_daily_itinerary_enabled", false)
+            if (!isEnabled) {
+                Log.d(TAG, "AI daily itinerary generation is disabled, skipping")
+                return@withContext Result.success() // 返回成功，不需要重试
+            }
+
             val generator = holder.aiAgentItineraryGenerator
             val roleManager = holder.roleManager
 
