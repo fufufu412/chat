@@ -13,6 +13,9 @@ import com.example.chat.core.emotion.model.EmotionCause
 import com.example.chat.core.emotion.model.EmotionTrend
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.emotion.behavior.BotBehaviorState
+import com.example.chat.core.emotion.behavior.BehaviorTemplate
+import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.response.ResponseLength
@@ -266,6 +269,102 @@ class EmotionContextBuilder @Inject constructor(
             appendLine()
 
             // 4. 性格设定
+            if (personalityContext.isNotBlank()) {
+                appendLine("【性格设定】")
+                appendLine(personalityContext.trim())
+            }
+
+            appendLine()
+            appendLine("【回复要求】")
+            appendLine("- 回复应该自然、温暖、有同理心")
+            appendLine("- 不要机械地重复情感标签，要真正理解和回应用户的感受")
+            appendLine("- 避免说教或给建议，除非用户明确要求")
+        }
+    }
+
+    /**
+     * 构建包含行为状态的 System Prompt（新版）
+     * 将行为状态机的指导注入到 Prompt 中
+     */
+    fun buildEmotionalSystemPromptWithBehavior(
+        basePrompt: String,
+        personalityContext: String,
+        userEmotionState: UserEmotionState,
+        memoryFragments: List<MemoryFragment>,
+        botEmotionState: BotEmotionState? = null,
+        emotionHistory: UserEmotionHistory? = null,
+        behaviorState: BotBehaviorState? = null,
+        behaviorTemplate: BehaviorTemplate? = null
+    ): String {
+        // 检测危机
+        val crisisResult = CrisisDetectionResult.detect(userEmotionState.textPreview)
+
+        // 检查是否进入共情模式
+        val empathyActive = empathyManager.shouldEnterEmpathyMode(userEmotionState)
+        val empathyStage = if (empathyActive) empathyManager.enterEmpathyMode() else null
+
+        // 计算情感趋势（如果有历史记录）
+        val trendAnalysis = emotionHistory?.calculateTrend()
+
+        // 构建结构化上下文
+        val emotionalContext = buildEmotionalContext(
+            userEmotionState = userEmotionState,
+            botEmotionState = botEmotionState,
+            crisisResult = crisisResult,
+            empathyActive = empathyActive,
+            empathyStage = empathyStage,
+            memoryFragments = memoryFragments,
+            trendAnalysis = trendAnalysis,
+            emotionHistory = emotionHistory
+        )
+
+        val jsonContext = gson.toJson(emotionalContext)
+
+        // 构建行为指导（如果有行为状态）
+        val behaviorPrompt = if (behaviorState != null && behaviorTemplate != null) {
+            val behaviorEngine = BehaviorExecutionEngine()
+            behaviorEngine.buildBehaviorPrompt(behaviorState, behaviorTemplate, userEmotionState)
+        } else ""
+
+        // 组装最终的 prompt
+        return buildString {
+            // 1. 基础角色设定
+            if (basePrompt.isNotBlank()) {
+                appendLine(basePrompt.trim())
+                appendLine()
+            }
+
+            // 2. 行为状态指导（优先级最高）
+            if (behaviorPrompt.isNotBlank()) {
+                appendLine(behaviorPrompt)
+                appendLine()
+            }
+
+            // 3. 结构化情感上下文（JSON格式）
+            appendLine("【情感上下文】")
+            appendLine("请根据以下 JSON 格式的情感状态生成回复：")
+            appendLine()
+            appendLine("```json")
+            appendLine(jsonContext)
+            appendLine("```")
+            appendLine()
+
+            // 4. 以自然语言补充关键指导
+            appendLine("【重要说明】")
+            if (behaviorState != null && behaviorState.isExpressive()) {
+                // 表达性状态：允许表达自己的情绪
+                appendLine("- 你可以适度表达自己的感受，但要自然、真实")
+                appendLine("- 不要过度倾诉，保持适度的自我表达")
+            } else {
+                // 支持性状态：保持稳定
+                appendLine("- 你当前的共情立场是「安慰者」，不是「共情者」")
+                appendLine("- 不要模仿用户的负面情绪，保持稳定温暖的态度")
+            }
+            appendLine("- 根据上述情感上下文，用适当的语气和长度回复")
+            appendLine("- 当用户难过时，你的目标是让用户感到被理解和安慰")
+            appendLine()
+
+            // 5. 性格设定
             if (personalityContext.isNotBlank()) {
                 appendLine("【性格设定】")
                 appendLine(personalityContext.trim())

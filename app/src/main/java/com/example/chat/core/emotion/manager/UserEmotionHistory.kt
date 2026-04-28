@@ -271,6 +271,11 @@ class UserEmotionHistory @Inject constructor() {
     fun getLastSnapshot(): EmotionSnapshot? = emotionHistory.lastOrNull()
 
     /**
+     * 获取连续负面情感数量（公开方法）
+     */
+    fun getConsecutiveNegativeCount(): Int = countConsecutiveNegative()
+
+    /**
      * 清除历史
      */
     fun clear() {

@@ -162,6 +162,13 @@ class DefaultChatCoordinator @Inject constructor(
             val enabledTools = mcpManager.getEnabledToolDefinitions()
             val (userEmotion, botEmotion, emotionHistory) = processor.getEmotionData(processedContext)
 
+            // 获取行为状态数据
+            val (behaviorState, behaviorTemplate) = if (processor is ChatIntentProcessor) {
+                processor.getBehaviorData(processedContext)
+            } else {
+                Pair(null, null)
+            }
+
             val request = GenerationRequest(
                 intent = intentResult,
                 context = processedContext.conversationContext,
@@ -175,6 +182,8 @@ class DefaultChatCoordinator @Inject constructor(
                 userEmotionState = userEmotion,
                 botEmotionState = botEmotion,
                 emotionHistory = emotionHistory,
+                behaviorState = behaviorState,
+                behaviorTemplate = behaviorTemplate,
                 messageId = botMessageId
             )
 

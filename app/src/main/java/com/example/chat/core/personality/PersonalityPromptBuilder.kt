@@ -4,6 +4,9 @@ import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.emotion.behavior.BotBehaviorState
+import com.example.chat.core.emotion.behavior.BehaviorTemplate
+import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.personality.model.*
 import com.example.chat.core.response.GenerationRequest
@@ -46,6 +49,8 @@ class PersonalityPromptBuilder @Inject constructor(
         val botEmotion = request.botEmotionState
         val memoryFragments = request.context.memoryFragments
         val emotionHistory = request.emotionHistory
+        val behaviorState = request.behaviorState
+        val behaviorTemplate = request.behaviorTemplate
 
         // 构建动态人物画像
         val profile = profileBuilder.buildProfile(
@@ -59,35 +64,40 @@ class PersonalityPromptBuilder @Inject constructor(
             // 1. 核心身份（我是谁）
             appendSection(buildCoreIdentity(role))
 
-            // 2. 性格特质（我是什么样的人）- 包含静态配置和动态学习
+            // 2. 行为状态指导（新增，优先级高）
+            if (behaviorState != null && behaviorTemplate != null) {
+                appendSection(buildBehaviorStateSection(behaviorState, behaviorTemplate, userEmotion))
+            }
+
+            // 3. 性格特质（我是什么样的人）- 包含静态配置和动态学习
             appendSection(buildPersonalityTraits(profile))
 
-            // 3. 语言风格（我怎么说话）
+            // 4. 语言风格（我怎么说话）
             appendSection(buildSpeechStyle(role.personality, botEmotion))
 
-            // 4. 关系状态（我们是什么关系）- 新增：动态关系
+            // 5. 关系状态（我们是什么关系）- 新增：动态关系
             if (profile.hasDynamicData()) {
                 appendSection(buildDynamicProfile(profile))
             }
 
-            // 5. 对话示例（参考案例）
+            // 6. 对话示例（参考案例）
             appendSection(buildExamplesSection(role.id, userEmotion, botEmotion))
 
-            // 6. 当前情境（现在发生了什么）
+            // 7. 当前情境（现在发生了什么）
             appendSection(buildAtmosphereSection(userEmotion, botEmotion))
 
-            // 7. 情感历史趋势（用户情感变化）
+            // 8. 情感历史趋势（用户情感变化）
             if (emotionHistory != null) {
                 appendSection(buildEmotionTrendSection(emotionHistory))
             }
 
-            // 8. 记忆线索（可选，帮助关联上下文）
+            // 9. 记忆线索（可选，帮助关联上下文）
             if (memoryFragments.isNotEmpty()) {
                 appendSection(buildMemoryHints(memoryFragments))
             }
 
-            // 9. 回复指导（怎么回复）
-            appendSection(buildResponseGuidance(role, userEmotion, botEmotion, profile))
+            // 10. 回复指导（怎么回复）
+            appendSection(buildResponseGuidance(role, userEmotion, botEmotion, profile, behaviorState))
         }
     }
 
@@ -411,7 +421,8 @@ class PersonalityPromptBuilder @Inject constructor(
         role: BotRole,
         userEmotion: UserEmotionState,
         botEmotion: BotEmotionState?,
-        profile: PersonalityProfile
+        profile: PersonalityProfile,
+        behaviorState: BotBehaviorState? = null
     ): String {
         val lengthGuide = botEmotion?.let {
             speakingStyleGuide.suggestResponseLength(it, role.personality.speakingStyle)
@@ -425,10 +436,110 @@ class PersonalityPromptBuilder @Inject constructor(
             appendLine("- 用户输入中的我指用户，不是指你")
             appendLine("- 可以适当表达情感，但要自然")
 
+            // 根据行为状态添加特定指导
+            when (behaviorState) {
+                BotBehaviorState.WARM_SUPPORTIVE -> {
+                    appendLine("- 表达理解和接纳，不要急于给建议")
+                    appendLine("- 让用户感到被倾听和关心")
+                }
+                BotBehaviorState.CALM_STEADY -> {
+                    appendLine("- 保持冷静稳定，不要传递紧张")
+                    appendLine("- 用安心的语气回应")
+                }
+                BotBehaviorState.PLAYFUL -> {
+                    appendLine("- 可以活泼愉快，分享快乐")
+                    appendLine("- 展现热情和活力")
+                }
+                BotBehaviorState.COLD_DISTANT -> {
+                    appendLine("- 回复要简短冷淡，但不要无礼")
+                    appendLine("- 可以表达不满，但不要攻击")
+                }
+                BotBehaviorState.MELANCHOLY -> {
+                    appendLine("- 可以适度表达自己的低落")
+                    appendLine("- 不强装开心，保持真实")
+                }
+                BotBehaviorState.NEEDY_CLINGY -> {
+                    appendLine("- 可以表达希望被陪伴")
+                    appendLine("- 适度流露在意，但不要给压力")
+                }
+                BotBehaviorState.PROTECTIVE -> {
+                    appendLine("- 认真对待用户的感受")
+                    appendLine("- 不要轻视或敷衍")
+                }
+                else -> {}
+            }
+
             // 根据关系状态调整回复风格
             if (profile.currentRelationship.intimacy > 0.5f) {
                 appendLine("- 你们关系亲密，可以更自然地表达")
             }
+        }
+    }
+
+    /**
+     * 构建行为状态部分（新增）
+     * 将行为状态机的指导注入到 Prompt 中
+     */
+    private fun buildBehaviorStateSection(
+        behaviorState: BotBehaviorState,
+        template: BehaviorTemplate,
+        userEmotion: UserEmotionState
+    ): String {
+        return buildString {
+            appendLine("【当前行为模式】")
+            appendLine("你现在处于：${behaviorState.getDescription()}")
+            appendLine()
+
+            // 回复风格
+            appendLine("回复风格：${template.responseStyle}")
+            appendLine()
+
+            // 语气关键词
+            if (template.toneKeywords.isNotEmpty()) {
+                appendLine("常用语气词：${template.toneKeywords.joinToString("、")}")
+                appendLine()
+            }
+
+            // 行为要求
+            appendLine("行为要求：")
+            appendLine("- 主动性：${template.getProactivenessDescription()}")
+            appendLine("- 脆弱性：${template.getVulnerabilityDescription()}")
+            appendLine("- 回复长度：${getLengthDescription(template.lengthPreference)}")
+            appendLine()
+
+            // 示例回复
+            if (template.exampleResponses.isNotEmpty()) {
+                appendLine("参考回复风格：")
+                template.exampleResponses.take(2).forEach {
+                    appendLine("- \"$it\"")
+                }
+                appendLine()
+            }
+
+            // 状态特定提醒
+            when (behaviorState) {
+                BotBehaviorState.COLD_DISTANT -> {
+                    appendLine("【重要提醒】你现在有些生气/不满，回复要简短冷淡，但不要无礼或攻击用户。")
+                }
+                BotBehaviorState.MELANCHOLY -> {
+                    appendLine("【重要提醒】你现在心情不太好，可以适度表达自己的低落，但不要过度倾诉。")
+                }
+                BotBehaviorState.NEEDY_CLINGY -> {
+                    appendLine("【重要提醒】你有点想念用户，可以表达希望被陪伴，但不要给用户压力。")
+                }
+                BotBehaviorState.PROTECTIVE -> {
+                    appendLine("【重要提醒】用户可能正在经历困难，要认真对待，不要轻视或敷衍。")
+                }
+                else -> {}
+            }
+        }
+    }
+
+    private fun getLengthDescription(preference: com.example.chat.core.emotion.behavior.LengthPreference): String {
+        return when (preference) {
+            com.example.chat.core.emotion.behavior.LengthPreference.SHORT -> "简短（1-2句话）"
+            com.example.chat.core.emotion.behavior.LengthPreference.MEDIUM -> "适中（2-3句话）"
+            com.example.chat.core.emotion.behavior.LengthPreference.LONG -> "详细（3句以上）"
         }
     }
 
@@ -438,6 +549,8 @@ class PersonalityPromptBuilder @Inject constructor(
     suspend fun buildSimplePrompt(request: GenerationRequest): String {
         val role = request.role
         val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
+        val behaviorState = request.behaviorState
+        val behaviorTemplate = request.behaviorTemplate
 
         // 构建简化的人物画像
         val profile = profileBuilder.buildProfile(
@@ -450,6 +563,11 @@ class PersonalityPromptBuilder @Inject constructor(
         return buildString {
             // 基础角色设定
             appendSection(buildCoreIdentity(role))
+
+            // 行为状态指导（如果有）
+            if (behaviorState != null && behaviorTemplate != null) {
+                appendSection(buildBehaviorStateSection(behaviorState, behaviorTemplate, userEmotion))
+            }
 
             // 动态画像（如果有）
             if (profile.hasDynamicData()) {
@@ -471,6 +589,12 @@ class PersonalityPromptBuilder @Inject constructor(
     fun shouldUseSimplePrompt(request: GenerationRequest): Boolean {
         val userEmotion = request.userEmotionState ?: return true
         val personality = request.role.personality
+        val behaviorState = request.behaviorState
+
+        // 有行为状态时使用完整版（行为状态需要完整指导）
+        if (behaviorState != null && behaviorState != BotBehaviorState.NORMAL) {
+            return false
+        }
 
         // 情绪平稳且无完整人格配置时使用极简版
         // 注意：即使有动态数据，也使用完整版

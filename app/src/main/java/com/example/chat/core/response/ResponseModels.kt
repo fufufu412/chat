@@ -3,6 +3,8 @@ package com.example.chat.core.response
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.emotion.behavior.BotBehaviorState
+import com.example.chat.core.emotion.behavior.BehaviorTemplate
 import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.ToolDefinition
@@ -20,6 +22,8 @@ data class GenerationRequest(
     val userEmotionState: UserEmotionState? = null,  // User emotion state for emotional response
     val botEmotionState: BotEmotionState? = null,  // Bot emotion state for emotional response
     val emotionHistory: UserEmotionHistory? = null,  // User emotion history for trend analysis
+    val behaviorState: BotBehaviorState? = null,  // Current behavior state from state machine
+    val behaviorTemplate: BehaviorTemplate? = null,  // Behavior template for current state
     val messageId: String? = null  // Message ID for logging purposes
 )
 

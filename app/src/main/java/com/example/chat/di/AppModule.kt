@@ -20,6 +20,7 @@ import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.emotion.analyzer.EmotionContextBuilder
 import com.example.chat.core.emotion.manager.EmpathyConversationManager
 import com.example.chat.core.emotion.manager.UserEmotionHistory
+import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.BehaviorGuidelinesManager
 import com.example.chat.core.personality.PersonalityExamples
@@ -214,6 +215,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideUserEmotionHistory(): UserEmotionHistory = UserEmotionHistory()
+
+    // BehaviorStateMachine - 行为状态机
+    @Provides
+    @Singleton
+    fun provideBehaviorStateMachine(): BehaviorStateMachine = BehaviorStateMachine()
 
     // Personality
     @Provides
@@ -449,13 +455,15 @@ object AppModule {
         emotionAnalyzer: com.example.chat.core.emotion.analyzer.EmotionAnalyzer,
         userEmotionHistory: UserEmotionHistory,
         botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
+        behaviorStateMachine: BehaviorStateMachine,
         contextManager: ContextManager,
         slidingWindowMemory: SlidingWindowMemory,
         preferencesStorage: PreferencesStorage,
         roleManager: RoleManager
     ): ChatIntentProcessor = ChatIntentProcessor(
         emotionAnalyzer, userEmotionHistory, botEmotionManager,
-        contextManager, slidingWindowMemory, preferencesStorage, roleManager
+        behaviorStateMachine, contextManager, slidingWindowMemory,
+        preferencesStorage, roleManager
     )
 
     // NonChatIntentProcessor - 非 CHAT 意图处理器

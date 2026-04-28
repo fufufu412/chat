@@ -3,6 +3,8 @@ package com.example.chat.core.chat
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.emotion.behavior.BotBehaviorState
+import com.example.chat.core.emotion.behavior.BehaviorTemplate
 import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ConversationContext
@@ -19,7 +21,10 @@ data class IntentProcessContext(
     val userEmotionState: UserEmotionState?,
     val botEmotionState: BotEmotionState?,
     val emotionHistory: UserEmotionHistory?,
-    val conversationContext: ConversationContext
+    val conversationContext: ConversationContext,
+    // 新增：行为状态相关
+    val behaviorState: BotBehaviorState? = null,
+    val behaviorTemplate: BehaviorTemplate? = null
 )
 
 /**
