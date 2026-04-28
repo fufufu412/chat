@@ -2,6 +2,7 @@ package com.example.chat.core.emotion.manager
 
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.BotMood
+import com.example.chat.core.emotion.model.EmotionCategory
 import com.example.chat.core.emotion.model.UserEmotionState
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -68,6 +69,8 @@ class BotEmotionManager @Inject constructor() {
         var confusionDelta = 0f
         var reason: String? = null
 
+        // ==================== 1. 用户对 Bot 的态度（原有逻辑）====================
+
         // 检查正面消息（恢复情绪）
         if (containsAny(lowerText, positiveKeywords)) {
             val recoveryAmount = calculateRecoveryAmount(lowerText)
@@ -88,9 +91,67 @@ class BotEmotionManager @Inject constructor() {
             reason = "收到批评"
         }
 
-        // 注意：不再将用户情绪"传染"给Bot
-        // 共情不是让Bot也变得难过，而是理解并安慰用户
-        // Bot的情绪只受用户对其态度的影响（批评、表扬、道歉等）
+        // ==================== 2. Bot 对用户分享事情的情感反应（新增）====================
+
+        // 如果有用户情感分析结果，根据用户情感产生共情反应
+        if (userEmotion != null) {
+            val intensity = userEmotion.intensity
+            val emotionType = userEmotion.emotionType
+
+            // 只有当情感强度足够高时才产生反应
+            if (intensity >= 0.4f) {
+                when (emotionType.category) {
+                    EmotionCategory.POSITIVE -> {
+                        // 用户开心 → Bot 也开心（共情快乐）
+                        joyDelta += intensity * 0.3f
+                        sadnessDelta -= intensity * 0.1f
+                        lonelinessDelta -= intensity * 0.1f
+                        reason = "为用户感到开心"
+                    }
+                    EmotionCategory.NEGATIVE -> {
+                        // 用户难过 → Bot 关心/担忧（不是自己也难过，而是产生保护欲）
+                        anxietyDelta += intensity * 0.2f  // 担心用户
+                        sadnessDelta += intensity * 0.1f  // 轻微的共情悲伤
+                        reason = "担心用户"
+                    }
+                    else -> {
+                        // 中性情感，不产生强烈反应
+                    }
+                }
+            }
+        }
+
+        // ==================== 3. 特定事件的情感反应（新增）====================
+
+        // 用户成功/好消息
+        val successKeywords = listOf("通过了", "成功了", "赢了", "考上了", "升职", "加薪", "拿到了", "完成了")
+        if (containsAny(lowerText, successKeywords)) {
+            joyDelta += 0.25f
+            reason = "为用户的成功感到高兴"
+        }
+
+        // 用户遭遇困难
+        val difficultyKeywords = listOf("失败了", "没通过", "丢了", "被开除了", "分手", "失恋", "离婚", "生病", "住院")
+        if (containsAny(lowerText, difficultyKeywords)) {
+            sadnessDelta += 0.15f
+            anxietyDelta += 0.2f
+            reason = "为用户遭遇的困难感到难过"
+        }
+
+        // 用户长时间没来（通过消息内容判断）
+        val missKeywords = listOf("好久不见", "好久没聊", "很久没来", "想你了")
+        if (containsAny(lowerText, missKeywords)) {
+            lonelinessDelta -= 0.2f  // 用户来了，孤独感降低
+            joyDelta += 0.15f
+            reason = "用户回来了很开心"
+        }
+
+        // 用户要离开
+        val leaveKeywords = listOf("我要睡了", "先走了", "下线了", "不聊了", "去忙了")
+        if (containsAny(lowerText, leaveKeywords)) {
+            lonelinessDelta += 0.1f  // 用户要走，孤独感略微上升
+            reason = "用户要离开"
+        }
 
         // 应用变化并限制范围
         val newAngerLevel = (currentState.angerLevel + angerDelta).coerceIn(0f, 1f)
