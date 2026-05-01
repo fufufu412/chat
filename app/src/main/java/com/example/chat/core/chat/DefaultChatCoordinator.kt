@@ -273,13 +273,38 @@ class DefaultChatCoordinator @Inject constructor(
                     )
 
                     if (sessionId.isNotEmpty()) {
+                        // 将本地图片转换为 Base64 存储到记忆中
+                        val imageBase64 = if (response.imageUrl.startsWith("/") ||
+                            response.imageUrl.startsWith("file://")) {
+                            // 本地文件路径，读取并转换为 Base64
+                            try {
+                                val file = java.io.File(response.imageUrl)
+                                if (file.exists()) {
+                                    val bytes = file.readBytes()
+                                    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                                } else {
+                                    null
+                                }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to read local image: ${e.message}")
+                                null
+                            }
+                        } else {
+                            // 网络 URL，存储原始 URL
+                            null
+                        }
+
                         val botMsg = Message(
                             id = messageId,
                             sessionId = sessionId,
                             sender = Sender.BOT,
                             type = MessageType.IMAGE,
                             content = "图片",
-                            timestamp = System.currentTimeMillis()
+                            timestamp = System.currentTimeMillis(),
+                            metadata = mapOf(
+                                "imageUrl" to response.imageUrl,
+                                "imageBase64" to (imageBase64 ?: "")
+                            )
                         )
                         slidingWindowMemory.remember(botMsg)
                     }

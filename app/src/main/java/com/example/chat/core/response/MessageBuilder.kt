@@ -63,8 +63,30 @@ class MessageBuilder @Inject constructor(
                 "USER" -> "user"
                 else -> "assistant"
             }
-            Log.d("MessageBuilder", "buildMessages: adding msg from ${msgRole}: ${msg.content.take(50)}")
-            messages.add(APIMessage(role = msgRole, content = msg.content))
+
+            // 处理图片消息：将图片转换为多模态格式
+            if (msg.type.name == "IMAGE" && msg.metadata.containsKey("imageBase64")) {
+                val imageBase64 = msg.metadata["imageBase64"] as? String
+                if (!imageBase64.isNullOrEmpty()) {
+                    // 构建多模态消息，包含文字说明和 Base64 图片
+                    val contentBlocks = listOf(
+                        ContentBlock(type = "text", text = msg.content),
+                        ContentBlock(
+                            type = "image_url",
+                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$imageBase64", detail = "low")
+                        )
+                    )
+                    messages.add(MultimodalAPIMessage(role = msgRole, content = contentBlocks))
+                    Log.d("MessageBuilder", "buildMessages: adding image message from $msgRole with Base64")
+                } else {
+                    // 没有 Base64 数据，只添加文字
+                    Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
+                    messages.add(APIMessage(role = msgRole, content = msg.content))
+                }
+            } else {
+                Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
+                messages.add(APIMessage(role = msgRole, content = msg.content))
+            }
         }
 
         // Add current user input (with image if present)
