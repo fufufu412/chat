@@ -522,9 +522,12 @@ class ChatMessageAdapter(
                 // Download image to cache
                 downloadAndLoadImage(url, binding.imageContent) { localPath ->
                     Log.d("ChatMessageAdapter", "Image loaded from: $localPath")
+                    // 与用户消息图片保持相同的大小限制
+                    val maxSize = (240 * binding.imageContent.resources.displayMetrics.density).toInt()
                     // 直接使用 File 加载本地文件（更可靠）
                     binding.imageContent.load(File(localPath)) {
                         crossfade(true)
+                        size(maxSize, maxSize)
                     }
                 }
                 binding.imageContent.setOnClickListener {

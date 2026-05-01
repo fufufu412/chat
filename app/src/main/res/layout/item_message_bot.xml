@@ -129,6 +129,7 @@
         android:layout_marginEnd="60dp"
         android:adjustViewBounds="true"
         android:maxWidth="240dp"
+        android:maxHeight="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
