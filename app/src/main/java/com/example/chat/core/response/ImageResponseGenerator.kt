@@ -23,6 +23,11 @@ import javax.inject.Singleton
 /**
  * 图片响应生成器 - 负责处理图片生成请求
  * 遵循单一职责原则
+ *
+ * 流程：
+ * 1. 获取用户的原始提示词
+ * 2. 使用 ImagePromptEnhancer 增强提示词（添加环境、光影、细节等）
+ * 3. 调用图片生成 API
  */
 @Singleton
 class ImageResponseGenerator @Inject constructor(
@@ -30,7 +35,8 @@ class ImageResponseGenerator @Inject constructor(
     private val gson: Gson,
     private val secureStorage: SecureStorage,
     private val imageService: DoubaoImageService,
-    private val chatLogger: ChatLogger
+    private val chatLogger: ChatLogger,
+    private val promptEnhancer: ImagePromptEnhancer
 ) {
 
     private val httpClient = OkHttpClient.Builder()
@@ -67,16 +73,37 @@ class ImageResponseGenerator @Inject constructor(
             // Merge: reference resource Base64 first, then explicit references
             val allReferenceImages = referenceResourceBase64 + explicitReferenceImages
 
+            // Build reference image description for prompt enhancement
+            val referenceImageDesc = if (referenceResourceNames.isNotEmpty()) {
+                buildReferenceImageDescription(referenceResourceNames)
+            } else {
+                null
+            }
+
+            // 使用 LLM 增强提示词（添加环境、光影、细节等描述）
+            Log.d("ImageResponseGenerator", "原始提示词: $userPrompt")
+            val enhancedPromptResult = promptEnhancer.enhancePrompt(
+                userPrompt = userPrompt,
+                conversationContext = request.context.messages,
+                referenceImageDesc = referenceImageDesc
+            )
+
+            // 获取增强后的提示词，如果增强失败则使用原始提示词
+            val enhancedPrompt = enhancedPromptResult.getOrDefault(userPrompt)
+            Log.d("ImageResponseGenerator", "增强后的提示词: $enhancedPrompt")
+
             // Build system prompt describing the reference images
             val systemPrompt = if (referenceResourceNames.isNotEmpty()) {
                 buildImageGenSystemPrompt(referenceResourceNames)
             } else {
                 ""
             }
+
+            // 合并系统提示词和增强后的提示词
             val combinedPrompt = if (systemPrompt.isNotBlank()) {
-                "$systemPrompt\n\n$userPrompt"
+                "$systemPrompt\n\n$enhancedPrompt"
             } else {
-                userPrompt
+                enhancedPrompt
             }
 
             Log.d("ImageResponseGenerator", "Generating image with prompt: $combinedPrompt")
@@ -269,5 +296,22 @@ class ImageResponseGenerator @Inject constructor(
         }
         return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人" +
                 "，大师级光影，诱惑风，要表现你的诱惑感，生成一张全身照。"
+    }
+
+    /**
+     * Build reference image description for prompt enhancement
+     * 用于传递给 ImagePromptEnhancer，帮助 LLM 理解参考图内容
+     */
+    private fun buildReferenceImageDescription(referenceResourceNames: List<String>): String {
+        val descriptions = referenceResourceNames.mapIndexed { index, name ->
+            val desc = when (name.lowercase()) {
+                "body.jpeg", "body.jpg" -> "身材照（用于参考体型和姿态）"
+                "cloth.jpeg", "cloth.jpg" -> "经常穿的衣服（用于参考服装风格）"
+                "face.jpeg", "face.jpg" -> "面部特写照（用于参考面部特征）"
+                else -> name.substringBeforeLast(".")
+            }
+            "图${index + 1}: $desc"
+        }
+        return "参考图片包含：${descriptions.joinToString("、")}。请确保生成的图片与参考图中的人物特征保持一致。"
     }
 }
