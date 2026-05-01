@@ -40,6 +40,7 @@ import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.asr.DoubaoASRService
 import com.example.chat.infra.cache.BitmapCache
 import com.example.chat.infra.cache.FileDiskCache
+import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
@@ -489,11 +490,12 @@ object AppModule {
         preferencesStorage: PreferencesStorage,
         slidingWindowMemory: SlidingWindowMemory,
         chatLogger: ChatLogger,
-        messageContextBuilder: MessageContextBuilder
+        messageContextBuilder: MessageContextBuilder,
+        locationCache: LocationCache
     ): ChatCoordinator = DefaultChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
-        messageContextBuilder
+        messageContextBuilder, locationCache
     )
 }

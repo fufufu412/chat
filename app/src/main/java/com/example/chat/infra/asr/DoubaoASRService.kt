@@ -2,9 +2,12 @@ package com.example.chat.infra.asr
 
 import android.Manifest
 import android.content.Context
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -95,6 +98,9 @@ class DoubaoASRService @Inject constructor(
     private var recordingJob: Job? = null
     private var webSocket: WebSocket? = null
     private var okHttpClient: OkHttpClient? = null
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var isWebSocketConnected = false
 
     private val sampleRate = DEFAULT_SAMPLE_RATE
     private val channelConfig = AudioFormat.CHANNEL_IN_MONO
@@ -150,9 +156,11 @@ class DoubaoASRService @Inject constructor(
                 .build()
 
             // 创建 WebSocket 连接
+            isWebSocketConnected = false
             webSocket = okHttpClient?.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     Log.d(TAG, "===> WebSocket 连接已建立, X-Tt-Logid: ${response.header("X-Tt-Logid")}")
+                    isWebSocketConnected = true
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -206,18 +214,38 @@ class DoubaoASRService @Inject constructor(
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     Log.d(TAG, "===> WebSocket 连接正在关闭: code=$code, reason=$reason")
                     isRunning = false
+                    isWebSocketConnected = false
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     Log.e(TAG, "===> WebSocket 连接失败: ${t.message}")
                     _error.value = "连接失败: ${t.message}"
                     isRunning = false
+                    isWebSocketConnected = false
                     _isListening.value = false
                 }
             })
 
-            // 等待连接建立
-            delay(500)
+            // 等待 WebSocket 连接建立（最多等待 3 秒）
+            var waitCount = 0
+            while (!isWebSocketConnected && waitCount < 30) {
+                delay(100)
+                waitCount++
+            }
+            if (!isWebSocketConnected) {
+                _error.value = "WebSocket 连接超时"
+                webSocket?.close(1000, "连接超时")
+                return@withContext Result.failure(Exception(_error.value))
+            }
+            Log.d(TAG, "WebSocket 连接成功，等待 ${waitCount * 100}ms")
+
+            // 请求音频焦点
+            if (!requestAudioFocus()) {
+                _error.value = "无法获取音频焦点"
+                webSocket?.close(1000, "音频焦点获取失败")
+                return@withContext Result.failure(Exception(_error.value))
+            }
+            Log.d(TAG, "音频焦点获取成功")
 
             // 初始化 AudioRecord
             audioRecord = AudioRecord(
@@ -230,13 +258,30 @@ class DoubaoASRService @Inject constructor(
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
                 _error.value = "麦克风初始化失败"
+                releaseAudioFocus()
+                webSocket?.close(1000, "麦克风初始化失败")
                 return@withContext Result.failure(Exception(_error.value))
             }
 
             Log.d(TAG, "AudioRecord 初始化完成, state=${audioRecord?.state}")
 
+            // 短暂延迟确保系统准备好
+            delay(100)
+
             // 启动 AudioRecord
             audioRecord?.startRecording()
+
+            // 验证录音状态
+            if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                _error.value = "录音启动失败，状态: ${audioRecord?.recordingState}"
+                audioRecord?.release()
+                audioRecord = null
+                releaseAudioFocus()
+                webSocket?.close(1000, "录音启动失败")
+                return@withContext Result.failure(Exception(_error.value))
+            }
+
+            Log.d(TAG, "AudioRecord 开始录音, recordingState=${audioRecord?.recordingState}")
             _isListening.value = true
 
             // 启动音频发送循环
@@ -442,12 +487,15 @@ class DoubaoASRService @Inject constructor(
     override fun stopListening() {
         try {
             isRunning = false
+            isWebSocketConnected = false
             recordingJob?.cancel()
             recordingJob = null
 
             audioRecord?.stop()
             audioRecord?.release()
             audioRecord = null
+
+            releaseAudioFocus()
 
             webSocket?.close(1000, "正常关闭")
             webSocket = null
@@ -458,6 +506,69 @@ class DoubaoASRService @Inject constructor(
             _isListening.value = false
         } catch (e: Exception) {
             Log.e(TAG, "停止监听错误: ${e.message}")
+        }
+    }
+
+    /**
+     * 请求音频焦点
+     */
+    private fun requestAudioFocus(): Boolean {
+        try {
+            if (audioManager == null) {
+                audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setOnAudioFocusChangeListener { focusChange ->
+                        Log.d(TAG, "音频焦点变化: $focusChange")
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                            // 失去焦点时停止录音
+                            scope.launch { stopListening() }
+                        }
+                    }
+                    .build()
+                val result = audioManager?.requestAudioFocus(audioFocusRequest!!)
+                Log.d(TAG, "请求音频焦点结果 (API 26+): $result")
+                return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                val result = audioManager?.requestAudioFocus(
+                    { focusChange ->
+                        Log.d(TAG, "音频焦点变化: $focusChange")
+                        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                            scope.launch { stopListening() }
+                        }
+                    },
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+                Log.d(TAG, "请求音频焦点结果 (Legacy): $result")
+                return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "请求音频焦点失败: ${e.message}")
+            return false
+        }
+    }
+
+    /**
+     * 释放音频焦点
+     */
+    private fun releaseAudioFocus() {
+        try {
+            if (audioManager != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+                    audioManager?.abandonAudioFocusRequest(audioFocusRequest!!)
+                    audioFocusRequest = null
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager?.abandonAudioFocus(null)
+                }
+                Log.d(TAG, "音频焦点已释放")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "释放音频焦点失败: ${e.message}")
         }
     }
 
