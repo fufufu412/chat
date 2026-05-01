@@ -210,6 +210,8 @@ class DefaultChatCoordinator @Inject constructor(
                     Log.d(TAG, "Split response into ${sentences.size} sentences")
 
                     // 使用传入的 messageId 作为第一条消息的 ID，以便日志能正确关联
+                    // 每个句子递增时间戳，确保最后一句有最大的时间戳
+                    val baseTimestamp = System.currentTimeMillis()
                     sentences.forEachIndexed { index, sentence ->
                         messages.add(
                             ChatUiMessage(
@@ -217,7 +219,7 @@ class DefaultChatCoordinator @Inject constructor(
                                 sender = Sender.BOT,
                                 type = "TEXT",
                                 content = sentence,
-                                timestamp = System.currentTimeMillis(),
+                                timestamp = baseTimestamp + index,  // 递增时间戳
                                 intent = response.metadata.intent
                             )
                         )
