@@ -4,20 +4,25 @@ import android.util.Log
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.analyzer.EmotionAnalyzer
 import com.example.chat.core.emotion.manager.UserEmotionHistory
+import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorStateMachine
-import com.example.chat.core.emotion.behavior.BotBehaviorState
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.core.role.RoleManager
+import com.example.chat.core.personality.PersonalityParser
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * CHAT 意图处理器
  * 包含完整的情感分析、行为状态管理、知识图谱存储/检索逻辑
+ *
+ * 架构简化：
+ * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
+ * - 单一事实源：BotEmotionState
  */
 @Singleton
 class ChatIntentProcessor @Inject constructor(
@@ -28,7 +33,8 @@ class ChatIntentProcessor @Inject constructor(
     private val contextManager: ContextManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
-    private val roleManager: RoleManager
+    private val roleManager: RoleManager,
+    private val personalityParser: PersonalityParser
 ) : IntentProcessor {
 
     companion object {
@@ -41,6 +47,9 @@ class ChatIntentProcessor @Inject constructor(
         val text = context.userMessage.content
         val sessionId = context.sessionId
 
+        // 0. 解析并设置人格特质（如果角色有 promptTemplate）
+        updatePersonalityFromRole()
+
         // 1. 分析用户情感
         val userEmotionState = emotionAnalyzer.analyzeUserInput(text)
         Log.d(TAG, "User emotion: ${userEmotionState.getEmotionLabel()}, intensity: ${userEmotionState.intensity}")
@@ -48,35 +57,29 @@ class ChatIntentProcessor @Inject constructor(
         // 2. 记录情感历史
         userEmotionHistory.addEmotion(userEmotionState)
 
-        // 3. 更新 Bot 情绪状态
+        // 3. 更新 Bot 情绪状态（自动应用时间衰减）
         botEmotionManager.updateOnUserMessage(text, userEmotionState)
 
         // 4. 获取 Bot 当前情绪状态
         val botEmotionState = botEmotionManager.getCurrentState()
 
-        // 5. 更新行为状态机（核心新增逻辑）
-        val consecutiveNegativeCount = userEmotionHistory.getConsecutiveNegativeCount()
+        // 5. 危机检测
         val hasCrisis = userEmotionState.textPreview.let {
-            // 简单的危机检测
             val crisisKeywords = listOf("自杀", "不想活", "活着没意思", "想死", "自残")
             crisisKeywords.any { keyword -> it.contains(keyword) }
         }
 
-        val behaviorState = behaviorStateMachine.updateState(
-            userEmotionState = userEmotionState,
-            botEmotionState = botEmotionState,
-            consecutiveNegativeCount = consecutiveNegativeCount,
+        // 6. 计算行为参数（单一事实源：botEmotionState）
+        val behaviorParams = behaviorStateMachine.updateParams(
+            botEmotion = botEmotionState,
+            userEmotion = userEmotionState,
             hasCrisis = hasCrisis
         )
-        val behaviorTemplate = behaviorStateMachine.getCurrentTemplate()
 
-        Log.d(TAG, "Behavior state: $behaviorState, reason: ${behaviorStateMachine.getLastTransitionReason()}")
-
-        // 6. 检查是否应该使用冷淡回复（保留原有逻辑，但通过行为状态机判断）
-        if (behaviorState == BotBehaviorState.COLD_DISTANT) {
-            Log.d(TAG, "Using cold response due to cold distant behavior state")
-            return null // 返回 null 表示应该提前终止
-        }
+        Log.d(TAG, "Behavior params: warmth=${String.format("%.2f", behaviorParams.warmth)}, " +
+                "coldness=${String.format("%.2f", behaviorParams.coldness)}, " +
+                "restricted=${behaviorParams.isRestrictedOutputMode}, " +
+                "desc=${behaviorParams.behaviorDescription}")
 
         // 7. 存入知识图谱
         if (sessionId.isNotEmpty()) {
@@ -91,17 +94,32 @@ class ChatIntentProcessor @Inject constructor(
             )
         }
 
-        // 8. 获取增强上下文（包含知识图谱检索）
+        // 9. 获取增强上下文（包含知识图谱检索）
         val enhancedContext = contextManager.getEnhancedContext(sessionId)
+
+        // 10. 获取Bot情感历史
+        val botEmotionHistory = botEmotionManager.getEmotionHistory()
 
         return context.copy(
             userEmotionState = userEmotionState,
             botEmotionState = botEmotionState,
             emotionHistory = userEmotionHistory,
             conversationContext = enhancedContext,
-            behaviorState = behaviorState,
-            behaviorTemplate = behaviorTemplate
+            behaviorParams = behaviorParams,
+            botEmotionHistory = botEmotionHistory
         )
+    }
+
+    /**
+     * 从当前角色解析人格特质并更新到行为状态机
+     */
+    private fun updatePersonalityFromRole() {
+        val role = roleManager.getActiveRole()
+        if (role != null && role.promptTemplate.isNotBlank()) {
+            val personality = personalityParser.parse(role.promptTemplate)
+            behaviorStateMachine.setPersonality(personality)
+            Log.d(TAG, "personality parsed from promptTemplate: ${personality.personalityType}")
+        }
     }
 
     override fun getEmotionData(context: IntentProcessContext): Triple<
@@ -116,10 +134,10 @@ class ChatIntentProcessor @Inject constructor(
     }
 
     /**
-     * 获取行为状态数据
+     * 获取行为参数数据
      */
-    fun getBehaviorData(context: IntentProcessContext): Pair<BotBehaviorState?, com.example.chat.core.emotion.behavior.BehaviorTemplate?> {
-        return Pair(context.behaviorState, context.behaviorTemplate)
+    fun getBehaviorParams(context: IntentProcessContext): BehaviorParams? {
+        return context.behaviorParams
     }
 
     override fun shouldStoreToKnowledgeGraph(): Boolean = true

@@ -106,40 +106,9 @@ class DefaultChatCoordinator @Inject constructor(
             )
 
             // 7. 执行意图特定的预处理
+            // 注意：preprocess 现在不再返回 null，限制输出模式通过 LLM 处理
             val processedContext = processor.preprocess(initialContext)
-
-            // 如果返回 null，表示需要提前终止（如冷淡回复）
-            if (processedContext == null) {
-                // 获取冷淡回复
-                val coldResponse = (processor as? ChatIntentProcessor)?.getColdResponse() ?: "哼，不想理你..."
-                val coldMessageId = UUID.randomUUID().toString()
-                Log.d(TAG, "Cold response triggered: messageId=$coldMessageId")
-
-                // 保存冷淡回复日志
-                chatLogger.saveCompleteLog(
-                    messageId = coldMessageId,
-                    requestUrl = "local://cold-response",
-                    requestMethod = "LOCAL",
-                    requestBody = null,
-                    responseStatusCode = 200,
-                    responseBody = coldResponse,
-                    intentType = intentResult.intent,
-                    modelUsed = "local",
-                    processingTimeMs = 0,
-                    tokensUsed = 0,
-                    toolCalls = null,
-                    responseSummary = coldResponse,
-                    roundIndex = 0
-                )
-
-                return Result.success(
-                    Response.TextResponse(
-                        text = coldResponse,
-                        metadata = ResponseMetadata(intent = intentResult.intent),
-                        toolCalls = null
-                    )
-                )
-            }
+                ?: return Result.failure(IllegalStateException("Preprocess failed unexpectedly"))
 
             // 8. 获取角色
             val role = roleManager.getActiveRole()
@@ -162,11 +131,11 @@ class DefaultChatCoordinator @Inject constructor(
             val enabledTools = mcpManager.getEnabledToolDefinitions()
             val (userEmotion, botEmotion, emotionHistory) = processor.getEmotionData(processedContext)
 
-            // 获取行为状态数据
-            val (behaviorState, behaviorTemplate) = if (processor is ChatIntentProcessor) {
-                processor.getBehaviorData(processedContext)
+            // 获取行为参数
+            val behaviorParams = if (processor is ChatIntentProcessor) {
+                processor.getBehaviorParams(processedContext)
             } else {
-                Pair(null, null)
+                null
             }
 
             val request = GenerationRequest(
@@ -182,8 +151,8 @@ class DefaultChatCoordinator @Inject constructor(
                 userEmotionState = userEmotion,
                 botEmotionState = botEmotion,
                 emotionHistory = emotionHistory,
-                behaviorState = behaviorState,
-                behaviorTemplate = behaviorTemplate,
+                behaviorParams = behaviorParams,
+                botEmotionHistory = processedContext.botEmotionHistory,
                 messageId = botMessageId
             )
 

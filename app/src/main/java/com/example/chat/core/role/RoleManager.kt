@@ -25,7 +25,8 @@ data class BotRole(
     val defaultModel: ModelConfig,
     val promptTemplate: String,
     val mcpServers: List<MCPServerConfig>,
-    val isOfficialAccount: Boolean = false
+    val isOfficialAccount: Boolean = false,
+    val personalityConfigJson: String? = null  // 结构化人格配置 JSON
 )
 
 /**
@@ -183,7 +184,8 @@ data class RoleConfig(
     val defaultModel: ModelConfig = ModelConfig.create("openai"),
     val promptTemplate: String = "你是一个有帮助的AI助手。",
     val mcpServers: List<MCPServerConfig> = emptyList(),
-    val isOfficialAccount: Boolean = false
+    val isOfficialAccount: Boolean = false,
+    val personalityConfigJson: String? = null  // 结构化人格配置 JSON
 )
 
 /**

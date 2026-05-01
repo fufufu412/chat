@@ -1,5 +1,6 @@
 package com.example.chat.core.emotion.analyzer
 
+import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.manager.CrisisAction
 import com.example.chat.core.emotion.manager.CrisisDetectionResult
 import com.example.chat.core.emotion.manager.EmpathyConversationManager
@@ -13,8 +14,7 @@ import com.example.chat.core.emotion.model.EmotionCause
 import com.example.chat.core.emotion.model.EmotionTrend
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.UserEmotionState
-import com.example.chat.core.emotion.behavior.BotBehaviorState
-import com.example.chat.core.emotion.behavior.BehaviorTemplate
+import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.model.MemoryFragment
@@ -283,8 +283,12 @@ class EmotionContextBuilder @Inject constructor(
     }
 
     /**
-     * 构建包含行为状态的 System Prompt（新版）
-     * 将行为状态机的指导注入到 Prompt 中
+     * 构建包含行为参数的 System Prompt（新版）
+     * 将行为参数的指导注入到 Prompt 中
+     *
+     * 架构简化：
+     * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
+     * - 单一事实源：BotEmotionState
      */
     fun buildEmotionalSystemPromptWithBehavior(
         basePrompt: String,
@@ -293,8 +297,8 @@ class EmotionContextBuilder @Inject constructor(
         memoryFragments: List<MemoryFragment>,
         botEmotionState: BotEmotionState? = null,
         emotionHistory: UserEmotionHistory? = null,
-        behaviorState: BotBehaviorState? = null,
-        behaviorTemplate: BehaviorTemplate? = null
+        behaviorParams: BehaviorParams? = null,
+        botEmotionHistory: BotEmotionHistory? = null
     ): String {
         // 检测危机
         val crisisResult = CrisisDetectionResult.detect(userEmotionState.textPreview)
@@ -320,10 +324,16 @@ class EmotionContextBuilder @Inject constructor(
 
         val jsonContext = gson.toJson(emotionalContext)
 
-        // 构建行为指导（如果有行为状态）
-        val behaviorPrompt = if (behaviorState != null && behaviorTemplate != null) {
+        // 判断情绪是否已恢复（愤怒和悲伤都降低到阈值以下，且有未解决的负面事件）
+        val isEmotionRecovered = botEmotionState != null &&
+                                  botEmotionState.angerLevel < 0.5f &&
+                                  botEmotionState.sadnessLevel < 0.5f &&
+                                  botEmotionHistory?.hasUnresolvedNegativeEvents() == true
+
+        // 构建行为指导（如果有行为参数）
+        val behaviorPrompt = if (behaviorParams != null && botEmotionState != null) {
             val behaviorEngine = BehaviorExecutionEngine()
-            behaviorEngine.buildBehaviorPrompt(behaviorState, behaviorTemplate, userEmotionState)
+            behaviorEngine.buildBehaviorPrompt(behaviorParams, botEmotionState, userEmotionState, botEmotionHistory, isEmotionRecovered)
         } else ""
 
         // 组装最终的 prompt
@@ -351,7 +361,7 @@ class EmotionContextBuilder @Inject constructor(
 
             // 4. 以自然语言补充关键指导
             appendLine("【重要说明】")
-            if (behaviorState != null && behaviorState.isExpressive()) {
+            if (behaviorParams != null && (behaviorParams.coldness >= 0.5f || behaviorParams.melancholy >= 0.5f)) {
                 // 表达性状态：允许表达自己的情绪
                 appendLine("- 你可以适度表达自己的感受，但要自然、真实")
                 appendLine("- 不要过度倾诉，保持适度的自我表达")

@@ -123,7 +123,8 @@ class PersistentRoleManager @Inject constructor(
             defaultModel = modelConfig,
             promptTemplate = promptTemplate,
             mcpServers = emptyList(), // MCP servers not persisted yet
-            isOfficialAccount = isOfficialAccount
+            isOfficialAccount = isOfficialAccount,
+            personalityConfigJson = personalityConfigJson
         )
     }
 
@@ -136,6 +137,7 @@ class PersistentRoleManager @Inject constructor(
             personalityJson = gson.toJson(personality),
             promptTemplate = promptTemplate,
             modelConfigJson = gson.toJson(defaultModel),
+            personalityConfigJson = personalityConfigJson,
             isDefault = isDefault,
             isOfficialAccount = isOfficialAccount
         )
@@ -152,7 +154,8 @@ class PersistentRoleManager @Inject constructor(
             defaultModel = config.defaultModel,
             promptTemplate = config.promptTemplate,
             mcpServers = config.mcpServers,
-            isOfficialAccount = config.isOfficialAccount
+            isOfficialAccount = config.isOfficialAccount,
+            personalityConfigJson = config.personalityConfigJson
         )
 
         roles[role.id] = role
@@ -177,7 +180,8 @@ class PersistentRoleManager @Inject constructor(
             defaultModel = config.defaultModel,
             promptTemplate = config.promptTemplate,
             mcpServers = config.mcpServers,
-            isOfficialAccount = config.isOfficialAccount
+            isOfficialAccount = config.isOfficialAccount,
+            personalityConfigJson = config.personalityConfigJson
         )
 
         roles[roleId] = updated

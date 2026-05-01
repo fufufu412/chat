@@ -2,6 +2,8 @@
   <dictionary name="project">
     <words>
       <w>amap</w>
+      <w>dtend</w>
+      <w>dtstart</w>
       <w>jsonrpc</w>
     </words>
   </dictionary>

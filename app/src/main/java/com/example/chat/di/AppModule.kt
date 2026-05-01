@@ -22,11 +22,10 @@ import com.example.chat.core.emotion.manager.EmpathyConversationManager
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.memory.SlidingWindowMemory
-import com.example.chat.core.personality.BehaviorGuidelinesManager
 import com.example.chat.core.personality.PersonalityExamples
+import com.example.chat.core.personality.PersonalityParser
 import com.example.chat.core.personality.PersonalityPromptBuilder
 import com.example.chat.core.personality.PersonalityProfileBuilder
-import com.example.chat.core.personality.SpeakingStyleGuide
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.KnowledgeGraphExtractor
 import com.example.chat.core.memory.MemoryApiClient
@@ -224,10 +223,6 @@ object AppModule {
     // Personality
     @Provides
     @Singleton
-    fun provideSpeakingStyleGuide(): SpeakingStyleGuide = SpeakingStyleGuide()
-
-    @Provides
-    @Singleton
     fun providePersonalityExamples(
         exampleDao: ConversationExampleDao
     ): PersonalityExamples = PersonalityExamples(exampleDao)
@@ -241,16 +236,15 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideBehaviorGuidelinesManager(): BehaviorGuidelinesManager = BehaviorGuidelinesManager()
+    fun providePersonalityParser(): PersonalityParser = PersonalityParser()
 
     @Provides
     @Singleton
     fun providePersonalityPromptBuilder(
-        speakingStyleGuide: SpeakingStyleGuide,
         personalityExamples: PersonalityExamples,
         profileBuilder: PersonalityProfileBuilder,
-        behaviorGuidelinesManager: BehaviorGuidelinesManager
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(speakingStyleGuide, personalityExamples, profileBuilder, behaviorGuidelinesManager)
+        gson: Gson
+    ): PersonalityPromptBuilder = PersonalityPromptBuilder(personalityExamples, profileBuilder, gson)
 
     @Provides
     @Singleton
@@ -459,11 +453,12 @@ object AppModule {
         contextManager: ContextManager,
         slidingWindowMemory: SlidingWindowMemory,
         preferencesStorage: PreferencesStorage,
-        roleManager: RoleManager
+        roleManager: RoleManager,
+        personalityParser: PersonalityParser
     ): ChatIntentProcessor = ChatIntentProcessor(
         emotionAnalyzer, userEmotionHistory, botEmotionManager,
         behaviorStateMachine, contextManager, slidingWindowMemory,
-        preferencesStorage, roleManager
+        preferencesStorage, roleManager, personalityParser
     )
 
     // NonChatIntentProcessor - 非 CHAT 意图处理器

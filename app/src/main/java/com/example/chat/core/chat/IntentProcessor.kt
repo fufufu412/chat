@@ -1,10 +1,10 @@
 package com.example.chat.core.chat
 
 import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
-import com.example.chat.core.emotion.behavior.BotBehaviorState
-import com.example.chat.core.emotion.behavior.BehaviorTemplate
+import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ConversationContext
@@ -13,6 +13,10 @@ import com.example.chat.core.memory.Message
 /**
  * 意图处理上下文
  * 包含处理意图所需的所有数据
+ *
+ * 架构简化：
+ * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
+ * - 单一事实源：BotEmotionState
  */
 data class IntentProcessContext(
     val sessionId: String,
@@ -22,9 +26,10 @@ data class IntentProcessContext(
     val botEmotionState: BotEmotionState?,
     val emotionHistory: UserEmotionHistory?,
     val conversationContext: ConversationContext,
-    // 新增：行为状态相关
-    val behaviorState: BotBehaviorState? = null,
-    val behaviorTemplate: BehaviorTemplate? = null
+    // 行为参数（连续值，直接从情绪计算）
+    val behaviorParams: BehaviorParams? = null,
+    // Bot情感历史
+    val botEmotionHistory: BotEmotionHistory? = null
 )
 
 /**

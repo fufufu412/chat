@@ -215,6 +215,25 @@ class RoleConfigActivity : AppCompatActivity() {
 
         binding.recyclerContacts.layoutManager = LinearLayoutManager(this)
 
+        // RecyclerView 触摸监听 - 点击空白区域关闭展开项
+        binding.recyclerContacts.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean {
+                // 当手指按下时，检查是否点击在列表项之外
+                if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+                    val childView = rv.findChildViewUnder(e.x, e.y)
+                    if (childView == null) {
+                        // 点击了空白区域，关闭展开项
+                        (rv.adapter as? ContactsAdapter)?.closeCurrentSwiped()
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: android.view.MotionEvent) {}
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+
         // 初始化侧边栏
         setupSidebar()
 
@@ -668,21 +687,9 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun createNewRole() {
-        val newRole = roleManager.createRole(
-            RoleConfig(
-                name = "新角色",
-                description = "",
-                personality = Personality(
-                    traits = listOf(PersonalityTrait.EMPATHETIC),
-                    speakingStyle = SpeakingStyle.FRIENDLY,
-                    responseLength = ResponseLength.MEDIUM
-                ),
-                promptTemplate = "你是一个友好、活泼的AI助手。可以用可爱的方式与用户交流。"
-            )
-        )
-        contactCache.invalidate()
-        loadContactsForMessage()
-        Toast.makeText(this, "已创建新角色: ${newRole.name}", Toast.LENGTH_SHORT).show()
+        // 跳转到新的结构化配置界面创建角色
+        val intent = Intent(this, RolePersonalityConfigActivity::class.java)
+        startActivity(intent)
     }
 
     private fun showRoleOptionsMenu(view: View, role: BotRole) {
@@ -706,57 +713,10 @@ class RoleConfigActivity : AppCompatActivity() {
     }
 
     private fun showEditRoleDialog(role: BotRole) {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_edit_role, null)
-        val editName = dialogView.findViewById<TextInputEditText>(R.id.editRoleName)
-        val editDescription = dialogView.findViewById<TextInputEditText>(R.id.editRoleDescription)
-        val editPromptTemplate = dialogView.findViewById<TextInputEditText>(R.id.editPromptTemplate)
-        val imageAvatar = dialogView.findViewById<android.widget.ImageView>(R.id.imageRoleAvatar)
-        val btnSelectAvatar = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSelectAvatar)
-
-        editName.setText(role.name)
-        editDescription.setText(role.description)
-        editPromptTemplate.setText(role.promptTemplate)
-
-        // Load current avatar
-        val avatarPath = role.avatar
-        if (!avatarPath.isNullOrEmpty()) {
-            imageAvatar.load(java.io.File(avatarPath)) {
-                crossfade(true)
-                placeholder(R.drawable.icon)
-                error(R.drawable.icon)
-            }
-        }
-
-        // Avatar selection button click
-        btnSelectAvatar.setOnClickListener {
-            pendingAvatarRoleId = role.id
-            pendingAvatarImageView = imageAvatar
-            avatarPickerLauncher.launch("image/*")
-        }
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("编辑角色")
-            .setView(dialogView)
-            .setPositiveButton("保存") { _, _ ->
-                val updatedConfig = RoleConfig(
-                    id = role.id,
-                    name = editName.text.toString(),
-                    description = editDescription.text.toString(),
-                    personality = role.personality,
-                    promptTemplate = editPromptTemplate.text.toString(),
-                    defaultModel = role.defaultModel,
-                    avatar = pendingAvatarPath ?: role.avatar,
-                    skills = role.skills,
-                    mcpServers = role.mcpServers
-                )
-                roleManager.updateRole(role.id, updatedConfig)
-                contactCache.invalidate()
-                loadContactsForMessage()
-                Toast.makeText(this, "角色已保存", Toast.LENGTH_SHORT).show()
-                pendingAvatarPath = null
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        // 跳转到新的结构化配置界面
+        val intent = Intent(this, RolePersonalityConfigActivity::class.java)
+        intent.putExtra("role_id", role.id)
+        startActivity(intent)
     }
 
     private fun showDeleteRoleDialog(role: BotRole) {
@@ -774,6 +734,9 @@ class RoleConfigActivity : AppCompatActivity() {
             .show()
     }
 
+    // 当前展开的 ViewHolder，用于在滑动其他项时关闭
+    private var currentSwipedHolder: ContactsAdapter.ContactViewHolder? = null
+
     inner class ContactsAdapter(
         private val items: List<ContactListItem>
     ) : androidx.recyclerview.widget.RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -781,6 +744,25 @@ class RoleConfigActivity : AppCompatActivity() {
         private val viewTypeHeader = 0
         private val viewTypeContact = 1
         private val viewTypeOfficialAccount = 2
+
+        // 关闭当前展开的项
+        fun closeCurrentSwiped() {
+            currentSwipedHolder?.resetSwipe()
+            currentSwipedHolder = null
+        }
+
+        // 设置当前展开的项
+        fun setSwipedHolder(holder: ContactViewHolder) {
+            if (currentSwipedHolder != null && currentSwipedHolder != holder) {
+                currentSwipedHolder?.resetSwipe()
+            }
+            currentSwipedHolder = holder
+        }
+
+        // 清除展开状态
+        fun clearSwipedHolder() {
+            currentSwipedHolder = null
+        }
 
         override fun getItemViewType(position: Int): Int {
             return when (items[position]) {
@@ -836,9 +818,19 @@ class RoleConfigActivity : AppCompatActivity() {
         ) : RecyclerView.ViewHolder(binding.root) {
 
             private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+            private val swipeThreshold: Float  // 滑动阈值（编辑+删除各80dp）
+            private var isSwipedOpen = false
+            private var currentRole: BotRole? = null
+
+            init {
+                // 将 160dp 转换为像素
+                val density = itemView.context.resources.displayMetrics.density
+                swipeThreshold = 160f * density
+            }
 
             fun bind(item: ContactItem, showMessageInfo: Boolean = true) {
                 val role = item.role
+                currentRole = role
                 binding.textContactName.text = role.name
 
                 if (showMessageInfo) {
@@ -870,24 +862,130 @@ class RoleConfigActivity : AppCompatActivity() {
                     binding.imageAvatar.setImageResource(R.drawable.icon)
                 }
 
-                // Click to start chat
-                binding.root.setOnClickListener {
-                    // Save current role and start chat
-                    roleManager.setActiveRole(role.id)
-                    val intent = Intent(this@RoleConfigActivity, ChatActivity::class.java)
-                    startActivity(intent)
-                    overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
-                    // Delay finish to allow transition animation to properly start
-                    binding.root.postDelayed({
-                        finish()
-                    }, 100)
+                // 重置滑动状态
+                resetSwipeInternal()
+
+                // 设置滑动监听
+                setupSwipeGesture()
+
+                // 编辑按钮点击
+                binding.btnEdit.setOnClickListener {
+                    resetSwipe()
+                    showEditRoleDialog(role)
                 }
 
-                // Long press to show options
-                binding.root.setOnLongClickListener {
-                    showRoleOptionsMenu(it, role)
-                    true
+                // 删除按钮点击
+                binding.btnDelete.setOnClickListener {
+                    resetSwipe()
+                    showDeleteRoleDialog(role)
                 }
+            }
+
+            private fun setupSwipeGesture() {
+                var startX = 0f
+                var lastX = 0f
+                var isDragging = false
+
+                binding.foregroundContent.setOnTouchListener { view, event ->
+                    when (event.action) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            startX = event.rawX
+                            lastX = event.rawX
+                            isDragging = false
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val deltaX = event.rawX - lastX
+                            lastX = event.rawX
+
+                            if (Math.abs(deltaX) > 5) {
+                                isDragging = true
+                            }
+
+                            // 计算新的位置
+                            val currentTranslation = binding.foregroundContent.translationX
+                            val newTranslation = Math.max(-swipeThreshold, Math.min(0f, currentTranslation + deltaX))
+
+                            binding.foregroundContent.translationX = newTranslation
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            val currentTranslation = binding.foregroundContent.translationX
+
+                            // 根据最终位置决定状态
+                            when {
+                                // 向左滑超过一半阈值，展开
+                                currentTranslation < -swipeThreshold / 2 -> {
+                                    binding.foregroundContent.animate()
+                                        .translationX(-swipeThreshold)
+                                        .setDuration(150)
+                                        .start()
+                                    isSwipedOpen = true
+                                    // 通知 Adapter 当前项展开
+                                    val recyclerView = itemView.parent as? RecyclerView
+                                    (recyclerView?.adapter as? ContactsAdapter)?.setSwipedHolder(this)
+                                }
+                                // 向右滑或位置不够，收起
+                                else -> {
+                                    resetSwipe()
+                                }
+                            }
+
+                            // 如果没有拖动，处理点击事件
+                            if (!isDragging) {
+                                if (isSwipedOpen) {
+                                    resetSwipe()
+                                } else {
+                                    // 进入聊天
+                                    currentRole?.let { role ->
+                                        roleManager.setActiveRole(role.id)
+                                        val intent = Intent(this@RoleConfigActivity, ChatActivity::class.java)
+                                        startActivity(intent)
+                                        overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
+                                        binding.root.postDelayed({
+                                            finish()
+                                        }, 100)
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            // 取消时，根据当前位置决定状态
+                            if (binding.foregroundContent.translationX < -swipeThreshold / 2) {
+                                binding.foregroundContent.animate()
+                                    .translationX(-swipeThreshold)
+                                    .setDuration(150)
+                                    .start()
+                                isSwipedOpen = true
+                                val recyclerView = itemView.parent as? RecyclerView
+                                (recyclerView?.adapter as? ContactsAdapter)?.setSwipedHolder(this)
+                            } else {
+                                resetSwipe()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            }
+
+            // 内部重置方法，不通知 Adapter
+            private fun resetSwipeInternal() {
+                binding.foregroundContent.translationX = 0f
+                isSwipedOpen = false
+            }
+
+            // 公开的重置方法，供 Adapter 调用
+            fun resetSwipe() {
+                binding.foregroundContent.animate()
+                    .translationX(0f)
+                    .setDuration(150)
+                    .start()
+                isSwipedOpen = false
+                // 通过 parent 获取 RecyclerView 的 adapter
+                val recyclerView = itemView.parent as? RecyclerView
+                (recyclerView?.adapter as? ContactsAdapter)?.clearSwipedHolder()
             }
 
             private fun formatTime(timestamp: Long): String {
@@ -920,8 +1018,12 @@ class RoleConfigActivity : AppCompatActivity() {
                 // 使用折角纸片图标
                 binding.imageAvatar.setImageResource(R.drawable.ic_news_paper)
 
+                // 隐藏操作按钮（公众号不可编辑删除）
+                binding.backgroundActions.visibility = android.view.View.GONE
+                binding.foregroundContent.translationX = 0f
+
                 // Click to open official account chat
-                binding.root.setOnClickListener {
+                binding.foregroundContent.setOnClickListener {
                     val intent = Intent(this@RoleConfigActivity, OfficialAccountChatActivity::class.java)
                     intent.putExtra("role_id", item.roleId)
                     intent.putExtra("role_name", item.name)

@@ -1,149 +1,262 @@
 package com.example.chat.core.emotion.behavior
 
 import android.util.Log
+import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
-import com.example.chat.core.emotion.model.BotMood
-import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.personality.ParsedPersonality
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 /**
- * 行为状态机
+ * 行为状态管理器（简化版）
  *
  * 核心职责：
- * 1. 根据用户情感和Bot情绪决定当前行为状态
- * 2. 管理状态转换
- * 3. 提供当前状态的行为模板
+ * 1. 管理行为参数（单一事实源：BotEmotionState）
+ * 2. 提供非对称阻尼机制（模拟真实情绪变化）
+ * 3. 协调冷淡回复逻辑
+ *
+ * 架构简化：
+ * - 不再使用离散的 BehaviorState
+ * - 直接从情绪计算连续的行为参数
+ * - 非对称阻尼：负面触发快，恢复慢
+ *
+ * 情绪变化原则（与人类一致）：
+ * - 被骂 → 立刻生气（跳变，快）
+ * - 被安抚 → 慢慢恢复（渐变，慢）
  */
 @Singleton
 class BehaviorStateMachine @Inject constructor() {
 
     companion object {
         private const val TAG = "BehaviorStateMachine"
+
+        // 参数变化的最小间隔（毫秒）
+        private const val MIN_UPDATE_INTERVAL_MS = 3000L
+
+        // 非对称平滑系数
+        // 情绪激活（负面触发）：快
+        private const val ACTIVATION_FACTOR = 0.7f
+        // 情绪恢复（正面安抚）：慢
+        private const val RECOVERY_FACTOR = 0.25f
+
+        // 判断是否为"激活"的阈值（参数增加）
+        private const val ACTIVATION_THRESHOLD = 0.05f
     }
 
     /**
-     * 当前行为状态
+     * 当前行为参数
      */
-    private var currentState: BotBehaviorState = BotBehaviorState.NORMAL
+    private var currentParams: BehaviorParams = BehaviorParams()
 
     /**
-     * 上一次状态转换的原因
+     * 上次更新时间
      */
-    private var lastTransitionReason: String = ""
+    private var lastUpdateTime: Long = System.currentTimeMillis()
 
     /**
-     * 状态持续时间（消息数）
+     * 当前人格特质
      */
-    private var stateDuration: Int = 0
+    private var personality: ParsedPersonality = ParsedPersonality()
 
     /**
-     * 根据情感状态更新行为状态
+     * 设置人格特质
+     */
+    fun setPersonality(personality: ParsedPersonality) {
+        this.personality = personality
+        Log.d(TAG, "personality updated: ${personality.personalityType}, warmth=${personality.warmthLevel}")
+    }
+
+    /**
+     * 获取当前人格特质
+     */
+    fun getPersonality(): ParsedPersonality = personality
+
+    /**
+     * 更新行为参数
      *
-     * @param userEmotionState 用户情感状态
-     * @param botEmotionState Bot情绪状态
-     * @param consecutiveNegativeCount 连续负面消息数
+     * @param botEmotion Bot情绪状态（单一事实源）
+     * @param userEmotion 用户情感状态
      * @param hasCrisis 是否有危机
-     * @return 新的行为状态
+     * @return 更新后的行为参数
      */
-    fun updateState(
-        userEmotionState: UserEmotionState?,
-        botEmotionState: BotEmotionState?,
-        consecutiveNegativeCount: Int = 0,
+    fun updateParams(
+        botEmotion: BotEmotionState,
+        userEmotion: UserEmotionState? = null,
         hasCrisis: Boolean = false
-    ): BotBehaviorState {
-        val previousState = currentState
+    ): BehaviorParams {
+        val now = System.currentTimeMillis()
+        val timeSinceLastUpdate = now - lastUpdateTime
 
-        // 获取情感参数
-        val userEmotionType = userEmotionState?.emotionType
-        val userEmotionIntensity = userEmotionState?.intensity ?: 0f
-        val botMood = determineBotMood(botEmotionState)
-        val botMoodLevel = determineBotMoodLevel(botEmotionState)
-        val isDeescalating = userEmotionState?.trend?.name == "DEESCALATING"
-
-        // 匹配转换规则
-        val matchedRule = BehaviorTransitionRules.matchRule(
-            userEmotionType = userEmotionType,
-            userEmotionIntensity = userEmotionIntensity,
-            botMood = botMood,
-            botMoodLevel = botMoodLevel,
-            consecutiveNegativeCount = consecutiveNegativeCount,
-            hasCrisis = hasCrisis,
-            isDeescalating = isDeescalating
+        // 计算新的行为参数
+        val newParams = BehaviorParamsCalculator.calculate(
+            botEmotion = botEmotion,
+            userEmotion = userEmotion,
+            personality = personality,
+            hasCrisis = hasCrisis
         )
 
-        // 应用转换
-        if (matchedRule != null) {
-            currentState = matchedRule.targetState
-            lastTransitionReason = matchedRule.description
-            stateDuration = 0
-
-            if (previousState != currentState) {
-                Log.d(TAG, "状态转换: $previousState -> $currentState (${matchedRule.description})")
-            }
+        // 应用平滑处理（防止参数突变）
+        currentParams = if (timeSinceLastUpdate < MIN_UPDATE_INTERVAL_MS) {
+            smoothParams(currentParams, newParams)
         } else {
-            // 没有匹配规则，保持当前状态
-            stateDuration++
+            newParams
         }
 
-        return currentState
+        lastUpdateTime = now
+
+        Log.d(TAG, "params updated: warmth=${String.format("%.2f", currentParams.warmth)}, " +
+                "coldness=${String.format("%.2f", currentParams.coldness)}, " +
+                "desc=${currentParams.behaviorDescription}")
+
+        return currentParams
     }
 
     /**
-     * 获取当前行为状态
+     * 获取当前行为参数
      */
-    fun getCurrentState(): BotBehaviorState = currentState
+    fun getCurrentParams(): BehaviorParams = currentParams
 
     /**
-     * 获取当前行为模板
+     * 检查是否应该使用冷淡回复
+     * @deprecated 使用 isRestrictedOutputMode 替代，不再跳过LLM
      */
-    fun getCurrentTemplate(): BehaviorTemplate {
-        return BehaviorTemplate.get(currentState)
+    @Deprecated("Use isRestrictedOutputMode instead")
+    fun shouldUseColdResponse(): Boolean = currentParams.isRestrictedOutputMode
+
+    /**
+     * 检查是否处于限制输出模式
+     */
+    fun isRestrictedOutputMode(): Boolean = currentParams.isRestrictedOutputMode
+
+    /**
+     * 平滑参数变化（非对称阻尼）
+     *
+     * 核心原则：
+     * - 负面触发（coldness/melancholy 增加）：快，模拟真实情绪反应
+     * - 情绪恢复（coldness/melancholy 减少）：慢，需要持续安抚
+     * - 正面情绪（warmth/playfulness）：正常平滑
+     */
+    private fun smoothParams(old: BehaviorParams, new: BehaviorParams): BehaviorParams {
+        return BehaviorParams(
+            warmth = smoothValueAsymmetric(
+                old.warmth, new.warmth,
+                isNegativeParam = false
+            ),
+            coldness = smoothValueAsymmetric(
+                old.coldness, new.coldness,
+                isNegativeParam = true  // 冷淡是负面参数，增加要快
+            ),
+            playfulness = smoothValueAsymmetric(
+                old.playfulness, new.playfulness,
+                isNegativeParam = false
+            ),
+            melancholy = smoothValueAsymmetric(
+                old.melancholy, new.melancholy,
+                isNegativeParam = true  // 忧郁是负面参数，增加要快
+            ),
+            proactiveness = smoothValueAsymmetric(
+                old.proactiveness, new.proactiveness,
+                isNegativeParam = false
+            ),
+            vulnerability = smoothValueAsymmetric(
+                old.vulnerability, new.vulnerability,
+                isNegativeParam = false
+            ),
+            lengthPreference = new.lengthPreference, // 离散值不平滑
+            emojiFrequency = smoothValueAsymmetric(
+                old.emojiFrequency, new.emojiFrequency,
+                isNegativeParam = false
+            ),
+            responseDelayMs = new.responseDelayMs,
+            isRestrictedOutputMode = new.isRestrictedOutputMode,
+            isProtectiveMode = new.isProtectiveMode,
+            behaviorDescription = new.behaviorDescription
+        )
     }
 
     /**
-     * 获取状态转换原因
+     * 非对称平滑单个值
+     *
+     * @param old 当前值
+     * @param new 目标值
+     * @param isNegativeParam 是否为负面参数（如 coldness, melancholy）
+     * @return 平滑后的值
      */
-    fun getLastTransitionReason(): String = lastTransitionReason
+    private fun smoothValueAsymmetric(old: Float, new: Float, isNegativeParam: Boolean): Float {
+        val delta = new - old
+
+        // 变化太小，直接返回
+        if (abs(delta) < 0.01f) return new
+
+        val factor = when {
+            isNegativeParam -> {
+                // 负面参数（coldness, melancholy）
+                if (delta > 0) {
+                    // 增加（被触发）：快
+                    ACTIVATION_FACTOR
+                } else {
+                    // 减少（恢复）：慢
+                    RECOVERY_FACTOR
+                }
+            }
+            else -> {
+                // 正面参数（warmth, playfulness）
+                if (delta > 0) {
+                    // 增加：正常偏快
+                    ACTIVATION_FACTOR * 0.8f
+                } else {
+                    // 减少：正常偏慢
+                    RECOVERY_FACTOR * 1.2f
+                }
+            }
+        }
+
+        return old + delta * factor
+    }
 
     /**
-     * 重置为正常状态
+     * 平滑单个值（对称版本，已废弃）
+     * @deprecated 使用 smoothValueAsymmetric 替代
+     */
+    @Deprecated("Use smoothValueAsymmetric instead")
+    private fun smoothValue(old: Float, new: Float): Float {
+        return old + (new - old) * RECOVERY_FACTOR
+    }
+
+    /**
+     * 重置为默认状态
      */
     fun reset() {
-        currentState = BotBehaviorState.NORMAL
-        lastTransitionReason = ""
-        stateDuration = 0
+        currentParams = BehaviorParams()
+        lastUpdateTime = System.currentTimeMillis()
     }
 
-    /**
-     * 确定Bot的主导心情
-     */
-    private fun determineBotMood(botEmotionState: BotEmotionState?): BotMood? {
-        if (botEmotionState == null) return null
+    // ========== 兼容旧接口 ==========
 
+    /**
+     * 获取当前行为状态（兼容旧代码）
+     * @deprecated 使用 getCurrentParams() 替代
+     */
+    @Deprecated("Use getCurrentParams() instead", ReplaceWith("getCurrentParams()"))
+    fun getCurrentState(): BotBehaviorState {
         return when {
-            botEmotionState.angerLevel >= 0.5f -> BotMood.ANGRY
-            botEmotionState.sadnessLevel >= 0.5f -> BotMood.SAD
-            botEmotionState.lonelinessLevel >= 0.5f -> BotMood.LONELY
-            botEmotionState.anxietyLevel >= 0.5f -> BotMood.ANXIOUS
-            botEmotionState.joyLevel >= 0.5f -> BotMood.HAPPY
-            else -> BotMood.NEUTRAL
+            currentParams.isProtectiveMode -> BotBehaviorState.PROTECTIVE
+            currentParams.coldness >= 0.7f -> BotBehaviorState.COLD_DISTANT
+            currentParams.melancholy >= 0.6f -> BotBehaviorState.MELANCHOLY
+            currentParams.playfulness >= 0.6f -> BotBehaviorState.PLAYFUL
+            currentParams.warmth >= 0.7f -> BotBehaviorState.WARM_SUPPORTIVE
+            else -> BotBehaviorState.NORMAL
         }
     }
 
     /**
-     * 确定Bot心情强度
+     * 获取当前行为模板（兼容旧代码）
+     * @deprecated 使用 getCurrentParams() 替代
      */
-    private fun determineBotMoodLevel(botEmotionState: BotEmotionState?): Float {
-        if (botEmotionState == null) return 0f
-
-        return maxOf(
-            botEmotionState.angerLevel,
-            botEmotionState.sadnessLevel,
-            botEmotionState.lonelinessLevel,
-            botEmotionState.anxietyLevel,
-            botEmotionState.joyLevel
-        )
+    @Deprecated("Use getCurrentParams() instead", ReplaceWith("getCurrentParams()"))
+    fun getCurrentTemplate(): BehaviorTemplate {
+        return BehaviorTemplate.generate(getCurrentState(), personality)
     }
 }

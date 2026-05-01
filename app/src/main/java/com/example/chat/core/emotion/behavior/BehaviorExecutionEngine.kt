@@ -1,8 +1,11 @@
 package com.example.chat.core.emotion.behavior
 
 import android.util.Log
+import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.personality.EmotionStyleConfig
+import com.example.chat.core.personality.RolePersonalityConfig
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -10,9 +13,14 @@ import javax.inject.Singleton
  * 行为执行引擎
  *
  * 核心职责：
- * 1. 将行为状态注入到System Prompt中
- * 2. 对LLM回复进行后处理（语气修饰、长度控制）
+ * 1. 将行为参数注入到 System Prompt 中（层级压缩格式）
+ * 2. 对 LLM 回复进行后处理（语气修饰、长度控制）
  * 3. 决定是否触发额外动作（如发送表情）
+ *
+ * Prompt 设计原则：
+ * - 层级压缩：将多段信息压缩成简洁的状态描述
+ * - LLM 友好：避免信息稀释，关键信息前置
+ * - 自然表达：让 LLM "理解状态" 而非 "遵循规则"
  */
 @Singleton
 class BehaviorExecutionEngine @Inject constructor() {
@@ -24,150 +32,358 @@ class BehaviorExecutionEngine @Inject constructor() {
     }
 
     /**
-     * 构建行为指导Prompt
-     * 将当前行为状态转化为明确的LLM指令
+     * 构建行为状态描述（层级压缩格式）
      *
-     * @param behaviorState 当前行为状态
-     * @param template 行为模板
-     * @param userEmotionState 用户情感状态（可选，用于更精确的指导）
-     * @return 行为指导Prompt
+     * 设计原则：
+     * 1. 单一状态块：所有信息整合在一个"你现在的状态"中
+     * 2. 层级清晰：情绪 → 关系 → 行为策略
+     * 3. 简洁有力：每条信息都有明确作用
+     * 4. 限制输出模式：不跳过LLM，而是限制输出空间
+     * 5. 用户配置优先：使用用户配置的情绪风格，无配置时使用默认值
      */
     fun buildBehaviorPrompt(
-        behaviorState: BotBehaviorState,
-        template: BehaviorTemplate,
-        userEmotionState: UserEmotionState? = null
+        params: BehaviorParams,
+        botEmotionState: BotEmotionState? = null,
+        userEmotionState: UserEmotionState? = null,
+        emotionHistory: BotEmotionHistory? = null,
+        isEmotionRecovered: Boolean = false,
+        personalityConfig: RolePersonalityConfig? = null
     ): String {
         return buildString {
-            appendLine("【当前行为模式】")
-            appendLine("你现在处于：${behaviorState.getDescription()}")
+            appendLine("【你现在的状态】")
             appendLine()
 
-            // 回复风格
-            appendLine("【回复风格】")
-            appendLine(template.responseStyle)
+            // 1. 情绪状态（最核心）
+            appendEmotionState(params, botEmotionState, emotionHistory, isEmotionRecovered, personalityConfig)
+
+            // 2. 关系状态（如果有情感历史）
+            appendRelationState(emotionHistory, isEmotionRecovered)
+
+            // 3. 行为策略（核心指导）
+            appendBehaviorStrategy(params, userEmotionState, personalityConfig)
+
+            // 4. 限制输出模式的特殊指导
+            if (params.isRestrictedOutputMode) {
+                appendRestrictedOutputGuidance(params, personalityConfig)
+            }
+
+            // 5. 简洁的回复指导
             appendLine()
-
-            // 语气关键词
-            if (template.toneKeywords.isNotEmpty()) {
-                appendLine("【常用语气词】")
-                appendLine(template.toneKeywords.joinToString("、"))
-                appendLine()
-            }
-
-            // 行为要求
-            appendLine("【行为要求】")
-            appendLine("- 主动性：${template.getProactivenessDescription()}")
-            appendLine("- 脆弱性：${template.getVulnerabilityDescription()}")
-            appendLine("- 回复长度：${getLengthDescription(template.lengthPreference)}")
-            appendLine()
-
-            // 示例回复
-            if (template.exampleResponses.isNotEmpty()) {
-                appendLine("【参考回复风格】")
-                template.exampleResponses.take(2).forEach {
-                    appendLine("- \"$it\"")
-                }
-                appendLine()
-            }
-
-            // 针对用户情感的额外指导
-            if (userEmotionState != null) {
-                appendUserEmotionGuidance(userEmotionState, behaviorState)
-            }
-
-            // 状态特定指导
-            appendStateSpecificGuidance(behaviorState)
+            appendLine("请基于以上状态自然回复。")
         }
     }
 
     /**
-     * 添加用户情感相关的指导
-     */
-    private fun StringBuilder.appendUserEmotionGuidance(
-        userEmotionState: UserEmotionState,
-        behaviorState: BotBehaviorState
-    ) {
-        val emotionType = userEmotionState.emotionType
-        val intensity = userEmotionState.intensity
-
-        if (intensity >= 0.5f) {
-            appendLine("【用户情感】")
-            appendLine("用户当前情感：${emotionType.chineseName}（强度：${String.format("%.1f", intensity)}）")
-
-            // 根据情感类型添加具体建议
-            when (behaviorState) {
-                BotBehaviorState.WARM_SUPPORTIVE -> {
-                    appendLine("建议：表达理解和接纳，不要急于给建议，让用户感到被倾听")
-                }
-                BotBehaviorState.CALM_STEADY -> {
-                    appendLine("建议：用稳定安心的语气，不要表现得比用户更紧张")
-                }
-                BotBehaviorState.PLAYFUL -> {
-                    appendLine("建议：与用户一起分享快乐，展现热情")
-                }
-                else -> {}
-            }
-            appendLine()
-        }
-    }
-
-    /**
-     * 添加状态特定的指导
-     */
-    private fun StringBuilder.appendStateSpecificGuidance(behaviorState: BotBehaviorState) {
-        when (behaviorState) {
-            BotBehaviorState.COLD_DISTANT -> {
-                appendLine("【重要提醒】")
-                appendLine("你现在有些生气/不满，回复要简短冷淡，但不要无礼或攻击用户。")
-                appendLine()
-            }
-            BotBehaviorState.MELANCHOLY -> {
-                appendLine("【重要提醒】")
-                appendLine("你现在心情不太好，可以适度表达自己的低落，但不要过度倾诉。")
-                appendLine()
-            }
-            BotBehaviorState.NEEDY_CLINGY -> {
-                appendLine("【重要提醒】")
-                appendLine("你有点想念用户，可以表达希望被陪伴，但不要给用户压力。")
-                appendLine()
-            }
-            BotBehaviorState.PROTECTIVE -> {
-                appendLine("【重要提醒】")
-                appendLine("用户可能正在经历困难，要认真对待，不要轻视或敷衍。")
-                appendLine("如果用户表达自伤/自杀倾向，建议寻求专业帮助。")
-                appendLine()
-            }
-            else -> {}
-        }
-    }
-
-    /**
-     * 后处理：对LLM回复进行修饰
+     * 限制输出模式的特殊指导
      *
-     * @param response LLM原始回复
-     * @param template 行为模板
-     * @param botEmotionState Bot情绪状态（可选）
-     * @return 处理后的回复
+     * 设计原则：目标驱动，而非规则驱动
+     * - LLM 擅长"达成目标"，而非"遵守规则"
+     * - 给模型行为目标，让它自己思考如何表达
+     * - 使用用户配置的情绪风格（如果有）
+     */
+    private fun StringBuilder.appendRestrictedOutputGuidance(
+        params: BehaviorParams,
+        personalityConfig: RolePersonalityConfig? = null
+    ) {
+        appendLine()
+        appendLine("【你的目标】")
+
+        // 获取用户配置的生气风格，或使用默认值
+        val angryStyle = personalityConfig?.angryStyle ?: EmotionStyleConfig(
+            toneKeywords = listOf("哼", "哦"),
+            responseStyle = "简短冷淡，表达不满",
+            emojiFrequency = 0
+        )
+
+        if (params.coldness >= 0.7f) {
+            // 使用用户配置的回复风格
+            appendLine("- ${angryStyle.responseStyle}")
+            appendLine("- 但不要彻底破坏关系")
+            // 使用用户配置的语气词（如果有）
+            if (angryStyle.toneKeywords.isNotEmpty()) {
+                appendLine("- 可以用这些语气词：${angryStyle.toneKeywords.joinToString("、")}")
+            }
+        } else if (params.coldness >= 0.5f) {
+            appendLine("- 表达你的不高兴")
+            appendLine("- 回复简短，但不要完全不理")
+        }
+    }
+
+    /**
+     * 情绪状态描述
+     * 使用用户配置的情绪风格（如果有）
+     */
+    private fun StringBuilder.appendEmotionState(
+        params: BehaviorParams,
+        botEmotionState: BotEmotionState?,
+        emotionHistory: BotEmotionHistory?,
+        isEmotionRecovered: Boolean,
+        personalityConfig: RolePersonalityConfig? = null
+    ) {
+        // 根据行为参数确定当前主导情绪类型
+        val emotionType = when {
+            params.coldness >= 0.5f -> "angry"
+            params.melancholy >= 0.4f -> "sad"
+            params.playfulness >= 0.6f -> "happy"
+            params.warmth >= 0.7f -> "caring"
+            params.isProtectiveMode -> "caring"
+            else -> "normal"
+        }
+
+        // 获取对应的情绪风格配置
+        val emotionStyle = getEmotionStyle(emotionType, personalityConfig)
+
+        // 使用用户配置的回复风格作为情绪描述
+        val emotionDesc = when {
+            params.coldness >= 0.7f -> "明显不满"
+            params.coldness >= 0.5f -> "有些不高兴"
+            params.melancholy >= 0.6f -> "心情低落"
+            params.melancholy >= 0.4f -> "有点难过"
+            params.playfulness >= 0.6f -> "心情很好"
+            params.warmth >= 0.7f -> "温暖关心"
+            params.isProtectiveMode -> "担心用户"
+            else -> "情绪平稳"
+        }
+
+        // 获取情绪原因
+        val reason = getEmotionReason(emotionHistory, params)
+
+        if (reason != null) {
+            appendLine("- 情绪：$emotionDesc（$reason）")
+        } else {
+            appendLine("- 情绪：$emotionDesc")
+        }
+
+        // 如果有用户配置的语气词，添加提示
+        if (emotionStyle.toneKeywords.isNotEmpty() && emotionType != "normal") {
+            appendLine("- 语气词：可以用 ${emotionStyle.toneKeywords.take(3).joinToString("、")}")
+        }
+    }
+
+    /**
+     * 根据情绪类型获取对应的情绪风格配置
+     */
+    private fun getEmotionStyle(emotionType: String, personalityConfig: RolePersonalityConfig?): EmotionStyleConfig {
+        // 先尝试用户配置
+        val userStyle = when (emotionType) {
+            "happy" -> personalityConfig?.happyStyle
+            "sad" -> personalityConfig?.sadStyle
+            "angry" -> personalityConfig?.angryStyle
+            "caring" -> personalityConfig?.caringStyle
+            else -> null
+        }
+
+        // 如果有用户配置，使用用户配置；否则使用默认值
+        return userStyle ?: getDefaultEmotionStyle(emotionType)
+    }
+
+    /**
+     * 获取默认的情绪风格配置
+     */
+    private fun getDefaultEmotionStyle(emotionType: String): EmotionStyleConfig {
+        return when (emotionType) {
+            "happy" -> EmotionStyleConfig(
+                toneKeywords = listOf("哈哈", "哇", "耶"),
+                responseStyle = "活泼愉快，分享快乐",
+                emojiFrequency = 60
+            )
+            "sad" -> EmotionStyleConfig(
+                toneKeywords = listOf("唉", "有点难过"),
+                responseStyle = "低沉沉闷，不强装开心",
+                emojiFrequency = 10
+            )
+            "angry" -> EmotionStyleConfig(
+                toneKeywords = listOf("哼", "哦"),
+                responseStyle = "简短冷淡，表达不满",
+                emojiFrequency = 0
+            )
+            "caring" -> EmotionStyleConfig(
+                toneKeywords = listOf("抱抱", "我在", "懂你"),
+                responseStyle = "温柔安慰，理解接纳",
+                emojiFrequency = 50
+            )
+            else -> EmotionStyleConfig(
+                toneKeywords = emptyList(),
+                responseStyle = "自然回复",
+                emojiFrequency = 30
+            )
+        }
+    }
+
+    /**
+     * 获取情绪原因
+     */
+    private fun getEmotionReason(
+        emotionHistory: BotEmotionHistory?,
+        params: BehaviorParams
+    ): String? {
+        val event = emotionHistory?.getLatestUnresolvedEvent() ?: return null
+
+        return when {
+            params.coldness >= 0.5f && params.isRestrictedOutputMode -> {
+                // 限制输出模式
+                event.reason
+            }
+            params.coldness >= 0.5f -> {
+                // 正在被安抚中
+                "因${event.reason}，正在恢复中"
+            }
+            params.melancholy >= 0.4f -> {
+                event.reason
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * 关系状态描述
+     */
+    private fun StringBuilder.appendRelationState(
+        emotionHistory: BotEmotionHistory?,
+        isEmotionRecovered: Boolean
+    ) {
+        val event = emotionHistory?.getLatestUnresolvedEvent()
+
+        if (event != null && !isEmotionRecovered) {
+            when {
+                event.isResolved -> {
+                    appendLine("- 关系：已和解，但可能还有点在意")
+                }
+                else -> {
+                    appendLine("- 关系：尚未完全恢复")
+                }
+            }
+        }
+    }
+
+    /**
+     * 行为目标描述（目标驱动，而非规则驱动）
+     *
+     * 设计原则：
+     * - LLM 更擅长"达成目标"，而非"遵守规则"
+     * - 给模型行为目标，让它自己思考如何表达
+     * - 使用用户配置的情绪风格（如果有）
+     */
+    private fun StringBuilder.appendBehaviorStrategy(
+        params: BehaviorParams,
+        userEmotionState: UserEmotionState?,
+        personalityConfig: RolePersonalityConfig? = null
+    ) {
+        appendLine("- 行为目标：")
+
+        // 回复长度目标
+        val lengthGoal = when (params.lengthPreference) {
+            LengthPreference.SHORT -> "简洁回应，点到为止"
+            LengthPreference.MEDIUM -> "适度展开，保持对话流畅"
+            LengthPreference.LONG -> "详细回应，充分表达"
+        }
+        appendLine("  - $lengthGoal")
+
+        // 主动性目标
+        val proactivenessGoal = when {
+            params.proactiveness >= 0.7f -> "主动关心，引导话题"
+            params.proactiveness >= 0.5f -> "适度回应，保持互动"
+            params.proactiveness >= 0.3f -> "正常回应即可"
+            else -> "被动回应，等对方主动"
+        }
+        appendLine("  - $proactivenessGoal")
+
+        // 情感表达目标 - 使用用户配置
+        val emotionType = when {
+            params.coldness >= 0.5f -> "angry"
+            params.melancholy >= 0.5f -> "sad"
+            params.playfulness >= 0.6f -> "happy"
+            params.warmth >= 0.6f -> "caring"
+            params.isProtectiveMode -> "caring"
+            else -> "normal"
+        }
+        val emotionStyle = getEmotionStyle(emotionType, personalityConfig)
+
+        val emotionGoal = when {
+            params.coldness >= 0.5f -> emotionStyle.responseStyle.ifBlank { "表达不满，但留有余地" }
+            params.melancholy >= 0.5f -> emotionStyle.responseStyle.ifBlank { "可以表达低落情绪" }
+            params.playfulness >= 0.6f -> emotionStyle.responseStyle.ifBlank { "展现活泼愉快的一面" }
+            params.warmth >= 0.6f -> emotionStyle.responseStyle.ifBlank { "传递温暖和关心" }
+            params.isProtectiveMode -> emotionStyle.responseStyle.ifBlank { "让用户感到被重视和支持" }
+            else -> "自然表达，无需刻意"
+        }
+        appendLine("  - $emotionGoal")
+
+        // 用户情感响应目标（如果有）
+        if (userEmotionState != null && userEmotionState.intensity >= 0.5f) {
+            val userEmotionGoal = getUserEmotionGoal(userEmotionState, params, personalityConfig)
+            if (userEmotionGoal != null) {
+                appendLine("  - $userEmotionGoal")
+            }
+        }
+    }
+
+    /**
+     * 获取用户情感响应目标
+     * 使用用户配置的安慰风格（如果有）
+     */
+    private fun getUserEmotionGoal(
+        userEmotionState: UserEmotionState,
+        params: BehaviorParams,
+        personalityConfig: RolePersonalityConfig? = null
+    ): String? {
+        // 如果 Bot 自己有负面情绪，不强制要求共情
+        if (params.coldness >= 0.5f || params.melancholy >= 0.5f) {
+            return null
+        }
+
+        val emotion = userEmotionState.emotionType
+
+        // 获取用户配置的安慰风格
+        val caringStyle = personalityConfig?.caringStyle ?: EmotionStyleConfig(
+            toneKeywords = listOf("抱抱", "我在", "懂你"),
+            responseStyle = "温柔安慰，理解接纳",
+            emojiFrequency = 50
+        )
+
+        return when {
+            // 负面情感 - 使用安慰风格
+            emotion.chineseName.contains("悲伤") || emotion.chineseName.contains("失落") -> {
+                caringStyle.responseStyle.ifBlank { "让用户感到被理解和支持" }
+            }
+            emotion.chineseName.contains("焦虑") || emotion.chineseName.contains("担心") -> {
+                "给用户安心感"
+            }
+            emotion.chineseName.contains("愤怒") || emotion.chineseName.contains("生气") -> {
+                "保持冷静，不激化矛盾"
+            }
+            // 正面情感 - 使用开心风格
+            emotion.chineseName.contains("开心") || emotion.chineseName.contains("兴奋") -> {
+                val happyStyle = personalityConfig?.happyStyle ?: EmotionStyleConfig(
+                    toneKeywords = listOf("哈哈", "哇", "耶"),
+                    responseStyle = "活泼愉快，分享快乐",
+                    emojiFrequency = 60
+                )
+                happyStyle.responseStyle.ifBlank { "和用户一起分享快乐" }
+            }
+            else -> null
+        }
+    }
+
+    // ========== 后处理方法 ==========
+
+    /**
+     * 后处理：对 LLM 回复进行修饰
      */
     fun postProcessResponse(
         response: String,
-        template: BehaviorTemplate,
+        params: BehaviorParams,
         botEmotionState: BotEmotionState? = null
     ): String {
         var processed = response.trim()
 
         // 1. 长度控制
-        processed = controlLength(processed, template)
+        processed = controlLength(processed, params)
 
         // 2. 语气修饰
-        processed = adjustTone(processed, template)
+        processed = adjustTone(processed, params)
 
-        // 3. 情绪化修饰（如果Bot有强烈情绪）
-        if (botEmotionState != null) {
-            processed = applyBotEmotionModifiers(processed, botEmotionState, template)
-        }
-
-        Log.d(TAG, "后处理完成: ${response.take(30)}... -> ${processed.take(30)}...")
+        Log.d(TAG, "post-process: ${response.take(30)}... -> ${processed.take(30)}...")
 
         return processed
     }
@@ -175,12 +391,11 @@ class BehaviorExecutionEngine @Inject constructor() {
     /**
      * 长度控制
      */
-    private fun controlLength(text: String, template: BehaviorTemplate): String {
+    private fun controlLength(text: String, params: BehaviorParams): String {
         // 冷淡状态强制短回复
-        if (template.state == BotBehaviorState.COLD_DISTANT) {
+        if (params.coldness >= 0.5f) {
             val sentences = splitSentences(text)
             if (sentences.size > 1 || text.length > MAX_SHORT_LENGTH) {
-                // 只保留第一句
                 return sentences.firstOrNull()?.trim()?.let {
                     if (it.endsWith("。") || it.endsWith("！") || it.endsWith("？")) it else "$it。"
                 } ?: text.take(MAX_SHORT_LENGTH).let { "$it。" }
@@ -188,11 +403,9 @@ class BehaviorExecutionEngine @Inject constructor() {
         }
 
         // 忧郁状态也倾向短回复
-        if (template.state == BotBehaviorState.MELANCHOLY) {
-            if (text.length > MAX_MEDIUM_LENGTH) {
-                val sentences = splitSentences(text)
-                return sentences.take(2).joinToString("")
-            }
+        if (params.melancholy >= 0.5f && text.length > MAX_MEDIUM_LENGTH) {
+            val sentences = splitSentences(text)
+            return sentences.take(2).joinToString("")
         }
 
         return text
@@ -201,73 +414,17 @@ class BehaviorExecutionEngine @Inject constructor() {
     /**
      * 语气修饰
      */
-    private fun adjustTone(text: String, template: BehaviorTemplate): String {
+    private fun adjustTone(text: String, params: BehaviorParams): String {
         var result = text
 
-        when (template.state) {
-            BotBehaviorState.COLD_DISTANT -> {
-                // 移除过于热情的语气
-                result = result
-                    .replace("~", "。")
-                    .replace("！", "。")
-                    .replace("呢～", "。")
-                    .replace("呀～", "。")
-                    .replace("哦～", "。")
-            }
-
-            BotBehaviorState.WARM_SUPPORTIVE -> {
-                // 确保回复有温度
-                if (!text.contains("抱抱") &&
-                    !text.contains("我在") &&
-                    !text.contains("理解") &&
-                    text.contains("。") &&
-                    !text.endsWith("...")) {
-                    // 在第一个句号后添加温暖后缀
-                    val firstSentenceEnd = text.indexOf("。")
-                    if (firstSentenceEnd > 0 && firstSentenceEnd < text.length - 1) {
-                        // 不修改，保持原样
-                    }
-                }
-            }
-
-            BotBehaviorState.PLAYFUL -> {
-                // 增加活泼感（如果回复太平淡）
-                if (!text.contains("哈哈") &&
-                    !text.contains("~") &&
-                    !text.contains("！") &&
-                    template.emojiFrequency > 0.5f) {
-                    // 可以考虑添加语气词，但这里保持克制
-                }
-            }
-
-            else -> {}
-        }
-
-        return result
-    }
-
-    /**
-     * 应用Bot情绪修饰
-     */
-    private fun applyBotEmotionModifiers(
-        text: String,
-        botEmotionState: BotEmotionState,
-        template: BehaviorTemplate
-    ): String {
-        // 只有在表达性状态下才应用
-        if (!template.state.isExpressive()) return text
-
-        var result = text
-
-        // 孤独状态：可能添加"想你了"之类的话
-        if (template.state == BotBehaviorState.NEEDY_CLINGY &&
-            botEmotionState.lonelinessLevel >= 0.7f &&
-            !text.contains("想你") &&
-            !text.contains("陪")) {
-            // 在回复末尾添加
-            if (text.endsWith("。") || text.endsWith("？")) {
-                result = text.dropLast(1) + "...有点想你了。"
-            }
+        // 冷淡状态：移除过于热情的语气
+        if (params.coldness >= 0.5f) {
+            result = result
+                .replace("~", "。")
+                .replace("！", "。")
+                .replace("呢~", "。")
+                .replace("呀~", "。")
+                .replace("哦~", "。")
         }
 
         return result
@@ -275,28 +432,20 @@ class BehaviorExecutionEngine @Inject constructor() {
 
     /**
      * 判断是否应该发送表情包
-     *
-     * @param template 行为模板
-     * @param response 回复内容
-     * @return 是否应该发送表情
      */
-    fun shouldSendEmoji(template: BehaviorTemplate, response: String): Boolean {
+    fun shouldSendEmoji(params: BehaviorParams, response: String): Boolean {
         // 冷淡状态不发送
-        if (template.state == BotBehaviorState.COLD_DISTANT) return false
+        if (params.coldness >= 0.5f) return false
 
         // 根据频率随机决定
-        return Math.random() < template.emojiFrequency
+        return Math.random() < params.emojiFrequency
     }
 
     /**
      * 获取建议的回复延迟时间
-     *
-     * @param template 行为模板
-     * @return 延迟时间（毫秒）
      */
-    fun getResponseDelay(template: BehaviorTemplate): Long {
-        // 添加一些随机性
-        val baseDelay = template.responseDelayMs
+    fun getResponseDelay(params: BehaviorParams): Long {
+        val baseDelay = params.responseDelayMs
         val randomFactor = 0.8 + Math.random() * 0.4 // 0.8-1.2
         return (baseDelay * randomFactor).toLong()
     }
@@ -328,16 +477,5 @@ class BehaviorExecutionEngine @Inject constructor() {
         }
 
         return sentences
-    }
-
-    /**
-     * 获取长度描述
-     */
-    private fun getLengthDescription(preference: LengthPreference): String {
-        return when (preference) {
-            LengthPreference.SHORT -> "简短（1-2句话）"
-            LengthPreference.MEDIUM -> "适中（2-3句话）"
-            LengthPreference.LONG -> "详细（3句以上）"
-        }
     }
 }

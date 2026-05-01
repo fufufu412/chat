@@ -98,6 +98,12 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
+        <!-- Role Personality Config Activity -->
+        <activity
+            android:name=".ui.role.RolePersonalityConfigActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
         <!-- MCP Manager Activity -->
         <activity
             android:name=".ui.mcp.MCPManagerActivity"

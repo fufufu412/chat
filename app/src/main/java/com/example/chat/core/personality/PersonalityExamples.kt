@@ -129,7 +129,7 @@ class PersonalityExamples @Inject constructor(
 
         var matchCount = 0
         keywords.forEach { keyword ->
-            if (EmotionKeywordMapper.containsKeywordOrSynonym(message, keyword)) {
+            if (message.contains(keyword)) {
                 matchCount++
             }
         }

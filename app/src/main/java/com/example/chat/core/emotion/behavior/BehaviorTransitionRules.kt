@@ -103,46 +103,46 @@ object BehaviorTransitionRules {
             description = "检测到危机，进入保护关心模式"
         ),
 
-        // ==================== Bot情绪状态（高优先级）====================
+        // ==================== Bot情绪状态（最高优先级，Bot有自我边界）====================
 
-        // Bot愤怒 → 冷淡疏远
+        // Bot愤怒 → 冷淡疏远（用户骂了Bot）
         BehaviorTransitionRule(
             condition = TransitionCondition(
                 botMood = BotMood.ANGRY,
-                botMoodMinLevel = 0.7f
+                botMoodMinLevel = 0.3f  // 降低阈值，0.3就触发
             ),
             targetState = BotBehaviorState.COLD_DISTANT,
-            priority = 90,
-            description = "Bot愤怒值高，进入冷淡疏远模式"
+            priority = 95,  // 最高优先级
+            description = "Bot被冒犯，进入冷淡疏远模式"
         ),
 
         // Bot悲伤 → 忧郁低落
         BehaviorTransitionRule(
             condition = TransitionCondition(
                 botMood = BotMood.SAD,
-                botMoodMinLevel = 0.7f
+                botMoodMinLevel = 0.5f  // 降低阈值
             ),
             targetState = BotBehaviorState.MELANCHOLY,
             priority = 85,
-            description = "Bot悲伤值高，进入忧郁低落模式"
+            description = "Bot悲伤，进入忧郁低落模式"
         ),
 
         // Bot孤独 → 渴望陪伴
         BehaviorTransitionRule(
             condition = TransitionCondition(
                 botMood = BotMood.LONELY,
-                botMoodMinLevel = 0.6f
+                botMoodMinLevel = 0.5f
             ),
             targetState = BotBehaviorState.NEEDY_CLINGY,
             priority = 80,
-            description = "Bot孤独值高，进入渴望陪伴模式"
+            description = "Bot孤独，进入渴望陪伴模式"
         ),
 
         // Bot焦虑 → 冷静稳定（不传递焦虑给用户）
         BehaviorTransitionRule(
             condition = TransitionCondition(
                 botMood = BotMood.ANXIOUS,
-                botMoodMinLevel = 0.6f
+                botMoodMinLevel = 0.5f
             ),
             targetState = BotBehaviorState.CALM_STEADY,
             priority = 75,
@@ -153,7 +153,7 @@ object BehaviorTransitionRules {
         BehaviorTransitionRule(
             condition = TransitionCondition(
                 botMood = BotMood.HAPPY,
-                botMoodMinLevel = 0.5f
+                botMoodMinLevel = 0.4f  // 降低阈值
             ),
             targetState = BotBehaviorState.PLAYFUL,
             priority = 60,

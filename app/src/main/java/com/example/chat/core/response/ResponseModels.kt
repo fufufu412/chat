@@ -1,16 +1,20 @@
 package com.example.chat.core.response
 
+import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
-import com.example.chat.core.emotion.behavior.BotBehaviorState
-import com.example.chat.core.emotion.behavior.BehaviorTemplate
+import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.ToolDefinition
 
 /**
  * Response generation request
+ *
+ * 架构简化：
+ * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
+ * - 单一事实源：BotEmotionState
  */
 data class GenerationRequest(
     val intent: IntentResult,
@@ -22,8 +26,8 @@ data class GenerationRequest(
     val userEmotionState: UserEmotionState? = null,  // User emotion state for emotional response
     val botEmotionState: BotEmotionState? = null,  // Bot emotion state for emotional response
     val emotionHistory: UserEmotionHistory? = null,  // User emotion history for trend analysis
-    val behaviorState: BotBehaviorState? = null,  // Current behavior state from state machine
-    val behaviorTemplate: BehaviorTemplate? = null,  // Behavior template for current state
+    val behaviorParams: BehaviorParams? = null,  // Behavior params (continuous values)
+    val botEmotionHistory: BotEmotionHistory? = null,  // Bot emotion history for remembering why angry/sad
     val messageId: String? = null  // Message ID for logging purposes
 )
 

@@ -37,7 +37,7 @@ import kotlinx.parcelize.Parcelize
         // 对话示例实体
         ConversationExampleEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -116,6 +116,7 @@ data class RoleEntity(
     @ColumnInfo(name = "personalityJson") val personalityJson: String,
     @ColumnInfo(name = "promptTemplate") val promptTemplate: String,
     @ColumnInfo(name = "modelConfigJson") val modelConfigJson: String,
+    @ColumnInfo(name = "personalityConfigJson") val personalityConfigJson: String? = null,  // 结构化人格配置
     @ColumnInfo(name = "isDefault") val isDefault: Boolean = false,
     @ColumnInfo(name = "isOfficialAccount") val isOfficialAccount: Boolean = false,
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
