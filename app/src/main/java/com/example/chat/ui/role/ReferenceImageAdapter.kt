@@ -117,6 +117,19 @@ class ReferenceImageAdapter(
         fun clearFocus() {
             binding.editDescription.clearFocus()
         }
+
+        /**
+         * 强制保存当前说明（用于确定按钮点击时）
+         */
+        fun forceSaveDescription() {
+            currentConfig?.let { config ->
+                val currentText = binding.editDescription.text.toString()
+                if (currentText != config.description) {
+                    Log.d("ReferenceImageAdapter", "forceSaveDescription: id=${config.id}, text='$currentText'")
+                    onDescriptionChanged(config.id, currentText)
+                }
+            }
+        }
     }
 
     class DiffCallback : DiffUtil.ItemCallback<ReferenceImageConfig>() {

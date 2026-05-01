@@ -642,11 +642,18 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 // 加载参考图配置
                 referenceImagesConfig = if (!role.referenceImagesJson.isNullOrEmpty()) {
                     try {
-                        gson.fromJson(role.referenceImagesJson, ReferenceImagesConfig::class.java)
+                        val config = gson.fromJson(role.referenceImagesJson, ReferenceImagesConfig::class.java)
+                        android.util.Log.d("RolePersonalityConfig", "加载参考图配置: ${config.images.size} 张")
+                        config.images.forEachIndexed { index, img ->
+                            android.util.Log.d("RolePersonalityConfig", "  图$index: id=${img.id}, desc='${img.description}'")
+                        }
+                        config
                     } catch (e: Exception) {
+                        android.util.Log.e("RolePersonalityConfig", "解析参考图配置失败: ${e.message}")
                         ReferenceImagesConfig()
                     }
                 } else {
+                    android.util.Log.d("RolePersonalityConfig", "没有参考图配置")
                     ReferenceImagesConfig()
                 }
 
@@ -716,14 +723,29 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 updateReferenceImageCount()
             },
             onDescriptionChanged = { imageId, description ->
+                android.util.Log.d("RolePersonalityConfig", "onDescriptionChanged: id=$imageId, desc='$description'")
                 // 更新配置
                 referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
+                android.util.Log.d("RolePersonalityConfig", "更新后配置: ${referenceImagesConfig.images.size} 张")
+                referenceImagesConfig.images.forEach { img ->
+                    android.util.Log.d("RolePersonalityConfig", "  更新后: id=${img.id}, desc='${img.description}'")
+                }
                 // 立即刷新 adapter 显示，提交新的列表实例
-                currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
+                val newList = referenceImagesConfig.getSortedImages().toList()
+                android.util.Log.d("RolePersonalityConfig", "提交新列表: ${newList.size} 项")
+                newList.forEach { img ->
+                    android.util.Log.d("RolePersonalityConfig", "  提交: id=${img.id}, desc='${img.description}'")
+                }
+                currentReferenceImageAdapter?.submitList(newList)
             }
         )
         // 提交新的列表实例
-        currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
+        val initialList = referenceImagesConfig.getSortedImages().toList()
+        android.util.Log.d("RolePersonalityConfig", "初始列表: ${initialList.size} 项")
+        initialList.forEach { img ->
+            android.util.Log.d("RolePersonalityConfig", "  初始: id=${img.id}, desc='${img.description}'")
+        }
+        currentReferenceImageAdapter?.submitList(initialList)
 
         // 使用 GridLayoutManager 实现网格布局
         dialogBinding.recyclerImages.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, 2)
@@ -745,6 +767,15 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
 
         dialogBinding.btnConfirm.setOnClickListener {
+            // 在保存前，强制保存所有 EditText 的内容
+            // 遍历 RecyclerView 的所有 ViewHolder，获取当前 EditText 的内容
+            val recyclerView = dialogBinding.recyclerImages
+            for (i in 0 until recyclerView.childCount) {
+                val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i))
+                if (holder is ReferenceImageAdapter.ViewHolder) {
+                    holder.forceSaveDescription()
+                }
+            }
             saveCurrentConfig()
             dialog.dismiss()
         }
@@ -787,6 +818,13 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             val promptTemplate = currentConfig.generatePromptTemplate()
             val personalityConfigJson = gson.toJson(currentConfig)
             val referenceImagesJson = gson.toJson(referenceImagesConfig)
+
+            // 调试日志
+            android.util.Log.d("RolePersonalityConfig", "保存参考图配置: ${referenceImagesConfig.images.size} 张")
+            referenceImagesConfig.images.forEachIndexed { index, img ->
+                android.util.Log.d("RolePersonalityConfig", "  保存图$index: id=${img.id}, desc='${img.description}'")
+            }
+            android.util.Log.d("RolePersonalityConfig", "referenceImagesJson: $referenceImagesJson")
 
             if (roleId != null) {
                 val existingRole = withContext(Dispatchers.IO) {
