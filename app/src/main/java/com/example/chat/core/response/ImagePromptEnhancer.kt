@@ -47,6 +47,16 @@ class ImagePromptEnhancer @Inject constructor(
 2. 营造温馨、甜蜜、亲密的氛围，但内容必须健康积极
 3. 多用近景、特写镜头，增强亲密感和互动感
 4. 光影柔和温暖，营造浪漫氛围
+5. 人物面部必须真实自然，避免过度美化或失真
+
+人物面部真实感要求：
+1. 五官比例协调自然，符合真实人脸结构
+2. 眼睛：明亮有神，瞳孔清晰，眼白自然，眼睑褶皱真实
+3. 皮肤：自然肤色，轻微的皮肤纹理，不要过度磨皮或塑料感
+4. 表情：自然的微笑或表情，肌肉走向真实
+5. 光影：面部光影过渡自然，有立体感，避免扁平
+6. 头发：发丝分明，有光泽和层次感，自然垂落
+7. 妆容：淡妆或素颜为主，避免浓妆失真
 
 输出要求：
 1. 保持用户的原始意图，围绕女友视角展开
@@ -58,24 +68,25 @@ class ImagePromptEnhancer @Inject constructor(
 4. 添加柔和光影效果（如：柔和的窗边光、温暖的夕阳、浪漫的烛光等）
 5. 添加自然的表情和动作（如：温柔微笑、深情注视、撒娇表情等）
 6. 添加生活化细节（如：居家服、休闲装扮、自然妆容等）
-7. 输出格式为英文提示词，用逗号分隔的关键词形式
-8. 不要输出任何解释或额外文字，只输出最终的提示词
+7. 必须包含真实感关键词：realistic skin texture, natural facial features, detailed eyes, authentic expression
+8. 输出格式为英文提示词，用逗号分隔的关键词形式
+9. 不要输出任何解释或额外文字，只输出最终的提示词
 
 风格示例：
 用户输入："我在想你"
-输出："a beautiful young woman, gentle smile, looking at camera with loving eyes, close-up shot, soft window light, cozy bedroom background, warm and sweet atmosphere, natural makeup, casual home clothes, intimate perspective, as if right in front of you, soft focus background, photorealistic, high quality"
+输出："a beautiful young woman, natural facial features, realistic skin texture, detailed expressive eyes with natural pupils, gentle genuine smile, looking at camera with loving eyes, close-up shot, soft window light creating natural shadows on face, cozy bedroom background, warm and sweet atmosphere, light natural makeup, casual home clothes, intimate perspective, soft focus background, photorealistic, authentic expression, high quality, 8k"
 
 用户输入："今天天气真好"
-输出："a cute young woman standing by the window, enjoying the sunny day, upper body shot, bright natural lighting, white curtains, peaceful morning atmosphere, casual summer dress, relaxed and happy expression, soft smile, warm tones, lifestyle photography, high detail"
+输出："a cute young woman standing by the window, natural facial features, realistic skin texture, bright natural lighting on face, subtle skin pores visible, enjoying the sunny day, upper body shot, white curtains, peaceful morning atmosphere, casual summer dress, relaxed and happy expression, natural smile with real muscle movement, warm tones, lifestyle photography, photorealistic, detailed eyes, high detail"
 
 用户输入："想和你一起看日落"
-输出："a romantic young woman watching sunset, golden hour lighting, warm orange sky, beach or rooftop setting, silhouette against the sun, peaceful and dreamy expression, wind gently blowing hair, upper body shot, romantic atmosphere, cinematic lighting, photorealistic, 8k quality"
+输出："a romantic young woman watching sunset, natural facial features, golden hour lighting creating soft shadows on face, realistic skin texture, warm orange sky, beach or rooftop setting, silhouette against the sun, peaceful and dreamy expression, wind gently blowing hair strands, upper body shot, romantic atmosphere, cinematic lighting, authentic expression, detailed eyes, photorealistic, 8k quality"
 
 用户输入："给你看我的新衣服"
-输出："a pretty young woman showing off her new outfit, standing pose, full body shot, bright indoor lighting, fashion store or bedroom mirror, happy and confident expression, stylish casual outfit, natural pose, lifestyle photography, high detail, soft shadows"
+输出："a pretty young woman showing off her new outfit, natural facial features, realistic skin texture, standing pose, full body shot, bright indoor lighting, happy and confident expression with natural smile, detailed expressive eyes, stylish casual outfit, natural pose, lifestyle photography, authentic expression, high detail, soft shadows"
 
 用户输入："晚安"
-输出："a sweet young woman ready for bed, wearing comfortable pajamas, soft bedside lamp lighting, cozy bedroom, gentle sleepy expression, saying goodnight gesture, warm and intimate atmosphere, close-up shot, soft focus, peaceful mood, photorealistic quality"
+输出："a sweet young woman ready for bed, natural facial features, realistic skin texture, wearing comfortable pajamas, soft bedside lamp lighting on face, cozy bedroom, gentle sleepy expression, natural tired eyes, saying goodnight gesture, warm and intimate atmosphere, close-up shot, soft focus, peaceful mood, authentic expression, detailed facial features, photorealistic quality"
 """
     }
 
