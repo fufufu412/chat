@@ -27,18 +27,43 @@ class ReferenceImageAdapter(
             parent,
             false
         )
-        return ViewHolder(binding)
+        return ViewHolder(binding, onDescriptionChanged, onDeleteClick)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         holder.bind(getItem(position))
     }
 
-    inner class ViewHolder(
-        private val binding: ItemReferenceImageBinding
+    class ViewHolder(
+        private val binding: ItemReferenceImageBinding,
+        private val onDescriptionChanged: (String, String) -> Unit,
+        private val onDeleteClick: (ReferenceImageConfig) -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        // 当前绑定的配置，用于焦点监听器
+        private var currentConfig: ReferenceImageConfig? = null
+
+        // 焦点变化监听器 - 只创建一次
+        private val focusChangeListener = android.view.View.OnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                currentConfig?.let { config ->
+                    val newDescription = binding.editDescription.text.toString()
+                    if (newDescription != config.description) {
+                        onDescriptionChanged(config.id, newDescription)
+                    }
+                }
+            }
+        }
+
+        init {
+            // 在初始化时设置焦点监听器，避免重复设置
+            binding.editDescription.onFocusChangeListener = focusChangeListener
+        }
+
         fun bind(config: ReferenceImageConfig) {
+            // 保存当前配置引用
+            currentConfig = config
+
             // 加载图片
             if (config.localPath.startsWith("content://")) {
                 binding.imagePreview.load(Uri.parse(config.localPath)) {
@@ -56,16 +81,6 @@ class ReferenceImageAdapter(
 
             // 设置说明文字
             binding.editDescription.setText(config.description)
-
-            // 说明文字变化监听 - 失去焦点时保存
-            binding.editDescription.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) {
-                    val newDescription = binding.editDescription.text.toString()
-                    if (newDescription != config.description) {
-                        onDescriptionChanged(config.id, newDescription)
-                    }
-                }
-            }
 
             // 删除按钮
             binding.btnDelete.setOnClickListener {
