@@ -14,7 +14,7 @@ import java.io.File
 
 /**
  * 参考图列表适配器
- * 支持删除、编辑说明和拖拽排序
+ * 支持删除、编辑说明
  */
 class ReferenceImageAdapter(
     private val onDeleteClick: (ReferenceImageConfig) -> Unit,
@@ -57,7 +57,7 @@ class ReferenceImageAdapter(
             // 设置说明文字
             binding.editDescription.setText(config.description)
 
-            // 说明文字变化监听
+            // 说明文字变化监听 - 失去焦点时保存
             binding.editDescription.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) {
                     val newDescription = binding.editDescription.text.toString()
@@ -84,18 +84,5 @@ class ReferenceImageAdapter(
             oldItem: ReferenceImageConfig,
             newItem: ReferenceImageConfig
         ): Boolean = oldItem == newItem
-    }
-
-    /**
-     * 移动项目（用于拖拽排序）
-     */
-    fun moveItem(fromPosition: Int, toPosition: Int) {
-        val currentList = currentList.toMutableList()
-        if (fromPosition < 0 || fromPosition >= currentList.size) return
-        if (toPosition < 0 || toPosition >= currentList.size) return
-
-        val item = currentList.removeAt(fromPosition)
-        currentList.add(toPosition, item)
-        submitList(currentList)
     }
 }

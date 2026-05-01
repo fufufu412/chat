@@ -694,14 +694,19 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         val dialogBinding = DialogReferenceImagesBinding.inflate(layoutInflater)
         dialog.setContentView(dialogBinding.root)
 
+        // 设置弹窗高度为屏幕的75%
+        val displayMetrics = resources.displayMetrics
+        val screenHeight = displayMetrics.heightPixels
+        val dialogHeight = (screenHeight * 0.75).toInt()
+
         dialog.window?.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
+            dialogHeight
         )
         dialog.window?.setGravity(android.view.Gravity.BOTTOM)
         dialog.window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
-        // 设置适配器
+        // 设置适配器 - 使用网格布局，每行2列
         currentReferenceImageAdapter = ReferenceImageAdapter(
             onDeleteClick = { image ->
                 referenceImagesConfig = referenceImagesConfig.removeImage(image.id)
@@ -714,7 +719,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         )
         currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
 
-        dialogBinding.recyclerImages.layoutManager = LinearLayoutManager(this)
+        // 使用 GridLayoutManager 实现网格布局
+        dialogBinding.recyclerImages.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, 2)
         dialogBinding.recyclerImages.adapter = currentReferenceImageAdapter
 
         // 更新计数

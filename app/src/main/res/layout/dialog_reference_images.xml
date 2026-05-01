@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@android:color/white">
 
@@ -12,7 +12,8 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:padding="16dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
         android:background="#F5F5F5">
 
         <ImageButton
@@ -38,7 +39,7 @@
             android:id="@+id/textCount"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="已添加 0/15 张"
+            android:text="0/15"
             android:textColor="@color/miku_text_secondary"
             android:textSize="14sp" />
     </LinearLayout>
@@ -53,15 +54,15 @@
         android:textSize="13sp"
         android:background="#FFF8E1" />
 
-    <!-- 图片列表 -->
+    <!-- 图片网格列表 -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerImages"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:maxHeight="400dp"
         android:padding="8dp"
-        android:clipToPadding="false" />
+        android:clipToPadding="false"
+        android:scrollbars="vertical" />
 
     <!-- 添加按钮 -->
     <LinearLayout
@@ -70,7 +71,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center"
-        android:padding="16dp"
+        android:padding="14dp"
         android:background="?attr/selectableItemBackground"
         android:clickable="true"
         android:focusable="true">
@@ -78,7 +79,7 @@
         <ImageView
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:src="@drawable/ic_add"
+            android:src="@drawable/ic_add_photo"
             android:tint="@color/miku_primary" />
 
         <TextView
@@ -108,7 +109,8 @@
             android:id="@+id/btnCancel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:padding="12dp"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="10dp"
             android:text="取消"
             android:textColor="@color/miku_text_secondary"
             android:textSize="16sp"
@@ -119,8 +121,9 @@
             android:id="@+id/btnConfirm"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:padding="12dp"
+            android:layout_marginStart="8dp"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="10dp"
             android:text="确定"
             android:textColor="@color/miku_primary"
             android:textSize="16sp"
