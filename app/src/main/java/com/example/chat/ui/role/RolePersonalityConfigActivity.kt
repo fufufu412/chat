@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.abs
 
 /**
  * 角色人格配置界面
@@ -539,10 +540,10 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
 
     private fun matchesPreset(preset: RolePersonalityConfig): Boolean {
         return currentConfig.personalityType == preset.personalityType &&
-               Math.abs(currentConfig.warmthLevel - preset.warmthLevel) <= 5 &&
-               Math.abs(currentConfig.livelinessLevel - preset.livelinessLevel) <= 5 &&
-               Math.abs(currentConfig.maturityLevel - preset.maturityLevel) <= 5 &&
-               Math.abs(currentConfig.proactiveness - preset.proactiveness) <= 5
+               abs(currentConfig.warmthLevel - preset.warmthLevel) <= 5 &&
+               abs(currentConfig.livelinessLevel - preset.livelinessLevel) <= 5 &&
+               abs(currentConfig.maturityLevel - preset.maturityLevel) <= 5 &&
+               abs(currentConfig.proactiveness - preset.proactiveness) <= 5
     }
 
     private fun roundToStep(value: Int, step: Int): Int {
@@ -715,7 +716,10 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 updateReferenceImageCount()
             },
             onDescriptionChanged = { imageId, description ->
+                // 更新配置
                 referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
+                // 立即刷新 adapter 显示，提交新的列表实例
+                currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
             }
         )
         // 提交新的列表实例
