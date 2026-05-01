@@ -702,21 +702,20 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         dialog.window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
         // 设置适配器
-        val adapter = ReferenceImageAdapter(
+        currentReferenceImageAdapter = ReferenceImageAdapter(
             onDeleteClick = { image ->
                 referenceImagesConfig = referenceImagesConfig.removeImage(image.id)
-                adapter.submitList(referenceImagesConfig.getSortedImages())
+                currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
                 updateReferenceImageCount()
             },
             onDescriptionChanged = { imageId, description ->
                 referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
             }
         )
-        currentReferenceImageAdapter = adapter
-        adapter.submitList(referenceImagesConfig.getSortedImages())
+        currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
 
         dialogBinding.recyclerImages.layoutManager = LinearLayoutManager(this)
-        dialogBinding.recyclerImages.adapter = adapter
+        dialogBinding.recyclerImages.adapter = currentReferenceImageAdapter
 
         // 更新计数
         updateReferenceImageCount()
