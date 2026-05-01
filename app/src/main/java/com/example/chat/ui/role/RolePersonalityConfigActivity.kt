@@ -10,9 +10,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
 import com.example.chat.core.personality.*
+import com.example.chat.core.response.ReferenceImageConfig
+import com.example.chat.core.response.ReferenceImagesConfig
 import com.example.chat.core.role.RoleConfig
 import com.example.chat.core.role.RoleManager
 import com.example.chat.databinding.ActivityRolePersonalityConfigBinding
@@ -22,6 +25,7 @@ import com.example.chat.databinding.DialogPersonalityParamsBinding
 import com.example.chat.databinding.DialogEmotionBoundaryBinding
 import com.example.chat.databinding.DialogSpeakingStyleBinding
 import com.example.chat.databinding.DialogEmotionStyleBinding
+import com.example.chat.databinding.DialogReferenceImagesBinding
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +57,9 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
     // 当前配置
     private var currentConfig: RolePersonalityConfig = RolePersonalityConfig()
 
+    // 参考图配置
+    private var referenceImagesConfig: ReferenceImagesConfig = ReferenceImagesConfig()
+
     // 是否有未保存的更改
     private var hasUnsavedChanges = false
 
@@ -76,6 +83,34 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             }
         }
     }
+
+    // 参考图选择器
+    private var pendingReferenceImageUri: Uri? = null
+    private val referenceImagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { selectedUri ->
+            pendingReferenceImageUri = selectedUri
+            // 复制到内部存储后添加到配置
+            lifecycleScope.launch {
+                val path = copyReferenceImageToInternalStorage(selectedUri)
+                if (path != null) {
+                    val newImage = ReferenceImageConfig(
+                        localPath = path,
+                        description = "",
+                        order = referenceImagesConfig.images.size
+                    )
+                    referenceImagesConfig = referenceImagesConfig.addImage(newImage)
+                    // 刷新弹窗中的列表
+                    currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
+                    updateReferenceImageCount()
+                }
+            }
+        }
+    }
+
+    // 当前参考图弹窗的适配器引用
+    private var currentReferenceImageAdapter: ReferenceImageAdapter? = null
 
     private suspend fun copyAvatarToInternalStorage(uri: Uri): String? {
         return try {
@@ -144,6 +179,10 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
 
         binding.cardEmotionStyle.setOnClickListener {
             showEmotionStyleDialog()
+        }
+
+        binding.cardReferenceImages.setOnClickListener {
+            showReferenceImagesDialog()
         }
     }
 
@@ -599,7 +638,19 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                     parseFromPromptTemplate(role)
                 }
 
+                // 加载参考图配置
+                referenceImagesConfig = if (!role.referenceImagesJson.isNullOrEmpty()) {
+                    try {
+                        gson.fromJson(role.referenceImagesJson, ReferenceImagesConfig::class.java)
+                    } catch (e: Exception) {
+                        ReferenceImagesConfig()
+                    }
+                } else {
+                    ReferenceImagesConfig()
+                }
+
                 updateConfigDescriptions()
+                updateReferenceImageCount()
             }
         }
     }
@@ -638,10 +689,93 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showReferenceImagesDialog() {
+        val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet)
+        val dialogBinding = DialogReferenceImagesBinding.inflate(layoutInflater)
+        dialog.setContentView(dialogBinding.root)
+
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.window?.setGravity(android.view.Gravity.BOTTOM)
+        dialog.window?.setWindowAnimations(R.style.DialogSlideAnimation)
+
+        // 设置适配器
+        val adapter = ReferenceImageAdapter(
+            onDeleteClick = { image ->
+                referenceImagesConfig = referenceImagesConfig.removeImage(image.id)
+                adapter.submitList(referenceImagesConfig.getSortedImages())
+                updateReferenceImageCount()
+            },
+            onDescriptionChanged = { imageId, description ->
+                referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
+            }
+        )
+        currentReferenceImageAdapter = adapter
+        adapter.submitList(referenceImagesConfig.getSortedImages())
+
+        dialogBinding.recyclerImages.layoutManager = LinearLayoutManager(this)
+        dialogBinding.recyclerImages.adapter = adapter
+
+        // 更新计数
+        updateReferenceImageCount()
+
+        // 添加图片按钮
+        dialogBinding.btnAddImage.setOnClickListener {
+            if (referenceImagesConfig.canAddMore()) {
+                referenceImagePickerLauncher.launch("image/*")
+            } else {
+                Toast.makeText(this, "最多只能添加${ReferenceImagesConfig.MAX_COUNT}张参考图", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
+
+        dialogBinding.btnConfirm.setOnClickListener {
+            saveCurrentConfig()
+            dialog.dismiss()
+        }
+
+        dialog.setOnDismissListener {
+            currentReferenceImageAdapter = null
+        }
+
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+    }
+
+    private fun updateReferenceImageCount() {
+        val count = referenceImagesConfig.images.size
+        binding.textReferenceImagesDesc.text = "已添加 $count/${ReferenceImagesConfig.MAX_COUNT} 张"
+    }
+
+    private suspend fun copyReferenceImageToInternalStorage(uri: Uri): String? {
+        return try {
+            val inputStream = contentResolver.openInputStream(uri) ?: return null
+            val refImageDir = File(filesDir, "reference_images")
+            if (!refImageDir.exists()) {
+                refImageDir.mkdirs()
+            }
+            val refImageFile = File(refImageDir, "${UUID.randomUUID()}.jpg")
+            refImageFile.outputStream().use { outputStream ->
+                inputStream.use { inputStream2 ->
+                    inputStream2.copyTo(outputStream)
+                }
+            }
+            refImageFile.absolutePath
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     private fun saveCurrentConfig() {
         lifecycleScope.launch {
             val promptTemplate = currentConfig.generatePromptTemplate()
             val personalityConfigJson = gson.toJson(currentConfig)
+            val referenceImagesJson = gson.toJson(referenceImagesConfig)
 
             if (roleId != null) {
                 val existingRole = withContext(Dispatchers.IO) {
@@ -659,7 +793,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                         avatar = avatarPath ?: existingRole.avatar,
                         skills = existingRole.skills,
                         mcpServers = existingRole.mcpServers,
-                        personalityConfigJson = personalityConfigJson
+                        personalityConfigJson = personalityConfigJson,
+                        referenceImagesJson = referenceImagesJson
                     )
 
                     withContext(Dispatchers.IO) {
@@ -676,7 +811,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                             description = currentConfig.description,
                             promptTemplate = promptTemplate,
                             avatar = avatarPath,
-                            personalityConfigJson = personalityConfigJson
+                            personalityConfigJson = personalityConfigJson,
+                            referenceImagesJson = referenceImagesJson
                         )
                     )
                 }

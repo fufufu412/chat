@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.net.toUri
 import com.example.chat.core.intent.IntentType
+import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageParams
 import com.example.chat.infra.logging.ChatLogger
@@ -36,7 +37,8 @@ class ImageResponseGenerator @Inject constructor(
     private val secureStorage: SecureStorage,
     private val imageService: DoubaoImageService,
     private val chatLogger: ChatLogger,
-    private val promptEnhancer: ImagePromptEnhancer
+    private val promptEnhancer: ImagePromptEnhancer,
+    private val roleManager: RoleManager
 ) {
 
     private val httpClient = OkHttpClient.Builder()
@@ -56,12 +58,30 @@ class ImageResponseGenerator @Inject constructor(
             val userPrompt = request.intent.rawEntities["image_prompt"] as? String
                 ?: request.intent.originalText
 
-            // Get reference resource names from storage (body.jpeg, cloth.jpg, face.jpg)
-            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-            val referenceResourceBase64 = if (referenceResourceNames.isNotEmpty()) {
-                imageService.resourcesToBase64List(referenceResourceNames)
+            // 优先从当前角色获取参考图配置
+            val activeRole = roleManager.getActiveRole()
+            val roleReferenceImages = if (!activeRole?.referenceImagesJson.isNullOrEmpty()) {
+                try {
+                    gson.fromJson(activeRole!!.referenceImagesJson, ReferenceImagesConfig::class.java)
+                } catch (e: Exception) {
+                    null
+                }
+            } else null
+
+            // 获取参考图 Base64 列表
+            val referenceImageBase64List = if (roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
+                // 使用角色配置的本地参考图
+                val localPaths = roleReferenceImages.getSortedImages().map { it.localPath }
+                Log.d("ImageResponseGenerator", "Using role reference images: ${localPaths.size}")
+                imageService.localImagesToBase64List(localPaths)
             } else {
-                emptyList()
+                // 回退到旧的资源方式
+                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+                if (referenceResourceNames.isNotEmpty()) {
+                    imageService.resourcesToBase64List(referenceResourceNames)
+                } else {
+                    emptyList()
+                }
             }
 
             // Get explicitly provided reference images (URLs or Base64)
@@ -70,14 +90,19 @@ class ImageResponseGenerator @Inject constructor(
                 ?: request.intent.rawEntities["reference_image_url"]?.let { listOf(it as String) }
                 ?: emptyList()
 
-            // Merge: reference resource Base64 first, then explicit references
-            val allReferenceImages = referenceResourceBase64 + explicitReferenceImages
+            // Merge: reference images first, then explicit references
+            val allReferenceImages = referenceImageBase64List + explicitReferenceImages
 
             // Build reference image description for prompt enhancement
-            val referenceImageDesc = if (referenceResourceNames.isNotEmpty()) {
-                buildReferenceImageDescription(referenceResourceNames)
+            val referenceImageDesc = if (roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
+                buildDynamicReferenceImageDescription(roleReferenceImages)
             } else {
-                null
+                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+                if (referenceResourceNames.isNotEmpty()) {
+                    buildReferenceImageDescription(referenceResourceNames)
+                } else {
+                    null
+                }
             }
 
             // 使用 LLM 增强提示词（添加环境、光影、细节等描述）
@@ -93,10 +118,15 @@ class ImageResponseGenerator @Inject constructor(
             Log.d("ImageResponseGenerator", "增强后的提示词: $enhancedPrompt")
 
             // Build system prompt describing the reference images
-            val systemPrompt = if (referenceResourceNames.isNotEmpty()) {
-                buildImageGenSystemPrompt(referenceResourceNames)
+            val systemPrompt = if (roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
+                buildDynamicImageGenSystemPrompt(roleReferenceImages)
             } else {
-                ""
+                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+                if (referenceResourceNames.isNotEmpty()) {
+                    buildImageGenSystemPrompt(referenceResourceNames)
+                } else {
+                    ""
+                }
             }
 
             // 合并系统提示词和增强后的提示词
@@ -107,7 +137,7 @@ class ImageResponseGenerator @Inject constructor(
             }
 
             Log.d("ImageResponseGenerator", "Generating image with prompt: $combinedPrompt")
-            Log.d("ImageResponseGenerator", "Reference images (${allReferenceImages.size}): $referenceResourceNames")
+            Log.d("ImageResponseGenerator", "Reference images count: ${allReferenceImages.size}")
 
             // Get image generation model config
             val imageGenConfig = secureStorage.getImageGenModelConfig()
@@ -312,6 +342,45 @@ class ImageResponseGenerator @Inject constructor(
             }
             "图${index + 1}: $desc"
         }
+        return "参考图片包含：${descriptions.joinToString("、")}。请确保生成的图片与参考图中的人物特征保持一致。"
+    }
+
+    /**
+     * Build system prompt for dynamic reference images from role config
+     * 使用用户配置的参考图和说明文字构建系统提示
+     */
+    private fun buildDynamicImageGenSystemPrompt(config: ReferenceImagesConfig): String {
+        val sortedImages = config.getSortedImages()
+        if (sortedImages.isEmpty()) return ""
+
+        val descriptions = sortedImages.mapIndexed { index, image ->
+            val desc = if (image.description.isNotBlank()) {
+                image.description
+            } else {
+                "参考图${index + 1}"
+            }
+            "图${index + 1}（$desc）"
+        }
+
+        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征，保持人物外貌一致性，每次仅有你一个人出镜，不要有两个甚至多个你，没有其他人，大师级光影，高质量生成。"
+    }
+
+    /**
+     * Build reference image description for prompt enhancement from dynamic config
+     */
+    private fun buildDynamicReferenceImageDescription(config: ReferenceImagesConfig): String {
+        val sortedImages = config.getSortedImages()
+        if (sortedImages.isEmpty()) return ""
+
+        val descriptions = sortedImages.mapIndexed { index, image ->
+            val desc = if (image.description.isNotBlank()) {
+                image.description
+            } else {
+                "参考图${index + 1}"
+            }
+            "图${index + 1}: $desc"
+        }
+
         return "参考图片包含：${descriptions.joinToString("、")}。请确保生成的图片与参考图中的人物特征保持一致。"
     }
 }

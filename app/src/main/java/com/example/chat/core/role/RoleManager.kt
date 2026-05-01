@@ -26,7 +26,8 @@ data class BotRole(
     val promptTemplate: String,
     val mcpServers: List<MCPServerConfig>,
     val isOfficialAccount: Boolean = false,
-    val personalityConfigJson: String? = null  // 结构化人格配置 JSON
+    val personalityConfigJson: String? = null,  // 结构化人格配置 JSON
+    val referenceImagesJson: String? = null     // 参考图配置 JSON
 )
 
 /**
@@ -185,7 +186,8 @@ data class RoleConfig(
     val promptTemplate: String = "你是一个有帮助的AI助手。",
     val mcpServers: List<MCPServerConfig> = emptyList(),
     val isOfficialAccount: Boolean = false,
-    val personalityConfigJson: String? = null  // 结构化人格配置 JSON
+    val personalityConfigJson: String? = null,  // 结构化人格配置 JSON
+    val referenceImagesJson: String? = null     // 参考图配置 JSON
 )
 
 /**

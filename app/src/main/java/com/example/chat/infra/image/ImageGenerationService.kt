@@ -300,4 +300,33 @@ class DoubaoImageService @Inject constructor(
     fun resourcesToBase64List(resourceNames: List<String>): List<String> {
         return resourceNames.mapNotNull { resourceToBase64(it) }
     }
+
+    /**
+     * Convert a local image file to Base64 data URI format.
+     * @param localPath local file path (absolute path)
+     * @return Base64 data URI string like "data:image/jpeg;base64,<base64_data>", or null if failed
+     */
+    fun localImageToBase64(localPath: String): String? {
+        return try {
+            val file = java.io.File(localPath)
+            if (!file.exists()) {
+                Log.w(tag, "Local image file not found: $localPath")
+                return null
+            }
+            val bytes = file.readBytes()
+            base64FromBytes(file.name, bytes)
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to convert local image to Base64: $localPath", e)
+            null
+        }
+    }
+
+    /**
+     * Convert a list of local image paths to Base64 data URIs.
+     * @param localPaths list of local file paths
+     * @return list of Base64 data URI strings
+     */
+    fun localImagesToBase64List(localPaths: List<String>): List<String> {
+        return localPaths.mapNotNull { localImageToBase64(it) }
+    }
 }
