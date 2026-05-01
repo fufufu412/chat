@@ -119,6 +119,16 @@ class ReferenceImageAdapter(
         }
 
         /**
+         * 获取 EditText 控件
+         */
+        fun getEditText(): android.widget.EditText = binding.editDescription
+
+        /**
+         * 获取当前图片 ID
+         */
+        fun getCurrentImageId(): String? = currentConfig?.id
+
+        /**
          * 强制保存当前说明（用于确定按钮点击时）
          */
         fun forceSaveDescription() {

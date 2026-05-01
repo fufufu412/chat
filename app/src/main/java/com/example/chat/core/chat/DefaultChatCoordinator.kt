@@ -16,10 +16,12 @@ import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.GenerationConstraints
 import com.example.chat.core.response.GenerationRequest
+import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.role.RoleManager
+import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage
@@ -43,7 +45,8 @@ class DefaultChatCoordinator @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val chatLogger: ChatLogger,
-    private val messageContextBuilder: MessageContextBuilder
+    private val messageContextBuilder: MessageContextBuilder,
+    private val locationCache: LocationCache
 ) : ChatCoordinator {
 
     companion object {
@@ -126,7 +129,13 @@ class DefaultChatCoordinator @Inject constructor(
                 }
             }
 
-            // 10. 构建生成请求
+            // 10. 从缓存获取位置信息
+            val locationInfo: LocationInfo? = locationCache.getCachedLocation()
+            if (locationInfo != null) {
+                Log.d(TAG, "Using cached location: ${locationInfo.address}, lat=${locationInfo.latitude}, lng=${locationInfo.longitude}")
+            }
+
+            // 11. 构建生成请求
             val botMessageId = UUID.randomUUID().toString()
             val enabledTools = mcpManager.getEnabledToolDefinitions()
             val (userEmotion, botEmotion, emotionHistory) = processor.getEmotionData(processedContext)
@@ -153,10 +162,11 @@ class DefaultChatCoordinator @Inject constructor(
                 emotionHistory = emotionHistory,
                 behaviorParams = behaviorParams,
                 botEmotionHistory = processedContext.botEmotionHistory,
-                messageId = botMessageId
+                messageId = botMessageId,
+                locationInfo = locationInfo
             )
 
-            // 11. 生成响应
+            // 12. 生成响应
             Log.d(TAG, "Calling generate for messageId: $botMessageId")
             val response = responseGenerator.generateAndLog(request, botMessageId, toolExecutionCallback)
             Log.d(TAG, "Response type: ${response::class.simpleName}")

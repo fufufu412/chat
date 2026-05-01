@@ -28,7 +28,18 @@ data class GenerationRequest(
     val emotionHistory: UserEmotionHistory? = null,  // User emotion history for trend analysis
     val behaviorParams: BehaviorParams? = null,  // Behavior params (continuous values)
     val botEmotionHistory: BotEmotionHistory? = null,  // Bot emotion history for remembering why angry/sad
-    val messageId: String? = null  // Message ID for logging purposes
+    val messageId: String? = null,  // Message ID for logging purposes
+    val locationInfo: LocationInfo? = null  // 用户当前位置信息
+)
+
+/**
+ * 用户位置信息
+ */
+data class LocationInfo(
+    val latitude: Double,      // 纬度
+    val longitude: Double,     // 经度
+    val address: String? = null,  // 地址描述（如：北京市朝阳区）
+    val city: String? = null   // 城市名称
 )
 
 /**

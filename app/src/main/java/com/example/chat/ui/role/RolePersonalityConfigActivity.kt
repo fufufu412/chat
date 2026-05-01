@@ -724,19 +724,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             },
             onDescriptionChanged = { imageId, description ->
                 android.util.Log.d("RolePersonalityConfig", "onDescriptionChanged: id=$imageId, desc='$description'")
-                // 更新配置
+                // 更新配置，但不刷新 adapter，避免干扰用户输入其他 item
                 referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
-                android.util.Log.d("RolePersonalityConfig", "更新后配置: ${referenceImagesConfig.images.size} 张")
-                referenceImagesConfig.images.forEach { img ->
-                    android.util.Log.d("RolePersonalityConfig", "  更新后: id=${img.id}, desc='${img.description}'")
-                }
-                // 立即刷新 adapter 显示，提交新的列表实例
-                val newList = referenceImagesConfig.getSortedImages().toList()
-                android.util.Log.d("RolePersonalityConfig", "提交新列表: ${newList.size} 项")
-                newList.forEach { img ->
-                    android.util.Log.d("RolePersonalityConfig", "  提交: id=${img.id}, desc='${img.description}'")
-                }
-                currentReferenceImageAdapter?.submitList(newList)
             }
         )
         // 提交新的列表实例
@@ -768,14 +757,28 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
 
         dialogBinding.btnConfirm.setOnClickListener {
             // 在保存前，强制保存所有 EditText 的内容
-            // 遍历 RecyclerView 的所有 ViewHolder，获取当前 EditText 的内容
+            // 遍历 RecyclerView 的所有可见 ViewHolder，获取当前 EditText 的内容
             val recyclerView = dialogBinding.recyclerImages
             for (i in 0 until recyclerView.childCount) {
                 val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i))
                 if (holder is ReferenceImageAdapter.ViewHolder) {
-                    holder.forceSaveDescription()
+                    // 直接从 EditText 获取内容并更新配置
+                    val editText = holder.getEditText()
+                    val currentText = editText.text.toString()
+                    val imageId = holder.getCurrentImageId()
+                    if (imageId != null) {
+                        android.util.Log.d("RolePersonalityConfig", "确认保存: id=$imageId, text='$currentText'")
+                        referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, currentText)
+                    }
                 }
             }
+
+            // 打印最终保存的配置
+            android.util.Log.d("RolePersonalityConfig", "最终保存配置: ${referenceImagesConfig.images.size} 张")
+            referenceImagesConfig.images.forEachIndexed { index, img ->
+                android.util.Log.d("RolePersonalityConfig", "  最终图$index: id=${img.id}, desc='${img.description}'")
+            }
+
             saveCurrentConfig()
             dialog.dismiss()
         }

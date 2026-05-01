@@ -9,9 +9,12 @@ import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.personality.model.*
 import com.example.chat.core.response.GenerationRequest
+import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 import com.google.gson.Gson
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,6 +63,9 @@ class PersonalityPromptBuilder @Inject constructor(
                                   botEmotionHistory?.hasUnresolvedNegativeEvents() == true
 
         return buildString {
+            // 0. 位置和时间信息（最前置，帮助模型理解上下文）
+            appendSection(buildLocationAndTimeSection(request.locationInfo))
+
             // 1. 核心身份（简洁）
             appendSection(buildCoreIdentityCompact(role))
 
@@ -75,6 +81,12 @@ class PersonalityPromptBuilder @Inject constructor(
 
             // 4. 对话示例（轻量示例始终存在，作为行为 anchor）
             appendSection(buildExamplesSectionCompact(role.id, userEmotion, behaviorParams))
+
+            // 5. 关键指示：明确回复最新消息
+            appendLine("【重要指示】")
+            appendLine("请只回复用户最后发送的一条消息，不要回复历史对话中的消息。")
+            appendLine("历史对话只是上下文参考，你的任务是回应用户最新的输入。")
+            appendLine("回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。")
         }
     }
 
@@ -754,6 +766,9 @@ class PersonalityPromptBuilder @Inject constructor(
                                   botEmotionHistory?.hasUnresolvedNegativeEvents() == true
 
         return buildString {
+            // 位置和时间信息
+            appendSection(buildLocationAndTimeSection(request.locationInfo))
+
             // 基础角色设定（简洁版）
             appendSection(buildCoreIdentityCompact(role))
 
@@ -764,6 +779,11 @@ class PersonalityPromptBuilder @Inject constructor(
 
             // 简洁指导
             appendLine("回复要简洁自然，像聊天一样。")
+
+            // 关键指示：明确回复最新消息
+            appendLine()
+            appendLine("【重要】请只回复用户最后发送的一条消息，不要回复历史对话中的消息。")
+            appendLine("回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。")
         }
     }
 
@@ -788,6 +808,26 @@ class PersonalityPromptBuilder @Inject constructor(
     }
 
     // ========== 辅助方法 ==========
+
+    /**
+     * 构建位置和时间信息
+     */
+    private fun buildLocationAndTimeSection(locationInfo: LocationInfo?): String {
+        val now = LocalDateTime.now()
+        val timeFormatter = DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm")
+        val weekdayFormatter = DateTimeFormatter.ofPattern("EEEE")
+        val timeStr = now.format(timeFormatter)
+        val weekdayStr = now.format(weekdayFormatter)
+
+        return buildString {
+            appendLine("【当前信息】")
+            appendLine("时间：$timeStr $weekdayStr")
+            if (locationInfo != null) {
+                appendLine("位置：${locationInfo.address ?: locationInfo.city ?: "未知"}")
+                appendLine("经纬度：${String.format("%.4f", locationInfo.latitude)}, ${String.format("%.4f", locationInfo.longitude)}")
+            }
+        }
+    }
 
     private fun StringBuilder.appendSection(section: String) {
         if (section.isNotBlank()) {
