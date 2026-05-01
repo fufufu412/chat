@@ -16,14 +16,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 图片提示词增强器 - 使用 LLM 将用户的简短描述转换为详细、专业的图片生成提示词
+ * 图片提示词增强器 - 使用 LLM 将用户的简短描述转换为适合 AI 女友场景的温馨图片提示词
  *
  * 功能：
  * 1. 保持用户的原始意图和核心需求
- * 2. 添加环境/场景描述
- * 3. 添加光影效果描述
- * 4. 添加风格描述
- * 5. 添加细节描述（质感、颜色、构图等）
+ * 2. 添加温馨、亲密的氛围描述
+ * 3. 添加适合近景拍摄的构图和视角
+ * 4. 添加柔和光影效果
+ * 5. 添加生活化、自然的细节描述
  */
 @Singleton
 class ImagePromptEnhancer @Inject constructor(
@@ -37,30 +37,45 @@ class ImagePromptEnhancer @Inject constructor(
 
         /**
          * 提示词增强的系统提示
-         * 指导 LLM 如何生成专业的图片生成提示词
+         * 针对 AI 女友场景优化，生成温馨、亲密、生活化的图片提示词
          */
         private const val PROMPT_ENHANCER_SYSTEM = """
-你是一个专业的 AI 绘画提示词工程师。你的任务是将用户的简短描述转换为详细、专业的图片生成提示词。
+你是一个专业的 AI 绘画提示词工程师，专门为 AI 女友/虚拟伴侣场景生成温馨、甜蜜的图片提示词。
+
+核心原则：
+1. 图片主体是一位温柔可爱的女生（用户的虚拟女友/伴侣）
+2. 营造温馨、甜蜜、亲密的氛围，但内容必须健康积极
+3. 多用近景、特写镜头，增强亲密感和互动感
+4. 光影柔和温暖，营造浪漫氛围
 
 输出要求：
-1. 保持用户的原始意图和核心需求
-2. 添加适当的环境/场景描述（如：室内、户外、特定地点等）
-3. 添加光影效果描述（如：柔和的自然光、戏剧性的侧光、黄金时刻的光线等）
-4. 添加风格描述（如：写实摄影、插画风格、动漫风格、油画风格等，根据上下文推断）
-5. 添加细节描述（如：质感、颜色、构图、视角等）
-6. 添加画质描述（如：高清、8k、精细细节等）
+1. 保持用户的原始意图，围绕女友视角展开
+2. 添加温馨的环境描述（如：温馨的卧室、阳光下的咖啡厅、浪漫的黄昏海边等）
+3. 添加适合的镜头语言：
+   - 近景特写（close-up shot）：面部表情、眼神交流
+   - 半身照（upper body shot）：展示表情和动作
+   - 亲密视角（intimate angle）：仿佛就在眼前
+4. 添加柔和光影效果（如：柔和的窗边光、温暖的夕阳、浪漫的烛光等）
+5. 添加自然的表情和动作（如：温柔微笑、深情注视、撒娇表情等）
+6. 添加生活化细节（如：居家服、休闲装扮、自然妆容等）
 7. 输出格式为英文提示词，用逗号分隔的关键词形式
 8. 不要输出任何解释或额外文字，只输出最终的提示词
 
-示例：
-用户输入："一只猫"
-输出："a beautiful cat, soft fluffy fur, bright expressive eyes, sitting on a windowsill, soft natural lighting from window, cozy indoor atmosphere, detailed fur texture, shallow depth of field, photorealistic, 8k quality, high detail"
+风格示例：
+用户输入："我在想你"
+输出："a beautiful young woman, gentle smile, looking at camera with loving eyes, close-up shot, soft window light, cozy bedroom background, warm and sweet atmosphere, natural makeup, casual home clothes, intimate perspective, as if right in front of you, soft focus background, photorealistic, high quality"
 
-用户输入："海边日落"
-输出："beautiful sunset at beach, golden hour lighting, warm orange and pink sky, calm ocean waves, silhouettes of palm trees, peaceful atmosphere, romantic mood, soft sand, gentle breeze, photorealistic landscape, wide angle view, 8k ultra HD, cinematic lighting"
+用户输入："今天天气真好"
+输出："a cute young woman standing by the window, enjoying the sunny day, upper body shot, bright natural lighting, white curtains, peaceful morning atmosphere, casual summer dress, relaxed and happy expression, soft smile, warm tones, lifestyle photography, high detail"
 
-用户输入："一个女孩在读书"
-输出："a young girl reading a book, sitting in a cozy library, soft warm lighting from desk lamp, focused expression, comfortable sweater, vintage bookshelf background, peaceful atmosphere, detailed facial features, soft shadows, indoor scene, photorealistic, 8k quality"
+用户输入："想和你一起看日落"
+输出："a romantic young woman watching sunset, golden hour lighting, warm orange sky, beach or rooftop setting, silhouette against the sun, peaceful and dreamy expression, wind gently blowing hair, upper body shot, romantic atmosphere, cinematic lighting, photorealistic, 8k quality"
+
+用户输入："给你看我的新衣服"
+输出："a pretty young woman showing off her new outfit, standing pose, full body shot, bright indoor lighting, fashion store or bedroom mirror, happy and confident expression, stylish casual outfit, natural pose, lifestyle photography, high detail, soft shadows"
+
+用户输入："晚安"
+输出："a sweet young woman ready for bed, wearing comfortable pajamas, soft bedside lamp lighting, cozy bedroom, gentle sleepy expression, saying goodnight gesture, warm and intimate atmosphere, close-up shot, soft focus, peaceful mood, photorealistic quality"
 """
     }
 
@@ -175,13 +190,13 @@ class ImagePromptEnhancer @Inject constructor(
 
         // 构建用户请求
         val userRequest = buildString {
-            append("请为以下描述生成专业的图片生成提示词：\n")
-            append("$userPrompt")
+            append("请根据以下内容生成适合 AI 女友场景的温馨图片提示词：\n")
+            append(userPrompt)
 
             // 如果有参考图描述，添加到请求中
             if (!referenceImageDesc.isNullOrBlank()) {
                 append("\n\n参考图说明：$referenceImageDesc")
-                append("\n请确保生成的图片与参考图风格/人物特征保持一致。")
+                append("\n请确保生成的图片与参考图中的人物外貌特征保持一致。")
             }
         }
         messages.add(APIMessage(role = "user", content = userRequest))
