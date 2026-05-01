@@ -542,6 +542,32 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 滚动到底部，支持图片/表情包消息
+     * 由于图片是异步加载的，需要延迟重新滚动以确保图片加载完成后高度变化能正确处理
+     */
+    private fun scrollToBottomWithImageSupport() {
+        val layoutManager = binding.recyclerMessages.layoutManager as? LinearLayoutManager ?: return
+        val itemCount = adapter.itemCount
+        if (itemCount == 0) return
+
+        val lastPosition = itemCount - 1
+
+        // 第一次滚动：立即滚动到最新消息
+        layoutManager.scrollToPositionWithOffset(lastPosition, 0)
+
+        // 延迟重新滚动：等待图片加载完成后重新调整滚动位置
+        // 图片加载通常需要 100-300ms，这里使用 200ms 延迟
+        binding.recyclerMessages.postDelayed({
+            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
+        }, 200)
+
+        // 再次延迟滚动：确保 GIF 动画表情包也能正确处理
+        binding.recyclerMessages.postDelayed({
+            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
+        }, 500)
+    }
+
     private var isFirstMessagesLoad = true
 
     private fun updateUI(state: ChatUiState) {
@@ -574,7 +600,6 @@ class ChatActivity : AppCompatActivity() {
             val shouldScroll = when {
                 // 首次加载：滚动到底部（最新的消息）
                 isFirstMessagesLoad && displayMessages.isNotEmpty() -> {
-                    isFirstMessagesLoad = false
                     true
                 }
                 // 新消息到达且用户在底部：自动滚动到底部（最新的消息）
@@ -586,20 +611,13 @@ class ChatActivity : AppCompatActivity() {
             if (shouldScroll) {
                 binding.recyclerMessages.post {
                     binding.recyclerMessages.post {
-                        val itemCount = adapter.itemCount
-                        if (itemCount > 0) {
-                            val layoutManager = binding.recyclerMessages.layoutManager as? LinearLayoutManager
-                            // 首次加载使用平滑滚动，其他情况直接滚动
-                            if (isFirstMessagesLoad) {
-                                binding.recyclerMessages.smoothScrollToPosition(itemCount - 1)
-                            } else {
-                                // 使用 scrollToPositionWithOffset 将消息滚动到顶部
-                                // 这样整条消息（包括高度较大的图片、表情包）都能完全显示
-                                layoutManager?.scrollToPositionWithOffset(itemCount - 1, 0)
-                            }
-                        }
+                        scrollToBottomWithImageSupport()
                     }
                 }
+            }
+            // 在滚动处理后再标记首次加载完成
+            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
+                isFirstMessagesLoad = false
             }
         }
 
