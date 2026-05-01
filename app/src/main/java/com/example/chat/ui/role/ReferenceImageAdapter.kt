@@ -1,6 +1,7 @@
 package com.example.chat.ui.role
 
 import android.net.Uri
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
@@ -21,6 +22,10 @@ class ReferenceImageAdapter(
     private val onDescriptionChanged: (String, String) -> Unit  // (id, description)
 ) : ListAdapter<ReferenceImageConfig, ReferenceImageAdapter.ViewHolder>(DiffCallback()) {
 
+    companion object {
+        private const val TAG = "ReferenceImageAdapter"
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = ItemReferenceImageBinding.inflate(
             LayoutInflater.from(parent.context),
@@ -31,7 +36,15 @@ class ReferenceImageAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        val config = getItem(position)
+        Log.d(TAG, "onBindViewHolder position=$position, id=${config.id}, description='${config.description}'")
+        holder.bind(config)
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        super.onViewRecycled(holder)
+        // 清除焦点，避免复用时的问题
+        holder.clearFocus()
     }
 
     class ViewHolder(
@@ -43,11 +56,15 @@ class ReferenceImageAdapter(
         // 当前绑定的配置，用于焦点监听器
         private var currentConfig: ReferenceImageConfig? = null
 
+        // 标记是否正在绑定数据，避免触发不必要的保存
+        private var isBinding = false
+
         // 焦点变化监听器 - 只创建一次
         private val focusChangeListener = android.view.View.OnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) {
+            if (!hasFocus && !isBinding) {
                 currentConfig?.let { config ->
                     val newDescription = binding.editDescription.text.toString()
+                    Log.d("ReferenceImageAdapter", "Focus lost, saving description: id=${config.id}, new='$newDescription', old='${config.description}'")
                     if (newDescription != config.description) {
                         onDescriptionChanged(config.id, newDescription)
                     }
@@ -61,6 +78,9 @@ class ReferenceImageAdapter(
         }
 
         fun bind(config: ReferenceImageConfig) {
+            // 标记正在绑定，避免触发保存
+            isBinding = true
+
             // 保存当前配置引用
             currentConfig = config
 
@@ -82,10 +102,20 @@ class ReferenceImageAdapter(
             // 设置说明文字
             binding.editDescription.setText(config.description)
 
+            // 将光标移到末尾
+            binding.editDescription.setSelection(config.description.length)
+
+            // 绑定完成
+            isBinding = false
+
             // 删除按钮
             binding.btnDelete.setOnClickListener {
                 onDeleteClick(config)
             }
+        }
+
+        fun clearFocus() {
+            binding.editDescription.clearFocus()
         }
     }
 

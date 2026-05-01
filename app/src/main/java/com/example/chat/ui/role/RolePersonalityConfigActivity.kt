@@ -101,8 +101,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                         order = referenceImagesConfig.images.size
                     )
                     referenceImagesConfig = referenceImagesConfig.addImage(newImage)
-                    // 刷新弹窗中的列表
-                    currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
+                    // 刷新弹窗中的列表 - 提交新的列表实例
+                    currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
                     updateReferenceImageCount()
                 }
             }
@@ -710,14 +710,16 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         currentReferenceImageAdapter = ReferenceImageAdapter(
             onDeleteClick = { image ->
                 referenceImagesConfig = referenceImagesConfig.removeImage(image.id)
-                currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
+                // 提交新的列表实例，确保 DiffUtil 正确检测变化
+                currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
                 updateReferenceImageCount()
             },
             onDescriptionChanged = { imageId, description ->
                 referenceImagesConfig = referenceImagesConfig.updateDescription(imageId, description)
             }
         )
-        currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages())
+        // 提交新的列表实例
+        currentReferenceImageAdapter?.submitList(referenceImagesConfig.getSortedImages().toList())
 
         // 使用 GridLayoutManager 实现网格布局
         dialogBinding.recyclerImages.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, 2)
