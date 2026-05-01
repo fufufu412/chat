@@ -588,11 +588,14 @@ class ChatActivity : AppCompatActivity() {
                     binding.recyclerMessages.post {
                         val itemCount = adapter.itemCount
                         if (itemCount > 0) {
+                            val layoutManager = binding.recyclerMessages.layoutManager as? LinearLayoutManager
                             // 首次加载使用平滑滚动，其他情况直接滚动
                             if (isFirstMessagesLoad) {
                                 binding.recyclerMessages.smoothScrollToPosition(itemCount - 1)
                             } else {
-                                binding.recyclerMessages.scrollToPosition(itemCount - 1)
+                                // 使用 scrollToPositionWithOffset 将消息滚动到顶部
+                                // 这样整条消息（包括高度较大的图片、表情包）都能完全显示
+                                layoutManager?.scrollToPositionWithOffset(itemCount - 1, 0)
                             }
                         }
                     }
