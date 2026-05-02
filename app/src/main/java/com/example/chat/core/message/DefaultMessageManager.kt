@@ -47,6 +47,8 @@ class DefaultMessageManager @Inject constructor(
                 metadataMap["quotedSender"] = quoted.sender
                 metadataMap["quotedContent"] = quoted.content
                 metadataMap["quotedIsImage"] = if (quoted.isImage) "true" else "false"
+                quoted.imageUrl?.let { metadataMap["quotedImageUrl"] = it }
+                quoted.imageBase64?.let { metadataMap["quotedImageBase64"] = it }
             }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)

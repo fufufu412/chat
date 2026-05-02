@@ -194,7 +194,7 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.ToggleSpeaker -> toggleSpeaker()
             ChatUiEvent.ToggleExpandMenu -> { /* Handled in Activity */ }
             ChatUiEvent.ToggleEmojiPicker -> { /* Handled in Activity */ }
-            is ChatUiEvent.QuoteMessage -> quoteMessage(event.messageId, event.sender, event.content, event.isImage)
+            is ChatUiEvent.QuoteMessage -> quoteMessage(event.messageId, event.sender, event.content, event.isImage, event.imageUrl, event.imageBase64)
             ChatUiEvent.RemoveQuote -> removeQuote()
         }
     }
@@ -603,14 +603,16 @@ class ChatViewModel @Inject constructor(
         _uiState.update { it.copy(error = null) }
     }
 
-    private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean) {
+    private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean, imageUrl: String? = null, imageBase64: String? = null) {
         _uiState.update {
             it.copy(
                 quotedMessage = QuotedMessage(
                     messageId = messageId,
                     sender = sender,
                     content = if (isImage) "[图片]" else content,
-                    isImage = isImage
+                    isImage = isImage,
+                    imageUrl = imageUrl,
+                    imageBase64 = imageBase64
                 )
             )
         }

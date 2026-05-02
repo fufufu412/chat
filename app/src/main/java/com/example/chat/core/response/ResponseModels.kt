@@ -22,6 +22,7 @@ data class GenerationRequest(
     val role: com.example.chat.core.role.BotRole,
     val constraints: GenerationConstraints,
     val imageData: String? = null,  // Base64 encoded image data for multimodal input
+    val quotedImageData: String? = null,  // Base64 encoded quoted image data for multimodal input
     val tools: List<ToolDefinition>? = null,  // MCP tools to inject
     val userEmotionState: UserEmotionState? = null,  // User emotion state for emotional response
     val botEmotionState: BotEmotionState? = null,  // Bot emotion state for emotional response

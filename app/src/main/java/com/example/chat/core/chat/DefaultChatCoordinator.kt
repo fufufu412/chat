@@ -129,6 +129,12 @@ class DefaultChatCoordinator @Inject constructor(
                 }
             }
 
+            // 9.1 处理引用图片数据（如果引用的是图片消息）
+            val quotedImageBase64 = quotedMessage?.imageBase64
+            if (quotedMessage?.isImage == true && !quotedImageBase64.isNullOrEmpty()) {
+                Log.d(TAG, "Quoted image Base64 size: ${quotedImageBase64.length}")
+            }
+
             // 10. 从缓存获取位置信息
             val locationInfo: LocationInfo? = locationCache.getCachedLocation()
             if (locationInfo != null) {
@@ -156,6 +162,7 @@ class DefaultChatCoordinator @Inject constructor(
                     temperature = preferencesStorage.temperature
                 ),
                 imageData = imageBase64,
+                quotedImageData = quotedImageBase64,
                 tools = enabledTools,
                 userEmotionState = userEmotion,
                 botEmotionState = botEmotion,

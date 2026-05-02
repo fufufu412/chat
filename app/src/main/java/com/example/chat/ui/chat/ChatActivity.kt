@@ -81,7 +81,31 @@ class ChatActivity : AppCompatActivity() {
             val isImage = message.localImageUri != null || message.imageUrl != null
             val content = if (isImage) "[图片]" else message.content
             val sender = if (message.sender == Sender.USER) "我" else viewModel.uiState.value.currentRole?.name ?: "AI"
-            viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage))
+
+            // 如果是图片消息，需要获取图片的 Base64 数据
+            val imageUrl = message.localImageUri ?: message.imageUrl
+            val imageBase64 = if (isImage && imageUrl != null) {
+                // 尝试读取图片并转换为 Base64
+                try {
+                    if (imageUrl.startsWith("/") || imageUrl.startsWith("file://")) {
+                        val path = if (imageUrl.startsWith("file://")) {
+                            imageUrl.substring(7) // 移除 "file://" 前缀
+                        } else {
+                            imageUrl
+                        }
+                        val file = java.io.File(path)
+                        if (file.exists()) {
+                            val bytes = file.readBytes()
+                            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                        } else null
+                    } else null
+                } catch (e: Exception) {
+                    android.util.Log.w("ChatActivity", "Failed to read image for quote: ${e.message}")
+                    null
+                }
+            } else null
+
+            viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage, imageUrl, imageBase64))
         }
     ).also { chatAdapter ->
         // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动

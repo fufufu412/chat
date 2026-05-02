@@ -149,11 +149,15 @@ class DefaultSessionManager @Inject constructor(
         val quotedSender = metadata["quotedSender"] ?: return null
         val quotedContent = metadata["quotedContent"] ?: return null
         val quotedIsImage = metadata["quotedIsImage"] == "true"
+        val quotedImageUrl = metadata["quotedImageUrl"]
+        val quotedImageBase64 = metadata["quotedImageBase64"]
         return QuotedMessage(
             messageId = quotedMessageId,
             sender = quotedSender,
             content = quotedContent,
-            isImage = quotedIsImage
+            isImage = quotedIsImage,
+            imageUrl = quotedImageUrl,
+            imageBase64 = quotedImageBase64
         )
     }
 

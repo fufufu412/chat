@@ -42,7 +42,9 @@ data class QuotedMessage(
     val messageId: String,
     val sender: String,  // 发送者名称
     val content: String,  // 引用的内容
-    val isImage: Boolean = false  // 是否是图片消息
+    val isImage: Boolean = false,  // 是否是图片消息
+    val imageUrl: String? = null,  // 图片 URL（用于显示）
+    val imageBase64: String? = null  // 图片 Base64（用于发送给 LLM）
 )
 
 /**
@@ -98,6 +100,6 @@ sealed class ChatUiEvent {
     data object ToggleSpeaker : ChatUiEvent()
     data object ToggleExpandMenu : ChatUiEvent()  // 展开/收起 + 按钮菜单
     data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
-    data class QuoteMessage(val messageId: String, val sender: String, val content: String, val isImage: Boolean = false) : ChatUiEvent()  // 引用消息
+    data class QuoteMessage(val messageId: String, val sender: String, val content: String, val isImage: Boolean = false, val imageUrl: String? = null, val imageBase64: String? = null) : ChatUiEvent()  // 引用消息
     data object RemoveQuote : ChatUiEvent()  // 取消引用
 }
