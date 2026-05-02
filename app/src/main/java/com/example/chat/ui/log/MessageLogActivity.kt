@@ -66,6 +66,11 @@ class MessageLogActivity : AppCompatActivity() {
     }
 
     private fun setupUI() {
+        // Setup Toolbar navigation
+        binding.toolbar.setNavigationOnClickListener {
+            finish()
+        }
+
         // Setup ViewPager with tabs
         val adapter = LogPagerAdapter(this)
         binding.viewPager.adapter = adapter
@@ -144,16 +149,22 @@ class MessageLogActivity : AppCompatActivity() {
             if (totalLogs > 1) {
                 binding.roundNavigationContainer.visibility = android.view.View.VISIBLE
                 binding.dividerNavigation.visibility = android.view.View.VISIBLE
-                binding.textLogTitle.text = "(${currentIndex + 1}/${totalLogs})"
+                binding.textLogTitle.text = "${currentIndex + 1}/${totalLogs}"
             } else {
                 binding.roundNavigationContainer.visibility = android.view.View.GONE
                 binding.dividerNavigation.visibility = android.view.View.GONE
             }
 
+            // 更新状态码和图标
             binding.textStatusCode.text = "${log.responseStatusCode}"
+            val isSuccess = log.responseStatusCode == 200
             binding.textStatusCode.setTextColor(
-                if (log.responseStatusCode == 200) getColor(com.example.chat.R.color.miku_success)
+                if (isSuccess) getColor(com.example.chat.R.color.miku_success)
                 else getColor(com.example.chat.R.color.morandi_error)
+            )
+            binding.iconStatus.setImageResource(
+                if (isSuccess) com.example.chat.R.drawable.ic_status_success
+                else com.example.chat.R.drawable.ic_status_error
             )
 
             binding.textModel.text = log.modelUsed ?: "-"

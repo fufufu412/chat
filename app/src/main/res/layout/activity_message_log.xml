@@ -15,6 +15,7 @@
         android:background="@color/miku_surface"
         android:elevation="4dp"
         app:contentInsetStart="16dp"
+        app:navigationIcon="@drawable/ic_arrow_left"
         app:title="请求日志"
         app:titleTextAppearance="@style/ToolbarTitle"
         app:titleTextColor="@color/miku_primary" />
@@ -23,20 +24,20 @@
     <LinearLayout
         android:id="@+id/roundNavigationContainer"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="52dp"
         android:background="@color/miku_surface"
         android:elevation="2dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
+        android:paddingHorizontal="4dp"
         android:visibility="gone"
         tools:visibility="visible">
 
         <ImageButton
             android:id="@+id/btnPrevLog"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/miku_nav_button_bg"
             android:src="@drawable/ic_chevron_left"
             android:tint="@color/miku_primary" />
 
@@ -50,12 +51,12 @@
             <TextView
                 android:id="@+id/textRoundInfo"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="36dp"
                 android:background="@drawable/miku_tag_bg"
                 android:gravity="center"
-                android:paddingHorizontal="16dp"
+                android:paddingHorizontal="20dp"
                 android:textColor="@color/miku_primary"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 tools:text="图片生成" />
 
@@ -63,18 +64,21 @@
                 android:id="@+id/textLogTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/miku_page_indicator_bg"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
                 android:textColor="@color/miku_text_secondary"
                 android:textSize="12sp"
-                tools:text="(1/2)" />
+                tools:text="1/2" />
 
         </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnNextLog"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/miku_nav_button_bg"
             android:src="@drawable/ic_chevron_right"
             android:tint="@color/miku_primary" />
 
@@ -89,177 +93,253 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
-    <!-- Info Chips -->
-    <HorizontalScrollView
+    <!-- Info Cards -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/miku_surface"
-        android:clipToPadding="false"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp"
-        android:scrollbars="none">
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
 
+        <!-- First Row: Status & Intent -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <!-- Status Chip -->
+            <!-- Status Card -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
-                android:background="@drawable/miku_info_chip_bg"
+                android:layout_weight="1"
+                android:background="@drawable/miku_info_card_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
+                android:padding="12dp">
 
-                <TextView
+                <ImageView
+                    android:id="@+id/iconStatus"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_status_success"
+                    tools:src="@drawable/ic_status_success" />
+
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="状态"
-                    android:textColor="@color/miku_text_hint"
-                    android:textSize="11sp" />
+                    android:layout_marginStart="10dp"
+                    android:orientation="vertical">
 
-                <View
-                    android:layout_width="4dp"
-                    android:layout_height="0dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="状态码"
+                        android:textColor="@color/miku_text_hint"
+                        android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/textStatusCode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="@color/miku_success"
-                    android:textSize="13sp"
-                    tools:text="200" />
+                    <TextView
+                        android:id="@+id/textStatusCode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/miku_success"
+                        android:textSize="16sp"
+                        tools:text="200" />
+
+                </LinearLayout>
 
             </LinearLayout>
 
-            <!-- Model Chip -->
+            <!-- Intent Card -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/miku_info_chip_bg"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/miku_info_card_primary_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
+                android:padding="12dp">
 
-                <TextView
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_intent"
+                    android:tint="@color/miku_primary" />
+
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="模型"
-                    android:textColor="@color/miku_text_hint"
-                    android:textSize="11sp" />
+                    android:layout_marginStart="10dp"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/textModel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="@color/miku_text"
-                    android:textSize="12sp"
-                    tools:text="doubao-pro-32k" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="意图"
+                        android:textColor="@color/miku_primary"
+                        android:textSize="11sp" />
 
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/textIntent"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/miku_primary"
+                        android:textSize="14sp"
+                        tools:text="IMAGE" />
 
-            <!-- Time Chip -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/miku_info_chip_bg"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="耗时"
-                    android:textColor="@color/miku_text_hint"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/textProcessingTime"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="@color/miku_text"
-                    android:textSize="12sp"
-                    tools:text="1234ms" />
-
-            </LinearLayout>
-
-            <!-- Tokens Chip -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/miku_info_chip_bg"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Token"
-                    android:textColor="@color/miku_text_hint"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/textTokens"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="@color/miku_text"
-                    android:textSize="12sp"
-                    tools:text="150" />
-
-            </LinearLayout>
-
-            <!-- Intent Chip -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/miku_info_chip_primary_bg"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="意图"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/textIntent"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="12sp"
-                    tools:text="IMAGE_GENERATE" />
+                </LinearLayout>
 
             </LinearLayout>
 
         </LinearLayout>
 
-    </HorizontalScrollView>
+        <!-- Second Row: Model, Time, Tokens -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <!-- Model -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/miku_info_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_model"
+                    android:tint="@color/miku_text_secondary" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="模型"
+                        android:textColor="@color/miku_text_hint"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/textModel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp"
+                        tools:text="doubao-pro" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- Time -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/miku_info_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_time"
+                    android:tint="@color/miku_text_secondary" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="耗时"
+                        android:textColor="@color/miku_text_hint"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/textProcessingTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp"
+                        tools:text="1234ms" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- Tokens -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/miku_info_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_token"
+                    android:tint="@color/miku_text_secondary" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Token"
+                        android:textColor="@color/miku_text_hint"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/textTokens"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:textColor="@color/miku_text"
+                        android:textSize="12sp"
+                        tools:text="150" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </LinearLayout>
 
     <!-- Tab Layout -->
     <com.google.android.material.tabs.TabLayout
