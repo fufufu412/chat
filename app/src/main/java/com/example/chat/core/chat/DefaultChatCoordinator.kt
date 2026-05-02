@@ -242,6 +242,8 @@ class DefaultChatCoordinator @Inject constructor(
                     Log.d(TAG, "Split response into ${sentences.size} sentences")
 
                     // 使用传入的 messageId 作为第一条消息的 ID，以便日志能正确关联
+                    // 所有消息共享同一个 logMessageId 用于日志查询
+                    val sharedLogMessageId = messageId
                     // 每个句子递增时间戳，确保最后一句有最大的时间戳
                     val baseTimestamp = System.currentTimeMillis()
                     sentences.forEachIndexed { index, sentence ->
@@ -252,7 +254,8 @@ class DefaultChatCoordinator @Inject constructor(
                                 type = "TEXT",
                                 content = sentence,
                                 timestamp = baseTimestamp + index,  // 递增时间戳
-                                intent = response.metadata.intent
+                                intent = response.metadata.intent,
+                                logMessageId = sharedLogMessageId
                             )
                         )
                     }
@@ -290,7 +293,8 @@ class DefaultChatCoordinator @Inject constructor(
                             content = "图片",
                             timestamp = System.currentTimeMillis(),
                             imageUrl = response.imageUrl,
-                            intent = response.metadata.intent
+                            intent = response.metadata.intent,
+                            logMessageId = messageId
                         )
                     )
 
@@ -341,7 +345,8 @@ class DefaultChatCoordinator @Inject constructor(
                             content = response.emojis.joinToString(""),
                             timestamp = System.currentTimeMillis(),
                             emojis = response.emojis,
-                            intent = response.metadata.intent
+                            intent = response.metadata.intent,
+                            logMessageId = messageId
                         )
                     )
                 }
@@ -354,22 +359,151 @@ class DefaultChatCoordinator @Inject constructor(
                             type = "VOICE",
                             content = "[语音]",
                             timestamp = System.currentTimeMillis(),
-                            intent = response.metadata.intent
+                            intent = response.metadata.intent,
+                            logMessageId = messageId
                         )
                     )
                 }
 
                 is Response.MultiModalResponse -> {
-                    messages.add(
-                        ChatUiMessage(
-                            id = messageId,
-                            sender = Sender.BOT,
-                            type = "MULTI",
-                            content = "[多模态响应]",
-                            timestamp = System.currentTimeMillis(),
-                            intent = response.metadata.intent
-                        )
-                    )
+                    // 拆分多模态响应为多个独立消息
+                    // 所有消息共享同一个 logMessageId，用于日志关联
+                    val baseTimestamp = System.currentTimeMillis()
+                    val textContents = mutableListOf<String>()
+                    val sharedLogMessageId = messageId  // 所有组件共享同一个日志ID
+
+                    response.components.forEachIndexed { index, component ->
+                        when (component) {
+                            is Response.ImageResponse -> {
+                                messages.add(
+                                    ChatUiMessage(
+                                        id = UUID.randomUUID().toString(),
+                                        sender = Sender.BOT,
+                                        type = "IMAGE",
+                                        content = "图片",
+                                        timestamp = baseTimestamp + index,
+                                        imageUrl = component.imageUrl,
+                                        intent = response.metadata.intent,
+                                        logMessageId = sharedLogMessageId
+                                    )
+                                )
+                            }
+                            is Response.TextResponse -> {
+                                messages.add(
+                                    ChatUiMessage(
+                                        id = UUID.randomUUID().toString(),
+                                        sender = Sender.BOT,
+                                        type = "TEXT",
+                                        content = component.text,
+                                        timestamp = baseTimestamp + index,
+                                        intent = response.metadata.intent,
+                                        logMessageId = sharedLogMessageId
+                                    )
+                                )
+                                // 收集文本内容用于记忆存储
+                                if (component.text.isNotBlank()) {
+                                    textContents.add(component.text)
+                                }
+                            }
+                            is Response.EmojiResponse -> {
+                                messages.add(
+                                    ChatUiMessage(
+                                        id = UUID.randomUUID().toString(),
+                                        sender = Sender.BOT,
+                                        type = "EMOJI",
+                                        content = component.emojis.joinToString(""),
+                                        timestamp = baseTimestamp + index,
+                                        emojis = component.emojis,
+                                        intent = response.metadata.intent,
+                                        logMessageId = sharedLogMessageId
+                                    )
+                                )
+                            }
+                            is Response.VoiceResponse -> {
+                                messages.add(
+                                    ChatUiMessage(
+                                        id = UUID.randomUUID().toString(),
+                                        sender = Sender.BOT,
+                                        type = "VOICE",
+                                        content = "[语音]",
+                                        timestamp = baseTimestamp + index,
+                                        intent = response.metadata.intent,
+                                        logMessageId = sharedLogMessageId
+                                    )
+                                )
+                            }
+                            is Response.ErrorResponse -> {
+                                messages.add(
+                                    ChatUiMessage(
+                                        id = UUID.randomUUID().toString(),
+                                        sender = Sender.BOT,
+                                        type = "TEXT",
+                                        content = "错误: ${component.message}",
+                                        timestamp = baseTimestamp + index,
+                                        intent = response.metadata.intent,
+                                        logMessageId = sharedLogMessageId
+                                    )
+                                )
+                            }
+                            else -> {
+                                // 未知类型，跳过
+                                Log.w(TAG, "Unknown component type in MultiModalResponse: ${component::class.simpleName}")
+                            }
+                        }
+                    }
+
+                    // 存入记忆
+                    if (sessionId.isNotEmpty() && messages.isNotEmpty()) {
+                        // 存储文本消息到记忆
+                        if (textContents.isNotEmpty()) {
+                            val fullText = textContents.joinToString("")
+                            val botMsg = Message(
+                                id = messageId,
+                                sessionId = sessionId,
+                                sender = Sender.BOT,
+                                type = MessageType.TEXT,
+                                content = fullText,
+                                timestamp = System.currentTimeMillis()
+                            )
+                            slidingWindowMemory.remember(botMsg)
+                        }
+
+                        // 存储图片消息到记忆（取第一张图片）
+                        val imageComponent = response.components.filterIsInstance<Response.ImageResponse>().firstOrNull()
+                        if (imageComponent != null) {
+                            val imageBase64 = if (imageComponent.imageUrl.startsWith("/") ||
+                                imageComponent.imageUrl.startsWith("file://")) {
+                                try {
+                                    val file = java.io.File(imageComponent.imageUrl)
+                                    if (file.exists()) {
+                                        val bytes = file.readBytes()
+                                        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                                    } else {
+                                        null
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Failed to read local image: ${e.message}")
+                                    null
+                                }
+                            } else {
+                                null
+                            }
+
+                            val imageMsg = Message(
+                                id = "${messageId}_image",
+                                sessionId = sessionId,
+                                sender = Sender.BOT,
+                                type = MessageType.IMAGE,
+                                content = "图片",
+                                timestamp = System.currentTimeMillis(),
+                                metadata = mapOf(
+                                    "imageUrl" to imageComponent.imageUrl,
+                                    "imageBase64" to (imageBase64 ?: "")
+                                )
+                            )
+                            slidingWindowMemory.remember(imageMsg)
+                        }
+                    }
                 }
 
                 is Response.ErrorResponse -> {

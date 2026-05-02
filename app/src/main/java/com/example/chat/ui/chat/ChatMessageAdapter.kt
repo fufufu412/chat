@@ -502,8 +502,10 @@ class ChatMessageAdapter(
                     (currentTime - lastClickTime) < doubleClickThreshold
 
                 if (isDoubleClick) {
-                    Log.d("ChatMessageAdapter", "Avatar double click triggered for message: ${message.id}")
-                    onBotMessageDoubleClick?.invoke(message.id)
+                    // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
+                    val logId = message.logMessageId ?: message.id
+                    Log.d("ChatMessageAdapter", "Avatar double click triggered for message: ${message.id}, using logId: $logId")
+                    onBotMessageDoubleClick?.invoke(logId)
                     lastClickedMessageId = null
                     lastClickTime = 0L
                 } else {

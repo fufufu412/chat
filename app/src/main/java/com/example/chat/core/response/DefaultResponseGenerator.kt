@@ -165,7 +165,9 @@ class DefaultResponseGenerator @Inject constructor(
         val metadata = response.metadata.copy(
             processingTimeMs = System.currentTimeMillis() - startTime,
             model = request.role.defaultModel.modelId,
-            roleId = request.role.id
+            roleId = request.role.id,
+            // 保留原有的 logMessageId，如果为空则使用 request.messageId
+            logMessageId = response.metadata.logMessageId.ifEmpty { request.messageId ?: "" }
         )
         return when (response) {
             is Response.TextResponse -> response.copy(metadata = metadata)
@@ -342,8 +344,12 @@ class DefaultResponseGenerator @Inject constructor(
             Log.d("ResponseGenerator", "No tool calls in response - will save single round log")
         }
 
+        // 更新 metadata，确保 logMessageId 正确设置
+        val responseWithUpdatedMetadata = updateMetadata(response, request.copy(messageId = messageId), startTime)
+        Log.d("ResponseGenerator", "Updated metadata with logMessageId: ${responseWithUpdatedMetadata.metadata.logMessageId}")
+
         // 异步保存日志
-        val finalResponse = response
+        val finalResponse = responseWithUpdatedMetadata
         val finalProcessingTimeMs = processingTimeMs
         val finalExecutedTools = executedTools.toList()
         val finalRequestBody = strategyResult.requestBody
@@ -361,6 +367,7 @@ class DefaultResponseGenerator @Inject constructor(
         Log.d("ResponseGenerator", "requestBody length: ${finalRequestBody?.length ?: 0}")
         Log.d("ResponseGenerator", "responseBody length: ${finalResponseBody?.length ?: 0}")
         Log.d("ResponseGenerator", "finalResponse type: ${finalResponse::class.simpleName}")
+        Log.d("ResponseGenerator", "finalResponse.metadata.logMessageId: ${finalResponse.metadata.logMessageId}")
 
         logScope.launch {
             try {
@@ -388,7 +395,7 @@ class DefaultResponseGenerator @Inject constructor(
         }
 
         Log.d("ResponseGenerator", "========== generateAndLog END ==========")
-        return response
+        return responseWithUpdatedMetadata
     }
 
     private suspend fun saveLogsAsync(
