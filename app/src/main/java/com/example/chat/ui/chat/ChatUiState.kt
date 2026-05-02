@@ -72,7 +72,8 @@ data class ChatUiMessage(
     val imageUrl: String? = null,      // Remote image URL (from AI response)
     val localImageUri: String? = null, // Local image URI (user attached)
     val emojis: List<String>? = null,
-    val hideTextInBubble: Boolean = false  // 表情包消息时隐藏气泡中的文本，只显示图片
+    val hideTextInBubble: Boolean = false,  // 表情包消息时隐藏气泡中的文本，只显示图片
+    val quotedMessage: QuotedMessage? = null  // 引用的消息（显示在气泡上方）
 )
 
 /**

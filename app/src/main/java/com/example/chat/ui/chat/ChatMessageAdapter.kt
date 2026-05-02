@@ -334,6 +334,16 @@ class ChatMessageAdapter(
             val hasText = message.content.isNotBlank()
             val isEmoji = message.hideTextInBubble
 
+            // 显示引用预览（在气泡上方）
+            val quotedMsg = message.quotedMessage
+            if (quotedMsg != null) {
+                binding.quotePreviewContainer.visibility = View.VISIBLE
+                binding.textQuoteSender.text = quotedMsg.sender
+                binding.textQuoteContent.text = quotedMsg.content
+            } else {
+                binding.quotePreviewContainer.visibility = View.GONE
+            }
+
             // 显示文字气泡：只有当文字不为空且不是表情包时才显示
             if (hasText && !isEmoji) {
                 binding.messageBubble.visibility = View.VISIBLE

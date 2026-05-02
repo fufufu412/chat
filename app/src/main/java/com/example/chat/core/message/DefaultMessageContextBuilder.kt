@@ -47,16 +47,16 @@ class DefaultMessageContextBuilder @Inject constructor(
         quotedMessage: QuotedMessage?,
         hideTextInBubble: Boolean
     ): ChatUiMessage {
-        val messageContent = buildMessageContent(text, quotedMessage)
-
+        // 不再将引用内容合并到消息文本中，而是单独存储
         return ChatUiMessage(
             id = UUID.randomUUID().toString(),
             sender = Sender.USER,
             type = if (imageUri != null) "IMAGE" else "TEXT",
-            content = messageContent,
+            content = text,  // 只保存用户输入的文本
             timestamp = System.currentTimeMillis(),
             localImageUri = imageUri,
-            hideTextInBubble = hideTextInBubble
+            hideTextInBubble = hideTextInBubble,
+            quotedMessage = quotedMessage  // 引用消息单独存储
         )
     }
 

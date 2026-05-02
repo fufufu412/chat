@@ -27,6 +27,64 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
+    <!-- Quote Preview - above bubble, WeChat style -->
+    <LinearLayout
+        android:id="@+id/quotePreviewContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="56dp"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/bg_quote_preview"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone"
+        android:maxWidth="260dp"
+        app:layout_constraintBottom_toTopOf="@id/messageBubble"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <!-- Quote indicator bar -->
+        <View
+            android:layout_width="3dp"
+            android:layout_height="match_parent"
+            android:background="@color/miku_primary"
+            android:layout_marginEnd="8dp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/textQuoteSender"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/miku_primary"
+                android:textSize="12sp"
+                android:maxWidth="220dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                tools:text="yuzuki" />
+
+            <TextView
+                android:id="@+id/textQuoteContent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif"
+                android:textColor="#666666"
+                android:textSize="12sp"
+                android:maxWidth="220dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                tools:text="引用的消息内容..." />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
     <!-- Image Attachment Indicator - Floating above bubble -->
     <LinearLayout
         android:id="@+id/imageAttachmentIndicator"
