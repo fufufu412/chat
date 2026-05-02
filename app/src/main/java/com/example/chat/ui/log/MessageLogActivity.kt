@@ -149,7 +149,6 @@ class MessageLogActivity : AppCompatActivity() {
             if (totalLogs > 1) {
                 binding.roundNavigationContainer.visibility = android.view.View.VISIBLE
                 binding.dividerNavigation.visibility = android.view.View.VISIBLE
-                binding.textLogTitle.text = "${currentIndex + 1}/${totalLogs}"
             } else {
                 binding.roundNavigationContainer.visibility = android.view.View.GONE
                 binding.dividerNavigation.visibility = android.view.View.GONE

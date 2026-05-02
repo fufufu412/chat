@@ -60,18 +60,6 @@
                 android:textStyle="bold"
                 tools:text="图片生成" />
 
-            <TextView
-                android:id="@+id/textLogTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/miku_page_indicator_bg"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:textColor="@color/miku_text_secondary"
-                android:textSize="12sp"
-                tools:text="1/2" />
-
         </LinearLayout>
 
         <ImageButton
