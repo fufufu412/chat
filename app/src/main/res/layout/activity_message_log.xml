@@ -209,13 +209,13 @@
             <!-- Model -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
+                android:layout_height="56dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/miku_info_card_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="10dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -241,7 +241,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="1dp"
+                        android:ellipsize="end"
                         android:fontFamily="sans-serif-medium"
+                        android:maxLines="1"
                         android:textColor="@color/miku_text"
                         android:textSize="12sp"
                         tools:text="doubao-pro" />
@@ -253,13 +255,13 @@
             <!-- Time -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
+                android:layout_height="56dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/miku_info_card_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="10dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -297,12 +299,12 @@
             <!-- Tokens -->
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="56dp"
                 android:layout_weight="1"
                 android:background="@drawable/miku_info_card_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="10dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageView
                     android:layout_width="18dp"
