@@ -115,6 +115,10 @@ class ChatActivity : AppCompatActivity() {
 
             android.util.Log.d("ChatActivity", "onQuoteMessage: final imageBase64=${imageBase64?.length ?: "null"}")
             viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage, imageUrl, imageBase64))
+        },
+        onQuoteClick = { quotedMessage ->
+            // 点击引用预览，显示完整引用内容
+            showQuotedMessageDialog(quotedMessage)
         }
     ).also { chatAdapter ->
         // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动
@@ -916,6 +920,52 @@ class ChatActivity : AppCompatActivity() {
         } catch (e: Exception) {
             json
         }
+    }
+
+    /**
+     * 显示完整引用消息对话框
+     */
+    private fun showQuotedMessageDialog(quotedMessage: QuotedMessage) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_quoted_message, null)
+        val textSender = dialogView.findViewById<TextView>(R.id.textQuoteSender)
+        val textContent = dialogView.findViewById<TextView>(R.id.textQuoteContent)
+        val imageContent = dialogView.findViewById<ImageView>(R.id.imageQuoteContent)
+
+        textSender.text = quotedMessage.sender
+
+        if (quotedMessage.isImage) {
+            // 图片消息：显示图片
+            textContent.visibility = View.GONE
+            imageContent.visibility = View.VISIBLE
+
+            val imageUrl = quotedMessage.imageUrl
+            if (!imageUrl.isNullOrEmpty()) {
+                // 加载图片
+                if (imageUrl.startsWith("/") || imageUrl.startsWith("file://")) {
+                    val path = if (imageUrl.startsWith("file://")) imageUrl.substring(7) else imageUrl
+                    val file = java.io.File(path)
+                    if (file.exists()) {
+                        imageContent.load(file) {
+                            crossfade(true)
+                        }
+                    }
+                } else {
+                    imageContent.load(imageUrl) {
+                        crossfade(true)
+                    }
+                }
+            }
+        } else {
+            // 文字消息：显示文字
+            textContent.visibility = View.VISIBLE
+            imageContent.visibility = View.GONE
+            textContent.text = quotedMessage.content
+        }
+
+        AlertDialog.Builder(this, R.style.PixelDialog)
+            .setView(dialogView)
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun showImagePreviewDialog(imageUri: String) {

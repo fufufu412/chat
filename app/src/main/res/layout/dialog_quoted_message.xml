@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:gravity="center">
+
+    <!-- Sender name -->
+    <TextView
+        android:id="@+id/textQuoteSender"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="@color/miku_primary"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        tools:text="yuzuki" />
+
+    <!-- Divider -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="#E0E0E0" />
+
+    <!-- Text content -->
+    <TextView
+        android:id="@+id/textQuoteContent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:textColor="@color/miku_text"
+        android:textSize="15sp"
+        android:lineSpacingExtra="4dp"
+        android:maxHeight="300dp"
+        android:scrollbars="vertical"
+        tools:text="这是被引用的消息内容，可能很长，需要滚动查看..."
+        tools:visibility="visible" />
+
+    <!-- Image content -->
+    <ImageView
+        android:id="@+id/imageQuoteContent"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:adjustViewBounds="true"
+        android:maxWidth="300dp"
+        android:maxHeight="300dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        tools:src="@color/miku_secondary"
+        tools:visibility="visible" />
+
+</LinearLayout>

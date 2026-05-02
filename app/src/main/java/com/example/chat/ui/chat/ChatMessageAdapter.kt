@@ -148,6 +148,7 @@ class ChatMessageAdapter(
     private val onBotImageClick: ((String) -> Unit)? = null,
     private val onBotMessageDoubleClick: ((String) -> Unit)? = null,  // 双击头像显示日志
     private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
+    private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
@@ -253,7 +254,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserMessageViewHolder(binding, onImageClick, onQuoteMessage)
+                UserMessageViewHolder(binding, onImageClick, onQuoteMessage, onQuoteClick)
             }
             VIEW_TYPE_TYPING -> {
                 val binding = ItemMessageTypingBinding.inflate(
@@ -277,7 +278,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onQuoteMessage)
+                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onQuoteMessage, onQuoteClick)
             }
         }
     }
@@ -318,7 +319,8 @@ class ChatMessageAdapter(
     class UserMessageViewHolder(
         private val binding: ItemMessageUserBinding,
         private val onImageClick: ((String) -> Unit)?,
-        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
+        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+        private val onQuoteClick: ((QuotedMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun unbind() {
@@ -342,6 +344,10 @@ class ChatMessageAdapter(
                 binding.quotePreviewContainer.visibility = View.VISIBLE
                 binding.textQuoteSender.text = quotedMsg.sender
                 binding.textQuoteContent.text = quotedMsg.content
+                // 点击引用预览查看完整内容
+                binding.quotePreviewContainer.setOnClickListener {
+                    onQuoteClick?.invoke(quotedMsg)
+                }
             } else {
                 android.util.Log.d("ChatMessageAdapter", "bind: hiding quote preview")
                 binding.quotePreviewContainer.visibility = View.GONE
@@ -435,7 +441,8 @@ class ChatMessageAdapter(
         private val binding: ItemMessageBotBinding,
         private val onBotImageClick: ((String) -> Unit)?,
         private val onBotMessageDoubleClick: ((String) -> Unit)?,
-        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
+        private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+        private val onQuoteClick: ((QuotedMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private val httpClient = OkHttpClient.Builder()
@@ -465,6 +472,28 @@ class ChatMessageAdapter(
             // 确保 bubble 可点击且可聚焦
             binding.bubble.isClickable = true
             binding.bubble.isFocusable = true
+
+            // 显示引用预览（在气泡上方）
+            val quotedMsg = message.quotedMessage
+            if (quotedMsg != null) {
+                binding.quotePreviewContainer.visibility = View.VISIBLE
+                binding.textQuoteSender.text = quotedMsg.sender
+                binding.textQuoteContent.text = quotedMsg.content
+                // 点击引用预览查看完整内容
+                binding.quotePreviewContainer.setOnClickListener {
+                    onQuoteClick?.invoke(quotedMsg)
+                }
+                // 动态调整气泡约束：有引用时约束到引用预览下方
+                val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                bubbleParams.topToBottom = binding.quotePreviewContainer.id
+                binding.bubble.layoutParams = bubbleParams
+            } else {
+                binding.quotePreviewContainer.visibility = View.GONE
+                // 动态调整气泡约束：无引用时约束到 textTime 下方
+                val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                bubbleParams.topToBottom = binding.textTime.id
+                binding.bubble.layoutParams = bubbleParams
+            }
 
             // 双击头像显示日志
             binding.avatar.setOnClickListener {

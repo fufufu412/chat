@@ -47,6 +47,53 @@
             tools:ignore="ContentDescription" />
     </FrameLayout>
 
+    <!-- Quote Preview - above bubble, WeChat style -->
+    <LinearLayout
+        android:id="@+id/quotePreviewContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/bg_quote_preview"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone"
+        android:maxWidth="260dp"
+        android:clickable="true"
+        android:focusable="true"
+        app:layout_constraintStart_toEndOf="@id/avatarContainer"
+        app:layout_constraintTop_toBottomOf="@id/textTime">
+
+        <TextView
+            android:id="@+id/textQuoteSender"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/miku_primary"
+            android:textSize="12sp"
+            android:maxWidth="260dp"
+            android:ellipsize="end"
+            android:singleLine="true"
+            tools:text="yuzuki" />
+
+        <TextView
+            android:id="@+id/textQuoteContent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="sans-serif"
+            android:textColor="#666666"
+            android:textSize="12sp"
+            android:maxWidth="260dp"
+            android:ellipsize="end"
+            android:singleLine="true"
+            tools:text="引用的消息内容..." />
+
+    </LinearLayout>
+
     <!-- Message Bubble -->
     <LinearLayout
         android:id="@+id/bubble"
@@ -61,7 +108,7 @@
         android:orientation="vertical"
         android:padding="14dp"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
-        app:layout_constraintTop_toBottomOf="@id/textTime"
+        app:layout_constraintTop_toBottomOf="@id/quotePreviewContainer"
         app:layout_constraintWidth_max="280dp">
 
         <!-- Message Content -->
