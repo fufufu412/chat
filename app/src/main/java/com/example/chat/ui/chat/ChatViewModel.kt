@@ -222,6 +222,7 @@ class ChatViewModel @Inject constructor(
 
             // 获取引用消息
             val quotedMessage = _uiState.value.quotedMessage
+            Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
 
             // 使用 MessageContextBuilder 创建用户消息
             val userMessage = messageContextBuilder.createUserUiMessage(
@@ -604,6 +605,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean, imageUrl: String? = null, imageBase64: String? = null) {
+        Log.d(TAG, "quoteMessage: messageId=$messageId, sender=$sender, isImage=$isImage, imageUrl=$imageUrl, imageBase64=${imageBase64?.length ?: "null"}")
         _uiState.update {
             it.copy(
                 quotedMessage = QuotedMessage(

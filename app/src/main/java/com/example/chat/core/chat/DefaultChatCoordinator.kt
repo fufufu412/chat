@@ -131,6 +131,9 @@ class DefaultChatCoordinator @Inject constructor(
 
             // 9.1 处理引用图片数据（如果引用的是图片消息）
             val quotedImageBase64 = quotedMessage?.imageBase64
+            Log.d(TAG, "quotedMessage: $quotedMessage")
+            Log.d(TAG, "quotedMessage.isImage: ${quotedMessage?.isImage}")
+            Log.d(TAG, "quotedMessage.imageBase64 length: ${quotedImageBase64?.length ?: "null"}")
             if (quotedMessage?.isImage == true && !quotedImageBase64.isNullOrEmpty()) {
                 Log.d(TAG, "Quoted image Base64 size: ${quotedImageBase64.length}")
             }

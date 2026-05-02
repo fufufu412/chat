@@ -125,6 +125,7 @@ class MessageBuilder @Inject constructor(
         // 如果历史消息已经包含带引用格式的相同内容，跳过添加
         if (!skipAddingCurrentInput) {
             // 处理引用图片：如果有引用图片的 Base64 数据，需要作为多模态消息发送
+            Log.d("MessageBuilder", "quotedImageData: ${request.quotedImageData?.length ?: "null"}")
             if (request.quotedImageData != null) {
                 // 构建包含引用图片的多模态消息
                 val contentBlocks = mutableListOf<ContentBlock>()
@@ -151,7 +152,7 @@ class MessageBuilder @Inject constructor(
                 }
 
                 messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
-                Log.d("MessageBuilder", "buildMessages: adding multimodal user input with quoted image")
+                Log.d("MessageBuilder", "buildMessages: adding multimodal user input with quoted image, base64 size=${request.quotedImageData!!.length}")
             } else if (request.imageData != null) {
                 val contentBlocks = listOf(
                     ContentBlock(type = "text", text = request.intent.originalText),

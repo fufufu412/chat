@@ -84,19 +84,27 @@ class ChatActivity : AppCompatActivity() {
 
             // 如果是图片消息，需要获取图片的 Base64 数据
             val imageUrl = message.localImageUri ?: message.imageUrl
+            android.util.Log.d("ChatActivity", "onQuoteMessage: isImage=$isImage, imageUrl=$imageUrl")
+
             val imageBase64 = if (isImage && imageUrl != null) {
                 // 尝试读取图片并转换为 Base64
                 try {
-                    if (imageUrl.startsWith("/") || imageUrl.startsWith("file://")) {
-                        val path = if (imageUrl.startsWith("file://")) {
-                            imageUrl.substring(7) // 移除 "file://" 前缀
-                        } else {
-                            imageUrl
-                        }
+                    val path = when {
+                        imageUrl.startsWith("file://") -> imageUrl.substring(7)
+                        imageUrl.startsWith("/") -> imageUrl
+                        else -> null
+                    }
+
+                    android.util.Log.d("ChatActivity", "onQuoteMessage: path=$path")
+
+                    if (path != null) {
                         val file = java.io.File(path)
+                        android.util.Log.d("ChatActivity", "onQuoteMessage: file.exists=${file.exists()}, path=$path")
                         if (file.exists()) {
                             val bytes = file.readBytes()
-                            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            android.util.Log.d("ChatActivity", "onQuoteMessage: base64 size=${base64.length}")
+                            base64
                         } else null
                     } else null
                 } catch (e: Exception) {
@@ -105,6 +113,7 @@ class ChatActivity : AppCompatActivity() {
                 }
             } else null
 
+            android.util.Log.d("ChatActivity", "onQuoteMessage: final imageBase64=${imageBase64?.length ?: "null"}")
             viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage, imageUrl, imageBase64))
         }
     ).also { chatAdapter ->
