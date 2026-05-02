@@ -55,7 +55,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="8dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_quote_preview"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -64,7 +64,7 @@
         android:visibility="gone"
         android:maxWidth="260dp"
         app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
-        app:layout_constraintBottom_toTopOf="@id/messageBubble">
+        app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <!-- Quote indicator bar -->
         <View

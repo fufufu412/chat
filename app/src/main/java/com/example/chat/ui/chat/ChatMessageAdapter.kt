@@ -165,18 +165,20 @@ class ChatMessageAdapter(
         for (message in messages) {
             if (message.sender == Sender.USER && message.localImageUri != null && message.content.isNotBlank() && !message.hideTextInBubble) {
                 // 拆分成图片消息和文字消息
-                // 先添加图片消息（使用原始时间戳）
+                // 先添加图片消息（使用原始时间戳，不带引用信息）
                 result.add(message.copy(
                     id = "${message.id}_img",
                     content = "",
-                    hideTextInBubble = true
+                    hideTextInBubble = true,
+                    quotedMessage = null  // 图片消息不显示引用
                 ))
-                // 再添加文字消息（使用稍后的时间戳，避免重复显示时间）
+                // 再添加文字消息（使用稍后的时间戳，保留引用信息）
                 result.add(message.copy(
                     id = "${message.id}_text",
                     localImageUri = null,
                     type = "TEXT",
-                    timestamp = message.timestamp + 1 // 确保不会触发时间戳显示
+                    timestamp = message.timestamp + 1, // 确保不会触发时间戳显示
+                    quotedMessage = message.quotedMessage  // 引用信息显示在文字消息上
                 ))
             } else {
                 result.add(message)
@@ -330,35 +332,33 @@ class ChatMessageAdapter(
             val isEmoji = message.hideTextInBubble
             val hasVisibleBubble = hasText && !isEmoji
 
-            // 显示文字气泡：只有当文字不为空且不是表情包时才显示
-            if (hasVisibleBubble) {
-                binding.messageBubble.visibility = View.VISIBLE
-                binding.textMessage.visibility = View.VISIBLE
-                binding.textMessage.text = message.content
-            } else {
-                binding.messageBubble.visibility = View.GONE
-                binding.textMessage.visibility = View.GONE
-            }
-
             // 显示引用预览（在气泡上方）
             val quotedMsg = message.quotedMessage
             if (quotedMsg != null) {
                 binding.quotePreviewContainer.visibility = View.VISIBLE
                 binding.textQuoteSender.text = quotedMsg.sender
                 binding.textQuoteContent.text = quotedMsg.content
-
-                // 动态调整约束：没有气泡时约束到 textTime，有气泡时约束到 messageBubble
-                val params = binding.quotePreviewContainer.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-                if (hasVisibleBubble) {
-                    params.bottomToTop = binding.messageBubble.id
-                } else {
-                    // 没有气泡时，引用预览直接显示在头像左侧
-                    params.bottomToTop = binding.userAvatarContainer.id
-                    params.topToBottom = binding.textTime.id
-                }
-                binding.quotePreviewContainer.layoutParams = params
             } else {
                 binding.quotePreviewContainer.visibility = View.GONE
+            }
+
+            // 显示文字气泡：只有当文字不为空且不是表情包时才显示
+            if (hasVisibleBubble) {
+                binding.messageBubble.visibility = View.VISIBLE
+                binding.textMessage.visibility = View.VISIBLE
+                binding.textMessage.text = message.content
+
+                // 调整气泡约束：有引用时约束到引用预览下方，否则约束到 textTime 下方
+                val bubbleParams = binding.messageBubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                if (quotedMsg != null) {
+                    bubbleParams.topToBottom = binding.quotePreviewContainer.id
+                } else {
+                    bubbleParams.topToBottom = binding.textTime.id
+                }
+                binding.messageBubble.layoutParams = bubbleParams
+            } else {
+                binding.messageBubble.visibility = View.GONE
+                binding.textMessage.visibility = View.GONE
             }
 
             // WeChat style centered timestamp
