@@ -48,15 +48,47 @@ class MessageBuilder @Inject constructor(
         Log.d("MessageBuilder", "buildMessages: userEmotion=${userEmotion.getEmotionLabel()}, botEmotion=${botEmotion?.getMoodDescription() ?: "none"}")
 
         // Add conversation history from context
-        // 跳过最后一条用户消息（如果与当前输入相同），避免重复
+        // 跳过最后一条用户消息（如果与当前输入相同且没有引用），避免重复
+        // 注意：历史消息可能包含引用格式「引用者: 引用内容」\n用户输入
+        // 如果历史消息包含引用格式且实际内容与当前输入相同，应该跳过添加当前用户输入
         val currentInput = request.intent.originalText
         val historyMessages = request.context.messages.takeLast(10)
-        val messagesToAdd = if (historyMessages.lastOrNull()?.content == currentInput &&
-            historyMessages.lastOrNull()?.sender?.name == "USER") {
-            historyMessages.dropLast(1)
-        } else {
-            historyMessages
+
+        // 检查消息是否包含引用格式
+        fun hasQuoteFormat(content: String): Boolean {
+            return content.startsWith("「") && content.contains("」\n")
         }
+
+        // 提取历史消息中的实际用户输入（去除引用格式）
+        fun extractActualContent(content: String): String {
+            if (hasQuoteFormat(content)) {
+                val quoteEndIndex = content.indexOf("」\n")
+                if (quoteEndIndex != -1) {
+                    return content.substring(quoteEndIndex + 2).trim()
+                }
+            }
+            return content.trim()
+        }
+
+        // 判断是否需要跳过添加当前用户输入
+        // 条件：最后一条历史消息是用户消息，且（内容完全相同 或 包含引用格式且实际内容相同）
+        val shouldSkipCurrentInput = if (historyMessages.lastOrNull()?.sender?.name == "USER") {
+            val lastUserMsg = historyMessages.last()
+            val actualContent = extractActualContent(lastUserMsg.content)
+            // 内容完全相同，或者包含引用格式且实际内容相同
+            lastUserMsg.content == currentInput.trim() ||
+                (hasQuoteFormat(lastUserMsg.content) && actualContent == currentInput.trim())
+        } else {
+            false
+        }
+
+        val messagesToAdd = if (shouldSkipCurrentInput) {
+            historyMessages  // 保留所有历史消息（包括最后一条带引用的用户消息）
+        } else {
+            historyMessages  // 也保留所有历史消息，后面会添加当前用户输入
+        }
+
+        var skipAddingCurrentInput = shouldSkipCurrentInput
 
         messagesToAdd.forEach { msg ->
             val msgRole = when (msg.sender.name) {
@@ -90,19 +122,22 @@ class MessageBuilder @Inject constructor(
         }
 
         // Add current user input (with image if present)
-        if (request.imageData != null) {
-            val contentBlocks = listOf(
-                ContentBlock(type = "text", text = request.intent.originalText),
-                ContentBlock(
-                    type = "image_url",
-                    imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+        // 如果历史消息已经包含带引用格式的相同内容，跳过添加
+        if (!skipAddingCurrentInput) {
+            if (request.imageData != null) {
+                val contentBlocks = listOf(
+                    ContentBlock(type = "text", text = request.intent.originalText),
+                    ContentBlock(
+                        type = "image_url",
+                        imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+                    )
                 )
-            )
-            messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
-            Log.d("MessageBuilder", "buildMessages: adding multimodal user input")
-        } else {
-            Log.d("MessageBuilder", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
-            messages.add(APIMessage(role = "user", content = request.intent.originalText))
+                messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
+                Log.d("MessageBuilder", "buildMessages: adding multimodal user input")
+            } else {
+                Log.d("MessageBuilder", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
+                messages.add(APIMessage(role = "user", content = request.intent.originalText))
+            }
         }
 
         Log.d("MessageBuilder", "buildMessages: total messages count = ${messages.size}")
