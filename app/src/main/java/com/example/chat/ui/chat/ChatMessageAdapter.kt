@@ -146,11 +146,16 @@ object ThinkingAnimationHelper {
 class ChatMessageAdapter(
     private val onImageClick: ((String) -> Unit)? = null,
     private val onBotImageClick: ((String) -> Unit)? = null,
-    private val onBotMessageLongClick: ((String) -> Unit)? = null,
+    private val onBotMessageDoubleClick: ((String) -> Unit)? = null,  // 双击头像显示日志
     private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
+
+    // 双击检测相关
+    private var lastClickTime = 0L
+    private var lastClickedMessageId: String? = null
+    private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
 
     fun setBotAvatarPath(path: String?) {
         botAvatarPath = path
@@ -438,11 +443,21 @@ class ChatMessageAdapter(
             binding.bubble.isClickable = true
             binding.bubble.isFocusable = true
 
-            // 长按头像显示日志
-            binding.avatar.setOnLongClickListener {
-                Log.d("ChatMessageAdapter", "Avatar long click triggered for message: ${message.id}")
-                onBotMessageLongClick?.invoke(message.id)
-                true
+            // 双击头像显示日志
+            binding.avatar.setOnClickListener {
+                val currentTime = System.currentTimeMillis()
+                val isDoubleClick = lastClickedMessageId == message.id &&
+                    (currentTime - lastClickTime) < doubleClickThreshold
+
+                if (isDoubleClick) {
+                    Log.d("ChatMessageAdapter", "Avatar double click triggered for message: ${message.id}")
+                    onBotMessageDoubleClick?.invoke(message.id)
+                    lastClickedMessageId = null
+                    lastClickTime = 0L
+                } else {
+                    lastClickedMessageId = message.id
+                    lastClickTime = currentTime
+                }
             }
 
             // For EMOJI type messages, load and display the GIF sticker

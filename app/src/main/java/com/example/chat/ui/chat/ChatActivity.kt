@@ -72,8 +72,8 @@ class ChatActivity : AppCompatActivity() {
             // Download bot image to gallery
             downloadImageToGallery(imageUrl)
         },
-        onBotMessageLongClick = { messageId ->
-            // 长按 Bot 消息显示对应日志
+        onBotMessageDoubleClick = { messageId ->
+            // 双击 Bot 头像显示对应日志
             showLogForMessage(messageId)
         },
         onQuoteMessage = { message ->
@@ -717,7 +717,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * 显示指定消息的日志（长按Bot消息气泡触发）
+     * 显示指定消息的日志（双击Bot头像触发）
      */
     private fun showLogForMessage(messageId: String) {
         android.util.Log.d("ChatActivity", "showLogForMessage called: $messageId")
