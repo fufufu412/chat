@@ -152,11 +152,6 @@ class ChatMessageAdapter(
     private var botAvatarPath: String? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
 
-    // 双击检测相关
-    private var lastClickTime = 0L
-    private var lastClickedMessageId: String? = null
-    private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
-
     fun setBotAvatarPath(path: String?) {
         botAvatarPath = path
     }
@@ -280,7 +275,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onBotMessageLongClick, onQuoteMessage)
+                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onQuoteMessage)
             }
         }
     }
@@ -426,7 +421,7 @@ class ChatMessageAdapter(
     class BotMessageViewHolder(
         private val binding: ItemMessageBotBinding,
         private val onBotImageClick: ((String) -> Unit)?,
-        private val onBotMessageLongClick: ((String) -> Unit)?,
+        private val onBotMessageDoubleClick: ((String) -> Unit)?,
         private val onQuoteMessage: ((ChatUiMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -434,6 +429,11 @@ class ChatMessageAdapter(
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
+
+        // 双击检测相关（实例级别）
+        private var lastClickTime = 0L
+        private var lastClickedMessageId: String? = null
+        private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
             // For IMAGE type messages, hide the text bubble and show only image
