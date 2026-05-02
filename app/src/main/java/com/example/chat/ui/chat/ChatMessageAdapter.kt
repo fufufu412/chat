@@ -332,13 +332,18 @@ class ChatMessageAdapter(
             val isEmoji = message.hideTextInBubble
             val hasVisibleBubble = hasText && !isEmoji
 
+            // 调试日志
+            android.util.Log.d("ChatMessageAdapter", "bind: id=${message.id}, content=${message.content.take(20)}, quotedMessage=${message.quotedMessage}")
+
             // 显示引用预览（在气泡上方）
             val quotedMsg = message.quotedMessage
             if (quotedMsg != null) {
+                android.util.Log.d("ChatMessageAdapter", "bind: showing quote preview, sender=${quotedMsg.sender}, content=${quotedMsg.content}")
                 binding.quotePreviewContainer.visibility = View.VISIBLE
                 binding.textQuoteSender.text = quotedMsg.sender
                 binding.textQuoteContent.text = quotedMsg.content
             } else {
+                android.util.Log.d("ChatMessageAdapter", "bind: hiding quote preview")
                 binding.quotePreviewContainer.visibility = View.GONE
             }
 

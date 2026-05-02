@@ -41,6 +41,13 @@ class DefaultMessageManager @Inject constructor(
             if (message.hideTextInBubble) {
                 metadataMap["hideTextInBubble"] = "true"
             }
+            // 保存引用消息信息
+            message.quotedMessage?.let { quoted ->
+                metadataMap["quotedMessageId"] = quoted.messageId
+                metadataMap["quotedSender"] = quoted.sender
+                metadataMap["quotedContent"] = quoted.content
+                metadataMap["quotedIsImage"] = if (quoted.isImage) "true" else "false"
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null

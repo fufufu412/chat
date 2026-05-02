@@ -10,6 +10,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.QuotedMessage
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,6 +125,7 @@ class DefaultSessionManager @Inject constructor(
         return messageDao.getMessagesBySession(sessionId).map { entities ->
             entities.map { entity ->
                 val metadata = extractMetadataFromJson(entity.metadataJson)
+                val quotedMessage = extractQuotedMessage(metadata)
                 ChatUiMessage(
                     id = entity.id,
                     sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
@@ -132,10 +134,27 @@ class DefaultSessionManager @Inject constructor(
                     timestamp = entity.timestamp,
                     imageUrl = metadata["imageUrl"],
                     localImageUri = metadata["localImageUri"],
-                    hideTextInBubble = metadata["hideTextInBubble"] == "true"
+                    hideTextInBubble = metadata["hideTextInBubble"] == "true",
+                    quotedMessage = quotedMessage
                 )
             }
         }
+    }
+
+    /**
+     * 从元数据中提取引用消息
+     */
+    private fun extractQuotedMessage(metadata: Map<String, String>): QuotedMessage? {
+        val quotedMessageId = metadata["quotedMessageId"] ?: return null
+        val quotedSender = metadata["quotedSender"] ?: return null
+        val quotedContent = metadata["quotedContent"] ?: return null
+        val quotedIsImage = metadata["quotedIsImage"] == "true"
+        return QuotedMessage(
+            messageId = quotedMessageId,
+            sender = quotedSender,
+            content = quotedContent,
+            isImage = quotedIsImage
+        )
     }
 
     override fun listRoles(): List<BotRole> {
