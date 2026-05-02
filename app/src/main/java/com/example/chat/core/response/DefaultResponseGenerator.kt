@@ -162,6 +162,11 @@ class DefaultResponseGenerator @Inject constructor(
     }
 
     private fun updateMetadata(response: Response, request: GenerationRequest, startTime: Long): Response {
+        Log.d("ResponseGenerator", "========== updateMetadata ==========")
+        Log.d("ResponseGenerator", "response type: ${response::class.simpleName}")
+        Log.d("ResponseGenerator", "response.metadata.logMessageId (before): '${response.metadata.logMessageId}'")
+        Log.d("ResponseGenerator", "request.messageId: '${request.messageId}'")
+
         val metadata = response.metadata.copy(
             processingTimeMs = System.currentTimeMillis() - startTime,
             model = request.role.defaultModel.modelId,
@@ -169,7 +174,9 @@ class DefaultResponseGenerator @Inject constructor(
             // 保留原有的 logMessageId，如果为空则使用 request.messageId
             logMessageId = response.metadata.logMessageId.ifEmpty { request.messageId ?: "" }
         )
-        return when (response) {
+        Log.d("ResponseGenerator", "metadata.logMessageId (after): '${metadata.logMessageId}'")
+
+        val result = when (response) {
             is Response.TextResponse -> response.copy(metadata = metadata)
             is Response.VoiceResponse -> response.copy(metadata = metadata)
             is Response.ImageResponse -> response.copy(metadata = metadata)
@@ -177,6 +184,8 @@ class DefaultResponseGenerator @Inject constructor(
             is Response.MultiModalResponse -> response.copy(metadata = metadata)
             is Response.ErrorResponse -> response.copy(metadata = metadata)
         }
+        Log.d("ResponseGenerator", "result.metadata.logMessageId (final): '${result.metadata.logMessageId}'")
+        return result
     }
 
     override suspend fun generateWithToolResults(
@@ -412,6 +421,13 @@ class DefaultResponseGenerator @Inject constructor(
         Log.d("ResponseGenerator", "saveLogsAsync: strategyResult.modelUsed = ${strategyResult.modelUsed}")
         Log.d("ResponseGenerator", "saveLogsAsync: strategyResult.tokensUsed = ${strategyResult.tokensUsed}")
         Log.d("ResponseGenerator", "saveLogsAsync: response type = ${response::class.simpleName}")
+
+        // 如果 strategyResult.requestBody 为空且 strategyResult.responseBody 为空
+        // 说明策略内部已经保存了日志（如 ImageGenerateStrategy），跳过保存
+        if (strategyResult.requestBody.isNullOrBlank() && strategyResult.responseBody.isNullOrBlank()) {
+            Log.d("ResponseGenerator", "Skipping log save - strategy may have already saved logs internally")
+            return
+        }
 
         if (roundLogCollector.logs.isNotEmpty()) {
             Log.d("ResponseGenerator", "保存多轮日志...")

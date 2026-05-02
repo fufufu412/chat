@@ -41,6 +41,10 @@ class DefaultMessageManager @Inject constructor(
             if (message.hideTextInBubble) {
                 metadataMap["hideTextInBubble"] = "true"
             }
+            // 保存 logMessageId 用于日志关联
+            if (!message.logMessageId.isNullOrBlank()) {
+                metadataMap["logMessageId"] = message.logMessageId
+            }
             // 保存引用消息信息
             message.quotedMessage?.let { quoted ->
                 metadataMap["quotedMessageId"] = quoted.messageId

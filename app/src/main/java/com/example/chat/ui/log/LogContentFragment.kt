@@ -13,6 +13,7 @@ import com.example.chat.databinding.FragmentLogContentBinding
 import com.example.chat.infra.logging.ChatLogger
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -48,7 +49,13 @@ class LogContentFragment : Fragment() {
         val activity = requireActivity() as MessageLogActivity
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                activity.logEntityFlow.collect { log ->
+                // 同时监听日志列表和当前索引的变化
+                combine(
+                    activity.logEntitiesFlow,
+                    activity.currentLogIndexFlow
+                ) { logs, index ->
+                    logs.getOrNull(index)
+                }.collect { log ->
                     if (log != null) {
                         displayContent(log)
                     }
@@ -61,9 +68,14 @@ class LogContentFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val (title, headers, body) = withContext(Dispatchers.IO) {
+                    val roundLabel = when (log.roundIndex) {
+                        0 -> "图片生成"
+                        1 -> "文字回复"
+                        else -> "Round ${log.roundIndex}"
+                    }
                     val titleText = when (contentType) {
-                        TYPE_REQUEST -> "请求信息 (Round ${log.roundIndex})"
-                        TYPE_RESPONSE -> "响应信息 (Round ${log.roundIndex})"
+                        TYPE_REQUEST -> "请求信息 ($roundLabel)"
+                        TYPE_RESPONSE -> "响应信息 ($roundLabel)"
                         else -> ""
                     }
 

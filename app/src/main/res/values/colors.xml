@@ -155,6 +155,8 @@
     <color name="miku_input_hint">#B0B0B0</color>
 
     <color name="miku_overlay">#80000000</color>
+    <color name="miku_divider">#E8E6E3</color>
+    <color name="miku_text_hint">#B0B0B0</color>
 
     <!-- 滑块和 Chip 背景 -->
     <color name="miku_slider_bg">#F5F4F2</color>

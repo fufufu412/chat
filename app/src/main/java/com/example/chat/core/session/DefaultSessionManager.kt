@@ -135,7 +135,8 @@ class DefaultSessionManager @Inject constructor(
                     imageUrl = metadata["imageUrl"],
                     localImageUri = metadata["localImageUri"],
                     hideTextInBubble = metadata["hideTextInBubble"] == "true",
-                    quotedMessage = quotedMessage
+                    quotedMessage = quotedMessage,
+                    logMessageId = metadata["logMessageId"]  // 读取 logMessageId 用于日志关联
                 )
             }
         }

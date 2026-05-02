@@ -48,7 +48,13 @@ class ToolCallsFragment : Fragment() {
         val activity = requireActivity() as MessageLogActivity
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                activity.logEntityFlow.collect { log ->
+                // 同时监听日志列表和当前索引的变化
+                kotlinx.coroutines.flow.combine(
+                    activity.logEntitiesFlow,
+                    activity.currentLogIndexFlow
+                ) { logs, index ->
+                    logs.getOrNull(index)
+                }.collect { log ->
                     if (log != null) {
                         displayToolCalls(log)
                     }
