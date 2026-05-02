@@ -470,6 +470,12 @@ class ChatMessageAdapter(
                 }
             }
 
+            // 长按头像引用消息
+            binding.avatar.setOnLongClickListener {
+                onQuoteMessage?.invoke(message)
+                true
+            }
+
             // For EMOJI type messages, load and display the GIF sticker
             if (isEmojiMessage) {
                 binding.imageEmojiSticker.visibility = View.VISIBLE
