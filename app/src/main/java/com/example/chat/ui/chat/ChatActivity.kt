@@ -623,13 +623,19 @@ class ChatActivity : AppCompatActivity() {
         val displayMessages = state.messages.toList()
 
         // 在 submitList 前记录旧的 itemCount 和用户是否在底部
+        // 注意：adapter.submitList 会调用 splitUserMessages 拆分消息，所以需要比较拆分后的数量
         val oldItemCount = adapter.itemCount
         val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
         val wasAtBottom = lm?.let {
             val lastVisible = it.findLastVisibleItemPosition()
             oldItemCount == 0 || lastVisible >= oldItemCount - 3
         } ?: true
-        val hasNewMessages = displayMessages.size > oldItemCount
+
+        // 计算拆分后的消息数量，用于准确判断是否有新消息
+        val newDisplayCount = displayMessages.sumOf { msg ->
+            if (msg.sender == Sender.USER && msg.localImageUri != null && msg.content.isNotBlank() && !msg.hideTextInBubble) 2L else 1L
+        }
+        val hasNewMessages = newDisplayCount > oldItemCount
 
         adapter.submitList(displayMessages) {
             // commitCallback: diff 已应用到 adapter
