@@ -27,12 +27,34 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
+    <!-- User Avatar - Modern style with border, on the right -->
+    <FrameLayout
+        android:id="@+id/userAvatarContainer"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/miku_avatar_modern"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime">
+
+        <ImageView
+            android:id="@+id/imageUserAvatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            tools:ignore="ContentDescription"
+            tools:src="@drawable/icon"
+            tools:visibility="visible" />
+    </FrameLayout>
+
     <!-- Quote Preview - above bubble, WeChat style -->
     <LinearLayout
         android:id="@+id/quotePreviewContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="56dp"
+        android:layout_marginEnd="8dp"
         android:layout_marginBottom="4dp"
         android:background="@drawable/bg_quote_preview"
         android:gravity="center_vertical"
@@ -41,8 +63,8 @@
         android:paddingVertical="6dp"
         android:visibility="gone"
         android:maxWidth="260dp"
-        app:layout_constraintBottom_toTopOf="@id/messageBubble"
-        app:layout_constraintEnd_toEndOf="parent">
+        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintBottom_toTopOf="@id/messageBubble">
 
         <!-- Quote indicator bar -->
         <View
@@ -98,8 +120,8 @@
         android:paddingHorizontal="10dp"
         android:paddingVertical="6dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/messageBubble"
-        app:layout_constraintEnd_toEndOf="parent">
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/messageBubble">
 
         <ImageView
             android:layout_width="16dp"
@@ -122,28 +144,6 @@
             tools:text="image.jpg" />
 
     </LinearLayout>
-
-    <!-- User Avatar - Modern style with border, on the right -->
-    <FrameLayout
-        android:id="@+id/userAvatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/miku_avatar_modern"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
-
-        <ImageView
-            android:id="@+id/imageUserAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="center"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            tools:ignore="ContentDescription"
-            tools:src="@drawable/icon"
-            tools:visibility="visible" />
-    </FrameLayout>
 
     <LinearLayout
         android:id="@+id/messageBubble"

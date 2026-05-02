@@ -328,6 +328,17 @@ class ChatMessageAdapter(
             // 判断是否有文字内容
             val hasText = message.content.isNotBlank()
             val isEmoji = message.hideTextInBubble
+            val hasVisibleBubble = hasText && !isEmoji
+
+            // 显示文字气泡：只有当文字不为空且不是表情包时才显示
+            if (hasVisibleBubble) {
+                binding.messageBubble.visibility = View.VISIBLE
+                binding.textMessage.visibility = View.VISIBLE
+                binding.textMessage.text = message.content
+            } else {
+                binding.messageBubble.visibility = View.GONE
+                binding.textMessage.visibility = View.GONE
+            }
 
             // 显示引用预览（在气泡上方）
             val quotedMsg = message.quotedMessage
@@ -335,18 +346,19 @@ class ChatMessageAdapter(
                 binding.quotePreviewContainer.visibility = View.VISIBLE
                 binding.textQuoteSender.text = quotedMsg.sender
                 binding.textQuoteContent.text = quotedMsg.content
+
+                // 动态调整约束：没有气泡时约束到 textTime，有气泡时约束到 messageBubble
+                val params = binding.quotePreviewContainer.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                if (hasVisibleBubble) {
+                    params.bottomToTop = binding.messageBubble.id
+                } else {
+                    // 没有气泡时，引用预览直接显示在头像左侧
+                    params.bottomToTop = binding.userAvatarContainer.id
+                    params.topToBottom = binding.textTime.id
+                }
+                binding.quotePreviewContainer.layoutParams = params
             } else {
                 binding.quotePreviewContainer.visibility = View.GONE
-            }
-
-            // 显示文字气泡：只有当文字不为空且不是表情包时才显示
-            if (hasText && !isEmoji) {
-                binding.messageBubble.visibility = View.VISIBLE
-                binding.textMessage.visibility = View.VISIBLE
-                binding.textMessage.text = message.content
-            } else {
-                binding.messageBubble.visibility = View.GONE
-                binding.textMessage.visibility = View.GONE
             }
 
             // WeChat style centered timestamp
