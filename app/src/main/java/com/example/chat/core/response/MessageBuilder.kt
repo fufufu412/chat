@@ -115,6 +115,26 @@ class MessageBuilder @Inject constructor(
                     Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
                     messages.add(APIMessage(role = msgRole, content = msg.content))
                 }
+            } else if (msg.metadata.containsKey("quotedImageBase64")) {
+                // 处理带引用图片的用户消息
+                val quotedImageBase64 = msg.metadata["quotedImageBase64"] as? String
+                if (!quotedImageBase64.isNullOrEmpty()) {
+                    // 提取实际用户输入（去除引用格式）
+                    val actualContent = extractActualContent(msg.content)
+                    val contentBlocks = mutableListOf<ContentBlock>()
+                    contentBlocks.add(ContentBlock(type = "text", text = actualContent))
+                    contentBlocks.add(
+                        ContentBlock(
+                            type = "image_url",
+                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$quotedImageBase64", detail = "low")
+                        )
+                    )
+                    messages.add(MultimodalAPIMessage(role = msgRole, content = contentBlocks))
+                    Log.d("MessageBuilder", "buildMessages: adding user message with quoted image, base64 size=${quotedImageBase64.length}")
+                } else {
+                    Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
+                    messages.add(APIMessage(role = msgRole, content = msg.content))
+                }
             } else {
                 Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
                 messages.add(APIMessage(role = msgRole, content = msg.content))

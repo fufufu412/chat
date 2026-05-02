@@ -71,13 +71,25 @@ class DefaultChatCoordinator @Inject constructor(
             }
 
             // 2. 创建用户消息
+            // 如果引用的是图片，需要将 Base64 保存到 metadata 中
+            val userMessageMetadata = if (quotedMessage?.isImage == true && !quotedMessage.imageBase64.isNullOrEmpty()) {
+                mapOf(
+                    "quotedImageBase64" to quotedMessage.imageBase64,
+                    "quotedSender" to quotedMessage.sender,
+                    "quotedContent" to quotedMessage.content
+                )
+            } else {
+                emptyMap()
+            }
+
             val userMessage = Message(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
                 sender = Sender.USER,
                 type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
                 content = messageContent,
-                timestamp = System.currentTimeMillis()
+                timestamp = System.currentTimeMillis(),
+                metadata = userMessageMetadata
             )
 
             // 3. 存入短期记忆
