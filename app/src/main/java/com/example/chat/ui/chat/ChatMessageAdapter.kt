@@ -347,15 +347,6 @@ class ChatMessageAdapter(
                 binding.messageBubble.visibility = View.VISIBLE
                 binding.textMessage.visibility = View.VISIBLE
                 binding.textMessage.text = message.content
-
-                // 调整气泡约束：有引用时约束到引用预览下方，否则约束到 textTime 下方
-                val bubbleParams = binding.messageBubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-                if (quotedMsg != null) {
-                    bubbleParams.topToBottom = binding.quotePreviewContainer.id
-                } else {
-                    bubbleParams.topToBottom = binding.textTime.id
-                }
-                binding.messageBubble.layoutParams = bubbleParams
             } else {
                 binding.messageBubble.visibility = View.GONE
                 binding.textMessage.visibility = View.GONE
@@ -389,20 +380,10 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
-                // 动态修改约束：没有文字气泡时约束到 textTime，否则约束到 messageBubble
+                // 动态修改约束：图片约束到 messageContainer 下方
                 val params = binding.imageUserContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-                val hasVisibleBubble = hasText && !isEmoji
-                if (hasVisibleBubble) {
-                    // 有文字气泡时，图片在气泡下方
-                    params.topToBottom = binding.messageBubble.id
-                    // 图片在气泡下方时使用较小的间隔 (4dp)
-                    params.topMargin = (4 * binding.imageUserContent.resources.displayMetrics.density).toInt()
-                } else {
-                    // 没有文字气泡时，图片直接约束到时间戳下方
-                    params.topToBottom = binding.textTime.id
-                    // 与文本气泡保持一致的间隔 (8dp)
-                    params.topMargin = (8 * binding.imageUserContent.resources.displayMetrics.density).toInt()
-                }
+                params.topToBottom = binding.messageContainer.id
+                params.topMargin = (4 * binding.imageUserContent.resources.displayMetrics.density).toInt()
                 binding.imageUserContent.layoutParams = params
 
                 // Load local image (supports GIF animation)
