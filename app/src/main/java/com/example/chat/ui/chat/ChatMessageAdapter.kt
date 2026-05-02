@@ -357,6 +357,21 @@ class ChatMessageAdapter(
                 binding.textMessage.visibility = View.GONE
             }
 
+            // 动态调整约束
+            // 有引用时：气泡约束到引用预览下方
+            // 无引用时：气泡约束到 textTime 下方
+            val bubbleParams = binding.messageBubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+            if (quotedMsg != null && hasVisibleBubble) {
+                // 有引用时，气泡在引用预览下方
+                bubbleParams.topToBottom = binding.quotePreviewContainer.id
+                bubbleParams.topMargin = (4 * binding.messageBubble.resources.displayMetrics.density).toInt()
+            } else if (hasVisibleBubble) {
+                // 无引用时，气泡在 textTime 下方
+                bubbleParams.topToBottom = binding.textTime.id
+                bubbleParams.topMargin = (8 * binding.messageBubble.resources.displayMetrics.density).toInt()
+            }
+            binding.messageBubble.layoutParams = bubbleParams
+
             // WeChat style centered timestamp
             binding.textTime.isVisible = showTimestamp
             if (showTimestamp) {
@@ -385,9 +400,9 @@ class ChatMessageAdapter(
                 binding.imageAttachmentIndicator.visibility = android.view.View.GONE
                 binding.imageUserContent.visibility = android.view.View.VISIBLE
 
-                // 动态修改约束：图片约束到 messageContainer 下方
+                // 动态修改约束：图片约束到 messageBubble 下方
                 val params = binding.imageUserContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-                params.topToBottom = binding.messageContainer.id
+                params.topToBottom = binding.messageBubble.id
                 params.topMargin = (4 * binding.imageUserContent.resources.displayMetrics.density).toInt()
                 binding.imageUserContent.layoutParams = params
 
