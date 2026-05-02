@@ -160,4 +160,10 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="textAllCaps">false</item>
     </style>
+
+    <!-- Toolbar 标题样式 -->
+    <style name="ToolbarTitle" parent="TextAppearance.Widget.AppCompat.Toolbar.Title">
+        <item name="android:textSize">18sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
 </resources>

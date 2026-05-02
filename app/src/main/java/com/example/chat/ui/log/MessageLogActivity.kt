@@ -80,10 +80,10 @@ class MessageLogActivity : AppCompatActivity() {
         }.attach()
 
         // 设置导航按钮点击事件
-        binding.btnPrevLog?.setOnClickListener {
+        binding.btnPrevLog.setOnClickListener {
             showPreviousLog()
         }
-        binding.btnNextLog?.setOnClickListener {
+        binding.btnNextLog.setOnClickListener {
             showNextLog()
         }
     }
@@ -138,15 +138,16 @@ class MessageLogActivity : AppCompatActivity() {
                 1 -> "文字回复"
                 else -> "第${log.roundIndex}轮"
             }
-            binding.textRoundInfo?.text = roundInfo
-            binding.textRoundInfo?.visibility = android.view.View.VISIBLE
+            binding.textRoundInfo.text = roundInfo
 
-            // 如果有多条日志，显示导航按钮
+            // 如果有多条日志，显示导航栏
             if (totalLogs > 1) {
-                binding.roundNavigationContainer?.visibility = android.view.View.VISIBLE
-                binding.textLogTitle?.text = "日志 (${currentIndex + 1}/${totalLogs})"
+                binding.roundNavigationContainer.visibility = android.view.View.VISIBLE
+                binding.dividerNavigation.visibility = android.view.View.VISIBLE
+                binding.textLogTitle.text = "(${currentIndex + 1}/${totalLogs})"
             } else {
-                binding.roundNavigationContainer?.visibility = android.view.View.GONE
+                binding.roundNavigationContainer.visibility = android.view.View.GONE
+                binding.dividerNavigation.visibility = android.view.View.GONE
             }
 
             binding.textStatusCode.text = "${log.responseStatusCode}"
@@ -155,10 +156,10 @@ class MessageLogActivity : AppCompatActivity() {
                 else getColor(com.example.chat.R.color.morandi_error)
             )
 
-            binding.textModel.text = log.modelUsed
+            binding.textModel.text = log.modelUsed ?: "-"
             binding.textProcessingTime.text = "${log.processingTimeMs}ms"
-            binding.textTokens.text = "total=${log.tokensUsed}"
-            binding.textIntent.text = log.intentType
+            binding.textTokens.text = "${log.tokensUsed}"
+            binding.textIntent.text = log.intentType ?: "-"
         } catch (e: Exception) {
             android.util.Log.e("MessageLogActivity", "Error updating info card: ${e.message}", e)
         }
@@ -170,24 +171,22 @@ class MessageLogActivity : AppCompatActivity() {
         val currentIndex = _currentLogIndex.value
 
         if (totalLogs <= 1) {
-            binding.btnPrevLog?.visibility = android.view.View.GONE
-            binding.btnNextLog?.visibility = android.view.View.GONE
-            binding.dividerNavigation?.visibility = android.view.View.GONE
+            binding.btnPrevLog.visibility = android.view.View.INVISIBLE
+            binding.btnNextLog.visibility = android.view.View.INVISIBLE
             return
         }
 
-        // 显示导航按钮和分隔线
-        binding.btnPrevLog?.visibility = android.view.View.VISIBLE
-        binding.btnNextLog?.visibility = android.view.View.VISIBLE
-        binding.dividerNavigation?.visibility = android.view.View.VISIBLE
+        // 显示导航按钮
+        binding.btnPrevLog.visibility = android.view.View.VISIBLE
+        binding.btnNextLog.visibility = android.view.View.VISIBLE
 
         // 更新按钮状态
-        binding.btnPrevLog?.isEnabled = currentIndex > 0
-        binding.btnNextLog?.isEnabled = currentIndex < totalLogs - 1
+        binding.btnPrevLog.isEnabled = currentIndex > 0
+        binding.btnNextLog.isEnabled = currentIndex < totalLogs - 1
 
         // 更新按钮透明度（禁用时半透明）
-        binding.btnPrevLog?.alpha = if (currentIndex > 0) 1.0f else 0.3f
-        binding.btnNextLog?.alpha = if (currentIndex < totalLogs - 1) 1.0f else 0.3f
+        binding.btnPrevLog.alpha = if (currentIndex > 0) 1.0f else 0.3f
+        binding.btnNextLog.alpha = if (currentIndex < totalLogs - 1) 1.0f else 0.3f
     }
 
     private fun showPreviousLog() {

@@ -67,18 +67,7 @@ class LogContentFragment : Fragment() {
     private fun displayContent(log: com.example.chat.infra.storage.MessageLogEntity) {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val (title, headers, body) = withContext(Dispatchers.IO) {
-                    val roundLabel = when (log.roundIndex) {
-                        0 -> "图片生成"
-                        1 -> "文字回复"
-                        else -> "Round ${log.roundIndex}"
-                    }
-                    val titleText = when (contentType) {
-                        TYPE_REQUEST -> "请求信息 ($roundLabel)"
-                        TYPE_RESPONSE -> "响应信息 ($roundLabel)"
-                        else -> ""
-                    }
-
+                val (headers, body) = withContext(Dispatchers.IO) {
                     // 构建头部信息
                     val headersText = buildString {
                         append("Method: ${log.requestMethod}\n")
@@ -100,10 +89,9 @@ class LogContentFragment : Fragment() {
                         else -> "Unknown content type"
                     }
 
-                    Triple(titleText, headersText, bodyText)
+                    Pair(headersText, bodyText)
                 }
 
-                binding.textSectionTitle.text = title
                 binding.textHeaders.text = headers
                 binding.textBody.text = body
             } catch (e: Exception) {
