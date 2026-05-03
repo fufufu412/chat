@@ -116,10 +116,10 @@ class WakeWordManageActivity : AppCompatActivity() {
             dialogBinding.seekBarSensitivity.progress = (editConfig.sensitivity * 100).toInt()
 
             when (editConfig.voiceId) {
-                SecureStorage.VOICE_GAOLENGYUJIE -> dialogBinding.radioGaoleng.isChecked = true
-                SecureStorage.VOICE_LINJIANVHAI -> dialogBinding.radioLinjia.isChecked = true
-                SecureStorage.VOICE_MEILINVYOU -> dialogBinding.radioMeili.isChecked = true
-                else -> dialogBinding.radioDefault.isChecked = true
+                SecureStorage.VOICE_GAOLENGYUJIE -> dialogBinding.radioVoiceGaoleng.isChecked = true
+                SecureStorage.VOICE_LINJIANVHAI -> dialogBinding.radioVoiceLinjia.isChecked = true
+                SecureStorage.VOICE_MEILINVYOU -> dialogBinding.radioVoiceMeili.isChecked = true
+                else -> dialogBinding.radioVoiceDefault.isChecked = true
             }
         }
 
@@ -135,9 +135,9 @@ class WakeWordManageActivity : AppCompatActivity() {
             val selectedRole = roles[selectedRoleIndex]
 
             val voiceId = when (dialogBinding.radioGroupVoice.checkedRadioButtonId) {
-                R.id.radioGaoleng -> SecureStorage.VOICE_GAOLENGYUJIE
-                R.id.radioLinjia -> SecureStorage.VOICE_LINJIANVHAI
-                R.id.radioMeili -> SecureStorage.VOICE_MEILINVYOU
+                R.id.radioVoiceGaoleng -> SecureStorage.VOICE_GAOLENGYUJIE
+                R.id.radioVoiceLinjia -> SecureStorage.VOICE_LINJIANVHAI
+                R.id.radioVoiceMeili -> SecureStorage.VOICE_MEILINVYOU
                 else -> null
             }
 

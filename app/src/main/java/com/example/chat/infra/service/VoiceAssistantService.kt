@@ -144,9 +144,9 @@ class VoiceAssistantService : Service() {
                 hideFloatingWindow()
                 realtimeVoiceService.disconnect()
             }
-            intent?.getStringExtra(EXTRA_WAKE_WORD_CONFIG) -> {
+            else -> {
                 // 从外部启动并指定唤醒词配置
-                val configJson = intent.getStringExtra(EXTRA_WAKE_WORD_CONFIG)
+                val configJson = intent?.getStringExtra(EXTRA_WAKE_WORD_CONFIG)
                 if (configJson != null) {
                     val config = Gson().fromJson(configJson, WakeWordConfig::class.java)
                     showFloatingWindow(config)
@@ -347,7 +347,7 @@ class VoiceAssistantService : Service() {
             val role = roleManager.getRole(config.roleId)
             if (role == null) {
                 updateFloatingError("角色不存在")
-                return
+                return@launch
             }
 
             // 配置实时语音
@@ -362,7 +362,7 @@ class VoiceAssistantService : Service() {
             val result = realtimeVoiceService.connect(voiceConfig)
             if (result.isFailure) {
                 updateFloatingError(result.exceptionOrNull()?.message ?: "连接失败")
-                return
+                return@launch
             }
 
             // 开始录音并发送
