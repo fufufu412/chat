@@ -170,6 +170,40 @@ class DefaultSessionManager @Inject constructor(
         return roleManager.listOfficialAccounts()
     }
 
+    // ==================== 草稿功能 ====================
+
+    override suspend fun saveDraft(sessionId: String, draftText: String) {
+        try {
+            sessionDao.updateDraft(sessionId, draftText.ifBlank { null })
+            Log.d(TAG, "Saved draft for session $sessionId: ${draftText.take(20)}...")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save draft for session $sessionId", e)
+        }
+    }
+
+    override suspend fun getDraft(sessionId: String): String? {
+        return try {
+            sessionDao.getDraft(sessionId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get draft for session $sessionId", e)
+            null
+        }
+    }
+
+    override suspend fun getDraftByRole(roleId: String): String? {
+        return try {
+            val session = sessionDao.getSessionByRole(roleId)
+            if (session != null) {
+                sessionDao.getDraft(session.id)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get draft for role $roleId", e)
+            null
+        }
+    }
+
     /**
      * 从 JSON 提取元数据
      */

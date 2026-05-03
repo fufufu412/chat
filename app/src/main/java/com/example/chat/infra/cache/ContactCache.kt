@@ -16,7 +16,8 @@ data class ContactItem(
     val role: BotRole,
     val latestMessage: String?,
     val latestMessageTime: Long? = null,
-    val latestMessageType: String? = null // 消息类型，用于区分表情包等特殊消息
+    val latestMessageType: String? = null, // 消息类型，用于区分表情包等特殊消息
+    val draftText: String? = null // 草稿内容
 )
 
 /**
@@ -39,8 +40,8 @@ class ContactCache @Inject constructor(
         withContext(Dispatchers.IO) {
             val roles = roleManager.listRoles()
             val contactItems = roles.map { role ->
+                val session = sessionDao.getSessionByRole(role.id)
                 val latestMsg = try {
-                    val session = sessionDao.getSessionByRole(role.id)
                     if (session != null) {
                         val messages = messageDao.getRecentMessages(session.id, 50)
                         messages.maxByOrNull { it.timestamp }
@@ -48,7 +49,15 @@ class ContactCache @Inject constructor(
                 } catch (e: Exception) {
                     null
                 }
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type)
+                // 获取草稿
+                val draftText = try {
+                    if (session != null) {
+                        sessionDao.getDraft(session.id)
+                    } else null
+                } catch (e: Exception) {
+                    null
+                }
+                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, draftText)
             }
             cachedContacts = contactItems
             cacheTime = System.currentTimeMillis()

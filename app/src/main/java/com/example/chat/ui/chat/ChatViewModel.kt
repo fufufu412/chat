@@ -156,6 +156,13 @@ class ChatViewModel @Inject constructor(
             result.onSuccess { sessionId ->
                 _uiState.update { it.copy(sessionId = sessionId, isInitialLoading = true) }
 
+                // 加载草稿
+                val draft = sessionManager.getDraft(sessionId)
+                if (!draft.isNullOrBlank()) {
+                    _uiState.update { it.copy(inputText = draft) }
+                    Log.d(TAG, "Loaded draft for session $sessionId: ${draft.take(20)}...")
+                }
+
                 // 观察消息
                 viewModelScope.launch {
                     sessionManager.observeMessages(sessionId).collect { messages ->
@@ -196,6 +203,26 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.ToggleEmojiPicker -> { /* Handled in Activity */ }
             is ChatUiEvent.QuoteMessage -> quoteMessage(event.messageId, event.sender, event.content, event.isImage, event.imageUrl, event.imageBase64)
             ChatUiEvent.RemoveQuote -> removeQuote()
+            is ChatUiEvent.UpdateInputText -> updateInputText(event.text)
+            ChatUiEvent.SaveDraft -> saveDraft()
+        }
+    }
+
+    // ==================== 输入文本操作 ====================
+
+    private fun updateInputText(text: String) {
+        _uiState.update { it.copy(inputText = text) }
+    }
+
+    // ==================== 草稿操作 ====================
+
+    private fun saveDraft() {
+        val sessionId = _uiState.value.sessionId
+        val inputText = _uiState.value.inputText
+        if (sessionId.isNotEmpty()) {
+            viewModelScope.launch {
+                sessionManager.saveDraft(sessionId, inputText)
+            }
         }
     }
 
@@ -313,9 +340,20 @@ class ChatViewModel @Inject constructor(
      * 处理 Bot 响应
      */
     private suspend fun handleBotResponse(response: Response, sessionId: String) {
+        // 调试日志：检查 response.metadata.logMessageId 的值
+        Log.d(TAG, "========== handleBotResponse ==========")
+        Log.d(TAG, "response type: ${response::class.simpleName}")
+        Log.d(TAG, "response.metadata.logMessageId: '${response.metadata.logMessageId}'")
+        Log.d(TAG, "response.metadata.logMessageId.isEmpty: ${response.metadata.logMessageId.isEmpty()}")
+        Log.d(TAG, "response.metadata.logMessageId.isBlank: ${response.metadata.logMessageId.isBlank()}")
+
         // 使用日志保存时使用的 messageId，确保日志和消息 ID 一致
-        val botMessageId = response.metadata.logMessageId.ifEmpty { UUID.randomUUID().toString() }
-        Log.d(TAG, "handleBotResponse: using messageId=$botMessageId from response metadata")
+        val botMessageId = response.metadata.logMessageId.ifEmpty {
+            val newId = UUID.randomUUID().toString()
+            Log.d(TAG, "logMessageId is empty, generating new UUID: $newId")
+            newId
+        }
+        Log.d(TAG, "handleBotResponse: using messageId=$botMessageId")
 
         // 处理响应
         val result = chatCoordinator.processBotResponse(response, sessionId, botMessageId)

@@ -37,7 +37,7 @@ import kotlinx.parcelize.Parcelize
         // 对话示例实体
         ConversationExampleEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -101,7 +101,8 @@ data class SessionEntity(
     @ColumnInfo(name = "createdAt") val createdAt: Long,
     @ColumnInfo(name = "updatedAt") val updatedAt: Long,
     @ColumnInfo(name = "roleId") val roleId: String? = null,
-    @ColumnInfo(name = "isPinned") val isPinned: Boolean = false
+    @ColumnInfo(name = "isPinned") val isPinned: Boolean = false,
+    @ColumnInfo(name = "draftText") val draftText: String? = null  // 草稿内容
 )
 
 /**
@@ -184,6 +185,12 @@ interface SessionDao {
 
     @Query("UPDATE sessions SET updatedAt = :timestamp WHERE id = :sessionId")
     suspend fun updateTimestamp(sessionId: String, timestamp: Long)
+
+    @Query("UPDATE sessions SET draftText = :draftText WHERE id = :sessionId")
+    suspend fun updateDraft(sessionId: String, draftText: String?)
+
+    @Query("SELECT draftText FROM sessions WHERE id = :sessionId")
+    suspend fun getDraft(sessionId: String): String?
 }
 
 /**

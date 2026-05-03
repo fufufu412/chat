@@ -279,6 +279,10 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 保存草稿
+        val inputText = binding.editTextInput.text?.toString() ?: ""
+        viewModel.onEvent(ChatUiEvent.UpdateInputText(inputText))
+        viewModel.onEvent(ChatUiEvent.SaveDraft)
         // Update foreground state and show foreground notification
         viewModel.setInForeground(false)
         ChatBackgroundService.showNotification(this)

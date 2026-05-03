@@ -27,4 +27,9 @@ interface SessionManager {
     // 角色列表
     fun listRoles(): List<BotRole>
     fun listOfficialAccounts(): List<BotRole>
+
+    // 草稿功能
+    suspend fun saveDraft(sessionId: String, draftText: String)
+    suspend fun getDraft(sessionId: String): String?
+    suspend fun getDraftByRole(roleId: String): String?
 }

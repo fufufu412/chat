@@ -553,8 +553,8 @@ class RoleConfigActivity : AppCompatActivity() {
             // 每次从数据库读取最新数据，不使用缓存
             val contactItems = withContext(Dispatchers.IO) {
                 normalRoles.map { role ->
+                    val session = sessionDao.getSessionByRole(role.id)
                     val latestMsg = try {
-                        val session = sessionDao.getSessionByRole(role.id)
                         if (session != null) {
                             val messages = messageDao.getRecentMessages(session.id, 50)
                             messages.maxByOrNull { it.timestamp }
@@ -562,7 +562,15 @@ class RoleConfigActivity : AppCompatActivity() {
                     } catch (e: Exception) {
                         null
                     }
-                    ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type)
+                    // 获取草稿
+                    val draftText = try {
+                        if (session != null) {
+                            sessionDao.getDraft(session.id)
+                        } else null
+                    } catch (e: Exception) {
+                        null
+                    }
+                    ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, draftText)
                 }
             }
             val sortedList = buildMessageContactList(contactItems, officialAccounts)
@@ -834,12 +842,21 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.textContactName.text = role.name
 
                 if (showMessageInfo) {
-                    // 根据消息类型格式化预览文本
-                    val previewText = when (item.latestMessageType) {
-                        "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"
-                        else -> item.latestMessage ?: "暂无消息"
+                    // 优先显示草稿，类似微信的行为
+                    val draftText = item.draftText
+                    if (!draftText.isNullOrBlank()) {
+                        // 有草稿时显示草稿预览（带"草稿"前缀）
+                        binding.textLatestMessage.text = "[草稿] $draftText"
+                        binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_primary))
+                    } else {
+                        // 无草稿时显示最新消息
+                        val previewText = when (item.latestMessageType) {
+                            "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"
+                            else -> item.latestMessage ?: "暂无消息"
+                        }
+                        binding.textLatestMessage.text = previewText
+                        binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_text_secondary))
                     }
-                    binding.textLatestMessage.text = previewText
                     item.latestMessageTime?.let { timestamp ->
                         binding.textTime.text = formatTime(timestamp)
                     } ?: run {

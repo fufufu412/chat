@@ -103,4 +103,6 @@ sealed class ChatUiEvent {
     data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
     data class QuoteMessage(val messageId: String, val sender: String, val content: String, val isImage: Boolean = false, val imageUrl: String? = null, val imageBase64: String? = null) : ChatUiEvent()  // 引用消息
     data object RemoveQuote : ChatUiEvent()  // 取消引用
+    data class UpdateInputText(val text: String) : ChatUiEvent()  // 更新输入框文本
+    data object SaveDraft : ChatUiEvent()  // 保存草稿
 }
