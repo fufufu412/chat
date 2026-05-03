@@ -1,0 +1,276 @@
+package com.example.chat.ui.wakeword
+
+import android.app.Dialog
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.RadioButton
+import android.widget.SeekBar
+import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.example.chat.R
+import com.example.chat.core.role.BotRole
+import com.example.chat.core.role.RoleManager
+import com.example.chat.core.wakeword.WakeWordConfig
+import com.example.chat.databinding.ActivityWakeWordManageBinding
+import com.example.chat.databinding.DialogWakeWordConfigBinding
+import com.example.chat.databinding.ItemWakeWordBinding
+import com.example.chat.infra.storage.SecureStorage
+import com.google.android.material.switchmaterial.SwitchMaterial
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 唤醒词管理界面
+ */
+@AndroidEntryPoint
+class WakeWordManageActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityWakeWordManageBinding
+
+    @Inject
+    lateinit var secureStorage: SecureStorage
+
+    @Inject
+    lateinit var roleManager: RoleManager
+
+    private var wakeWordConfigs = mutableListOf<WakeWordConfig>()
+    private var roles = listOf<BotRole>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityWakeWordManageBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        setupToolbar()
+        loadData()
+        setupListeners()
+    }
+
+    private fun setupToolbar() {
+        binding.toolbar.setNavigationOnClickListener {
+            finish()
+        }
+    }
+
+    private fun loadData() {
+        lifecycleScope.launch {
+            // 加载角色列表
+            roles = roleManager.listRoles()
+
+            // 加载唤醒词配置
+            wakeWordConfigs.clear()
+            wakeWordConfigs.addAll(secureStorage.getWakeWordConfigs())
+
+            updateRecyclerView()
+        }
+    }
+
+    private fun setupListeners() {
+        binding.fabAdd.setOnClickListener {
+            showAddDialog()
+        }
+    }
+
+    private fun updateRecyclerView() {
+        binding.recyclerView.apply {
+            layoutManager = LinearLayoutManager(this@WakeWordManageActivity)
+            adapter = WakeWordAdapter()
+        }
+    }
+
+    /**
+     * 显示添加唤醒词弹窗
+     */
+    private fun showAddDialog(editConfig: WakeWordConfig? = null) {
+        val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet)
+        val dialogBinding = DialogWakeWordConfigBinding.inflate(layoutInflater)
+        dialog.setContentView(dialogBinding.root)
+
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.window?.setGravity(android.view.Gravity.BOTTOM)
+
+        // 设置标题
+        dialogBinding.textTitle.text = if (editConfig != null) "编辑唤醒词" else "添加唤醒词"
+
+        // 设置角色列表
+        val roleNames = roles.map { it.name }
+        val adapter = ArrayAdapter(this, R.layout.spinner_item, roleNames)
+        dialogBinding.spinnerRole.adapter = adapter
+
+        // 如果是编辑模式，填充现有数据
+        if (editConfig != null) {
+            dialogBinding.editKeyword.setText(editConfig.keyword)
+            val roleIndex = roles.indexOfFirst { it.id == editConfig.roleId }
+            if (roleIndex >= 0) {
+                dialogBinding.spinnerRole.setSelection(roleIndex)
+            }
+            dialogBinding.seekBarSensitivity.progress = (editConfig.sensitivity * 100).toInt()
+
+            when (editConfig.voiceId) {
+                SecureStorage.VOICE_GAOLENGYUJIE -> dialogBinding.radioGaoleng.isChecked = true
+                SecureStorage.VOICE_LINJIANVHAI -> dialogBinding.radioLinjia.isChecked = true
+                SecureStorage.VOICE_MEILINVYOU -> dialogBinding.radioMeili.isChecked = true
+                else -> dialogBinding.radioDefault.isChecked = true
+            }
+        }
+
+        // 保存按钮
+        dialogBinding.btnSave.setOnClickListener {
+            val keyword = dialogBinding.editKeyword.text.toString().trim()
+            if (keyword.isEmpty()) {
+                dialogBinding.editKeyword.error = "请输入唤醒词"
+                return@setOnClickListener
+            }
+
+            val selectedRoleIndex = dialogBinding.spinnerRole.selectedItemPosition
+            val selectedRole = roles[selectedRoleIndex]
+
+            val voiceId = when (dialogBinding.radioGroupVoice.checkedRadioButtonId) {
+                R.id.radioGaoleng -> SecureStorage.VOICE_GAOLENGYUJIE
+                R.id.radioLinjia -> SecureStorage.VOICE_LINJIANVHAI
+                R.id.radioMeili -> SecureStorage.VOICE_MEILINVYOU
+                else -> null
+            }
+
+            val sensitivity = dialogBinding.seekBarSensitivity.progress / 100f
+
+            val config = if (editConfig != null) {
+                editConfig.copy(
+                    keyword = keyword,
+                    roleId = selectedRole.id,
+                    roleName = selectedRole.name,
+                    voiceId = voiceId,
+                    sensitivity = sensitivity
+                )
+            } else {
+                WakeWordConfig(
+                    keyword = keyword,
+                    roleId = selectedRole.id,
+                    roleName = selectedRole.name,
+                    voiceId = voiceId,
+                    sensitivity = sensitivity
+                )
+            }
+
+            saveConfig(config, editConfig != null)
+            dialog.dismiss()
+        }
+
+        dialogBinding.btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.show()
+    }
+
+    /**
+     * 保存配置
+     */
+    private fun saveConfig(config: WakeWordConfig, isEdit: Boolean) {
+        if (isEdit) {
+            val index = wakeWordConfigs.indexOfFirst { it.id == config.id }
+            if (index >= 0) {
+                wakeWordConfigs[index] = config
+            }
+        } else {
+            wakeWordConfigs.add(config)
+        }
+
+        secureStorage.storeWakeWordConfigs(wakeWordConfigs)
+        updateRecyclerView()
+    }
+
+    /**
+     * 删除配置
+     */
+    private fun deleteConfig(config: WakeWordConfig) {
+        wakeWordConfigs.remove(config)
+        secureStorage.storeWakeWordConfigs(wakeWordConfigs)
+        updateRecyclerView()
+    }
+
+    /**
+     * 切换启用状态
+     */
+    private fun toggleEnabled(config: WakeWordConfig, enabled: Boolean) {
+        val index = wakeWordConfigs.indexOfFirst { it.id == config.id }
+        if (index >= 0) {
+            wakeWordConfigs[index] = config.copy(enabled = enabled)
+            secureStorage.storeWakeWordConfigs(wakeWordConfigs)
+        }
+    }
+
+    /**
+     * 唤醒词列表适配器
+     */
+    inner class WakeWordAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<WakeWordViewHolder>() {
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WakeWordViewHolder {
+            val binding = ItemWakeWordBinding.inflate(
+                LayoutInflater.from(parent.context),
+                parent,
+                false
+            )
+            return WakeWordViewHolder(binding)
+        }
+
+        override fun onBindViewHolder(holder: WakeWordViewHolder, position: Int) {
+            holder.bind(wakeWordConfigs[position])
+        }
+
+        override fun getItemCount(): Int = wakeWordConfigs.size
+    }
+
+    inner class WakeWordViewHolder(
+        private val binding: ItemWakeWordBinding
+    ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(config: WakeWordConfig) {
+            binding.textKeyword.text = config.keyword
+            binding.textRoleName.text = config.roleName
+            binding.switchEnabled.isChecked = config.enabled
+
+            // 显示音色
+            if (config.voiceId != null) {
+                val voiceName = when (config.voiceId) {
+                    SecureStorage.VOICE_GAOLENGYUJIE -> "高冷御姐"
+                    SecureStorage.VOICE_LINJIANVHAI -> "邻家女孩"
+                    SecureStorage.VOICE_MEILINVYOU -> "魅力女友"
+                    else -> null
+                }
+                if (voiceName != null) {
+                    binding.textVoiceName.text = voiceName
+                    binding.textVoiceName.visibility = View.VISIBLE
+                } else {
+                    binding.textVoiceName.visibility = View.GONE
+                }
+            } else {
+                binding.textVoiceName.visibility = View.GONE
+            }
+
+            // 开关监听
+            binding.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
+                toggleEnabled(config, isChecked)
+            }
+
+            // 编辑按钮
+            binding.btnEdit.setOnClickListener {
+                showAddDialog(config)
+            }
+
+            // 删除按钮
+            binding.btnDelete.setOnClickListener {
+                deleteConfig(config)
+            }
+        }
+    }
+}

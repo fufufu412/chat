@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!--获取当前wifi状态 -->
@@ -161,6 +163,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Voice Assistant Service (悬浮窗语音助手) -->
+        <service
+            android:name=".infra.service.VoiceAssistantService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- User Profile Activity -->
         <activity
             android:name=".ui.user.UserProfileActivity"
@@ -208,6 +217,12 @@
             android:name=".ui.settings.InstalledAppsActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.DeviceInfoActivity" />
+
+        <!-- Wake Word Manage Activity (唤醒词管理) -->
+        <activity
+            android:name=".ui.wakeword.WakeWordManageActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
 
     </application>
 

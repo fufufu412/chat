@@ -72,6 +72,10 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.tts.DoubaoTTSService
 import com.example.chat.infra.tts.TTSService
+import com.example.chat.infra.wakeword.WakeWordService
+import com.example.chat.infra.wakeword.SherpaWakeWordService
+import com.example.chat.infra.realtime.RealtimeVoiceService
+import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import dagger.Module
@@ -362,6 +366,24 @@ object AppModule {
         }
         return doubaoService
     }
+
+    // ==================== 语音唤醒服务 ====================
+
+    @Provides
+    @Singleton
+    fun provideWakeWordService(
+        @ApplicationContext context: Context,
+        secureStorage: SecureStorage
+    ): WakeWordService = SherpaWakeWordService(context, secureStorage)
+
+    // ==================== 实时语音服务 ====================
+
+    @Provides
+    @Singleton
+    fun provideRealtimeVoiceService(
+        @ApplicationContext context: Context,
+        secureStorage: SecureStorage
+    ): RealtimeVoiceService = DoubaoRealtimeVoiceService(context, secureStorage)
 
     // Cache
     @Provides

@@ -161,6 +161,12 @@ class SettingsActivity : AppCompatActivity() {
             // Doubao Voice Settings
             loadDoubaoSettings()
 
+            // Wake Word Settings
+            loadWakeWordSettings()
+
+            // Realtime Voice Settings
+            loadRealtimeVoiceSettings()
+
             // Memory API URL Settings
             loadMemoryApiUrlSettings()
 
@@ -260,6 +266,36 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadWakeWordSettings() {
+        val enabled = secureStorage.wakeWordEnabled
+        binding.switchWakeWord.isChecked = enabled
+        updateWakeWordStatus(enabled)
+
+        // Check if wake words are configured
+        val configs = secureStorage.getWakeWordConfigs()
+        if (configs.isEmpty()) {
+            binding.textWakeWordStatus.text = "未配置唤醒词"
+        }
+    }
+
+    private fun updateWakeWordStatus(enabled: Boolean) {
+        binding.textWakeWordStatus.text = if (enabled) "已开启" else "关闭"
+        binding.textWakeWordStatus.setTextColor(
+            if (enabled) getColor(R.color.accent) else getColor(R.color.text_secondary)
+        )
+    }
+
+    private fun loadRealtimeVoiceSettings() {
+        val config = secureStorage.getRealtimeVoiceConfig()
+        if (config != null) {
+            binding.textRealtimeVoiceStatus.text = "已配置"
+            binding.textRealtimeVoiceStatus.setTextColor(getColor(R.color.accent))
+        } else {
+            binding.textRealtimeVoiceStatus.text = "未配置"
+            binding.textRealtimeVoiceStatus.setTextColor(getColor(R.color.text_secondary))
+        }
+    }
+
     private fun setupListeners() {
         binding.apply {
             // Load max recursions display
@@ -333,6 +369,39 @@ class SettingsActivity : AppCompatActivity() {
             // TTS Voice selection
             btnSelectTTSVoice.setOnClickListener {
                 showDoubaoTTSConfigDialog()
+            }
+
+            // Realtime Voice Config
+            btnConfigRealtimeVoice.setOnClickListener {
+                showRealtimeVoiceConfigDialog()
+            }
+
+            // Wake Word toggle
+            switchWakeWord.setOnCheckedChangeListener { _, isChecked ->
+                secureStorage.wakeWordEnabled = isChecked
+                updateWakeWordStatus(isChecked)
+
+                if (isChecked) {
+                    // Check overlay permission
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this@SettingsActivity)) {
+                        showToast("请授予悬浮窗权限")
+                        val intent = Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    } else {
+                        // Start voice assistant service
+                        com.example.chat.infra.service.VoiceAssistantService.start(this@SettingsActivity)
+                    }
+                } else {
+                    com.example.chat.infra.service.VoiceAssistantService.stop(this@SettingsActivity)
+                }
+            }
+
+            // Manage Wake Words
+            btnManageWakeWords.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.wakeword.WakeWordManageActivity::class.java))
             }
 
             // Max Recursions selection
@@ -884,6 +953,30 @@ class SettingsActivity : AppCompatActivity() {
                 binding.textMemoryApiUrlStatus.text = "未配置"
                 binding.textMemoryApiUrlStatus.setTextColor(getColor(R.color.text_secondary))
                 showToast("Memory API URL 已清除")
+            }
+        }
+    }
+
+    private fun showRealtimeVoiceConfigDialog() {
+        val currentConfig = secureStorage.getRealtimeVoiceConfig()
+
+        ModernDialogHelper.showDualInputDialog(
+            context = this,
+            title = "实时语音大模型配置",
+            hint1 = "App ID",
+            hint2 = "Token",
+            value1 = currentConfig?.appId ?: "",
+            value2 = currentConfig?.token ?: "",
+            showHint = true,
+            hintText = "配置豆包实时语音大模型，用于悬浮窗语音对话。"
+        ) { appId, token ->
+            if (appId.isNotBlank() && token.isNotBlank()) {
+                secureStorage.storeRealtimeVoiceConfig(appId, token)
+                binding.textRealtimeVoiceStatus.text = "已配置"
+                binding.textRealtimeVoiceStatus.setTextColor(getColor(R.color.accent))
+                showToast("实时语音配置已保存")
+            } else {
+                showToast("请输入完整的配置信息")
             }
         }
     }

@@ -293,6 +293,14 @@ class SecureStorage @Inject constructor(
         private const val KEY_ARK_API_KEY = "ark_api_key"
         private const val KEY_CURRENT_ROLE = "current_role"
         private const val KEY_MOMENTS_BACKGROUND_IMAGE = "moments_background_image"
+
+        // 语音唤醒
+        private const val KEY_WAKE_WORD_CONFIGS = "wake_word_configs"
+        private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
+
+        // 豆包实时语音大模型
+        private const val KEY_REALTIME_VOICE_APP_ID = "realtime_voice_app_id"
+        private const val KEY_REALTIME_VOICE_TOKEN = "realtime_voice_token"
     }
 
     fun clearAll() {
@@ -317,6 +325,59 @@ class SecureStorage @Inject constructor(
     var momentsBackgroundImage: String?
         get() = encryptedPrefs.getString(KEY_MOMENTS_BACKGROUND_IMAGE, null)
         set(value) = encryptedPrefs.edit().putString(KEY_MOMENTS_BACKGROUND_IMAGE, value).apply()
+
+    // ==================== 语音唤醒配置 ====================
+
+    // 唤醒词配置列表 (JSON 格式)
+    fun storeWakeWordConfigs(configs: List<com.example.chat.core.wakeword.WakeWordConfig>) {
+        val json = Gson().toJson(configs)
+        encryptedPrefs.edit().putString(KEY_WAKE_WORD_CONFIGS, json).apply()
+    }
+
+    fun getWakeWordConfigs(): List<com.example.chat.core.wakeword.WakeWordConfig> {
+        val json = encryptedPrefs.getString(KEY_WAKE_WORD_CONFIGS, null) ?: return emptyList()
+        return try {
+            Gson().fromJson(json, Array<com.example.chat.core.wakeword.WakeWordConfig>::class.java).toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // 全局唤醒功能开关
+    var wakeWordEnabled: Boolean
+        get() = encryptedPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
+        set(value) = encryptedPrefs.edit().putBoolean(KEY_WAKE_WORD_ENABLED, value).apply()
+
+    // ==================== 豆包实时语音大模型配置 ====================
+
+    // 实时语音服务 AppId
+    var realtimeVoiceAppId: String?
+        get() = encryptedPrefs.getString(KEY_REALTIME_VOICE_APP_ID, null)
+        set(value) = encryptedPrefs.edit().putString(KEY_REALTIME_VOICE_APP_ID, value).apply()
+
+    // 实时语音服务 Token
+    var realtimeVoiceToken: String?
+        get() = encryptedPrefs.getString(KEY_REALTIME_VOICE_TOKEN, null)
+        set(value) = encryptedPrefs.edit().putString(KEY_REALTIME_VOICE_TOKEN, value).apply()
+
+    // 实时语音服务配置
+    fun storeRealtimeVoiceConfig(appId: String, token: String) {
+        encryptedPrefs.edit()
+            .putString(KEY_REALTIME_VOICE_APP_ID, appId)
+            .putString(KEY_REALTIME_VOICE_TOKEN, token)
+            .apply()
+    }
+
+    fun getRealtimeVoiceConfig(): RealtimeVoiceConfigStorage? {
+        val appId = encryptedPrefs.getString(KEY_REALTIME_VOICE_APP_ID, null) ?: return null
+        val token = encryptedPrefs.getString(KEY_REALTIME_VOICE_TOKEN, null) ?: return null
+        return RealtimeVoiceConfigStorage(appId, token)
+    }
+
+    data class RealtimeVoiceConfigStorage(
+        val appId: String,
+        val token: String
+    )
 }
 
 /**
