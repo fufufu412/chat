@@ -372,12 +372,18 @@ class DefaultChatCoordinator @Inject constructor(
                     val textContents = mutableListOf<String>()
                     val sharedLogMessageId = messageId  // 所有组件共享同一个日志ID
 
+                    Log.d(TAG, "Processing MultiModalResponse with sharedLogMessageId: $sharedLogMessageId")
+                    Log.d(TAG, "MultiModalResponse components count: ${response.components.size}")
+
                     response.components.forEachIndexed { index, component ->
+                        Log.d(TAG, "Component[$index]: ${component::class.simpleName}")
                         when (component) {
                             is Response.ImageResponse -> {
+                                val msgId = UUID.randomUUID().toString()
+                                Log.d(TAG, "Creating ImageResponse message: id=$msgId, logMessageId=$sharedLogMessageId")
                                 messages.add(
                                     ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
+                                        id = msgId,
                                         sender = Sender.BOT,
                                         type = "IMAGE",
                                         content = "图片",
@@ -389,9 +395,11 @@ class DefaultChatCoordinator @Inject constructor(
                                 )
                             }
                             is Response.TextResponse -> {
+                                val msgId = UUID.randomUUID().toString()
+                                Log.d(TAG, "Creating TextResponse message: id=$msgId, logMessageId=$sharedLogMessageId")
                                 messages.add(
                                     ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
+                                        id = msgId,
                                         sender = Sender.BOT,
                                         type = "TEXT",
                                         content = component.text,

@@ -456,6 +456,12 @@ class ChatMessageAdapter(
         private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+            // 调试日志：检查 logMessageId
+            Log.d("ChatMessageAdapter", "========== bind BotMessage ==========")
+            Log.d("ChatMessageAdapter", "message.id: ${message.id}")
+            Log.d("ChatMessageAdapter", "message.logMessageId: ${message.logMessageId}")
+            Log.d("ChatMessageAdapter", "message.type: ${message.type}")
+
             // For IMAGE type messages, hide the text bubble and show only image
             val isImageMessage = message.type == "IMAGE"
             val isEmojiMessage = message.type == "EMOJI"

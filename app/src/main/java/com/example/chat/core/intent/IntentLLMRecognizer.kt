@@ -195,7 +195,7 @@ ${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
     private fun getIntentDescription(intent: IntentType): String {
         return when (intent) {
             IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如“委屈伤心到哭的表情”）或回复表情包都归类为CHAT"
-            IntentType.IMAGE_GENERATE -> "请求生成图片，如，你有没有XX时候的图片，宝宝，看看你今天的状态，等需要展示你自己的形象的询问，但是不包含发送或回复表情包的场景"
+            IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如「生成一张图片」、「画一张图」、「帮我画」）；2) 想看对方的样子/状态/穿搭/环境等（如「看看你」、「你长什么样」、「你在干嘛」、「给我看看你的新衣服」）；3) 情感表达需要配图（如「想你了，给我看看你」）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如「给你看我的XX」）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
             IntentType.VOICE_INPUT -> "语音相关输入"
             IntentType.SYSTEM_COMMAND -> "系统命令或设置请求"
             IntentType.MCP_INVOKE -> "调用MCP工具，如搜索、查天气、路径规划，打开网页等，具体参考提供给你的tool列表"

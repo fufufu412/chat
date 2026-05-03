@@ -112,8 +112,8 @@ class LocationManager @Inject constructor(
             if (!location.street.isNullOrBlank()) {
                 append(location.street)
             }
-            if (isNullOrBlank()) {
-                // 如果无法解析完整地址，返回描述
+            // 如果无法解析完整地址，返回描述
+            if (isEmpty()) {
                 append(location.address ?: "${location.latitude}, ${location.longitude}")
             }
         }

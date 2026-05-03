@@ -1,12 +1,16 @@
 package com.example.chat.ui.chat
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.core.response.LocationInfo
@@ -30,6 +34,11 @@ class SplashActivity : AppCompatActivity() {
     @Inject
     lateinit var locationManager: LocationManager
 
+    companion object {
+        private const val LOCATION_PERMISSION_REQUEST_CODE = 1001
+        private const val TAG = "SplashActivity"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
@@ -47,7 +56,73 @@ class SplashActivity : AppCompatActivity() {
             EmojiStickerLoader.preloadAllStickers(this@SplashActivity)
         }
 
-        // 在后台进行一次定位，缓存位置信息
+        // 检查并请求定位权限
+        if (checkLocationPermission()) {
+            // 已有权限，进行定位
+            startLocationUpdate()
+        } else {
+            // 请求权限
+            requestLocationPermission()
+        }
+
+        // Navigate after 2 seconds
+        Handler(Looper.getMainLooper()).postDelayed({
+            ThinkingAnimationHelper.stopAnimation(animationView)
+            navigateToRoleConfig()
+        }, 2000)
+    }
+
+    /**
+     * 检查是否有定位权限
+     */
+    private fun checkLocationPermission(): Boolean {
+        val fineLocation = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseLocation = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fineLocation || coarseLocation
+    }
+
+    /**
+     * 请求定位权限
+     */
+    private fun requestLocationPermission() {
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ),
+            LOCATION_PERMISSION_REQUEST_CODE
+        )
+    }
+
+    /**
+     * 权限请求结果回调
+     */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCATION_PERMISSION_REQUEST_CODE) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                // 权限授予成功，进行定位
+                Log.d(TAG, "Location permission granted")
+                startLocationUpdate()
+            } else {
+                Log.w(TAG, "Location permission denied")
+            }
+        }
+    }
+
+    /**
+     * 开始定位
+     */
+    private fun startLocationUpdate() {
         lifecycleScope.launch {
             try {
                 val location = locationManager.getCurrentLocation(timeoutMs = 10000)
@@ -59,20 +134,14 @@ class SplashActivity : AppCompatActivity() {
                         city = location.city
                     )
                     locationCache.cacheLocation(locationInfo)
-                    Log.d("SplashActivity", "Location cached: ${locationInfo.address}, lat=${locationInfo.latitude}, lng=${locationInfo.longitude}")
+                    Log.d(TAG, "Location cached: ${locationInfo.address}, lat=${locationInfo.latitude}, lng=${locationInfo.longitude}")
                 } else {
-                    Log.w("SplashActivity", "Location failed: errorCode=${location?.errorCode}, errorInfo=${location?.errorInfo}")
+                    Log.w(TAG, "Location failed: errorCode=${location?.errorCode}, errorInfo=${location?.errorInfo}")
                 }
             } catch (e: Exception) {
-                Log.e("SplashActivity", "Location exception: ${e.message}")
+                Log.e(TAG, "Location exception: ${e.message}")
             }
         }
-
-        // Navigate after 2 seconds
-        Handler(Looper.getMainLooper()).postDelayed({
-            ThinkingAnimationHelper.stopAnimation(animationView)
-            navigateToRoleConfig()
-        }, 2000)
     }
 
     private fun navigateToRoleConfig() {

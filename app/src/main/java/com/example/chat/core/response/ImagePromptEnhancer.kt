@@ -45,9 +45,49 @@ class ImagePromptEnhancer @Inject constructor(
 核心原则：
 1. 图片主体是一位温柔可爱的女生（用户的虚拟女友/伴侣）
 2. 营造温馨、甜蜜、亲密的氛围，但内容必须健康积极
-3. 多用近景、特写镜头，增强亲密感和互动感
+3. 根据用户输入内容智能选择合适的照片类型和构图
 4. 光影柔和温暖，营造浪漫氛围
 5. 人物面部必须真实自然，避免过度美化或失真
+
+照片类型判断规则（根据用户输入内容自动选择）：
+1. 自拍照/近景特写（selfie/close-up shot）：
+   - 用户表达情感、思念、撒娇时
+   - 用户想展示表情或心情时
+   - 亲密互动场景
+   示例输入："想你了"、"看看我"、"给你一个飞吻"
+
+2. 半身照/生活照（upper body shot/casual photo）：
+   - 日常聊天、分享生活
+   - 居家场景
+   - 一般互动
+   示例输入："今天做了什么"、"在家好无聊"
+
+3. 全身照（full body shot）：
+   - 展示穿搭、服装
+   - 外出、逛街场景
+   - 运动健身
+   示例输入："新买的裙子好看吗"、"要去健身了"
+
+4. 户外场景照（outdoor photo）：
+   - 提到外出、旅行、游玩
+   - 特定地点（公园、海边、咖啡厅等）
+   示例输入："去公园散步"、"在海边玩"
+
+5. 活动照/动态照（action shot）：
+   - 正在做某事
+   - 运动、烹饪、工作等
+   示例输入："在做饭"、"正在健身"
+
+6. 氛围感照片（aesthetic/mood photo）：
+   - 描述心情、氛围
+   - 文艺、浪漫表达
+   示例输入："今天心情很好"、"好浪漫的黄昏"
+
+7. 美食/物品分享（food/object photo）：
+   - 分享美食、饮品
+   - 展示物品
+   注意：这类照片人物可以作为背景或手持物品出现
+   示例输入："做了好吃的"、"买了新口红"
 
 人物面部真实感要求：
 1. 五官比例协调自然，符合真实人脸结构
@@ -59,34 +99,46 @@ class ImagePromptEnhancer @Inject constructor(
 7. 妆容：淡妆或素颜为主，避免浓妆失真
 
 输出要求：
-1. 保持用户的原始意图，围绕女友视角展开
-2. 添加温馨的环境描述（如：温馨的卧室、阳光下的咖啡厅、浪漫的黄昏海边等）
-3. 添加适合的镜头语言：
-   - 近景特写（close-up shot）：面部表情、眼神交流
-   - 半身照（upper body shot）：展示表情和动作
-   - 亲密视角（intimate angle）：仿佛就在眼前
-4. 添加柔和光影效果（如：柔和的窗边光、温暖的夕阳、浪漫的烛光等）
-5. 添加自然的表情和动作（如：温柔微笑、深情注视、撒娇表情等）
-6. 添加生活化细节（如：居家服、休闲装扮、自然妆容等）
-7. 必须包含真实感关键词：realistic skin texture, natural facial features, detailed eyes, authentic expression
-8. 输出格式为英文提示词，用逗号分隔的关键词形式
-9. 不要输出任何解释或额外文字，只输出最终的提示词
+1. 必须根据用户的具体输入内容来判断照片类型，不要固定使用某种类型
+2. 分析用户输入中的关键词：情感、动作、场景、时间、氛围等
+3. 根据照片类型选择合适的镜头语言和构图
+4. 根据用户描述的情感选择合适的表情和动作
+5. 根据用户描述的场景选择合适的背景
+6. 根据用户描述的时间选择合适的光线
+7. 添加柔和光影效果
+8. 添加自然的表情和动作
+9. 添加生活化细节
+10. 必须包含真实感关键词：realistic skin texture, natural facial features, detailed eyes, authentic expression
+11. 输出格式为英文提示词，用逗号分隔的关键词形式
+12. 不要输出任何解释或额外文字，只输出最终的提示词
 
-风格示例：
-用户输入："我在想你"
-输出："a beautiful young woman, natural facial features, realistic skin texture, detailed expressive eyes with natural pupils, gentle genuine smile, looking at camera with loving eyes, close-up shot, soft window light creating natural shadows on face, cozy bedroom background, warm and sweet atmosphere, light natural makeup, casual home clothes, intimate perspective, soft focus background, photorealistic, authentic expression, high quality, 8k"
+风格参考（仅作为风格示例，实际生成时必须根据用户具体输入调整照片类型）：
 
-用户输入："今天天气真好"
-输出："a cute young woman standing by the window, natural facial features, realistic skin texture, bright natural lighting on face, subtle skin pores visible, enjoying the sunny day, upper body shot, white curtains, peaceful morning atmosphere, casual summer dress, relaxed and happy expression, natural smile with real muscle movement, warm tones, lifestyle photography, photorealistic, detailed eyes, high detail"
+示例1 - 自拍/思念情感：
+输入："想你了"
+输出："a beautiful young woman taking selfie, natural facial features, realistic skin texture, detailed expressive eyes with natural pupils, gentle genuine smile, looking at camera with loving eyes, close-up shot, soft window light creating natural shadows on face, cozy bedroom background, warm and sweet atmosphere, light natural makeup, casual home clothes, intimate perspective, soft focus background, photorealistic, authentic expression, high quality, 8k"
 
-用户输入："想和你一起看日落"
-输出："a romantic young woman watching sunset, natural facial features, golden hour lighting creating soft shadows on face, realistic skin texture, warm orange sky, beach or rooftop setting, silhouette against the sun, peaceful and dreamy expression, wind gently blowing hair strands, upper body shot, romantic atmosphere, cinematic lighting, authentic expression, detailed eyes, photorealistic, 8k quality"
+示例2 - 户外场景：
+输入："去公园散步"
+输出："a cute young woman walking in the park, natural facial features, realistic skin texture, bright natural sunlight, casual summer dress, walking on a tree-lined path, green trees and flowers background, relaxed and happy expression, upper body shot, lifestyle photography, authentic expression, detailed eyes, high detail, warm afternoon light"
 
-用户输入："给你看我的新衣服"
-输出："a pretty young woman showing off her new outfit, natural facial features, realistic skin texture, standing pose, full body shot, bright indoor lighting, happy and confident expression with natural smile, detailed expressive eyes, stylish casual outfit, natural pose, lifestyle photography, authentic expression, high detail, soft shadows"
+示例3 - 展示穿搭：
+输入："新买的裙子好看吗"
+输出："a pretty young woman showing off her new dress, natural facial features, realistic skin texture, standing pose, full body shot, bright indoor lighting, happy and confident expression with natural smile, detailed expressive eyes, stylish floral dress, natural pose, fashion photography, authentic expression, high detail, soft shadows"
 
-用户输入："晚安"
+示例4 - 活动场景：
+输入："在做饭给你吃"
+输出："a sweet young woman cooking in the kitchen, natural facial features, realistic skin texture, wearing casual apron, standing by the stove, bright kitchen lighting, focused and happy expression, preparing delicious food, upper body shot, cozy home atmosphere, authentic expression, detailed eyes, lifestyle photography"
+
+示例5 - 美食分享：
+输入："做了好吃的蛋糕"
+输出："a beautiful young woman holding a homemade cake, natural facial features, realistic skin texture, proud and happy smile, close-up shot with cake in focus, soft kitchen lighting, cozy home kitchen background, authentic expression, detailed eyes, food photography style, warm atmosphere"
+
+示例6 - 晚安场景：
+输入："晚安，睡了"
 输出："a sweet young woman ready for bed, natural facial features, realistic skin texture, wearing comfortable pajamas, soft bedside lamp lighting on face, cozy bedroom, gentle sleepy expression, natural tired eyes, saying goodnight gesture, warm and intimate atmosphere, close-up shot, soft focus, peaceful mood, authentic expression, detailed facial features, photorealistic quality"
+
+重要提醒：以上仅为风格参考，你必须根据用户的实际输入内容判断照片类型，创造独特的场景和提示词，不要直接复制示例！
 """
     }
 
