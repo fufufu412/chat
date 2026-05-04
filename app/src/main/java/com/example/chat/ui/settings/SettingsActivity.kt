@@ -524,22 +524,23 @@ class SettingsActivity : AppCompatActivity() {
     private fun showDoubaoTTSConfigDialog() {
         val currentConfig = secureStorage.getDoubaoTTSConfig()
         val voices = arrayOf(
-            com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE to "高冷御姐",
-            com.example.chat.infra.storage.SecureStorage.VOICE_LINJIANVHAI to "邻家女孩",
-            com.example.chat.infra.storage.SecureStorage.VOICE_MEILINVYOU to "魅力女友"
+            com.example.chat.infra.storage.SecureStorage.VOICE_VV to "VV (活泼女声)",
+            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOHE to "小荷 (甜美女声)",
+            com.example.chat.infra.storage.SecureStorage.VOICE_YUNZHOU to "云舟 (沉稳男声)",
+            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOTIAN to "小天 (磁性男声)"
         )
 
         ModernDialogHelper.showTtsConfigDialog(
             context = this,
             appId = currentConfig?.appId ?: "",
             token = currentConfig?.token ?: "",
-            selectedVoice = currentConfig?.voice ?: com.example.chat.infra.storage.SecureStorage.VOICE_GAOLENGYUJIE,
+            selectedVoice = currentConfig?.voice ?: com.example.chat.infra.storage.SecureStorage.VOICE_VV,
             voices = voices
         ) { appId, token, voice ->
             if (appId.isNotBlank() && token.isNotBlank()) {
                 secureStorage.storeDoubaoTTSConfig(appId, token, voice)
                 preferencesStorage.ttsVoiceName = voice
-                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "高冷御姐"
+                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "VV (活泼女声)"
                 binding.textCurrentTTSVoice.text = voiceDisplayName
                 showToast("豆包语音合成配置已保存")
             } else {
@@ -865,13 +866,14 @@ class SettingsActivity : AppCompatActivity() {
         val ttsConfig = secureStorage.getDoubaoTTSConfig()
         if (ttsConfig != null) {
             binding.textCurrentTTSVoice.text = when (ttsConfig.voice) {
-                SecureStorage.VOICE_GAOLENGYUJIE -> "高冷御姐"
-                SecureStorage.VOICE_LINJIANVHAI -> "邻家女孩"
-                SecureStorage.VOICE_MEILINVYOU -> "魅力女友"
-                else -> "高冷御姐"
+                SecureStorage.VOICE_VV -> "VV (活泼女声)"
+                SecureStorage.VOICE_XIAOHE -> "小荷 (甜美女声)"
+                SecureStorage.VOICE_YUNZHOU -> "云舟 (沉稳男声)"
+                SecureStorage.VOICE_XIAOTIAN -> "小天 (磁性男声)"
+                else -> "VV (活泼女声)"
             }
         } else {
-            binding.textCurrentTTSVoice.text = "高冷御姐（默认）"
+            binding.textCurrentTTSVoice.text = "VV (活泼女声，默认)"
         }
 
         // Load ARK API Key status

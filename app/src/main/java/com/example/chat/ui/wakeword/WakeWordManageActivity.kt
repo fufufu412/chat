@@ -118,9 +118,10 @@ class WakeWordManageActivity : AppCompatActivity() {
             dialogBinding.seekBarSensitivity.progress = (editConfig.sensitivity * 100).toInt()
 
             when (editConfig.voiceId) {
-                SecureStorage.VOICE_GAOLENGYUJIE -> dialogBinding.radioVoiceGaoleng.isChecked = true
-                SecureStorage.VOICE_LINJIANVHAI -> dialogBinding.radioVoiceLinjia.isChecked = true
-                SecureStorage.VOICE_MEILINVYOU -> dialogBinding.radioVoiceMeili.isChecked = true
+                SecureStorage.VOICE_VV -> dialogBinding.radioVoiceVv.isChecked = true
+                SecureStorage.VOICE_XIAOHE -> dialogBinding.radioVoiceXiaohe.isChecked = true
+                SecureStorage.VOICE_YUNZHOU -> dialogBinding.radioVoiceYunzhou.isChecked = true
+                SecureStorage.VOICE_XIAOTIAN -> dialogBinding.radioVoiceXiaotian.isChecked = true
                 else -> dialogBinding.radioVoiceDefault.isChecked = true
             }
         }
@@ -137,9 +138,10 @@ class WakeWordManageActivity : AppCompatActivity() {
             val selectedRole = roles[selectedRoleIndex]
 
             val voiceId = when (dialogBinding.radioGroupVoice.checkedRadioButtonId) {
-                R.id.radioVoiceGaoleng -> SecureStorage.VOICE_GAOLENGYUJIE
-                R.id.radioVoiceLinjia -> SecureStorage.VOICE_LINJIANVHAI
-                R.id.radioVoiceMeili -> SecureStorage.VOICE_MEILINVYOU
+                R.id.radioVoiceVv -> SecureStorage.VOICE_VV
+                R.id.radioVoiceXiaohe -> SecureStorage.VOICE_XIAOHE
+                R.id.radioVoiceYunzhou -> SecureStorage.VOICE_YUNZHOU
+                R.id.radioVoiceXiaotian -> SecureStorage.VOICE_XIAOTIAN
                 else -> null
             }
 
@@ -278,9 +280,10 @@ class WakeWordManageActivity : AppCompatActivity() {
             // 显示音色
             if (config.voiceId != null) {
                 val voiceName = when (config.voiceId) {
-                    SecureStorage.VOICE_GAOLENGYUJIE -> "高冷御姐"
-                    SecureStorage.VOICE_LINJIANVHAI -> "邻家女孩"
-                    SecureStorage.VOICE_MEILINVYOU -> "魅力女友"
+                    SecureStorage.VOICE_VV -> "VV (活泼女声)"
+                    SecureStorage.VOICE_XIAOHE -> "小荷 (甜美女声)"
+                    SecureStorage.VOICE_YUNZHOU -> "云舟 (沉稳男声)"
+                    SecureStorage.VOICE_XIAOTIAN -> "小天 (磁性男声)"
                     else -> null
                 }
                 if (voiceName != null) {

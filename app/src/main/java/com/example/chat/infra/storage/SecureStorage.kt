@@ -268,10 +268,16 @@ class SecureStorage @Inject constructor(
         set(value) = encryptedPrefs.edit().putString(KEY_ARK_API_KEY, value).apply()
 
     companion object {
-        const val DEFAULT_TTS_VOICE = "zh_female_gaolengyujie_moon_bigtts"
-        const val VOICE_GAOLENGYUJIE = "zh_female_gaolengyujie_moon_bigtts"
-        const val VOICE_LINJIANVHAI = "zh_female_linjianvhai_moon_bigtts"
-        const val VOICE_MEILINVYOU = "zh_female_meilinvyou_moon_bigtts"
+        // 实时语音有效音色列表 (O版本):
+        // zh_female_vv_jupiter_bigtts - vv音色，活泼灵动的女声
+        // zh_female_xiaohe_jupiter_bigtts - xiaohe音色，甜美活泼的女声，台湾口音
+        // zh_male_yunzhou_jupiter_bigtts - yunzhou音色，清爽沉稳的男声
+        // zh_male_xiaotian_jupiter_bigtts - xiaotian音色，清爽磁性的男声
+        const val DEFAULT_TTS_VOICE = "zh_female_vv_jupiter_bigtts"
+        const val VOICE_VV = "zh_female_vv_jupiter_bigtts"
+        const val VOICE_XIAOHE = "zh_female_xiaohe_jupiter_bigtts"
+        const val VOICE_YUNZHOU = "zh_male_yunzhou_jupiter_bigtts"
+        const val VOICE_XIAOTIAN = "zh_male_xiaotian_jupiter_bigtts"
 
         private const val KEY_API_KEY = "api_key"
         private const val KEY_AUTH_TOKEN = "auth_token"

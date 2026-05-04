@@ -89,22 +89,28 @@
             android:checked="true" />
 
         <RadioButton
-            android:id="@+id/radioVoiceGaoleng"
+            android:id="@+id/radioVoiceVv"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="高冷御姐" />
+            android:text="VV - 活泼灵动的女声" />
 
         <RadioButton
-            android:id="@+id/radioVoiceLinjia"
+            android:id="@+id/radioVoiceXiaohe"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="邻家女孩" />
+            android:text="小荷 - 甜美活泼的女声（台湾口音）" />
 
         <RadioButton
-            android:id="@+id/radioVoiceMeili"
+            android:id="@+id/radioVoiceYunzhou"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="魅力女友" />
+            android:text="云舟 - 清爽沉稳的男声" />
+
+        <RadioButton
+            android:id="@+id/radioVoiceXiaotian"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="小天 - 清爽磁性的男声" />
     </RadioGroup>
 
     <!-- 灵敏度调节 -->
