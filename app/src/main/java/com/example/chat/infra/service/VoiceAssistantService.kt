@@ -434,9 +434,12 @@ class VoiceAssistantService : Service() {
                 var lastVadSpeech = false
                 var speechBuffer = mutableListOf<ShortArray>()
                 var speechTotalLength = 0
+                var isProcessingKws = false  // 正在处理 KWS，防止 VAD 覆盖
 
                 // KWS 最小窗口大小：约 1 秒音频（16000 样本）
                 val kwsMinWindowSamples = 16000
+                // 最小语音长度：约 0.2 秒（3200 样本）
+                val minSpeechSamples = 3200
 
                 Log.i(TAG, "录音循环开始, isInConversation=${isInConversation.get()}")
 
@@ -446,7 +449,7 @@ class VoiceAssistantService : Service() {
                     if (readCount > 0) {
                         // 1. 唤醒词检测（如果不在对话中且在后台）
                         val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
-                        if (shouldFeedWakeWord) {
+                        if (shouldFeedWakeWord && !isProcessingKws) {
                             // 先进行 VAD 检测
                             val vadResult = vadService.feedAudio(buffer, readCount)
                             vadCount++
@@ -470,8 +473,11 @@ class VoiceAssistantService : Service() {
                                     // 语音结束，处理收集的音频
                                     Log.d(TAG, "VAD: 语音结束, 收集样本: $speechTotalLength")
 
-                                    if (speechTotalLength >= 8000) {
-                                        // 有足够语音数据，补足到 KWS 窗口大小
+                                    if (speechTotalLength >= minSpeechSamples) {
+                                        // 设置处理标志，防止 VAD 覆盖
+                                        isProcessingKws = true
+
+                                        // 补足到 KWS 窗口大小
                                         if (speechTotalLength < kwsMinWindowSamples) {
                                             val paddingSamples = kwsMinWindowSamples - speechTotalLength
                                             val padding = ShortArray(paddingSamples) // 全零
@@ -486,6 +492,9 @@ class VoiceAssistantService : Service() {
                                         }
                                         kwsCount++
                                         Log.d(TAG, "KWS 喂入: $speechTotalLength 样本, 第 $kwsCount 次")
+
+                                        // 处理完成，清除标志
+                                        isProcessingKws = false
                                     }
 
                                     // 清空缓冲区
