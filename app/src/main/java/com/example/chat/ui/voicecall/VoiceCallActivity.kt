@@ -27,6 +27,8 @@ import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
 import com.example.chat.infra.realtime.RealtimeState
 import com.example.chat.infra.realtime.RealtimeVoiceConfig
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.vad.SherpaVadService
+import com.example.chat.infra.vad.VadResult
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,6 +66,9 @@ class VoiceCallActivity : AppCompatActivity() {
     @Inject
     lateinit var secureStorage: SecureStorage
 
+    @Inject
+    lateinit var vadService: SherpaVadService
+
     private var currentRole: BotRole? = null
 
     // 音频录制
@@ -73,6 +78,11 @@ class VoiceCallActivity : AppCompatActivity() {
 
     // 录音暂停状态（AI 回复时暂停）
     private var isRecordingPaused = false
+
+    // VAD 相关
+    private var vadInitialized = false
+    private var vadBuffer = ShortArray(0)
+    private var vadBufferPos = 0
 
     // 通话计时
     private var durationSeconds = 0
@@ -253,6 +263,18 @@ class VoiceCallActivity : AppCompatActivity() {
         )
 
         lifecycleScope.launch {
+            // 先初始化 VAD
+            val vadResult = vadService.start()
+            if (vadResult.isSuccess) {
+                vadInitialized = true
+                vadBuffer = ShortArray(512) // VAD 窗口大小
+                vadBufferPos = 0
+                Log.i(TAG, "VAD 初始化成功")
+            } else {
+                Log.w(TAG, "VAD 初始化失败，将发送所有音频")
+                vadInitialized = false
+            }
+
             val result = realtimeVoiceService.connect(config)
             if (result.isSuccess) {
                 // 开始录音
@@ -305,21 +327,43 @@ class VoiceCallActivity : AppCompatActivity() {
 
             recordingJob = lifecycleScope.launch {
                 val buffer = ByteArray(bufferSize)
+                val shortBuffer = ShortArray(bufferSize / 2)
+
                 while (isActive && isRecording) {
                     // AI 回复时暂停发送音频
                     if (isRecordingPaused) {
                         delay(50) // 短暂等待
                         continue
                     }
+
                     val bytesRead = audioRecord?.read(buffer, 0, bufferSize) ?: -1
                     if (bytesRead > 0) {
-                        val audioData = buffer.copyOf(bytesRead)
-                        realtimeVoiceService.sendAudio(audioData)
+                        // 使用 VAD 检测语音
+                        if (vadInitialized) {
+                            // 将 byte 转换为 short
+                            val shortCount = bytesRead / 2
+                            for (i in 0 until shortCount) {
+                                shortBuffer[i] = ((buffer[i * 2 + 1].toInt() shl 8) or (buffer[i * 2].toInt() and 0xFF)).toShort()
+                            }
+
+                            // 喂入 VAD
+                            val vadResult = vadService.feedAudio(shortBuffer, shortCount)
+
+                            // 只有检测到语音时才发送音频
+                            if (vadResult.isSpeech) {
+                                val audioData = buffer.copyOf(bytesRead)
+                                realtimeVoiceService.sendAudio(audioData)
+                            }
+                        } else {
+                            // VAD 未初始化，直接发送所有音频
+                            val audioData = buffer.copyOf(bytesRead)
+                            realtimeVoiceService.sendAudio(audioData)
+                        }
                     }
                 }
             }
 
-            Log.i(TAG, "Recording started")
+            Log.i(TAG, "Recording started with VAD: $vadInitialized")
         } catch (e: SecurityException) {
             Log.e(TAG, "Security exception: ${e.message}")
         } catch (e: Exception) {
@@ -489,6 +533,12 @@ class VoiceCallActivity : AppCompatActivity() {
         stopRecording()
         stopDurationTimer()
         stopAvatarAnimation()
+
+        // 释放 VAD 资源
+        if (vadInitialized) {
+            vadService.stop()
+            vadInitialized = false
+        }
 
         // 确保释放资源
         if (realtimeVoiceService.state.value != RealtimeState.Idle) {
