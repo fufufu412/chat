@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.CompoundButton
 import android.widget.RadioButton
 import android.widget.SeekBar
 import androidx.activity.viewModels
@@ -19,10 +20,9 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.databinding.ActivityWakeWordManageBinding
 import com.example.chat.databinding.DialogWakeWordConfigBinding
-import com.example.chat.databinding.ItemWakeWordBinding
+import com.example.chat.databinding.ItemWakeWordDialogBinding
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
-import com.google.android.material.switchmaterial.SwitchMaterial
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -253,7 +253,7 @@ class WakeWordManageActivity : AppCompatActivity() {
     inner class WakeWordAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<WakeWordViewHolder>() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WakeWordViewHolder {
-            val binding = ItemWakeWordBinding.inflate(
+            val binding = ItemWakeWordDialogBinding.inflate(
                 LayoutInflater.from(parent.context),
                 parent,
                 false
@@ -269,7 +269,7 @@ class WakeWordManageActivity : AppCompatActivity() {
     }
 
     inner class WakeWordViewHolder(
-        private val binding: ItemWakeWordBinding
+        private val binding: ItemWakeWordDialogBinding
     ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
 
         fun bind(config: WakeWordConfig) {
@@ -297,7 +297,7 @@ class WakeWordManageActivity : AppCompatActivity() {
             }
 
             // 开关监听
-            binding.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
+            binding.switchEnabled.setOnCheckedChangeListener { _: CompoundButton, isChecked: Boolean ->
                 toggleEnabled(config, isChecked)
             }
 
