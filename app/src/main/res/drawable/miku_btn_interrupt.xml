@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MIKU 打断按钮 - 渐变 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+
+    <gradient
+        android:angle="135"
+        android:startColor="#EF4444"
+        android:centerColor="#F87171"
+        android:endColor="#FCA5A5"
+        android:type="linear" />
+</shape>

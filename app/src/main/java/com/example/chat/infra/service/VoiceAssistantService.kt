@@ -20,7 +20,6 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
-import android.animation.ValueAnimator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -488,57 +487,37 @@ class VoiceAssistantService : Service() {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.floating_voice_assistant, null)
 
-        view.findViewById<TextView>(R.id.textRoleName)?.text = "${config.roleName} · 语音助手"
+        // 设置标题
+        view.findViewById<TextView>(R.id.textTitle)?.text = "MIKU"
+        view.findViewById<TextView>(R.id.textStatus)?.text = "准备就绪"
 
+        // 关闭按钮
         view.findViewById<FrameLayout>(R.id.btnClose)?.setOnClickListener {
             hideFloatingWindow()
             realtimeVoiceService.disconnect()
         }
 
+        // 打断按钮
         view.findViewById<FrameLayout>(R.id.btnInterrupt)?.setOnClickListener {
             realtimeVoiceService.interrupt()
         }
 
-        // 启动脉冲动画
-        startOrbAnimation(view)
+        // 初始化波形视图状态
+        view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)?.apply {
+            setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+        }
+
+        // 初始化悬浮球状态
+        view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)?.apply {
+            setState(com.example.chat.ui.widget.MikuOrbView.OrbState.IDLE)
+        }
 
         return view
-    }
-
-    /**
-     * 启动球体脉冲动画
-     */
-    private var orbAnimator: ValueAnimator? = null
-
-    private fun startOrbAnimation(view: View) {
-        val orbPulse = view.findViewById<View>(R.id.orbPulse) ?: return
-
-        orbAnimator?.cancel()
-        orbAnimator = ValueAnimator.ofFloat(0.3f, 0.7f).apply {
-            duration = 1500
-            repeatMode = ValueAnimator.REVERSE
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-
-            addUpdateListener { animator ->
-                val scale = animator.animatedValue as Float
-                orbPulse.scaleX = scale + 0.5f
-                orbPulse.scaleY = scale + 0.5f
-                orbPulse.alpha = scale
-            }
-            start()
-        }
-    }
-
-    private fun stopOrbAnimation() {
-        orbAnimator?.cancel()
-        orbAnimator = null
     }
 
     private fun hideFloatingWindow() {
         if (!_isFloatingVisible.value) return
 
-        stopOrbAnimation()
         floatingView?.let {
             windowManager?.removeViewImmediate(it)
         }
@@ -598,48 +577,47 @@ class VoiceAssistantService : Service() {
     private fun updateFloatingState(state: RealtimeState) {
         floatingView?.let { view ->
             val statusText = view.findViewById<TextView>(R.id.textStatus)
-            val waveView = view.findViewById<FrameLayout>(R.id.waveContainer)
             val interruptBtn = view.findViewById<FrameLayout>(R.id.btnInterrupt)
             val textHint = view.findViewById<TextView>(R.id.textHint)
-            val orbMain = view.findViewById<View>(R.id.orbMain)
-            val orbPulse = view.findViewById<View>(R.id.orbPulse)
-            val iconStatus = view.findViewById<ImageView>(R.id.iconStatus)
+            val waveView = view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)
+            val orbView = view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)
 
             when (state) {
                 RealtimeState.Idle -> {
                     statusText?.text = "准备就绪"
                     interruptBtn?.visibility = View.GONE
-                    textHint?.text = "说出你的问题"
+                    textHint?.text = "点击开始对话"
                     textHint?.visibility = View.VISIBLE
+                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+                    orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.IDLE)
                 }
                 RealtimeState.Connected -> {
                     statusText?.text = "正在聆听"
                     interruptBtn?.visibility = View.GONE
                     textHint?.text = "请说出你的问题"
                     textHint?.visibility = View.VISIBLE
-                    // 蓝色状态
-                    orbMain?.setBackgroundResource(R.drawable.bg_orb_main)
+                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.LISTENING)
+                    orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.LISTENING)
                 }
                 RealtimeState.UserSpeaking -> {
                     statusText?.text = "正在聆听"
-                    waveView?.visibility = View.VISIBLE
                     textHint?.visibility = View.GONE
-                    // 绿色状态 - 用户说话
-                    orbMain?.setBackgroundResource(R.drawable.bg_orb_speaking)
+                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.LISTENING)
+                    orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.LISTENING)
                 }
                 RealtimeState.AssistantSpeaking -> {
                     statusText?.text = "正在回复"
                     interruptBtn?.visibility = View.VISIBLE
                     textHint?.visibility = View.GONE
-                    // 紫色状态 - AI回复
-                    orbMain?.setBackgroundResource(R.drawable.bg_orb_replying)
+                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.SPEAKING)
+                    orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.SPEAKING)
                 }
                 is RealtimeState.Error -> {
                     statusText?.text = "出错了"
                     textHint?.text = state.message
                     textHint?.visibility = View.VISIBLE
-                    // 红色状态 - 错误
-                    orbMain?.setBackgroundResource(R.drawable.bg_orb_error)
+                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+                    orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.ERROR)
                 }
                 else -> {}
             }
@@ -669,7 +647,10 @@ class VoiceAssistantService : Service() {
             view.findViewById<TextView>(R.id.textStatus)?.text = "出错了"
             view.findViewById<TextView>(R.id.textHint)?.text = message
             view.findViewById<TextView>(R.id.textHint)?.visibility = View.VISIBLE
-            view.findViewById<View>(R.id.orbMain)?.setBackgroundResource(R.drawable.bg_orb_error)
+            view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)
+                ?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+            view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)
+                ?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.ERROR)
         }
     }
 }
