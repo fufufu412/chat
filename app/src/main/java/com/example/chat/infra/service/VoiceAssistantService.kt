@@ -67,7 +67,8 @@ class VoiceAssistantService : Service() {
     companion object {
         const val TAG = "VoiceAssistantService"
 
-        const val CHANNEL_ID = "voice_assistant_service"
+        const val CHANNEL_ID_SILENT = "voice_assistant_silent"
+        const val CHANNEL_ID_VISIBLE = "voice_assistant_visible"
         const val NOTIFICATION_ID = 10003
 
         const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
@@ -551,16 +552,32 @@ class VoiceAssistantService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
+        val nm = getSystemService(NotificationManager::class.java)
+
+        // 静默通知渠道（前台时使用，不显示状态栏图标）
+        val silentChannel = NotificationChannel(
+            CHANNEL_ID_SILENT,
+            "语音助手服务（静默）",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "前台服务保活"
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        nm.createNotificationChannel(silentChannel)
+
+        // 可见通知渠道（后台时使用，显示唤醒提示）
+        val visibleChannel = NotificationChannel(
+            CHANNEL_ID_VISIBLE,
             "语音助手服务",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "后台监听语音唤醒词"
             setShowBadge(false)
         }
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(channel)
+        nm.createNotificationChannel(visibleChannel)
     }
 
     private fun createNotification(): Notification {
@@ -571,20 +588,28 @@ class VoiceAssistantService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        // 根据前后台状态显示不同内容
-        val (title, content) = if (isAppInForeground.get()) {
-            "语音助手服务运行中" to "点击返回应用"
+        // 前台时使用静默通知，后台时显示唤醒提示
+        return if (isAppInForeground.get()) {
+            // 静默通知 - 不显示状态栏图标
+            NotificationCompat.Builder(this, CHANNEL_ID_SILENT)
+                .setContentTitle("语音助手")
+                .setSmallIcon(R.drawable.ic_mic)
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setSilent(true)
+                .build()
         } else {
-            "语音助手已开启" to "说出唤醒词即可开始对话"
+            // 可见通知 - 显示唤醒提示
+            NotificationCompat.Builder(this, CHANNEL_ID_VISIBLE)
+                .setContentTitle("语音助手已开启")
+                .setContentText("说出唤醒词即可开始对话")
+                .setSmallIcon(R.drawable.ic_mic)
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
         }
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setSmallIcon(R.drawable.ic_mic)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
     }
 
     private fun observeWakeWordState() {
