@@ -26,6 +26,7 @@ object ModernDialogHelper {
         context: Context,
         title: String,
         items: Array<String>,
+        selectedIndex: Int = -1,
         onItemSelected: (Int) -> Unit
     ) {
         val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
@@ -50,7 +51,7 @@ object ModernDialogHelper {
             // 列表
             val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerItems)
             recyclerView.layoutManager = LinearLayoutManager(context)
-            recyclerView.adapter = ListAdapter(items) { position ->
+            recyclerView.adapter = ListAdapter(items, selectedIndex) { position ->
                 onItemSelected(position)
                 dismiss()
             }
@@ -420,6 +421,7 @@ object ModernDialogHelper {
      */
     private class ListAdapter(
         private val items: Array<String>,
+        private val selectedIndex: Int = -1,
         private val onItemClick: (Int) -> Unit
     ) : RecyclerView.Adapter<ListAdapter.ViewHolder>() {
 
@@ -435,6 +437,14 @@ object ModernDialogHelper {
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             holder.textItem.text = items[position]
+            // 显示选中状态
+            if (position == selectedIndex) {
+                holder.textItem.setTextColor(holder.itemView.context.getColor(R.color.primary))
+                holder.textItem.setTypeface(null, android.graphics.Typeface.BOLD)
+            } else {
+                holder.textItem.setTextColor(holder.itemView.context.getColor(R.color.text_primary))
+                holder.textItem.setTypeface(null, android.graphics.Typeface.NORMAL)
+            }
             holder.itemView.setOnClickListener { onItemClick(position) }
         }
 

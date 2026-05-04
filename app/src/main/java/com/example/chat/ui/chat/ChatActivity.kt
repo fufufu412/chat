@@ -63,6 +63,9 @@ class ChatActivity : AppCompatActivity() {
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
 
+    @Inject
+    lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
+
     private val adapter = ChatMessageAdapter(
         onImageClick = { imageUri ->
             // Preview user image when clicking attachment indicator
@@ -357,6 +360,11 @@ class ChatActivity : AppCompatActivity() {
         // Speaker button - toggle TTS playback
         binding.btnSpeaker.setOnClickListener {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
+        }
+
+        // Role settings button - configure realtime voice for current role
+        binding.btnRoleSettings.setOnClickListener {
+            showRoleRealtimeVoiceDialog()
         }
 
         // Voice call button - start real-time voice call
@@ -1095,6 +1103,39 @@ class ChatActivity : AppCompatActivity() {
                 val errorMsg = e.message ?: e::class.java.simpleName ?: "未知错误"
                 Snackbar.make(binding.root, "下载失败: $errorMsg", Snackbar.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    /**
+     * 显示角色实时语音音色配置对话框
+     */
+    private fun showRoleRealtimeVoiceDialog() {
+        val role = viewModel.uiState.value.currentRole
+        if (role == null) {
+            Snackbar.make(binding.root, "请先选择一个角色", Snackbar.LENGTH_SHORT).show()
+            return
+        }
+
+        // O版本实时语音音色列表（注意：不是TTS的Moon版本）
+        val voices = arrayOf(
+            com.example.chat.infra.storage.SecureStorage.VOICE_VV to "VV - 活泼灵动女声",
+            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOHE to "小荷 - 甜美活泼台湾口音女声",
+            com.example.chat.infra.storage.SecureStorage.VOICE_YUNZHOU to "云舟 - 清爽沉稳男声",
+            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOTIAN to "小天 - 清爽磁性男声"
+        )
+
+        val currentVoice = secureStorage.getRoleRealtimeVoice(role.id)
+        val currentIndex = voices.indexOfFirst { it.first == currentVoice }.coerceAtLeast(0)
+
+        com.example.chat.ui.settings.ModernDialogHelper.showListDialog(
+            context = this,
+            title = "「${role.name}」的语音音色",
+            items = voices.map { it.second }.toTypedArray(),
+            selectedIndex = currentIndex
+        ) { which ->
+            val selectedVoice = voices[which].first
+            secureStorage.storeRoleRealtimeVoice(role.id, selectedVoice)
+            Snackbar.make(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}", Snackbar.LENGTH_SHORT).show()
         }
     }
 }

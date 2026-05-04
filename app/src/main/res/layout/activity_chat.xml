@@ -22,6 +22,20 @@
             android:background="#fdfdfd"
             android:paddingHorizontal="16dp">
 
+            <!-- 角色设置按钮（左侧） -->
+            <ImageButton
+                android:id="@+id/btnRoleSettings"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/miku_icon_button_bg"
+                android:contentDescription="角色设置"
+                android:padding="10dp"
+                android:src="@drawable/ic_settings"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:tint="@color/primary" />
+
             <TextView
                 android:id="@+id/textRoleName"
                 android:layout_width="wrap_content"
@@ -50,7 +64,7 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
-            <!-- 语音通话按钮 -->
+            <!-- 语音通话按钮（右侧） -->
             <ImageButton
                 android:id="@+id/btnVoiceCall"
                 android:layout_width="44dp"

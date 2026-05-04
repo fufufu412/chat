@@ -265,10 +265,8 @@ class VoiceCallActivity : AppCompatActivity() {
      * 获取角色的音色配置
      */
     private fun getVoiceIdForRole(role: BotRole): String {
-        // 默认使用 vv 音色（活泼灵动女声）
-        // 可以根据角色性格配置不同的音色
-        val ttsConfig = secureStorage.getDoubaoTTSConfig()
-        return ttsConfig?.voice ?: SecureStorage.VOICE_VV
+        // 获取角色级别的实时语音音色配置（O版本音色）
+        return secureStorage.getRoleRealtimeVoice(role.id)
     }
 
     /**

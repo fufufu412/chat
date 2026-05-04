@@ -319,6 +319,9 @@ class SecureStorage @Inject constructor(
         private const val KEY_REGISTERED_SPEAKERS = "registered_speakers"
         private const val KEY_SPEAKER_VERIFICATION_ENABLED = "speaker_verification_enabled"
         private const val KEY_SPEAKER_VERIFICATION_USER_ID = "speaker_verification_user_id"
+
+        // 角色级别的实时语音音色配置
+        private const val KEY_ROLE_REALTIME_VOICE_PREFIX = "role_realtime_voice_"
     }
 
     fun clearAll() {
@@ -418,6 +421,27 @@ class SecureStorage @Inject constructor(
         val appId: String,
         val token: String
     )
+
+    // ==================== 角色级别的实时语音音色配置 ====================
+
+    /**
+     * 存储角色的实时语音音色配置
+     * @param roleId 角色ID
+     * @param voiceId 音色ID（O版本音色）
+     */
+    fun storeRoleRealtimeVoice(roleId: String, voiceId: String) {
+        encryptedPrefs.edit().putString("${KEY_ROLE_REALTIME_VOICE_PREFIX}$roleId", voiceId).apply()
+    }
+
+    /**
+     * 获取角色的实时语音音色配置
+     * @param roleId 角色ID
+     * @return 音色ID，如果未配置则返回默认音色
+     */
+    fun getRoleRealtimeVoice(roleId: String): String {
+        return encryptedPrefs.getString("${KEY_ROLE_REALTIME_VOICE_PREFIX}$roleId", null)
+            ?: VOICE_VV  // 默认使用 vv 活泼女声
+    }
 }
 
 /**
