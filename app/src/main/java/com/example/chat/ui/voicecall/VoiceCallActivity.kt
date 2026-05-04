@@ -80,9 +80,6 @@ class VoiceCallActivity : AppCompatActivity() {
     private var isRecording = false
     private var recordingJob: Job? = null
 
-    // 录音暂停状态（AI 回复时暂停）
-    private var isRecordingPaused = false
-
     // VAD 相关
     private var vadInitialized = false
 
@@ -222,8 +219,6 @@ class VoiceCallActivity : AppCompatActivity() {
                 binding.loadingOverlay.visibility = View.GONE
                 startDurationTimer()
                 startAvatarAnimation()
-                // AI 回复结束，恢复录音
-                resumeRecordingIfNeeded()
             }
             is RealtimeState.UserSpeaking -> {
                 binding.textCallStatus.text = "正在说话..."
@@ -232,8 +227,6 @@ class VoiceCallActivity : AppCompatActivity() {
             is RealtimeState.AssistantSpeaking -> {
                 binding.textCallStatus.text = "正在回复..."
                 binding.loadingOverlay.visibility = View.GONE
-                // AI 正在回复，暂停录音避免打断
-                pauseRecordingForAI()
             }
             is RealtimeState.Error -> {
                 binding.textCallStatus.text = "连接失败: ${state.message}"
@@ -332,47 +325,51 @@ class VoiceCallActivity : AppCompatActivity() {
                 val frameBuffer = ByteArray(FRAME_SIZE_BYTES)
                 val shortBuffer = ShortArray(FRAME_SIZE_SAMPLES)
 
-                while (isActive && isRecording) {
-                    // AI 回复时暂停发送音频
-                    if (isRecordingPaused) {
-                        delay(20)
-                        continue
-                    }
+                Log.i(TAG, "录音循环开始")
 
+                while (isActive && isRecording) {
                     // 读取 20ms 的音频数据
                     val bytesRead = audioRecord?.read(frameBuffer, 0, FRAME_SIZE_BYTES) ?: -1
                     if (bytesRead == FRAME_SIZE_BYTES) {
-                        val now = System.currentTimeMillis()
+                        // 检查当前状态，AI 说话时不发送音频
+                        val voiceState = realtimeVoiceService.state.value
+                        val shouldSendAudio = voiceState != RealtimeState.AssistantSpeaking && !isMuted
 
-                        // 使用 VAD 检测语音
-                        if (vadInitialized) {
-                            // 将 byte 转换为 short
-                            for (i in 0 until FRAME_SIZE_SAMPLES) {
-                                shortBuffer[i] = ((frameBuffer[i * 2 + 1].toInt() shl 8) or (frameBuffer[i * 2].toInt() and 0xFF)).toShort()
-                            }
+                        if (shouldSendAudio) {
+                            val now = System.currentTimeMillis()
 
-                            // 喂入 VAD
-                            val vadResult = vadService.feedAudio(shortBuffer, FRAME_SIZE_SAMPLES)
+                            // 使用 VAD 检测语音
+                            if (vadInitialized) {
+                                // 将 byte 转换为 short
+                                for (i in 0 until FRAME_SIZE_SAMPLES) {
+                                    shortBuffer[i] = ((frameBuffer[i * 2 + 1].toInt() shl 8) or (frameBuffer[i * 2].toInt() and 0xFF)).toShort()
+                                }
 
-                            // 检测到语音时发送音频
-                            if (vadResult.isSpeech) {
-                                realtimeVoiceService.sendAudio(frameBuffer.copyOf())
-                                lastAudioSentTime = now
-                            } else {
-                                // 没有检测到语音，但需要定期发送静音包保持连接
-                                if (now - lastAudioSentTime > keepAliveIntervalMs) {
+                                // 喂入 VAD
+                                val vadResult = vadService.feedAudio(shortBuffer, FRAME_SIZE_SAMPLES)
+
+                                // 检测到语音时发送音频
+                                if (vadResult.isSpeech) {
                                     realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                                     lastAudioSentTime = now
-                                    Log.d(TAG, "发送静音包保持连接")
+                                } else {
+                                    // 没有检测到语音，但需要定期发送静音包保持连接
+                                    if (now - lastAudioSentTime > keepAliveIntervalMs) {
+                                        realtimeVoiceService.sendAudio(frameBuffer.copyOf())
+                                        lastAudioSentTime = now
+                                        Log.d(TAG, "发送静音包保持连接")
+                                    }
                                 }
+                            } else {
+                                // VAD 未初始化，直接发送所有音频
+                                realtimeVoiceService.sendAudio(frameBuffer.copyOf())
+                                lastAudioSentTime = now
                             }
-                        } else {
-                            // VAD 未初始化，直接发送所有音频
-                            realtimeVoiceService.sendAudio(frameBuffer.copyOf())
-                            lastAudioSentTime = now
                         }
                     }
                 }
+
+                Log.i(TAG, "录音循环结束")
             }
 
             Log.i(TAG, "Recording started with 20ms frames, VAD: $vadInitialized")
@@ -398,26 +395,6 @@ class VoiceCallActivity : AppCompatActivity() {
             Log.e(TAG, "Error stopping recording: ${e.message}")
         }
         audioRecord = null
-    }
-
-    /**
-     * AI 回复时暂停录音，避免打断
-     */
-    private fun pauseRecordingForAI() {
-        if (isRecording && !isRecordingPaused && !isMuted) {
-            isRecordingPaused = true
-            Log.i(TAG, "暂停录音 - AI 正在回复")
-        }
-    }
-
-    /**
-     * AI 回复结束后恢复录音
-     */
-    private fun resumeRecordingIfNeeded() {
-        if (isRecordingPaused) {
-            isRecordingPaused = false
-            Log.i(TAG, "恢复录音 - AI 回复结束")
-        }
     }
 
     /**
