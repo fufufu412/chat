@@ -162,10 +162,13 @@ class SherpaWakeWordService @Inject constructor(
                 modelConfig = modelConfig,
                 maxActivePaths = 4,
                 keywordsFile = keywordsFile.absolutePath,
-                keywordsScore = 1.5f,
-                keywordsThreshold = 0.25f,
+                keywordsScore = 1.0f,  // 降低关键词得分阈值
+                keywordsThreshold = 0.1f,  // 降低检测阈值
                 numTrailingBlanks = 2
             )
+
+            Log.i(TAG, "关键词配置: score=1.0, threshold=0.1, file=${keywordsFile.absolutePath}")
+            Log.i(TAG, "用户启用的关键词: ${configs.map { it.keyword }}")
 
             // 创建 KeywordSpotter
             keywordSpotter = KeywordSpotter(
@@ -263,16 +266,27 @@ class SherpaWakeWordService @Inject constructor(
      * 查找匹配的唤醒词配置
      */
     private fun findMatchingConfig(detectedKeyword: String): WakeWordConfig? {
+        Log.d(TAG, "findMatchingConfig: detected='$detectedKeyword', configs=${configs.map { it.keyword }}")
+
         // 精确匹配
         val exactMatch = configs.find { it.enabled && it.keyword == detectedKeyword }
-        if (exactMatch != null) return exactMatch
+        if (exactMatch != null) {
+            Log.d(TAG, "精确匹配: ${exactMatch.keyword}")
+            return exactMatch
+        }
 
         // 提取中文部分（模型可能返回 "拼音@中文" 格式）
         if (detectedKeyword.contains("@")) {
             val chinesePart = detectedKeyword.substringAfter("@")
-            return configs.find { it.enabled && it.keyword == chinesePart }
+            Log.d(TAG, "提取中文部分: $chinesePart")
+            val match = configs.find { it.enabled && it.keyword == chinesePart }
+            if (match != null) {
+                Log.d(TAG, "中文匹配: ${match.keyword}")
+                return match
+            }
         }
 
+        Log.d(TAG, "未找到匹配")
         return null
     }
 
