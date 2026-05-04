@@ -132,7 +132,10 @@ class ChatBackgroundService : Service() {
                 sendHttp(url, method, body)
             }
             ACTION_HIDE_NOTIFICATION -> {
+                // 先停止前台，然后停止服务
+                stopKeepAlive()
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
             ACTION_SHOW_NOTIFICATION -> {
                 startForeground(NOTIFICATION_ID, createNotification())
