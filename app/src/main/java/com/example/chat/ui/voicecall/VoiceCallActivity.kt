@@ -3,26 +3,20 @@ package com.example.chat.ui.voicecall
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
 import android.view.View
 import android.view.animation.Animation
 import android.view.animation.ScaleAnimation
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresPermission
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.example.chat.R
@@ -91,12 +85,6 @@ class VoiceCallActivity : AppCompatActivity() {
     // 状态
     private var isMuted = false
     private var isSpeakerOn = false
-
-    // 对话消息
-    private var lastUserMessage: TextView? = null
-    private var lastAiMessage: TextView? = null
-    private var currentAsrText = ""
-    private var currentChatText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,30 +165,14 @@ class VoiceCallActivity : AppCompatActivity() {
     }
 
     private fun observeState() {
-        Log.i(TAG, "observeState: 开始观察状态")
-
         lifecycleScope.launch(Dispatchers.Main) {
             realtimeVoiceService.state.collect { state ->
-                Log.i(TAG, "State: $state")
                 updateUIForState(state)
-            }
-        }
-
-        lifecycleScope.launch(Dispatchers.Main) {
-            realtimeVoiceService.asrText.collect { text ->
-                updateAsrMessage(text)
-            }
-        }
-
-        lifecycleScope.launch(Dispatchers.Main) {
-            realtimeVoiceService.chatText.collect { text ->
-                updateChatMessage(text)
             }
         }
     }
 
     private fun updateUIForState(state: RealtimeState) {
-        Log.i(TAG, "updateUIForState: $state")
         when (state) {
             RealtimeState.Idle -> {
                 binding.textCallStatus.text = "通话结束"
@@ -219,7 +191,7 @@ class VoiceCallActivity : AppCompatActivity() {
                 startAvatarAnimation()
             }
             RealtimeState.UserSpeaking -> {
-                binding.textCallStatus.text = "正在说话..."
+                binding.textCallStatus.text = "正在聆听..."
                 binding.loadingOverlay.visibility = View.GONE
             }
             RealtimeState.AssistantSpeaking -> {
@@ -227,92 +199,11 @@ class VoiceCallActivity : AppCompatActivity() {
                 binding.loadingOverlay.visibility = View.GONE
             }
             is RealtimeState.Error -> {
-                binding.textCallStatus.text = "连接失败: ${state.message}"
+                binding.textCallStatus.text = "连接失败"
                 binding.loadingOverlay.visibility = View.GONE
                 Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    /**
-     * 更新用户消息（ASR识别的文字）
-     */
-    private fun updateAsrMessage(text: String) {
-        if (text == currentAsrText) return
-        currentAsrText = text
-
-        if (text.isEmpty()) {
-            // ASR 清空时，准备接收新的用户消息
-            return
-        }
-
-        runOnUiThread {
-            // 如果没有用户消息或者上一个用户消息已完成，创建新的
-            if (lastUserMessage == null || lastAiMessage != null) {
-                lastUserMessage = addMessageBubble(text, isUser = true)
-                lastAiMessage = null
-            } else {
-                // 更新现有用户消息
-                lastUserMessage?.text = text
-            }
-        }
-    }
-
-    /**
-     * 更新AI消息
-     */
-    private fun updateChatMessage(text: String) {
-        if (text == currentChatText) return
-        currentChatText = text
-
-        runOnUiThread {
-            if (text.isEmpty()) return@runOnUiThread
-
-            // 如果没有AI消息，创建新的
-            if (lastAiMessage == null) {
-                lastAiMessage = addMessageBubble(text, isUser = false)
-            } else {
-                // 更新现有AI消息
-                lastAiMessage?.text = text
-            }
-        }
-    }
-
-    /**
-     * 添加消息气泡
-     */
-    private fun addMessageBubble(text: String, isUser: Boolean): TextView {
-        val textView = TextView(this).apply {
-            this.text = text
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setPadding(32, 24, 32, 24)
-            maxWidth = (resources.displayMetrics.widthPixels * 0.8).toInt()
-
-            // 设置背景
-            val bg = GradientDrawable().apply {
-                cornerRadius = 48f
-                setColor(if (isUser) 0x40FFFFFF.toInt() else 0x664285F4.toInt())
-            }
-            background = bg
-        }
-
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = if (isUser) Gravity.END else Gravity.START
-            topMargin = 16
-        }
-
-        binding.conversationContainer.addView(textView, params)
-
-        // 滚动到底部
-        binding.conversationContainer.post {
-            (binding.conversationContainer.parent as? android.widget.ScrollView)?.fullScroll(View.FOCUS_DOWN)
-        }
-
-        return textView
     }
 
     private fun startVoiceCall() {
@@ -347,10 +238,10 @@ class VoiceCallActivity : AppCompatActivity() {
                 }
 
                 if (realtimeVoiceService.state.value == RealtimeState.Connected) {
-                    Log.i(TAG, "连接成功，开始录音")
                     startRecording()
                 } else {
-                    Log.w(TAG, "等待连接超时")
+                    Toast.makeText(this@VoiceCallActivity, "连接超时", Toast.LENGTH_SHORT).show()
+                    finish()
                 }
             } else {
                 Toast.makeText(
@@ -368,7 +259,7 @@ class VoiceCallActivity : AppCompatActivity() {
     }
 
     /**
-     * 开始录音 - 使用 VAD 检测语音
+     * 开始录音
      */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     private fun startRecording() {
@@ -397,8 +288,6 @@ class VoiceCallActivity : AppCompatActivity() {
             recordingJob = lifecycleScope.launch(Dispatchers.IO) {
                 val frameBuffer = ByteArray(FRAME_SIZE_BYTES)
 
-                Log.i(TAG, "录音开始")
-
                 while (isActive && isRecording) {
                     val bytesRead = audioRecord?.read(frameBuffer, 0, FRAME_SIZE_BYTES) ?: -1
                     if (bytesRead == FRAME_SIZE_BYTES) {
@@ -410,11 +299,7 @@ class VoiceCallActivity : AppCompatActivity() {
                         realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                     }
                 }
-
-                Log.i(TAG, "录音结束")
             }
-
-            Log.i(TAG, "Recording started")
         } catch (e: Exception) {
             Log.e(TAG, "录音启动失败: ${e.message}")
         }
@@ -429,7 +314,7 @@ class VoiceCallActivity : AppCompatActivity() {
             audioRecord?.stop()
             audioRecord?.release()
         } catch (e: Exception) {
-            Log.e(TAG, "停止录音错误: ${e.message}")
+            // 忽略
         }
         audioRecord = null
     }
