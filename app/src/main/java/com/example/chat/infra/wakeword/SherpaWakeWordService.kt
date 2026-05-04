@@ -2,9 +2,9 @@ package com.example.chat.infra.wakeword
 
 import android.content.Context
 import android.util.Log
-import com.example.chat.core.wakeword.PresetKeyword
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
+import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.storage.SecureStorage
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
@@ -26,16 +26,22 @@ import javax.inject.Singleton
  *
  * 使用 stream + decode 模式
  * 音频数据由外部提供（VoiceAssistantService 统一管理 AudioRecord）
+ *
+ * 支持声纹识别：检测到关键词后，如果开启了声纹识别，会验证说话人身份
  */
 @Singleton
 class SherpaWakeWordService @Inject constructor(
     private val context: Context,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val speakerService: SherpaSpeakerService
 ) : WakeWordService {
 
     companion object {
         private const val TAG = "SherpaWakeWord"
         private const val SAMPLE_RATE = 16000
+
+        // 声纹识别音频缓冲区大小（3秒音频 = 16000 * 3）
+        private const val SPEAKER_AUDIO_BUFFER_SIZE = SAMPLE_RATE * 3
     }
 
     private val _state = MutableStateFlow<WakeWordState>(WakeWordState.Idle)
@@ -54,6 +60,11 @@ class SherpaWakeWordService @Inject constructor(
     // 解码节流
     private var lastDecodeTime = 0L
     private var cooldownUntil = 0L
+
+    // 声纹识别音频缓冲区（环形缓冲区）
+    private val speakerAudioBuffer = ShortArray(SPEAKER_AUDIO_BUFFER_SIZE)
+    private var speakerBufferWritePos = 0
+    private var speakerBufferValidSize = 0
 
     /**
      * 初始化检测器（不启动录音，只初始化模型）
@@ -194,6 +205,8 @@ class SherpaWakeWordService @Inject constructor(
     /**
      * 喂入音频数据进行检测
      * 由 VoiceAssistantService 调用
+     *
+     * 同时将音频存入环形缓冲区，用于声纹识别
      */
     override fun feedAudio(samples: ShortArray, length: Int) {
         if (!_isRunning.value) {
@@ -213,6 +226,9 @@ class SherpaWakeWordService @Inject constructor(
         }
 
         try {
+            // 1. 将音频存入环形缓冲区（用于声纹识别）
+            storeAudioForSpeakerVerification(samples, length)
+
             // ShortArray -> FloatArray
             val floatSamples = FloatArray(length)
             for (i in 0 until length) {
@@ -244,10 +260,42 @@ class SherpaWakeWordService @Inject constructor(
                     val matchedConfig = findMatchingConfig(keyword)
                     if (matchedConfig != null) {
                         Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
-                        _state.value = WakeWordState.Detected(matchedConfig)
+
+                        // 2. 检查是否需要声纹验证
+                        val speakerVerificationEnabled = secureStorage.speakerVerificationEnabled
+                        if (speakerVerificationEnabled) {
+                            Log.i(TAG, "声纹识别已开启，开始验证说话人")
+
+                            // 获取缓冲的音频进行声纹验证
+                            val bufferedAudio = getBufferedAudioForSpeakerVerification()
+                            if (bufferedAudio != null && bufferedAudio.size >= SAMPLE_RATE) {
+                                // 至少需要 1 秒音频
+                                val verifyUserId = secureStorage.speakerVerificationUserId
+                                val verifyResult = speakerService.verifyFromAudio(bufferedAudio, verifyUserId)
+
+                                Log.i(TAG, "声纹验证结果: isMatch=${verifyResult.isMatch}, " +
+                                    "matchedName=${verifyResult.matchedName}, similarity=${verifyResult.similarity}")
+
+                                if (verifyResult.isMatch) {
+                                    Log.i(TAG, "声纹验证通过: ${verifyResult.matchedName}")
+                                    _state.value = WakeWordState.Detected(matchedConfig)
+                                } else {
+                                    Log.w(TAG, "声纹验证失败，忽略唤醒词")
+                                    // 不触发唤醒词，继续检测
+                                }
+                            } else {
+                                Log.w(TAG, "缓冲音频不足，无法进行声纹验证，忽略唤醒词")
+                            }
+                        } else {
+                            // 声纹识别未开启，直接触发
+                            _state.value = WakeWordState.Detected(matchedConfig)
+                        }
 
                         // 重置流
                         spotter.reset(stream)
+
+                        // 清空音频缓冲区
+                        clearSpeakerAudioBuffer()
 
                         // 冷却 1 秒，防止连续触发
                         cooldownUntil = now + 1000
@@ -260,6 +308,51 @@ class SherpaWakeWordService @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "音频处理错误", e)
         }
+    }
+
+    /**
+     * 将音频存入环形缓冲区（用于声纹识别）
+     */
+    private fun storeAudioForSpeakerVerification(samples: ShortArray, length: Int) {
+        for (i in 0 until length) {
+            speakerAudioBuffer[speakerBufferWritePos] = samples[i]
+            speakerBufferWritePos = (speakerBufferWritePos + 1) % SPEAKER_AUDIO_BUFFER_SIZE
+            if (speakerBufferValidSize < SPEAKER_AUDIO_BUFFER_SIZE) {
+                speakerBufferValidSize++
+            }
+        }
+    }
+
+    /**
+     * 获取缓冲的音频数据（用于声纹识别）
+     * 返回最近 3 秒的音频
+     */
+    private fun getBufferedAudioForSpeakerVerification(): ShortArray? {
+        if (speakerBufferValidSize < SAMPLE_RATE) {
+            // 至少需要 1 秒音频
+            return null
+        }
+
+        val result = ShortArray(speakerBufferValidSize)
+        val readPos = if (speakerBufferValidSize < SPEAKER_AUDIO_BUFFER_SIZE) {
+            0
+        } else {
+            speakerBufferWritePos // 环形缓冲区已满，从写入位置开始读取
+        }
+
+        for (i in 0 until speakerBufferValidSize) {
+            result[i] = speakerAudioBuffer[(readPos + i) % SPEAKER_AUDIO_BUFFER_SIZE]
+        }
+
+        return result
+    }
+
+    /**
+     * 清空音频缓冲区
+     */
+    private fun clearSpeakerAudioBuffer() {
+        speakerBufferWritePos = 0
+        speakerBufferValidSize = 0
     }
 
     /**
@@ -295,6 +388,9 @@ class SherpaWakeWordService @Inject constructor(
 
         keywordStream?.release()
         keywordStream = null
+
+        // 清空音频缓冲区
+        clearSpeakerAudioBuffer()
 
         _isRunning.value = false
         _state.value = WakeWordState.Idle
