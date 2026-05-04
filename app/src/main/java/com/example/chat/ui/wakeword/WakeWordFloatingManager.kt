@@ -2,6 +2,7 @@ package com.example.chat.ui.wakeword
 
 import android.app.Dialog
 import android.content.Context
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -52,8 +53,11 @@ class WakeWordFloatingManager @Inject constructor(
     fun show() {
         if (manageDialog?.isShowing == true) return
 
+        // 创建带主题的 Context
+        val themedContext = ContextThemeWrapper(context, R.style.Theme_Chat)
+
         manageDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_wake_word_manage, null)
+            val view = LayoutInflater.from(themedContext).inflate(R.layout.dialog_wake_word_manage, null)
             setContentView(view)
 
             window?.setLayout(
@@ -124,8 +128,11 @@ class WakeWordFloatingManager @Inject constructor(
     private fun showConfigDialog(editConfig: WakeWordConfig? = null) {
         configDialog?.dismiss()
 
+        // 创建带主题的 Context
+        val themedContext = ContextThemeWrapper(context, R.style.Theme_Chat)
+
         configDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_wake_word_config_new, null)
+            val view = LayoutInflater.from(themedContext).inflate(R.layout.dialog_wake_word_config_new, null)
             setContentView(view)
 
             window?.setLayout(
