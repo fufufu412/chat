@@ -24,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.cardview.widget.CardView
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -455,24 +456,21 @@ class VoiceAssistantService : Service() {
 
         windowManager = getSystemService(WindowManager::class.java)
 
-        // Siri 风格：底部停靠
+        // 小圆形悬浮球，居中显示
         val layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            100,  // 宽度 100dp
+            100,  // 高度 100dp
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             } else {
                 WindowManager.LayoutParams.TYPE_PHONE
             },
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // 底部停靠，类似 Siri
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            // 使用负值让悬浮窗稍微超出屏幕底部，实现更好的视觉效果
-            y = 0
+            // 居中显示
+            gravity = Gravity.CENTER
         }
 
         floatingView = createFloatingView(config)
@@ -481,6 +479,9 @@ class VoiceAssistantService : Service() {
         _isFloatingVisible.value = true
         currentConfig = config
         isInConversation.set(true)
+
+        // 立即展开面板
+        expandFloatingPanel()
     }
 
     private fun createFloatingView(config: WakeWordConfig): View {
@@ -489,7 +490,12 @@ class VoiceAssistantService : Service() {
 
         // 设置标题
         view.findViewById<TextView>(R.id.textTitle)?.text = "MIKU"
-        view.findViewById<TextView>(R.id.textStatus)?.text = "准备就绪"
+        view.findViewById<TextView>(R.id.textStatus)?.text = "正在连接..."
+
+        // 悬浮球点击展开/收起
+        view.findViewById<FrameLayout>(R.id.orbContainer)?.setOnClickListener {
+            toggleFloatingPanel()
+        }
 
         // 关闭按钮
         view.findViewById<FrameLayout>(R.id.btnClose)?.setOnClickListener {
@@ -513,6 +519,82 @@ class VoiceAssistantService : Service() {
         }
 
         return view
+    }
+
+    private var isPanelExpanded = false
+
+    private fun toggleFloatingPanel() {
+        if (isPanelExpanded) {
+            collapseFloatingPanel()
+        } else {
+            expandFloatingPanel()
+        }
+    }
+
+    private fun expandFloatingPanel() {
+        floatingView?.let { view ->
+            isPanelExpanded = true
+
+            // 更新窗口大小
+            val newParams = WindowManager.LayoutParams(
+                300,  // 展开宽度
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    WindowManager.LayoutParams.TYPE_PHONE
+                },
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            windowManager?.updateViewLayout(view, newParams)
+
+            // 显示卡片面板
+            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.visibility = View.VISIBLE
+            view.findViewById<FrameLayout>(R.id.orbContainer)?.visibility = View.GONE
+
+            // 动画效果
+            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.apply {
+                animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(200)
+                    .start()
+            }
+        }
+    }
+
+    private fun collapseFloatingPanel() {
+        floatingView?.let { view ->
+            isPanelExpanded = false
+
+            // 更新窗口大小
+            val newParams = WindowManager.LayoutParams(
+                100,
+                100,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    WindowManager.LayoutParams.TYPE_PHONE
+                },
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            // 隐藏卡片面板
+            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.visibility = View.GONE
+            view.findViewById<FrameLayout>(R.id.orbContainer)?.visibility = View.VISIBLE
+
+            windowManager?.updateViewLayout(view, newParams)
+        }
     }
 
     private fun hideFloatingWindow() {
@@ -626,19 +708,17 @@ class VoiceAssistantService : Service() {
 
     private fun updateFloatingASRText(text: String) {
         floatingView?.let { view ->
-            val container = view.findViewById<LinearLayout>(R.id.containerUserInput)
             val userInput = view.findViewById<TextView>(R.id.textUserInput)
             userInput?.text = text
-            container?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            userInput?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
         }
     }
 
     private fun updateFloatingChatText(text: String) {
         floatingView?.let { view ->
-            val container = view.findViewById<LinearLayout>(R.id.containerAssistantReply)
             val replyText = view.findViewById<TextView>(R.id.textAssistantReply)
             replyText?.text = text
-            container?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            replyText?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
         }
     }
 
