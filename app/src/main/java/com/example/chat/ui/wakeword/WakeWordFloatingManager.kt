@@ -252,7 +252,9 @@ class WakeWordFloatingManager @Inject constructor(
 
         // 刷新列表
         manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.notifyDataSetChanged()
-        manageDialog?.let { updateEmptyState(it.findViewById(R.id.recyclerView).parent as View) }
+        manageDialog?.window?.decorView?.findViewById<View>(R.id.emptyState)?.let {
+            it.visibility = if (wakeWordConfigs.isEmpty()) View.VISIBLE else View.GONE
+        }
 
         // 如果有启用的配置，自动启动语音助手服务
         val hasEnabled = wakeWordConfigs.any { it.enabled }
@@ -267,7 +269,9 @@ class WakeWordFloatingManager @Inject constructor(
 
         // 刷新列表
         manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.notifyDataSetChanged()
-        manageDialog?.let { updateEmptyState(it.findViewById(R.id.recyclerView).parent as View) }
+        manageDialog?.window?.decorView?.findViewById<View>(R.id.emptyState)?.let {
+            it.visibility = if (wakeWordConfigs.isEmpty()) View.VISIBLE else View.GONE
+        }
 
         // 如果没有启用的配置，停止服务
         val hasEnabled = wakeWordConfigs.any { it.enabled }
