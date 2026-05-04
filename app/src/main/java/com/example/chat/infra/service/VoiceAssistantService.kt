@@ -444,15 +444,16 @@ class VoiceAssistantService : Service() {
                         // 1. 喂给唤醒词检测（如果不在对话中且在后台）
                         val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
                         if (shouldFeedWakeWord) {
-                            // 先进行 VAD 检测，过滤静音
+                            // 关键词检测器需要持续接收音频数据来填充检测窗口
+                            // 不能用 VAD 过滤，否则检测窗口无法填满
+                            wakeWordService.feedAudio(buffer, readCount)
+                            feedCount++
+
+                            // VAD 用于说话人验证
                             val vadResult = vadService.feedAudio(buffer, readCount)
                             vadCount++
 
                             if (vadResult.isSpeech) {
-                                // 只有检测到语音时才喂给关键词检测器
-                                wakeWordService.feedAudio(buffer, readCount)
-                                feedCount++
-
                                 // 收集语音数据用于说话人验证
                                 if (!lastVadSpeech) {
                                     // 语音开始，清空缓冲区
@@ -500,7 +501,7 @@ class VoiceAssistantService : Service() {
                             }
 
                             if (vadCount % 100 == 0) {
-                                Log.d(TAG, "VAD 检测: $vadCount 次, 语音喂入: $feedCount 次")
+                                Log.d(TAG, "VAD 检测: $vadCount 次, 关键词喂入: $feedCount 次")
                             }
                         }
 

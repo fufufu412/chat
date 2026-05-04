@@ -229,7 +229,12 @@ class SherpaWakeWordService @Inject constructor(
             if (now < cooldownUntil) return
 
             // 只在 isReady=true 时解码
-            if (!spotter.isReady(stream)) return
+            val isReady = spotter.isReady(stream)
+            if (!isReady) {
+                Log.d(TAG, "spotter.isReady=false，需要更多音频")
+                return
+            }
+            Log.d(TAG, "开始解码...")
 
             spotter.decode(stream)
 
