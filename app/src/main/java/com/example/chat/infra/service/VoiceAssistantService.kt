@@ -15,6 +15,7 @@ import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -23,6 +24,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.R
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
@@ -37,13 +41,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 /**
  * 语音助手悬浮窗服务
  *
  * 功能：
- * 1. 后台监听唤醒词
+ * 1. 后台监听唤醒词（只在应用进入后台时）
  * 2. 唤醒后显示悬浮窗
  * 3. 在悬浮窗中进行实时语音对话
  */
@@ -118,26 +123,102 @@ class VoiceAssistantService : Service() {
     private val _isFloatingVisible = MutableStateFlow(false)
     val isFloatingVisible: StateFlow<Boolean> = _isFloatingVisible.asStateFlow()
 
+    // 应用是否在前台（线程安全）
+    private val isAppInForeground = AtomicBoolean(true)
+
+    // 服务是否已准备好启动检测（线程安全）
+    private val isReadyToDetect = AtomicBoolean(false)
+
+    // 是否正在运行唤醒词检测（线程安全）
+    private val isDetecting = AtomicBoolean(false)
+
+    // 生命周期观察者
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            Log.i(TAG, "应用进入后台")
+            isAppInForeground.set(false)
+
+            // 应用进入后台时，启动前台服务并开始唤醒词检测
+            if (isReadyToDetect.get() && !isDetecting.get()) {
+                Log.i(TAG, "启动前台服务和唤醒词检测")
+                startForegroundService()
+                startWakeWordDetection()
+            }
+        }
+
+        override fun onStart(owner: LifecycleOwner) {
+            Log.i(TAG, "应用进入前台")
+            isAppInForeground.set(true)
+
+            // 应用回到前台时，停止唤醒词检测
+            if (isDetecting.get()) {
+                Log.i(TAG, "停止唤醒词检测")
+                stopWakeWordDetection()
+            }
+
+            // 隐藏悬浮窗
+            if (_isFloatingVisible.value) {
+                hideFloatingWindow()
+                realtimeVoiceService.disconnect()
+            }
+
+            // 停止前台服务（但保持服务运行）
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (e: Exception) {
+                Log.e(TAG, "停止前台服务失败", e)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        Log.i(TAG, "onCreate: 服务创建")
+
+        // 初始化时检查应用是否在前台
+        isAppInForeground.set(
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED
+            )
+        )
+        Log.i(TAG, "初始状态: isAppInForeground=${isAppInForeground.get()}")
+
         createNotificationChannel()
         observeWakeWordState()
         observeRealtimeState()
+
+        // 注册生命周期观察者
+        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.i(TAG, "onStartCommand: action=${intent?.action}, isAppInForeground=${isAppInForeground.get()}")
+
         when (intent?.action) {
             ACTION_START -> {
-                startForegroundService()
-                serviceScope.launch {
-                    wakeWordService.startDetection()
+                Log.i(TAG, "ACTION_START: 准备启动语音助手")
+                isReadyToDetect.set(true)
+
+                // 只有在应用已经在后台时才启动检测
+                if (!isAppInForeground.get()) {
+                    Log.i(TAG, "应用已在后台，立即启动前台服务和检测")
+                    startForegroundService()
+                    startWakeWordDetection()
+                } else {
+                    Log.i(TAG, "应用在前台，等待进入后台后启动检测")
                 }
             }
             ACTION_STOP -> {
+                Log.i(TAG, "ACTION_STOP: 停止语音助手")
+                isReadyToDetect.set(false)
+                stopWakeWordDetection()
                 hideFloatingWindow()
-                wakeWordService.stopDetection()
                 realtimeVoiceService.disconnect()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                try {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } catch (e: Exception) {
+                    Log.e(TAG, "停止前台服务失败", e)
+                }
                 stopSelf()
             }
             ACTION_HIDE_FLOATING -> {
@@ -163,10 +244,13 @@ class VoiceAssistantService : Service() {
     }
 
     override fun onDestroy() {
+        Log.i(TAG, "onDestroy: 服务销毁")
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleObserver)
+        serviceScope.cancel()
         hideFloatingWindow()
+        stopWakeWordDetection()
         wakeWordService.release()
         realtimeVoiceService.release()
-        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -185,6 +269,40 @@ class VoiceAssistantService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        Log.i(TAG, "前台服务已启动")
+    }
+
+    /**
+     * 启动唤醒词检测
+     */
+    private fun startWakeWordDetection() {
+        if (isDetecting.get()) {
+            Log.w(TAG, "唤醒词检测已在运行")
+            return
+        }
+
+        isDetecting.set(true)
+        serviceScope.launch {
+            Log.i(TAG, "开始唤醒词检测")
+            val result = wakeWordService.startDetection()
+            Log.i(TAG, "唤醒词检测结果: $result")
+            if (result.isFailure) {
+                isDetecting.set(false)
+                Log.e(TAG, "唤醒词检测启动失败", result.exceptionOrNull())
+            }
+        }
+    }
+
+    /**
+     * 停止唤醒词检测
+     */
+    private fun stopWakeWordDetection() {
+        if (!isDetecting.get()) {
+            return
+        }
+        Log.i(TAG, "停止唤醒词检测")
+        wakeWordService.stopDetection()
+        isDetecting.set(false)
     }
 
     /**
@@ -229,14 +347,16 @@ class VoiceAssistantService : Service() {
     private fun observeWakeWordState() {
         serviceScope.launch {
             wakeWordService.state.collect { state ->
+                Log.d(TAG, "唤醒词状态: $state")
                 when (state) {
                     is WakeWordState.Detected -> {
                         // 检测到唤醒词，显示悬浮窗并开始对话
+                        Log.i(TAG, "检测到唤醒词: ${state.config.keyword}")
                         showFloatingWindow(state.config)
                         startRealtimeVoice(state.config)
                     }
                     is WakeWordState.Error -> {
-                        // 错误处理，可能重启服务
+                        Log.e(TAG, "唤醒词错误: ${state.message}")
                         updateFloatingError(state.message)
                     }
                     else -> {}
