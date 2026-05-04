@@ -28,7 +28,6 @@ import com.example.chat.infra.realtime.RealtimeState
 import com.example.chat.infra.realtime.RealtimeVoiceConfig
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.vad.SherpaVadService
-import com.example.chat.infra.vad.VadResult
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

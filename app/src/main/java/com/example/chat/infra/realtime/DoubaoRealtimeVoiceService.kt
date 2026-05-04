@@ -69,6 +69,9 @@ class DoubaoRealtimeVoiceService @Inject constructor(
     // 音频缓存（用于 Connecting 状态）
     private val audioBuffer = mutableListOf<ByteArray>()
 
+    // 会话启动等待
+    private var sessionStartedDeferred: CompletableDeferred<Unit>? = null
+
     override suspend fun connect(config: RealtimeVoiceConfig): Result<Unit> = withContext(Dispatchers.IO) {
         if (_state.value == RealtimeState.Connecting || _state.value == RealtimeState.Connected) {
             return@withContext Result.success(Unit)
@@ -116,6 +119,9 @@ class DoubaoRealtimeVoiceService @Inject constructor(
 
             Log.i(TAG, "WebSocket 连接成功")
 
+            // 创建会话启动等待
+            sessionStartedDeferred = CompletableDeferred()
+
             // 发送连接开始消息（事件1）
             sendStartConnection()
 
@@ -125,7 +131,17 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             // 初始化音频播放器
             initAudioTrack()
 
-            _state.value = RealtimeState.Connected
+            // 等待事件 150 (SESSION_STARTED)，最多等待 10 秒
+            try {
+                withTimeout(10000) {
+                    sessionStartedDeferred?.await()
+                }
+                Log.i(TAG, "会话已确认启动")
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "等待会话启动超时")
+                _state.value = RealtimeState.Error("连接超时")
+                return@withContext Result.failure(IllegalStateException("连接超时"))
+            }
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -265,6 +281,9 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         _asrText.value = ""
         _chatText.value = ""
         audioBuffer.clear()
+
+        // 清理会话等待
+        sessionStartedDeferred = null
     }
 
     override fun release() {
@@ -336,6 +355,8 @@ class DoubaoRealtimeVoiceService @Inject constructor(
                 Log.i(TAG, "会话已启动")
                 // 会话启动后更新状态为 Connected
                 _state.value = RealtimeState.Connected
+                // 完成等待，让 connect() 方法返回
+                sessionStartedDeferred?.complete(Unit)
             }
             RealtimeProtocol.Event.SESSION_END -> {
                 Log.i(TAG, "会话结束")
