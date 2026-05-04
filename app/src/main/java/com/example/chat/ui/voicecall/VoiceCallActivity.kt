@@ -3,17 +3,23 @@ package com.example.chat.ui.voicecall
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.animation.Animation
 import android.view.animation.ScaleAnimation
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.annotation.RequiresPermission
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -27,11 +33,10 @@ import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
 import com.example.chat.infra.realtime.RealtimeState
 import com.example.chat.infra.realtime.RealtimeVoiceConfig
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.infra.vad.SherpaVadService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -54,9 +59,8 @@ class VoiceCallActivity : AppCompatActivity() {
         private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
 
         // 官方推荐：20ms 一包发送
-        // 16000 Hz * 0.02s = 320 采样 = 640 字节
-        private const val FRAME_SIZE_SAMPLES = 320  // 20ms 的采样数
-        private const val FRAME_SIZE_BYTES = FRAME_SIZE_SAMPLES * 2  // 640 字节
+        private const val FRAME_SIZE_SAMPLES = 320
+        private const val FRAME_SIZE_BYTES = FRAME_SIZE_SAMPLES * 2
     }
 
     private lateinit var binding: ActivityVoiceCallBinding
@@ -70,22 +74,12 @@ class VoiceCallActivity : AppCompatActivity() {
     @Inject
     lateinit var secureStorage: SecureStorage
 
-    @Inject
-    lateinit var vadService: SherpaVadService
-
     private var currentRole: BotRole? = null
 
     // 音频录制
     private var audioRecord: AudioRecord? = null
     private var isRecording = false
     private var recordingJob: Job? = null
-
-    // VAD 相关
-    private var vadInitialized = false
-
-    // 静音包发送计时（避免服务器超时）
-    private var lastAudioSentTime = 0L
-    private val keepAliveIntervalMs = 3000L // 每 3 秒发送一个静音包保持连接
 
     // 通话计时
     private var durationSeconds = 0
@@ -97,6 +91,12 @@ class VoiceCallActivity : AppCompatActivity() {
     // 状态
     private var isMuted = false
     private var isSpeakerOn = false
+
+    // 对话消息
+    private var lastUserMessage: TextView? = null
+    private var lastAiMessage: TextView? = null
+    private var currentAsrText = ""
+    private var currentChatText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,12 +141,8 @@ class VoiceCallActivity : AppCompatActivity() {
                     placeholder(R.drawable.ic_bot_avatar)
                     error(R.drawable.ic_bot_avatar)
                 }
-                // 设置模糊背景
                 binding.imageBackground.load(avatarFile) {
                     crossfade(true)
-                    transformations(
-                        coil.transform.RoundedCornersTransformation(0f)
-                    )
                 }
             } else {
                 binding.imageAvatar.setImageResource(R.drawable.ic_bot_avatar)
@@ -181,50 +177,52 @@ class VoiceCallActivity : AppCompatActivity() {
     }
 
     private fun observeState() {
-        lifecycleScope.launch {
-            realtimeVoiceService.state.collectLatest { state ->
-                Log.d(TAG, "State changed: $state")
+        Log.i(TAG, "observeState: 开始观察状态")
+
+        lifecycleScope.launch(Dispatchers.Main) {
+            realtimeVoiceService.state.collect { state ->
+                Log.i(TAG, "State: $state")
                 updateUIForState(state)
             }
         }
 
-        lifecycleScope.launch {
-            realtimeVoiceService.asrText.collectLatest { text ->
-                binding.textAsrContent.text = text
-                binding.textAsrContent.isVisible = text.isNotEmpty()
+        lifecycleScope.launch(Dispatchers.Main) {
+            realtimeVoiceService.asrText.collect { text ->
+                updateAsrMessage(text)
             }
         }
 
-        lifecycleScope.launch {
-            realtimeVoiceService.chatText.collectLatest { text ->
-                binding.textChatContent.text = text
-                binding.textChatContent.isVisible = text.isNotEmpty()
+        lifecycleScope.launch(Dispatchers.Main) {
+            realtimeVoiceService.chatText.collect { text ->
+                updateChatMessage(text)
             }
         }
     }
 
     private fun updateUIForState(state: RealtimeState) {
+        Log.i(TAG, "updateUIForState: $state")
         when (state) {
-            is RealtimeState.Idle -> {
+            RealtimeState.Idle -> {
                 binding.textCallStatus.text = "通话结束"
                 binding.loadingOverlay.visibility = View.GONE
                 stopDurationTimer()
+                stopAvatarAnimation()
             }
-            is RealtimeState.Connecting -> {
+            RealtimeState.Connecting -> {
                 binding.textCallStatus.text = "正在连接..."
                 binding.loadingOverlay.visibility = View.VISIBLE
             }
-            is RealtimeState.Connected -> {
+            RealtimeState.Connected -> {
                 binding.textCallStatus.text = "已连接"
                 binding.loadingOverlay.visibility = View.GONE
                 startDurationTimer()
                 startAvatarAnimation()
             }
-            is RealtimeState.UserSpeaking -> {
+            RealtimeState.UserSpeaking -> {
                 binding.textCallStatus.text = "正在说话..."
                 binding.loadingOverlay.visibility = View.GONE
             }
-            is RealtimeState.AssistantSpeaking -> {
+            RealtimeState.AssistantSpeaking -> {
                 binding.textCallStatus.text = "正在回复..."
                 binding.loadingOverlay.visibility = View.GONE
             }
@@ -236,8 +234,88 @@ class VoiceCallActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 更新用户消息（ASR识别的文字）
+     */
+    private fun updateAsrMessage(text: String) {
+        if (text == currentAsrText) return
+        currentAsrText = text
+
+        if (text.isEmpty()) {
+            // ASR 清空时，准备接收新的用户消息
+            return
+        }
+
+        runOnUiThread {
+            // 如果没有用户消息或者上一个用户消息已完成，创建新的
+            if (lastUserMessage == null || lastAiMessage != null) {
+                lastUserMessage = addMessageBubble(text, isUser = true)
+                lastAiMessage = null
+            } else {
+                // 更新现有用户消息
+                lastUserMessage?.text = text
+            }
+        }
+    }
+
+    /**
+     * 更新AI消息
+     */
+    private fun updateChatMessage(text: String) {
+        if (text == currentChatText) return
+        currentChatText = text
+
+        runOnUiThread {
+            if (text.isEmpty()) return@runOnUiThread
+
+            // 如果没有AI消息，创建新的
+            if (lastAiMessage == null) {
+                lastAiMessage = addMessageBubble(text, isUser = false)
+            } else {
+                // 更新现有AI消息
+                lastAiMessage?.text = text
+            }
+        }
+    }
+
+    /**
+     * 添加消息气泡
+     */
+    private fun addMessageBubble(text: String, isUser: Boolean): TextView {
+        val textView = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(32, 24, 32, 24)
+            maxWidth = (resources.displayMetrics.widthPixels * 0.8).toInt()
+
+            // 设置背景
+            val bg = GradientDrawable().apply {
+                cornerRadius = 48f
+                setColor(if (isUser) 0x40FFFFFF.toInt() else 0x664285F4.toInt())
+            }
+            background = bg
+        }
+
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = if (isUser) Gravity.END else Gravity.START
+            topMargin = 16
+        }
+
+        binding.conversationContainer.addView(textView, params)
+
+        // 滚动到底部
+        binding.conversationContainer.post {
+            (binding.conversationContainer.parent as? android.widget.ScrollView)?.fullScroll(View.FOCUS_DOWN)
+        }
+
+        return textView
+    }
+
     private fun startVoiceCall() {
-        // 检查权限
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this, "需要麦克风权限", Toast.LENGTH_SHORT).show()
@@ -245,7 +323,6 @@ class VoiceCallActivity : AppCompatActivity() {
             return
         }
 
-        // 检查实时语音配置
         val voiceConfig = secureStorage.getRealtimeVoiceConfig()
         if (voiceConfig == null) {
             Toast.makeText(this, "请先配置实时语音服务", Toast.LENGTH_SHORT).show()
@@ -255,27 +332,26 @@ class VoiceCallActivity : AppCompatActivity() {
 
         val role = currentRole ?: return
 
-        // 构建实时语音配置
         val config = RealtimeVoiceConfig(
             voiceId = getVoiceIdForRole(role),
             systemPrompt = role.promptTemplate.ifEmpty { "你是一个有帮助的AI助手。" }
         )
 
         lifecycleScope.launch {
-            // 先初始化 VAD
-            val vadResult = vadService.start()
-            if (vadResult.isSuccess) {
-                vadInitialized = true
-                Log.i(TAG, "VAD 初始化成功")
-            } else {
-                Log.w(TAG, "VAD 初始化失败，将发送所有音频")
-                vadInitialized = false
-            }
-
             val result = realtimeVoiceService.connect(config)
             if (result.isSuccess) {
-                // 开始录音
-                startRecording()
+                var waitCount = 0
+                while (realtimeVoiceService.state.value != RealtimeState.Connected && waitCount < 50) {
+                    delay(100)
+                    waitCount++
+                }
+
+                if (realtimeVoiceService.state.value == RealtimeState.Connected) {
+                    Log.i(TAG, "连接成功，开始录音")
+                    startRecording()
+                } else {
+                    Log.w(TAG, "等待连接超时")
+                }
             } else {
                 Toast.makeText(
                     this@VoiceCallActivity,
@@ -287,20 +363,19 @@ class VoiceCallActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 获取角色的音色配置
-     */
     private fun getVoiceIdForRole(role: BotRole): String {
-        // 获取角色级别的实时语音音色配置（O版本音色）
         return secureStorage.getRoleRealtimeVoice(role.id)
     }
 
     /**
-     * 开始录音
+     * 开始录音 - 使用 VAD 检测语音
      */
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     private fun startRecording() {
-        // 使用 20ms 的缓冲区大小
-        val bufferSize = maxOf(FRAME_SIZE_BYTES * 4, AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT))
+        val bufferSize = maxOf(
+            FRAME_SIZE_BYTES * 4,
+            AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        )
 
         try {
             audioRecord = AudioRecord(
@@ -312,77 +387,39 @@ class VoiceCallActivity : AppCompatActivity() {
             )
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-                Log.e(TAG, "AudioRecord not initialized")
+                Log.e(TAG, "AudioRecord 初始化失败")
                 return
             }
 
             audioRecord?.startRecording()
             isRecording = true
-            lastAudioSentTime = System.currentTimeMillis()
 
-            recordingJob = lifecycleScope.launch {
-                // 使用 20ms 一包的缓冲区
+            recordingJob = lifecycleScope.launch(Dispatchers.IO) {
                 val frameBuffer = ByteArray(FRAME_SIZE_BYTES)
-                val shortBuffer = ShortArray(FRAME_SIZE_SAMPLES)
 
-                Log.i(TAG, "录音循环开始")
+                Log.i(TAG, "录音开始")
 
                 while (isActive && isRecording) {
-                    // 读取 20ms 的音频数据
                     val bytesRead = audioRecord?.read(frameBuffer, 0, FRAME_SIZE_BYTES) ?: -1
                     if (bytesRead == FRAME_SIZE_BYTES) {
-                        // 检查当前状态，AI 说话时不发送音频
-                        val voiceState = realtimeVoiceService.state.value
-                        val shouldSendAudio = voiceState != RealtimeState.AssistantSpeaking && !isMuted
-
-                        if (shouldSendAudio) {
-                            val now = System.currentTimeMillis()
-
-                            // 使用 VAD 检测语音
-                            if (vadInitialized) {
-                                // 将 byte 转换为 short
-                                for (i in 0 until FRAME_SIZE_SAMPLES) {
-                                    shortBuffer[i] = ((frameBuffer[i * 2 + 1].toInt() shl 8) or (frameBuffer[i * 2].toInt() and 0xFF)).toShort()
-                                }
-
-                                // 喂入 VAD
-                                val vadResult = vadService.feedAudio(shortBuffer, FRAME_SIZE_SAMPLES)
-
-                                // 检测到语音时发送音频
-                                if (vadResult.isSpeech) {
-                                    realtimeVoiceService.sendAudio(frameBuffer.copyOf())
-                                    lastAudioSentTime = now
-                                } else {
-                                    // 没有检测到语音，但需要定期发送静音包保持连接
-                                    if (now - lastAudioSentTime > keepAliveIntervalMs) {
-                                        realtimeVoiceService.sendAudio(frameBuffer.copyOf())
-                                        lastAudioSentTime = now
-                                        Log.d(TAG, "发送静音包保持连接")
-                                    }
-                                }
-                            } else {
-                                // VAD 未初始化，直接发送所有音频
-                                realtimeVoiceService.sendAudio(frameBuffer.copyOf())
-                                lastAudioSentTime = now
-                            }
+                        // AI 说话时不发送音频
+                        val state = realtimeVoiceService.state.value
+                        if (state == RealtimeState.AssistantSpeaking || isMuted) {
+                            continue
                         }
+                        realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                     }
                 }
 
-                Log.i(TAG, "录音循环结束")
+                Log.i(TAG, "录音结束")
             }
 
-            Log.i(TAG, "Recording started with 20ms frames, VAD: $vadInitialized")
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Security exception: ${e.message}")
+            Log.i(TAG, "Recording started")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start recording: ${e.message}")
+            Log.e(TAG, "录音启动失败: ${e.message}")
         }
     }
 
-    /**
-     * 停止录音
-     */
     private fun stopRecording() {
         isRecording = false
         recordingJob?.cancel()
@@ -392,27 +429,19 @@ class VoiceCallActivity : AppCompatActivity() {
             audioRecord?.stop()
             audioRecord?.release()
         } catch (e: Exception) {
-            Log.e(TAG, "Error stopping recording: ${e.message}")
+            Log.e(TAG, "停止录音错误: ${e.message}")
         }
         audioRecord = null
     }
 
-    /**
-     * 开始通话计时
-     */
     private fun startDurationTimer() {
-        // 淡入动画
-        binding.textDuration.visibility = View.VISIBLE
-        binding.textDuration.alpha = 0f
-        binding.textDuration.animate()
-            .alpha(1f)
-            .setDuration(300)
-            .start()
+        if (durationJob != null) return
 
         durationSeconds = 0
+        binding.textDuration.visibility = View.VISIBLE
         updateDurationDisplay()
 
-        durationJob = lifecycleScope.launch {
+        durationJob = lifecycleScope.launch(Dispatchers.Main) {
             while (isActive) {
                 delay(1000)
                 durationSeconds++
@@ -421,29 +450,18 @@ class VoiceCallActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 停止通话计时
-     */
     private fun stopDurationTimer() {
         durationJob?.cancel()
         durationJob = null
     }
 
-    /**
-     * 更新通话时长显示
-     */
     private fun updateDurationDisplay() {
         val minutes = durationSeconds / 60
         val seconds = durationSeconds % 60
-        val timeText = String.format("%02d:%02d", minutes, seconds)
-        binding.textDuration.text = timeText
+        binding.textDuration.text = String.format("%02d:%02d", minutes, seconds)
     }
 
-    /**
-     * 开始头像动画
-     */
     private fun startAvatarAnimation() {
-        // 呼吸动画效果
         ringAnimation = ScaleAnimation(
             1f, 1.1f, 1f, 1.1f,
             Animation.RELATIVE_TO_SELF, 0.5f,
@@ -455,7 +473,6 @@ class VoiceCallActivity : AppCompatActivity() {
         }
         binding.avatarRing1.startAnimation(ringAnimation)
 
-        // 第二个圈延迟动画
         val ringAnimation2 = ScaleAnimation(
             1f, 1.15f, 1f, 1.15f,
             Animation.RELATIVE_TO_SELF, 0.5f,
@@ -469,42 +486,21 @@ class VoiceCallActivity : AppCompatActivity() {
         binding.avatarRing2.startAnimation(ringAnimation2)
     }
 
-    /**
-     * 停止头像动画
-     */
     private fun stopAvatarAnimation() {
         binding.avatarRing1.clearAnimation()
         binding.avatarRing2.clearAnimation()
     }
 
-    /**
-     * 切换静音
-     */
     private fun toggleMute() {
         isMuted = !isMuted
         binding.btnMute.setImageResource(
             if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic
         )
         binding.btnMuteContainer.alpha = if (isMuted) 0.5f else 1f
-
-        // 静音时不发送音频
-        if (isMuted) {
-            stopRecording()
-        } else {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED) {
-                startRecording()
-            }
-        }
     }
 
-    /**
-     * 切换免提
-     */
     private fun toggleSpeaker() {
         isSpeakerOn = !isSpeakerOn
-
-        // 切换图标显示
         binding.btnSpeaker.setImageResource(
             if (isSpeakerOn) R.drawable.ic_speaker else R.drawable.ic_speaker_off
         )
@@ -513,68 +509,21 @@ class VoiceCallActivity : AppCompatActivity() {
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.isSpeakerphoneOn = isSpeakerOn
-
-        Log.i(TAG, "免提模式: $isSpeakerOn")
     }
 
-    /**
-     * 结束通话
-     */
     private fun endCall() {
-        // 更新状态显示
         binding.textCallStatus.text = "通话结束"
         binding.textDuration.visibility = View.GONE
 
-        // 停止所有服务
         stopRecording()
         stopDurationTimer()
         stopAvatarAnimation()
-
-        // 断开连接
         realtimeVoiceService.disconnect()
 
-        // 播放挂断涟漪动画
-        playEndCallAnimation()
-
         lifecycleScope.launch {
-            delay(600) // 等待动画完成
+            delay(500)
             finish()
         }
-    }
-
-    /**
-     * 播放挂断动画
-     */
-    private fun playEndCallAnimation() {
-        // 涟漪扩散动画
-        binding.endCallRipple.animate()
-            .alpha(0.5f)
-            .scaleX(1.5f)
-            .scaleY(1.5f)
-            .setDuration(200)
-            .withEndAction {
-                binding.endCallRipple.animate()
-                    .alpha(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(200)
-                    .start()
-            }
-            .start()
-
-        // 按钮缩放动画
-        binding.btnEndCall.animate()
-            .scaleX(0.9f)
-            .scaleY(0.9f)
-            .setDuration(100)
-            .withEndAction {
-                binding.btnEndCall.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(100)
-                    .start()
-            }
-            .start()
     }
 
     override fun onDestroy() {
@@ -583,13 +532,6 @@ class VoiceCallActivity : AppCompatActivity() {
         stopDurationTimer()
         stopAvatarAnimation()
 
-        // 释放 VAD 资源
-        if (vadInitialized) {
-            vadService.stop()
-            vadInitialized = false
-        }
-
-        // 确保释放资源
         if (realtimeVoiceService.state.value != RealtimeState.Idle) {
             realtimeVoiceService.disconnect()
         }

@@ -69,6 +69,9 @@ class DoubaoRealtimeVoiceService @Inject constructor(
     // 音频缓存（用于 Connecting 状态）
     private val audioBuffer = mutableListOf<ByteArray>()
 
+    // 日志限流
+    private var lastLogTime = 0L
+
     override suspend fun connect(config: RealtimeVoiceConfig): Result<Unit> = withContext(Dispatchers.IO) {
         if (_state.value == RealtimeState.Connecting || _state.value == RealtimeState.Connected) {
             return@withContext Result.success(Unit)
@@ -231,7 +234,12 @@ class DoubaoRealtimeVoiceService @Inject constructor(
 
         val data = RealtimeProtocol.createAudioMessage(sessionId, audioData)
         webSocketClient?.send(data)
-        Log.d(TAG, "sendAudio: size=${audioData.size}")
+        // 减少日志频率，每秒只输出一次
+        val now = System.currentTimeMillis()
+        if (now - lastLogTime > 1000) {
+            Log.d(TAG, "sendAudio: streaming... (${audioData.size} bytes/frame)")
+            lastLogTime = now
+        }
     }
 
     override fun stopSending() {
@@ -291,15 +299,12 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             bytes?.let {
                 val data = ByteArray(it.remaining())
                 it.get(data)
-                Log.d(TAG, "收到消息: size=${data.size}")
 
                 val message = RealtimeProtocol.unmarshal(data)
                 if (message == null) {
                     Log.w(TAG, "消息解析失败")
                     return
                 }
-
-                Log.d(TAG, "消息类型: ${message.type}, 事件: ${message.event}")
 
                 when (message.type) {
                     RealtimeProtocol.MsgType.FULL_SERVER -> {
@@ -312,7 +317,7 @@ class DoubaoRealtimeVoiceService @Inject constructor(
                         handleErrorMessage(message)
                     }
                     else -> {
-                        Log.w(TAG, "未知消息类型: ${message.type}")
+                        // 忽略其他消息类型
                     }
                 }
             }
@@ -336,26 +341,23 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         when (message.event) {
             RealtimeProtocol.Event.SESSION_STARTED -> {
                 Log.i(TAG, "会话已启动")
-                // 会话启动后更新状态为 Connected
                 _state.value = RealtimeState.Connected
             }
             RealtimeProtocol.Event.SESSION_END -> {
                 Log.i(TAG, "会话结束")
                 _state.value = RealtimeState.Connected
-                // 清空文本
                 _asrText.value = ""
                 _chatText.value = ""
             }
             350 -> {
                 // TTS 开始 - AI 开始回复
-                Log.i(TAG, "TTS 开始 - AI 回复")
+                Log.i(TAG, "AI 开始回复")
                 _state.value = RealtimeState.AssistantSpeaking
-                // 清空之前的回复，准备接收新回复
                 _chatText.value = ""
             }
             351 -> {
                 // TTS 结束 - AI 回复完成
-                Log.i(TAG, "TTS 结束 - AI 回复完成")
+                Log.i(TAG, "AI 回复完成")
                 _state.value = RealtimeState.Connected
             }
             451 -> {
@@ -372,12 +374,11 @@ class DoubaoRealtimeVoiceService @Inject constructor(
                                 if (text.isNotEmpty()) {
                                     _asrText.value = text
                                     _state.value = RealtimeState.UserSpeaking
-                                    Log.i(TAG, "ASR: $text")
                                 }
                             }
                         }
                     } catch (e: Exception) {
-                        Log.e(TAG, "解析 ASR payload 失败: ${e.message}")
+                        // 忽略解析错误
                     }
                 }
             }
@@ -391,23 +392,18 @@ class DoubaoRealtimeVoiceService @Inject constructor(
                         if (jsonObj.has("content")) {
                             val content = jsonObj.get("content").asString
                             if (content.isNotEmpty()) {
-                                // 追加到现有文本
                                 val currentText = _chatText.value
                                 _chatText.value = currentText + content
                                 _state.value = RealtimeState.AssistantSpeaking
-                                Log.i(TAG, "Chat: $content")
                             }
                         }
                     } catch (e: Exception) {
-                        Log.e(TAG, "解析 Chat payload 失败: ${e.message}")
+                        // 忽略解析错误
                     }
                 }
             }
             else -> {
-                // 其他事件
-                message.payload?.let { payload ->
-                    Log.d(TAG, "FULL_SERVER event=${message.event}, payload: ${String(payload, Charsets.UTF_8).take(100)}")
-                }
+                // 忽略其他事件
             }
         }
     }

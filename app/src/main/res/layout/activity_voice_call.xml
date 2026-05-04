@@ -27,12 +27,12 @@
         android:layout_height="match_parent"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingTop="80dp">
+        android:paddingTop="60dp">
 
         <!-- 角色头像 -->
         <FrameLayout
-            android:layout_width="140dp"
-            android:layout_height="140dp">
+            android:layout_width="120dp"
+            android:layout_height="120dp">
 
             <!-- 头像外圈光环动画 -->
             <View
@@ -48,14 +48,14 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/voice_call_avatar_ring"
                 android:alpha="0.2"
-                android:layout_margin="10dp" />
+                android:layout_margin="8dp" />
 
             <!-- 头像 -->
             <androidx.cardview.widget.CardView
-                android:layout_width="120dp"
-                android:layout_height="120dp"
+                android:layout_width="100dp"
+                android:layout_height="100dp"
                 android:layout_gravity="center"
-                app:cardCornerRadius="60dp"
+                app:cardCornerRadius="50dp"
                 app:cardElevation="0dp">
 
                 <ImageView
@@ -74,10 +74,10 @@
             android:id="@+id/textRoleName"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
             android:fontFamily="sans-serif-medium"
             android:textColor="#FFFFFF"
-            android:textSize="24sp"
+            android:textSize="22sp"
             tools:text="Miku" />
 
         <!-- 通话状态 -->
@@ -85,46 +85,36 @@
             android:id="@+id/textCallStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:fontFamily="sans-serif"
             android:textColor="#B3FFFFFF"
-            android:textSize="16sp"
+            android:textSize="14sp"
             tools:text="正在连接..." />
 
-        <!-- 实时识别文本 -->
-        <TextView
-            android:id="@+id/textAsrContent"
+        <!-- 对话区域 -->
+        <ScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginHorizontal="32dp"
-            android:layout_marginTop="32dp"
-            android:gravity="center_horizontal|top"
-            android:fontFamily="sans-serif"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:lineSpacingExtra="8dp"
-            android:alpha="0.9"
-            android:maxLines="6"
-            android:ellipsize="end"
-            tools:text="你好，今天天气怎么样？" />
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="16dp"
+            android:fillViewport="true"
+            android:scrollbars="none">
 
-        <!-- AI 回复文本 -->
-        <TextView
-            android:id="@+id/textChatContent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="32dp"
-            android:layout_marginBottom="32dp"
-            android:gravity="center_horizontal"
-            android:fontFamily="sans-serif"
-            android:textColor="#B3FFFFFF"
-            android:textSize="15sp"
-            android:lineSpacingExtra="4dp"
-            android:maxLines="3"
-            android:ellipsize="end"
-            android:visibility="gone"
-            tools:text="今天天气很好呢~" />
+            <LinearLayout
+                android:id="@+id/conversationContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:orientation="vertical"
+                android:paddingBottom="16dp">
+
+                <!-- 用户消息（动态添加） -->
+                <!-- AI消息（动态添加） -->
+
+            </LinearLayout>
+
+        </ScrollView>
 
     </LinearLayout>
 
@@ -133,7 +123,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginBottom="60dp"
+        android:layout_marginBottom="50dp"
         android:gravity="center"
         android:orientation="vertical">
 
@@ -142,10 +132,10 @@
             android:id="@+id/textDuration"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="32dp"
+            android:layout_marginBottom="24dp"
             android:fontFamily="sans-serif-medium"
             android:textColor="#B3FFFFFF"
-            android:textSize="20sp"
+            android:textSize="18sp"
             android:visibility="gone"
             tools:text="01:23"
             tools:visibility="visible" />
@@ -160,18 +150,18 @@
             <!-- 静音按钮 -->
             <FrameLayout
                 android:id="@+id/btnMuteContainer"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:layout_marginEnd="48dp">
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_marginEnd="40dp">
 
                 <ImageButton
                     android:id="@+id/btnMute"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
                     android:layout_gravity="center"
                     android:background="@drawable/voice_call_button_secondary"
                     android:contentDescription="静音"
-                    android:padding="16dp"
+                    android:padding="14dp"
                     android:src="@drawable/ic_mic"
                     app:tint="#FFFFFF" />
 
@@ -179,26 +169,26 @@
 
             <!-- 挂断按钮 -->
             <FrameLayout
-                android:layout_width="80dp"
-                android:layout_height="80dp">
+                android:layout_width="72dp"
+                android:layout_height="72dp">
 
                 <!-- 涟漪动画圈 -->
                 <View
                     android:id="@+id/endCallRipple"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
                     android:layout_gravity="center"
                     android:background="@drawable/voice_call_button_end"
                     android:alpha="0" />
 
                 <ImageButton
                     android:id="@+id/btnEndCall"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
                     android:layout_gravity="center"
                     android:background="@drawable/voice_call_button_end"
                     android:contentDescription="挂断"
-                    android:padding="20dp"
+                    android:padding="18dp"
                     android:src="@drawable/ic_call_end"
                     app:tint="#FFFFFF" />
 
@@ -207,18 +197,19 @@
             <!-- 免提按钮 -->
             <FrameLayout
                 android:id="@+id/btnSpeakerContainer"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:layout_marginStart="48dp">
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_marginStart="40dp"
+                android:alpha="0.5">
 
                 <ImageButton
                     android:id="@+id/btnSpeaker"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
                     android:layout_gravity="center"
                     android:background="@drawable/voice_call_button_secondary"
                     android:contentDescription="免提"
-                    android:padding="16dp"
+                    android:padding="14dp"
                     android:src="@drawable/ic_speaker"
                     app:tint="#FFFFFF" />
 
