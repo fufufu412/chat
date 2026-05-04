@@ -21,6 +21,7 @@ import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
+import com.example.chat.ui.wakeword.WakeWordFloatingManager
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,9 @@ class SettingsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var roleManager: RoleManager
+
+    @Inject
+    lateinit var wakeWordFloatingManager: WakeWordFloatingManager
 
     private var currentProvider: String = "openai"
     private var currentBaseUrl: String = ""
@@ -399,9 +403,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
-            // Manage Wake Words
+            // Manage Wake Words - 使用悬浮窗
             btnManageWakeWords.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.wakeword.WakeWordManageActivity::class.java))
+                wakeWordFloatingManager.show()
             }
 
             // Max Recursions selection
