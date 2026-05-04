@@ -317,8 +317,25 @@ class VoiceAssistantService : Service() {
             return
         }
 
-        Log.i(TAG, "开始唤醒词检测录音")
-        startUnifiedRecording(forWakeWord = true)
+        Log.i(TAG, "开始唤醒词检测")
+
+        // 先确保检测器已初始化，再启动录音
+        serviceScope.launch {
+            // 检查检测器是否已运行
+            if (!wakeWordService.isRunning.value) {
+                Log.i(TAG, "检测器未运行，先初始化")
+                val result = wakeWordService.startDetection()
+                if (result.isFailure) {
+                    Log.e(TAG, "检测器初始化失败: ${result.exceptionOrNull()?.message}")
+                    return@launch
+                }
+                Log.i(TAG, "检测器初始化完成，isRunning=${wakeWordService.isRunning.value}")
+            }
+
+            // 检测器已准备好，启动录音
+            Log.i(TAG, "开始唤醒词检测录音")
+            startUnifiedRecording(forWakeWord = true)
+        }
     }
 
     /**
