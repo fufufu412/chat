@@ -334,6 +334,8 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         when (message.event) {
             RealtimeProtocol.Event.SESSION_STARTED -> {
                 Log.i(TAG, "会话已启动")
+                // 会话启动后更新状态为 Connected
+                _state.value = RealtimeState.Connected
             }
             RealtimeProtocol.Event.SESSION_END -> {
                 Log.i(TAG, "会话结束")
@@ -348,6 +350,11 @@ class DoubaoRealtimeVoiceService @Inject constructor(
                 _state.value = RealtimeState.AssistantSpeaking
                 // 清空之前的回复，准备接收新回复
                 _chatText.value = ""
+            }
+            351 -> {
+                // TTS 结束 - AI 回复完成
+                Log.i(TAG, "TTS 结束 - AI 回复完成")
+                _state.value = RealtimeState.Connected
             }
             451 -> {
                 // ASR 结果 - 用户说话

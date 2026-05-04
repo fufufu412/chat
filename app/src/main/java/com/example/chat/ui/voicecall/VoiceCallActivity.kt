@@ -71,6 +71,9 @@ class VoiceCallActivity : AppCompatActivity() {
     private var isRecording = false
     private var recordingJob: Job? = null
 
+    // 录音暂停状态（AI 回复时暂停）
+    private var isRecordingPaused = false
+
     // 通话计时
     private var durationSeconds = 0
     private var durationJob: Job? = null
@@ -203,6 +206,8 @@ class VoiceCallActivity : AppCompatActivity() {
                 binding.loadingOverlay.visibility = View.GONE
                 startDurationTimer()
                 startAvatarAnimation()
+                // AI 回复结束，恢复录音
+                resumeRecordingIfNeeded()
             }
             is RealtimeState.UserSpeaking -> {
                 binding.textCallStatus.text = "正在说话..."
@@ -211,6 +216,8 @@ class VoiceCallActivity : AppCompatActivity() {
             is RealtimeState.AssistantSpeaking -> {
                 binding.textCallStatus.text = "正在回复..."
                 binding.loadingOverlay.visibility = View.GONE
+                // AI 正在回复，暂停录音避免打断
+                pauseRecordingForAI()
             }
             is RealtimeState.Error -> {
                 binding.textCallStatus.text = "连接失败: ${state.message}"
@@ -299,6 +306,11 @@ class VoiceCallActivity : AppCompatActivity() {
             recordingJob = lifecycleScope.launch {
                 val buffer = ByteArray(bufferSize)
                 while (isActive && isRecording) {
+                    // AI 回复时暂停发送音频
+                    if (isRecordingPaused) {
+                        delay(50) // 短暂等待
+                        continue
+                    }
                     val bytesRead = audioRecord?.read(buffer, 0, bufferSize) ?: -1
                     if (bytesRead > 0) {
                         val audioData = buffer.copyOf(bytesRead)
@@ -330,6 +342,26 @@ class VoiceCallActivity : AppCompatActivity() {
             Log.e(TAG, "Error stopping recording: ${e.message}")
         }
         audioRecord = null
+    }
+
+    /**
+     * AI 回复时暂停录音，避免打断
+     */
+    private fun pauseRecordingForAI() {
+        if (isRecording && !isRecordingPaused && !isMuted) {
+            isRecordingPaused = true
+            Log.i(TAG, "暂停录音 - AI 正在回复")
+        }
+    }
+
+    /**
+     * AI 回复结束后恢复录音
+     */
+    private fun resumeRecordingIfNeeded() {
+        if (isRecordingPaused) {
+            isRecordingPaused = false
+            Log.i(TAG, "恢复录音 - AI 回复结束")
+        }
     }
 
     /**
