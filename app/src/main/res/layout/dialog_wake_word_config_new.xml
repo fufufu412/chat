@@ -82,13 +82,43 @@
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
-        <Spinner
-            android:id="@+id/spinnerRole"
+        <!-- 角色选择卡片 -->
+        <LinearLayout
+            android:id="@+id/btnSelectRole"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_input_field"
-            android:paddingHorizontal="16dp" />
+            android:background="@drawable/settings_item_ripple"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <ImageView
+                android:id="@+id/imageSelectedRoleAvatar"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/default_avatar" />
+
+            <TextView
+                android:id="@+id/textSelectedRoleName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:text="点击选择角色"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp" />
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_arrow_right"
+                android:tint="@color/text_hint" />
+
+        </LinearLayout>
 
         <!-- 音色选择 -->
         <TextView

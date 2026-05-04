@@ -67,6 +67,7 @@ class VoiceAssistantService : Service() {
 
         const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
         const val ACTION_STOP = "com.example.chat.action.STOP_VOICE_ASSISTANT"
+        const val ACTION_PRELOAD = "com.example.chat.action.PRELOAD_VOICE_ASSISTANT"
         const val ACTION_HIDE_FLOATING = "com.example.chat.action.HIDE_FLOATING"
 
         const val EXTRA_WAKE_WORD_CONFIG = "wake_word_config"
@@ -76,9 +77,24 @@ class VoiceAssistantService : Service() {
         private const val CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
 
+        /**
+         * 启动语音助手服务（前台服务，开始检测）
+         */
         fun start(context: Context) {
             val intent = Intent(context, VoiceAssistantService::class.java).apply {
                 action = ACTION_START
+            }
+            context.startForegroundService(intent)
+        }
+
+        /**
+         * 预加载模型（启动前台服务，加载模型但不开始录音）
+         * 用于在 SplashActivity 中预加载，加快后续响应速度
+         * 必须使用前台服务才能保持服务存活
+         */
+        fun preload(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_PRELOAD
             }
             context.startForegroundService(intent)
         }
@@ -136,6 +152,9 @@ class VoiceAssistantService : Service() {
     // 是否在对话中（悬浮窗显示时）
     private val isInConversation = AtomicBoolean(false)
 
+    // 标记服务是否正在启动（防止生命周期回调干扰）
+    private val isServiceStarting = AtomicBoolean(false)
+
     // 生命周期观察者
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
@@ -151,6 +170,12 @@ class VoiceAssistantService : Service() {
         override fun onStart(owner: LifecycleOwner) {
             Log.i(TAG, "应用进入前台")
             isAppInForeground.set(true)
+
+            // 如果服务正在启动，跳过这次回调，避免干扰初始化
+            if (isServiceStarting.get()) {
+                Log.i(TAG, "服务正在启动，跳过停止检测")
+                return
+            }
 
             // 前台时停止唤醒词检测
             if (!isInConversation.get()) {
@@ -186,7 +211,24 @@ class VoiceAssistantService : Service() {
         Log.i(TAG, "onStartCommand: action=${intent?.action}")
 
         when (intent?.action) {
+            ACTION_PRELOAD -> {
+                // 预加载模式：启动前台服务并加载模型，但不开始录音
+                Log.i(TAG, "预加载唤醒词模型")
+
+                // 必须立即调用 startForeground()，否则 Android 8.0+ 会抛出异常
+                startForegroundWithNotification()
+
+                serviceScope.launch {
+                    wakeWordService.startDetection()
+                    // 预加载完成后，标记为准备好状态
+                    isReadyToDetect.set(true)
+                    Log.i(TAG, "唤醒词模型预加载完成，isReadyToDetect=true")
+                }
+            }
             ACTION_START -> {
+                // 标记服务正在启动，防止生命周期回调干扰
+                isServiceStarting.set(true)
+
                 // 必须立即调用 startForeground()
                 startForegroundWithNotification()
 
@@ -195,14 +237,21 @@ class VoiceAssistantService : Service() {
                 // 初始化唤醒词检测器
                 serviceScope.launch {
                     wakeWordService.startDetection()
-                }
 
-                // 后台时开始检测
-                if (!isAppInForeground.get()) {
-                    startWakeWordDetection()
+                    // 初始化完成后，重置启动标志
+                    isServiceStarting.set(false)
+
+                    // 如果当前在后台，开始录音检测
+                    if (!isAppInForeground.get()) {
+                        Log.i(TAG, "服务启动时在后台，开始唤醒词检测")
+                        startWakeWordDetection()
+                    } else {
+                        Log.i(TAG, "服务启动时在前台，不开始唤醒词检测")
+                    }
                 }
             }
             ACTION_STOP -> {
+                isServiceStarting.set(false)
                 isReadyToDetect.set(false)
                 stopRecording()
                 stopWakeWordDetection()
@@ -335,8 +384,13 @@ class VoiceAssistantService : Service() {
                             }
                         }
 
-                        // 2. 发送给实时语音服务（如果在对话中）
-                        if (isInConversation.get()) {
+                        // 2. 发送给实时语音服务（如果在对话中且 AI 未在说话）
+                        // AI 说话时不发送音频，避免误打断
+                        val voiceState = realtimeVoiceService.state.value
+                        val shouldSendToVoice = isInConversation.get() &&
+                            voiceState != RealtimeState.AssistantSpeaking
+
+                        if (shouldSendToVoice) {
                             val byteBuffer = ByteArray(readCount * 2)
                             for (i in 0 until readCount) {
                                 byteBuffer[i * 2] = (buffer[i].toInt() and 0xFF).toByte()
@@ -456,10 +510,10 @@ class VoiceAssistantService : Service() {
 
         windowManager = getSystemService(WindowManager::class.java)
 
-        // 小圆形悬浮球，居中显示
+        // 底部停靠的卡片悬浮窗
         val layoutParams = WindowManager.LayoutParams(
-            100,  // 宽度 100dp
-            100,  // 高度 100dp
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             } else {
@@ -469,8 +523,8 @@ class VoiceAssistantService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // 居中显示
-            gravity = Gravity.CENTER
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 0
         }
 
         floatingView = createFloatingView(config)
@@ -480,27 +534,23 @@ class VoiceAssistantService : Service() {
         currentConfig = config
         isInConversation.set(true)
 
-        // 立即展开面板
-        expandFloatingPanel()
+        // 入场动画
+        animateEnter()
     }
 
     private fun createFloatingView(config: WakeWordConfig): View {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.floating_voice_assistant, null)
 
-        // 设置标题
-        view.findViewById<TextView>(R.id.textTitle)?.text = "MIKU"
+        // 初始状态
         view.findViewById<TextView>(R.id.textStatus)?.text = "正在连接..."
-
-        // 悬浮球点击展开/收起
-        view.findViewById<FrameLayout>(R.id.orbContainer)?.setOnClickListener {
-            toggleFloatingPanel()
-        }
 
         // 关闭按钮
         view.findViewById<FrameLayout>(R.id.btnClose)?.setOnClickListener {
-            hideFloatingWindow()
-            realtimeVoiceService.disconnect()
+            animateExit {
+                hideFloatingWindow()
+                realtimeVoiceService.disconnect()
+            }
         }
 
         // 打断按钮
@@ -508,92 +558,51 @@ class VoiceAssistantService : Service() {
             realtimeVoiceService.interrupt()
         }
 
-        // 初始化波形视图状态
-        view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)?.apply {
-            setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+        // 点击悬浮球打断 AI 回复
+        view.findViewById<FrameLayout>(R.id.orbContainer)?.setOnClickListener {
+            val currentState = realtimeVoiceService.state.value
+            if (currentState == RealtimeState.AssistantSpeaking) {
+                Log.i(TAG, "用户点击悬浮球打断 AI 回复")
+                realtimeVoiceService.interrupt()
+            }
         }
 
-        // 初始化悬浮球状态
-        view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)?.apply {
-            setState(com.example.chat.ui.widget.MikuOrbView.OrbState.IDLE)
-        }
+        // 初始化悬浮球
+        view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)?.setState(
+            com.example.chat.ui.widget.MikuOrbView.OrbState.IDLE
+        )
 
         return view
     }
 
-    private var isPanelExpanded = false
-
-    private fun toggleFloatingPanel() {
-        if (isPanelExpanded) {
-            collapseFloatingPanel()
-        } else {
-            expandFloatingPanel()
+    /**
+     * 入场动画 - 从底部滑入
+     */
+    private fun animateEnter() {
+        floatingView?.let { view ->
+            view.translationY = 200f
+            view.alpha = 0f
+            view.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(300)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .start()
         }
     }
 
-    private fun expandFloatingPanel() {
+    /**
+     * 退出动画 - 滑出底部
+     */
+    private fun animateExit(onEnd: () -> Unit) {
         floatingView?.let { view ->
-            isPanelExpanded = true
-
-            // 更新窗口大小
-            val newParams = WindowManager.LayoutParams(
-                300,  // 展开宽度
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    WindowManager.LayoutParams.TYPE_PHONE
-                },
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.CENTER
-            }
-
-            windowManager?.updateViewLayout(view, newParams)
-
-            // 显示卡片面板
-            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.visibility = View.VISIBLE
-            view.findViewById<FrameLayout>(R.id.orbContainer)?.visibility = View.GONE
-
-            // 动画效果
-            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.apply {
-                animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .alpha(1f)
-                    .setDuration(200)
-                    .start()
-            }
-        }
-    }
-
-    private fun collapseFloatingPanel() {
-        floatingView?.let { view ->
-            isPanelExpanded = false
-
-            // 更新窗口大小
-            val newParams = WindowManager.LayoutParams(
-                100,
-                100,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    WindowManager.LayoutParams.TYPE_PHONE
-                },
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.CENTER
-            }
-
-            // 隐藏卡片面板
-            view.findViewById<androidx.cardview.widget.CardView>(R.id.cardPanel)?.visibility = View.GONE
-            view.findViewById<FrameLayout>(R.id.orbContainer)?.visibility = View.VISIBLE
-
-            windowManager?.updateViewLayout(view, newParams)
+            view.animate()
+                .translationY(200f)
+                .alpha(0f)
+                .setDuration(200)
+                .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
+                .withEndAction(onEnd)
+                .start()
         }
     }
 
@@ -660,45 +669,36 @@ class VoiceAssistantService : Service() {
         floatingView?.let { view ->
             val statusText = view.findViewById<TextView>(R.id.textStatus)
             val interruptBtn = view.findViewById<FrameLayout>(R.id.btnInterrupt)
-            val textHint = view.findViewById<TextView>(R.id.textHint)
-            val waveView = view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)
             val orbView = view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)
+            val textContainer = view.findViewById<LinearLayout>(R.id.textContainer)
 
             when (state) {
                 RealtimeState.Idle -> {
                     statusText?.text = "准备就绪"
                     interruptBtn?.visibility = View.GONE
-                    textHint?.text = "点击开始对话"
-                    textHint?.visibility = View.VISIBLE
-                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+                    textContainer?.visibility = View.GONE
                     orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.IDLE)
                 }
                 RealtimeState.Connected -> {
                     statusText?.text = "正在聆听"
                     interruptBtn?.visibility = View.GONE
-                    textHint?.text = "请说出你的问题"
-                    textHint?.visibility = View.VISIBLE
-                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.LISTENING)
+                    textContainer?.visibility = View.VISIBLE
                     orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.LISTENING)
                 }
                 RealtimeState.UserSpeaking -> {
                     statusText?.text = "正在聆听"
-                    textHint?.visibility = View.GONE
-                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.LISTENING)
+                    textContainer?.visibility = View.VISIBLE
                     orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.LISTENING)
                 }
                 RealtimeState.AssistantSpeaking -> {
                     statusText?.text = "正在回复"
                     interruptBtn?.visibility = View.VISIBLE
-                    textHint?.visibility = View.GONE
-                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.SPEAKING)
+                    textContainer?.visibility = View.VISIBLE
                     orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.SPEAKING)
                 }
                 is RealtimeState.Error -> {
                     statusText?.text = "出错了"
-                    textHint?.text = state.message
-                    textHint?.visibility = View.VISIBLE
-                    waveView?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
+                    textContainer?.visibility = View.VISIBLE
                     orbView?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.ERROR)
                 }
                 else -> {}
@@ -725,12 +725,12 @@ class VoiceAssistantService : Service() {
     private fun updateFloatingError(message: String) {
         floatingView?.let { view ->
             view.findViewById<TextView>(R.id.textStatus)?.text = "出错了"
-            view.findViewById<TextView>(R.id.textHint)?.text = message
-            view.findViewById<TextView>(R.id.textHint)?.visibility = View.VISIBLE
-            view.findViewById<com.example.chat.ui.widget.MikuWaveView>(R.id.waveView)
-                ?.setState(com.example.chat.ui.widget.MikuWaveView.WaveState.IDLE)
             view.findViewById<com.example.chat.ui.widget.MikuOrbView>(R.id.orbView)
                 ?.setState(com.example.chat.ui.widget.MikuOrbView.OrbState.ERROR)
+            // 显示错误信息在用户输入区域
+            val userInput = view.findViewById<TextView>(R.id.textUserInput)
+            userInput?.text = message
+            userInput?.visibility = View.VISIBLE
         }
     }
 }

@@ -5,25 +5,27 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.SeekBar
-import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.calendar.RoleSelectorDialog
+import com.google.android.material.switchmaterial.SwitchMaterial
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -119,11 +121,20 @@ class WakeWordFloatingManager @Inject constructor(
         emptyState?.visibility = if (wakeWordConfigs.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    private var selectedRole: BotRole? = null
+
     /**
      * 显示配置对话框
      */
     private fun showConfigDialog(context: Context, editConfig: WakeWordConfig? = null) {
         configDialog?.dismiss()
+
+        // 初始化选中角色
+        if (editConfig != null) {
+            selectedRole = roles.find { it.id == editConfig.roleId }
+        } else {
+            selectedRole = roles.firstOrNull()
+        }
 
         configDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context).inflate(R.layout.dialog_wake_word_config_new, null)
@@ -145,18 +156,17 @@ class WakeWordFloatingManager @Inject constructor(
                 dismiss()
             }
 
-            // 设置角色列表
-            val roleNames = roles.map { it.name }
-            val adapter = ArrayAdapter(context, R.layout.spinner_item, roleNames)
-            view.findViewById<Spinner>(R.id.spinnerRole).adapter = adapter
+            // 更新角色选择显示
+            updateSelectedRoleDisplay(view)
+
+            // 角色选择点击
+            view.findViewById<View>(R.id.btnSelectRole).setOnClickListener {
+                showRoleSelectDialog(context, view)
+            }
 
             // 如果是编辑模式，填充现有数据
             if (editConfig != null) {
                 view.findViewById<TextView>(R.id.editKeyword).text = editConfig.keyword
-                val roleIndex = roles.indexOfFirst { it.id == editConfig.roleId }
-                if (roleIndex >= 0) {
-                    view.findViewById<Spinner>(R.id.spinnerRole).setSelection(roleIndex)
-                }
                 view.findViewById<SeekBar>(R.id.seekBarSensitivity).progress =
                     (editConfig.sensitivity * 100).toInt()
 
@@ -196,14 +206,60 @@ class WakeWordFloatingManager @Inject constructor(
         }
     }
 
+    private fun updateSelectedRoleDisplay(view: View) {
+        val imageAvatar = view.findViewById<ImageView>(R.id.imageSelectedRoleAvatar)
+        val textRoleName = view.findViewById<TextView>(R.id.textSelectedRoleName)
+
+        selectedRole?.let { role ->
+            textRoleName.text = role.name
+            // 加载头像
+            if (!role.avatar.isNullOrBlank()) {
+                val avatarFile = File(appContext.filesDir, role.avatar)
+                if (avatarFile.exists()) {
+                    imageAvatar.load(avatarFile) {
+                        transformations(CircleCropTransformation())
+                    }
+                } else {
+                    imageAvatar.load(role.avatar) {
+                        transformations(CircleCropTransformation())
+                        placeholder(R.drawable.default_avatar)
+                        error(R.drawable.default_avatar)
+                    }
+                }
+            } else {
+                imageAvatar.setImageResource(R.drawable.default_avatar)
+            }
+        } ?: run {
+            textRoleName.text = "点击选择角色"
+            imageAvatar.setImageResource(R.drawable.default_avatar)
+        }
+    }
+
+    private fun showRoleSelectDialog(context: Context, configView: View) {
+        // 过滤掉公众号角色
+        val filteredRoles = roles.filter { !it.isOfficialAccount }
+        if (filteredRoles.isEmpty()) {
+            android.widget.Toast.makeText(context, "没有可用的AI角色", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        RoleSelectorDialog(
+            context = context,
+            roles = filteredRoles,
+            selectedRoleId = selectedRole?.id
+        ) { role ->
+            selectedRole = role
+            updateSelectedRoleDisplay(configView)
+        }.show()
+    }
+
     private fun saveConfig(editConfig: WakeWordConfig?, view: View) {
         val keyword = view.findViewById<TextView>(R.id.editKeyword).text?.toString()?.trim()
         if (keyword.isNullOrEmpty()) {
             return
         }
 
-        val selectedRoleIndex = view.findViewById<Spinner>(R.id.spinnerRole).selectedItemPosition
-        val selectedRole = roles.getOrNull(selectedRoleIndex) ?: return
+        val selectedRole = this.selectedRole ?: return
 
         val voiceId = when (view.findViewById<RadioButton>(R.id.radioVoiceVv).isChecked) {
             true -> SecureStorage.VOICE_VV
@@ -221,23 +277,20 @@ class WakeWordFloatingManager @Inject constructor(
 
         val sensitivity = view.findViewById<SeekBar>(R.id.seekBarSensitivity).progress / 100f
 
-        val config = if (editConfig != null) {
-            editConfig.copy(
+        val config = editConfig?.copy(
+            keyword = keyword,
+            roleId = selectedRole.id,
+            roleName = selectedRole.name,
+            voiceId = voiceId,
+            sensitivity = sensitivity
+        )
+            ?: WakeWordConfig(
                 keyword = keyword,
                 roleId = selectedRole.id,
                 roleName = selectedRole.name,
                 voiceId = voiceId,
                 sensitivity = sensitivity
             )
-        } else {
-            WakeWordConfig(
-                keyword = keyword,
-                roleId = selectedRole.id,
-                roleName = selectedRole.name,
-                voiceId = voiceId,
-                sensitivity = sensitivity
-            )
-        }
 
         // 保存配置
         if (editConfig != null) {
@@ -334,7 +387,7 @@ class WakeWordFloatingManager @Inject constructor(
         fun bind(config: WakeWordConfig) {
             itemView.findViewById<TextView>(R.id.textKeyword).text = config.keyword
             itemView.findViewById<TextView>(R.id.textRoleName).text = config.roleName
-            itemView.findViewById<Switch>(R.id.switchEnabled).isChecked = config.enabled
+            itemView.findViewById<SwitchMaterial>(R.id.switchEnabled).isChecked = config.enabled
 
             // 显示音色
             val textVoiceName = itemView.findViewById<TextView>(R.id.textVoiceName)
@@ -357,7 +410,7 @@ class WakeWordFloatingManager @Inject constructor(
             }
 
             // 开关监听
-            itemView.findViewById<Switch>(R.id.switchEnabled).setOnCheckedChangeListener { _, isChecked ->
+            itemView.findViewById<SwitchMaterial>(R.id.switchEnabled).setOnCheckedChangeListener { _, isChecked ->
                 toggleEnabled(config, isChecked)
             }
 
@@ -374,4 +427,5 @@ class WakeWordFloatingManager @Inject constructor(
             }
         }
     }
-}
+
+    }

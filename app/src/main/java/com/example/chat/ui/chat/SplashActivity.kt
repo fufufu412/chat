@@ -17,6 +17,8 @@ import com.example.chat.core.response.LocationInfo
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.location.LocationManager
+import com.example.chat.infra.service.VoiceAssistantService
+import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.role.RoleConfigActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -33,6 +35,9 @@ class SplashActivity : AppCompatActivity() {
 
     @Inject
     lateinit var locationManager: LocationManager
+
+    @Inject
+    lateinit var secureStorage: SecureStorage
 
     companion object {
         private const val LOCATION_PERMISSION_REQUEST_CODE = 1001
@@ -54,6 +59,12 @@ class SplashActivity : AppCompatActivity() {
             contactCache.preloadContacts()
             // Preload emoji stickers to cache
             EmojiStickerLoader.preloadAllStickers(this@SplashActivity)
+        }
+
+        // 预加载唤醒词模型（如果语音唤醒功能已开启）
+        if (secureStorage.wakeWordEnabled) {
+            Log.i(TAG, "语音唤醒已开启，预加载模型")
+            VoiceAssistantService.preload(this)
         }
 
         // 检查并请求定位权限

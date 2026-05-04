@@ -279,6 +279,14 @@ class SecureStorage @Inject constructor(
         const val VOICE_YUNZHOU = "zh_male_yunzhou_jupiter_bigtts"
         const val VOICE_XIAOTIAN = "zh_male_xiaotian_jupiter_bigtts"
 
+        // TTS 音色列表 (Moon版本 - 用于设置页TTS配置):
+        // zh_female_linjianvhai_moon_bigtts - 邻家女孩，通用场景
+        // zh_female_gaolengyujie_moon_bigtts - 高冷御姐，角色扮演
+        // zh_female_meilinvyou_moon_bigtts - 魅力女友，角色扮演
+        const val TTS_VOICE_LINJIANNVHAI = "zh_female_linjianvhai_moon_bigtts"
+        const val TTS_VOICE_GAOLENGYUJIE = "zh_female_gaolengyujie_moon_bigtts"
+        const val TTS_VOICE_MEILINYYOU = "zh_female_meilinvyou_moon_bigtts"
+
         private const val KEY_API_KEY = "api_key"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_MODEL_PREFIX = "model_api_key_"

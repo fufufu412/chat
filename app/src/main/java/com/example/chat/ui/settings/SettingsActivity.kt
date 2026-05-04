@@ -528,23 +528,22 @@ class SettingsActivity : AppCompatActivity() {
     private fun showDoubaoTTSConfigDialog() {
         val currentConfig = secureStorage.getDoubaoTTSConfig()
         val voices = arrayOf(
-            com.example.chat.infra.storage.SecureStorage.VOICE_VV to "VV (活泼女声)",
-            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOHE to "小荷 (甜美女声)",
-            com.example.chat.infra.storage.SecureStorage.VOICE_YUNZHOU to "云舟 (沉稳男声)",
-            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOTIAN to "小天 (磁性男声)"
+            com.example.chat.infra.storage.SecureStorage.TTS_VOICE_LINJIANNVHAI to "邻家女孩 (通用场景)",
+            com.example.chat.infra.storage.SecureStorage.TTS_VOICE_GAOLENGYUJIE to "高冷御姐 (角色扮演)",
+            com.example.chat.infra.storage.SecureStorage.TTS_VOICE_MEILINYYOU to "魅力女友 (角色扮演)"
         )
 
         ModernDialogHelper.showTtsConfigDialog(
             context = this,
             appId = currentConfig?.appId ?: "",
             token = currentConfig?.token ?: "",
-            selectedVoice = currentConfig?.voice ?: com.example.chat.infra.storage.SecureStorage.VOICE_VV,
+            selectedVoice = currentConfig?.voice ?: com.example.chat.infra.storage.SecureStorage.TTS_VOICE_LINJIANNVHAI,
             voices = voices
         ) { appId, token, voice ->
             if (appId.isNotBlank() && token.isNotBlank()) {
                 secureStorage.storeDoubaoTTSConfig(appId, token, voice)
                 preferencesStorage.ttsVoiceName = voice
-                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "VV (活泼女声)"
+                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "邻家女孩 (通用场景)"
                 binding.textCurrentTTSVoice.text = voiceDisplayName
                 showToast("豆包语音合成配置已保存")
             } else {
@@ -870,14 +869,13 @@ class SettingsActivity : AppCompatActivity() {
         val ttsConfig = secureStorage.getDoubaoTTSConfig()
         if (ttsConfig != null) {
             binding.textCurrentTTSVoice.text = when (ttsConfig.voice) {
-                SecureStorage.VOICE_VV -> "VV (活泼女声)"
-                SecureStorage.VOICE_XIAOHE -> "小荷 (甜美女声)"
-                SecureStorage.VOICE_YUNZHOU -> "云舟 (沉稳男声)"
-                SecureStorage.VOICE_XIAOTIAN -> "小天 (磁性男声)"
-                else -> "VV (活泼女声)"
+                SecureStorage.TTS_VOICE_LINJIANNVHAI -> "邻家女孩 (通用场景)"
+                SecureStorage.TTS_VOICE_GAOLENGYUJIE -> "高冷御姐 (角色扮演)"
+                SecureStorage.TTS_VOICE_MEILINYYOU -> "魅力女友 (角色扮演)"
+                else -> "邻家女孩 (通用场景)"
             }
         } else {
-            binding.textCurrentTTSVoice.text = "VV (活泼女声，默认)"
+            binding.textCurrentTTSVoice.text = "邻家女孩 (通用场景，默认)"
         }
 
         // Load ARK API Key status

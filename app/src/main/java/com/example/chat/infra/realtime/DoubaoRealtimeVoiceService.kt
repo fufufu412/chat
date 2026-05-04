@@ -207,7 +207,15 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             return
         }
 
-        // 如果是 Connected 或 AssistantSpeaking 状态，切换到 UserSpeaking
+        // 如果是 AssistantSpeaking 状态（用户打断），先停止播放
+        if (currentState == RealtimeState.AssistantSpeaking) {
+            audioTrack?.pause()
+            audioTrack?.flush()
+            _chatText.value = ""
+            Log.i(TAG, "用户打断 AI 回复")
+        }
+
+        // 切换到 UserSpeaking（仅在 Connected 或 AssistantSpeaking 时）
         if (currentState == RealtimeState.Connected || currentState == RealtimeState.AssistantSpeaking) {
             _state.value = RealtimeState.UserSpeaking
         }
@@ -218,8 +226,6 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             val data = RealtimeProtocol.createAudioMessage(sessionId, buffered)
             webSocketClient?.send(data)
         }
-
-        _state.value = RealtimeState.UserSpeaking
 
         val data = RealtimeProtocol.createAudioMessage(sessionId, audioData)
         webSocketClient?.send(data)
