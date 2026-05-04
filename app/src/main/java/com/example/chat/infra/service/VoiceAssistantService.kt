@@ -427,13 +427,16 @@ class VoiceAssistantService : Service() {
             recordingJob = serviceScope.launch(Dispatchers.IO) {
                 val buffer = ShortArray(actualBufferSize / 2)
                 var sendCount = 0
-                var feedCount = 0
                 var vadCount = 0
+                var kwsCount = 0
 
                 // VAD 状态跟踪
                 var lastVadSpeech = false
                 var speechBuffer = mutableListOf<ShortArray>()
                 var speechTotalLength = 0
+
+                // KWS 最小窗口大小：约 1 秒音频（16000 样本）
+                val kwsMinWindowSamples = 16000
 
                 Log.i(TAG, "录音循环开始, isInConversation=${isInConversation.get()}")
 
@@ -441,24 +444,20 @@ class VoiceAssistantService : Service() {
                     val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: -1
 
                     if (readCount > 0) {
-                        // 1. 喂给唤醒词检测（如果不在对话中且在后台）
+                        // 1. 唤醒词检测（如果不在对话中且在后台）
                         val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
                         if (shouldFeedWakeWord) {
-                            // 关键词检测器需要持续接收音频数据来填充检测窗口
-                            // 不能用 VAD 过滤，否则检测窗口无法填满
-                            wakeWordService.feedAudio(buffer, readCount)
-                            feedCount++
-
-                            // VAD 用于说话人验证
+                            // 先进行 VAD 检测
                             val vadResult = vadService.feedAudio(buffer, readCount)
                             vadCount++
 
                             if (vadResult.isSpeech) {
-                                // 收集语音数据用于说话人验证
+                                // 检测到语音，收集音频
                                 if (!lastVadSpeech) {
                                     // 语音开始，清空缓冲区
                                     speechBuffer.clear()
                                     speechTotalLength = 0
+                                    Log.d(TAG, "VAD: 语音开始")
                                 }
                                 val copy = buffer.copyOf(readCount)
                                 speechBuffer.add(copy)
@@ -466,31 +465,27 @@ class VoiceAssistantService : Service() {
 
                                 lastVadSpeech = true
                             } else {
-                                if (lastVadSpeech && speechTotalLength >= 16000) {
-                                    // 语音结束，且有足够数据，进行说话人验证
-                                    val speechSamples = ShortArray(speechTotalLength)
-                                    var offset = 0
-                                    for (chunk in speechBuffer) {
-                                        System.arraycopy(chunk, 0, speechSamples, offset, chunk.size)
-                                        offset += chunk.size
-                                    }
+                                // 静音
+                                if (lastVadSpeech) {
+                                    // 语音结束，处理收集的音频
+                                    Log.d(TAG, "VAD: 语音结束, 收集样本: $speechTotalLength")
 
-                                    // 检查是否启用说话人验证
-                                    if (secureStorage.speakerVerificationEnabled) {
-                                        val verifyResult = speakerService.verifyFromAudio(
-                                            speechSamples,
-                                            secureStorage.speakerVerificationUserId
-                                        )
-                                        Log.d(TAG, "说话人验证: isMatch=${verifyResult.isMatch}, " +
-                                            "matched=${verifyResult.matchedName}, sim=${verifyResult.similarity}")
-
-                                        // 如果验证失败，不触发唤醒
-                                        if (!verifyResult.isMatch) {
-                                            Log.i(TAG, "说话人验证失败，忽略唤醒")
-                                            // 重置关键词检测器状态
-                                            wakeWordService.stopDetection()
-                                            wakeWordService.startDetection()
+                                    if (speechTotalLength >= 8000) {
+                                        // 有足够语音数据，补足到 KWS 窗口大小
+                                        if (speechTotalLength < kwsMinWindowSamples) {
+                                            val paddingSamples = kwsMinWindowSamples - speechTotalLength
+                                            val padding = ShortArray(paddingSamples) // 全零
+                                            speechBuffer.add(padding)
+                                            speechTotalLength += paddingSamples
+                                            Log.d(TAG, "补足空白帧: $paddingSamples 样本")
                                         }
+
+                                        // 喂给关键词检测器
+                                        for (chunk in speechBuffer) {
+                                            wakeWordService.feedAudio(chunk, chunk.size)
+                                        }
+                                        kwsCount++
+                                        Log.d(TAG, "KWS 喂入: $speechTotalLength 样本, 第 $kwsCount 次")
                                     }
 
                                     // 清空缓冲区
@@ -501,7 +496,7 @@ class VoiceAssistantService : Service() {
                             }
 
                             if (vadCount % 100 == 0) {
-                                Log.d(TAG, "VAD 检测: $vadCount 次, 关键词喂入: $feedCount 次")
+                                Log.d(TAG, "VAD: $vadCount 次, KWS: $kwsCount 次")
                             }
                         }
 

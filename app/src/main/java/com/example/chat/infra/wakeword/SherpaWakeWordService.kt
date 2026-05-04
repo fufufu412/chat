@@ -194,7 +194,6 @@ class SherpaWakeWordService @Inject constructor(
      */
     override fun feedAudio(samples: ShortArray, length: Int) {
         if (!_isRunning.value) {
-            Log.w(TAG, "feedAudio: 检测器未运行, isRunning=${_isRunning.value}")
             return
         }
 
@@ -220,41 +219,39 @@ class SherpaWakeWordService @Inject constructor(
             // 喂入音频
             stream.acceptWaveform(floatSamples, SAMPLE_RATE)
 
-            // 节流：控制解码频率（100ms 一次）
-            val now = System.currentTimeMillis()
-            if (now - lastDecodeTime < 100) return
-            lastDecodeTime = now
-
             // 冷却期：检测后 1 秒内不检测
-            if (now < cooldownUntil) return
-
-            // 只在 isReady=true 时解码
-            val isReady = spotter.isReady(stream)
-            if (!isReady) {
-                Log.d(TAG, "spotter.isReady=false，需要更多音频")
+            val now = System.currentTimeMillis()
+            if (now < cooldownUntil) {
                 return
             }
-            Log.d(TAG, "开始解码...")
 
-            spotter.decode(stream)
+            // 持续解码直到没有更多数据
+            while (spotter.isReady(stream)) {
+                spotter.decode(stream)
 
-            val result: KeywordSpotterResult = spotter.getResult(stream)
-            val keyword = result.keyword
+                val result: KeywordSpotterResult = spotter.getResult(stream)
+                val keyword = result.keyword
 
-            if (keyword.isNotEmpty()) {
-                Log.i(TAG, "检测到关键词: '$keyword'")
+                Log.d(TAG, "解码结果: keyword='$keyword'")
 
-                // 匹配配置
-                val matchedConfig = findMatchingConfig(keyword)
-                if (matchedConfig != null) {
-                    Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
-                    _state.value = WakeWordState.Detected(matchedConfig)
+                if (keyword.isNotEmpty()) {
+                    Log.i(TAG, "检测到关键词: '$keyword'")
 
-                    // 重置流
-                    spotter.reset(stream)
+                    // 匹配配置
+                    val matchedConfig = findMatchingConfig(keyword)
+                    if (matchedConfig != null) {
+                        Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
+                        _state.value = WakeWordState.Detected(matchedConfig)
 
-                    // 冷却 1 秒，防止连续触发
-                    cooldownUntil = now + 1000
+                        // 重置流
+                        spotter.reset(stream)
+
+                        // 冷却 1 秒，防止连续触发
+                        cooldownUntil = now + 1000
+                        break
+                    } else {
+                        Log.d(TAG, "关键词未匹配配置: '$keyword'")
+                    }
                 }
             }
         } catch (e: Exception) {
