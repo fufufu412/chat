@@ -84,6 +84,10 @@ class VoiceCallActivity : AppCompatActivity() {
     private var vadBuffer = ShortArray(0)
     private var vadBufferPos = 0
 
+    // 静音包发送计时（避免服务器超时）
+    private var lastAudioSentTime = 0L
+    private val keepAliveIntervalMs = 3000L // 每 3 秒发送一个静音包保持连接
+
     // 通话计时
     private var durationSeconds = 0
     private var durationJob: Job? = null
@@ -328,6 +332,7 @@ class VoiceCallActivity : AppCompatActivity() {
             recordingJob = lifecycleScope.launch {
                 val buffer = ByteArray(bufferSize)
                 val shortBuffer = ShortArray(bufferSize / 2)
+                lastAudioSentTime = System.currentTimeMillis()
 
                 while (isActive && isRecording) {
                     // AI 回复时暂停发送音频
@@ -338,6 +343,8 @@ class VoiceCallActivity : AppCompatActivity() {
 
                     val bytesRead = audioRecord?.read(buffer, 0, bufferSize) ?: -1
                     if (bytesRead > 0) {
+                        val now = System.currentTimeMillis()
+
                         // 使用 VAD 检测语音
                         if (vadInitialized) {
                             // 将 byte 转换为 short
@@ -349,15 +356,25 @@ class VoiceCallActivity : AppCompatActivity() {
                             // 喂入 VAD
                             val vadResult = vadService.feedAudio(shortBuffer, shortCount)
 
-                            // 只有检测到语音时才发送音频
+                            // 检测到语音时发送音频
                             if (vadResult.isSpeech) {
                                 val audioData = buffer.copyOf(bytesRead)
                                 realtimeVoiceService.sendAudio(audioData)
+                                lastAudioSentTime = now
+                            } else {
+                                // 没有检测到语音，但需要定期发送静音包保持连接
+                                if (now - lastAudioSentTime > keepAliveIntervalMs) {
+                                    val audioData = buffer.copyOf(bytesRead)
+                                    realtimeVoiceService.sendAudio(audioData)
+                                    lastAudioSentTime = now
+                                    Log.d(TAG, "发送静音包保持连接")
+                                }
                             }
                         } else {
                             // VAD 未初始化，直接发送所有音频
                             val audioData = buffer.copyOf(bytesRead)
                             realtimeVoiceService.sendAudio(audioData)
+                            lastAudioSentTime = now
                         }
                     }
                 }
