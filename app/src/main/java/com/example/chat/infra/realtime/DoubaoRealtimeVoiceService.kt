@@ -390,38 +390,17 @@ class DoubaoRealtimeVoiceService @Inject constructor(
 
     /**
      * 播放音频数据
+     * 服务器返回的是 s16le 格式（16位小端），直接播放
      */
     private fun playAudio(audioData: ByteArray) {
         if (audioData.isEmpty()) return
 
-        // f32le 格式转换为 s16le
-        if (audioData.size % 4 != 0) {
-            Log.w(TAG, "音频数据长度不是4的倍数: ${audioData.size}")
-            return
-        }
-
         try {
-            val sampleCount = audioData.size / 4
-            val samples = ShortArray(sampleCount)
-            val buffer = ByteBuffer.wrap(audioData).order(ByteOrder.LITTLE_ENDIAN)
-
-            for (i in 0 until sampleCount) {
-                val sample = buffer.float
-                samples[i] = (sample * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
-            }
-
-            // 转换为字节数组
-            val s16Data = ByteArray(sampleCount * 2)
-            val s16Buffer = ByteBuffer.wrap(s16Data).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in samples) {
-                s16Buffer.putShort(s)
-            }
-
-            // 播放
+            // 直接播放 s16le 格式音频
             if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
                 audioTrack?.play()
             }
-            audioTrack?.write(s16Data, 0, s16Data.size)
+            audioTrack?.write(audioData, 0, audioData.size)
 
         } catch (e: Exception) {
             Log.e(TAG, "播放音频失败: ${e.message}")
