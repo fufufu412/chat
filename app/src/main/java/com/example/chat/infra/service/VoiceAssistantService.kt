@@ -34,9 +34,6 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.realtime.*
-import com.example.chat.infra.vad.SherpaVadService
-import com.example.chat.infra.vad.VadResult
-import com.example.chat.infra.vad.VadState
 import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.speaker.SpeakerVerifyResult
 import com.example.chat.infra.wakeword.SherpaWakeWordService
@@ -125,9 +122,6 @@ class VoiceAssistantService : Service() {
 
     @Inject
     lateinit var realtimeVoiceService: RealtimeVoiceService
-
-    @Inject
-    lateinit var vadService: SherpaVadService
 
     @Inject
     lateinit var speakerService: SherpaSpeakerService
@@ -237,9 +231,6 @@ class VoiceAssistantService : Service() {
                 startForegroundWithNotification()
 
                 serviceScope.launch {
-                    // 预加载 VAD 服务
-                    vadService.start()
-
                     // 预加载说话人识别服务
                     speakerService.start()
 
@@ -262,9 +253,6 @@ class VoiceAssistantService : Service() {
 
                 // 初始化唤醒词检测器
                 serviceScope.launch {
-                    // 初始化 VAD 服务
-                    vadService.start()
-
                     // 初始化说话人识别服务
                     speakerService.start()
 
@@ -322,7 +310,6 @@ class VoiceAssistantService : Service() {
         hideFloatingWindow()
         stopRecording()
         wakeWordService.release()
-        vadService.release()
         speakerService.release()
         realtimeVoiceService.release()
         super.onDestroy()
@@ -427,19 +414,7 @@ class VoiceAssistantService : Service() {
             recordingJob = serviceScope.launch(Dispatchers.IO) {
                 val buffer = ShortArray(actualBufferSize / 2)
                 var sendCount = 0
-                var vadCount = 0
                 var kwsCount = 0
-
-                // VAD 状态跟踪
-                var lastVadSpeech = false
-                var speechBuffer = mutableListOf<ShortArray>()
-                var speechTotalLength = 0
-                var isProcessingKws = false  // 正在处理 KWS，防止 VAD 覆盖
-
-                // KWS 最小窗口大小：约 1 秒音频（16000 样本）
-                val kwsMinWindowSamples = 16000
-                // 最小语音长度：约 0.2 秒（3200 样本）
-                val minSpeechSamples = 3200
 
                 Log.i(TAG, "录音循环开始, isInConversation=${isInConversation.get()}")
 
@@ -448,64 +423,13 @@ class VoiceAssistantService : Service() {
 
                     if (readCount > 0) {
                         // 1. 唤醒词检测（如果不在对话中且在后台）
+                        // 直接将所有音频传给关键词检测器，不使用 VAD 过滤
                         val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
-                        if (shouldFeedWakeWord && !isProcessingKws) {
-                            // 先进行 VAD 检测
-                            val vadResult = vadService.feedAudio(buffer, readCount)
-                            vadCount++
-
-                            if (vadResult.isSpeech) {
-                                // 检测到语音，收集音频
-                                if (!lastVadSpeech) {
-                                    // 语音开始，清空缓冲区
-                                    speechBuffer.clear()
-                                    speechTotalLength = 0
-                                    Log.d(TAG, "VAD: 语音开始")
-                                }
-                                val copy = buffer.copyOf(readCount)
-                                speechBuffer.add(copy)
-                                speechTotalLength += readCount
-
-                                lastVadSpeech = true
-                            } else {
-                                // 静音
-                                if (lastVadSpeech) {
-                                    // 语音结束，处理收集的音频
-                                    Log.d(TAG, "VAD: 语音结束, 收集样本: $speechTotalLength")
-
-                                    if (speechTotalLength >= minSpeechSamples) {
-                                        // 设置处理标志，防止 VAD 覆盖
-                                        isProcessingKws = true
-
-                                        // 补足到 KWS 窗口大小
-                                        if (speechTotalLength < kwsMinWindowSamples) {
-                                            val paddingSamples = kwsMinWindowSamples - speechTotalLength
-                                            val padding = ShortArray(paddingSamples) // 全零
-                                            speechBuffer.add(padding)
-                                            speechTotalLength += paddingSamples
-                                            Log.d(TAG, "补足空白帧: $paddingSamples 样本")
-                                        }
-
-                                        // 喂给关键词检测器
-                                        for (chunk in speechBuffer) {
-                                            wakeWordService.feedAudio(chunk, chunk.size)
-                                        }
-                                        kwsCount++
-                                        Log.d(TAG, "KWS 喂入: $speechTotalLength 样本, 第 $kwsCount 次")
-
-                                        // 处理完成，清除标志
-                                        isProcessingKws = false
-                                    }
-
-                                    // 清空缓冲区
-                                    speechBuffer.clear()
-                                    speechTotalLength = 0
-                                }
-                                lastVadSpeech = false
-                            }
-
-                            if (vadCount % 100 == 0) {
-                                Log.d(TAG, "VAD: $vadCount 次, KWS: $kwsCount 次")
+                        if (shouldFeedWakeWord) {
+                            wakeWordService.feedAudio(buffer, readCount)
+                            kwsCount++
+                            if (kwsCount % 50 == 0) {
+                                Log.d(TAG, "KWS 喂入: $kwsCount 次")
                             }
                         }
 
