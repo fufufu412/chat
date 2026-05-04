@@ -198,9 +198,18 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             return
         }
 
-        if (currentState != RealtimeState.Connected && currentState != RealtimeState.UserSpeaking) {
+        // 允许 Connected, UserSpeaking, AssistantSpeaking 状态发送音频
+        // AssistantSpeaking 时发送音频表示用户打断
+        if (currentState != RealtimeState.Connected &&
+            currentState != RealtimeState.UserSpeaking &&
+            currentState != RealtimeState.AssistantSpeaking) {
             Log.w(TAG, "sendAudio: 状态不正确, state=$currentState")
             return
+        }
+
+        // 如果是 Connected 或 AssistantSpeaking 状态，切换到 UserSpeaking
+        if (currentState == RealtimeState.Connected || currentState == RealtimeState.AssistantSpeaking) {
+            _state.value = RealtimeState.UserSpeaking
         }
 
         // 发送缓存的音频
@@ -323,48 +332,66 @@ class DoubaoRealtimeVoiceService @Inject constructor(
             RealtimeProtocol.Event.SESSION_END -> {
                 Log.i(TAG, "会话结束")
                 _state.value = RealtimeState.Connected
+                // 清空文本
+                _asrText.value = ""
+                _chatText.value = ""
             }
-            else -> {
-                // 解析 payload
+            350 -> {
+                // TTS 开始 - AI 开始回复
+                Log.i(TAG, "TTS 开始 - AI 回复")
+                _state.value = RealtimeState.AssistantSpeaking
+                // 清空之前的回复，准备接收新回复
+                _chatText.value = ""
+            }
+            451 -> {
+                // ASR 结果 - 用户说话
                 message.payload?.let { payload ->
                     try {
                         val json = String(payload, Charsets.UTF_8)
-                        Log.d(TAG, "FULL_SERVER payload: ${json.take(200)}")
-
-                        // 尝试解析 ASR 或 Chat 结果
                         val jsonObj = com.google.gson.JsonParser.parseString(json).asJsonObject
 
-                        // ASR 结果
-                        if (jsonObj.has("asr_result")) {
-                            val asrResult = jsonObj.getAsJsonObject("asr_result")
-                            val text = asrResult.get("text")?.asString ?: ""
-                            val isFinal = asrResult.get("is_final")?.asBoolean ?: false
-                            if (text.isNotEmpty()) {
-                                _asrText.value = text
-                                Log.i(TAG, "ASR: $text, isFinal=$isFinal")
+                        if (jsonObj.has("extra")) {
+                            val extra = jsonObj.getAsJsonObject("extra")
+                            if (extra.has("origin_text")) {
+                                val text = extra.get("origin_text").asString
+                                if (text.isNotEmpty()) {
+                                    _asrText.value = text
+                                    _state.value = RealtimeState.UserSpeaking
+                                    Log.i(TAG, "ASR: $text")
+                                }
                             }
                         }
-
-                        // Chat 结果
-                        if (jsonObj.has("chat_result")) {
-                            val chatResult = jsonObj.getAsJsonObject("chat_result")
-                            val text = chatResult.get("text")?.asString ?: ""
-                            if (text.isNotEmpty()) {
-                                _state.value = RealtimeState.AssistantSpeaking
-                                _chatText.value = text
-                                Log.i(TAG, "Chat: $text")
-                            }
-                        }
-
-                        // TTS 文本
-                        if (jsonObj.has("tts_text")) {
-                            val ttsText = jsonObj.get("tts_text").asString
-                            Log.d(TAG, "TTS text: $ttsText")
-                        }
-
                     } catch (e: Exception) {
-                        Log.e(TAG, "解析 payload 失败: ${e.message}")
+                        Log.e(TAG, "解析 ASR payload 失败: ${e.message}")
                     }
+                }
+            }
+            550 -> {
+                // 大模型输出 - 流式文本
+                message.payload?.let { payload ->
+                    try {
+                        val json = String(payload, Charsets.UTF_8)
+                        val jsonObj = com.google.gson.JsonParser.parseString(json).asJsonObject
+
+                        if (jsonObj.has("content")) {
+                            val content = jsonObj.get("content").asString
+                            if (content.isNotEmpty()) {
+                                // 追加到现有文本
+                                val currentText = _chatText.value
+                                _chatText.value = currentText + content
+                                _state.value = RealtimeState.AssistantSpeaking
+                                Log.i(TAG, "Chat: $content")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "解析 Chat payload 失败: ${e.message}")
+                    }
+                }
+            }
+            else -> {
+                // 其他事件
+                message.payload?.let { payload ->
+                    Log.d(TAG, "FULL_SERVER event=${message.event}, payload: ${String(payload, Charsets.UTF_8).take(100)}")
                 }
             }
         }
@@ -374,6 +401,11 @@ class DoubaoRealtimeVoiceService @Inject constructor(
      * 处理 AUDIO_ONLY_SERVER 消息
      */
     private fun handleAudioOnlyServerMessage(message: RealtimeProtocol.Message) {
+        // 收到音频说明 AI 正在回复
+        if (_state.value != RealtimeState.AssistantSpeaking) {
+            _state.value = RealtimeState.AssistantSpeaking
+        }
+
         message.payload?.let { audioData ->
             playAudio(audioData)
         }
