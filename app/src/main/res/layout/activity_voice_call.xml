@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- 背景图片（模糊效果） -->
+    <ImageView
+        android:id="@+id/imageBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:alpha="0.6" />
+
+    <!-- 毛玻璃遮罩层 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#80000000" />
+
+    <!-- 主内容区域 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="80dp">
+
+        <!-- 角色头像 -->
+        <FrameLayout
+            android:layout_width="140dp"
+            android:layout_height="140dp">
+
+            <!-- 头像外圈光环动画 -->
+            <View
+                android:id="@+id/avatarRing1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/voice_call_avatar_ring"
+                android:alpha="0.3" />
+
+            <View
+                android:id="@+id/avatarRing2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/voice_call_avatar_ring"
+                android:alpha="0.2"
+                android:layout_margin="10dp" />
+
+            <!-- 头像 -->
+            <androidx.cardview.widget.CardView
+                android:layout_width="120dp"
+                android:layout_height="120dp"
+                android:layout_gravity="center"
+                app:cardCornerRadius="60dp"
+                app:cardElevation="0dp">
+
+                <ImageView
+                    android:id="@+id/imageAvatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_bot_avatar" />
+
+            </androidx.cardview.widget.CardView>
+
+        </FrameLayout>
+
+        <!-- 角色昵称 -->
+        <TextView
+            android:id="@+id/textRoleName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="#FFFFFF"
+            android:textSize="24sp"
+            tools:text="Miku" />
+
+        <!-- 通话状态 -->
+        <TextView
+            android:id="@+id/textCallStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="sans-serif"
+            android:textColor="#B3FFFFFF"
+            android:textSize="16sp"
+            tools:text="正在连接..." />
+
+        <!-- 实时识别文本 -->
+        <TextView
+            android:id="@+id/textAsrContent"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="32dp"
+            android:layout_marginTop="32dp"
+            android:gravity="center_horizontal|top"
+            android:fontFamily="sans-serif"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:lineSpacingExtra="8dp"
+            android:alpha="0.9"
+            android:maxLines="6"
+            android:ellipsize="end"
+            tools:text="你好，今天天气怎么样？" />
+
+        <!-- AI 回复文本 -->
+        <TextView
+            android:id="@+id/textChatContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="32dp"
+            android:layout_marginBottom="32dp"
+            android:gravity="center_horizontal"
+            android:fontFamily="sans-serif"
+            android:textColor="#B3FFFFFF"
+            android:textSize="15sp"
+            android:lineSpacingExtra="4dp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:visibility="gone"
+            tools:text="今天天气很好呢~" />
+
+    </LinearLayout>
+
+    <!-- 底部控制区域 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="60dp"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <!-- 通话时长 -->
+        <TextView
+            android:id="@+id/textDuration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="32dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="#B3FFFFFF"
+            android:textSize="20sp"
+            android:visibility="gone"
+            tools:text="01:23"
+            tools:visibility="visible" />
+
+        <!-- 控制按钮区域 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <!-- 静音按钮 -->
+            <FrameLayout
+                android:id="@+id/btnMuteContainer"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:layout_marginEnd="48dp">
+
+                <ImageButton
+                    android:id="@+id/btnMute"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/voice_call_button_secondary"
+                    android:contentDescription="静音"
+                    android:padding="16dp"
+                    android:src="@drawable/ic_mic"
+                    app:tint="#FFFFFF" />
+
+            </FrameLayout>
+
+            <!-- 挂断按钮 -->
+            <FrameLayout
+                android:layout_width="80dp"
+                android:layout_height="80dp">
+
+                <ImageButton
+                    android:id="@+id/btnEndCall"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/voice_call_button_end"
+                    android:contentDescription="挂断"
+                    android:padding="20dp"
+                    android:src="@drawable/ic_call_end"
+                    app:tint="#FFFFFF" />
+
+            </FrameLayout>
+
+            <!-- 免提按钮 -->
+            <FrameLayout
+                android:id="@+id/btnSpeakerContainer"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:layout_marginStart="48dp">
+
+                <ImageButton
+                    android:id="@+id/btnSpeaker"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/voice_call_button_secondary"
+                    android:contentDescription="免提"
+                    android:padding="16dp"
+                    android:src="@drawable/ic_speaker"
+                    app:tint="#FFFFFF" />
+
+            </FrameLayout>
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 加载中遮罩 -->
+    <FrameLayout
+        android:id="@+id/loadingOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#80000000"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ProgressBar
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:indeterminate="true"
+                android:indeterminateTint="#FFFFFF" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="正在连接..."
+                android:textColor="#FFFFFF"
+                android:textSize="16sp" />
+
+        </LinearLayout>
+
+    </FrameLayout>
+
+</FrameLayout>

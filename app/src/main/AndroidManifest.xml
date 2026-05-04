@@ -230,6 +230,13 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
+        <!-- Voice Call Activity (语音通话) -->
+        <activity
+            android:name=".ui.voicecall.VoiceCallActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chat.VoiceCall"
+            android:screenOrientation="portrait" />
+
     </application>
 
 </manifest>

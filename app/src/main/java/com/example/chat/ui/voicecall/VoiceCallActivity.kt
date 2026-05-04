@@ -1,0 +1,468 @@
+package com.example.chat.ui.voicecall
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat as AndroidAudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.view.animation.Animation
+import android.view.animation.ScaleAnimation
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import coil.load
+import com.example.chat.R
+import com.example.chat.core.role.BotRole
+import com.example.chat.core.session.SessionManager
+import com.example.chat.databinding.ActivityVoiceCallBinding
+import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
+import com.example.chat.infra.realtime.RealtimeState
+import com.example.chat.infra.realtime.RealtimeVoiceConfig
+import com.example.chat.infra.storage.SecureStorage
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import javax.inject.Inject
+
+/**
+ * 语音通话界面
+ * 类似于手机版豆包的打电话功能
+ */
+@AndroidEntryPoint
+class VoiceCallActivity : AppCompatActivity() {
+
+    companion object {
+        private const val TAG = "VoiceCallActivity"
+        const val EXTRA_ROLE_ID = "role_id"
+
+        // 音频录制参数
+        private const val SAMPLE_RATE = 16000
+        private const val CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_IN_MONO
+        private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
+    }
+
+    private lateinit var binding: ActivityVoiceCallBinding
+
+    @Inject
+    lateinit var sessionManager: SessionManager
+
+    @Inject
+    lateinit var realtimeVoiceService: DoubaoRealtimeVoiceService
+
+    @Inject
+    lateinit var secureStorage: SecureStorage
+
+    private var currentRole: BotRole? = null
+
+    // 音频录制
+    private var audioRecord: AudioRecord? = null
+    private var isRecording = false
+    private var recordingJob: Job? = null
+
+    // 通话计时
+    private var durationSeconds = 0
+    private var durationJob: Job? = null
+
+    // UI 动画
+    private var ringAnimation: ScaleAnimation? = null
+
+    // 状态
+    private var isMuted = false
+    private var isSpeakerOn = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityVoiceCallBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        // 获取角色信息
+        val roleId = intent.getStringExtra(EXTRA_ROLE_ID)
+        currentRole = if (roleId != null) {
+            sessionManager.listRoles().find { it.id == roleId }
+                ?: sessionManager.listOfficialAccounts().find { it.id == roleId }
+        } else {
+            sessionManager.getCurrentRole()
+        }
+
+        if (currentRole == null) {
+            Toast.makeText(this, "角色信息获取失败", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        setupUI()
+        observeState()
+
+        // 开始连接
+        startVoiceCall()
+    }
+
+    private fun setupUI() {
+        val role = currentRole ?: return
+
+        // 设置角色信息
+        binding.textRoleName.text = role.name
+
+        // 设置头像
+        val avatarPath = role.avatar
+        if (avatarPath != null) {
+            val avatarFile = File(avatarPath)
+            if (avatarFile.exists()) {
+                binding.imageAvatar.load(avatarFile) {
+                    crossfade(true)
+                    placeholder(R.drawable.ic_bot_avatar)
+                    error(R.drawable.ic_bot_avatar)
+                }
+                // 设置模糊背景
+                binding.imageBackground.load(avatarFile) {
+                    crossfade(true)
+                    transformations(
+                        coil.transform.RoundedCornersTransformation(0f)
+                    )
+                }
+            } else {
+                binding.imageAvatar.setImageResource(R.drawable.ic_bot_avatar)
+                binding.imageBackground.setImageResource(R.drawable.ic_bot_avatar)
+            }
+        } else {
+            binding.imageAvatar.setImageResource(R.drawable.ic_bot_avatar)
+            binding.imageBackground.setImageResource(R.drawable.ic_bot_avatar)
+        }
+
+        // 挂断按钮
+        binding.btnEndCall.setOnClickListener {
+            endCall()
+        }
+
+        // 静音按钮
+        binding.btnMute.setOnClickListener {
+            toggleMute()
+        }
+
+        // 免提按钮
+        binding.btnSpeaker.setOnClickListener {
+            toggleSpeaker()
+        }
+
+        // 返回键处理
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                endCall()
+            }
+        })
+    }
+
+    private fun observeState() {
+        lifecycleScope.launch {
+            realtimeVoiceService.state.collectLatest { state ->
+                Log.d(TAG, "State changed: $state")
+                updateUIForState(state)
+            }
+        }
+
+        lifecycleScope.launch {
+            realtimeVoiceService.asrText.collectLatest { text ->
+                binding.textAsrContent.text = text
+                binding.textAsrContent.isVisible = text.isNotEmpty()
+            }
+        }
+
+        lifecycleScope.launch {
+            realtimeVoiceService.chatText.collectLatest { text ->
+                binding.textChatContent.text = text
+                binding.textChatContent.isVisible = text.isNotEmpty()
+            }
+        }
+    }
+
+    private fun updateUIForState(state: RealtimeState) {
+        when (state) {
+            is RealtimeState.Idle -> {
+                binding.textCallStatus.text = "通话结束"
+                binding.loadingOverlay.visibility = View.GONE
+                stopDurationTimer()
+            }
+            is RealtimeState.Connecting -> {
+                binding.textCallStatus.text = "正在连接..."
+                binding.loadingOverlay.visibility = View.VISIBLE
+            }
+            is RealtimeState.Connected -> {
+                binding.textCallStatus.text = "已连接"
+                binding.loadingOverlay.visibility = View.GONE
+                startDurationTimer()
+                startAvatarAnimation()
+            }
+            is RealtimeState.UserSpeaking -> {
+                binding.textCallStatus.text = "正在说话..."
+                binding.loadingOverlay.visibility = View.GONE
+            }
+            is RealtimeState.AssistantSpeaking -> {
+                binding.textCallStatus.text = "正在回复..."
+                binding.loadingOverlay.visibility = View.GONE
+            }
+            is RealtimeState.Error -> {
+                binding.textCallStatus.text = "连接失败: ${state.message}"
+                binding.loadingOverlay.visibility = View.GONE
+                Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun startVoiceCall() {
+        // 检查权限
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        // 检查实时语音配置
+        val voiceConfig = secureStorage.getRealtimeVoiceConfig()
+        if (voiceConfig == null) {
+            Toast.makeText(this, "请先配置实时语音服务", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        val role = currentRole ?: return
+
+        // 构建实时语音配置
+        val config = RealtimeVoiceConfig(
+            voiceId = getVoiceIdForRole(role),
+            systemPrompt = role.promptTemplate.ifEmpty { "你是一个有帮助的AI助手。" }
+        )
+
+        lifecycleScope.launch {
+            val result = realtimeVoiceService.connect(config)
+            if (result.isSuccess) {
+                // 开始录音
+                startRecording()
+            } else {
+                Toast.makeText(
+                    this@VoiceCallActivity,
+                    "连接失败: ${result.exceptionOrNull()?.message}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                finish()
+            }
+        }
+    }
+
+    /**
+     * 获取角色的音色配置
+     */
+    private fun getVoiceIdForRole(role: BotRole): String {
+        // 默认使用 vv 音色（活泼灵动女声）
+        // 可以根据角色性格配置不同的音色
+        val ttsConfig = secureStorage.getDoubaoTTSConfig()
+        return ttsConfig?.voice ?: SecureStorage.VOICE_VV
+    }
+
+    /**
+     * 开始录音
+     */
+    private fun startRecording() {
+        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        if (bufferSize == AudioRecord.ERROR_BAD_VALUE || bufferSize == AudioRecord.ERROR) {
+            Log.e(TAG, "Invalid buffer size")
+            return
+        }
+
+        try {
+            audioRecord = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                CHANNEL_CONFIG,
+                AUDIO_FORMAT,
+                bufferSize * 2
+            )
+
+            if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioRecord not initialized")
+                return
+            }
+
+            audioRecord?.startRecording()
+            isRecording = true
+
+            recordingJob = lifecycleScope.launch {
+                val buffer = ByteArray(bufferSize)
+                while (isActive && isRecording) {
+                    val bytesRead = audioRecord?.read(buffer, 0, bufferSize) ?: -1
+                    if (bytesRead > 0) {
+                        val audioData = buffer.copyOf(bytesRead)
+                        realtimeVoiceService.sendAudio(audioData)
+                    }
+                }
+            }
+
+            Log.i(TAG, "Recording started")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Security exception: ${e.message}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start recording: ${e.message}")
+        }
+    }
+
+    /**
+     * 停止录音
+     */
+    private fun stopRecording() {
+        isRecording = false
+        recordingJob?.cancel()
+        recordingJob = null
+
+        try {
+            audioRecord?.stop()
+            audioRecord?.release()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error stopping recording: ${e.message}")
+        }
+        audioRecord = null
+    }
+
+    /**
+     * 开始通话计时
+     */
+    private fun startDurationTimer() {
+        binding.textDuration.visibility = View.VISIBLE
+        durationSeconds = 0
+
+        durationJob = lifecycleScope.launch {
+            while (isActive) {
+                updateDurationDisplay()
+                delay(1000)
+                durationSeconds++
+            }
+        }
+    }
+
+    /**
+     * 停止通话计时
+     */
+    private fun stopDurationTimer() {
+        durationJob?.cancel()
+        durationJob = null
+    }
+
+    /**
+     * 更新通话时长显示
+     */
+    private fun updateDurationDisplay() {
+        val minutes = durationSeconds / 60
+        val seconds = durationSeconds % 60
+        binding.textDuration.text = String.format("%02d:%02d", minutes, seconds)
+    }
+
+    /**
+     * 开始头像动画
+     */
+    private fun startAvatarAnimation() {
+        // 呼吸动画效果
+        ringAnimation = ScaleAnimation(
+            1f, 1.1f, 1f, 1.1f,
+            Animation.RELATIVE_TO_SELF, 0.5f,
+            Animation.RELATIVE_TO_SELF, 0.5f
+        ).apply {
+            duration = 1500
+            repeatCount = Animation.INFINITE
+            repeatMode = Animation.REVERSE
+        }
+        binding.avatarRing1.startAnimation(ringAnimation)
+
+        // 第二个圈延迟动画
+        val ringAnimation2 = ScaleAnimation(
+            1f, 1.15f, 1f, 1.15f,
+            Animation.RELATIVE_TO_SELF, 0.5f,
+            Animation.RELATIVE_TO_SELF, 0.5f
+        ).apply {
+            duration = 1800
+            repeatCount = Animation.INFINITE
+            repeatMode = Animation.REVERSE
+            startOffset = 300
+        }
+        binding.avatarRing2.startAnimation(ringAnimation2)
+    }
+
+    /**
+     * 停止头像动画
+     */
+    private fun stopAvatarAnimation() {
+        binding.avatarRing1.clearAnimation()
+        binding.avatarRing2.clearAnimation()
+    }
+
+    /**
+     * 切换静音
+     */
+    private fun toggleMute() {
+        isMuted = !isMuted
+        binding.btnMute.setImageResource(
+            if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic
+        )
+        binding.btnMuteContainer.alpha = if (isMuted) 0.5f else 1f
+
+        // 静音时不发送音频
+        if (isMuted) {
+            stopRecording()
+        } else {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+                startRecording()
+            }
+        }
+    }
+
+    /**
+     * 切换免提
+     */
+    private fun toggleSpeaker() {
+        isSpeakerOn = !isSpeakerOn
+        binding.btnSpeakerContainer.alpha = if (isSpeakerOn) 1f else 0.5f
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audioManager.isSpeakerphoneOn = isSpeakerOn
+    }
+
+    /**
+     * 结束通话
+     */
+    private fun endCall() {
+        stopRecording()
+        stopDurationTimer()
+        stopAvatarAnimation()
+
+        realtimeVoiceService.disconnect()
+
+        lifecycleScope.launch {
+            delay(300) // 等待动画完成
+            finish()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        stopRecording()
+        stopDurationTimer()
+        stopAvatarAnimation()
+
+        // 确保释放资源
+        if (realtimeVoiceService.state.value != RealtimeState.Idle) {
+            realtimeVoiceService.disconnect()
+        }
+    }
+}

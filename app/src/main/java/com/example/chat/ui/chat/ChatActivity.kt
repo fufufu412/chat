@@ -359,6 +359,16 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
         }
 
+        // Voice call button - start real-time voice call
+        binding.btnVoiceCall.setOnClickListener {
+            val roleId = viewModel.uiState.value.currentRole?.id
+            val intent = android.content.Intent(this, com.example.chat.ui.voicecall.VoiceCallActivity::class.java)
+            intent.putExtra(com.example.chat.ui.voicecall.VoiceCallActivity.EXTRA_ROLE_ID, roleId)
+            startActivity(intent)
+            // 添加过渡动画
+            overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
+        }
+
         // Menu button - removed, back key handles navigation
 
         // + button - toggle expand menu
