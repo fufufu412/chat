@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 内圈 - 渐变圆形 -->
+<!-- 错误状态 - 红色渐变 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
 
     <gradient
         android:angle="135"
-        android:startColor="#6366FF"
-        android:centerColor="#8B5CF6"
-        android:endColor="#A855F7"
+        android:startColor="#EF4444"
+        android:centerColor="#F87171"
+        android:endColor="#FCA5A5"
         android:type="linear" />
 
     <size
-        android:width="40dp"
-        android:height="40dp" />
+        android:width="48dp"
+        android:height="48dp" />
 </shape>

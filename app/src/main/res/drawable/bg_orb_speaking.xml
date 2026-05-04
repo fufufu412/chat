@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用户说话状态 - 青绿色渐变 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+
+    <gradient
+        android:angle="135"
+        android:startColor="#10B981"
+        android:centerColor="#34D399"
+        android:endColor="#6EE7B7"
+        android:type="linear" />
+
+    <size
+        android:width="48dp"
+        android:height="48dp" />
+</shape>

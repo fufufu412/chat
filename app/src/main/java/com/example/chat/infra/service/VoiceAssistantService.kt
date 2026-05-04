@@ -20,8 +20,10 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.animation.ValueAnimator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -486,23 +488,57 @@ class VoiceAssistantService : Service() {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.floating_voice_assistant, null)
 
-        view.findViewById<TextView>(R.id.textRoleName)?.text = config.roleName
+        view.findViewById<TextView>(R.id.textRoleName)?.text = "${config.roleName} · 语音助手"
 
-        view.findViewById<ImageView>(R.id.btnClose)?.setOnClickListener {
+        view.findViewById<FrameLayout>(R.id.btnClose)?.setOnClickListener {
             hideFloatingWindow()
             realtimeVoiceService.disconnect()
         }
 
-        view.findViewById<ImageView>(R.id.btnInterrupt)?.setOnClickListener {
+        view.findViewById<FrameLayout>(R.id.btnInterrupt)?.setOnClickListener {
             realtimeVoiceService.interrupt()
         }
 
+        // 启动脉冲动画
+        startOrbAnimation(view)
+
         return view
+    }
+
+    /**
+     * 启动球体脉冲动画
+     */
+    private var orbAnimator: ValueAnimator? = null
+
+    private fun startOrbAnimation(view: View) {
+        val orbPulse = view.findViewById<View>(R.id.orbPulse) ?: return
+
+        orbAnimator?.cancel()
+        orbAnimator = ValueAnimator.ofFloat(0.3f, 0.7f).apply {
+            duration = 1500
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+
+            addUpdateListener { animator ->
+                val scale = animator.animatedValue as Float
+                orbPulse.scaleX = scale + 0.5f
+                orbPulse.scaleY = scale + 0.5f
+                orbPulse.alpha = scale
+            }
+            start()
+        }
+    }
+
+    private fun stopOrbAnimation() {
+        orbAnimator?.cancel()
+        orbAnimator = null
     }
 
     private fun hideFloatingWindow() {
         if (!_isFloatingVisible.value) return
 
+        stopOrbAnimation()
         floatingView?.let {
             windowManager?.removeViewImmediate(it)
         }
@@ -563,23 +599,47 @@ class VoiceAssistantService : Service() {
         floatingView?.let { view ->
             val statusText = view.findViewById<TextView>(R.id.textStatus)
             val waveView = view.findViewById<FrameLayout>(R.id.waveContainer)
-            val interruptBtn = view.findViewById<ImageView>(R.id.btnInterrupt)
+            val interruptBtn = view.findViewById<FrameLayout>(R.id.btnInterrupt)
+            val textHint = view.findViewById<TextView>(R.id.textHint)
+            val orbMain = view.findViewById<View>(R.id.orbMain)
+            val orbPulse = view.findViewById<View>(R.id.orbPulse)
+            val iconStatus = view.findViewById<ImageView>(R.id.iconStatus)
 
             when (state) {
-                RealtimeState.Connected -> {
-                    statusText?.text = "正在听您说话..."
+                RealtimeState.Idle -> {
+                    statusText?.text = "准备就绪"
                     interruptBtn?.visibility = View.GONE
+                    textHint?.text = "说出你的问题"
+                    textHint?.visibility = View.VISIBLE
+                }
+                RealtimeState.Connected -> {
+                    statusText?.text = "正在聆听"
+                    interruptBtn?.visibility = View.GONE
+                    textHint?.text = "请说出你的问题"
+                    textHint?.visibility = View.VISIBLE
+                    // 蓝色状态
+                    orbMain?.setBackgroundResource(R.drawable.bg_orb_main)
                 }
                 RealtimeState.UserSpeaking -> {
-                    statusText?.text = "正在听您说话..."
+                    statusText?.text = "正在聆听"
                     waveView?.visibility = View.VISIBLE
+                    textHint?.visibility = View.GONE
+                    // 绿色状态 - 用户说话
+                    orbMain?.setBackgroundResource(R.drawable.bg_orb_speaking)
                 }
                 RealtimeState.AssistantSpeaking -> {
-                    statusText?.text = "正在回复..."
+                    statusText?.text = "正在回复"
                     interruptBtn?.visibility = View.VISIBLE
+                    textHint?.visibility = View.GONE
+                    // 紫色状态 - AI回复
+                    orbMain?.setBackgroundResource(R.drawable.bg_orb_replying)
                 }
                 is RealtimeState.Error -> {
-                    statusText?.text = "错误: ${state.message}"
+                    statusText?.text = "出错了"
+                    textHint?.text = state.message
+                    textHint?.visibility = View.VISIBLE
+                    // 红色状态 - 错误
+                    orbMain?.setBackgroundResource(R.drawable.bg_orb_error)
                 }
                 else -> {}
             }
@@ -588,21 +648,28 @@ class VoiceAssistantService : Service() {
 
     private fun updateFloatingASRText(text: String) {
         floatingView?.let { view ->
+            val container = view.findViewById<LinearLayout>(R.id.containerUserInput)
             val userInput = view.findViewById<TextView>(R.id.textUserInput)
             userInput?.text = text
-            userInput?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            container?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
         }
     }
 
     private fun updateFloatingChatText(text: String) {
         floatingView?.let { view ->
+            val container = view.findViewById<LinearLayout>(R.id.containerAssistantReply)
             val replyText = view.findViewById<TextView>(R.id.textAssistantReply)
             replyText?.text = text
-            replyText?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            container?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
         }
     }
 
     private fun updateFloatingError(message: String) {
-        floatingView?.findViewById<TextView>(R.id.textStatus)?.text = "错误: $message"
+        floatingView?.let { view ->
+            view.findViewById<TextView>(R.id.textStatus)?.text = "出错了"
+            view.findViewById<TextView>(R.id.textHint)?.text = message
+            view.findViewById<TextView>(R.id.textHint)?.visibility = View.VISIBLE
+            view.findViewById<View>(R.id.orbMain)?.setBackgroundResource(R.drawable.bg_orb_error)
+        }
     }
 }

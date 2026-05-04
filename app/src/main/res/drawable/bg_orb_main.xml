@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主球体 - 紫蓝渐变 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+
+    <gradient
+        android:angle="135"
+        android:startColor="#6366F1"
+        android:centerColor="#8B5CF6"
+        android:endColor="#A855F7"
+        android:type="linear" />
+
+    <size
+        android:width="48dp"
+        android:height="48dp" />
+</shape>

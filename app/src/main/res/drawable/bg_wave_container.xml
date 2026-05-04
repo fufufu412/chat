@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 声波容器背景 - 圆角灰色 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+
+    <solid android:color="#F9FAFB" />
+
+    <corners android:radius="20dp" />
+</shape>
