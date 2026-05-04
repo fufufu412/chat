@@ -34,6 +34,11 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.realtime.*
+import com.example.chat.infra.vad.SherpaVadService
+import com.example.chat.infra.vad.VadResult
+import com.example.chat.infra.vad.VadState
+import com.example.chat.infra.speaker.SherpaSpeakerService
+import com.example.chat.infra.speaker.SpeakerVerifyResult
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.infra.wakeword.WakeWordService
 import com.example.chat.ui.chat.ChatActivity
@@ -119,6 +124,12 @@ class VoiceAssistantService : Service() {
 
     @Inject
     lateinit var realtimeVoiceService: RealtimeVoiceService
+
+    @Inject
+    lateinit var vadService: SherpaVadService
+
+    @Inject
+    lateinit var speakerService: SherpaSpeakerService
 
     @Inject
     lateinit var roleManager: RoleManager
@@ -219,7 +230,15 @@ class VoiceAssistantService : Service() {
                 startForegroundWithNotification()
 
                 serviceScope.launch {
+                    // 预加载 VAD 服务
+                    vadService.start()
+
+                    // 预加载说话人识别服务
+                    speakerService.start()
+
+                    // 预加载唤醒词检测器
                     wakeWordService.startDetection()
+
                     // 预加载完成后，标记为准备好状态
                     isReadyToDetect.set(true)
                     Log.i(TAG, "唤醒词模型预加载完成，isReadyToDetect=true")
@@ -236,6 +255,13 @@ class VoiceAssistantService : Service() {
 
                 // 初始化唤醒词检测器
                 serviceScope.launch {
+                    // 初始化 VAD 服务
+                    vadService.start()
+
+                    // 初始化说话人识别服务
+                    speakerService.start()
+
+                    // 初始化唤醒词检测器
                     wakeWordService.startDetection()
 
                     // 初始化完成后，重置启动标志
@@ -289,6 +315,8 @@ class VoiceAssistantService : Service() {
         hideFloatingWindow()
         stopRecording()
         wakeWordService.release()
+        vadService.release()
+        speakerService.release()
         realtimeVoiceService.release()
         super.onDestroy()
     }
@@ -385,6 +413,13 @@ class VoiceAssistantService : Service() {
                 val buffer = ShortArray(actualBufferSize / 2)
                 var sendCount = 0
                 var feedCount = 0
+                var vadCount = 0
+
+                // VAD 状态跟踪
+                var lastVadSpeech = false
+                var speechBuffer = mutableListOf<ShortArray>()
+                var speechTotalLength = 0
+
                 Log.i(TAG, "录音循环开始, isInConversation=${isInConversation.get()}")
 
                 while (isActive && audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -394,10 +429,63 @@ class VoiceAssistantService : Service() {
                         // 1. 喂给唤醒词检测（如果不在对话中且在后台）
                         val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
                         if (shouldFeedWakeWord) {
-                            wakeWordService.feedAudio(buffer, readCount)
-                            feedCount++
-                            if (feedCount % 100 == 0) {
-                                Log.d(TAG, "已喂入唤醒词检测: $feedCount 次")
+                            // 先进行 VAD 检测，过滤静音
+                            val vadResult = vadService.feedAudio(buffer, readCount)
+                            vadCount++
+
+                            if (vadResult.isSpeech) {
+                                // 只有检测到语音时才喂给关键词检测器
+                                wakeWordService.feedAudio(buffer, readCount)
+                                feedCount++
+
+                                // 收集语音数据用于说话人验证
+                                if (!lastVadSpeech) {
+                                    // 语音开始，清空缓冲区
+                                    speechBuffer.clear()
+                                    speechTotalLength = 0
+                                }
+                                val copy = buffer.copyOf(readCount)
+                                speechBuffer.add(copy)
+                                speechTotalLength += readCount
+
+                                lastVadSpeech = true
+                            } else {
+                                if (lastVadSpeech && speechTotalLength >= 16000) {
+                                    // 语音结束，且有足够数据，进行说话人验证
+                                    val speechSamples = ShortArray(speechTotalLength)
+                                    var offset = 0
+                                    for (chunk in speechBuffer) {
+                                        System.arraycopy(chunk, 0, speechSamples, offset, chunk.size)
+                                        offset += chunk.size
+                                    }
+
+                                    // 检查是否启用说话人验证
+                                    if (secureStorage.speakerVerificationEnabled) {
+                                        val verifyResult = speakerService.verifyFromAudio(
+                                            speechSamples,
+                                            secureStorage.speakerVerificationUserId
+                                        )
+                                        Log.d(TAG, "说话人验证: isMatch=${verifyResult.isMatch}, " +
+                                            "matched=${verifyResult.matchedName}, sim=${verifyResult.similarity}")
+
+                                        // 如果验证失败，不触发唤醒
+                                        if (!verifyResult.isMatch) {
+                                            Log.i(TAG, "说话人验证失败，忽略唤醒")
+                                            // 重置关键词检测器状态
+                                            wakeWordService.stopDetection()
+                                            wakeWordService.startDetection()
+                                        }
+                                    }
+
+                                    // 清空缓冲区
+                                    speechBuffer.clear()
+                                    speechTotalLength = 0
+                                }
+                                lastVadSpeech = false
+                            }
+
+                            if (vadCount % 100 == 0) {
+                                Log.d(TAG, "VAD 检测: $vadCount 次, 语音喂入: $feedCount 次")
                             }
                         }
 

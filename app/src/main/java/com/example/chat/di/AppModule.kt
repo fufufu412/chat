@@ -74,6 +74,10 @@ import com.example.chat.infra.tts.DoubaoTTSService
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.infra.wakeword.WakeWordService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
+import com.example.chat.infra.vad.VadService
+import com.example.chat.infra.vad.SherpaVadService
+import com.example.chat.infra.speaker.SpeakerService
+import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.realtime.RealtimeVoiceService
 import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
 import com.google.gson.Gson
@@ -375,6 +379,23 @@ object AppModule {
         @ApplicationContext context: Context,
         secureStorage: SecureStorage
     ): WakeWordService = SherpaWakeWordService(context, secureStorage)
+
+    // ==================== VAD 服务 ====================
+
+    @Provides
+    @Singleton
+    fun provideVadService(
+        @ApplicationContext context: Context
+    ): VadService = SherpaVadService(context)
+
+    // ==================== 说话人识别服务 ====================
+
+    @Provides
+    @Singleton
+    fun provideSpeakerService(
+        @ApplicationContext context: Context,
+        secureStorage: SecureStorage
+    ): SpeakerService = SherpaSpeakerService(context, secureStorage)
 
     // ==================== 实时语音服务 ====================
 

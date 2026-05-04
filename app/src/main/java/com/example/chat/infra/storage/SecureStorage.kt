@@ -6,6 +6,7 @@ import androidx.security.crypto.*
 import com.google.gson.Gson
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.core.content.edit
 
 /**
  * Secure storage for sensitive data like API keys
@@ -315,6 +316,9 @@ class SecureStorage @Inject constructor(
         // 豆包实时语音大模型
         private const val KEY_REALTIME_VOICE_APP_ID = "realtime_voice_app_id"
         private const val KEY_REALTIME_VOICE_TOKEN = "realtime_voice_token"
+        private const val KEY_REGISTERED_SPEAKERS = "registered_speakers"
+        private const val KEY_SPEAKER_VERIFICATION_ENABLED = "speaker_verification_enabled"
+        private const val KEY_SPEAKER_VERIFICATION_USER_ID = "speaker_verification_user_id"
     }
 
     fun clearAll() {
@@ -361,6 +365,28 @@ class SecureStorage @Inject constructor(
     var wakeWordEnabled: Boolean
         get() = encryptedPrefs.getBoolean(KEY_WAKE_WORD_ENABLED, false)
         set(value) = encryptedPrefs.edit().putBoolean(KEY_WAKE_WORD_ENABLED, value).apply()
+
+    // ==================== 说话人识别配置 ====================
+
+    // 已注册说话人 JSON
+    private val KEY_REGISTERED_SPEAKERS = "registered_speakers"
+
+    fun saveRegisteredSpeakersJson(json: String) {
+        encryptedPrefs.edit().putString(KEY_REGISTERED_SPEAKERS, json).apply()
+    }
+
+    fun getRegisteredSpeakersJson(): String? =
+        encryptedPrefs.getString(KEY_REGISTERED_SPEAKERS, null)
+
+    // 说话人验证开关
+    var speakerVerificationEnabled: Boolean
+        get() = encryptedPrefs.getBoolean(KEY_SPEAKER_VERIFICATION_ENABLED, false)
+        set(value) = encryptedPrefs.edit { putBoolean(KEY_SPEAKER_VERIFICATION_ENABLED, value) }
+
+    // 指定验证的用户 ID (为空则验证所有已注册用户)
+    var speakerVerificationUserId: String?
+        get() = encryptedPrefs.getString(KEY_SPEAKER_VERIFICATION_USER_ID, null)
+        set(value) = encryptedPrefs.edit { putString(KEY_SPEAKER_VERIFICATION_USER_ID, value) }
 
     // ==================== 豆包实时语音大模型配置 ====================
 
