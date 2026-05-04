@@ -412,14 +412,22 @@ class VoiceCallActivity : AppCompatActivity() {
      * 开始通话计时
      */
     private fun startDurationTimer() {
+        // 淡入动画
         binding.textDuration.visibility = View.VISIBLE
+        binding.textDuration.alpha = 0f
+        binding.textDuration.animate()
+            .alpha(1f)
+            .setDuration(300)
+            .start()
+
         durationSeconds = 0
+        updateDurationDisplay()
 
         durationJob = lifecycleScope.launch {
             while (isActive) {
-                updateDurationDisplay()
                 delay(1000)
                 durationSeconds++
+                updateDurationDisplay()
             }
         }
     }
@@ -438,7 +446,8 @@ class VoiceCallActivity : AppCompatActivity() {
     private fun updateDurationDisplay() {
         val minutes = durationSeconds / 60
         val seconds = durationSeconds % 60
-        binding.textDuration.text = String.format("%02d:%02d", minutes, seconds)
+        val timeText = String.format("%02d:%02d", minutes, seconds)
+        binding.textDuration.text = timeText
     }
 
     /**
@@ -505,27 +514,78 @@ class VoiceCallActivity : AppCompatActivity() {
      */
     private fun toggleSpeaker() {
         isSpeakerOn = !isSpeakerOn
+
+        // 切换图标显示
+        binding.btnSpeaker.setImageResource(
+            if (isSpeakerOn) R.drawable.ic_speaker else R.drawable.ic_speaker_off
+        )
         binding.btnSpeakerContainer.alpha = if (isSpeakerOn) 1f else 0.5f
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         audioManager.isSpeakerphoneOn = isSpeakerOn
+
+        Log.i(TAG, "免提模式: $isSpeakerOn")
     }
 
     /**
      * 结束通话
      */
     private fun endCall() {
+        // 更新状态显示
+        binding.textCallStatus.text = "通话结束"
+        binding.textDuration.visibility = View.GONE
+
+        // 停止所有服务
         stopRecording()
         stopDurationTimer()
         stopAvatarAnimation()
 
+        // 断开连接
         realtimeVoiceService.disconnect()
 
+        // 播放挂断涟漪动画
+        playEndCallAnimation()
+
         lifecycleScope.launch {
-            delay(300) // 等待动画完成
+            delay(600) // 等待动画完成
             finish()
         }
+    }
+
+    /**
+     * 播放挂断动画
+     */
+    private fun playEndCallAnimation() {
+        // 涟漪扩散动画
+        binding.endCallRipple.animate()
+            .alpha(0.5f)
+            .scaleX(1.5f)
+            .scaleY(1.5f)
+            .setDuration(200)
+            .withEndAction {
+                binding.endCallRipple.animate()
+                    .alpha(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(200)
+                    .start()
+            }
+            .start()
+
+        // 按钮缩放动画
+        binding.btnEndCall.animate()
+            .scaleX(0.9f)
+            .scaleY(0.9f)
+            .setDuration(100)
+            .withEndAction {
+                binding.btnEndCall.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(100)
+                    .start()
+            }
+            .start()
     }
 
     override fun onDestroy() {

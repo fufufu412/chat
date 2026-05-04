@@ -182,6 +182,15 @@
                 android:layout_width="80dp"
                 android:layout_height="80dp">
 
+                <!-- 涟漪动画圈 -->
+                <View
+                    android:id="@+id/endCallRipple"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/voice_call_button_end"
+                    android:alpha="0" />
+
                 <ImageButton
                     android:id="@+id/btnEndCall"
                     android:layout_width="64dp"
