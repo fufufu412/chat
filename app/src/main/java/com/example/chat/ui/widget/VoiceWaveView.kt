@@ -8,8 +8,8 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.example.chat.R
-import kotlin.math.sin
-import kotlin.random.Random
+import kotlin.math.*
+import kotlin.random.*
 
 /**
  * 声波动画视图

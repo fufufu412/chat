@@ -218,6 +218,12 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
+        <!-- Message Log Activity (消息日志) -->
+        <activity
+            android:name=".ui.log.MessageLogActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
     </application>
 
 </manifest>

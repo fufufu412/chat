@@ -54,6 +54,9 @@ android {
 }
 
 dependencies {
+    // Kotlin Standard Library
+    implementation(kotlin("stdlib"))
+
     // Android Core
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
