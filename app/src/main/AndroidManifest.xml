@@ -200,12 +200,6 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
-        <!-- Message Log Activity -->
-        <activity
-            android:name=".ui.log.MessageLogActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.chat.ChatActivity" />
-
         <!-- Device Info Activity -->
         <activity
             android:name=".ui.settings.DeviceInfoActivity"

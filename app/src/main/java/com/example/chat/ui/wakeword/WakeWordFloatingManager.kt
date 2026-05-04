@@ -2,7 +2,6 @@ package com.example.chat.ui.wakeword
 
 import android.app.Dialog
 import android.content.Context
-import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -34,7 +33,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class WakeWordFloatingManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @ApplicationContext private val appContext: Context,
     private val secureStorage: SecureStorage,
     private val roleManager: RoleManager
 ) {
@@ -49,15 +48,13 @@ class WakeWordFloatingManager @Inject constructor(
 
     /**
      * 显示唤醒词管理弹窗
+     * @param context 必须是 Activity Context，用于正确应用主题
      */
-    fun show() {
+    fun show(context: Context) {
         if (manageDialog?.isShowing == true) return
 
-        // 创建带主题的 Context
-        val themedContext = ContextThemeWrapper(context, R.style.Theme_Chat)
-
         manageDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
-            val view = LayoutInflater.from(themedContext).inflate(R.layout.dialog_wake_word_manage, null)
+            val view = LayoutInflater.from(context).inflate(R.layout.dialog_wake_word_manage, null)
             setContentView(view)
 
             window?.setLayout(
@@ -74,7 +71,7 @@ class WakeWordFloatingManager @Inject constructor(
 
             // 添加按钮
             view.findViewById<TextView>(R.id.btnAdd).setOnClickListener {
-                showConfigDialog()
+                showConfigDialog(context)
             }
 
             // 加载数据
@@ -112,7 +109,7 @@ class WakeWordFloatingManager @Inject constructor(
     private fun updateRecyclerView(view: View) {
         val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerView)
         recyclerView?.apply {
-            layoutManager = LinearLayoutManager(context)
+            layoutManager = LinearLayoutManager(appContext)
             adapter = WakeWordAdapter()
         }
     }
@@ -125,14 +122,11 @@ class WakeWordFloatingManager @Inject constructor(
     /**
      * 显示配置对话框
      */
-    private fun showConfigDialog(editConfig: WakeWordConfig? = null) {
+    private fun showConfigDialog(context: Context, editConfig: WakeWordConfig? = null) {
         configDialog?.dismiss()
 
-        // 创建带主题的 Context
-        val themedContext = ContextThemeWrapper(context, R.style.Theme_Chat)
-
         configDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
-            val view = LayoutInflater.from(themedContext).inflate(R.layout.dialog_wake_word_config_new, null)
+            val view = LayoutInflater.from(context).inflate(R.layout.dialog_wake_word_config_new, null)
             setContentView(view)
 
             window?.setLayout(
@@ -304,17 +298,17 @@ class WakeWordFloatingManager @Inject constructor(
     }
 
     private fun startVoiceAssistantService() {
-        val intent = android.content.Intent(context, VoiceAssistantService::class.java).apply {
+        val intent = android.content.Intent(appContext, VoiceAssistantService::class.java).apply {
             action = VoiceAssistantService.ACTION_START
         }
-        context.startForegroundService(intent)
+        appContext.startForegroundService(intent)
     }
 
     private fun stopVoiceAssistantService() {
-        val intent = android.content.Intent(context, VoiceAssistantService::class.java).apply {
+        val intent = android.content.Intent(appContext, VoiceAssistantService::class.java).apply {
             action = VoiceAssistantService.ACTION_STOP
         }
-        context.startService(intent)
+        appContext.startService(intent)
     }
 
     /**
@@ -369,7 +363,9 @@ class WakeWordFloatingManager @Inject constructor(
 
             // 编辑按钮
             itemView.findViewById<TextView>(R.id.btnEdit).setOnClickListener {
-                showConfigDialog(config)
+                manageDialog?.context?.let { ctx ->
+                    showConfigDialog(ctx, config)
+                }
             }
 
             // 删除按钮

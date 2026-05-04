@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MIKU 悬浮球外层光晕 - Siri 风格柔和扩散 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+
+    <gradient
+        android:type="radial"
+        android:gradientRadius="44dp"
+        android:startColor="#206366F1"
+        android:centerColor="#106366F1"
+        android:endColor="#006366F1" />
+</shape>

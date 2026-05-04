@@ -405,7 +405,7 @@ class SettingsActivity : AppCompatActivity() {
 
             // Manage Wake Words - 使用悬浮窗
             btnManageWakeWords.setOnClickListener {
-                wakeWordFloatingManager.show()
+                wakeWordFloatingManager.show(this@SettingsActivity)
             }
 
             // Max Recursions selection
