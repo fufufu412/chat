@@ -1,6 +1,7 @@
 package com.example.chat.ui.wakeword
 
 import android.app.Dialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -19,6 +20,7 @@ import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.databinding.ActivityWakeWordManageBinding
 import com.example.chat.databinding.DialogWakeWordConfigBinding
 import com.example.chat.databinding.ItemWakeWordBinding
+import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dagger.hilt.android.AndroidEntryPoint
@@ -187,6 +189,12 @@ class WakeWordManageActivity : AppCompatActivity() {
 
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
         updateRecyclerView()
+
+        // 如果有启用的配置，自动启动语音助手服务
+        val hasEnabled = wakeWordConfigs.any { it.enabled }
+        if (hasEnabled) {
+            startVoiceAssistantService()
+        }
     }
 
     /**
@@ -196,6 +204,12 @@ class WakeWordManageActivity : AppCompatActivity() {
         wakeWordConfigs.remove(config)
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
         updateRecyclerView()
+
+        // 如果没有启用的配置，停止服务
+        val hasEnabled = wakeWordConfigs.any { it.enabled }
+        if (!hasEnabled) {
+            stopVoiceAssistantService()
+        }
     }
 
     /**
@@ -207,6 +221,28 @@ class WakeWordManageActivity : AppCompatActivity() {
             wakeWordConfigs[index] = config.copy(enabled = enabled)
             secureStorage.storeWakeWordConfigs(wakeWordConfigs)
         }
+
+        // 根据是否有启用的配置来启动/停止服务
+        val hasEnabled = wakeWordConfigs.any { it.enabled }
+        if (hasEnabled) {
+            startVoiceAssistantService()
+        } else {
+            stopVoiceAssistantService()
+        }
+    }
+
+    private fun startVoiceAssistantService() {
+        val intent = Intent(this, VoiceAssistantService::class.java).apply {
+            action = VoiceAssistantService.ACTION_START
+        }
+        startForegroundService(intent)
+    }
+
+    private fun stopVoiceAssistantService() {
+        val intent = Intent(this, VoiceAssistantService::class.java).apply {
+            action = VoiceAssistantService.ACTION_STOP
+        }
+        startService(intent)
     }
 
     /**

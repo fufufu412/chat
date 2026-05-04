@@ -1,6 +1,0 @@
-{
-  "status": "healthy",
-  "service": "memory-service",
-  "version": "1.1.0",
-  "redis": "connected"
-}

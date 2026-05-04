@@ -29,6 +29,12 @@ interface WakeWordService {
     fun stopDetection()
 
     /**
+     * 喂入音频数据进行检测
+     * 由外部统一管理 AudioRecord 时调用
+     */
+    fun feedAudio(samples: ShortArray, length: Int)
+
+    /**
      * 更新唤醒词配置列表
      */
     fun updateConfigs(configs: List<WakeWordConfig>)

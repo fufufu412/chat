@@ -107,6 +107,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
 
+    // Java-WebSocket for realtime voice
+    implementation(libs.java.websocket)
+
     // Retrofit for V2 Memory API
     implementation(libs.retrofit)
     implementation("com.squareup.retrofit2:converter-gson:${libs.versions.retrofit.get()}")
@@ -116,6 +119,9 @@ dependencies {
 
     // Gson
     implementation(libs.gson)
+
+    // Sherpa-onnx for wake word detection
+    implementation(files("libs/sherpa-onnx-1.12.18.aar"))
 
     // 高德地图定位 SDK (Maven 方式，需要同时引入基础库)
     implementation("com.amap.api:3dmap:9.0.0")

@@ -1,24 +1,31 @@
 package com.example.chat.infra.wakeword
 
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
+import android.util.Log
+import com.example.chat.core.wakeword.PresetKeyword
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.storage.SecureStorage
-import kotlinx.coroutines.*
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotterResult
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.FileNotFoundException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * 基于 Sherpa-onnx 的唤醒词检测服务实现
  *
- * 注意：此实现为框架代码，需要集成 Sherpa-onnx Android SDK 后才能完整工作
- * Sherpa-onnx SDK 地址：https://github.com/k2-fsa/sherpa-onnx
+ * 使用 stream + decode 模式
+ * 音频数据由外部提供（VoiceAssistantService 统一管理 AudioRecord）
  */
 @Singleton
 class SherpaWakeWordService @Inject constructor(
@@ -29,8 +36,6 @@ class SherpaWakeWordService @Inject constructor(
     companion object {
         private const val TAG = "SherpaWakeWord"
         private const val SAMPLE_RATE = 16000
-        private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
-        private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
     }
 
     private val _state = MutableStateFlow<WakeWordState>(WakeWordState.Idle)
@@ -39,143 +44,241 @@ class SherpaWakeWordService @Inject constructor(
     private val _isRunning = MutableStateFlow(false)
     override val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
-    private var audioRecord: AudioRecord? = null
-    private var recordingJob: Job? = null
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
     private var configs: List<WakeWordConfig> = emptyList()
+    private var modelManager: SherpaModelManager = SherpaModelManager(context)
 
-    // Sherpa KeywordSpotter (需要集成 Sherpa-onnx SDK)
-    // private var keywordSpotter: KeywordSpotter? = null
+    // Sherpa-onnx KeywordSpotter
+    private var keywordSpotter: KeywordSpotter? = null
+    private var keywordStream: OnlineStream? = null
 
-    override suspend fun startDetection(): Result<Unit> = withContext(Dispatchers.IO) {
+    // 解码节流
+    private var lastDecodeTime = 0L
+    private var cooldownUntil = 0L
+
+    /**
+     * 初始化检测器（不启动录音，只初始化模型）
+     */
+    override suspend fun startDetection(): Result<Unit> {
+        Log.i(TAG, "startDetection: 初始化唤醒词检测器")
+
         if (_isRunning.value) {
-            return@withContext Result.success(Unit)
+            Log.w(TAG, "检测器已在运行")
+            return Result.success(Unit)
         }
 
         try {
-            // 检查是否有配置的唤醒词
+            // 获取配置
             val savedConfigs = secureStorage.getWakeWordConfigs()
             if (savedConfigs.isEmpty()) {
-                return@withContext Result.failure(IllegalStateException("没有配置唤醒词"))
+                return Result.failure(IllegalStateException("没有配置唤醒词"))
             }
+
+            val enabledConfigs = savedConfigs.filter { it.enabled }
+            if (enabledConfigs.isEmpty()) {
+                return Result.failure(IllegalStateException("没有启用的唤醒词"))
+            }
+
             updateConfigs(savedConfigs)
 
-            // 初始化 Sherpa KeywordSpotter
-            initializeKeywordSpotter()
+            // 准备模型
+            _state.value = WakeWordState.Loading("正在加载模型...")
 
-            // 开始录音循环
-            startRecordingLoop()
+            val modelDir = modelManager.prepareModel()
+            if (modelDir == null) {
+                _state.value = WakeWordState.Error("模型文件不存在")
+                return Result.failure(IllegalStateException("模型文件不存在"))
+            }
+
+            // 初始化 KeywordSpotter
+            val initResult = initializeKeywordSpotter(modelDir, enabledConfigs)
+            if (initResult.isFailure) {
+                _state.value = WakeWordState.Error(initResult.exceptionOrNull()?.message ?: "初始化失败")
+                return initResult
+            }
 
             _isRunning.value = true
             _state.value = WakeWordState.Listening
 
+            Log.i(TAG, "唤醒词检测器初始化成功")
             Result.success(Unit)
         } catch (e: Exception) {
-            _state.value = WakeWordState.Error(e.message ?: "启动失败")
+            Log.e(TAG, "初始化失败", e)
+            _state.value = WakeWordState.Error(e.message ?: "初始化失败")
+            Result.failure(e)
+        }
+
+        return Result.success(Unit)
+    }
+
+    /**
+     * 初始化 Sherpa-onnx KeywordSpotter
+     */
+    private fun initializeKeywordSpotter(modelDir: File, configs: List<WakeWordConfig>): Result<Unit> {
+        return try {
+            val keywordsFile = modelManager.getKeywordsFile()
+
+            // 模型文件路径
+            val encoderPath = File(modelDir, "encoder-epoch-12-avg-2-chunk-16-left-64.onnx").absolutePath
+            val decoderPath = File(modelDir, "decoder-epoch-12-avg-2-chunk-16-left-64.onnx").absolutePath
+            val joinerPath = File(modelDir, "joiner-epoch-12-avg-2-chunk-16-left-64.onnx").absolutePath
+            val tokensPath = File(modelDir, "tokens.txt").absolutePath
+
+            Log.d(TAG, "模型路径: encoder=$encoderPath")
+            Log.d(TAG, "关键词文件: ${keywordsFile.absolutePath}")
+
+            // 检查文件
+            if (!File(encoderPath).exists()) return Result.failure(FileNotFoundException("encoder 不存在"))
+            if (!File(decoderPath).exists()) return Result.failure(FileNotFoundException("decoder 不存在"))
+            if (!File(joinerPath).exists()) return Result.failure(FileNotFoundException("joiner 不存在"))
+            if (!File(tokensPath).exists()) return Result.failure(FileNotFoundException("tokens 不存在"))
+            if (!keywordsFile.exists()) return Result.failure(FileNotFoundException("keywords 不存在"))
+
+            // FeatureConfig
+            val featConfig = FeatureConfig(
+                sampleRate = SAMPLE_RATE,
+                featureDim = 80,
+                dither = 0.0f
+            )
+
+            // OnlineTransducerModelConfig
+            val transducerConfig = OnlineTransducerModelConfig(
+                encoder = encoderPath,
+                decoder = decoderPath,
+                joiner = joinerPath
+            )
+
+            // OnlineModelConfig
+            val modelConfig = OnlineModelConfig()
+            modelConfig.transducer = transducerConfig
+            modelConfig.tokens = tokensPath
+            modelConfig.numThreads = 2
+            modelConfig.debug = true
+            modelConfig.provider = "cpu"
+            modelConfig.modelType = "zipformer2"
+
+            // KeywordSpotterConfig
+            val kwsConfig = KeywordSpotterConfig(
+                featConfig = featConfig,
+                modelConfig = modelConfig,
+                maxActivePaths = 4,
+                keywordsFile = keywordsFile.absolutePath,
+                keywordsScore = 1.5f,
+                keywordsThreshold = 0.25f,
+                numTrailingBlanks = 2
+            )
+
+            // 创建 KeywordSpotter
+            keywordSpotter = KeywordSpotter(
+                assetManager = null,
+                config = kwsConfig
+            )
+
+            // 创建音频流
+            keywordStream = keywordSpotter?.createStream("")
+
+            if (keywordStream == null) {
+                return Result.failure(IllegalStateException("创建 OnlineStream 失败"))
+            }
+
+            Log.i(TAG, "KeywordSpotter 初始化成功")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e(TAG, "KeywordSpotter 初始化失败", e)
             Result.failure(e)
         }
     }
 
     /**
-     * 初始化 Sherpa-onnx KeywordSpotter
-     *
-     * 实际实现需要：
-     * 1. 从 assets 复制模型文件到本地
-     * 2. 创建 KeywordSpotterConfig
-     * 3. 根据配置的唤醒词生成 keywords.txt
+     * 喂入音频数据进行检测
+     * 由 VoiceAssistantService 调用
      */
-    private fun initializeKeywordSpotter() {
-        // TODO: 集成 Sherpa-onnx SDK
-        // 模型文件：sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01
-
-        /*
-        val modelDir = copyModelAssets()
-        val keywordsFile = generateKeywordsFile()
-
-        val config = KeywordSpotterConfig(
-            encoder = "$modelDir/encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-            decoder = "$modelDir/decoder-epoch-12-avg-2-chunk-16.onnx",
-            joiner = "$modelDir/joiner-epoch-12-avg-2-chunk-16.onnx",
-            tokens = "$modelDir/tokens.txt",
-            keywords = keywordsFile
-        )
-
-        keywordSpotter = KeywordSpotter.create(config)
-        */
-    }
-
-    /**
-     * 生成自定义关键词文件
-     */
-    private fun generateKeywordsFile(): String {
-        val keywords = configs.filter { it.enabled }.map { it.keyword }
-        val file = context.filesDir.resolve("custom_keywords.txt")
-        file.writeText(keywords.joinToString("\n"))
-        return file.absolutePath
-    }
-
-    /**
-     * 开始录音循环
-     */
-    private fun startRecordingLoop() {
-        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        val actualBufferSize = bufferSize * 2
-
-        audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            CHANNEL_CONFIG,
-            AUDIO_FORMAT,
-            actualBufferSize
-        )
-
-        if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-            throw IllegalStateException("AudioRecord 初始化失败")
+    override fun feedAudio(samples: ShortArray, length: Int) {
+        if (!_isRunning.value) {
+            Log.w(TAG, "feedAudio: 检测器未运行, isRunning=${_isRunning.value}")
+            return
         }
 
-        audioRecord?.startRecording()
+        val stream = keywordStream
+        if (stream == null) {
+            Log.w(TAG, "feedAudio: keywordStream 为空")
+            return
+        }
 
-        recordingJob = scope.launch {
-            val buffer = ShortArray(actualBufferSize / 2)
+        val spotter = keywordSpotter
+        if (spotter == null) {
+            Log.w(TAG, "feedAudio: keywordSpotter 为空")
+            return
+        }
 
-            while (_isRunning.value && isActive) {
-                val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                if (readCount > 0) {
-                    // 检测关键词
-                    detectKeyword(buffer, readCount)
+        try {
+            // ShortArray -> FloatArray
+            val floatSamples = FloatArray(length)
+            for (i in 0 until length) {
+                floatSamples[i] = samples[i] / 32768.0f
+            }
+
+            // 喂入音频
+            stream.acceptWaveform(floatSamples, SAMPLE_RATE)
+
+            // 节流：控制解码频率（100ms 一次）
+            val now = System.currentTimeMillis()
+            if (now - lastDecodeTime < 100) return
+            lastDecodeTime = now
+
+            // 冷却期：检测后 1 秒内不检测
+            if (now < cooldownUntil) return
+
+            // 只在 isReady=true 时解码
+            if (!spotter.isReady(stream)) return
+
+            spotter.decode(stream)
+
+            val result: KeywordSpotterResult = spotter.getResult(stream)
+            val keyword = result.keyword
+
+            if (keyword.isNotEmpty()) {
+                Log.i(TAG, "检测到关键词: '$keyword'")
+
+                // 匹配配置
+                val matchedConfig = findMatchingConfig(keyword)
+                if (matchedConfig != null) {
+                    Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
+                    _state.value = WakeWordState.Detected(matchedConfig)
+
+                    // 重置流
+                    spotter.reset(stream)
+
+                    // 冷却 1 秒，防止连续触发
+                    cooldownUntil = now + 1000
                 }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "音频处理错误", e)
         }
     }
 
     /**
-     * 使用 Sherpa-onnx 检测关键词
+     * 查找匹配的唤醒词配置
      */
-    private fun detectKeyword(samples: ShortArray, length: Int) {
-        // TODO: 集成 Sherpa-onnx SDK
-        /*
-        val result = keywordSpotter?.detect(samples, length)
-        if (result != null && result.isDetected) {
-            val keyword = result.keyword
-            val matchedConfig = configs.find { it.keyword == keyword && it.enabled }
-            if (matchedConfig != null) {
-                _state.value = WakeWordState.Detected(matchedConfig)
-            }
-        }
-        */
+    private fun findMatchingConfig(detectedKeyword: String): WakeWordConfig? {
+        // 精确匹配
+        val exactMatch = configs.find { it.enabled && it.keyword == detectedKeyword }
+        if (exactMatch != null) return exactMatch
 
-        // 模拟检测（用于开发测试）
-        // 实际使用时移除此代码
+        // 提取中文部分（模型可能返回 "拼音@中文" 格式）
+        if (detectedKeyword.contains("@")) {
+            val chinesePart = detectedKeyword.substringAfter("@")
+            return configs.find { it.enabled && it.keyword == chinesePart }
+        }
+
+        return null
     }
 
     override fun stopDetection() {
-        recordingJob?.cancel()
-        recordingJob = null
+        Log.i(TAG, "停止唤醒词检测")
 
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
+        keywordStream?.release()
+        keywordStream = null
 
         _isRunning.value = false
         _state.value = WakeWordState.Idle
@@ -183,23 +286,12 @@ class SherpaWakeWordService @Inject constructor(
 
     override fun updateConfigs(configs: List<WakeWordConfig>) {
         this.configs = configs.filter { it.enabled }
-
-        // 如果正在运行，需要重新初始化 KeywordSpotter
-        if (_isRunning.value) {
-            stopDetection()
-            scope.launch {
-                initializeKeywordSpotter()
-                startRecordingLoop()
-                _isRunning.value = true
-                _state.value = WakeWordState.Listening
-            }
-        }
     }
 
     override fun release() {
+        Log.i(TAG, "release")
         stopDetection()
-        // keywordSpotter?.release()
-        // keywordSpotter = null
-        scope.cancel()
+        keywordSpotter?.release()
+        keywordSpotter = null
     }
 }

@@ -2,282 +2,402 @@ package com.example.chat.infra.realtime
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.UUID
 
 /**
- * 豆包实时语音大模型二进制协议编解码
- *
- * 消息头格式：
- * | 字节 0 | 字节 1-2 | 字节 3-6 | 字节 7-... |
- * | 版本  | 消息类型 | 序列号   | Payload    |
+ * 豆包实时语音对话协议
+ * 参考 Java 示例实现
  */
 object RealtimeProtocol {
 
-    private const val VERSION: Byte = 0x01
     private val gson = Gson()
 
-    // ==================== 消息类型常量 ====================
+    // 消息类型
+    enum class MsgType(val value: Int) {
+        INVALID(0),
+        FULL_CLIENT(1),
+        AUDIO_ONLY_CLIENT(2),
+        FULL_SERVER(9),
+        AUDIO_ONLY_SERVER(11),
+        FRONT_END_RESULT_SERVER(12),
+        ERROR(15);
 
-    /** 客户端 -> 服务端：初始化会话 */
-    const val TYPE_START_SESSION: Short = 0x0001
-
-    /** 客户端 -> 服务端：发送音频数据 */
-    const val TYPE_TASK_REQUEST: Short = 0x0002
-
-    /** 客户端 -> 服务端：打断 */
-    const val TYPE_INTERRUPT: Short = 0x0003
-
-    /** 客户端 -> 服务端：结束会话 */
-    const val TYPE_END_SESSION: Short = 0x0004
-
-    /** 服务端 -> 客户端：语音识别结果 */
-    const val TYPE_ASR_INFO: Short = 0x0101
-
-    /** 服务端 -> 客户端：大模型回复 */
-    const val TYPE_CHAT_INFO: Short = 0x0102
-
-    /** 服务端 -> 客户端：语音合成音频 */
-    const val TYPE_TTS_INFO: Short = 0x0103
-
-    /** 服务端 -> 客户端：会话结束 */
-    const val TYPE_SESSION_ENDED: Short = 0x0104
-
-    /** 服务端 -> 客户端：错误 */
-    const val TYPE_ERROR: Short = 0x01FF
-
-    // ==================== 序列号生成 ====================
-
-    private var sequenceNumber: Int = 0
-
-    private fun nextSequenceNumber(): Int {
-        return sequenceNumber++.also {
-            if (it >= Int.MAX_VALUE - 1) {
-                sequenceNumber = 0
+        companion object {
+            fun fromBits(bits: Int): MsgType {
+                return entries.find { it.value == bits } ?: INVALID
             }
         }
     }
 
-    // ==================== 编码方法 ====================
+    // 消息类型标志位
+    const val MSG_TYPE_FLAG_NO_SEQ = 0
+    const val MSG_TYPE_FLAG_POSITIVE_SEQ = 0b1
+    const val MSG_TYPE_FLAG_LAST_NO_SEQ = 0b10
+    const val MSG_TYPE_FLAG_NEGATIVE_SEQ = 0b11
+    const val MSG_TYPE_FLAG_WITH_EVENT = 0b100
+
+    // 版本和头部大小
+    const val VERSION_1 = 0x10
+    const val HEADER_SIZE_4 = 0x1
+
+    // 序列化方法
+    const val SERIALIZATION_RAW = 0
+    const val SERIALIZATION_JSON = 0b1 shl 4
+
+    // 压缩方法
+    const val COMPRESSION_NONE = 0
+
+    // 事件类型
+    object Event {
+        const val START_CONNECTION = 1
+        const val START_SESSION = 100
+        const val SESSION_STARTED = 150
+        const val FINISH_SESSION = 102
+        const val SAY_HELLO = 300
+        const val AUDIO_DATA = 200
+        const val CHAT_TEXT_QUERY = 501
+        const val SESSION_END = 359
+    }
+
+    data class Message(
+        var type: MsgType = MsgType.INVALID,
+        var typeFlag: Int = 0,
+        var event: Int = 0,
+        var sessionId: String = "",
+        var connectId: String = "",
+        var sequence: Int = 0,
+        var errorCode: Long = 0,
+        var payload: ByteArray? = null
+    )
 
     /**
-     * 编码 StartSession 事件
+     * 序列化消息
      */
-    fun encodeStartSession(
-        modelId: String,
-        voiceId: String?,
-        systemPrompt: String?,
-        inputFormat: AudioFormat,
-        outputFormat: AudioFormat,
-        vadMode: String = "server_vad",
-        temperature: Float = 0.7f
-    ): ByteArray {
-        val payload = JsonObject().apply {
-            addProperty("model", modelId)
-            voiceId?.let { addProperty("voice", it) }
-            systemPrompt?.let { addProperty("system_prompt", it) }
-            addProperty("temperature", temperature)
+    fun marshal(msg: Message): ByteArray {
+        val baos = ByteArrayOutputStream()
+        val dos = DataOutputStream(baos)
 
-            add("input_audio", JsonObject().apply {
-                addProperty("format", inputFormat.codec)
-                addProperty("sample_rate", inputFormat.sampleRate)
-                addProperty("channels", inputFormat.channels)
-                addProperty("bit_depth", inputFormat.bitDepth)
-            })
+        // 构建头部
+        val versionAndHeaderSize = VERSION_1 or HEADER_SIZE_4
+        dos.writeByte(versionAndHeaderSize)
 
-            add("output_audio", JsonObject().apply {
-                addProperty("format", outputFormat.codec)
-                addProperty("sample_rate", outputFormat.sampleRate)
-                addProperty("channels", outputFormat.channels)
-                addProperty("bit_depth", outputFormat.bitDepth)
-            })
+        // 消息类型和标志
+        val typeAndFlag = (msg.type.value shl 4) or (msg.typeFlag and 0x0F)
+        dos.writeByte(typeAndFlag)
 
-            add("vad", JsonObject().apply {
-                addProperty("mode", vadMode)
-            })
+        // 序列化和压缩
+        val serializationAndCompression = SERIALIZATION_JSON or COMPRESSION_NONE
+        dos.writeByte(serializationAndCompression)
+
+        // 保留字节
+        dos.writeByte(0)
+
+        // 事件ID
+        if (containsEvent(msg.typeFlag)) {
+            dos.writeInt(msg.event)
         }
 
-        return encodeMessage(TYPE_START_SESSION, gson.toJson(payload).toByteArray())
-    }
+        // 会话ID
+        if (shouldWriteSessionId(msg)) {
+            val sessionIdBytes = msg.sessionId.toByteArray(Charsets.UTF_8)
+            dos.writeInt(sessionIdBytes.size)
+            dos.write(sessionIdBytes)
+        }
 
-    /**
-     * 编码 TaskRequest 事件（发送音频数据）
-     */
-    fun encodeTaskRequest(audioData: ByteArray): ByteArray {
-        return encodeMessage(TYPE_TASK_REQUEST, audioData)
-    }
+        // 连接ID
+        if (shouldWriteConnectId(msg)) {
+            val connectIdBytes = msg.connectId.toByteArray(Charsets.UTF_8)
+            dos.writeInt(connectIdBytes.size)
+            dos.write(connectIdBytes)
+        }
 
-    /**
-     * 编码 Interrupt 事件（打断）
-     */
-    fun encodeInterrupt(): ByteArray {
-        return encodeMessage(TYPE_INTERRUPT, ByteArray(0))
-    }
+        // 序列号
+        if (containsSequence(msg.typeFlag)) {
+            dos.writeInt(msg.sequence)
+        }
 
-    /**
-     * 编码 EndSession 事件
-     */
-    fun encodeEndSession(): ByteArray {
-        return encodeMessage(TYPE_END_SESSION, ByteArray(0))
-    }
+        // 错误码
+        if (msg.type == MsgType.ERROR) {
+            dos.writeInt(msg.errorCode.toInt())
+        }
 
-    /**
-     * 编码消息
-     */
-    private fun encodeMessage(type: Short, payload: ByteArray): ByteArray {
-        val buffer = ByteBuffer.allocate(7 + payload.size)
-        buffer.order(ByteOrder.LITTLE_ENDIAN)
-
-        buffer.put(VERSION)                          // 1 byte: 版本
-        buffer.putShort(type)                        // 2 bytes: 消息类型
-        buffer.putInt(nextSequenceNumber())           // 4 bytes: 序列号
-        buffer.put(payload)                          // N bytes: Payload
-
-        return buffer.array()
-    }
-
-    // ==================== 解码方法 ====================
-
-    /**
-     * 解码服务端消息
-     */
-    fun decodeMessage(data: ByteArray): RealtimeEvent? {
-        if (data.size < 7) return null
-
-        val buffer = ByteBuffer.wrap(data)
-        buffer.order(ByteOrder.LITTLE_ENDIAN)
-
-        val version = buffer.get()
-        if (version != VERSION) return null
-
-        val typeCode = buffer.short
-        val seqNum = buffer.int
-
-        val payloadSize = data.size - 7
-        val payload = if (payloadSize > 0) {
-            ByteArray(payloadSize).also { buffer.get(it) }
+        // 载荷
+        if (msg.payload != null) {
+            dos.writeInt(msg.payload!!.size)
+            dos.write(msg.payload!!)
         } else {
-            ByteArray(0)
+            dos.writeInt(0)
         }
 
-        return when (typeCode) {
-            TYPE_ASR_INFO -> decodeASRInfo(payload)
-            TYPE_CHAT_INFO -> decodeChatInfo(payload)
-            TYPE_TTS_INFO -> decodeTTSInfo(payload)
-            TYPE_SESSION_ENDED -> RealtimeEvent.SessionEnded
-            TYPE_ERROR -> decodeError(payload)
-            else -> null
-        }
+        return baos.toByteArray()
     }
 
     /**
-     * 解码 ASR 信息
+     * 序列化音频消息（使用原始序列化）
      */
-    private fun decodeASRInfo(payload: ByteArray): RealtimeEvent.ASRInfo? {
-        return try {
-            val json = gson.fromJson(String(payload), JsonObject::class.java)
-            RealtimeEvent.ASRInfo(
-                text = json.get("text")?.asString ?: "",
-                isFinal = json.get("is_final")?.asBoolean ?: false
-            )
-        } catch (e: Exception) {
-            null
+    fun marshalRawAudio(msg: Message): ByteArray {
+        val baos = ByteArrayOutputStream()
+        val dos = DataOutputStream(baos)
+
+        // 构建头部 - 使用原始序列化
+        val versionAndHeaderSize = VERSION_1 or HEADER_SIZE_4
+        dos.writeByte(versionAndHeaderSize)
+
+        // 消息类型和标志
+        val typeAndFlag = (msg.type.value shl 4) or (msg.typeFlag and 0x0F)
+        dos.writeByte(typeAndFlag)
+
+        // 序列化和压缩 - 使用原始数据
+        val serializationAndCompression = SERIALIZATION_RAW or COMPRESSION_NONE
+        dos.writeByte(serializationAndCompression)
+
+        // 保留字节
+        dos.writeByte(0)
+
+        // 事件ID
+        if (containsEvent(msg.typeFlag)) {
+            dos.writeInt(msg.event)
         }
+
+        // 会话ID
+        if (shouldWriteSessionId(msg)) {
+            val sessionIdBytes = msg.sessionId.toByteArray(Charsets.UTF_8)
+            dos.writeInt(sessionIdBytes.size)
+            dos.write(sessionIdBytes)
+        }
+
+        // 载荷
+        if (msg.payload != null) {
+            dos.writeInt(msg.payload!!.size)
+            dos.write(msg.payload!!)
+        } else {
+            dos.writeInt(0)
+        }
+
+        return baos.toByteArray()
     }
 
     /**
-     * 解码 Chat 信息
+     * 反序列化消息
      */
-    private fun decodeChatInfo(payload: ByteArray): RealtimeEvent.ChatInfo? {
-        return try {
-            val json = gson.fromJson(String(payload), JsonObject::class.java)
-            RealtimeEvent.ChatInfo(
-                text = json.get("text")?.asString ?: "",
-                isComplete = json.get("is_complete")?.asBoolean ?: false
-            )
-        } catch (e: Exception) {
-            null
+    fun unmarshal(data: ByteArray): Message? {
+        if (data.size < 4) return null
+
+        val buf = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN)
+        val msg = Message()
+
+        // 读取头部
+        val versionAndHeaderSize = buf.get().toInt() and 0xFF
+        val typeAndFlag = buf.get().toInt() and 0xFF
+        val serializationAndCompression = buf.get().toInt() and 0xFF
+        val reserved = buf.get().toInt() and 0xFF
+
+        // 解析消息类型
+        val msgTypeBits = (typeAndFlag shr 4) and 0x0F
+        msg.type = MsgType.fromBits(msgTypeBits)
+        msg.typeFlag = typeAndFlag and 0x0F
+
+        // 事件ID
+        if (containsEvent(msg.typeFlag)) {
+            msg.event = buf.int
         }
+
+        // 会话ID
+        if (shouldReadSessionId(msg)) {
+            val size = buf.int
+            if (size > 0) {
+                val bytes = ByteArray(size)
+                buf.get(bytes)
+                msg.sessionId = String(bytes, Charsets.UTF_8)
+            }
+        }
+
+        // 连接ID
+        if (shouldReadConnectId(msg)) {
+            val size = buf.int
+            if (size > 0) {
+                val bytes = ByteArray(size)
+                buf.get(bytes)
+                msg.connectId = String(bytes, Charsets.UTF_8)
+            }
+        }
+
+        // 序列号
+        if (containsSequence(msg.typeFlag)) {
+            msg.sequence = buf.int
+        }
+
+        // 错误码
+        if (msg.type == MsgType.ERROR) {
+            msg.errorCode = buf.int.toLong() and 0xFFFFFFFFL
+        }
+
+        // 载荷
+        val payloadSize = buf.int
+        if (payloadSize > 0 && buf.remaining() >= payloadSize) {
+            msg.payload = ByteArray(payloadSize)
+            buf.get(msg.payload!!)
+        }
+
+        return msg
+    }
+
+    private fun containsEvent(typeFlag: Int): Boolean {
+        return (typeFlag and MSG_TYPE_FLAG_WITH_EVENT) == MSG_TYPE_FLAG_WITH_EVENT
+    }
+
+    private fun containsSequence(typeFlag: Int): Boolean {
+        return (typeFlag and MSG_TYPE_FLAG_POSITIVE_SEQ) == MSG_TYPE_FLAG_POSITIVE_SEQ ||
+               (typeFlag and MSG_TYPE_FLAG_NEGATIVE_SEQ) == MSG_TYPE_FLAG_NEGATIVE_SEQ
+    }
+
+    private fun shouldWriteSessionId(msg: Message): Boolean {
+        return containsEvent(msg.typeFlag) &&
+               msg.event != 1 && msg.event != 2 && msg.event != 50 && msg.event != 51 && msg.event != 52
+    }
+
+    private fun shouldReadSessionId(msg: Message): Boolean {
+        return containsEvent(msg.typeFlag) &&
+               msg.event != 1 && msg.event != 2 && msg.event != 50 && msg.event != 51 && msg.event != 52
+    }
+
+    private fun shouldWriteConnectId(msg: Message): Boolean {
+        return containsEvent(msg.typeFlag) && (msg.event == 50 || msg.event == 51 || msg.event == 52)
+    }
+
+    private fun shouldReadConnectId(msg: Message): Boolean {
+        return containsEvent(msg.typeFlag) && (msg.event == 50 || msg.event == 51 || msg.event == 52)
+    }
+
+    // ==================== 消息创建方法 ====================
+
+    /**
+     * 创建开始连接消息（事件1）
+     */
+    fun createStartConnectionMessage(): ByteArray {
+        val msg = Message(
+            type = MsgType.FULL_CLIENT,
+            typeFlag = MSG_TYPE_FLAG_WITH_EVENT,
+            event = Event.START_CONNECTION,
+            payload = "{}".toByteArray(Charsets.UTF_8)
+        )
+        return marshal(msg)
     }
 
     /**
-     * 解码 TTS 信息
+     * 创建开始会话消息（事件100）
      */
-    private fun decodeTTSInfo(payload: ByteArray): RealtimeEvent.TTSInfo? {
-        return try {
-            // TTS 音频数据可能包含头部信息
-            // 格式：| 音频数据长度(4B) | 音频数据 |
-            if (payload.size < 4) return null
-
-            val buffer = ByteBuffer.wrap(payload)
-            buffer.order(ByteOrder.LITTLE_ENDIAN)
-            val audioLength = buffer.int
-
-            if (payload.size < 4 + audioLength) return null
-
-            val audioData = ByteArray(audioLength)
-            buffer.get(audioData)
-
-            RealtimeEvent.TTSInfo(audioData = audioData)
-        } catch (e: Exception) {
-            null
-        }
+    fun createStartSessionMessage(sessionId: String, payload: String): ByteArray {
+        val msg = Message(
+            type = MsgType.FULL_CLIENT,
+            typeFlag = MSG_TYPE_FLAG_WITH_EVENT,
+            event = Event.START_SESSION,
+            sessionId = sessionId,
+            payload = payload.toByteArray(Charsets.UTF_8)
+        )
+        return marshal(msg)
     }
 
     /**
-     * 解码错误信息
+     * 创建音频消息（事件200）
      */
-    private fun decodeError(payload: ByteArray): RealtimeEvent.Error? {
-        return try {
-            val json = gson.fromJson(String(payload), JsonObject::class.java)
-            RealtimeEvent.Error(
-                code = json.get("code")?.asInt ?: -1,
-                message = json.get("message")?.asString ?: "未知错误"
-            )
-        } catch (e: Exception) {
-            null
-        }
-    }
-}
-
-/**
- * 实时语音事件
- */
-sealed class RealtimeEvent {
-    /** ASR 识别结果 */
-    data class ASRInfo(
-        val text: String,
-        val isFinal: Boolean
-    ) : RealtimeEvent()
-
-    /** 大模型回复 */
-    data class ChatInfo(
-        val text: String,
-        val isComplete: Boolean
-    ) : RealtimeEvent()
-
-    /** TTS 音频数据 */
-    data class TTSInfo(
-        val audioData: ByteArray
-    ) : RealtimeEvent() {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (javaClass != other?.javaClass) return false
-            other as TTSInfo
-            return audioData.contentEquals(other.audioData)
-        }
-
-        override fun hashCode(): Int {
-            return audioData.contentHashCode()
-        }
+    fun createAudioMessage(sessionId: String, audioData: ByteArray): ByteArray {
+        val msg = Message(
+            type = MsgType.AUDIO_ONLY_CLIENT,
+            typeFlag = MSG_TYPE_FLAG_WITH_EVENT,
+            event = Event.AUDIO_DATA,
+            sessionId = sessionId,
+            payload = audioData
+        )
+        return marshalRawAudio(msg)
     }
 
-    /** 会话结束 */
-    data object SessionEnded : RealtimeEvent()
+    /**
+     * 创建问候语消息（事件300）
+     */
+    fun createSayHelloMessage(sessionId: String, content: String): ByteArray {
+        val json = JsonObject().apply {
+            addProperty("content", content)
+        }
+        val msg = Message(
+            type = MsgType.FULL_CLIENT,
+            typeFlag = MSG_TYPE_FLAG_WITH_EVENT,
+            event = Event.SAY_HELLO,
+            sessionId = sessionId,
+            payload = gson.toJson(json).toByteArray(Charsets.UTF_8)
+        )
+        return marshal(msg)
+    }
 
-    /** 错误 */
-    data class Error(
-        val code: Int,
-        val message: String
-    ) : RealtimeEvent()
+    /**
+     * 创建结束会话消息（事件102）
+     */
+    fun createFinishSessionMessage(sessionId: String): ByteArray {
+        val msg = Message(
+            type = MsgType.FULL_CLIENT,
+            typeFlag = MSG_TYPE_FLAG_WITH_EVENT,
+            event = Event.FINISH_SESSION,
+            sessionId = sessionId,
+            payload = "{}".toByteArray(Charsets.UTF_8)
+        )
+        return marshal(msg)
+    }
+
+    /**
+     * 生成会话ID
+     */
+    fun generateSessionId(): String {
+        return UUID.randomUUID().toString()
+    }
+
+    /**
+     * 构建开始会话载荷
+     */
+    fun buildStartSessionPayload(
+        speaker: String = "zh_female_vv_jupiter_bigtts",
+        systemRole: String = "你使用活泼灵动的女声，性格开朗，热爱生活。",
+        inputMod: String = "audio"
+    ): String {
+        val payload = JsonObject().apply {
+            add("asr", JsonObject().apply {
+                add("extra", JsonObject())
+            })
+            add("tts", JsonObject().apply {
+                addProperty("speaker", speaker)
+                add("audio_config", JsonObject().apply {
+                    addProperty("channel", 1)
+                    addProperty("format", "pcm_s16le")
+                    addProperty("sample_rate", 24000)
+                })
+            })
+            add("dialog", JsonObject().apply {
+                addProperty("dialog_id", "")
+                addProperty("bot_name", "豆包")
+                addProperty("system_role", systemRole)
+                addProperty("speaking_style", "你的说话风格简洁明了，语速适中，语调自然。")
+                add("location", JsonObject().apply {
+                    addProperty("longitude", 0.0)
+                    addProperty("latitude", 0.0)
+                    addProperty("city", "北京")
+                    addProperty("country", "中国")
+                    addProperty("province", "北京")
+                    addProperty("district", "")
+                    addProperty("town", "")
+                    addProperty("country_code", "CN")
+                    addProperty("address", "")
+                })
+                add("extra", JsonObject().apply {
+                    addProperty("strict_audit", false)
+                    addProperty("audit_response", "抱歉这个问题我无法回答，你可以换个其他话题，我会尽力为你提供帮助。")
+                    addProperty("input_mod", inputMod)
+                    addProperty("model", "O")
+                })
+            })
+        }
+        return gson.toJson(payload)
+    }
 }

@@ -3,26 +3,29 @@ package com.example.chat.infra.realtime
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat as AndroidAudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
+import android.util.Log
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import okhttp3.*
-import okio.ByteString
-import okio.ByteString.Companion.toByteString
+import org.java_websocket.client.WebSocketClient
+import org.java_websocket.drafts.Draft_6455
+import org.java_websocket.handshake.ServerHandshake
+import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 豆包实时语音大模型服务实现
+ * 豆包实时语音对话服务实现
  *
- * API 文档：https://www.volcengine.com/docs/6561/1594356
- *
- * WebSocket 地址：wss://openspeech.bytedance.com/api/v3/realtime_voice
+ * 参考 Java 示例实现，使用 Java-WebSocket 库
+ * WebSocket 地址：wss://openspeech.bytedance.com/api/v3/realtime/dialogue
  */
 @Singleton
 class DoubaoRealtimeVoiceService @Inject constructor(
@@ -34,12 +37,17 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         private const val TAG = "DoubaoRealtimeVoice"
 
         // 豆包实时语音 WebSocket 地址
-        private const val WS_URL = "wss://openspeech.bytedance.com/api/v3/realtime_voice"
+        private const val WS_URL = "wss://openspeech.bytedance.com/api/v3/realtime/dialogue"
+        private const val API_RESOURCE_ID = "volc.speech.dialog"
+        private const val API_APP_KEY = "PlgvMymc7f3tQnJ6"
 
         // 音频播放参数
         private const val PLAYBACK_SAMPLE_RATE = 24000
         private const val PLAYBACK_CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_OUT_MONO
         private const val PLAYBACK_AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
+
+        // 音频缓存最大数量
+        private const val MAX_BUFFER_SIZE = 50
     }
 
     private val _state = MutableStateFlow<RealtimeState>(RealtimeState.Idle)
@@ -51,18 +59,15 @@ class DoubaoRealtimeVoiceService @Inject constructor(
     private val _chatText = MutableStateFlow("")
     override val chatText: StateFlow<String> = _chatText.asStateFlow()
 
-    private var webSocket: WebSocket? = null
-    private var okHttpClient: OkHttpClient? = null
+    private var webSocketClient: NetClient? = null
     private var audioTrack: AudioTrack? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private var currentConfig: RealtimeVoiceConfig? = null
+    private var sessionId: String = ""
 
-    init {
-        okHttpClient = OkHttpClient.Builder()
-            .pingInterval(30, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-    }
+    // 音频缓存（用于 Connecting 状态）
+    private val audioBuffer = mutableListOf<ByteArray>()
 
     override suspend fun connect(config: RealtimeVoiceConfig): Result<Unit> = withContext(Dispatchers.IO) {
         if (_state.value == RealtimeState.Connecting || _state.value == RealtimeState.Connected) {
@@ -72,27 +77,49 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         try {
             _state.value = RealtimeState.Connecting
             currentConfig = config
+            sessionId = RealtimeProtocol.generateSessionId()
 
             // 获取认证信息
             val voiceConfig = secureStorage.getRealtimeVoiceConfig()
             if (voiceConfig == null) {
+                Log.e(TAG, "未配置实时语音服务")
                 _state.value = RealtimeState.Error("未配置实时语音服务")
                 return@withContext Result.failure(IllegalStateException("未配置实时语音服务"))
             }
 
-            // 构建 WebSocket 请求
-            val request = Request.Builder()
-                .url("$WS_URL?app_id=${voiceConfig.appId}")
-                .addHeader("Authorization", "Bearer ${voiceConfig.token}")
-                .build()
+            Log.i(TAG, "SessionId: $sessionId")
+            Log.i(TAG, "AppId: ${voiceConfig.appId}")
+            Log.i(TAG, "AccessKey: ${voiceConfig.token.take(10)}...")
+
+            // 构建 Headers
+            val headers = mutableMapOf<String, String>()
+            headers["X-Api-Resource-Id"] = API_RESOURCE_ID
+            headers["X-Api-Access-Key"] = voiceConfig.token
+            headers["X-Api-App-Key"] = API_APP_KEY
+            headers["X-Api-App-ID"] = voiceConfig.appId
+            headers["X-Api-Connect-Id"] = sessionId
+
+            Log.i(TAG, "WebSocket URL: $WS_URL")
+            Log.i(TAG, "Headers: X-Api-Resource-Id=$API_RESOURCE_ID, X-Api-App-Key=$API_APP_KEY")
 
             // 建立 WebSocket 连接
-            webSocket = okHttpClient?.newWebSocket(request, webSocketListener)
+            Log.i(TAG, "开始建立 WebSocket 连接...")
+            val uri = URI(WS_URL)
+            webSocketClient = NetClient(uri, headers)
+            webSocketClient?.connectBlocking(30, TimeUnit.SECONDS)
 
-            // 等待连接建立
-            delay(500)
+            if (!webSocketClient!!.isOpen) {
+                Log.e(TAG, "WebSocket 连接失败")
+                _state.value = RealtimeState.Error("连接失败")
+                return@withContext Result.failure(IllegalStateException("连接失败"))
+            }
 
-            // 发送 StartSession
+            Log.i(TAG, "WebSocket 连接成功")
+
+            // 发送连接开始消息（事件1）
+            sendStartConnection()
+
+            // 发送会话开始消息（事件100）
             sendStartSession(config)
 
             // 初始化音频播放器
@@ -102,25 +129,33 @@ class DoubaoRealtimeVoiceService @Inject constructor(
 
             Result.success(Unit)
         } catch (e: Exception) {
+            Log.e(TAG, "连接异常: ${e.message}", e)
             _state.value = RealtimeState.Error(e.message ?: "连接失败")
             Result.failure(e)
         }
     }
 
     /**
-     * 发送 StartSession 事件
+     * 发送连接开始消息（事件1）
+     */
+    private fun sendStartConnection() {
+        val data = RealtimeProtocol.createStartConnectionMessage()
+        webSocketClient?.send(data)
+        Log.i(TAG, "发送 StartConnection")
+    }
+
+    /**
+     * 发送会话开始消息（事件100）
      */
     private fun sendStartSession(config: RealtimeVoiceConfig) {
-        val data = RealtimeProtocol.encodeStartSession(
-            modelId = config.modelId,
-            voiceId = config.voiceId,
-            systemPrompt = config.systemPrompt,
-            inputFormat = config.inputFormat,
-            outputFormat = config.outputFormat,
-            vadMode = config.vadMode,
-            temperature = config.temperature
+        val payload = RealtimeProtocol.buildStartSessionPayload(
+            speaker = config.voiceId ?: "zh_female_vv_jupiter_bigtts",
+            systemRole = config.systemPrompt ?: "你使用活泼灵动的女声，性格开朗，热爱生活。",
+            inputMod = "audio"
         )
-        webSocket?.send(data.toByteString())
+        val data = RealtimeProtocol.createStartSessionMessage(sessionId, payload)
+        webSocketClient?.send(data)
+        Log.i(TAG, "发送 StartSession, payload=${payload.take(100)}...")
     }
 
     /**
@@ -153,19 +188,37 @@ class DoubaoRealtimeVoiceService @Inject constructor(
     }
 
     override fun sendAudio(audioData: ByteArray) {
-        if (_state.value != RealtimeState.Connected && _state.value != RealtimeState.UserSpeaking) {
+        val currentState = _state.value
+
+        // Connecting 状态下缓存音频
+        if (currentState == RealtimeState.Connecting) {
+            if (audioBuffer.size < MAX_BUFFER_SIZE) {
+                audioBuffer.add(audioData.copyOf())
+            }
             return
+        }
+
+        if (currentState != RealtimeState.Connected && currentState != RealtimeState.UserSpeaking) {
+            Log.w(TAG, "sendAudio: 状态不正确, state=$currentState")
+            return
+        }
+
+        // 发送缓存的音频
+        while (audioBuffer.isNotEmpty()) {
+            val buffered = audioBuffer.removeAt(0)
+            val data = RealtimeProtocol.createAudioMessage(sessionId, buffered)
+            webSocketClient?.send(data)
         }
 
         _state.value = RealtimeState.UserSpeaking
 
-        val data = RealtimeProtocol.encodeTaskRequest(audioData)
-        webSocket?.send(data.toByteString())
+        val data = RealtimeProtocol.createAudioMessage(sessionId, audioData)
+        webSocketClient?.send(data)
+        Log.d(TAG, "sendAudio: size=${audioData.size}")
     }
 
     override fun stopSending() {
         // 在 server_vad 模式下，服务端会自动检测语音结束
-        // 此方法可用于 client_vad 模式
     }
 
     override fun interrupt() {
@@ -173,128 +226,205 @@ class DoubaoRealtimeVoiceService @Inject constructor(
         audioTrack?.pause()
         audioTrack?.flush()
 
-        // 发送打断事件
-        val data = RealtimeProtocol.encodeInterrupt()
-        webSocket?.send(data.toByteString())
-
         // 清空状态
         _chatText.value = ""
         _state.value = RealtimeState.Connected
     }
 
     override fun disconnect() {
-        // 发送 EndSession
-        val data = RealtimeProtocol.encodeEndSession()
-        webSocket?.send(data.toByteString())
+        // 发送结束会话消息（事件102）
+        val data = RealtimeProtocol.createFinishSessionMessage(sessionId)
+        webSocketClient?.send(data)
 
         // 关闭 WebSocket
-        webSocket?.close(1000, "Normal closure")
-        webSocket = null
+        webSocketClient?.close()
+        webSocketClient = null
 
         // 停止音频播放
         audioTrack?.stop()
         audioTrack?.release()
         audioTrack = null
 
+        // 清空状态
         _state.value = RealtimeState.Idle
         _asrText.value = ""
         _chatText.value = ""
+        audioBuffer.clear()
     }
 
     override fun release() {
         disconnect()
-        okHttpClient?.dispatcher?.executorService?.shutdown()
-        okHttpClient = null
         scope.cancel()
     }
 
     /**
-     * WebSocket 监听器
+     * WebSocket 客户端
      */
-    private val webSocketListener = object : WebSocketListener() {
+    inner class NetClient(uri: URI, headers: Map<String, String>) : WebSocketClient(uri, Draft_6455(), headers, 0) {
 
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            // 连接已建立
+        override fun onOpen(handshakedata: ServerHandshake?) {
+            Log.i(TAG, "WebSocket 已连接")
         }
 
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            val event = RealtimeProtocol.decodeMessage(bytes.toByteArray())
-            when (event) {
-                is RealtimeEvent.ASRInfo -> handleASRInfo(event)
-                is RealtimeEvent.ChatInfo -> handleChatInfo(event)
-                is RealtimeEvent.TTSInfo -> handleTTSInfo(event)
-                is RealtimeEvent.SessionEnded -> handleSessionEnded()
-                is RealtimeEvent.Error -> handleError(event)
-                null -> { /* 忽略未知事件 */ }
+        override fun onMessage(message: String?) {
+            Log.d(TAG, "收到文本消息: $message")
+        }
+
+        override fun onMessage(bytes: ByteBuffer?) {
+            bytes?.let {
+                val data = ByteArray(it.remaining())
+                it.get(data)
+                Log.d(TAG, "收到消息: size=${data.size}")
+
+                val message = RealtimeProtocol.unmarshal(data)
+                if (message == null) {
+                    Log.w(TAG, "消息解析失败")
+                    return
+                }
+
+                Log.d(TAG, "消息类型: ${message.type}, 事件: ${message.event}")
+
+                when (message.type) {
+                    RealtimeProtocol.MsgType.FULL_SERVER -> {
+                        handleFullServerMessage(message)
+                    }
+                    RealtimeProtocol.MsgType.AUDIO_ONLY_SERVER -> {
+                        handleAudioOnlyServerMessage(message)
+                    }
+                    RealtimeProtocol.MsgType.ERROR -> {
+                        handleErrorMessage(message)
+                    }
+                    else -> {
+                        Log.w(TAG, "未知消息类型: ${message.type}")
+                    }
+                }
             }
         }
 
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(1000, null)
-        }
-
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        override fun onClose(code: Int, reason: String?, remote: Boolean) {
+            Log.i(TAG, "WebSocket 关闭: code=$code, reason=$reason")
             _state.value = RealtimeState.Idle
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            _state.value = RealtimeState.Error(t.message ?: "连接失败")
+        override fun onError(ex: Exception?) {
+            Log.e(TAG, "WebSocket 错误: ${ex?.message}", ex)
+            _state.value = RealtimeState.Error(ex?.message ?: "连接错误")
         }
     }
 
     /**
-     * 处理 ASR 信息
+     * 处理 FULL_SERVER 消息
      */
-    private fun handleASRInfo(event: RealtimeEvent.ASRInfo) {
-        if (event.isFinal) {
-            _asrText.value = event.text
-        } else {
-            _asrText.value = event.text
+    private fun handleFullServerMessage(message: RealtimeProtocol.Message) {
+        when (message.event) {
+            RealtimeProtocol.Event.SESSION_STARTED -> {
+                Log.i(TAG, "会话已启动")
+            }
+            RealtimeProtocol.Event.SESSION_END -> {
+                Log.i(TAG, "会话结束")
+                _state.value = RealtimeState.Connected
+            }
+            else -> {
+                // 解析 payload
+                message.payload?.let { payload ->
+                    try {
+                        val json = String(payload, Charsets.UTF_8)
+                        Log.d(TAG, "FULL_SERVER payload: ${json.take(200)}")
+
+                        // 尝试解析 ASR 或 Chat 结果
+                        val jsonObj = com.google.gson.JsonParser.parseString(json).asJsonObject
+
+                        // ASR 结果
+                        if (jsonObj.has("asr_result")) {
+                            val asrResult = jsonObj.getAsJsonObject("asr_result")
+                            val text = asrResult.get("text")?.asString ?: ""
+                            val isFinal = asrResult.get("is_final")?.asBoolean ?: false
+                            if (text.isNotEmpty()) {
+                                _asrText.value = text
+                                Log.i(TAG, "ASR: $text, isFinal=$isFinal")
+                            }
+                        }
+
+                        // Chat 结果
+                        if (jsonObj.has("chat_result")) {
+                            val chatResult = jsonObj.getAsJsonObject("chat_result")
+                            val text = chatResult.get("text")?.asString ?: ""
+                            if (text.isNotEmpty()) {
+                                _state.value = RealtimeState.AssistantSpeaking
+                                _chatText.value = text
+                                Log.i(TAG, "Chat: $text")
+                            }
+                        }
+
+                        // TTS 文本
+                        if (jsonObj.has("tts_text")) {
+                            val ttsText = jsonObj.get("tts_text").asString
+                            Log.d(TAG, "TTS text: $ttsText")
+                        }
+
+                    } catch (e: Exception) {
+                        Log.e(TAG, "解析 payload 失败: ${e.message}")
+                    }
+                }
+            }
         }
     }
 
     /**
-     * 处理 Chat 信息
+     * 处理 AUDIO_ONLY_SERVER 消息
      */
-    private fun handleChatInfo(event: RealtimeEvent.ChatInfo) {
-        _state.value = RealtimeState.AssistantSpeaking
-        if (event.isComplete) {
-            _chatText.value = event.text
-        } else {
-            _chatText.value = event.text
+    private fun handleAudioOnlyServerMessage(message: RealtimeProtocol.Message) {
+        message.payload?.let { audioData ->
+            playAudio(audioData)
         }
     }
 
     /**
-     * 处理 TTS 音频
+     * 处理错误消息
      */
-    private fun handleTTSInfo(event: RealtimeEvent.TTSInfo) {
-        // 播放音频
-        playAudio(event.audioData)
+    private fun handleErrorMessage(message: RealtimeProtocol.Message) {
+        val errorMsg = message.payload?.let { String(it, Charsets.UTF_8) } ?: "未知错误"
+        Log.e(TAG, "服务器错误: code=${message.errorCode}, msg=$errorMsg")
+        _state.value = RealtimeState.Error(errorMsg)
     }
 
     /**
      * 播放音频数据
      */
     private fun playAudio(audioData: ByteArray) {
-        if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
-            audioTrack?.play()
+        if (audioData.isEmpty()) return
+
+        // f32le 格式转换为 s16le
+        if (audioData.size % 4 != 0) {
+            Log.w(TAG, "音频数据长度不是4的倍数: ${audioData.size}")
+            return
         }
-        audioTrack?.write(audioData, 0, audioData.size)
-    }
 
-    /**
-     * 处理会话结束
-     */
-    private fun handleSessionEnded() {
-        audioTrack?.stop()
-        _state.value = RealtimeState.Connected
-    }
+        try {
+            val sampleCount = audioData.size / 4
+            val samples = ShortArray(sampleCount)
+            val buffer = ByteBuffer.wrap(audioData).order(ByteOrder.LITTLE_ENDIAN)
 
-    /**
-     * 处理错误
-     */
-    private fun handleError(event: RealtimeEvent.Error) {
-        _state.value = RealtimeState.Error(event.message)
+            for (i in 0 until sampleCount) {
+                val sample = buffer.float
+                samples[i] = (sample * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+
+            // 转换为字节数组
+            val s16Data = ByteArray(sampleCount * 2)
+            val s16Buffer = ByteBuffer.wrap(s16Data).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in samples) {
+                s16Buffer.putShort(s)
+            }
+
+            // 播放
+            if (audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                audioTrack?.play()
+            }
+            audioTrack?.write(s16Data, 0, s16Data.size)
+
+        } catch (e: Exception) {
+            Log.e(TAG, "播放音频失败: ${e.message}")
+        }
     }
 }

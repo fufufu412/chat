@@ -765,13 +765,10 @@ class ChatActivity : AppCompatActivity() {
 
     /**
      * 显示指定消息的日志（双击Bot头像触发）
+     * 注：MessageLogActivity 已移除
      */
     private fun showLogForMessage(messageId: String) {
-        android.util.Log.d("ChatActivity", "showLogForMessage called: $messageId")
-        val intent = Intent(this, com.example.chat.ui.log.MessageLogActivity::class.java).apply {
-            putExtra(com.example.chat.ui.log.MessageLogActivity.EXTRA_MESSAGE_ID, messageId)
-        }
-        startActivity(intent)
+        android.util.Log.d("ChatActivity", "showLogForMessage called: $messageId (feature disabled)")
     }
 
 

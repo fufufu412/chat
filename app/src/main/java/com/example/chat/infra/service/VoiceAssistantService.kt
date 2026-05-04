@@ -32,6 +32,7 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.realtime.*
+import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.infra.wakeword.WakeWordService
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.infra.storage.SecureStorage
@@ -47,14 +48,11 @@ import javax.inject.Inject
 /**
  * 语音助手悬浮窗服务
  *
- * 功能：
- * 1. 后台监听唤醒词（只在应用进入后台时）
- * 2. 唤醒后显示悬浮窗
- * 3. 在悬浮窗中进行实时语音对话
- *
- * 关键点：
- * - 使用 startForegroundService() 启动后，必须在 5 秒内调用 startForeground()
- * - 否则系统会认为服务启动失败，导致 ANR 或崩溃
+ * 核心架构：
+ * - 统一管理 AudioRecord（只有一个录音实例）
+ * - 音频数据分发给：唤醒词检测 + 实时语音发送
+ * - 后台运行时进行唤醒词检测
+ * - 前台运行时停止检测
  */
 @AndroidEntryPoint
 class VoiceAssistantService : Service() {
@@ -80,11 +78,7 @@ class VoiceAssistantService : Service() {
             val intent = Intent(context, VoiceAssistantService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            context.startForegroundService(intent)
         }
 
         fun stop(context: Context) {
@@ -103,7 +97,7 @@ class VoiceAssistantService : Service() {
     }
 
     @Inject
-    lateinit var wakeWordService: WakeWordService
+    lateinit var wakeWordService: SherpaWakeWordService
 
     @Inject
     lateinit var realtimeVoiceService: RealtimeVoiceService
@@ -120,6 +114,7 @@ class VoiceAssistantService : Service() {
     private var floatingView: View? = null
     private var currentConfig: WakeWordConfig? = null
 
+    // 统一的 AudioRecord
     private var audioRecord: AudioRecord? = null
     private var recordingJob: Job? = null
 
@@ -127,14 +122,17 @@ class VoiceAssistantService : Service() {
     private val _isFloatingVisible = MutableStateFlow(false)
     val isFloatingVisible: StateFlow<Boolean> = _isFloatingVisible.asStateFlow()
 
-    // 应用是否在前台（线程安全）
+    // 应用是否在前台
     private val isAppInForeground = AtomicBoolean(true)
 
-    // 服务是否已准备好启动检测（线程安全）
+    // 服务是否已准备好
     private val isReadyToDetect = AtomicBoolean(false)
 
-    // 是否正在运行唤醒词检测（线程安全）
-    private val isDetecting = AtomicBoolean(false)
+    // 是否正在录音
+    private val isRecording = AtomicBoolean(false)
+
+    // 是否在对话中（悬浮窗显示时）
+    private val isInConversation = AtomicBoolean(false)
 
     // 生命周期观察者
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -142,9 +140,8 @@ class VoiceAssistantService : Service() {
             Log.i(TAG, "应用进入后台")
             isAppInForeground.set(false)
 
-            // 应用进入后台时，开始唤醒词检测
-            if (isReadyToDetect.get() && !isDetecting.get()) {
-                Log.i(TAG, "开始唤醒词检测")
+            // 后台时开始唤醒词检测
+            if (isReadyToDetect.get() && !isInConversation.get()) {
                 startWakeWordDetection()
             }
         }
@@ -153,9 +150,8 @@ class VoiceAssistantService : Service() {
             Log.i(TAG, "应用进入前台")
             isAppInForeground.set(true)
 
-            // 应用回到前台时，停止唤醒词检测
-            if (isDetecting.get()) {
-                Log.i(TAG, "停止唤醒词检测")
+            // 前台时停止唤醒词检测
+            if (!isInConversation.get()) {
                 stopWakeWordDetection()
             }
 
@@ -171,46 +167,42 @@ class VoiceAssistantService : Service() {
         super.onCreate()
         Log.i(TAG, "onCreate: 服务创建")
 
-        // 初始化时检查应用是否在前台
         isAppInForeground.set(
             ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
                 androidx.lifecycle.Lifecycle.State.STARTED
             )
         )
-        Log.i(TAG, "初始状态: isAppInForeground=${isAppInForeground.get()}")
 
         createNotificationChannel()
         observeWakeWordState()
         observeRealtimeState()
 
-        // 注册生命周期观察者
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.i(TAG, "onStartCommand: action=${intent?.action}, isAppInForeground=${isAppInForeground.get()}")
+        Log.i(TAG, "onStartCommand: action=${intent?.action}")
 
         when (intent?.action) {
             ACTION_START -> {
-                Log.i(TAG, "ACTION_START: 准备启动语音助手")
-
-                // 关键：必须在 5 秒内调用 startForeground()，否则会 ANR
-                // 无论应用在前台还是后台，都要立即调用
+                // 必须立即调用 startForeground()
                 startForegroundWithNotification()
 
                 isReadyToDetect.set(true)
 
-                // 只有在应用已经在后台时才启动检测
+                // 初始化唤醒词检测器
+                serviceScope.launch {
+                    wakeWordService.startDetection()
+                }
+
+                // 后台时开始检测
                 if (!isAppInForeground.get()) {
-                    Log.i(TAG, "应用已在后台，立即开始唤醒词检测")
                     startWakeWordDetection()
-                } else {
-                    Log.i(TAG, "应用在前台，等待进入后台后开始检测")
                 }
             }
             ACTION_STOP -> {
-                Log.i(TAG, "ACTION_STOP: 停止语音助手")
                 isReadyToDetect.set(false)
+                stopRecording()
                 stopWakeWordDetection()
                 hideFloatingWindow()
                 realtimeVoiceService.disconnect()
@@ -222,11 +214,11 @@ class VoiceAssistantService : Service() {
                 realtimeVoiceService.disconnect()
             }
             else -> {
-                // 从外部启动并指定唤醒词配置
                 val configJson = intent?.getStringExtra(EXTRA_WAKE_WORD_CONFIG)
                 if (configJson != null) {
                     val config = Gson().fromJson(configJson, WakeWordConfig::class.java)
                     showFloatingWindow(config)
+                    startRealtimeVoice(config)
                 }
             }
         }
@@ -244,29 +236,16 @@ class VoiceAssistantService : Service() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleObserver)
         serviceScope.cancel()
         hideFloatingWindow()
-        stopWakeWordDetection()
+        stopRecording()
         wakeWordService.release()
         realtimeVoiceService.release()
         super.onDestroy()
     }
 
-    /**
-     * 启动前台服务（带通知）
-     * 必须在 startForegroundService() 后 5 秒内调用
-     */
     private fun startForegroundWithNotification() {
         val notification = createNotification()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Android 14+: 使用 MICROPHONE 类型
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10+: 需要指定类型
-            @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
@@ -282,38 +261,120 @@ class VoiceAssistantService : Service() {
      * 启动唤醒词检测
      */
     private fun startWakeWordDetection() {
-        if (isDetecting.get()) {
-            Log.w(TAG, "唤醒词检测已在运行")
+        if (isRecording.get()) {
+            Log.w(TAG, "录音已在运行")
             return
         }
 
-        isDetecting.set(true)
-        serviceScope.launch {
-            Log.i(TAG, "开始唤醒词检测")
-            val result = wakeWordService.startDetection()
-            Log.i(TAG, "唤醒词检测结果: $result")
-            if (result.isFailure) {
-                isDetecting.set(false)
-                Log.e(TAG, "唤醒词检测启动失败", result.exceptionOrNull())
-            }
-        }
+        Log.i(TAG, "开始唤醒词检测录音")
+        startUnifiedRecording(forWakeWord = true)
     }
 
     /**
      * 停止唤醒词检测
      */
     private fun stopWakeWordDetection() {
-        if (!isDetecting.get()) {
-            return
-        }
         Log.i(TAG, "停止唤醒词检测")
         wakeWordService.stopDetection()
-        isDetecting.set(false)
+        if (!isInConversation.get()) {
+            stopRecording()
+        }
     }
 
     /**
-     * 创建通知渠道
+     * 统一录音入口
+     * @param forWakeWord 是否用于唤醒词检测
      */
+    private fun startUnifiedRecording(forWakeWord: Boolean = false) {
+        if (isRecording.get()) {
+            Log.w(TAG, "录音已在运行")
+            return
+        }
+
+        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        val actualBufferSize = maxOf(bufferSize * 2, 1024)
+
+        try {
+            audioRecord = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                SAMPLE_RATE,
+                CHANNEL_CONFIG,
+                AUDIO_FORMAT,
+                actualBufferSize
+            )
+
+            if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioRecord 初始化失败")
+                return
+            }
+
+            audioRecord?.startRecording()
+            isRecording.set(true)
+
+            Log.i(TAG, "AudioRecord 开始录音")
+
+            recordingJob = serviceScope.launch(Dispatchers.IO) {
+                val buffer = ShortArray(actualBufferSize / 2)
+                var sendCount = 0
+                var feedCount = 0
+                Log.i(TAG, "录音循环开始, isInConversation=${isInConversation.get()}")
+
+                while (isActive && audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+
+                    if (readCount > 0) {
+                        // 1. 喂给唤醒词检测（如果不在对话中且在后台）
+                        val shouldFeedWakeWord = !isInConversation.get() && !isAppInForeground.get()
+                        if (shouldFeedWakeWord) {
+                            wakeWordService.feedAudio(buffer, readCount)
+                            feedCount++
+                            if (feedCount % 100 == 0) {
+                                Log.d(TAG, "已喂入唤醒词检测: $feedCount 次")
+                            }
+                        }
+
+                        // 2. 发送给实时语音服务（如果在对话中）
+                        if (isInConversation.get()) {
+                            val byteBuffer = ByteArray(readCount * 2)
+                            for (i in 0 until readCount) {
+                                byteBuffer[i * 2] = (buffer[i].toInt() and 0xFF).toByte()
+                                byteBuffer[i * 2 + 1] = (buffer[i].toInt() shr 8).toByte()
+                            }
+                            realtimeVoiceService.sendAudio(byteBuffer)
+                            sendCount++
+                            if (sendCount % 50 == 0) {
+                                Log.d(TAG, "已发送音频包: $sendCount")
+                            }
+                        }
+                    }
+                }
+
+                Log.i(TAG, "录音循环结束, isActive=$isActive, recordingState=${audioRecord?.recordingState}")
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "缺少录音权限", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "录音启动失败", e)
+        }
+    }
+
+    /**
+     * 停止录音
+     */
+    private fun stopRecording() {
+        if (!isRecording.get()) return
+
+        Log.i(TAG, "停止录音")
+        recordingJob?.cancel()
+        recordingJob = null
+
+        audioRecord?.stop()
+        audioRecord?.release()
+        audioRecord = null
+
+        isRecording.set(false)
+    }
+
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -327,9 +388,6 @@ class VoiceAssistantService : Service() {
         nm.createNotificationChannel(channel)
     }
 
-    /**
-     * 创建前台通知
-     */
     private fun createNotification(): Notification {
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -347,23 +405,23 @@ class VoiceAssistantService : Service() {
             .build()
     }
 
-    /**
-     * 监听唤醒词状态
-     */
     private fun observeWakeWordState() {
         serviceScope.launch {
             wakeWordService.state.collect { state ->
                 Log.d(TAG, "唤醒词状态: $state")
                 when (state) {
                     is WakeWordState.Detected -> {
-                        // 检测到唤醒词，显示悬浮窗并开始对话
                         Log.i(TAG, "检测到唤醒词: ${state.config.keyword}")
+
+                        // 停止唤醒词检测，进入对话模式
+                        wakeWordService.stopDetection()
+
+                        // 显示悬浮窗并开始对话
                         showFloatingWindow(state.config)
                         startRealtimeVoice(state.config)
                     }
                     is WakeWordState.Error -> {
                         Log.e(TAG, "唤醒词错误: ${state.message}")
-                        updateFloatingError(state.message)
                     }
                     else -> {}
                 }
@@ -371,9 +429,6 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    /**
-     * 监听实时语音状态
-     */
     private fun observeRealtimeState() {
         serviceScope.launch {
             realtimeVoiceService.state.collect { state ->
@@ -394,14 +449,12 @@ class VoiceAssistantService : Service() {
         }
     }
 
-    /**
-     * 显示悬浮窗
-     */
     private fun showFloatingWindow(config: WakeWordConfig) {
         if (_isFloatingVisible.value) return
 
         windowManager = getSystemService(WindowManager::class.java)
 
+        // Siri 风格：底部停靠
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -411,11 +464,14 @@ class VoiceAssistantService : Service() {
                 WindowManager.LayoutParams.TYPE_PHONE
             },
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 100 // 距离顶部 100px
+            // 底部停靠，类似 Siri
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            // 使用负值让悬浮窗稍微超出屏幕底部，实现更好的视觉效果
+            y = 0
         }
 
         floatingView = createFloatingView(config)
@@ -423,35 +479,27 @@ class VoiceAssistantService : Service() {
 
         _isFloatingVisible.value = true
         currentConfig = config
+        isInConversation.set(true)
     }
 
-    /**
-     * 创建悬浮窗视图
-     */
     private fun createFloatingView(config: WakeWordConfig): View {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.floating_voice_assistant, null)
 
-        // 设置角色信息
         view.findViewById<TextView>(R.id.textRoleName)?.text = config.roleName
 
-        // 设置关闭按钮
         view.findViewById<ImageView>(R.id.btnClose)?.setOnClickListener {
             hideFloatingWindow()
             realtimeVoiceService.disconnect()
         }
 
-        // 设置打断按钮
-        view.findViewById<ImageView>(R.id.fabInterrupt)?.setOnClickListener {
+        view.findViewById<ImageView>(R.id.btnInterrupt)?.setOnClickListener {
             realtimeVoiceService.interrupt()
         }
 
         return view
     }
 
-    /**
-     * 隐藏悬浮窗
-     */
     private fun hideFloatingWindow() {
         if (!_isFloatingVisible.value) return
 
@@ -460,23 +508,29 @@ class VoiceAssistantService : Service() {
         }
         floatingView = null
         _isFloatingVisible.value = false
+        isInConversation.set(false)
 
-        stopRecording()
+        // 对话结束后，如果在后台，重新开始唤醒词检测
+        if (!isAppInForeground.get() && isReadyToDetect.get()) {
+            serviceScope.launch {
+                wakeWordService.startDetection()
+                startUnifiedRecording(forWakeWord = true)
+            }
+        }
     }
 
-    /**
-     * 启动实时语音对话
-     */
     private fun startRealtimeVoice(config: WakeWordConfig) {
+        Log.i(TAG, "startRealtimeVoice: 开始实时语音对话")
         serviceScope.launch {
-            // 获取角色信息
             val role = roleManager.getRole(config.roleId)
             if (role == null) {
+                Log.e(TAG, "角色不存在: ${config.roleId}")
                 updateFloatingError("角色不存在")
                 return@launch
             }
 
-            // 配置实时语音
+            Log.i(TAG, "角色: ${role.name}, prompt=${role.promptTemplate.take(50)}...")
+
             val voiceConfig = RealtimeVoiceConfig(
                 modelId = "doubao-realtime-voice-v1",
                 voiceId = config.voiceId,
@@ -484,70 +538,32 @@ class VoiceAssistantService : Service() {
                 vadMode = "server_vad"
             )
 
-            // 连接 WebSocket
+            Log.i(TAG, "连接实时语音服务...")
             val result = realtimeVoiceService.connect(voiceConfig)
             if (result.isFailure) {
+                Log.e(TAG, "连接失败: ${result.exceptionOrNull()?.message}")
                 updateFloatingError(result.exceptionOrNull()?.message ?: "连接失败")
                 return@launch
             }
 
-            // 开始录音并发送
-            startRecordingAndSend()
-        }
-    }
+            Log.i(TAG, "连接成功, isRecording=${isRecording.get()}")
 
-    /**
-     * 开始录音并发送音频流
-     */
-    private fun startRecordingAndSend() {
-        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        val actualBufferSize = bufferSize * 2
-
-        audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            CHANNEL_CONFIG,
-            AUDIO_FORMAT,
-            actualBufferSize
-        )
-
-        if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-            return
-        }
-
-        audioRecord?.startRecording()
-
-        recordingJob = serviceScope.launch(Dispatchers.IO) {
-            val buffer = ByteArray(actualBufferSize)
-
-            while (isActive && audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                if (readCount > 0) {
-                    realtimeVoiceService.sendAudio(buffer.copyOf(readCount))
-                }
+            // 录音已在统一循环中，无需再启动
+            // 确保录音正在运行
+            if (!isRecording.get()) {
+                Log.i(TAG, "录音未运行，启动录音")
+                startUnifiedRecording(forWakeWord = false)
+            } else {
+                Log.i(TAG, "录音已在运行，继续使用")
             }
         }
     }
-
-    /**
-     * 停止录音
-     */
-    private fun stopRecording() {
-        recordingJob?.cancel()
-        recordingJob = null
-
-        audioRecord?.stop()
-        audioRecord?.release()
-        audioRecord = null
-    }
-
-    // ==================== 悬浮窗更新方法 ====================
 
     private fun updateFloatingState(state: RealtimeState) {
         floatingView?.let { view ->
             val statusText = view.findViewById<TextView>(R.id.textStatus)
             val waveView = view.findViewById<FrameLayout>(R.id.waveContainer)
-            val interruptBtn = view.findViewById<ImageView>(R.id.fabInterrupt)
+            val interruptBtn = view.findViewById<ImageView>(R.id.btnInterrupt)
 
             when (state) {
                 RealtimeState.Connected -> {
@@ -571,7 +587,11 @@ class VoiceAssistantService : Service() {
     }
 
     private fun updateFloatingASRText(text: String) {
-        floatingView?.findViewById<TextView>(R.id.textUserInput)?.text = text
+        floatingView?.let { view ->
+            val userInput = view.findViewById<TextView>(R.id.textUserInput)
+            userInput?.text = text
+            userInput?.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+        }
     }
 
     private fun updateFloatingChatText(text: String) {

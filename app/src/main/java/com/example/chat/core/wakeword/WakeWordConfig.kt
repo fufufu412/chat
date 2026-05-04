@@ -31,6 +31,9 @@ sealed class WakeWordState {
     /** 空闲状态 */
     data object Idle : WakeWordState()
 
+    /** 正在加载模型 */
+    data class Loading(val message: String = "正在加载...") : WakeWordState()
+
     /** 正在监听 */
     data object Listening : WakeWordState()
 
