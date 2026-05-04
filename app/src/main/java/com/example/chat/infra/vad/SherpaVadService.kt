@@ -3,7 +3,6 @@ package com.example.chat.infra.vad
 import android.content.Context
 import android.util.Log
 import com.k2fsa.sherpa.onnx.Vad
-import com.k2fsa.sherpa.onnx.VadConfig
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,11 +33,11 @@ class SherpaVadService @Inject constructor(
         private const val MODEL_DIR_NAME = "sherpa-onnx-vad"
         private const val MODEL_FILE_NAME = "silero_vad.onnx"
 
-        // VAD 参数
+        // VAD 参数 (参考 sherpa-onnx 官方推荐值)
         private const val DEFAULT_THRESHOLD = 0.5f
-        private const val MIN_SPEECH_DURATION = 0.25f  // 最小语音时长 (秒)
-        private const val MIN_SILENCE_DURATION = 0.5f  // 最小静音时长 (秒)
-        private const val WINDOW_SIZE = 512  // 窗口大小 (样本数)
+        private const val MIN_SPEECH_DURATION = 0.25f  // 最小语音时长 (秒) - 唤醒词通常很短
+        private const val MIN_SILENCE_DURATION = 0.25f  // 最小静音时长 (秒) - 快速响应语音结束
+        private const val WINDOW_SIZE = 512  // 窗口大小 (样本数, 约32ms)
     }
 
     private val _state = MutableStateFlow<VadState>(VadState.Idle)
@@ -71,16 +70,17 @@ class SherpaVadService @Inject constructor(
             }
 
             // 创建 VAD 配置
-            val vadConfig = VadConfig(
-                modelConfig = VadModelConfig(
-                    sileroVad = SileroVadModelConfig(
-                        model = modelPath,
-                        threshold = DEFAULT_THRESHOLD,
-                        minSpeechDuration = MIN_SPEECH_DURATION,
-                        minSilenceDuration = MIN_SILENCE_DURATION,
-                        windowSize = WINDOW_SIZE
-                    )
-                )
+            val vadConfig = VadModelConfig(
+                sileroVadModelConfig = SileroVadModelConfig(
+                    model = modelPath,
+                    threshold = DEFAULT_THRESHOLD,
+                    minSpeechDuration = MIN_SPEECH_DURATION,
+                    minSilenceDuration = MIN_SILENCE_DURATION,
+                    windowSize = WINDOW_SIZE
+                ),
+                sampleRate = SAMPLE_RATE,
+                numThreads = 2,
+                provider = "cpu"
             )
 
             // 创建 VAD 实例
@@ -119,7 +119,7 @@ class SherpaVadService @Inject constructor(
             }
 
             // 喂入音频
-            vad!!.acceptWaveform(floatSamples, SAMPLE_RATE)
+            vad!!.acceptWaveform(floatSamples)
 
             // 检测是否有语音段
             val isSpeech = vad!!.isSpeechDetected()

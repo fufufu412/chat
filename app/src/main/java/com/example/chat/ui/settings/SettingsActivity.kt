@@ -21,6 +21,7 @@ import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
+import com.example.chat.ui.speaker.SpeakerRegistrationActivity
 import com.example.chat.ui.wakeword.WakeWordFloatingManager
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -378,6 +379,11 @@ class SettingsActivity : AppCompatActivity() {
             // Realtime Voice Config
             btnConfigRealtimeVoice.setOnClickListener {
                 showRealtimeVoiceConfigDialog()
+            }
+
+            // Speaker Registration
+            btnSpeakerRegistration.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, SpeakerRegistrationActivity::class.java))
             }
 
             // Wake Word toggle

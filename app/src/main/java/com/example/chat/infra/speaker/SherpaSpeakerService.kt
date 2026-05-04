@@ -5,8 +5,8 @@ import android.util.Log
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingConfig
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingModelConfig
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +34,7 @@ class SherpaSpeakerService @Inject constructor(
 
         // 模型文件名
         private const val MODEL_DIR_NAME = "sherpa-onnx-speaker"
-        private const val MODEL_FILE_NAME = "3dspeaker_speech_campplus_sv_zh_en_16k.onnx"
+        private const val MODEL_FILE_NAME = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
 
         // Embedding 维度
         private const val EMBEDDING_DIM = 192
@@ -78,12 +78,10 @@ class SherpaSpeakerService @Inject constructor(
             }
 
             // 创建配置
-            val config = SpeakerEmbeddingConfig(
-                modelConfig = SpeakerEmbeddingModelConfig(
-                    model = modelPath,
-                    numThreads = 2,
-                    provider = "cpu"
-                )
+            val config = SpeakerEmbeddingExtractorConfig(
+                model = modelPath,
+                numThreads = 2,
+                provider = "cpu"
             )
 
             // 创建提取器
@@ -118,6 +116,7 @@ class SherpaSpeakerService @Inject constructor(
             return null
         }
 
+        var stream: OnlineStream? = null
         return try {
             _state.value = SpeakerState.Extracting
 
@@ -127,8 +126,24 @@ class SherpaSpeakerService @Inject constructor(
                 floatSamples[i] = samples[i] / 32768.0f
             }
 
+            // 创建音频流
+            stream = extractor!!.createStream()
+
+            // 喂入音频
+            stream.acceptWaveform(floatSamples, SAMPLE_RATE)
+
+            // 标记输入结束
+            stream.inputFinished()
+
+            // 检查是否准备好
+            if (!extractor!!.isReady(stream)) {
+                Log.w(TAG, "提取器未准备好")
+                _state.value = SpeakerState.Ready
+                return null
+            }
+
             // 提取 embedding
-            val embedding = extractor!!.compute(floatSamples, SAMPLE_RATE)
+            val embedding = extractor!!.compute(stream)
 
             _state.value = SpeakerState.Ready
 
@@ -138,6 +153,8 @@ class SherpaSpeakerService @Inject constructor(
             Log.e(TAG, "提取 embedding 失败", e)
             _state.value = SpeakerState.Ready
             null
+        } finally {
+            stream?.release()
         }
     }
 
