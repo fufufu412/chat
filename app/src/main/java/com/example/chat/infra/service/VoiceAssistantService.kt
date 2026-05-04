@@ -172,6 +172,9 @@ class VoiceAssistantService : Service() {
             Log.i(TAG, "应用进入后台")
             isAppInForeground.set(false)
 
+            // 更新通知为唤醒提示
+            updateNotification()
+
             // 后台时开始唤醒词检测
             if (isReadyToDetect.get() && !isInConversation.get()) {
                 startWakeWordDetection()
@@ -181,6 +184,9 @@ class VoiceAssistantService : Service() {
         override fun onStart(owner: LifecycleOwner) {
             Log.i(TAG, "应用进入前台")
             isAppInForeground.set(true)
+
+            // 更新通知为静默状态
+            updateNotification()
 
             // 如果服务正在启动，跳过这次回调，避免干扰初始化
             if (isServiceStarting.get()) {
@@ -334,6 +340,14 @@ class VoiceAssistantService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         Log.i(TAG, "前台服务已启动")
+    }
+
+    /**
+     * 更新通知内容（根据前后台状态）
+     */
+    private fun updateNotification() {
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.notify(NOTIFICATION_ID, createNotification())
     }
 
     /**
@@ -557,9 +571,16 @@ class VoiceAssistantService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        // 根据前后台状态显示不同内容
+        val (title, content) = if (isAppInForeground.get()) {
+            "语音助手服务运行中" to "点击返回应用"
+        } else {
+            "语音助手已开启" to "说出唤醒词即可开始对话"
+        }
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("语音助手已开启")
-            .setContentText("说出唤醒词即可开始对话")
+            .setContentTitle(title)
+            .setContentText(content)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
