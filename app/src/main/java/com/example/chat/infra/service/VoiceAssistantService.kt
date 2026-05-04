@@ -51,6 +51,10 @@ import javax.inject.Inject
  * 1. 后台监听唤醒词（只在应用进入后台时）
  * 2. 唤醒后显示悬浮窗
  * 3. 在悬浮窗中进行实时语音对话
+ *
+ * 关键点：
+ * - 使用 startForegroundService() 启动后，必须在 5 秒内调用 startForeground()
+ * - 否则系统会认为服务启动失败，导致 ANR 或崩溃
  */
 @AndroidEntryPoint
 class VoiceAssistantService : Service() {
@@ -138,10 +142,9 @@ class VoiceAssistantService : Service() {
             Log.i(TAG, "应用进入后台")
             isAppInForeground.set(false)
 
-            // 应用进入后台时，启动前台服务并开始唤醒词检测
+            // 应用进入后台时，开始唤醒词检测
             if (isReadyToDetect.get() && !isDetecting.get()) {
-                Log.i(TAG, "启动前台服务和唤醒词检测")
-                startForegroundService()
+                Log.i(TAG, "开始唤醒词检测")
                 startWakeWordDetection()
             }
         }
@@ -160,13 +163,6 @@ class VoiceAssistantService : Service() {
             if (_isFloatingVisible.value) {
                 hideFloatingWindow()
                 realtimeVoiceService.disconnect()
-            }
-
-            // 停止前台服务（但保持服务运行）
-            try {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } catch (e: Exception) {
-                Log.e(TAG, "停止前台服务失败", e)
             }
         }
     }
@@ -197,15 +193,19 @@ class VoiceAssistantService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 Log.i(TAG, "ACTION_START: 准备启动语音助手")
+
+                // 关键：必须在 5 秒内调用 startForeground()，否则会 ANR
+                // 无论应用在前台还是后台，都要立即调用
+                startForegroundWithNotification()
+
                 isReadyToDetect.set(true)
 
                 // 只有在应用已经在后台时才启动检测
                 if (!isAppInForeground.get()) {
-                    Log.i(TAG, "应用已在后台，立即启动前台服务和检测")
-                    startForegroundService()
+                    Log.i(TAG, "应用已在后台，立即开始唤醒词检测")
                     startWakeWordDetection()
                 } else {
-                    Log.i(TAG, "应用在前台，等待进入后台后启动检测")
+                    Log.i(TAG, "应用在前台，等待进入后台后开始检测")
                 }
             }
             ACTION_STOP -> {
@@ -214,11 +214,7 @@ class VoiceAssistantService : Service() {
                 stopWakeWordDetection()
                 hideFloatingWindow()
                 realtimeVoiceService.disconnect()
-                try {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                } catch (e: Exception) {
-                    Log.e(TAG, "停止前台服务失败", e)
-                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
             ACTION_HIDE_FLOATING -> {
@@ -255,12 +251,22 @@ class VoiceAssistantService : Service() {
     }
 
     /**
-     * 启动前台服务
+     * 启动前台服务（带通知）
+     * 必须在 startForegroundService() 后 5 秒内调用
      */
-    private fun startForegroundService() {
+    private fun startForegroundWithNotification() {
         val notification = createNotification()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Android 14+: 使用 MICROPHONE 类型
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Android 10+: 需要指定类型
+            @Suppress("DEPRECATION")
             startForeground(
                 NOTIFICATION_ID,
                 notification,
