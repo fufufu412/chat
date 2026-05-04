@@ -53,6 +53,11 @@ class VoiceCallActivity : AppCompatActivity() {
         private const val SAMPLE_RATE = 16000
         private const val CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
+
+        // 官方推荐：20ms 一包发送
+        // 16000 Hz * 0.02s = 320 采样 = 640 字节
+        private const val FRAME_SIZE_SAMPLES = 320  // 20ms 的采样数
+        private const val FRAME_SIZE_BYTES = FRAME_SIZE_SAMPLES * 2  // 640 字节
     }
 
     private lateinit var binding: ActivityVoiceCallBinding
@@ -81,8 +86,6 @@ class VoiceCallActivity : AppCompatActivity() {
 
     // VAD 相关
     private var vadInitialized = false
-    private var vadBuffer = ShortArray(0)
-    private var vadBufferPos = 0
 
     // 静音包发送计时（避免服务器超时）
     private var lastAudioSentTime = 0L
@@ -271,8 +274,6 @@ class VoiceCallActivity : AppCompatActivity() {
             val vadResult = vadService.start()
             if (vadResult.isSuccess) {
                 vadInitialized = true
-                vadBuffer = ShortArray(512) // VAD 窗口大小
-                vadBufferPos = 0
                 Log.i(TAG, "VAD 初始化成功")
             } else {
                 Log.w(TAG, "VAD 初始化失败，将发送所有音频")
@@ -306,11 +307,8 @@ class VoiceCallActivity : AppCompatActivity() {
      * 开始录音
      */
     private fun startRecording() {
-        val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        if (bufferSize == AudioRecord.ERROR_BAD_VALUE || bufferSize == AudioRecord.ERROR) {
-            Log.e(TAG, "Invalid buffer size")
-            return
-        }
+        // 使用 20ms 的缓冲区大小
+        val bufferSize = maxOf(FRAME_SIZE_BYTES * 4, AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT))
 
         try {
             audioRecord = AudioRecord(
@@ -328,59 +326,57 @@ class VoiceCallActivity : AppCompatActivity() {
 
             audioRecord?.startRecording()
             isRecording = true
+            lastAudioSentTime = System.currentTimeMillis()
 
             recordingJob = lifecycleScope.launch {
-                val buffer = ByteArray(bufferSize)
-                val shortBuffer = ShortArray(bufferSize / 2)
-                lastAudioSentTime = System.currentTimeMillis()
+                // 使用 20ms 一包的缓冲区
+                val frameBuffer = ByteArray(FRAME_SIZE_BYTES)
+                val shortBuffer = ShortArray(FRAME_SIZE_SAMPLES)
 
                 while (isActive && isRecording) {
                     // AI 回复时暂停发送音频
                     if (isRecordingPaused) {
-                        delay(50) // 短暂等待
+                        delay(20)
                         continue
                     }
 
-                    val bytesRead = audioRecord?.read(buffer, 0, bufferSize) ?: -1
-                    if (bytesRead > 0) {
+                    // 读取 20ms 的音频数据
+                    val bytesRead = audioRecord?.read(frameBuffer, 0, FRAME_SIZE_BYTES) ?: -1
+                    if (bytesRead == FRAME_SIZE_BYTES) {
                         val now = System.currentTimeMillis()
 
                         // 使用 VAD 检测语音
                         if (vadInitialized) {
                             // 将 byte 转换为 short
-                            val shortCount = bytesRead / 2
-                            for (i in 0 until shortCount) {
-                                shortBuffer[i] = ((buffer[i * 2 + 1].toInt() shl 8) or (buffer[i * 2].toInt() and 0xFF)).toShort()
+                            for (i in 0 until FRAME_SIZE_SAMPLES) {
+                                shortBuffer[i] = ((frameBuffer[i * 2 + 1].toInt() shl 8) or (frameBuffer[i * 2].toInt() and 0xFF)).toShort()
                             }
 
                             // 喂入 VAD
-                            val vadResult = vadService.feedAudio(shortBuffer, shortCount)
+                            val vadResult = vadService.feedAudio(shortBuffer, FRAME_SIZE_SAMPLES)
 
                             // 检测到语音时发送音频
                             if (vadResult.isSpeech) {
-                                val audioData = buffer.copyOf(bytesRead)
-                                realtimeVoiceService.sendAudio(audioData)
+                                realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                                 lastAudioSentTime = now
                             } else {
                                 // 没有检测到语音，但需要定期发送静音包保持连接
                                 if (now - lastAudioSentTime > keepAliveIntervalMs) {
-                                    val audioData = buffer.copyOf(bytesRead)
-                                    realtimeVoiceService.sendAudio(audioData)
+                                    realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                                     lastAudioSentTime = now
                                     Log.d(TAG, "发送静音包保持连接")
                                 }
                             }
                         } else {
                             // VAD 未初始化，直接发送所有音频
-                            val audioData = buffer.copyOf(bytesRead)
-                            realtimeVoiceService.sendAudio(audioData)
+                            realtimeVoiceService.sendAudio(frameBuffer.copyOf())
                             lastAudioSentTime = now
                         }
                     }
                 }
             }
 
-            Log.i(TAG, "Recording started with VAD: $vadInitialized")
+            Log.i(TAG, "Recording started with 20ms frames, VAD: $vadInitialized")
         } catch (e: SecurityException) {
             Log.e(TAG, "Security exception: ${e.message}")
         } catch (e: Exception) {
