@@ -237,15 +237,6 @@
             android:theme="@style/Theme.Chat.VoiceCall"
             android:screenOrientation="portrait" />
 
-        <!-- Screenshot Request Activity (截屏权限请求) -->
-        <activity
-            android:name=".ui.wakeword.ScreenshotRequestActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:launchMode="singleInstance" />
-
         <!-- Device Control Auth Activity (设备控制授权) -->
         <activity
             android:name=".ui.wakeword.DeviceControlAuthActivity"

@@ -1,20 +1,8 @@
 package com.example.chat.ui.wakeword
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.Image
-import android.media.ImageReader
-import android.media.MediaScannerConnection
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -54,7 +42,6 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,11 +49,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Base64
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -119,15 +101,6 @@ class FloatingChatManager @Inject constructor(
     // 是否显示中
     private val _isVisible = MutableStateFlow(false)
     val isVisible: StateFlow<Boolean> = _isVisible.asStateFlow()
-
-    // MediaProjection 相关
-    private var mediaProjectionManager: MediaProjectionManager? = null
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var screenWidth = 0
-    private var screenHeight = 0
-    private var screenDensity = 0
 
     init {
         // 观察媒体状态
@@ -191,14 +164,6 @@ class FloatingChatManager @Inject constructor(
 
         // 创建并显示悬浮窗
         windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
-        // 初始化 MediaProjectionManager
-        mediaProjectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-        val metrics = DisplayMetrics()
-        windowManager?.defaultDisplay?.getMetrics(metrics)
-        screenWidth = metrics.widthPixels
-        screenHeight = metrics.heightPixels
-        screenDensity = metrics.densityDpi
 
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -264,9 +229,6 @@ class FloatingChatManager @Inject constructor(
         if (!_isVisible.value) return
 
         Log.i(TAG, "隐藏悬浮窗")
-
-        // 取消待发送的截图
-        cancelScreenshot()
 
         animateExit {
             floatingView?.let {
@@ -368,11 +330,6 @@ class FloatingChatManager @Inject constructor(
             hide()
         }
 
-        // 截屏按钮
-        view.findViewById<FrameLayout>(R.id.btnScreenshot)?.setOnClickListener {
-            takeScreenshotAndShowPreview()
-        }
-
         // 打断按钮
         view.findViewById<FrameLayout>(R.id.btnInterrupt)?.setOnClickListener {
             mediaManager.stopSpeaking()
@@ -389,22 +346,18 @@ class FloatingChatManager @Inject constructor(
      */
     private fun sendMessage() {
         val text = _uiState.value.inputText.trim()
-        // 允许有待发送的截图时发送
-        if (text.isEmpty() && _uiState.value.pendingImageUri == null) return
+        if (text.isEmpty()) return
 
         Log.i(TAG, "发送消息: $text")
 
         // 清空输入框
         floatingView?.findViewById<EditText>(R.id.editTextInput)?.text?.clear()
 
-        // 获取待发送的截图
-        val pendingImage = _uiState.value.pendingImageUri
-
         // 添加用户消息到 UI
         val userMessage = FloatingChatMessage(
             id = UUID.randomUUID().toString(),
             sender = Sender.USER,
-            content = if (pendingImage != null) "[图片] $text" else text,
+            content = text,
             timestamp = System.currentTimeMillis()
         )
         _uiState.update {
@@ -413,14 +366,10 @@ class FloatingChatManager @Inject constructor(
                 isLoading = true,
                 isTyping = true,
                 typingMessage = "思考中...",
-                inputText = "",
-                pendingImageUri = null
+                inputText = ""
             )
         }
         updateFloatingUI()
-
-        // 隐藏截图预览
-        floatingView?.findViewById<View>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
 
         scope.launch {
             // 创建工具执行回调
@@ -438,16 +387,11 @@ class FloatingChatManager @Inject constructor(
                 }
             }
 
-            // 如果有待发送的截图，转换为 base64
-            val imageBase64: String? = if (pendingImage != null) {
-                convertImageToBase64(pendingImage)
-            } else null
-
             // 调用 ChatCoordinator 处理消息
             // 悬浮窗聊天：跳过情感分析和记忆检索，不保存日志
             val result = chatCoordinator.processUserMessage(
                 text = text,
-                imageUri = imageBase64,
+                imageUri = null,
                 sessionId = sessionId,
                 toolExecutionCallback = toolCallback,
                 skipExtraProcessing = true,
@@ -467,27 +411,6 @@ class FloatingChatManager @Inject constructor(
                 }
                 updateFloatingUI()
             }
-        }
-    }
-
-    /**
-     * 将图片转换为 base64 编码
-     */
-    private fun convertImageToBase64(imagePath: String): String? {
-        return try {
-            val file = File(imagePath)
-            if (!file.exists()) {
-                Log.e(TAG, "图片文件不存在: $imagePath")
-                return null
-            }
-
-            val bytes = file.readBytes()
-            Base64.getEncoder().encodeToString(bytes).also {
-                Log.d(TAG, "图片转换为 base64 成功，大小: ${bytes.size} bytes")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "图片转换为 base64 失败", e)
-            null
         }
     }
 
@@ -746,214 +669,6 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 截屏并显示预览
-     * 使用 MediaProjection API 实现全局截屏
-     */
-    private fun takeScreenshotAndShowPreview() {
-        Log.i(TAG, "开始截屏流程")
-
-        // 标记正在请求截屏权限，禁用截屏按钮
-        _uiState.update { it.copy(isRequestingScreenshot = true) }
-        updateFloatingUI()
-
-        // 通过透明 Activity 请求截屏权限
-        ScreenshotRequestActivity.start(appContext) { resultCode, data ->
-            // 回调执行，恢复截屏按钮状态
-            _uiState.update { it.copy(isRequestingScreenshot = false) }
-
-            // 权限获取成功，开始截屏
-            scope.launch {
-                withContext(Dispatchers.Main) {
-                    startMediaProjection(resultCode, data)
-                }
-            }
-        }
-
-        // 设置超时恢复状态（防止权限请求失败导致按钮一直禁用）
-        scope.launch {
-            delay(15000) // 15秒超时
-            if (_uiState.value.isRequestingScreenshot) {
-                withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(isRequestingScreenshot = false) }
-                    updateFloatingUI()
-                    Toast.makeText(appContext, "截屏请求超时", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    /**
-     * 使用 MediaProjection 开始截屏
-     */
-    private fun startMediaProjection(resultCode: Int, data: Intent) {
-        mediaProjection = mediaProjectionManager?.getMediaProjection(resultCode, data)
-
-        if (mediaProjection == null) {
-            Log.e(TAG, "无法创建 MediaProjection")
-            Toast.makeText(appContext, "截屏权限被拒绝", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        // 创建 ImageReader
-        imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
-
-        // 创建 VirtualDisplay
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "ScreenCapture",
-            screenWidth, screenHeight, screenDensity,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface,
-            null, null
-        )
-
-        // 设置 ImageReader 监听
-        imageReader?.setOnImageAvailableListener({ reader ->
-            val image: Image? = reader.acquireLatestImage()
-            if (image != null) {
-                val bitmap = imageToBitmap(image)
-                image.close()
-
-                if (bitmap != null) {
-                    scope.launch {
-                        val file = saveScreenshot(bitmap)
-                        withContext(Dispatchers.Main) {
-                            stopMediaProjection()
-                            if (file != null) {
-                                showScreenshotPreview(file.absolutePath)
-                            } else {
-                                Toast.makeText(appContext, "截图保存失败", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
-            }
-        }, null)
-    }
-
-    /**
-     * 将 Image 转换为 Bitmap
-     */
-    private fun imageToBitmap(image: Image): Bitmap? {
-        return try {
-            val planes = image.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
-            val rowPadding = rowStride - pixelStride * screenWidth
-
-            // 创建包含 padding 的 bitmap
-            val bitmap = Bitmap.createBitmap(
-                screenWidth + rowPadding / pixelStride,
-                screenHeight, Bitmap.Config.ARGB_8888
-            )
-            bitmap.copyPixelsFromBuffer(buffer)
-
-            // 裁剪掉 padding
-            val finalBitmap = Bitmap.createBitmap(bitmap, 0, 0, screenWidth, screenHeight)
-            bitmap.recycle()
-            finalBitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "Image 转 Bitmap 失败", e)
-            null
-        }
-    }
-
-    /**
-     * 停止 MediaProjection
-     */
-    private fun stopMediaProjection() {
-        virtualDisplay?.release()
-        virtualDisplay = null
-        imageReader?.setOnImageAvailableListener(null, null)
-        imageReader = null
-        mediaProjection?.stop()
-        mediaProjection = null
-    }
-
-    /**
-     * 显示截图预览
-     */
-    private fun showScreenshotPreview(imagePath: String) {
-        Log.i(TAG, "显示截图预览: $imagePath")
-
-        // 更新状态
-        _uiState.update {
-            it.copy(pendingImageUri = imagePath)
-        }
-
-        // 显示预览图片
-        floatingView?.let { view ->
-            val previewContainer = view.findViewById<View>(R.id.screenshotPreviewContainer)
-            val previewImage = view.findViewById<ImageView>(R.id.imageScreenshotPreview)
-
-            if (previewContainer != null && previewImage != null) {
-                // 加载图片预览
-                val file = File(imagePath)
-                if (file.exists()) {
-                    previewImage.load(file) {
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                }
-                previewContainer.visibility = View.VISIBLE
-            }
-
-            // 设置取消截图按钮
-            view.findViewById<View>(R.id.btnCancelScreenshot)?.setOnClickListener {
-                cancelScreenshot()
-            }
-        }
-
-        // 更新发送按钮状态
-        updateSendButtonState()
-    }
-
-    /**
-     * 取消截图
-     */
-    private fun cancelScreenshot() {
-        Log.i(TAG, "取消截图")
-
-        _uiState.update {
-            it.copy(pendingImageUri = null)
-        }
-
-        floatingView?.findViewById<View>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
-    }
-
-    /**
-     * 保存截图到临时文件
-     */
-    private fun saveScreenshot(bitmap: Bitmap): File? {
-        return try {
-            val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
-            val fileName = "screenshot_${dateFormat.format(Date())}.png"
-            val cacheDir = File(appContext.cacheDir, "screenshots")
-            if (!cacheDir.exists()) {
-                cacheDir.mkdirs()
-            }
-            val file = File(cacheDir, fileName)
-
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-
-            // 扫描文件使其可见
-            MediaScannerConnection.scanFile(
-                appContext,
-                arrayOf(file.absolutePath),
-                arrayOf("image/png"),
-                null
-            )
-
-            file
-        } catch (e: Exception) {
-            Log.e(TAG, "保存截图失败", e)
-            null
-        }
-    }
-
-    /**
      * 观察媒体状态
      */
     private fun observeMediaStates() {
@@ -1058,11 +773,6 @@ class FloatingChatManager @Inject constructor(
         val progressLoading = view.findViewById<View>(R.id.progressLoading)
         progressLoading?.isVisible = state.isLoading
 
-        // 截屏按钮状态
-        val btnScreenshot = view.findViewById<FrameLayout>(R.id.btnScreenshot)
-        btnScreenshot?.isEnabled = !state.isRequestingScreenshot
-        btnScreenshot?.alpha = if (state.isRequestingScreenshot) 0.5f else 1f
-
         // 错误处理
         state.error?.let { error ->
             textResponse?.text = "错误: $error"
@@ -1077,8 +787,7 @@ class FloatingChatManager @Inject constructor(
     private fun updateSendButtonState() {
         floatingView?.let { view ->
             val hasText = _uiState.value.inputText.isNotBlank()
-            val hasPendingImage = _uiState.value.pendingImageUri != null
-            val canSend = hasText || hasPendingImage
+            val canSend = hasText
             val btnSend = view.findViewById<FrameLayout>(R.id.btnSend)
             btnSend?.isEnabled = canSend
             btnSend?.alpha = if (canSend) 1f else 0.5f

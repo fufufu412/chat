@@ -76,23 +76,6 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
 
-                    <!-- 截屏按钮 -->
-                    <FrameLayout
-                        android:id="@+id/btnScreenshot"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/miku_btn_circle"
-                        android:tooltipText="截屏发送">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_screenshot"
-                            app:tint="#6B7280" />
-                    </FrameLayout>
-
                     <!-- 打断按钮 -->
                     <FrameLayout
                         android:id="@+id/btnInterrupt"
@@ -126,55 +109,6 @@
                     </FrameLayout>
                 </LinearLayout>
             </LinearLayout>
-
-            <!-- 截图预览区域 -->
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:id="@+id/screenshotPreviewContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:visibility="gone"
-                android:background="@drawable/miku_input_bg"
-                android:padding="10dp">
-
-                <ImageView
-                    android:id="@+id/imageScreenshotPreview"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:scaleType="centerCrop"
-                    android:background="@drawable/miku_input_bg"
-                    android:contentDescription="截图预览"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-                <!-- 取消截图按钮 -->
-                <ImageButton
-                    android:id="@+id/btnCancelScreenshot"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:background="@drawable/miku_button_primary"
-                    android:padding="4dp"
-                    android:src="@drawable/ic_close"
-                    android:contentDescription="取消截图"
-                    app:layout_constraintEnd_toEndOf="@id/imageScreenshotPreview"
-                    app:layout_constraintTop_toTopOf="@id/imageScreenshotPreview"
-                    app:tint="@color/white" />
-
-                <TextView
-                    android:id="@+id/textScreenshotHint"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="截图已添加，点击发送"
-                    android:textColor="#6B7280"
-                    android:textSize="13sp"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toEndOf="@id/imageScreenshotPreview"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-            </androidx.constraintlayout.widget.ConstraintLayout>
 
             <!-- 响应文本区域 -->
             <androidx.core.widget.NestedScrollView
