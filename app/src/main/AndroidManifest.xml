@@ -237,13 +237,12 @@
             android:theme="@style/Theme.Chat.VoiceCall"
             android:screenOrientation="portrait" />
 
-        <!-- YOYO Assistant Activity (语音助手界面) -->
+        <!-- Screenshot Request Activity (截屏权限请求) -->
         <activity
-            android:name=".ui.wakeword.YoyoAssistantActivity"
+            android:name=".ui.wakeword.ScreenshotRequestActivity"
             android:exported="false"
-            android:theme="@style/Theme.Chat.Yoyo"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" />
 
     </application>
 

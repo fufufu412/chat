@@ -118,9 +118,6 @@ class FloatingChatManager @Inject constructor(
     private val _isVisible = MutableStateFlow(false)
     val isVisible: StateFlow<Boolean> = _isVisible.asStateFlow()
 
-    // 截屏状态
-    private var isScreenshotMode = false
-
     // 原始窗口 Y 位置
     private var originalWindowY = 0
     private var isWindowMovedUp = false
@@ -133,9 +130,6 @@ class FloatingChatManager @Inject constructor(
     private var screenWidth = 0
     private var screenHeight = 0
     private var screenDensity = 0
-
-    // 截屏回调
-    private var screenshotCallback: ((Intent, Int) -> Unit)? = null
 
     init {
         // 观察媒体状态
@@ -791,34 +785,23 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 设置截屏回调（由外部 Activity 调用）
-     */
-    fun setScreenshotCallback(callback: (Intent, Int) -> Unit) {
-        screenshotCallback = callback
-    }
-
-    /**
-     * 请求截屏权限
-     */
-    fun requestScreenshotPermission(resultCode: Int, data: Intent) {
-        startMediaProjection(resultCode, data)
-    }
-
-    /**
      * 截屏并显示预览
      * 使用 MediaProjection API 实现全局截屏
      */
     private fun takeScreenshotAndShowPreview() {
         Log.i(TAG, "开始截屏流程")
 
-        // 使用 MediaProjection API 请求截屏权限
-        val intent = mediaProjectionManager?.createScreenCaptureIntent()
-        if (intent != null && screenshotCallback != null) {
-            // 通过回调让外部 Activity 处理权限请求
-            screenshotCallback?.invoke(intent, 0)
-        } else {
-            // 如果没有回调，使用旧的方式（仅截取当前 Activity）
-            takeLocalScreenshot()
+        // 先隐藏悬浮窗
+        floatingView?.visibility = View.INVISIBLE
+
+        // 通过透明 Activity 请求截屏权限
+        ScreenshotRequestActivity.start(appContext) { resultCode, data ->
+            // 权限获取成功，开始截屏
+            scope.launch {
+                withContext(Dispatchers.Main) {
+                    startMediaProjection(resultCode, data)
+                }
+            }
         }
     }
 
@@ -831,6 +814,8 @@ class FloatingChatManager @Inject constructor(
         if (mediaProjection == null) {
             Log.e(TAG, "无法创建 MediaProjection")
             Toast.makeText(appContext, "截屏权限被拒绝", Toast.LENGTH_SHORT).show()
+            // 恢复悬浮窗显示
+            floatingView?.visibility = View.VISIBLE
             return
         }
 
@@ -856,14 +841,13 @@ class FloatingChatManager @Inject constructor(
                 if (bitmap != null) {
                     scope.launch {
                         val file = saveScreenshot(bitmap)
-                        if (file != null) {
-                            withContext(Dispatchers.Main) {
-                                stopMediaProjection()
+                        withContext(Dispatchers.Main) {
+                            stopMediaProjection()
+                            // 恢复悬浮窗显示
+                            floatingView?.visibility = View.VISIBLE
+                            if (file != null) {
                                 showScreenshotPreview(file.absolutePath)
-                            }
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                stopMediaProjection()
+                            } else {
                                 Toast.makeText(appContext, "截图保存失败", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -911,47 +895,6 @@ class FloatingChatManager @Inject constructor(
         imageReader = null
         mediaProjection?.stop()
         mediaProjection = null
-    }
-
-    /**
-     * 本地截屏（仅截取当前 Activity，作为备选方案）
-     */
-    private fun takeLocalScreenshot() {
-        isScreenshotMode = true
-        floatingView?.visibility = View.INVISIBLE
-
-        scope.launch {
-            delay(150)
-
-            try {
-                val bitmap = captureActivityScreen()
-                if (bitmap != null) {
-                    val file = saveScreenshot(bitmap)
-                    withContext(Dispatchers.Main) {
-                        floatingView?.visibility = View.VISIBLE
-                        isScreenshotMode = false
-                        if (file != null) {
-                            showScreenshotPreview(file.absolutePath)
-                        } else {
-                            Toast.makeText(appContext, "截图保存失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        floatingView?.visibility = View.VISIBLE
-                        isScreenshotMode = false
-                        Toast.makeText(appContext, "截图失败", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "截屏失败", e)
-                withContext(Dispatchers.Main) {
-                    floatingView?.visibility = View.VISIBLE
-                    isScreenshotMode = false
-                    Toast.makeText(appContext, "截屏失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
     }
 
     /**
@@ -1003,67 +946,6 @@ class FloatingChatManager @Inject constructor(
         }
 
         floatingView?.findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
-    }
-
-    /**
-     * 截取 Activity 屏幕
-     * 使用 DecorView 的 DrawingCache 方式
-     */
-    private fun captureActivityScreen(): Bitmap? {
-        return try {
-            // 获取当前 Activity
-            val activity = getCurrentActivity()
-            if (activity == null) {
-                Log.w(TAG, "无法获取当前 Activity")
-                return null
-            }
-
-            val decorView = activity.window.decorView
-            decorView.isDrawingCacheEnabled = true
-            decorView.buildDrawingCache()
-
-            val width = decorView.width
-            val height = decorView.height
-
-            if (width <= 0 || height <= 0) {
-                Log.w(TAG, "DecorView 尺寸无效: width=$width, height=$height")
-                return null
-            }
-
-            // 从 DrawingCache 获取 Bitmap
-            val bitmap = Bitmap.createBitmap(decorView.drawingCache)
-            decorView.isDrawingCacheEnabled = false
-            decorView.destroyDrawingCache()
-
-            Log.i(TAG, "截屏成功: ${bitmap.width}x${bitmap.height}")
-            bitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "截取 Activity 屏幕失败", e)
-            null
-        }
-    }
-
-    /**
-     * 获取当前 Activity
-     */
-    private fun getCurrentActivity(): android.app.Activity? {
-        return try {
-            val activityThread = Class.forName("android.app.ActivityThread")
-            val currentActivityThread = activityThread.getMethod("currentActivityThread").invoke(null)
-            val mActivities = activityThread.getDeclaredField("mActivities")
-            mActivities.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val activities = mActivities.get(currentActivityThread) as? Map<Any, Any>
-            val firstActivity = activities?.values?.firstOrNull()
-            if (firstActivity != null) {
-                val activityField = firstActivity.javaClass.getDeclaredField("activity")
-                activityField.isAccessible = true
-                activityField.get(firstActivity) as? android.app.Activity
-            } else null
-        } catch (e: Exception) {
-            Log.w(TAG, "无法获取当前 Activity", e)
-            null
-        }
     }
 
     /**
