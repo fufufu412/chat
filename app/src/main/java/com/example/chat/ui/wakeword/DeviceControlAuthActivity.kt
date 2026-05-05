@@ -1,17 +1,15 @@
 package com.example.chat.ui.wakeword
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
 import android.view.LayoutInflater
-import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.widget.ImageView
-import android.widget.PopupWindow
 import android.widget.TextView
 import com.example.chat.R
 import com.example.chat.infra.androidtool.DangerousOperation
@@ -42,7 +40,7 @@ class DeviceControlAuthActivity : Activity() {
     }
 
     private var callbackInvoked = false
-    private var popupWindow: PopupWindow? = null
+    private var dialog: Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,47 +70,46 @@ class DeviceControlAuthActivity : Activity() {
     }
 
     private fun showAuthDialog(operation: DangerousOperation, targetPackage: String?) {
-        val inflater = LayoutInflater.from(this)
-        val dialogView = inflater.inflate(R.layout.dialog_device_auth, null)
+        dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setCancelable(false)
 
-        // 获取对话框内容
-        val (title, message, iconRes) = getDialogContent(operation, targetPackage)
+            val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_device_auth, null)
+            setContentView(dialogView)
 
-        // 设置内容
-        dialogView.findViewById<TextView>(R.id.textTitle)?.text = title
-        dialogView.findViewById<TextView>(R.id.textMessage)?.text = message
-        dialogView.findViewById<ImageView>(R.id.imageIcon)?.setImageResource(iconRes)
+            // 获取对话框内容
+            val (title, message, iconRes) = getDialogContent(operation, targetPackage)
 
-        // 设置按钮点击
-        dialogView.findViewById<TextView>(R.id.btnCancel)?.setOnClickListener {
-            invokeCallback(false)
-            dismissDialog()
+            // 设置内容
+            dialogView.findViewById<TextView>(R.id.textTitle)?.text = title
+            dialogView.findViewById<TextView>(R.id.textMessage)?.text = message
+            dialogView.findViewById<ImageView>(R.id.imageIcon)?.setImageResource(iconRes)
+
+            // 设置按钮点击
+            dialogView.findViewById<TextView>(R.id.btnCancel)?.setOnClickListener {
+                invokeCallback(false)
+                dismissDialog()
+            }
+
+            dialogView.findViewById<TextView>(R.id.btnConfirm)?.setOnClickListener {
+                invokeCallback(true)
+                dismissDialog()
+            }
+
+            // 设置窗口属性 - 透明背景
+            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+
+            show()
         }
-
-        dialogView.findViewById<TextView>(R.id.btnConfirm)?.setOnClickListener {
-            invokeCallback(true)
-            dismissDialog()
-        }
-
-        // 创建 PopupWindow
-        popupWindow = PopupWindow(dialogView,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            true).apply {
-            setBackgroundDrawable(null)
-            isOutsideTouchable = false
-            animationStyle = android.R.style.Animation_Dialog
-        }
-
-        // 显示在屏幕中央
-        val rootView = View(this)
-        window?.setContentView(rootView)
-        popupWindow?.showAtLocation(rootView, Gravity.CENTER, 0, 0)
     }
 
     private fun dismissDialog() {
-        popupWindow?.dismiss()
-        popupWindow = null
+        dialog?.dismiss()
+        dialog = null
         finish()
     }
 
@@ -123,8 +120,8 @@ class DeviceControlAuthActivity : Activity() {
             Log.w(TAG, "Activity 销毁但回调未执行，强制调用回调")
             invokeCallback(false)
         }
-        popupWindow?.dismiss()
-        popupWindow = null
+        dialog?.dismiss()
+        dialog = null
     }
 
     private fun invokeCallback(result: Boolean) {
