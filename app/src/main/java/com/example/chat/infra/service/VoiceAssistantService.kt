@@ -25,7 +25,7 @@ import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.ui.chat.ChatActivity
-import com.example.chat.ui.wakeword.YoyoAssistantActivity
+import com.example.chat.ui.wakeword.FloatingChatManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -94,6 +94,9 @@ class VoiceAssistantService : Service() {
 
     @Inject
     lateinit var speakerService: SherpaSpeakerService
+
+    @Inject
+    lateinit var floatingChatManager: FloatingChatManager
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -452,12 +455,8 @@ class VoiceAssistantService : Service() {
                         // 停止唤醒词检测
                         wakeWordService.stopDetection()
 
-                        // 启动 YOYO 语音助手界面
-                        YoyoAssistantActivity.start(
-                            this@VoiceAssistantService,
-                            state.config.roleId,
-                            state.config.keyword
-                        )
+                        // 显示悬浮窗聊天界面
+                        floatingChatManager.show(this@VoiceAssistantService, state.config)
                     }
                     is WakeWordState.Error -> {
                         Log.e(TAG, "唤醒词错误: ${state.message}")
