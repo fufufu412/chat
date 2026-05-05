@@ -189,7 +189,7 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 将悬浮窗上移固定 400dp
+     * 将悬浮窗上移固定 300dp
      */
     private fun moveWindowUp() {
         if (isWindowMovedUp) return
@@ -200,14 +200,14 @@ class FloatingChatManager @Inject constructor(
                 // 保存原始位置
                 originalWindowY = currentParams.y
 
-                // 计算 400dp 对应的像素值
+                // 计算 300dp 对应的像素值
                 val density = appContext.resources.displayMetrics.density
-                val offsetPx = (400 * density).toInt()
+                val offsetPx = (300 * density).toInt()
 
                 currentParams.y = offsetPx
                 windowManager?.updateViewLayout(view, currentParams)
                 isWindowMovedUp = true
-                Log.d(TAG, "悬浮窗上移 400dp: originalY=$originalWindowY, newY=${currentParams.y}")
+                Log.d(TAG, "悬浮窗上移 300dp: originalY=$originalWindowY, newY=${currentParams.y}")
             }
         }
     }
@@ -347,6 +347,9 @@ class FloatingChatManager @Inject constructor(
             if (hasFocus) {
                 // 输入框获取焦点时上移悬浮窗
                 moveWindowUp()
+            } else {
+                // 输入框失去焦点时恢复悬浮窗位置（点击空白处）
+                restoreWindowPosition()
             }
         }
         // 点击输入框时上移悬浮窗
