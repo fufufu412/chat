@@ -28,10 +28,15 @@ class ScreenshotRequestActivity : Activity() {
         }
     }
 
+    private var callbackInvoked = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         Log.i(TAG, "请求截屏权限")
+
+        // 设置为透明背景，不影响其他窗口
+        window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val mediaProjectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val intent = mediaProjectionManager.createScreenCaptureIntent()
@@ -44,14 +49,25 @@ class ScreenshotRequestActivity : Activity() {
         if (requestCode == REQUEST_MEDIA_PROJECTION) {
             Log.i(TAG, "截屏权限结果: resultCode=$resultCode")
 
-            if (resultCode == RESULT_OK && data != null) {
-                pendingScreenshotCallback?.invoke(resultCode, data)
-            } else {
-                Log.w(TAG, "截屏权限被拒绝")
-            }
-
-            pendingScreenshotCallback = null
+            invokeCallback(resultCode, data ?: Intent())
             finish()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // 确保回调被调用，防止悬浮窗无法恢复
+        if (!callbackInvoked) {
+            Log.w(TAG, "Activity 销毁但回调未执行，强制调用回调")
+            invokeCallback(RESULT_CANCELED, Intent())
+        }
+    }
+
+    private fun invokeCallback(resultCode: Int, data: Intent) {
+        if (!callbackInvoked) {
+            callbackInvoked = true
+            pendingScreenshotCallback?.invoke(resultCode, data)
+            pendingScreenshotCallback = null
         }
     }
 

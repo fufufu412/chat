@@ -340,7 +340,7 @@ class SherpaWakeWordService @Inject constructor(
             speakerBufferWritePos // 环形缓冲区已满，从写入位置开始读取
         }
 
-        for (i in 0..speakerBufferValidSize) {
+        for (i in 0 until speakerBufferValidSize) {
             result[i] = speakerAudioBuffer[(readPos + i) % SPEAKER_AUDIO_BUFFER_SIZE]
         }
 

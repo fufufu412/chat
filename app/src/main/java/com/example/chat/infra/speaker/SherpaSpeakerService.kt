@@ -329,16 +329,9 @@ class SherpaSpeakerService @Inject constructor(
         }
 
         try {
-            // 只加载元数据，embedding 设为空数组占位
-            val metadataList = Gson().fromJson(json, Array<SpeakerMetadata>::class.java)
-            _registeredSpeakers.value = metadataList.map {
-                SpeakerProfile(
-                    userId = it.userId,
-                    name = it.name,
-                    embedding = FloatArray(EMBEDDING_DIM), // 占位，需要重新录入
-                    registeredAt = it.registeredAt
-                )
-            }
+            // 加载完整的说话人数据，包括 embedding
+            val profileList = Gson().fromJson(json, Array<SpeakerProfile>::class.java)
+            _registeredSpeakers.value = profileList.toList()
             Log.i(TAG, "加载已注册说话人: ${_registeredSpeakers.value.size} 个")
         } catch (e: Exception) {
             Log.e(TAG, "加载已注册说话人失败", e)
@@ -350,26 +343,9 @@ class SherpaSpeakerService @Inject constructor(
      * 保存已注册的说话人
      */
     private fun saveRegisteredSpeakers() {
-        val metadataList = _registeredSpeakers.value.map {
-            SpeakerMetadata(
-                userId = it.userId,
-                name = it.name,
-                registeredAt = it.registeredAt,
-                embedding = it.embedding
-            )
-        }
-        val json = Gson().toJson(metadataList)
+        val json = Gson().toJson(_registeredSpeakers.value)
         secureStorage.saveRegisteredSpeakersJson(json)
-        Log.i(TAG, "保存已注册说话人: ${metadataList.size} 个")
+        Log.i(TAG, "保存已注册说话人: ${_registeredSpeakers.value.size} 个")
     }
 
-    /**
-     * 说话人元数据 (用于持久化)
-     */
-    private data class SpeakerMetadata(
-        val userId: String,
-        val name: String,
-        val registeredAt: Long,
-        val embedding: FloatArray
-    )
 }

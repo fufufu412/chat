@@ -827,6 +827,17 @@ class FloatingChatManager @Inject constructor(
                 }
             }
         }
+
+        // 设置超时恢复悬浮窗（防止权限请求失败导致悬浮窗一直隐藏）
+        scope.launch {
+            delay(10000) // 10秒超时
+            if (floatingView?.visibility == View.INVISIBLE) {
+                withContext(Dispatchers.Main) {
+                    floatingView?.visibility = View.VISIBLE
+                    Toast.makeText(appContext, "截屏请求超时", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     /**
