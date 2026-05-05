@@ -764,8 +764,20 @@ class FloatingChatManager @Inject constructor(
                 return null
             }
 
-            // 从 DrawingCache 获取 Bitmap
-            val bitmap = Bitmap.createBitmap(decorView.drawingCache)
+            // 从 DrawingCache 获取 Bitmap，并创建软件位图副本
+            val sourceBitmap = decorView.drawingCache
+            if (sourceBitmap == null) {
+                Log.w(TAG, "DrawingCache 为 null")
+                decorView.isDrawingCacheEnabled = false
+                decorView.destroyDrawingCache()
+                return null
+            }
+
+            // 创建软件位图副本，避免硬件位图问题
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawBitmap(sourceBitmap, 0f, 0f, null)
+
             decorView.isDrawingCacheEnabled = false
             decorView.destroyDrawingCache()
 
