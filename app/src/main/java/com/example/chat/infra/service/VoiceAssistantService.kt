@@ -31,6 +31,7 @@ import com.example.chat.ui.wakeword.FloatingChatManager
 import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.ui.chat.ChatActivity
+import com.example.chat.ui.wakeword.YoyoAssistantActivity
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
@@ -501,11 +502,15 @@ class VoiceAssistantService : Service() {
                     is WakeWordState.Detected -> {
                         Log.i(TAG, "检测到唤醒词: ${state.config.keyword}")
 
-                        // 停止唤醒词检测，进入对话模式
+                        // 停止唤醒词检测
                         wakeWordService.stopDetection()
 
-                        // 显示悬浮窗聊天
-                        floatingChatManager.show(this@VoiceAssistantService, state.config)
+                        // 启动 YOYO 语音助手界面
+                        YoyoAssistantActivity.start(
+                            this@VoiceAssistantService,
+                            state.config.roleId,
+                            state.config.keyword
+                        )
                     }
                     is WakeWordState.Error -> {
                         Log.e(TAG, "唤醒词错误: ${state.message}")

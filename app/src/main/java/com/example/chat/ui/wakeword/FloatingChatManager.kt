@@ -2,16 +2,24 @@ package com.example.chat.ui.wakeword
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.media.MediaScannerConnection
+import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.animation.Animation
+import android.view.animation.ScaleAnimation
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.isVisible
@@ -362,19 +370,19 @@ class FloatingChatManager @Inject constructor(
             sendMessage()
         }
 
-        // 语音按钮
-        view.findViewById<FrameLayout>(R.id.btnVoice)?.setOnTouchListener { _, event ->
-            when (event.action) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    startRecording()
-                    true
-                }
-                android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> {
+        // 语音/键盘切换按钮
+        view.findViewById<FrameLayout>(R.id.btnVoice)?.setOnClickListener {
+            toggleVoiceInputMode()
+        }
+
+        // 语音输入容器点击录音
+        view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.setOnClickListener {
+            if (_uiState.value.isVoiceInputMode) {
+                if (_uiState.value.isRecording) {
                     stopRecording()
-                    true
+                } else {
+                    startRecording()
                 }
-                else -> false
             }
         }
 
@@ -593,12 +601,21 @@ class FloatingChatManager @Inject constructor(
         Log.i(TAG, "开始录音")
         isRecording = true
 
+        // 更新 UI 显示录音状态
+        _uiState.update { it.copy(isRecording = true) }
+        updateFloatingUI()
+
+        // 启动录音动画
+        startRecordingAnimation()
+
         scope.launch {
             val result = mediaManager.startRecording()
             if (result.isFailure) {
                 Log.e(TAG, "录音启动失败", result.exceptionOrNull())
-                _uiState.update { it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败") }
+                _uiState.update { it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败", isRecording = false) }
                 isRecording = false
+                stopRecordingAnimation()
+                updateFloatingUI()
             }
         }
     }
@@ -612,14 +629,149 @@ class FloatingChatManager @Inject constructor(
         Log.i(TAG, "停止录音")
         isRecording = false
 
+        // 停止录音动画
+        stopRecordingAnimation()
+
+        // 更新 UI
+        _uiState.update { it.copy(isRecording = false, liveTranscription = "") }
+        updateFloatingUI()
+
         val text = mediaManager.stopRecording()
         Log.i(TAG, "识别结果: $text")
 
         if (text.isNotBlank()) {
-            // 填充到输入框并发送
-            _uiState.update { it.copy(inputText = text) }
-            floatingView?.findViewById<EditText>(R.id.editTextInput)?.setText(text)
+            // 切换回文本输入模式并填充结果
+            switchToTextInputMode(text)
             sendMessage()
+        }
+    }
+
+    /**
+     * 切换语音输入模式
+     */
+    private fun toggleVoiceInputMode() {
+        val currentState = _uiState.value.isVoiceInputMode
+        if (currentState) {
+            // 当前是语音模式，切换回文本模式
+            switchToTextInputMode()
+        } else {
+            // 当前是文本模式，切换到语音模式
+            switchToVoiceInputMode()
+        }
+    }
+
+    /**
+     * 切换到语音输入模式
+     */
+    private fun switchToVoiceInputMode() {
+        Log.i(TAG, "切换到语音输入模式")
+
+        // 如果正在录音，先停止
+        if (isRecording) {
+            stopRecording()
+        }
+
+        _uiState.update { it.copy(isVoiceInputMode = true) }
+        updateFloatingUI()
+
+        // 更新 UI 显示语音输入容器
+        floatingView?.let { view ->
+            view.findViewById<EditText>(R.id.editTextInput)?.visibility = View.GONE
+            view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.visibility = View.VISIBLE
+
+            // 更新按钮图标为键盘
+            view.findViewById<ImageView>(R.id.imageVoice)?.setImageResource(R.drawable.ic_keyboard)
+
+            // 显示语音提示
+            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
+            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
+            view.findViewById<TextView>(R.id.textLiveTranscription)?.visibility = View.GONE
+        }
+    }
+
+    /**
+     * 切换回文本输入模式
+     */
+    private fun switchToTextInputMode(text: String = "") {
+        Log.i(TAG, "切换回文本输入模式")
+
+        // 如果正在录音，先停止
+        if (isRecording) {
+            stopRecording()
+        }
+
+        _uiState.update { it.copy(isVoiceInputMode = false, inputText = text) }
+        updateFloatingUI()
+
+        // 更新 UI 显示文本输入框
+        floatingView?.let { view ->
+            view.findViewById<EditText>(R.id.editTextInput)?.visibility = View.VISIBLE
+            view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.visibility = View.GONE
+
+            // 更新按钮图标为麦克风
+            view.findViewById<ImageView>(R.id.imageVoice)?.setImageResource(R.drawable.ic_mic)
+
+            // 设置文本
+            if (text.isNotBlank()) {
+                view.findViewById<EditText>(R.id.editTextInput)?.setText(text)
+            }
+        }
+    }
+
+    /**
+     * 启动录音动画
+     */
+    private fun startRecordingAnimation() {
+        floatingView?.let { view ->
+            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.GONE
+            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.VISIBLE
+            view.findViewById<TextView>(R.id.textLiveTranscription)?.visibility = View.GONE
+
+            // 启动声波动画
+            val waves = listOf(
+                view.findViewById<View>(R.id.wave1),
+                view.findViewById<View>(R.id.wave2),
+                view.findViewById<View>(R.id.wave3),
+                view.findViewById<View>(R.id.wave4),
+                view.findViewById<View>(R.id.wave5)
+            )
+
+            waves.forEachIndexed { index, wave ->
+                wave?.let {
+                    val animation = ScaleAnimation(
+                        1f, 1f,
+                        0.5f, 1.5f,
+                        Animation.RELATIVE_TO_SELF, 0.5f,
+                        Animation.RELATIVE_TO_SELF, 0.5f
+                    )
+                    animation.duration = 300
+                    animation.repeatCount = Animation.INFINITE
+                    animation.repeatMode = Animation.REVERSE
+                    animation.startOffset = index * 50L
+                    it.startAnimation(animation)
+                }
+            }
+        }
+    }
+
+    /**
+     * 停止录音动画
+     */
+    private fun stopRecordingAnimation() {
+        floatingView?.let { view ->
+            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
+            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
+
+            // 停止声波动画
+            val waves = listOf(
+                view.findViewById<View>(R.id.wave1),
+                view.findViewById<View>(R.id.wave2),
+                view.findViewById<View>(R.id.wave3),
+                view.findViewById<View>(R.id.wave4),
+                view.findViewById<View>(R.id.wave5)
+            )
+
+            waves.forEach { it?.clearAnimation() }
         }
     }
 

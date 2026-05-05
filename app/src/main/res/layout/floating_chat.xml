@@ -199,7 +199,7 @@
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="6dp">
 
-                <!-- 语音按钮 -->
+                <!-- 语音/键盘切换按钮 -->
                 <FrameLayout
                     android:id="@+id/btnVoice"
                     android:layout_width="40dp"
@@ -215,7 +215,7 @@
                         app:tint="#6B7280" />
                 </FrameLayout>
 
-                <!-- 输入框 -->
+                <!-- 文本输入框 -->
                 <EditText
                     android:id="@+id/editTextInput"
                     android:layout_width="0dp"
@@ -231,6 +231,85 @@
                     android:imeOptions="actionSend"
                     android:inputType="text"
                     android:paddingVertical="8dp" />
+
+                <!-- 语音输入模式容器 -->
+                <FrameLayout
+                    android:id="@+id/voiceInputContainer"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:layout_marginHorizontal="8dp"
+                    android:visibility="gone">
+
+                    <!-- 录音提示文字 -->
+                    <TextView
+                        android:id="@+id/textVoiceHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:text="点击开始录音"
+                        android:textColor="#6B7280"
+                        android:textSize="15sp" />
+
+                    <!-- 录音动画容器 -->
+                    <LinearLayout
+                        android:id="@+id/recordingAnimationContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <!-- 声波动画指示器 -->
+                        <View
+                            android:id="@+id/wave1"
+                            android:layout_width="4dp"
+                            android:layout_height="16dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#6366F1" />
+
+                        <View
+                            android:id="@+id/wave2"
+                            android:layout_width="4dp"
+                            android:layout_height="24dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#6366F1" />
+
+                        <View
+                            android:id="@+id/wave3"
+                            android:layout_width="4dp"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#6366F1" />
+
+                        <View
+                            android:id="@+id/wave4"
+                            android:layout_width="4dp"
+                            android:layout_height="24dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#6366F1" />
+
+                        <View
+                            android:id="@+id/wave5"
+                            android:layout_width="4dp"
+                            android:layout_height="16dp"
+                            android:layout_marginHorizontal="2dp"
+                            android:background="#6366F1" />
+                    </LinearLayout>
+
+                    <!-- 实时转写文字 -->
+                    <TextView
+                        android:id="@+id/textLiveTranscription"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:textColor="#1F2937"
+                        android:textSize="15sp"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:visibility="gone" />
+                </FrameLayout>
 
                 <!-- TTS 开关按钮 -->
                 <FrameLayout

@@ -23,7 +23,9 @@ data class FloatingChatUiState(
     // 消息历史（内存中，不持久化）
     val messages: List<FloatingChatMessage> = emptyList(),
     // 待发送的图片 URI（截屏后注入）
-    val pendingImageUri: String? = null
+    val pendingImageUri: String? = null,
+    // 是否处于语音输入模式（输入框变为录音框）
+    val isVoiceInputMode: Boolean = false
 )
 
 /**

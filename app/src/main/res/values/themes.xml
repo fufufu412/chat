@@ -293,4 +293,18 @@
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
+
+    <!-- ============================================
+         YOYO Assistant Theme - 语音助手主题
+         ============================================ -->
+    <style name="Theme.Chat.Yoyo" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@drawable/yoyo_gradient_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
+    </style>
 </resources>
