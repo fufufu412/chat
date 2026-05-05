@@ -72,16 +72,39 @@ class DefaultChatCoordinator @Inject constructor(
                 text
             }
 
-            // 2. 创建用户消息
-            // 如果引用的是图片，需要将 Base64 保存到 metadata 中
-            val userMessageMetadata = if (quotedMessage?.isImage == true && !quotedMessage.imageBase64.isNullOrEmpty()) {
-                mapOf(
-                    "quotedImageBase64" to quotedMessage.imageBase64,
-                    "quotedSender" to quotedMessage.sender,
-                    "quotedContent" to quotedMessage.content
-                )
-            } else {
-                emptyMap()
+            // 2. 处理图片数据（转换为Base64）- 在创建消息之前处理
+            var imageBase64: String? = null
+            if (!imageUri.isNullOrEmpty()) {
+                val imageResult = messageContextBuilder.processImageToBase64(imageUri)
+                imageResult.onSuccess { base64 ->
+                    imageBase64 = base64
+                    Log.d(TAG, "Image converted to Base64, size: ${base64.length}")
+                }.onFailure { error ->
+                    Log.w(TAG, "Failed to process image: ${error.message}")
+                }
+            }
+
+            // 2.1 处理引用图片数据（如果引用的是图片消息）
+            val quotedImageBase64 = quotedMessage?.imageBase64
+            Log.d(TAG, "quotedMessage: $quotedMessage")
+            Log.d(TAG, "quotedMessage.isImage: ${quotedMessage?.isImage}")
+            Log.d(TAG, "quotedMessage.imageBase64 length: ${quotedImageBase64?.length ?: "null"}")
+            if (quotedMessage?.isImage == true && !quotedImageBase64.isNullOrEmpty()) {
+                Log.d(TAG, "Quoted image Base64 size: ${quotedImageBase64.length}")
+            }
+
+            // 3. 创建用户消息（包含图片 Base64 数据）
+            val userMessageMetadata = mutableMapOf<String, Any>()
+            // 添加引用图片的 Base64
+            if (quotedMessage?.isImage == true && !quotedImageBase64.isNullOrEmpty()) {
+                userMessageMetadata["quotedImageBase64"] = quotedImageBase64
+                userMessageMetadata["quotedSender"] = quotedMessage.sender
+                userMessageMetadata["quotedContent"] = quotedMessage.content
+            }
+            // 添加用户上传图片的 Base64
+            if (!imageBase64.isNullOrEmpty()) {
+                userMessageMetadata["imageBase64"] = imageBase64!!
+                Log.d(TAG, "User image Base64 added to metadata, size: ${imageBase64!!.length}")
             }
 
             val userMessage = Message(
@@ -91,22 +114,22 @@ class DefaultChatCoordinator @Inject constructor(
                 type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
                 content = messageContent,
                 timestamp = System.currentTimeMillis(),
-                metadata = userMessageMetadata
+                metadata = userMessageMetadata.toMap()
             )
 
-            // 3. 存入短期记忆
+            // 4. 存入短期记忆
             if (sessionId.isNotEmpty()) {
                 slidingWindowMemory.remember(userMessage)
             }
 
-            // 4. 意图识别
+            // 5. 意图识别
             val intentResult = recognizeIntent(text, sessionId)
             Log.d(TAG, "Intent: ${intentResult.intent}")
 
-            // 5. 获取对应的意图处理器
+            // 6. 获取对应的意图处理器
             val processor = intentProcessorFactory.getProcessor(intentResult.intent)
 
-            // 6. 构建初始上下文
+            // 7. 构建初始上下文
             val initialContext = IntentProcessContext(
                 sessionId = sessionId,
                 userMessage = userMessage,
@@ -122,7 +145,7 @@ class DefaultChatCoordinator @Inject constructor(
                 )
             )
 
-            // 7. 执行意图特定的预处理（如果 skipExtraProcessing 则跳过）
+            // 8. 执行意图特定的预处理（如果 skipExtraProcessing 则跳过）
             val processedContext = if (skipExtraProcessing) {
                 Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
                 initialContext
@@ -131,30 +154,9 @@ class DefaultChatCoordinator @Inject constructor(
                     ?: return Result.failure(IllegalStateException("Preprocess failed unexpectedly"))
             }
 
-            // 8. 获取角色
+            // 9. 获取角色
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
-
-            // 9. 处理图片数据（转换为Base64）
-            var imageBase64: String? = null
-            if (!imageUri.isNullOrEmpty()) {
-                val imageResult = messageContextBuilder.processImageToBase64(imageUri)
-                imageResult.onSuccess { base64 ->
-                    imageBase64 = base64
-                    Log.d(TAG, "Image converted to Base64, size: ${base64.length}")
-                }.onFailure { error ->
-                    Log.w(TAG, "Failed to process image: ${error.message}")
-                }
-            }
-
-            // 9.1 处理引用图片数据（如果引用的是图片消息）
-            val quotedImageBase64 = quotedMessage?.imageBase64
-            Log.d(TAG, "quotedMessage: $quotedMessage")
-            Log.d(TAG, "quotedMessage.isImage: ${quotedMessage?.isImage}")
-            Log.d(TAG, "quotedMessage.imageBase64 length: ${quotedImageBase64?.length ?: "null"}")
-            if (quotedMessage?.isImage == true && !quotedImageBase64.isNullOrEmpty()) {
-                Log.d(TAG, "Quoted image Base64 size: ${quotedImageBase64.length}")
-            }
 
             // 10. 从缓存获取位置信息
             val locationInfo: LocationInfo? = locationCache.getCachedLocation()

@@ -153,6 +153,41 @@
             android:visibility="gone"
             android:indeterminateTint="#6366F1" />
 
+        <!-- 截图预览区域 -->
+        <FrameLayout
+            android:id="@+id/screenshotPreviewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone"
+            android:background="@drawable/miku_input_bg"
+            android:padding="8dp">
+
+            <ImageView
+                android:id="@+id/imageScreenshotPreview"
+                android:layout_width="match_parent"
+                android:layout_height="120dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="截图预览" />
+
+            <!-- 取消截图按钮 -->
+            <FrameLayout
+                android:id="@+id/btnCancelScreenshot"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_gravity="top|end"
+                android:background="@drawable/yoyo_btn_accent">
+
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_close"
+                    app:tint="@color/white" />
+            </FrameLayout>
+        </FrameLayout>
+
         <!-- 底部输入区域 -->
         <LinearLayout
             android:layout_width="match_parent"

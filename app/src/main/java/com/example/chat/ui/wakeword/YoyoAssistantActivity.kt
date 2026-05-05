@@ -3,7 +3,17 @@ package com.example.chat.ui.wakeword
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
 import android.view.View
 import android.view.animation.Animation
 import android.view.animation.ScaleAnimation
@@ -13,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -33,7 +44,6 @@ import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
-import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.AndroidEntryPoint
@@ -104,13 +114,27 @@ class YoyoAssistantActivity : AppCompatActivity() {
     // 语音输入模式
     private var isVoiceInputMode = false
 
+    // 待发送的截图
+    private var pendingScreenshotPath: String? = null
+
+    // 截屏相关
+    private var mediaProjectionManager: MediaProjectionManager? = null
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var screenWidth = 0
+    private var screenHeight = 0
+    private var screenDensity = 0
+
     // 截屏请求
     private val screenshotLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_OK) {
+        if (result.resultCode == RESULT_OK && result.data != null) {
             // 截屏权限获取成功，执行截屏
-            takeScreenshot()
+            startMediaProjection(result.resultCode, result.data!!)
+        } else {
+            Toast.makeText(this, "截屏权限被拒绝", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -121,6 +145,14 @@ class YoyoAssistantActivity : AppCompatActivity() {
         setupFullScreen()
 
         setContentView(R.layout.activity_yoyo_assistant)
+
+        // 初始化截屏相关
+        mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val metrics = DisplayMetrics()
+        windowManager.defaultDisplay.getMetrics(metrics)
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+        screenDensity = metrics.densityDpi
 
         // 获取角色信息
         val roleId = intent.getStringExtra(EXTRA_ROLE_ID) ?: ""
@@ -251,6 +283,11 @@ class YoyoAssistantActivity : AppCompatActivity() {
             mediaManager.stopSpeaking()
         }
 
+        // 取消截图按钮
+        findViewById<FrameLayout>(R.id.btnCancelScreenshot)?.setOnClickListener {
+            cancelScreenshot()
+        }
+
         // 观察媒体状态
         observeMediaStates()
     }
@@ -306,6 +343,10 @@ class YoyoAssistantActivity : AppCompatActivity() {
             if (result.isFailure) {
                 isRecording = false
                 stopRecordingAnimation()
+                withContext(Dispatchers.Main) {
+                    findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
+                    findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
+                }
             }
         }
     }
@@ -365,46 +406,173 @@ class YoyoAssistantActivity : AppCompatActivity() {
 
     private fun toggleSpeaker() {
         mediaManager.toggleTtsEnabled()
+        val enabled = mediaManager.ttsEnabled.value
+        findViewById<ImageView>(R.id.imageSpeaker)?.setImageResource(
+            if (enabled) R.drawable.ic_speaker else R.drawable.ic_speaker_off
+        )
     }
 
     private fun requestScreenshotPermission() {
-        // 使用 MediaProjectionManager 请求截屏权限
-        val mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
-        val intent = mediaProjectionManager.createScreenCaptureIntent()
-        screenshotLauncher.launch(intent)
+        val intent = mediaProjectionManager?.createScreenCaptureIntent()
+        if (intent != null) {
+            screenshotLauncher.launch(intent)
+        }
     }
 
-    private fun takeScreenshot() {
-        lifecycleScope.launch {
-            // 隐藏当前界面
-            withContext(Dispatchers.Main) {
-                findViewById<View>(R.id.rootContainer)?.visibility = View.INVISIBLE
+    private fun startMediaProjection(resultCode: Int, data: Intent) {
+        mediaProjection = mediaProjectionManager?.getMediaProjection(resultCode, data)
+
+        if (mediaProjection == null) {
+            Toast.makeText(this, "无法创建 MediaProjection", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // 创建 ImageReader
+        imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
+
+        // 创建 VirtualDisplay
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "ScreenCapture",
+            screenWidth,
+            screenHeight,
+            screenDensity,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface,
+            null,
+            Handler(Looper.getMainLooper())
+        )
+
+        // 设置 ImageReader 监听
+        imageReader?.setOnImageAvailableListener({ reader ->
+            val image: Image? = reader.acquireLatestImage()
+            if (image != null) {
+                // 转换为 Bitmap
+                val bitmap = imageToBitmap(image)
+                image.close()
+
+                if (bitmap != null) {
+                    // 保存截图
+                    saveScreenshotAndShowPreview(bitmap)
+
+                    // 停止截屏
+                    stopMediaProjection()
+                }
             }
+        }, Handler(Looper.getMainLooper()))
+    }
 
-            delay(200)
+    private fun imageToBitmap(image: Image): Bitmap? {
+        return try {
+            val planes = image.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * screenWidth
 
-            // 使用系统截屏
-            // 由于需要 MediaProjection，这里简化处理，提示用户使用系统截屏
-            withContext(Dispatchers.Main) {
-                findViewById<View>(R.id.rootContainer)?.visibility = View.VISIBLE
-                android.widget.Toast.makeText(this@YoyoAssistantActivity, "请使用系统截屏功能", android.widget.Toast.LENGTH_SHORT).show()
+            // 创建 Bitmap
+            val bitmap = Bitmap.createBitmap(
+                screenWidth + rowPadding / pixelStride,
+                screenHeight,
+                Bitmap.Config.ARGB_8888
+            )
+            bitmap.copyPixelsFromBuffer(buffer)
+
+            // 裁剪到正确的尺寸
+            val finalBitmap = Bitmap.createBitmap(bitmap, 0, 0, screenWidth, screenHeight)
+            bitmap.recycle()
+            finalBitmap
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "转换图片失败", e)
+            null
+        }
+    }
+
+    private fun saveScreenshotAndShowPreview(bitmap: Bitmap) {
+        lifecycleScope.launch {
+            val file = saveBitmapToFile(bitmap)
+            if (file != null) {
+                withContext(Dispatchers.Main) {
+                    pendingScreenshotPath = file.absolutePath
+                    showScreenshotPreview(file.absolutePath)
+                }
             }
         }
     }
 
+    private fun saveBitmapToFile(bitmap: Bitmap): File? {
+        return try {
+            val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+            val fileName = "screenshot_${dateFormat.format(Date())}.png"
+            val cacheDir = File(cacheDir, "screenshots")
+            if (!cacheDir.exists()) {
+                cacheDir.mkdirs()
+            }
+            val file = File(cacheDir, fileName)
+
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+
+            bitmap.recycle()
+            file
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "保存截图失败", e)
+            null
+        }
+    }
+
+    private fun showScreenshotPreview(path: String) {
+        findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.VISIBLE
+        val previewImage = findViewById<ImageView>(R.id.imageScreenshotPreview)
+        previewImage?.load(File(path)) {
+            placeholder(R.drawable.default_avatar)
+            error(R.drawable.default_avatar)
+        }
+    }
+
+    private fun cancelScreenshot() {
+        pendingScreenshotPath = null
+        findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
+    }
+
+    private fun stopMediaProjection() {
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.setOnImageAvailableListener(null, null)
+        imageReader = null
+        mediaProjection?.stop()
+        mediaProjection = null
+    }
+
     private fun sendMessage(text: String? = null) {
         val inputText = text ?: findViewById<EditText>(R.id.editTextInput)?.text?.toString()?.trim() ?: ""
-        if (inputText.isEmpty()) return
+        if (inputText.isEmpty() && pendingScreenshotPath == null) return
 
         // 清空输入框
         findViewById<EditText>(R.id.editTextInput)?.text?.clear()
 
         // 显示用户消息
-        addUserMessage(inputText)
+        val displayText = if (pendingScreenshotPath != null) {
+            "[图片] $inputText"
+        } else {
+            inputText
+        }
+        addUserMessage(displayText)
 
         // 显示加载状态
         findViewById<View>(R.id.progressLoading)?.visibility = View.VISIBLE
         findViewById<TextView>(R.id.textStatus)?.text = "思考中..."
+
+        // 隐藏截图预览
+        findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
+
+        // 获取待发送的截图并转换为 base64
+        val screenshotPath = pendingScreenshotPath
+        pendingScreenshotPath = null
+
+        val imageBase64: String? = if (screenshotPath != null) {
+            convertImageToBase64(screenshotPath)
+        } else null
 
         lifecycleScope.launch {
             val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
@@ -419,6 +587,7 @@ class YoyoAssistantActivity : AppCompatActivity() {
 
             val result = chatCoordinator.processUserMessage(
                 text = inputText,
+                imageUri = imageBase64,
                 sessionId = sessionId,
                 toolExecutionCallback = toolCallback,
                 skipExtraProcessing = true,
@@ -433,6 +602,18 @@ class YoyoAssistantActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.textStatus)?.text = "错误: ${error.message}"
                 }
             }
+        }
+    }
+
+    private fun convertImageToBase64(imagePath: String): String? {
+        return try {
+            val file = File(imagePath)
+            if (!file.exists()) return null
+            val bytes = file.readBytes()
+            Base64.getEncoder().encodeToString(bytes)
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "图片转换 base64 失败", e)
+            null
         }
     }
 
@@ -480,9 +661,10 @@ class YoyoAssistantActivity : AppCompatActivity() {
 
     private fun updateSendButtonState() {
         val text = findViewById<EditText>(R.id.editTextInput)?.text?.toString() ?: ""
+        val hasContent = text.isNotBlank() || pendingScreenshotPath != null
         val btnSend = findViewById<FrameLayout>(R.id.btnSend)
-        btnSend?.isEnabled = text.isNotBlank()
-        btnSend?.alpha = if (text.isNotBlank()) 1f else 0.5f
+        btnSend?.isEnabled = hasContent
+        btnSend?.alpha = if (hasContent) 1f else 0.5f
     }
 
     private fun observeMediaStates() {
@@ -520,6 +702,7 @@ class YoyoAssistantActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         mediaManager.stopSpeaking()
+        stopMediaProjection()
 
         if (sessionId.isNotEmpty()) {
             slidingWindowMemory.forget(sessionId)

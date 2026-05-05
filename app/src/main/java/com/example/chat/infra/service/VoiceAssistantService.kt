@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.PixelFormat
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -16,38 +15,28 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import android.view.Gravity
-import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.R
-import com.example.chat.core.role.RoleManager
-import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.core.wakeword.WakeWordState
-import com.example.chat.ui.wakeword.FloatingChatManager
 import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.wakeword.YoyoAssistantActivity
-import com.example.chat.infra.storage.SecureStorage
-import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 /**
- * 语音助手悬浮窗服务
+ * 语音助手服务
  *
  * 核心架构：
  * - 统一管理 AudioRecord（只有一个录音实例）
- * - 音频数据分发给：唤醒词检测 + 实时语音发送
+ * - 音频数据分发给：唤醒词检测
  * - 后台运行时进行唤醒词检测
  * - 前台运行时停止检测
  */
@@ -64,9 +53,6 @@ class VoiceAssistantService : Service() {
         const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
         const val ACTION_STOP = "com.example.chat.action.STOP_VOICE_ASSISTANT"
         const val ACTION_PRELOAD = "com.example.chat.action.PRELOAD_VOICE_ASSISTANT"
-        const val ACTION_HIDE_FLOATING = "com.example.chat.action.HIDE_FLOATING"
-
-        const val EXTRA_WAKE_WORD_CONFIG = "wake_word_config"
 
         // 录音参数
         private const val SAMPLE_RATE = 16000
@@ -101,29 +87,13 @@ class VoiceAssistantService : Service() {
             }
             context.startService(intent)
         }
-
-        fun hideFloating(context: Context) {
-            val intent = Intent(context, VoiceAssistantService::class.java).apply {
-                action = ACTION_HIDE_FLOATING
-            }
-            context.startService(intent)
-        }
     }
 
     @Inject
     lateinit var wakeWordService: SherpaWakeWordService
 
     @Inject
-    lateinit var floatingChatManager: FloatingChatManager
-
-    @Inject
     lateinit var speakerService: SherpaSpeakerService
-
-    @Inject
-    lateinit var roleManager: RoleManager
-
-    @Inject
-    lateinit var secureStorage: SecureStorage
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -153,7 +123,7 @@ class VoiceAssistantService : Service() {
             updateNotification()
 
             // 后台时开始唤醒词检测
-            if (isReadyToDetect.get() && !floatingChatManager.isVisible.value) {
+            if (isReadyToDetect.get()) {
                 startWakeWordDetection()
             }
         }
@@ -172,14 +142,7 @@ class VoiceAssistantService : Service() {
             }
 
             // 前台时停止唤醒词检测
-            if (!floatingChatManager.isVisible.value) {
-                stopWakeWordDetection()
-            }
-
-            // 隐藏悬浮窗
-            if (floatingChatManager.isVisible.value) {
-                floatingChatManager.hide()
-            }
+            stopWakeWordDetection()
         }
     }
 
@@ -257,19 +220,8 @@ class VoiceAssistantService : Service() {
                 isReadyToDetect.set(false)
                 stopRecording()
                 stopWakeWordDetection()
-                floatingChatManager.hide()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
-            }
-            ACTION_HIDE_FLOATING -> {
-                floatingChatManager.hide()
-            }
-            else -> {
-                val configJson = intent?.getStringExtra(EXTRA_WAKE_WORD_CONFIG)
-                if (configJson != null) {
-                    val config = Gson().fromJson(configJson, WakeWordConfig::class.java)
-                    floatingChatManager.show(this, config)
-                }
             }
         }
         return START_STICKY
@@ -285,7 +237,6 @@ class VoiceAssistantService : Service() {
         Log.i(TAG, "onDestroy: 服务销毁")
         ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleObserver)
         serviceScope.cancel()
-        floatingChatManager.hide()
         stopRecording()
         wakeWordService.release()
         speakerService.release()
@@ -338,7 +289,7 @@ class VoiceAssistantService : Service() {
 
             // 检测器已准备好，启动录音
             Log.i(TAG, "开始唤醒词检测录音")
-            startUnifiedRecording(forWakeWord = true)
+            startUnifiedRecording()
         }
     }
 
@@ -348,16 +299,13 @@ class VoiceAssistantService : Service() {
     private fun stopWakeWordDetection() {
         Log.i(TAG, "停止唤醒词检测")
         wakeWordService.stopDetection()
-        if (!floatingChatManager.isVisible.value) {
-            stopRecording()
-        }
+        stopRecording()
     }
 
     /**
      * 统一录音入口
-     * @param forWakeWord 是否用于唤醒词检测
      */
-    private fun startUnifiedRecording(forWakeWord: Boolean = false) {
+    private fun startUnifiedRecording() {
         if (isRecording.get()) {
             Log.w(TAG, "录音已在运行")
             return
@@ -395,9 +343,8 @@ class VoiceAssistantService : Service() {
                     val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: -1
 
                     if (readCount > 0) {
-                        // 唤醒词检测（如果在后台且悬浮窗未显示）
-                        val shouldFeedWakeWord = !floatingChatManager.isVisible.value && !isAppInForeground.get()
-                        if (shouldFeedWakeWord) {
+                        // 唤醒词检测（如果在后台）
+                        if (!isAppInForeground.get()) {
                             wakeWordService.feedAudio(buffer, readCount)
                             kwsCount++
                             if (kwsCount % 50 == 0) {
@@ -520,5 +467,4 @@ class VoiceAssistantService : Service() {
             }
         }
     }
-
-    }
+}
