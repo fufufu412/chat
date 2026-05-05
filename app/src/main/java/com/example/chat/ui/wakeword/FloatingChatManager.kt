@@ -752,11 +752,15 @@ class FloatingChatManager @Inject constructor(
     private fun takeScreenshotAndShowPreview() {
         Log.i(TAG, "开始截屏流程")
 
-        // 先隐藏悬浮窗
-        floatingView?.visibility = View.INVISIBLE
+        // 标记正在请求截屏权限，禁用截屏按钮
+        _uiState.update { it.copy(isRequestingScreenshot = true) }
+        updateFloatingUI()
 
         // 通过透明 Activity 请求截屏权限
         ScreenshotRequestActivity.start(appContext) { resultCode, data ->
+            // 回调执行，恢复截屏按钮状态
+            _uiState.update { it.copy(isRequestingScreenshot = false) }
+
             // 权限获取成功，开始截屏
             scope.launch {
                 withContext(Dispatchers.Main) {
@@ -765,12 +769,13 @@ class FloatingChatManager @Inject constructor(
             }
         }
 
-        // 设置超时恢复悬浮窗（防止权限请求失败导致悬浮窗一直隐藏）
+        // 设置超时恢复状态（防止权限请求失败导致按钮一直禁用）
         scope.launch {
-            delay(10000) // 10秒超时
-            if (floatingView?.visibility == View.INVISIBLE) {
+            delay(15000) // 15秒超时
+            if (_uiState.value.isRequestingScreenshot) {
                 withContext(Dispatchers.Main) {
-                    floatingView?.visibility = View.VISIBLE
+                    _uiState.update { it.copy(isRequestingScreenshot = false) }
+                    updateFloatingUI()
                     Toast.makeText(appContext, "截屏请求超时", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -786,8 +791,6 @@ class FloatingChatManager @Inject constructor(
         if (mediaProjection == null) {
             Log.e(TAG, "无法创建 MediaProjection")
             Toast.makeText(appContext, "截屏权限被拒绝", Toast.LENGTH_SHORT).show()
-            // 恢复悬浮窗显示
-            floatingView?.visibility = View.VISIBLE
             return
         }
 
@@ -815,8 +818,6 @@ class FloatingChatManager @Inject constructor(
                         val file = saveScreenshot(bitmap)
                         withContext(Dispatchers.Main) {
                             stopMediaProjection()
-                            // 恢复悬浮窗显示
-                            floatingView?.visibility = View.VISIBLE
                             if (file != null) {
                                 showScreenshotPreview(file.absolutePath)
                             } else {
@@ -1056,6 +1057,11 @@ class FloatingChatManager @Inject constructor(
         // 加载指示器
         val progressLoading = view.findViewById<View>(R.id.progressLoading)
         progressLoading?.isVisible = state.isLoading
+
+        // 截屏按钮状态
+        val btnScreenshot = view.findViewById<FrameLayout>(R.id.btnScreenshot)
+        btnScreenshot?.isEnabled = !state.isRequestingScreenshot
+        btnScreenshot?.alpha = if (state.isRequestingScreenshot) 0.5f else 1f
 
         // 错误处理
         state.error?.let { error ->
