@@ -58,10 +58,12 @@ class DefaultChatCoordinator @Inject constructor(
         imageUri: String?,
         quotedMessage: QuotedMessage?,
         sessionId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        skipExtraProcessing: Boolean,
+        saveLog: Boolean
     ): Result<Response> {
         return try {
-            Log.d(TAG, "Processing user message: ${text.take(50)}...")
+            Log.d(TAG, "Processing user message: ${text.take(50)}..., skipExtraProcessing=$skipExtraProcessing, saveLog=$saveLog")
 
             // 1. 构建消息内容（包含引用）
             val messageContent = if (quotedMessage != null) {
@@ -120,10 +122,14 @@ class DefaultChatCoordinator @Inject constructor(
                 )
             )
 
-            // 7. 执行意图特定的预处理
-            // 注意：preprocess 现在不再返回 null，限制输出模式通过 LLM 处理
-            val processedContext = processor.preprocess(initialContext)
-                ?: return Result.failure(IllegalStateException("Preprocess failed unexpectedly"))
+            // 7. 执行意图特定的预处理（如果 skipExtraProcessing 则跳过）
+            val processedContext = if (skipExtraProcessing) {
+                Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
+                initialContext
+            } else {
+                processor.preprocess(initialContext)
+                    ?: return Result.failure(IllegalStateException("Preprocess failed unexpectedly"))
+            }
 
             // 8. 获取角色
             val role = roleManager.getActiveRole()
@@ -159,10 +165,14 @@ class DefaultChatCoordinator @Inject constructor(
             // 11. 构建生成请求
             val botMessageId = UUID.randomUUID().toString()
             val enabledTools = mcpManager.getEnabledToolDefinitions()
-            val (userEmotion, botEmotion, emotionHistory) = processor.getEmotionData(processedContext)
+            val (userEmotion, botEmotion, emotionHistory) = if (skipExtraProcessing) {
+                Triple(null, null, null)
+            } else {
+                processor.getEmotionData(processedContext)
+            }
 
             // 获取行为参数
-            val behaviorParams = if (processor is ChatIntentProcessor) {
+            val behaviorParams = if (!skipExtraProcessing && processor is ChatIntentProcessor) {
                 processor.getBehaviorParams(processedContext)
             } else {
                 null
@@ -190,7 +200,7 @@ class DefaultChatCoordinator @Inject constructor(
 
             // 12. 生成响应
             Log.d(TAG, "Calling generate for messageId: $botMessageId")
-            val response = responseGenerator.generateAndLog(request, botMessageId, toolExecutionCallback)
+            val response = responseGenerator.generateAndLog(request, botMessageId, toolExecutionCallback, saveLog)
             Log.d(TAG, "Response type: ${response::class.simpleName}")
 
             Result.success(response)

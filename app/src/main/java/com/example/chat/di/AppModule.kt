@@ -377,8 +377,9 @@ object AppModule {
     @Singleton
     fun provideWakeWordService(
         @ApplicationContext context: Context,
-        secureStorage: SecureStorage
-    ): WakeWordService = SherpaWakeWordService(context, secureStorage)
+        secureStorage: SecureStorage,
+        speakerService: SherpaSpeakerService
+    ): WakeWordService = SherpaWakeWordService(context, secureStorage, speakerService)
 
     // ==================== VAD 服务 ====================
 

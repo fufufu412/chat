@@ -1,0 +1,52 @@
+package com.example.chat.ui.wakeword
+
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.intent.IntentType
+import com.example.chat.core.memory.Sender
+
+/**
+ * 悬浮窗聊天 UI 状态
+ */
+data class FloatingChatUiState(
+    val inputText: String = "",
+    val responseText: String = "",
+    val isLoading: Boolean = false,
+    val isTyping: Boolean = false,
+    val typingMessage: String = "思考中...",
+    val isRecording: Boolean = false,
+    val recordingDuration: Int = 0,
+    val liveTranscription: String = "",
+    val isSpeaking: Boolean = false,
+    val ttsEnabled: Boolean = true,
+    val error: String? = null,
+    val botEmotionState: BotEmotionState = BotEmotionState.neutral(),
+    // 消息历史（内存中，不持久化）
+    val messages: List<FloatingChatMessage> = emptyList(),
+    // 待发送的图片 URI（截屏后注入）
+    val pendingImageUri: String? = null
+)
+
+/**
+ * 悬浮窗聊天消息
+ */
+data class FloatingChatMessage(
+    val id: String,
+    val sender: Sender,
+    val content: String,
+    val timestamp: Long,
+    val intent: IntentType? = null
+)
+
+/**
+ * 悬浮窗聊天事件
+ */
+sealed class FloatingChatEvent {
+    data class SendMessage(val text: String) : FloatingChatEvent()
+    data object StartRecording : FloatingChatEvent()
+    data object StopRecording : FloatingChatEvent()
+    data object CancelRecording : FloatingChatEvent()
+    data object ToggleSpeaker : FloatingChatEvent()
+    data class UpdateInputText(val text: String) : FloatingChatEvent()
+    data object DismissError : FloatingChatEvent()
+    data object ClearChat : FloatingChatEvent()
+}

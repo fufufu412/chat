@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 发送按钮背景 - 渐变 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+
+    <gradient
+        android:angle="135"
+        android:startColor="#3B82F6"
+        android:centerColor="#60A5FA"
+        android:endColor="#93C5FD"
+        android:type="linear" />
+</shape>

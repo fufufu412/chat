@@ -14,13 +14,19 @@ interface ChatCoordinator {
     /**
      * 处理用户消息的完整流程
      * 包括：意图识别、情绪分析、响应生成、工具调用
+     *
+     * @param skipExtraProcessing 是否跳过额外处理（情感分析、知识图谱检索/存储、日志保存）
+     *                             用于悬浮窗快速对话场景，提升响应速度
+     * @param saveLog 是否保存日志到数据库
      */
     suspend fun processUserMessage(
         text: String,
         imageUri: String? = null,
         quotedMessage: QuotedMessage? = null,
         sessionId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
+        skipExtraProcessing: Boolean = false,
+        saveLog: Boolean = true
     ): Result<Response>
 
     /**

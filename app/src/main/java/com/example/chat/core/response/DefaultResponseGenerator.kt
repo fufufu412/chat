@@ -28,7 +28,8 @@ interface ResponseGenerator {
     suspend fun generateAndLog(
         request: GenerationRequest,
         messageId: String,
-        toolExecutionCallback: ToolExecutionCallback? = null
+        toolExecutionCallback: ToolExecutionCallback? = null,
+        saveLog: Boolean = true
     ): Response
 
     interface ToolExecutionCallback {
@@ -252,12 +253,14 @@ class DefaultResponseGenerator @Inject constructor(
     override suspend fun generateAndLog(
         request: GenerationRequest,
         messageId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        saveLog: Boolean
     ): Response {
         val startTime = System.currentTimeMillis()
         Log.d("ResponseGenerator", "========== generateAndLog START ==========")
         Log.d("ResponseGenerator", "messageId: $messageId")
         Log.d("ResponseGenerator", "intent: ${request.intent.intent}")
+        Log.d("ResponseGenerator", "saveLog: $saveLog")
 
         val currentProvider = preferencesStorage.currentProvider
         val currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
@@ -369,6 +372,7 @@ class DefaultResponseGenerator @Inject constructor(
 
         Log.d("ResponseGenerator", "========== 准备保存日志 ==========")
         Log.d("ResponseGenerator", "messageId: $messageId")
+        Log.d("ResponseGenerator", "saveLog: $saveLog")
         Log.d("ResponseGenerator", "requestUrl: $finalRequestUrl")
         Log.d("ResponseGenerator", "modelUsed: $finalModelUsed")
         Log.d("ResponseGenerator", "tokensUsed: $finalTokensUsed")
@@ -378,29 +382,34 @@ class DefaultResponseGenerator @Inject constructor(
         Log.d("ResponseGenerator", "finalResponse type: ${finalResponse::class.simpleName}")
         Log.d("ResponseGenerator", "finalResponse.metadata.logMessageId: ${finalResponse.metadata.logMessageId}")
 
-        logScope.launch {
-            try {
-                Log.d("ResponseGenerator", "开始异步保存日志...")
-                saveLogsAsync(
-                    messageId = messageId,
-                    request = request,
-                    response = finalResponse,
-                    strategyResult = StrategyResult(
+        // 根据 saveLog 参数决定是否保存日志
+        if (saveLog) {
+            logScope.launch {
+                try {
+                    Log.d("ResponseGenerator", "开始异步保存日志...")
+                    saveLogsAsync(
+                        messageId = messageId,
+                        request = request,
                         response = finalResponse,
-                        requestBody = finalRequestBody,
-                        responseBody = finalResponseBody,
-                        requestUrl = finalRequestUrl,
-                        tokensUsed = finalTokensUsed,
-                        modelUsed = finalModelUsed
-                    ),
-                    processingTimeMs = finalProcessingTimeMs,
-                    executedTools = finalExecutedTools,
-                    roundLogCollector = roundLogCollector
-                )
-                Log.d("ResponseGenerator", "异步保存日志完成")
-            } catch (e: Exception) {
-                Log.e("ResponseGenerator", "Async log save failed: ${e.message}", e)
+                        strategyResult = StrategyResult(
+                            response = finalResponse,
+                            requestBody = finalRequestBody,
+                            responseBody = finalResponseBody,
+                            requestUrl = finalRequestUrl,
+                            tokensUsed = finalTokensUsed,
+                            modelUsed = finalModelUsed
+                        ),
+                        processingTimeMs = finalProcessingTimeMs,
+                        executedTools = finalExecutedTools,
+                        roundLogCollector = roundLogCollector
+                    )
+                    Log.d("ResponseGenerator", "异步保存日志完成")
+                } catch (e: Exception) {
+                    Log.e("ResponseGenerator", "Async log save failed: ${e.message}", e)
+                }
             }
+        } else {
+            Log.d("ResponseGenerator", "跳过日志保存 (saveLog=false)")
         }
 
         Log.d("ResponseGenerator", "========== generateAndLog END ==========")
