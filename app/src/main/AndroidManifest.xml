@@ -244,6 +244,13 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" />
 
+        <!-- Device Control Auth Activity (设备控制授权) -->
+        <activity
+            android:name=".ui.wakeword.DeviceControlAuthActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" />
+
     </application>
 
 </manifest>

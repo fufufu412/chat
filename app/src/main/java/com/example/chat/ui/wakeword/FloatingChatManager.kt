@@ -48,6 +48,8 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
+import com.example.chat.infra.androidtool.AndroidToolCenter
+import com.example.chat.infra.androidtool.DangerousOperation
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -137,6 +139,24 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
+     * 设置设备控制授权回调
+     */
+    private fun setupAndroidToolCenter() {
+        val androidToolCenter = AndroidToolCenter.getInstance(appContext)
+        androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
+            // 检查设备控制是否开启
+            if (!preferencesStorage.deviceControlEnabled) {
+                Toast.makeText(appContext, "设备控制功能未开启，请在设置中开启", Toast.LENGTH_SHORT).show()
+                onResult(false)
+                return@setAuthorizationCallback
+            }
+
+            // 通过透明 Activity 显示授权对话框
+            DeviceControlAuthActivity.start(appContext, operation, targetPackage, onResult)
+        }
+    }
+
+    /**
      * 显示悬浮窗
      */
     fun show(context: Context, config: WakeWordConfig) {
@@ -162,6 +182,9 @@ class FloatingChatManager @Inject constructor(
         _uiState.value = FloatingChatUiState(
             ttsEnabled = preferencesStorage.ttsEnabled
         )
+
+        // 设置设备控制授权回调
+        setupAndroidToolCenter()
 
         // 加载 MCP 服务器
         val savedServers = secureStorage.getMCPServers()
@@ -460,7 +483,7 @@ class FloatingChatManager @Inject constructor(
         updateFloatingUI()
 
         // 隐藏截图预览
-        floatingView?.findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
+        floatingView?.findViewById<View>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
 
         scope.launch {
             // 创建工具执行回调
@@ -666,9 +689,10 @@ class FloatingChatManager @Inject constructor(
         Log.i(TAG, "识别结果: $text")
 
         if (text.isNotBlank()) {
-            // 切换到文本模式并发送
+            // 切换到文本模式，填充到输入框，但不自动发送
             switchToTextInputMode(text)
-            sendMessage()
+            // 更新发送按钮状态
+            updateSendButtonState()
         }
     }
 
@@ -945,7 +969,7 @@ class FloatingChatManager @Inject constructor(
             it.copy(pendingImageUri = null)
         }
 
-        floatingView?.findViewById<FrameLayout>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
+        floatingView?.findViewById<View>(R.id.screenshotPreviewContainer)?.visibility = View.GONE
     }
 
     /**
