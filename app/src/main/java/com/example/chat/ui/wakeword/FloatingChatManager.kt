@@ -120,10 +120,6 @@ class FloatingChatManager @Inject constructor(
     private val _isVisible = MutableStateFlow(false)
     val isVisible: StateFlow<Boolean> = _isVisible.asStateFlow()
 
-    // 原始窗口 Y 位置
-    private var originalWindowY = 0
-    private var isWindowMovedUp = false
-
     // MediaProjection 相关
     private var mediaProjectionManager: MediaProjectionManager? = null
     private var mediaProjection: MediaProjection? = null
@@ -219,8 +215,9 @@ class FloatingChatManager @Inject constructor(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = 0
+            // 悬浮窗显示在顶部，避免与底部授权按钮重叠
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 48 // 顶部留出状态栏空间
         }
 
         floatingView = createFloatingView(context)
@@ -230,47 +227,6 @@ class FloatingChatManager @Inject constructor(
 
         // 入场动画
         animateEnter()
-    }
-
-    /**
-     * 将悬浮窗上移固定 300dp
-     */
-    private fun moveWindowUp() {
-        if (isWindowMovedUp) return
-
-        floatingView?.let { view ->
-            val currentParams = view.layoutParams as? WindowManager.LayoutParams
-            if (currentParams != null) {
-                // 保存原始位置
-                originalWindowY = currentParams.y
-
-                // 计算 300dp 对应的像素值
-                val density = appContext.resources.displayMetrics.density
-                val offsetPx = (300 * density).toInt()
-
-                currentParams.y = offsetPx
-                windowManager?.updateViewLayout(view, currentParams)
-                isWindowMovedUp = true
-                Log.d(TAG, "悬浮窗上移 300dp: originalY=$originalWindowY, newY=${currentParams.y}")
-            }
-        }
-    }
-
-    /**
-     * 恢复悬浮窗原始位置
-     */
-    private fun restoreWindowPosition() {
-        if (!isWindowMovedUp) return
-
-        floatingView?.let { view ->
-            val currentParams = view.layoutParams as? WindowManager.LayoutParams
-            if (currentParams != null) {
-                currentParams.y = originalWindowY
-                windowManager?.updateViewLayout(view, currentParams)
-                isWindowMovedUp = false
-                Log.d(TAG, "悬浮窗恢复原位: y=${currentParams.y}")
-            }
-        }
     }
 
     /**
@@ -309,9 +265,6 @@ class FloatingChatManager @Inject constructor(
 
         Log.i(TAG, "隐藏悬浮窗")
 
-        // 恢复窗口位置
-        restoreWindowPosition()
-
         // 取消待发送的截图
         cancelScreenshot()
 
@@ -335,8 +288,6 @@ class FloatingChatManager @Inject constructor(
             currentConfig = null
             currentRole = null
             sessionId = ""
-            isWindowMovedUp = false
-            originalWindowY = 0
         }
     }
 
@@ -388,17 +339,6 @@ class FloatingChatManager @Inject constructor(
         // 输入框焦点监听：动态切换窗口标志以支持输入法
         editTextInput?.setOnFocusChangeListener { _, hasFocus ->
             updateWindowFocusable(!hasFocus) // 输入框获取焦点时，让窗口可获取焦点
-            if (hasFocus) {
-                // 输入框获取焦点时上移悬浮窗
-                moveWindowUp()
-            } else {
-                // 输入框失去焦点时恢复悬浮窗位置（点击空白处）
-                restoreWindowPosition()
-            }
-        }
-        // 点击输入框时上移悬浮窗
-        editTextInput?.setOnClickListener {
-            moveWindowUp()
         }
 
         // 发送按钮
@@ -453,9 +393,6 @@ class FloatingChatManager @Inject constructor(
         if (text.isEmpty() && _uiState.value.pendingImageUri == null) return
 
         Log.i(TAG, "发送消息: $text")
-
-        // 恢复悬浮窗位置
-        restoreWindowPosition()
 
         // 清空输入框
         floatingView?.findViewById<EditText>(R.id.editTextInput)?.text?.clear()
@@ -1143,11 +1080,11 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 入场动画
+     * 入场动画 - 从顶部滑入
      */
     private fun animateEnter() {
         floatingView?.let { view ->
-            view.translationY = 200f
+            view.translationY = -200f
             view.alpha = 0f
             view.animate()
                 .translationY(0f)
@@ -1159,12 +1096,12 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 退出动画
+     * 退出动画 - 向上滑出
      */
     private fun animateExit(onEnd: () -> Unit) {
         floatingView?.let { view ->
             view.animate()
-                .translationY(200f)
+                .translationY(-200f)
                 .alpha(0f)
                 .setDuration(200)
                 .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
