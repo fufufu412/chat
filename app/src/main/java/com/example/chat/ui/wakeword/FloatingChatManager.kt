@@ -1507,7 +1507,7 @@ class FloatingChatManager @Inject constructor(
                                 }
                             }
                             pulseAnim.start()
-                            innerDot.setTag(android.R.id.tag_transition_group, pulseAnim)
+                            innerDot.setTag(0x7f0a0001, pulseAnim)
                         }
                     }
 
