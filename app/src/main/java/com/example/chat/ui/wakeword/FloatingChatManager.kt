@@ -1,6 +1,8 @@
 package com.example.chat.ui.wakeword
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -613,6 +615,11 @@ class FloatingChatManager @Inject constructor(
         // 删除图片按钮
         view.findViewById<FrameLayout>(R.id.btnRemoveImage)?.setOnClickListener {
             clearPendingImage()
+        }
+
+        // 复制响应文本按钮
+        view.findViewById<ImageButton>(R.id.btnCopyResponse)?.setOnClickListener {
+            copyResponseText()
         }
 
         // 设置卡片拖动监听
@@ -1238,9 +1245,10 @@ class FloatingChatManager @Inject constructor(
     private fun updateUI(view: View, state: FloatingChatUiState) {
         // 响应文本
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
+        val responseContainer = view.findViewById<LinearLayout>(R.id.responseContainer)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
         textResponse?.text = lastBotMessage?.content ?: ""
-        textResponse?.isVisible = lastBotMessage != null
+        responseContainer?.isVisible = lastBotMessage != null
 
         // 输入框
         val editTextInput = view.findViewById<EditText>(R.id.editTextInput)
@@ -1302,7 +1310,7 @@ class FloatingChatManager @Inject constructor(
         // 错误处理
         state.error?.let { error ->
             textResponse?.text = "错误: $error"
-            textResponse?.isVisible = true
+            responseContainer?.visibility = View.VISIBLE
             _uiState.update { it.copy(error = null) }
         }
     }
@@ -1391,5 +1399,24 @@ class FloatingChatManager @Inject constructor(
             view.findViewById<View>(R.id.dot3)
         )
         dots.forEach { it?.clearAnimation() }
+    }
+
+    /**
+     * 复制响应文本到剪贴板
+     */
+    private fun copyResponseText() {
+        val lastBotMessage = _uiState.value.messages.lastOrNull { it.sender == Sender.BOT }
+        val text = lastBotMessage?.content
+
+        if (text.isNullOrBlank()) {
+            Toast.makeText(appContext, "没有可复制的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("AI回复", text)
+        clipboardManager.setPrimaryClip(clip)
+
+        Toast.makeText(appContext, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
     }
 }

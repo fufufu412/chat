@@ -143,21 +143,51 @@
             </LinearLayout>
 
             <!-- 响应文本区域 -->
-            <androidx.core.widget.NestedScrollView
+            <LinearLayout
+                android:id="@+id/responseContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:maxHeight="200dp">
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/textResponse"
+                <!-- 响应文本和复制按钮 -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#374151"
-                    android:textSize="15sp"
-                    android:lineSpacingExtra="4dp"
-                    android:visibility="gone" />
-            </androidx.core.widget.NestedScrollView>
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <androidx.core.widget.NestedScrollView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:maxHeight="200dp">
+
+                        <TextView
+                            android:id="@+id/textResponse"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="#374151"
+                            android:textSize="15sp"
+                            android:lineSpacingExtra="4dp"
+                            android:textIsSelectable="true" />
+                    </androidx.core.widget.NestedScrollView>
+
+                    <!-- 复制按钮 -->
+                    <ImageButton
+                        android:id="@+id/btnCopyResponse"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:src="@drawable/ic_copy"
+                        android:background="@drawable/btn_icon_ghost"
+                        android:scaleType="centerInside"
+                        android:padding="6dp"
+                        android:contentDescription="复制"
+                        app:tint="#6B7280" />
+                </LinearLayout>
+            </LinearLayout>
 
             <!-- 加载指示器 - 思考动画 -->
             <LinearLayout
