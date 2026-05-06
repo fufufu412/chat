@@ -44,15 +44,15 @@ import javax.inject.Inject
 class VoiceAssistantService : Service() {
 
     companion object {
-        const val TAG = "VoiceAssistantService"
-
-        const val CHANNEL_ID_SILENT = "voice_assistant_silent"
-        const val CHANNEL_ID_VISIBLE = "voice_assistant_visible"
-        const val NOTIFICATION_ID = 10003
+        private const val TAG = "VoiceAssistantService"
+        private const val CHANNEL_ID_SILENT = "voice_assistant_silent"
+        private const val CHANNEL_ID_VISIBLE = "voice_assistant_visible"
+        private const val NOTIFICATION_ID = 10003
 
         const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
         const val ACTION_STOP = "com.example.chat.action.STOP_VOICE_ASSISTANT"
         const val ACTION_PRELOAD = "com.example.chat.action.PRELOAD_VOICE_ASSISTANT"
+        const val ACTION_FLOATING_CHAT_HIDDEN = "com.example.chat.action.FLOATING_CHAT_HIDDEN"
 
         // 录音参数
         private const val SAMPLE_RATE = 16000
@@ -84,6 +84,16 @@ class VoiceAssistantService : Service() {
         fun stop(context: Context) {
             val intent = Intent(context, VoiceAssistantService::class.java).apply {
                 action = ACTION_STOP
+            }
+            context.startService(intent)
+        }
+
+        /**
+         * 通知悬浮窗已关闭
+         */
+        fun notifyFloatingChatHidden(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_FLOATING_CHAT_HIDDEN
             }
             context.startService(intent)
         }
@@ -492,59 +502,4 @@ class VoiceAssistantService : Service() {
             startWakeWordDetection()
         }
     }
-
-    companion object {
-        private const val TAG = "VoiceAssistantService"
-        private const val CHANNEL_ID_SILENT = "voice_assistant_silent"
-        private const val CHANNEL_ID_VISIBLE = "voice_assistant_visible"
-        private const val NOTIFICATION_ID = 10003
-
-        const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
-        const val ACTION_STOP = "com.example.chat.action.STOP_VOICE_ASSISTANT"
-        const val ACTION_PRELOAD = "com.example.chat.action.PRELOAD_VOICE_ASSISTANT"
-        const val ACTION_FLOATING_CHAT_HIDDEN = "com.example.chat.action.FLOATING_CHAT_HIDDEN"
-
-        // 录音参数
-        private const val SAMPLE_RATE = 16000
-        private const val CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_IN_MONO
-        private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
-
-        /**
-         * 启动语音助手服务（前台服务，开始检测）
-         */
-        fun start(context: Context) {
-            val intent = Intent(context, VoiceAssistantService::class.java).apply {
-                action = ACTION_START
-            }
-            context.startForegroundService(intent)
-        }
-
-        /**
-         * 预加载模型（启动前台服务，加载模型但不开始录音）
-         * 用于在 SplashActivity 中预加载，加快后续响应速度
-         * 必须使用前台服务才能保持服务存活
-         */
-        fun preload(context: Context) {
-            val intent = Intent(context, VoiceAssistantService::class.java).apply {
-                action = ACTION_PRELOAD
-            }
-            context.startForegroundService(intent)
-        }
-
-        fun stop(context: Context) {
-            val intent = Intent(context, VoiceAssistantService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
-        }
-
-        /**
-         * 通知悬浮窗已关闭
-         */
-        fun notifyFloatingChatHidden(context: Context) {
-            val intent = Intent(context, VoiceAssistantService::class.java).apply {
-                action = ACTION_FLOATING_CHAT_HIDDEN
-            }
-            context.startService(intent)
-        }
-    }
+}
