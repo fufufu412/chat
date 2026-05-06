@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 时间线消息项 - 终端风格 -->
+<!-- 时间线消息项 - 工具调用与消息分离 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -7,7 +7,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="4dp">
+    android:paddingVertical="6dp">
 
     <!-- 用户消息 - 右对齐 -->
     <LinearLayout
@@ -49,6 +49,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
+        android:layout_marginTop="4dp"
         android:visibility="gone"
         tools:visibility="visible">
 
@@ -64,12 +65,15 @@
             tools:text="好的，我来帮你打开微信。" />
     </LinearLayout>
 
-    <!-- 工具调用日志 - 终端风格 -->
+    <!-- 工具调用日志 - 莫兰迪风格卡片 -->
     <LinearLayout
         android:id="@+id/toolCallContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/tool_call_morandi_bg"
+        android:padding="10dp"
         android:visibility="gone"
         tools:visibility="visible">
 
@@ -86,7 +90,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="→"
-                android:textColor="#6366F1"
+                android:textColor="#8B9DC3"
                 android:textSize="13sp"
                 android:fontFamily="monospace"
                 android:textStyle="bold" />
@@ -96,10 +100,11 @@
                 android:id="@+id/textToolName"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:textColor="#374151"
+                android:layout_marginStart="6dp"
+                android:textColor="#5D6D7E"
                 android:textSize="13sp"
                 android:fontFamily="monospace"
+                android:textStyle="bold"
                 tools:text="open_app" />
         </LinearLayout>
 
@@ -108,8 +113,8 @@
             android:id="@+id/containerArguments"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="18dp"
+            android:layout_marginTop="4dp"
             android:orientation="vertical" />
 
         <!-- 结果行 -->
@@ -117,8 +122,8 @@
             android:id="@+id/containerResult"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="18dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:visibility="gone">
@@ -129,7 +134,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="✓"
-                android:textColor="#10B981"
+                android:textColor="#8B9A8B"
                 android:textSize="12sp"
                 android:fontFamily="monospace" />
 
@@ -138,8 +143,8 @@
                 android:id="@+id/textToolResult"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:textColor="#6B7280"
+                android:layout_marginStart="6dp"
+                android:textColor="#7D8A8E"
                 android:textSize="12sp"
                 android:fontFamily="monospace"
                 tools:text="success (1.2s)" />
@@ -150,8 +155,8 @@
             android:id="@+id/containerRunning"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="18dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:visibility="gone">
@@ -160,7 +165,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="..."
-                android:textColor="#6366F1"
+                android:textColor="#8B9DC3"
                 android:textSize="12sp"
                 android:fontFamily="monospace" />
         </LinearLayout>
@@ -173,6 +178,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
+        android:layout_marginTop="4dp"
         android:visibility="gone"
         tools:visibility="visible">
 
@@ -186,21 +192,21 @@
                 android:id="@+id/dot1"
                 android:layout_width="4dp"
                 android:layout_height="4dp"
-                android:background="@drawable/thinking_dot" />
+                android:background="@drawable/thinking_dot_morandi" />
 
             <View
                 android:id="@+id/dot2"
                 android:layout_width="4dp"
                 android:layout_height="4dp"
                 android:layout_marginStart="3dp"
-                android:background="@drawable/thinking_dot" />
+                android:background="@drawable/thinking_dot_morandi" />
 
             <View
                 android:id="@+id/dot3"
                 android:layout_width="4dp"
                 android:layout_height="4dp"
                 android:layout_marginStart="3dp"
-                android:background="@drawable/thinking_dot" />
+                android:background="@drawable/thinking_dot_morandi" />
         </LinearLayout>
 
         <TextView
@@ -209,7 +215,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="思考中"
-            android:textColor="#6366F1"
+            android:textColor="#8B9DC3"
             android:textSize="12sp" />
     </LinearLayout>
 

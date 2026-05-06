@@ -129,11 +129,11 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
     private fun bindToolCall(item: TimelineItem.ToolCallLog) {
         toolCallContainer.visibility = View.VISIBLE
 
-        // 箭头颜色根据状态变化
+        // 莫兰迪色系：箭头颜色根据状态变化
         val arrowColor = when (item.status) {
-            ToolCallStatus.RUNNING -> "#6366F1"
-            ToolCallStatus.SUCCESS -> "#10B981"
-            ToolCallStatus.ERROR -> "#EF4444"
+            ToolCallStatus.RUNNING -> "#8B9DC3"  // 莫兰迪蓝
+            ToolCallStatus.SUCCESS -> "#8B9A8B"  // 莫兰迪绿
+            ToolCallStatus.ERROR -> "#C9A9A6"    // 莫兰迪粉
         }
         textToolArrow.setTextColor(android.graphics.Color.parseColor(arrowColor))
 
@@ -141,14 +141,14 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
         textToolName.text = item.toolName
         textToolName.typeface = Typeface.MONOSPACE
 
-        // 参数列表 - 缩进显示
+        // 参数列表 - 缩进显示，莫兰迪灰色
         containerArguments.removeAllViews()
         if (item.arguments.isNotEmpty()) {
             item.arguments.forEach { (key, value) ->
                 val argView = TextView(view.context).apply {
                     text = "$key: $value"
                     textSize = 12f
-                    setTextColor("#6B7280".toColorInt())
+                    setTextColor("#7D8A8E".toColorInt())  // 莫兰迪灰
                     typeface = Typeface.MONOSPACE
                     setPadding(0, 2, 0, 2)
                 }
@@ -156,7 +156,7 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
             }
         }
 
-        // 结果显示
+        // 结果显示 - 莫兰迪色系
         when (item.status) {
             ToolCallStatus.RUNNING -> {
                 containerRunning.visibility = View.VISIBLE
@@ -166,21 +166,21 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
                 containerRunning.visibility = View.GONE
                 containerResult.visibility = View.VISIBLE
                 textToolStatus.text = "✓"
-                textToolStatus.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                textToolStatus.setTextColor(android.graphics.Color.parseColor("#8B9A8B"))  // 莫兰迪绿
 
                 val durationText = item.durationMs?.let { " (${it / 1000.0}s)" } ?: ""
                 textToolResult.text = "success$durationText"
-                textToolResult.setTextColor(android.graphics.Color.parseColor("#6B7280"))
+                textToolResult.setTextColor(android.graphics.Color.parseColor("#7D8A8E"))  // 莫兰迪灰
             }
             ToolCallStatus.ERROR -> {
                 containerRunning.visibility = View.GONE
                 containerResult.visibility = View.VISIBLE
                 textToolStatus.text = "✗"
-                textToolStatus.setTextColor(android.graphics.Color.parseColor("#EF4444"))
+                textToolStatus.setTextColor(android.graphics.Color.parseColor("#C9A9A6"))  // 莫兰迪粉
 
                 val errorText = item.result ?: "error"
                 textToolResult.text = errorText.take(50)
-                textToolResult.setTextColor(android.graphics.Color.parseColor("#EF4444"))
+                textToolResult.setTextColor(android.graphics.Color.parseColor("#C9A9A6"))  // 莫兰迪粉
             }
         }
     }
