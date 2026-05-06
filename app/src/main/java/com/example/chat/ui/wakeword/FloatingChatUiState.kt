@@ -25,7 +25,23 @@ data class FloatingChatUiState(
     // 待发送的图片 URI
     val pendingImageUri: String? = null,
     // 屏幕共享状态
-    val isScreenSharing: Boolean = false
+    val isScreenSharing: Boolean = false,
+    // 工具调用信息
+    val currentToolCalls: List<FloatingToolCallInfo> = emptyList(),
+    // 当前意图
+    val currentIntent: String? = null
+)
+
+/**
+ * 工具调用信息
+ */
+data class FloatingToolCallInfo(
+    val id: String,
+    val name: String,
+    val arguments: String,
+    val result: String? = null,
+    val isLoading: Boolean = true,
+    val error: String? = null
 )
 
 /**

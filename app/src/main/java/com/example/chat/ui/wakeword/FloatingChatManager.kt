@@ -732,14 +732,36 @@ class FloatingChatManager @Inject constructor(
             val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
                 override fun onToolStart(toolName: String, arguments: String) {
                     Log.d(TAG, "Tool started: $toolName")
+                    val toolCallInfo = FloatingToolCallInfo(
+                        id = UUID.randomUUID().toString(),
+                        name = toolName,
+                        arguments = arguments,
+                        isLoading = true
+                    )
                     _uiState.update { state ->
-                        state.copy(typingMessage = "正在调用 $toolName...")
+                        state.copy(
+                            currentToolCalls = state.currentToolCalls + toolCallInfo,
+                            typingMessage = "正在调用 $toolName..."
+                        )
                     }
                     updateFloatingUI()
                 }
 
                 override fun onToolResult(toolName: String, result: String, isError: Boolean) {
                     Log.d(TAG, "Tool result: $toolName, error=$isError")
+                    _uiState.update { state ->
+                        val updatedCalls = state.currentToolCalls.map { call ->
+                            if (call.name == toolName && call.isLoading) {
+                                call.copy(
+                                    isLoading = false,
+                                    result = result,
+                                    error = if (isError) result else null
+                                )
+                            } else call
+                        }
+                        state.copy(currentToolCalls = updatedCalls)
+                    }
+                    updateFloatingUI()
                 }
             }
 
@@ -967,7 +989,9 @@ class FloatingChatManager @Inject constructor(
                         messages = it.messages + botMessage,
                         isLoading = false,
                         isTyping = false,
-                        responseText = response.text
+                        responseText = response.text,
+                        currentToolCalls = emptyList(),
+                        currentIntent = null
                     )
                 }
                 updateFloatingUI()
@@ -989,7 +1013,9 @@ class FloatingChatManager @Inject constructor(
                     it.copy(
                         messages = it.messages + botMessage,
                         isLoading = false,
-                        isTyping = false
+                        isTyping = false,
+                        currentToolCalls = emptyList(),
+                        currentIntent = null
                     )
                 }
                 updateFloatingUI()
@@ -999,7 +1025,9 @@ class FloatingChatManager @Inject constructor(
                     it.copy(
                         isLoading = false,
                         isTyping = false,
-                        error = response.message
+                        error = response.message,
+                        currentToolCalls = emptyList(),
+                        currentIntent = null
                     )
                 }
                 updateFloatingUI()
@@ -1268,10 +1296,21 @@ class FloatingChatManager @Inject constructor(
         // 响应文本 - 常驻显示
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
         val thinkingDots = view.findViewById<LinearLayout>(R.id.thinkingDots)
+        val thinkingProcessContainer = view.findViewById<LinearLayout>(R.id.thinkingProcessContainer)
+        val toolCallsContainer = view.findViewById<LinearLayout>(R.id.toolCallsContainer)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
 
         // 显示文本内容（没有消息时显示空白）
         textResponse?.text = lastBotMessage?.content ?: ""
+
+        // 显示思考过程（工具调用）
+        if (state.currentToolCalls.isNotEmpty()) {
+            thinkingProcessContainer?.visibility = View.VISIBLE
+            updateToolCallsUI(toolCallsContainer, state.currentToolCalls)
+        } else {
+            thinkingProcessContainer?.visibility = View.GONE
+            toolCallsContainer?.removeAllViews()
+        }
 
         // 输入框
         val editTextInput = view.findViewById<EditText>(R.id.editTextInput)
@@ -1330,6 +1369,81 @@ class FloatingChatManager @Inject constructor(
         state.error?.let { error ->
             textResponse?.text = "错误: $error"
             _uiState.update { it.copy(error = null) }
+        }
+    }
+
+    /**
+     * 更新工具调用 UI
+     */
+    private fun updateToolCallsUI(container: LinearLayout?, toolCalls: List<FloatingToolCallInfo>) {
+        if (container == null) return
+
+        container.removeAllViews()
+
+        toolCalls.forEach { toolCall ->
+            val toolView = createToolCallView(container, toolCall)
+            container.addView(toolView)
+        }
+    }
+
+    /**
+     * 创建工具调用视图
+     */
+    private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
+        return LinearLayout(container.context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8, 0, 8)
+
+            // 工具名称行
+            val headerView = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+
+                // 加载指示器
+                val loadingIndicator = TextView(context).apply {
+                    text = if (toolCall.isLoading) "⏳" else if (toolCall.error != null) "❌" else "✅"
+                    textSize = 12f
+                    setPadding(0, 0, 8, 0)
+                }
+                addView(loadingIndicator)
+
+                // 工具名称
+                val nameView = TextView(context).apply {
+                    text = toolCall.name
+                    textSize = 13f
+                    setTextColor(android.graphics.Color.parseColor("#6366F1"))
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                }
+                addView(nameView)
+            }
+            addView(headerView)
+
+            // 参数（如果有且简短）
+            if (toolCall.arguments.isNotBlank() && toolCall.arguments.length < 100) {
+                val argsView = TextView(context).apply {
+                    text = "参数: ${toolCall.arguments}"
+                    textSize = 11f
+                    setTextColor(android.graphics.Color.parseColor("#6B7280"))
+                    setPadding(16, 2, 0, 0)
+                }
+                addView(argsView)
+            }
+
+            // 结果（如果有）
+            if (toolCall.result != null && !toolCall.isLoading) {
+                val resultText = if (toolCall.result.length > 150) {
+                    toolCall.result.take(150) + "..."
+                } else {
+                    toolCall.result
+                }
+                val resultView = TextView(context).apply {
+                    text = if (toolCall.error != null) "错误: $resultText" else "结果: $resultText"
+                    textSize = 11f
+                    setTextColor(android.graphics.Color.parseColor(if (toolCall.error != null) "#EF4444" else "#10B981"))
+                    setPadding(16, 2, 0, 0)
+                }
+                addView(resultView)
+            }
         }
     }
 
