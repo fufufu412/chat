@@ -64,6 +64,7 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.core.graphics.toColorInt
 
 /**
  * 悬浮窗聊天管理器
@@ -377,12 +378,7 @@ class FloatingChatManager @Inject constructor(
         minimizedLayoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            } else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
@@ -1299,7 +1295,7 @@ class FloatingChatManager @Inject constructor(
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
         val thinkingContainer = view.findViewById<LinearLayout>(R.id.thinkingContainer)
         val toolCallsContainer = view.findViewById<LinearLayout>(R.id.toolCallsContainer)
-        val thinkingProgress = view.findViewById<View>(R.id.thinkingProgress)
+        val thinkingPulse = view.findViewById<View>(R.id.thinkingPulse)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
 
         // 显示文本内容（没有消息时显示空白）
@@ -1311,11 +1307,11 @@ class FloatingChatManager @Inject constructor(
         if (isThinking || state.currentToolCalls.isNotEmpty()) {
             thinkingContainer?.visibility = View.VISIBLE
 
-            // 显示思考进度动画
+            // 显示思考脉冲动画
             if (isThinking) {
-                startThinkingProgressAnimation(thinkingProgress)
+                startThinkingPulseAnimation(thinkingPulse)
             } else {
-                stopThinkingProgressAnimation(thinkingProgress)
+                stopThinkingPulseAnimation(thinkingPulse)
             }
 
             // 显示工具调用卡片
@@ -1328,7 +1324,7 @@ class FloatingChatManager @Inject constructor(
             }
         } else {
             thinkingContainer?.visibility = View.GONE
-            stopThinkingProgressAnimation(thinkingProgress)
+            stopThinkingPulseAnimation(thinkingPulse)
         }
 
         // 输入框
@@ -1390,37 +1386,39 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 启动思考进度条动画
+     * 启动思考脉冲动画
      */
-    private var thinkingProgressAnimator: android.animation.ValueAnimator? = null
+    private var thinkingPulseAnimator: ValueAnimator? = null
 
-    private fun startThinkingProgressAnimation(progressView: View?) {
-        if (progressView == null) return
+    private fun startThinkingPulseAnimation(pulseView: View?) {
+        if (pulseView == null) return
 
-        if (thinkingProgressAnimator == null) {
-            thinkingProgressAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1500
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                interpolator = android.view.animation.LinearInterpolator()
+        if (thinkingPulseAnimator == null) {
+            thinkingPulseAnimator = ValueAnimator.ofFloat(0.5f, 1.2f).apply {
+                duration = 600
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
                 addUpdateListener { animator ->
-                    val progress = animator.animatedValue as Float
-                    // 使用 scaleX 模拟进度条移动效果
-                    progressView.scaleX = 0.3f + progress * 0.7f
-                    progressView.translationX = (progress - 0.5f) * progressView.width * 0.5f
+                    val scale = animator.animatedValue as Float
+                    pulseView.scaleX = scale
+                    pulseView.scaleY = scale
+                    pulseView.alpha = 0.5f + (scale - 0.5f) * 0.5f
                 }
             }
         }
-        thinkingProgressAnimator?.start()
+        thinkingPulseAnimator?.start()
     }
 
     /**
-     * 停止思考进度条动画
+     * 停止思考脉冲动画
      */
-    private fun stopThinkingProgressAnimation(progressView: View?) {
-        thinkingProgressAnimator?.cancel()
-        thinkingProgressAnimator = null
-        progressView?.scaleX = 1f
-        progressView?.translationX = 0f
+    private fun stopThinkingPulseAnimation(pulseView: View?) {
+        thinkingPulseAnimator?.cancel()
+        thinkingPulseAnimator = null
+        pulseView?.scaleX = 1f
+        pulseView?.scaleY = 1f
+        pulseView?.alpha = 1f
     }
 
     /**
@@ -1438,118 +1436,188 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 解析 JSON 参数为可读格式
+     * 创建工具调用视图 - 美观卡片样式
      */
-    private fun parseArgumentsToJsonString(arguments: String): String {
+    private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
+        val context = container.context
+
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 6, 0, 6)
+
+            // 工具卡片容器
+            val cardContainer = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.tool_call_card_bg)
+                setPadding(12, 10, 12, 10)
+
+                // 左侧状态区域
+                val statusArea = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(36, 36).apply {
+                        marginEnd = 12
+                    }
+
+                    // 状态圆环
+                    val statusRing = FrameLayout(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(28, 28)
+                    }
+
+                    // 外圈
+                    val outerCircle = View(context).apply {
+                        layoutParams = FrameLayout.LayoutParams(28, 28)
+                        setBackgroundResource(R.drawable.tool_status_ring)
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(
+                            when {
+                                toolCall.isLoading -> "#6366F1".toColorInt()
+                                toolCall.error != null -> "#EF4444".toColorInt()
+                                else -> "#10B981".toColorInt()
+                            }
+                        )
+                    }
+                    statusRing.addView(outerCircle)
+
+                    // 内圈/动画点
+                    val innerDot = View(context).apply {
+                        layoutParams = FrameLayout.LayoutParams(10, 10, Gravity.CENTER)
+                        setBackgroundResource(R.drawable.miku_btn_circle)
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(
+                            when {
+                                toolCall.isLoading -> "#6366F1".toColorInt()
+                                toolCall.error != null -> "#EF4444".toColorInt()
+                                else -> "#10B981".toColorInt()
+                            }
+                        )
+                    }
+                    statusRing.addView(innerDot)
+
+                    // 如果正在加载，添加脉冲动画
+                    if (toolCall.isLoading) {
+                        innerDot.post {
+                            val pulseAnim = ValueAnimator.ofFloat(1f, 1.3f, 1f).apply {
+                                duration = 800
+                                repeatCount = ValueAnimator.INFINITE
+                                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                                addUpdateListener { anim ->
+                                    val scale = anim.animatedValue as Float
+                                    innerDot.scaleX = scale
+                                    innerDot.scaleY = scale
+                                }
+                            }
+                            pulseAnim.start()
+                            innerDot.setTag(android.R.id.tag_transition_group, pulseAnim)
+                        }
+                    }
+
+                    addView(statusRing)
+                }
+                addView(statusArea)
+
+                // 右侧内容区域
+                val contentArea = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+                    // 工具名称
+                    val nameView = TextView(context).apply {
+                        text = formatToolName(toolCall.name)
+                        textSize = 14f
+                        setTextColor("#1F2937".toColorInt())
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                    }
+                    addView(nameView)
+
+                    // 参数摘要（如果有）
+                    if (toolCall.arguments.isNotBlank()) {
+                        val parsedArgs = parseArgumentsToSummary(toolCall.arguments)
+                        if (parsedArgs.isNotBlank()) {
+                            val argsView = TextView(context).apply {
+                                text = parsedArgs
+                                textSize = 12f
+                                setTextColor("#6B7280".toColorInt())
+                                setPadding(0, 2, 0, 0)
+                            }
+                            addView(argsView)
+                        }
+                    }
+
+                    // 结果摘要（如果有且已完成）
+                    if (toolCall.result != null && !toolCall.isLoading) {
+                        val resultSummary = formatResultSummary(toolCall.result, toolCall.error != null)
+                        val resultView = TextView(context).apply {
+                            text = resultSummary
+                            textSize = 12f
+                            setTextColor(if (toolCall.error != null) "#EF4444".toColorInt() else "#059669".toColorInt())
+                            setPadding(0, 4, 0, 0)
+                        }
+                        addView(resultView)
+                    }
+                }
+                addView(contentArea)
+
+                // 右侧状态文字
+                val statusText = TextView(context).apply {
+                    text = when {
+                        toolCall.isLoading -> "执行中"
+                        toolCall.error != null -> "失败"
+                        else -> "完成"
+                    }
+                    textSize = 11f
+                    setTextColor(
+                        when {
+                            toolCall.isLoading -> "#6366F1".toColorInt()
+                            toolCall.error != null -> "#EF4444".toColorInt()
+                            else -> "#10B981".toColorInt()
+                        }
+                    )
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                }
+                addView(statusText)
+            }
+            addView(cardContainer)
+        }
+    }
+
+    /**
+     * 解析参数为简短摘要
+     */
+    private fun parseArgumentsToSummary(arguments: String): String {
         if (arguments.isBlank()) return ""
         return try {
             val json = JSONObject(arguments)
             val keys = json.keys()
             val parts = mutableListOf<String>()
-            while (keys.hasNext()) {
+            var count = 0
+            while (keys.hasNext() && count < 3) {
                 val key = keys.next()
                 val value = json.get(key)
                 val displayValue = when (value) {
-                    is String -> if (value.length > 30) "\"${value.take(30)}...\"" else "\"$value\""
-                    is JSONObject, is org.json.JSONArray -> value.toString().take(50) + if (value.toString().length > 50) "..." else ""
-                    else -> value.toString()
+                    is String -> if (value.length > 20) value.take(20) + ".." else value
+                    is Number -> value.toString()
+                    is Boolean -> if (value) "是" else "否"
+                    else -> ""
                 }
-                parts.add("$key: $displayValue")
+                if (displayValue.isNotBlank()) {
+                    parts.add(displayValue)
+                    count++
+                }
             }
-            parts.joinToString(", ")
+            parts.joinToString(" · ")
         } catch (e: Exception) {
-            if (arguments.length > 50) arguments.take(50) + "..." else arguments
+            ""
         }
     }
 
     /**
-     * 创建工具调用视图 - 卡片样式
+     * 格式化结果摘要
      */
-    private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
-        return androidx.cardview.widget.CardView(container.context).apply {
-            radius = 10f
-            cardElevation = 0f
-            setCardBackgroundColor(android.graphics.Color.parseColor("#FFFFFF"))
-            useCompatPadding = true
-            setContentPadding(10, 8, 10, 8)
-
-            val contentLayout = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-
-                // 工具名称行
-                val headerRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-
-                    // 状态指示点
-                    val statusDot = View(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(8, 8).apply {
-                            marginEnd = 8
-                        }
-                        setBackgroundResource(R.drawable.miku_btn_circle)
-                        backgroundTintList = android.content.res.ColorStateList.valueOf(
-                            when {
-                                toolCall.isLoading -> android.graphics.Color.parseColor("#6366F1")
-                                toolCall.error != null -> android.graphics.Color.parseColor("#EF4444")
-                                else -> android.graphics.Color.parseColor("#10B981")
-                            }
-                        )
-                    }
-                    addView(statusDot)
-
-                    // 工具名称
-                    val nameView = TextView(context).apply {
-                        text = formatToolName(toolCall.name)
-                        textSize = 13f
-                        setTextColor(android.graphics.Color.parseColor("#374151"))
-                        setTypeface(null, android.graphics.Typeface.BOLD)
-                    }
-                    addView(nameView)
-
-                    // 加载中动画
-                    if (toolCall.isLoading) {
-                        val loadingText = TextView(context).apply {
-                            text = "  执行中..."
-                            textSize = 12f
-                            setTextColor(android.graphics.Color.parseColor("#9CA3AF"))
-                        }
-                        addView(loadingText)
-                    }
-                }
-                addView(headerRow)
-
-                // 参数（解析后的可读格式）
-                if (toolCall.arguments.isNotBlank()) {
-                    val parsedArgs = parseArgumentsToJsonString(toolCall.arguments)
-                    if (parsedArgs.isNotBlank()) {
-                        val argsView = TextView(context).apply {
-                            text = parsedArgs
-                            textSize = 12f
-                            setTextColor(android.graphics.Color.parseColor("#6B7280"))
-                            setPadding(0, 4, 0, 0)
-                        }
-                        addView(argsView)
-                    }
-                }
-
-                // 结果（如果有）
-                if (toolCall.result != null && !toolCall.isLoading) {
-                    val resultText = if (toolCall.result.length > 100) {
-                        toolCall.result.take(100) + "..."
-                    } else {
-                        toolCall.result
-                    }
-                    val resultView = TextView(context).apply {
-                        text = resultText
-                        textSize = 12f
-                        setTextColor(android.graphics.Color.parseColor(if (toolCall.error != null) "#EF4444" else "#374151"))
-                        setPadding(0, 6, 0, 0)
-                    }
-                    addView(resultView)
-                }
-            }
-            addView(contentLayout)
-        }
+    private fun formatResultSummary(result: String, isError: Boolean): String {
+        if (result.isBlank()) return ""
+        val prefix = if (isError) "错误: " else ""
+        val text = if (result.length > 60) result.take(60) + "..." else result
+        return prefix + text
     }
 
     /**

@@ -154,14 +154,14 @@
                     android:layout_height="wrap_content"
                     app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
-                    app:cardBackgroundColor="#F0F4FF"
+                    app:cardBackgroundColor="#F8FAFC"
                     app:cardPreventCornerOverlap="true">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:padding="14dp">
 
                         <!-- 思考状态区域 -->
                         <LinearLayout
@@ -171,19 +171,38 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <!-- 思考进度条 -->
-                            <View
-                                android:id="@+id/thinkingProgress"
-                                android:layout_width="match_parent"
-                                android:layout_height="3dp"
-                                android:background="@drawable/thinking_progress_bg" />
+                            <!-- 思考指示器 -->
+                            <LinearLayout
+                                android:id="@+id/thinkingIndicator"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:gravity="center_vertical"
+                                android:paddingVertical="4dp">
+
+                                <!-- 脉冲动画圆点 -->
+                                <View
+                                    android:id="@+id/thinkingPulse"
+                                    android:layout_width="8dp"
+                                    android:layout_height="8dp"
+                                    android:background="@drawable/thinking_pulse_dot" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="思考中"
+                                    android:textColor="#6366F1"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
 
                             <!-- 工具调用卡片列表 -->
                             <LinearLayout
                                 android:id="@+id/toolCallsContainer"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="10dp"
                                 android:orientation="vertical" />
                         </LinearLayout>
 
@@ -192,7 +211,8 @@
                             android:id="@+id/responseScrollView"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:maxHeight="180dp">
+                            android:maxHeight="180dp"
+                            android:overScrollMode="never">
 
                             <TextView
                                 android:id="@+id/textResponse"
