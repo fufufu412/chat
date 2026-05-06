@@ -166,6 +166,9 @@ class ScreenCaptureService : Service() {
 
         when (intent?.action) {
             ACTION_START -> {
+                // 必须先启动前台服务，否则 getMediaProjection() 会抛出 SecurityException
+                startForegroundWithNotification()
+
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val data = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -178,6 +181,7 @@ class ScreenCaptureService : Service() {
                     startProjection(resultCode, data)
                 } else {
                     Log.e(TAG, "无效的授权结果")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
             }
@@ -222,6 +226,7 @@ class ScreenCaptureService : Service() {
 
             if (mediaProjection == null) {
                 Log.e(TAG, "创建 MediaProjection 失败")
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
             }
@@ -256,9 +261,6 @@ class ScreenCaptureService : Service() {
                 mainHandler
             )
 
-            // 启动前台服务
-            startForegroundWithNotification()
-
             isRunning.set(true)
             serviceStateCallback?.invoke(true)
 
@@ -266,6 +268,7 @@ class ScreenCaptureService : Service() {
 
         } catch (e: Exception) {
             Log.e(TAG, "启动屏幕投影失败", e)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
