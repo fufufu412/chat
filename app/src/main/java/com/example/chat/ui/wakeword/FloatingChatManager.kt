@@ -1,6 +1,7 @@
 package com.example.chat.ui.wakeword
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -1295,20 +1297,38 @@ class FloatingChatManager @Inject constructor(
     private fun updateUI(view: View, state: FloatingChatUiState) {
         // 响应文本 - 常驻显示
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
-        val thinkingDots = view.findViewById<LinearLayout>(R.id.thinkingDots)
+        val thinkingContainer = view.findViewById<LinearLayout>(R.id.thinkingContainer)
         val toolCallsContainer = view.findViewById<LinearLayout>(R.id.toolCallsContainer)
+        val thinkingProgress = view.findViewById<View>(R.id.thinkingProgress)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
 
         // 显示文本内容（没有消息时显示空白）
         textResponse?.text = lastBotMessage?.content ?: ""
 
-        // 显示思考过程（工具调用卡片）
-        if (state.currentToolCalls.isNotEmpty()) {
-            toolCallsContainer?.visibility = View.VISIBLE
-            updateToolCallsUI(toolCallsContainer, state.currentToolCalls)
+        // 思考状态
+        val isThinking = state.isLoading || state.isTyping
+
+        if (isThinking || state.currentToolCalls.isNotEmpty()) {
+            thinkingContainer?.visibility = View.VISIBLE
+
+            // 显示思考进度动画
+            if (isThinking) {
+                startThinkingProgressAnimation(thinkingProgress)
+            } else {
+                stopThinkingProgressAnimation(thinkingProgress)
+            }
+
+            // 显示工具调用卡片
+            if (state.currentToolCalls.isNotEmpty()) {
+                toolCallsContainer?.visibility = View.VISIBLE
+                updateToolCallsUI(toolCallsContainer, state.currentToolCalls)
+            } else {
+                toolCallsContainer?.visibility = View.GONE
+                toolCallsContainer?.removeAllViews()
+            }
         } else {
-            toolCallsContainer?.visibility = View.GONE
-            toolCallsContainer?.removeAllViews()
+            thinkingContainer?.visibility = View.GONE
+            stopThinkingProgressAnimation(thinkingProgress)
         }
 
         // 输入框
@@ -1355,13 +1375,11 @@ class FloatingChatManager @Inject constructor(
             screenShareControls?.visibility = View.GONE
         }
 
-        // 思考状态 - 头像呼吸动画 + 文本框内跳动小点
-        if (state.isLoading || state.isTyping) {
+        // 思考状态 - 头像呼吸动画
+        if (isThinking) {
             startThinkingAnimation(view)
-            thinkingDots?.visibility = View.VISIBLE
         } else {
             stopThinkingAnimation(view)
-            thinkingDots?.visibility = View.GONE
         }
 
         // 错误处理
@@ -1369,6 +1387,40 @@ class FloatingChatManager @Inject constructor(
             textResponse?.text = "错误: $error"
             _uiState.update { it.copy(error = null) }
         }
+    }
+
+    /**
+     * 启动思考进度条动画
+     */
+    private var thinkingProgressAnimator: android.animation.ValueAnimator? = null
+
+    private fun startThinkingProgressAnimation(progressView: View?) {
+        if (progressView == null) return
+
+        if (thinkingProgressAnimator == null) {
+            thinkingProgressAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1500
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { animator ->
+                    val progress = animator.animatedValue as Float
+                    // 使用 scaleX 模拟进度条移动效果
+                    progressView.scaleX = 0.3f + progress * 0.7f
+                    progressView.translationX = (progress - 0.5f) * progressView.width * 0.5f
+                }
+            }
+        }
+        thinkingProgressAnimator?.start()
+    }
+
+    /**
+     * 停止思考进度条动画
+     */
+    private fun stopThinkingProgressAnimation(progressView: View?) {
+        thinkingProgressAnimator?.cancel()
+        thinkingProgressAnimator = null
+        progressView?.scaleX = 1f
+        progressView?.translationX = 0f
     }
 
     /**
@@ -1386,43 +1438,104 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
+     * 解析 JSON 参数为可读格式
+     */
+    private fun parseArgumentsToJsonString(arguments: String): String {
+        if (arguments.isBlank()) return ""
+        return try {
+            val json = JSONObject(arguments)
+            val keys = json.keys()
+            val parts = mutableListOf<String>()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = json.get(key)
+                val displayValue = when (value) {
+                    is String -> if (value.length > 30) "\"${value.take(30)}...\"" else "\"$value\""
+                    is JSONObject, is org.json.JSONArray -> value.toString().take(50) + if (value.toString().length > 50) "..." else ""
+                    else -> value.toString()
+                }
+                parts.add("$key: $displayValue")
+            }
+            parts.joinToString(", ")
+        } catch (e: Exception) {
+            if (arguments.length > 50) arguments.take(50) + "..." else arguments
+        }
+    }
+
+    /**
      * 创建工具调用视图 - 卡片样式
      */
     private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
         return androidx.cardview.widget.CardView(container.context).apply {
-            radius = 12f
+            radius = 10f
             cardElevation = 0f
-            setCardBackgroundColor(android.graphics.Color.parseColor("#E8EEFF"))
+            setCardBackgroundColor(android.graphics.Color.parseColor("#FFFFFF"))
             useCompatPadding = true
-            setContentPadding(12, 10, 12, 10)
+            setContentPadding(10, 8, 10, 8)
 
             val contentLayout = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
 
-                // 工具名称
-                val nameView = TextView(context).apply {
-                    text = toolCall.name
-                    textSize = 13f
-                    setTextColor(android.graphics.Color.parseColor("#6366F1"))
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                }
-                addView(nameView)
+                // 工具名称行
+                val headerRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
 
-                // 参数（如果有且简短）
-                if (toolCall.arguments.isNotBlank() && toolCall.arguments.length < 100) {
-                    val argsView = TextView(context).apply {
-                        text = toolCall.arguments
-                        textSize = 12f
-                        setTextColor(android.graphics.Color.parseColor("#6B7280"))
-                        setPadding(0, 4, 0, 0)
+                    // 状态指示点
+                    val statusDot = View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(8, 8).apply {
+                            marginEnd = 8
+                        }
+                        setBackgroundResource(R.drawable.miku_btn_circle)
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(
+                            when {
+                                toolCall.isLoading -> android.graphics.Color.parseColor("#6366F1")
+                                toolCall.error != null -> android.graphics.Color.parseColor("#EF4444")
+                                else -> android.graphics.Color.parseColor("#10B981")
+                            }
+                        )
                     }
-                    addView(argsView)
+                    addView(statusDot)
+
+                    // 工具名称
+                    val nameView = TextView(context).apply {
+                        text = formatToolName(toolCall.name)
+                        textSize = 13f
+                        setTextColor(android.graphics.Color.parseColor("#374151"))
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                    }
+                    addView(nameView)
+
+                    // 加载中动画
+                    if (toolCall.isLoading) {
+                        val loadingText = TextView(context).apply {
+                            text = "  执行中..."
+                            textSize = 12f
+                            setTextColor(android.graphics.Color.parseColor("#9CA3AF"))
+                        }
+                        addView(loadingText)
+                    }
+                }
+                addView(headerRow)
+
+                // 参数（解析后的可读格式）
+                if (toolCall.arguments.isNotBlank()) {
+                    val parsedArgs = parseArgumentsToJsonString(toolCall.arguments)
+                    if (parsedArgs.isNotBlank()) {
+                        val argsView = TextView(context).apply {
+                            text = parsedArgs
+                            textSize = 12f
+                            setTextColor(android.graphics.Color.parseColor("#6B7280"))
+                            setPadding(0, 4, 0, 0)
+                        }
+                        addView(argsView)
+                    }
                 }
 
                 // 结果（如果有）
                 if (toolCall.result != null && !toolCall.isLoading) {
-                    val resultText = if (toolCall.result.length > 150) {
-                        toolCall.result.take(150) + "..."
+                    val resultText = if (toolCall.result.length > 100) {
+                        toolCall.result.take(100) + "..."
                     } else {
                         toolCall.result
                     }
@@ -1434,19 +1547,23 @@ class FloatingChatManager @Inject constructor(
                     }
                     addView(resultView)
                 }
-
-                // 加载中状态
-                if (toolCall.isLoading) {
-                    val loadingView = TextView(context).apply {
-                        text = "执行中..."
-                        textSize = 12f
-                        setTextColor(android.graphics.Color.parseColor("#9CA3AF"))
-                        setPadding(0, 4, 0, 0)
-                    }
-                    addView(loadingView)
-                }
             }
             addView(contentLayout)
+        }
+    }
+
+    /**
+     * 格式化工具名称为可读格式
+     */
+    private fun formatToolName(name: String): String {
+        return when {
+            name.contains("_") -> name.split("_").joinToString(" ") { word ->
+                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            }
+            name.all { it.isUpperCase() || it == '_' } -> name.lowercase().split("_").joinToString(" ") { word ->
+                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            }
+            else -> name
         }
     }
 
@@ -1496,7 +1613,7 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 启动思考动画 - 头像呼吸效果 + 文本框内跳动小点
+     * 启动思考动画 - 头像呼吸效果
      */
     private fun startThinkingAnimation(view: View) {
         // 头像呼吸动画
@@ -1516,30 +1633,6 @@ class FloatingChatManager @Inject constructor(
                 it.startAnimation(scaleAnimation)
             }
         }
-
-        // 文本框内跳动小点动画
-        val dots = listOf(
-            view.findViewById<View>(R.id.dot1),
-            view.findViewById<View>(R.id.dot2),
-            view.findViewById<View>(R.id.dot3)
-        )
-
-        dots.forEachIndexed { index, dot ->
-            dot?.let {
-                if (it.animation == null) {
-                    val animation = ScaleAnimation(
-                        0.5f, 1.2f, 0.5f, 1.2f,
-                        Animation.RELATIVE_TO_SELF, 0.5f,
-                        Animation.RELATIVE_TO_SELF, 0.5f
-                    )
-                    animation.duration = 400
-                    animation.repeatCount = Animation.INFINITE
-                    animation.repeatMode = Animation.REVERSE
-                    animation.startOffset = index * 150L
-                    it.startAnimation(animation)
-                }
-            }
-        }
     }
 
     /**
@@ -1548,14 +1641,6 @@ class FloatingChatManager @Inject constructor(
     private fun stopThinkingAnimation(view: View) {
         // 停止头像呼吸动画
         view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
-
-        // 停止跳动小点动画
-        val dots = listOf(
-            view.findViewById<View>(R.id.dot1),
-            view.findViewById<View>(R.id.dot2),
-            view.findViewById<View>(R.id.dot3)
-        )
-        dots.forEach { it?.clearAnimation() }
     }
 
     /**

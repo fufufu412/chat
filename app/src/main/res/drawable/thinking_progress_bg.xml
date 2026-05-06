@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 思考进度条背景 - 渐变动画效果 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 背景 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#E0E7FF" />
+            <corners android:radius="2dp" />
+        </shape>
+    </item>
+    <!-- 进度条 -->
+    <item>
+        <clip>
+            <shape android:shape="rectangle">
+                <gradient
+                    android:startColor="#6366F1"
+                    android:centerColor="#818CF8"
+                    android:endColor="#6366F1"
+                    android:angle="0" />
+                <corners android:radius="2dp" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
