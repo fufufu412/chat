@@ -469,35 +469,6 @@
                     android:contentDescription="发送" />
             </LinearLayout>
 
-            <!-- 粘贴按钮区域 -->
-            <LinearLayout
-                android:id="@+id/pasteContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:visibility="gone">
-
-                <ImageButton
-                    android:id="@+id/btnPaste"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:src="@drawable/ic_paste"
-                    android:background="@drawable/btn_icon_ghost"
-                    android:scaleType="centerInside"
-                    android:padding="6dp"
-                    android:contentDescription="粘贴" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:text="粘贴"
-                    android:textColor="#6B7280"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 
