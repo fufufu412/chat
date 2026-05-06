@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 时间线消息项 - 工具调用与消息分离 -->
+<!-- 时间线消息项 - 工具调用与消息分离，莫兰迪风格 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="4dp">
 
     <!-- 用户消息 - 右对齐 -->
     <LinearLayout
@@ -43,26 +43,52 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- AI 消息 - 左对齐，无气泡 -->
+    <!-- 思考指示器 - 莫兰迪风格 -->
     <LinearLayout
-        android:id="@+id/assistantMessageContainer"
-        android:layout_width="match_parent"
+        android:id="@+id/thinkingContainer"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
         android:layout_marginTop="4dp"
         android:visibility="gone"
         tools:visibility="visible">
 
-        <TextView
-            android:id="@+id/textAssistantMessage"
+        <!-- 动画点 -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:maxWidth="280dp"
-            android:textColor="#1F2937"
-            android:textSize="14sp"
-            android:lineSpacingExtra="4dp"
-            android:fontFamily="sans-serif"
-            tools:text="好的，我来帮你打开微信。" />
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/dot1"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:background="@drawable/thinking_dot_morandi" />
+
+            <View
+                android:id="@+id/dot2"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/thinking_dot_morandi" />
+
+            <View
+                android:id="@+id/dot3"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/thinking_dot_morandi" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/textThinking"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="思考中"
+            android:textColor="#8B9DC3"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- 工具调用日志 - 莫兰迪风格卡片 -->
@@ -71,7 +97,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/tool_call_morandi_bg"
         android:padding="10dp"
         android:visibility="gone"
@@ -171,52 +197,40 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 思考指示器 -->
+    <!-- AI 消息 - 左对齐，无气泡，只在最终响应时显示 -->
     <LinearLayout
-        android:id="@+id/thinkingContainer"
-        android:layout_width="wrap_content"
+        android:id="@+id/assistantMessageContainer"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
+        android:orientation="vertical"
+        android:layout_marginTop="6dp"
         android:visibility="gone"
         tools:visibility="visible">
 
-        <!-- 动画点 -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <View
-                android:id="@+id/dot1"
-                android:layout_width="4dp"
-                android:layout_height="4dp"
-                android:background="@drawable/thinking_dot_morandi" />
-
-            <View
-                android:id="@+id/dot2"
-                android:layout_width="4dp"
-                android:layout_height="4dp"
-                android:layout_marginStart="3dp"
-                android:background="@drawable/thinking_dot_morandi" />
-
-            <View
-                android:id="@+id/dot3"
-                android:layout_width="4dp"
-                android:layout_height="4dp"
-                android:layout_marginStart="3dp"
-                android:background="@drawable/thinking_dot_morandi" />
-        </LinearLayout>
-
         <TextView
-            android:id="@+id/textThinking"
+            android:id="@+id/textAssistantMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="思考中"
-            android:textColor="#8B9DC3"
-            android:textSize="12sp" />
+            android:maxWidth="280dp"
+            android:textColor="#1F2937"
+            android:textSize="14sp"
+            android:lineSpacingExtra="4dp"
+            android:fontFamily="sans-serif"
+            tools:text="好的，我来帮你打开微信。" />
+
+        <!-- 复制按钮 -->
+        <ImageButton
+            android:id="@+id/btnCopyResponse"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginTop="4dp"
+            android:src="@drawable/ic_copy"
+            android:background="@drawable/btn_icon_ghost"
+            android:scaleType="centerInside"
+            android:padding="4dp"
+            android:contentDescription="复制"
+            app:tint="#8B9DC3"
+            android:visibility="gone" />
     </LinearLayout>
 
 </LinearLayout>

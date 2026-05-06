@@ -33,6 +33,8 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
@@ -135,6 +137,9 @@ class FloatingChatManager @Inject constructor(
 
     // 窗口焦点监听器
     private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
+
+    // 时间线适配器
+    private var timelineAdapter: TimelineAdapter? = null
 
     init {
         // 观察媒体状态
@@ -631,10 +636,16 @@ class FloatingChatManager @Inject constructor(
             clearPendingImage()
         }
 
-        // 复制响应文本按钮
-        view.findViewById<ImageButton>(R.id.btnCopyResponse)?.setOnClickListener {
-            copyResponseText()
-        }
+        // 复制响应文本按钮 - 现在在时间线中处理
+        // view.findViewById<ImageButton>(R.id.btnCopyResponse)?.setOnClickListener {
+        //     copyResponseText()
+        // }
+
+        // 初始化时间线 RecyclerView
+        val recyclerTimeline = view.findViewById<RecyclerView>(R.id.recyclerTimeline)
+        timelineAdapter = TimelineAdapter()
+        recyclerTimeline?.layoutManager = LinearLayoutManager(context)
+        recyclerTimeline?.adapter = timelineAdapter
 
         // 设置卡片拖动监听
         setupDraggableCard(view)
@@ -705,22 +716,29 @@ class FloatingChatManager @Inject constructor(
         floatingView?.findViewById<EditText>(R.id.editTextInput)?.text?.clear()
         clearPendingImage()
 
-        // 添加用户消息到 UI
-        val userMessage = FloatingChatMessage(
+        // 添加用户消息到时间线
+        val userTimelineItem = TimelineItem.UserMessage(
             id = UUID.randomUUID().toString(),
-            sender = Sender.USER,
-            content = text,
             timestamp = System.currentTimeMillis(),
-            localImageUri = imageUri
+            content = text,
+            imageUrl = imageUri
         )
+
+        // 添加思考指示器
+        val thinkingItem = TimelineItem.ThinkingIndicator(
+            id = "thinking_${System.currentTimeMillis()}",
+            timestamp = System.currentTimeMillis(),
+            message = "思考中..."
+        )
+
         _uiState.update {
             it.copy(
-                messages = it.messages + userMessage,
+                inputText = "",
+                pendingImageUri = null,
                 isLoading = true,
                 isTyping = true,
-                typingMessage = "思考中...",
-                inputText = "",
-                pendingImageUri = null
+                aiStatus = AiStatus.THINKING,
+                timelineItems = it.timelineItems + userTimelineItem + thinkingItem
             )
         }
         updateFloatingUI()
@@ -730,16 +748,21 @@ class FloatingChatManager @Inject constructor(
             val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
                 override fun onToolStart(toolName: String, arguments: String) {
                     Log.d(TAG, "Tool started: $toolName")
-                    val toolCallInfo = FloatingToolCallInfo(
-                        id = UUID.randomUUID().toString(),
-                        name = toolName,
-                        arguments = arguments,
-                        isLoading = true
+
+                    // 移除思考指示器，添加工具调用日志
+                    val toolCallItem = TimelineItem.ToolCallLog(
+                        id = "tool_${System.currentTimeMillis()}_$toolName",
+                        timestamp = System.currentTimeMillis(),
+                        toolName = toolName,
+                        arguments = parseArgumentsToMap(arguments),
+                        status = ToolCallStatus.RUNNING
                     )
+
                     _uiState.update { state ->
+                        val filteredItems = state.timelineItems.filterNot { it is TimelineItem.ThinkingIndicator }
                         state.copy(
-                            currentToolCalls = state.currentToolCalls + toolCallInfo,
-                            typingMessage = "正在调用 $toolName..."
+                            timelineItems = filteredItems + toolCallItem,
+                            aiStatus = AiStatus.EXECUTING
                         )
                     }
                     updateFloatingUI()
@@ -747,17 +770,18 @@ class FloatingChatManager @Inject constructor(
 
                 override fun onToolResult(toolName: String, result: String, isError: Boolean) {
                     Log.d(TAG, "Tool result: $toolName, error=$isError")
+
                     _uiState.update { state ->
-                        val updatedCalls = state.currentToolCalls.map { call ->
-                            if (call.name == toolName && call.isLoading) {
-                                call.copy(
-                                    isLoading = false,
+                        val updatedItems = state.timelineItems.map { item ->
+                            if (item is TimelineItem.ToolCallLog && item.toolName == toolName && item.status == ToolCallStatus.RUNNING) {
+                                item.copy(
+                                    status = if (isError) ToolCallStatus.ERROR else ToolCallStatus.SUCCESS,
                                     result = result,
-                                    error = if (isError) result else null
+                                    durationMs = System.currentTimeMillis() - item.timestamp
                                 )
-                            } else call
+                            } else item
                         }
-                        state.copy(currentToolCalls = updatedCalls)
+                        state.copy(timelineItems = updatedItems)
                     }
                     updateFloatingUI()
                 }
@@ -782,11 +806,33 @@ class FloatingChatManager @Inject constructor(
                     it.copy(
                         isLoading = false,
                         isTyping = false,
+                        aiStatus = AiStatus.IDLE,
                         error = error.message
                     )
                 }
                 updateFloatingUI()
             }
+        }
+    }
+
+    /**
+     * 解析参数为 Map
+     */
+    private fun parseArgumentsToMap(arguments: String): Map<String, String> {
+        if (arguments.isBlank()) return emptyMap()
+        return try {
+            val json = JSONObject(arguments)
+            val map = mutableMapOf<String, String>()
+            json.keys().forEach { key ->
+                val value = json.get(key)
+                map[key] = when (value) {
+                    is String -> value
+                    else -> value.toString()
+                }
+            }
+            map
+        } catch (e: Exception) {
+            emptyMap()
         }
     }
 
@@ -974,22 +1020,21 @@ class FloatingChatManager @Inject constructor(
 
         when (response) {
             is Response.TextResponse -> {
-                // 添加 Bot 消息到 UI
-                val botMessage = FloatingChatMessage(
+                // 移除思考指示器，添加 AI 消息到时间线
+                val assistantItem = TimelineItem.AssistantMessage(
                     id = UUID.randomUUID().toString(),
-                    sender = Sender.BOT,
-                    content = response.text,
                     timestamp = System.currentTimeMillis(),
-                    intent = response.metadata.intent
+                    content = response.text
                 )
-                _uiState.update {
-                    it.copy(
-                        messages = it.messages + botMessage,
+
+                _uiState.update { state ->
+                    val filteredItems = state.timelineItems.filterNot { it is TimelineItem.ThinkingIndicator }
+                    state.copy(
+                        timelineItems = filteredItems + assistantItem,
                         isLoading = false,
                         isTyping = false,
-                        responseText = response.text,
-                        currentToolCalls = emptyList(),
-                        currentIntent = null
+                        aiStatus = AiStatus.IDLE,
+                        currentToolCalls = emptyList()
                     )
                 }
                 updateFloatingUI()
@@ -1000,32 +1045,34 @@ class FloatingChatManager @Inject constructor(
                 }
             }
             is Response.ImageResponse -> {
-                val botMessage = FloatingChatMessage(
+                val assistantItem = TimelineItem.AssistantMessage(
                     id = UUID.randomUUID().toString(),
-                    sender = Sender.BOT,
-                    content = "[图片]",
                     timestamp = System.currentTimeMillis(),
-                    intent = response.metadata.intent
+                    content = "[图片]"
                 )
-                _uiState.update {
-                    it.copy(
-                        messages = it.messages + botMessage,
+
+                _uiState.update { state ->
+                    val filteredItems = state.timelineItems.filterNot { it is TimelineItem.ThinkingIndicator }
+                    state.copy(
+                        timelineItems = filteredItems + assistantItem,
                         isLoading = false,
                         isTyping = false,
-                        currentToolCalls = emptyList(),
-                        currentIntent = null
+                        aiStatus = AiStatus.IDLE,
+                        currentToolCalls = emptyList()
                     )
                 }
                 updateFloatingUI()
             }
             is Response.ErrorResponse -> {
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val filteredItems = state.timelineItems.filterNot { it is TimelineItem.ThinkingIndicator }
+                    state.copy(
+                        timelineItems = filteredItems,
                         isLoading = false,
                         isTyping = false,
+                        aiStatus = AiStatus.IDLE,
                         error = response.message,
-                        currentToolCalls = emptyList(),
-                        currentIntent = null
+                        currentToolCalls = emptyList()
                     )
                 }
                 updateFloatingUI()
@@ -1034,7 +1081,8 @@ class FloatingChatManager @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        isTyping = false
+                        isTyping = false,
+                        aiStatus = AiStatus.IDLE
                     )
                 }
                 updateFloatingUI()
@@ -1288,43 +1336,23 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 更新 UI 状态
+     * 更新 UI 状态 - 使用时间线架构
      */
     private fun updateUI(view: View, state: FloatingChatUiState) {
-        // 响应文本 - 常驻显示
-        val textResponse = view.findViewById<TextView>(R.id.textResponse)
-        val thinkingContainer = view.findViewById<LinearLayout>(R.id.thinkingContainer)
-        val toolCallsContainer = view.findViewById<LinearLayout>(R.id.toolCallsContainer)
-        val thinkingPulse = view.findViewById<View>(R.id.thinkingPulse)
-        val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
+        // 更新时间线
+        val items = state.timelineItems
+        timelineAdapter?.submitList(items)
 
-        // 显示文本内容（没有消息时显示空白）
-        textResponse?.text = lastBotMessage?.content ?: ""
+        // 控制时间线可见性：只有有内容时才显示
+        view.findViewById<RecyclerView>(R.id.recyclerTimeline)?.let { recyclerView ->
+            recyclerView.visibility = if (items.isNotEmpty()) View.VISIBLE else View.GONE
 
-        // 思考状态
-        val isThinking = state.isLoading || state.isTyping
-
-        if (isThinking || state.currentToolCalls.isNotEmpty()) {
-            thinkingContainer?.visibility = View.VISIBLE
-
-            // 显示思考脉冲动画
-            if (isThinking) {
-                startThinkingPulseAnimation(thinkingPulse)
-            } else {
-                stopThinkingPulseAnimation(thinkingPulse)
+            // 滚动到底部
+            if (items.isNotEmpty()) {
+                recyclerView.post {
+                    recyclerView.smoothScrollToPosition(items.size)
+                }
             }
-
-            // 显示工具调用卡片
-            if (state.currentToolCalls.isNotEmpty()) {
-                toolCallsContainer?.visibility = View.VISIBLE
-                updateToolCallsUI(toolCallsContainer, state.currentToolCalls)
-            } else {
-                toolCallsContainer?.visibility = View.GONE
-                toolCallsContainer?.removeAllViews()
-            }
-        } else {
-            thinkingContainer?.visibility = View.GONE
-            stopThinkingPulseAnimation(thinkingPulse)
         }
 
         // 输入框
@@ -1372,266 +1400,11 @@ class FloatingChatManager @Inject constructor(
         }
 
         // 思考状态 - 头像呼吸动画
+        val isThinking = state.isLoading || state.isTyping
         if (isThinking) {
             startThinkingAnimation(view)
         } else {
             stopThinkingAnimation(view)
-        }
-
-        // 错误处理
-        state.error?.let { error ->
-            textResponse?.text = "错误: $error"
-            _uiState.update { it.copy(error = null) }
-        }
-    }
-
-    /**
-     * 启动思考脉冲动画
-     */
-    private var thinkingPulseAnimator: ValueAnimator? = null
-
-    private fun startThinkingPulseAnimation(pulseView: View?) {
-        if (pulseView == null) return
-
-        if (thinkingPulseAnimator == null) {
-            thinkingPulseAnimator = ValueAnimator.ofFloat(0.5f, 1.2f).apply {
-                duration = 600
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                addUpdateListener { animator ->
-                    val scale = animator.animatedValue as Float
-                    pulseView.scaleX = scale
-                    pulseView.scaleY = scale
-                    pulseView.alpha = 0.5f + (scale - 0.5f) * 0.5f
-                }
-            }
-        }
-        thinkingPulseAnimator?.start()
-    }
-
-    /**
-     * 停止思考脉冲动画
-     */
-    private fun stopThinkingPulseAnimation(pulseView: View?) {
-        thinkingPulseAnimator?.cancel()
-        thinkingPulseAnimator = null
-        pulseView?.scaleX = 1f
-        pulseView?.scaleY = 1f
-        pulseView?.alpha = 1f
-    }
-
-    /**
-     * 更新工具调用 UI
-     */
-    private fun updateToolCallsUI(container: LinearLayout?, toolCalls: List<FloatingToolCallInfo>) {
-        if (container == null) return
-
-        container.removeAllViews()
-
-        toolCalls.forEach { toolCall ->
-            val toolView = createToolCallView(container, toolCall)
-            container.addView(toolView)
-        }
-    }
-
-    /**
-     * 创建工具调用视图 - 美观卡片样式
-     */
-    private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
-        val context = container.context
-
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 6, 0, 6)
-
-            // 工具卡片容器
-            val cardContainer = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(R.drawable.tool_call_card_bg)
-                setPadding(12, 10, 12, 10)
-
-                // 左侧状态区域
-                val statusArea = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(36, 36).apply {
-                        marginEnd = 12
-                    }
-
-                    // 状态圆环
-                    val statusRing = FrameLayout(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(28, 28)
-                    }
-
-                    // 外圈
-                    val outerCircle = View(context).apply {
-                        layoutParams = FrameLayout.LayoutParams(28, 28)
-                        setBackgroundResource(R.drawable.tool_status_ring)
-                        backgroundTintList = android.content.res.ColorStateList.valueOf(
-                            when {
-                                toolCall.isLoading -> "#6366F1".toColorInt()
-                                toolCall.error != null -> "#EF4444".toColorInt()
-                                else -> "#10B981".toColorInt()
-                            }
-                        )
-                    }
-                    statusRing.addView(outerCircle)
-
-                    // 内圈/动画点
-                    val innerDot = View(context).apply {
-                        layoutParams = FrameLayout.LayoutParams(10, 10, Gravity.CENTER)
-                        setBackgroundResource(R.drawable.miku_btn_circle)
-                        backgroundTintList = android.content.res.ColorStateList.valueOf(
-                            when {
-                                toolCall.isLoading -> "#6366F1".toColorInt()
-                                toolCall.error != null -> "#EF4444".toColorInt()
-                                else -> "#10B981".toColorInt()
-                            }
-                        )
-                    }
-                    statusRing.addView(innerDot)
-
-                    // 如果正在加载，添加脉冲动画
-                    if (toolCall.isLoading) {
-                        innerDot.post {
-                            val pulseAnim = ValueAnimator.ofFloat(1f, 1.3f, 1f).apply {
-                                duration = 800
-                                repeatCount = ValueAnimator.INFINITE
-                                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                                addUpdateListener { anim ->
-                                    val scale = anim.animatedValue as Float
-                                    innerDot.scaleX = scale
-                                    innerDot.scaleY = scale
-                                }
-                            }
-                            pulseAnim.start()
-                            innerDot.setTag(0x7f0a0001, pulseAnim)
-                        }
-                    }
-
-                    addView(statusRing)
-                }
-                addView(statusArea)
-
-                // 右侧内容区域
-                val contentArea = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-
-                    // 工具名称
-                    val nameView = TextView(context).apply {
-                        text = formatToolName(toolCall.name)
-                        textSize = 14f
-                        setTextColor("#1F2937".toColorInt())
-                        setTypeface(null, android.graphics.Typeface.BOLD)
-                    }
-                    addView(nameView)
-
-                    // 参数摘要（如果有）
-                    if (toolCall.arguments.isNotBlank()) {
-                        val parsedArgs = parseArgumentsToSummary(toolCall.arguments)
-                        if (parsedArgs.isNotBlank()) {
-                            val argsView = TextView(context).apply {
-                                text = parsedArgs
-                                textSize = 12f
-                                setTextColor("#6B7280".toColorInt())
-                                setPadding(0, 2, 0, 0)
-                            }
-                            addView(argsView)
-                        }
-                    }
-
-                    // 结果摘要（如果有且已完成）
-                    if (toolCall.result != null && !toolCall.isLoading) {
-                        val resultSummary = formatResultSummary(toolCall.result, toolCall.error != null)
-                        val resultView = TextView(context).apply {
-                            text = resultSummary
-                            textSize = 12f
-                            setTextColor(if (toolCall.error != null) "#EF4444".toColorInt() else "#059669".toColorInt())
-                            setPadding(0, 4, 0, 0)
-                        }
-                        addView(resultView)
-                    }
-                }
-                addView(contentArea)
-
-                // 右侧状态文字
-                val statusText = TextView(context).apply {
-                    text = when {
-                        toolCall.isLoading -> "执行中"
-                        toolCall.error != null -> "失败"
-                        else -> "完成"
-                    }
-                    textSize = 11f
-                    setTextColor(
-                        when {
-                            toolCall.isLoading -> "#6366F1".toColorInt()
-                            toolCall.error != null -> "#EF4444".toColorInt()
-                            else -> "#10B981".toColorInt()
-                        }
-                    )
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                }
-                addView(statusText)
-            }
-            addView(cardContainer)
-        }
-    }
-
-    /**
-     * 解析参数为简短摘要
-     */
-    private fun parseArgumentsToSummary(arguments: String): String {
-        if (arguments.isBlank()) return ""
-        return try {
-            val json = JSONObject(arguments)
-            val keys = json.keys()
-            val parts = mutableListOf<String>()
-            var count = 0
-            while (keys.hasNext() && count < 3) {
-                val key = keys.next()
-                val value = json.get(key)
-                val displayValue = when (value) {
-                    is String -> if (value.length > 20) value.take(20) + ".." else value
-                    is Number -> value.toString()
-                    is Boolean -> if (value) "是" else "否"
-                    else -> ""
-                }
-                if (displayValue.isNotBlank()) {
-                    parts.add(displayValue)
-                    count++
-                }
-            }
-            parts.joinToString(" · ")
-        } catch (e: Exception) {
-            ""
-        }
-    }
-
-    /**
-     * 格式化结果摘要
-     */
-    private fun formatResultSummary(result: String, isError: Boolean): String {
-        if (result.isBlank()) return ""
-        val prefix = if (isError) "错误: " else ""
-        val text = if (result.length > 60) result.take(60) + "..." else result
-        return prefix + text
-    }
-
-    /**
-     * 格式化工具名称为可读格式
-     */
-    private fun formatToolName(name: String): String {
-        return when {
-            name.contains("_") -> name.split("_").joinToString(" ") { word ->
-                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
-            name.all { it.isUpperCase() || it == '_' } -> name.lowercase().split("_").joinToString(" ") { word ->
-                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
-            else -> name
         }
     }
 
@@ -1709,24 +1482,5 @@ class FloatingChatManager @Inject constructor(
     private fun stopThinkingAnimation(view: View) {
         // 停止头像呼吸动画
         view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
-    }
-
-    /**
-     * 复制响应文本到剪贴板
-     */
-    private fun copyResponseText() {
-        val lastBotMessage = _uiState.value.messages.lastOrNull { it.sender == Sender.BOT }
-        val text = lastBotMessage?.content
-
-        if (text.isNullOrBlank()) {
-            Toast.makeText(appContext, "没有可复制的内容", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("AI回复", text)
-        clipboardManager.setPrimaryClip(clip)
-
-        Toast.makeText(appContext, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
     }
 }
