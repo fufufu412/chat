@@ -190,6 +190,29 @@
                     android:contentDescription="选择图片"
                     app:tint="#6B7280" />
 
+                <!-- 屏幕共享按钮 -->
+                <ImageButton
+                    android:id="@+id/btnScreenShare"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/ic_screen_share"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:contentDescription="屏幕共享" />
+
+                <!-- 截屏按钮（屏幕共享时显示） -->
+                <ImageButton
+                    android:id="@+id/btnScreenshot"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/ic_screenshot"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:contentDescription="截屏"
+                    android:visibility="gone" />
+
                 <!-- 语音/键盘切换按钮 -->
                 <ImageButton
                     android:id="@+id/btnVoice"

@@ -1,10 +1,10 @@
 package com.example.chat.ui.wakeword
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.net.Uri
 import android.util.Log
@@ -44,9 +44,9 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.androidtool.AndroidToolCenter
-import com.example.chat.infra.androidtool.DangerousOperation
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.service.ScreenCaptureService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -571,6 +571,16 @@ class FloatingChatManager @Inject constructor(
             launchImagePicker()
         }
 
+        // 屏幕共享按钮
+        view.findViewById<ImageButton>(R.id.btnScreenShare)?.setOnClickListener {
+            toggleScreenShare()
+        }
+
+        // 截屏按钮
+        view.findViewById<ImageButton>(R.id.btnScreenshot)?.setOnClickListener {
+            captureScreen()
+        }
+
         // 删除图片按钮
         view.findViewById<FrameLayout>(R.id.btnRemoveImage)?.setOnClickListener {
             clearPendingImage()
@@ -722,6 +732,118 @@ class FloatingChatManager @Inject constructor(
         }
 
         updateSendButtonState()
+    }
+
+    /**
+     * 切换屏幕共享状态
+     */
+    private fun toggleScreenShare() {
+        if (_uiState.value.isScreenSharing) {
+            // 停止屏幕共享
+            stopScreenShare()
+        } else {
+            // 开始屏幕共享
+            startScreenShare()
+        }
+    }
+
+    /**
+     * 开始屏幕共享
+     */
+    private fun startScreenShare() {
+        Log.i(TAG, "开始屏幕共享")
+
+        // 通过透明 Activity 请求授权
+        ScreenCaptureAuthActivity.startScreenCapture(appContext) { success ->
+            if (success) {
+                Log.i(TAG, "屏幕共享授权成功")
+                _uiState.update { it.copy(isScreenSharing = true) }
+                updateFloatingUI()
+
+                // 设置服务状态回调
+                ScreenCaptureService.setServiceStateCallback { running ->
+                    _uiState.update { it.copy(isScreenSharing = running) }
+                    updateFloatingUI()
+                }
+
+                Toast.makeText(appContext, "屏幕共享已开启", Toast.LENGTH_SHORT).show()
+            } else {
+                Log.w(TAG, "屏幕共享授权失败")
+                Toast.makeText(appContext, "屏幕共享授权失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /**
+     * 停止屏幕共享
+     */
+    private fun stopScreenShare() {
+        Log.i(TAG, "停止屏幕共享")
+
+        ScreenCaptureService.stop(appContext)
+        ScreenCaptureService.clearCallbacks()
+
+        _uiState.update { it.copy(isScreenSharing = false) }
+        updateFloatingUI()
+
+        Toast.makeText(appContext, "屏幕共享已关闭", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 截取屏幕并添加到图片预览
+     */
+    private fun captureScreen() {
+        if (!_uiState.value.isScreenSharing) {
+            Toast.makeText(appContext, "请先开启屏幕共享", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Log.i(TAG, "截取屏幕")
+
+        // 截屏前隐藏悬浮窗，避免截入悬浮窗
+        floatingView?.visibility = View.INVISIBLE
+
+        // 延迟一帧后再截屏，确保悬浮窗已隐藏
+        floatingView?.postDelayed({
+            ScreenCaptureService.captureScreen(appContext) { bitmap ->
+                // 恢复悬浮窗显示
+                floatingView?.visibility = View.VISIBLE
+
+                if (bitmap != null) {
+                    Log.i(TAG, "截屏成功")
+
+                    // 保存截图到临时文件
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val tempFile = File(
+                                appContext.cacheDir,
+                                "screenshot_${System.currentTimeMillis()}.png"
+                            )
+
+                            val outputStream = java.io.FileOutputStream(tempFile)
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 90, outputStream)
+                            outputStream.close()
+
+                            val uri = Uri.fromFile(tempFile)
+
+                            withContext(Dispatchers.Main) {
+                                // 设置为待发送图片
+                                setPendingImage(uri.toString())
+                                Toast.makeText(appContext, "截图已添加到预览", Toast.LENGTH_SHORT).show()
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "保存截图失败", e)
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(appContext, "保存截图失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                } else {
+                    Log.e(TAG, "截屏失败")
+                    Toast.makeText(appContext, "截屏失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, 100)
     }
 
     /**
@@ -1071,6 +1193,20 @@ class FloatingChatManager @Inject constructor(
             btnVoice?.setImageResource(R.drawable.ic_keyboard)
         } else {
             btnVoice?.setImageResource(R.drawable.ic_mic)
+        }
+
+        // 屏幕共享按钮和截屏按钮
+        val btnScreenShare = view.findViewById<ImageButton>(R.id.btnScreenShare)
+        val btnScreenshot = view.findViewById<ImageButton>(R.id.btnScreenshot)
+
+        if (state.isScreenSharing) {
+            // 屏幕共享中：隐藏屏幕共享按钮，显示截屏按钮
+            btnScreenShare?.visibility = View.GONE
+            btnScreenshot?.visibility = View.VISIBLE
+        } else {
+            // 未共享：显示屏幕共享按钮，隐藏截屏按钮
+            btnScreenShare?.visibility = View.VISIBLE
+            btnScreenshot?.visibility = View.GONE
         }
 
         // 加载指示器

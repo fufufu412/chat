@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -170,6 +171,13 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Screen Capture Service (屏幕截取服务) -->
+        <service
+            android:name=".infra.service.ScreenCaptureService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- User Profile Activity -->
         <activity
             android:name=".ui.user.UserProfileActivity"
@@ -240,6 +248,15 @@
         <!-- Device Control Auth Activity (设备控制授权) -->
         <activity
             android:name=".ui.wakeword.DeviceControlAuthActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chat.Transparent"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance" />
+
+        <!-- Screen Capture Auth Activity (屏幕截取授权) -->
+        <activity
+            android:name=".ui.wakeword.ScreenCaptureAuthActivity"
             android:exported="false"
             android:theme="@style/Theme.Chat.Transparent"
             android:excludeFromRecents="true"

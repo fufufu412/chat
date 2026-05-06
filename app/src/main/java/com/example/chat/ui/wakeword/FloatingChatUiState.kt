@@ -23,7 +23,9 @@ data class FloatingChatUiState(
     // 消息历史（内存中，不持久化）
     val messages: List<FloatingChatMessage> = emptyList(),
     // 待发送的图片 URI
-    val pendingImageUri: String? = null
+    val pendingImageUri: String? = null,
+    // 屏幕共享状态
+    val isScreenSharing: Boolean = false
 )
 
 /**

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 屏幕共享图标 - 深色版本 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 屏幕外框 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:pathData="M2,4 L2,16 L22,16 L22,4 Z" />
+
+    <!-- 底座 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:pathData="M8,16 L8,20 L16,20 L16,16" />
+
+    <!-- 底座横线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:pathData="M6,20 L18,20" />
+
+    <!-- 共享信号 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#6366F1"
+        android:strokeWidth="1.5"
+        android:pathData="M9,10 Q12,7 15,10" />
+
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#6366F1"
+        android:strokeWidth="1.5"
+        android:pathData="M7,8 Q12,4 17,8" />
+</vector>
