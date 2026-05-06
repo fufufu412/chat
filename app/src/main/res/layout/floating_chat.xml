@@ -205,26 +205,6 @@
                 </androidx.cardview.widget.CardView>
             </FrameLayout>
 
-            <!-- 加载指示器 - 思考动画 -->
-            <LinearLayout
-                android:id="@+id/thinkingContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:gravity="center"
-                android:visibility="gone">
-
-                <!-- 思考提示文字 -->
-                <TextView
-                    android:id="@+id/textThinking"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="思考中..."
-                    android:textColor="#6B7280"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
             <!-- 图片预览区域 -->
             <FrameLayout
                 android:id="@+id/imagePreviewContainer"

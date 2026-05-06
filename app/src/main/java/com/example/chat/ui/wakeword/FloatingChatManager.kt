@@ -1316,17 +1316,11 @@ class FloatingChatManager @Inject constructor(
             screenShareControls?.visibility = View.GONE
         }
 
-        // 思考动画容器
-        val thinkingContainer = view.findViewById<LinearLayout>(R.id.thinkingContainer)
-        val textThinking = view.findViewById<TextView>(R.id.textThinking)
-
+        // 思考状态 - 仅头像呼吸动画
         if (state.isLoading || state.isTyping) {
-            thinkingContainer?.visibility = View.VISIBLE
-            textThinking?.text = state.typingMessage.ifBlank { "思考中..." }
             startThinkingAnimation(view)
         } else {
             stopThinkingAnimation(view)
-            thinkingContainer?.visibility = View.GONE
         }
 
         // 错误处理

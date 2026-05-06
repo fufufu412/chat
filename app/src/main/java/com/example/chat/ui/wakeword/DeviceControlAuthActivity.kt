@@ -148,12 +148,14 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 dismissDialog()
             }
 
-            // 设置窗口属性 - 透明背景
+            // 设置窗口属性 - 透明背景，底部弹出
             window?.setBackgroundDrawableResource(android.R.color.transparent)
             window?.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT
             )
+            // 设置对话框在底部显示
+            window?.setGravity(android.view.Gravity.BOTTOM)
 
             show()
         }
