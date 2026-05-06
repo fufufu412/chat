@@ -1,40 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 剪刀图标 - 简笔画风格 -->
+<!-- 剪刀图标 - 现代简约风格 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
 
-    <!-- 左剪刀柄 - 椭圆形 -->
+    <!-- 左剪刀柄 - 圆环 -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#374151"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M7,8 C5.5,8 4.5,9.5 4.5,11 C4.5,12.5 5.5,14 7,14 C8.5,14 9.5,12.5 9.5,11 C9.5,9.5 8.5,8 7,8 Z" />
+        android:strokeLineJoin="round"
+        android:pathData="M6,9 C4.5,9 3.5,10.5 3.5,12 C3.5,13.5 4.5,15 6,15 C7.5,15 8.5,13.5 8.5,12 C8.5,10.5 7.5,9 6,9 Z" />
 
-    <!-- 右剪刀柄 - 椭圆形 -->
+    <!-- 右剪刀柄 - 圆环 -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#374151"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M17,8 C15.5,8 14.5,9.5 14.5,11 C14.5,12.5 15.5,14 17,14 C18.5,14 19.5,12.5 19.5,11 C19.5,9.5 18.5,8 17,8 Z" />
+        android:strokeLineJoin="round"
+        android:pathData="M18,9 C16.5,9 15.5,10.5 15.5,12 C15.5,13.5 16.5,15 18,15 C19.5,15 20.5,13.5 20.5,12 C20.5,10.5 19.5,9 18,9 Z" />
 
-    <!-- 左刀刃 -->
+    <!-- 左刀刃 - 从左柄延伸到右上 -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#6366F1"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M9,11 L18,4" />
+        android:strokeLineJoin="round"
+        android:pathData="M8.5,10.5 L17,4" />
 
-    <!-- 右刀刃 -->
+    <!-- 右刀刃 - 从右柄延伸到左下 -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#6366F1"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M9,11 L18,18" />
+        android:strokeLineJoin="round"
+        android:pathData="M15.5,10.5 L7,4" />
+
+    <!-- 中心交叉点 -->
+    <path
+        android:fillColor="#6366F1"
+        android:pathData="M12,10.5 m-1.5,0 a1.5,1.5 0,1 1,3 0 a1.5,1.5 0,1 1,-3 0" />
 </vector>
