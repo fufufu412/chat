@@ -21,7 +21,9 @@ data class FloatingChatUiState(
     val error: String? = null,
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),
     // 消息历史（内存中，不持久化）
-    val messages: List<FloatingChatMessage> = emptyList()
+    val messages: List<FloatingChatMessage> = emptyList(),
+    // 待发送的图片 URI
+    val pendingImageUri: String? = null
 )
 
 /**
@@ -32,14 +34,16 @@ data class FloatingChatMessage(
     val sender: Sender,
     val content: String,
     val timestamp: Long,
-    val intent: IntentType? = null
+    val intent: IntentType? = null,
+    val imageUrl: String? = null,      // 远程图片 URL（AI 响应）
+    val localImageUri: String? = null  // 本地图片 URI（用户发送）
 )
 
 /**
  * 悬浮窗聊天事件
  */
 sealed class FloatingChatEvent {
-    data class SendMessage(val text: String) : FloatingChatEvent()
+    data class SendMessage(val text: String, val imageUri: String? = null) : FloatingChatEvent()
     data object StartRecording : FloatingChatEvent()
     data object StopRecording : FloatingChatEvent()
     data object CancelRecording : FloatingChatEvent()
@@ -47,4 +51,6 @@ sealed class FloatingChatEvent {
     data class UpdateInputText(val text: String) : FloatingChatEvent()
     data object DismissError : FloatingChatEvent()
     data object ClearChat : FloatingChatEvent()
+    data class SelectImage(val imageUri: String) : FloatingChatEvent()
+    data object RemoveImage : FloatingChatEvent()
 }

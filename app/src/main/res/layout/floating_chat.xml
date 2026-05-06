@@ -42,33 +42,20 @@
                     android:padding="2dp"
                     android:elevation="2dp" />
 
-                <!-- 角色名称和状态 -->
-                <LinearLayout
+                <!-- 角色名称 -->
+                <TextView
+                    android:id="@+id/textRoleName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="12dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/textRoleName"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="AI助手"
-                        android:textColor="#1F2937"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:ellipsize="end"
-                        android:maxLines="1" />
-
-                    <TextView
-                        android:id="@+id/textStatus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="准备就绪"
-                        android:textColor="#6B7280"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                    android:text="AI助手"
+                    android:textColor="#1F2937"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:layout_gravity="center_vertical" />
 
                 <!-- 操作按钮区域 -->
                 <LinearLayout
@@ -77,36 +64,43 @@
                     android:orientation="horizontal">
 
                     <!-- 打断按钮 -->
-                    <FrameLayout
+                    <ImageButton
                         android:id="@+id/btnInterrupt"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/miku_btn_interrupt"
-                        android:visibility="gone">
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="8dp"
+                        android:src="@drawable/ic_stop"
+                        android:background="@drawable/btn_icon_ghost"
+                        android:scaleType="centerInside"
+                        android:padding="6dp"
+                        android:visibility="gone"
+                        android:contentDescription="打断"
+                        app:tint="#EF4444" />
 
-                        <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_stop"
-                            app:tint="@color/white" />
-                    </FrameLayout>
+                    <!-- 最小化按钮 -->
+                    <ImageButton
+                        android:id="@+id/btnMinimize"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="8dp"
+                        android:src="@drawable/ic_minimize"
+                        android:background="@drawable/btn_icon_ghost"
+                        android:scaleType="centerInside"
+                        android:padding="6dp"
+                        android:contentDescription="最小化"
+                        app:tint="#6B7280" />
 
                     <!-- 关闭按钮 -->
-                    <FrameLayout
+                    <ImageButton
                         android:id="@+id/btnClose"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:background="@drawable/miku_btn_circle">
-
-                        <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_close"
-                            app:tint="#9CA3AF" />
-                    </FrameLayout>
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:src="@drawable/ic_close"
+                        android:background="@drawable/btn_icon_ghost"
+                        android:scaleType="centerInside"
+                        android:padding="6dp"
+                        android:contentDescription="关闭"
+                        app:tint="#9CA3AF" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -137,6 +131,42 @@
                 android:visibility="gone"
                 android:indeterminateTint="#6366F1" />
 
+            <!-- 图片预览区域 -->
+            <FrameLayout
+                android:id="@+id/imagePreviewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:visibility="gone"
+                android:background="@drawable/miku_input_bg"
+                android:padding="8dp">
+
+                <ImageView
+                    android:id="@+id/imagePreview"
+                    android:layout_width="120dp"
+                    android:layout_height="120dp"
+                    android:layout_gravity="start"
+                    android:scaleType="centerCrop"
+                    android:background="@drawable/miku_btn_circle" />
+
+                <!-- 删除图片按钮 -->
+                <FrameLayout
+                    android:id="@+id/btnRemoveImage"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="top|end"
+                    android:background="@drawable/miku_btn_circle"
+                    android:backgroundTint="#80000000">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_close"
+                        app:tint="@color/white" />
+                </FrameLayout>
+            </FrameLayout>
+
             <!-- 输入区域 -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -148,27 +178,35 @@
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="6dp">
 
-                <!-- 语音/键盘切换按钮 -->
-                <FrameLayout
-                    android:id="@+id/btnVoice"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="@drawable/miku_btn_circle">
+                <!-- 图片选择按钮 -->
+                <ImageButton
+                    android:id="@+id/btnSelectImage"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/ic_image"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:contentDescription="选择图片"
+                    app:tint="#6B7280" />
 
-                    <ImageView
-                        android:id="@+id/imageVoice"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/ic_mic"
-                        app:tint="#6B7280" />
-                </FrameLayout>
+                <!-- 语音/键盘切换按钮 -->
+                <ImageButton
+                    android:id="@+id/btnVoice"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/ic_mic"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:contentDescription="语音输入"
+                    app:tint="#1F2937" />
 
                 <!-- 文本输入框 -->
                 <EditText
                     android:id="@+id/editTextInput"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="8dp"
                     android:background="@null"
@@ -179,7 +217,8 @@
                     android:maxLines="3"
                     android:imeOptions="actionSend"
                     android:inputType="text"
-                    android:paddingVertical="8dp" />
+                    android:gravity="center_vertical"
+                    android:paddingVertical="0dp" />
 
                 <!-- 语音输入容器 -->
                 <FrameLayout
@@ -259,38 +298,31 @@
                 </FrameLayout>
 
                 <!-- TTS 开关按钮 -->
-                <FrameLayout
+                <ImageButton
                     android:id="@+id/btnSpeaker"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:layout_marginEnd="4dp"
-                    android:background="@drawable/miku_btn_circle">
-
-                    <ImageView
-                        android:id="@+id/imageSpeaker"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/ic_speaker"
-                        app:tint="#6B7280" />
-                </FrameLayout>
+                    android:src="@drawable/ic_speaker"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:contentDescription="语音播放"
+                    app:tint="#6B7280" />
 
                 <!-- 发送按钮 -->
-                <FrameLayout
+                <ImageButton
                     android:id="@+id/btnSend"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="@drawable/miku_btn_send"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@drawable/ic_send"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
                     android:enabled="false"
-                    android:alpha="0.5">
-
-                    <ImageView
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/ic_send"
-                        app:tint="@color/white" />
-                </FrameLayout>
+                    android:alpha="0.5"
+                    android:contentDescription="发送"
+                    app:tint="#1F2937" />
             </LinearLayout>
 
         </LinearLayout>

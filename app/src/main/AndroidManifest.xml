@@ -241,7 +241,7 @@
         <activity
             android:name=".ui.wakeword.DeviceControlAuthActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Theme.Chat.Transparent"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:launchMode="singleInstance" />

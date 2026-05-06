@@ -42,6 +42,9 @@ object ThinkingAnimationHelper {
     private val handler = Handler(Looper.getMainLooper())
     private val subscribedViews = mutableSetOf<ImageView>()
     private var isLoaded = false
+    private var isLoading = false
+    private const val FRAME_COUNT = 35
+    private const val FRAME_START_INDEX = 1  // 帧文件从 desk_pet_frame_0001 开始
 
     private val frameRunnable = object : Runnable {
         override fun run() {
@@ -60,55 +63,113 @@ object ThinkingAnimationHelper {
             onLoaded?.invoke()
             return
         }
-        isLoaded = true
-
-        // Load first frame synchronously so animation can start immediately
-        val firstFrameResId = context.resources.getIdentifier("desk_pet_frame_0000", "drawable", context.packageName)
-        if (firstFrameResId != 0) {
-            try {
-                val bitmap = BitmapFactory.decodeResource(context.resources, firstFrameResId)
-                frames.add(bitmap)
-            } catch (e: Exception) {
-                frames.add(null)
-            }
-        } else {
-            frames.add(null)
+        if (isLoading) {
+            // 正在加载中，等待加载完成
+            handler.postDelayed({ loadFrames(context, onLoaded) }, 100)
+            return
         }
+        isLoading = true
 
-        // Load remaining frames in background thread
+        // 完全在后台线程加载所有帧
         Thread {
-            val frameCount = 35
-            for (i in 1 until frameCount) {
-                val resName = String.format("desk_pet_frame_%04d", i)
+            for (i in FRAME_START_INDEX..FRAME_COUNT) {
+                val resName = "desk_pet_frame_${String.format("%04d", i)}"
                 val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
                 if (resId != 0) {
                     try {
                         val bitmap = BitmapFactory.decodeResource(context.resources, resId)
-                        frames.add(bitmap)
+                        synchronized(frames) {
+                            frames.add(bitmap)
+                        }
                     } catch (e: Exception) {
-                        frames.add(null)
+                        synchronized(frames) {
+                            frames.add(null)
+                        }
                     }
                 } else {
-                    frames.add(null)
+                    synchronized(frames) {
+                        frames.add(null)
+                    }
                 }
             }
             // Notify on main thread when done
             handler.post {
+                isLoaded = true
+                isLoading = false
+                // 加载完成后，如果有订阅的视图，立即显示第一帧并启动动画
+                if (subscribedViews.isNotEmpty() && frames.isNotEmpty()) {
+                    frames.getOrNull(0)?.let { bitmap ->
+                        subscribedViews.forEach { it.setImageBitmap(bitmap) }
+                    }
+                    if (!isAnimating) {
+                        isAnimating = true
+                        handler.post(frameRunnable)
+                    }
+                }
                 onLoaded?.invoke()
             }
         }.start()
     }
 
     /**
+     * Load frames for Splash screen - fully async loading
+     * Returns immediately, animation will start when frames are loaded
+     */
+    fun loadFramesForSplash(context: android.content.Context) {
+        if (isLoaded) return
+        if (isLoading) return
+        isLoading = true
+
+        // 完全在后台线程加载所有帧，不阻塞主线程
+        Thread {
+            for (i in FRAME_START_INDEX..FRAME_COUNT) {
+                val resName = "desk_pet_frame_${String.format("%04d", i)}"
+                val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
+                if (resId != 0) {
+                    try {
+                        val bitmap = BitmapFactory.decodeResource(context.resources, resId)
+                        synchronized(frames) {
+                            frames.add(bitmap)
+                        }
+                    } catch (e: Exception) {
+                        synchronized(frames) {
+                            frames.add(null)
+                        }
+                    }
+                } else {
+                    synchronized(frames) {
+                        frames.add(null)
+                    }
+                }
+            }
+            // Mark as loaded on main thread
+            handler.post {
+                isLoaded = true
+                isLoading = false
+                // 加载完成后，如果有订阅的视图，立即显示第一帧并启动动画
+                if (subscribedViews.isNotEmpty() && frames.isNotEmpty()) {
+                    frames.getOrNull(0)?.let { bitmap ->
+                        subscribedViews.forEach { it.setImageBitmap(bitmap) }
+                    }
+                    if (!isAnimating) {
+                        isAnimating = true
+                        handler.post(frameRunnable)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    /**
      * Synchronous frame loading - blocks until all frames are loaded
-     * Use this for SplashScreen where animation must work immediately
+     * WARNING: This blocks the main thread and prevents animation from running!
+     * Use loadFramesForSplash instead for splash screen.
      */
     fun loadFramesSync(context: android.content.Context) {
         if (isLoaded) return
         isLoaded = true
-        val frameCount = 35
-        for (i in 0 until frameCount) {
-            val resName = String.format("desk_pet_frame_%04d", i)
+        for (i in FRAME_START_INDEX..FRAME_COUNT) {
+            val resName = "desk_pet_frame_${String.format("%04d", i)}"
             val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
             if (resId != 0) {
                 try {
@@ -125,10 +186,16 @@ object ThinkingAnimationHelper {
 
     fun startAnimation(view: ImageView) {
         subscribedViews.add(view)
+        // 如果帧已加载，立即显示第一帧
+        if (frames.isNotEmpty()) {
+            frames.getOrNull(0)?.let { view.setImageBitmap(it) }
+        }
+        // 如果帧已加载且动画未启动，启动动画
         if (!isAnimating && frames.isNotEmpty()) {
             isAnimating = true
             handler.post(frameRunnable)
         }
+        // 如果帧未加载，loadFramesForSplash 会在加载完成后自动启动动画
     }
 
     fun stopAnimation(view: ImageView) {
