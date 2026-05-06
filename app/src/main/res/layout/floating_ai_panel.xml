@@ -95,7 +95,7 @@
             android:layout_height="0.5dp"
             android:background="#E5E7EB" />
 
-        <!-- 时间线区域 - 可滚动 -->
+        <!-- 时间线区域 - 可滚动，初始隐藏 -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerTimeline"
             android:layout_width="match_parent"
@@ -104,6 +104,8 @@
             android:overScrollMode="never"
             android:clipToPadding="false"
             android:paddingVertical="8dp"
+            android:visibility="gone"
+            tools:visibility="visible"
             tools:listitem="@layout/item_timeline_message" />
 
         <!-- 图片预览区域 -->

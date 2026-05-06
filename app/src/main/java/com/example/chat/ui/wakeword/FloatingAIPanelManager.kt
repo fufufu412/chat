@@ -568,12 +568,18 @@ class FloatingAIPanelManager @Inject constructor(
      * 更新时间线 UI
      */
     private fun updateTimelineUI() {
-        timelineAdapter?.submitList(_uiState.value.timelineItems)
+        val items = _uiState.value.timelineItems
+        timelineAdapter?.submitList(items)
 
-        // 滚动到底部
+        // 控制时间线可见性：只有有内容时才显示
         floatingView?.findViewById<RecyclerView>(R.id.recyclerTimeline)?.let { recyclerView ->
-            recyclerView.post {
-                recyclerView.smoothScrollToPosition(_uiState.value.timelineItems.size)
+            recyclerView.visibility = if (items.isNotEmpty()) View.VISIBLE else View.GONE
+
+            // 滚动到底部
+            if (items.isNotEmpty()) {
+                recyclerView.post {
+                    recyclerView.smoothScrollToPosition(items.size)
+                }
             }
         }
 
@@ -587,8 +593,8 @@ class FloatingAIPanelManager @Inject constructor(
             }
             val color = when (status) {
                 AiStatus.IDLE -> "#10B981"
-                AiStatus.THINKING -> "#6366F1"
-                AiStatus.EXECUTING -> "#F59E0B"
+                AiStatus.THINKING -> "#8B9DC3"  // 莫兰迪蓝
+                AiStatus.EXECUTING -> "#B8A99A"  // 莫兰迪棕
             }
             statusView.setTextColor(android.graphics.Color.parseColor(color))
         }
