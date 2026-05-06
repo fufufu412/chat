@@ -165,30 +165,30 @@
                         android:orientation="vertical"
                         android:padding="12dp">
 
-                        <!-- 顶部栏：AI 标签 + 复制按钮 -->
+                        <!-- 响应文本 -->
+                        <androidx.core.widget.NestedScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxHeight="180dp">
+
+                            <TextView
+                                android:id="@+id/textResponse"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textColor="#1F2937"
+                                android:textSize="15sp"
+                                android:lineSpacingExtra="6dp"
+                                android:textIsSelectable="true"
+                                android:justificationMode="inter_word" />
+                        </androidx.core.widget.NestedScrollView>
+
+                        <!-- 底部复制按钮 -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
+                            android:layout_marginTop="8dp"
+                            android:gravity="end"
                             android:orientation="horizontal">
-
-                            <!-- AI 标签 -->
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="AI"
-                                android:textColor="#6366F1"
-                                android:textSize="12sp"
-                                android:textStyle="bold"
-                                android:background="@drawable/miku_btn_circle"
-                                android:backgroundTint="#E0E7FF"
-                                android:paddingHorizontal="8dp"
-                                android:paddingVertical="2dp" />
-
-                            <View
-                                android:layout_width="0dp"
-                                android:layout_height="0dp"
-                                android:layout_weight="1" />
 
                             <!-- 复制按钮 -->
                             <ImageButton
@@ -202,24 +202,6 @@
                                 android:contentDescription="复制"
                                 app:tint="#6366F1" />
                         </LinearLayout>
-
-                        <!-- 响应文本 -->
-                        <androidx.core.widget.NestedScrollView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:maxHeight="180dp">
-
-                            <TextView
-                                android:id="@+id/textResponse"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:textColor="#1F2937"
-                                android:textSize="15sp"
-                                android:lineSpacingExtra="6dp"
-                                android:textIsSelectable="true"
-                                android:gravity="center_horizontal" />
-                        </androidx.core.widget.NestedScrollView>
                     </LinearLayout>
                 </androidx.cardview.widget.CardView>
             </FrameLayout>
