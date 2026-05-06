@@ -187,8 +187,7 @@
                     android:background="@drawable/btn_icon_ghost"
                     android:scaleType="centerInside"
                     android:padding="8dp"
-                    android:contentDescription="选择图片"
-                    app:tint="#6B7280" />
+                    android:contentDescription="选择图片" />
 
                 <!-- 屏幕共享按钮 -->
                 <ImageButton
@@ -222,8 +221,7 @@
                     android:background="@drawable/btn_icon_ghost"
                     android:scaleType="centerInside"
                     android:padding="8dp"
-                    android:contentDescription="语音输入"
-                    app:tint="#1F2937" />
+                    android:contentDescription="语音输入" />
 
                 <!-- 文本输入框 -->
                 <EditText
@@ -330,8 +328,7 @@
                     android:background="@drawable/btn_icon_ghost"
                     android:scaleType="centerInside"
                     android:padding="8dp"
-                    android:contentDescription="语音播放"
-                    app:tint="#6B7280" />
+                    android:contentDescription="语音播放" />
 
                 <!-- 发送按钮 -->
                 <ImageButton
@@ -344,8 +341,7 @@
                     android:padding="8dp"
                     android:enabled="false"
                     android:alpha="0.5"
-                    android:contentDescription="发送"
-                    app:tint="#1F2937" />
+                    android:contentDescription="发送" />
             </LinearLayout>
 
         </LinearLayout>
