@@ -68,7 +68,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
                     <!-- 角色头像 -->
                     <ImageView
@@ -85,14 +85,13 @@
                         android:id="@+id/textRoleName"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginTop="4dp"
                         android:text="AI助手"
-                        android:textColor="#1F2937"
-                        android:textSize="16sp"
+                        android:textColor="#6B7280"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         android:ellipsize="end"
-                        android:maxLines="1"
-                        android:layout_gravity="center_vertical" />
+                        android:maxLines="1" />
                 </LinearLayout>
 
                 <!-- 右侧操作按钮区域 -->

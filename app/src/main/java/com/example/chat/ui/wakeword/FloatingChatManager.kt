@@ -1375,9 +1375,10 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 启动思考动画 - 三个跳动的小点
+     * 启动思考动画 - 三个跳动的小点 + 头像呼吸效果
      */
     private fun startThinkingAnimation(view: View) {
+        // 小点动画
         val dots = listOf(
             view.findViewById<View>(R.id.dot1),
             view.findViewById<View>(R.id.dot2),
@@ -1401,18 +1402,40 @@ class FloatingChatManager @Inject constructor(
                 }
             }
         }
+
+        // 头像呼吸动画
+        val avatar = view.findViewById<ImageView>(R.id.imageAvatar)
+        avatar?.let {
+            if (it.animation == null) {
+                // 缩放呼吸效果
+                val scaleAnimation = ScaleAnimation(
+                    1f, 1.1f, 1f, 1.1f,
+                    Animation.RELATIVE_TO_SELF, 0.5f,
+                    Animation.RELATIVE_TO_SELF, 0.5f
+                )
+                scaleAnimation.duration = 1000
+                scaleAnimation.repeatCount = Animation.INFINITE
+                scaleAnimation.repeatMode = Animation.REVERSE
+                scaleAnimation.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                it.startAnimation(scaleAnimation)
+            }
+        }
     }
 
     /**
      * 停止思考动画
      */
     private fun stopThinkingAnimation(view: View) {
+        // 停止小点动画
         val dots = listOf(
             view.findViewById<View>(R.id.dot1),
             view.findViewById<View>(R.id.dot2),
             view.findViewById<View>(R.id.dot3)
         )
         dots.forEach { it?.clearAnimation() }
+
+        // 停止头像呼吸动画
+        view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
     }
 
     /**
