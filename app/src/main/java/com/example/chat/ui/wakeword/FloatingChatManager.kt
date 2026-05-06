@@ -566,8 +566,11 @@ class FloatingChatManager @Inject constructor(
             sendMessage()
         }
 
-        // 粘贴按钮
+        // 粘贴按钮和容器
         view.findViewById<ImageButton>(R.id.btnPaste)?.setOnClickListener {
+            pasteFromClipboard()
+        }
+        view.findViewById<LinearLayout>(R.id.pasteContainer)?.setOnClickListener {
             pasteFromClipboard()
         }
 
@@ -1455,11 +1458,11 @@ class FloatingChatManager @Inject constructor(
      */
     private fun updatePasteButtonVisibility() {
         floatingView?.let { view ->
-            val btnPaste = view.findViewById<ImageButton>(R.id.btnPaste)
+            val pasteContainer = view.findViewById<LinearLayout>(R.id.pasteContainer)
             val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val hasText = clipboardManager.hasPrimaryClip() &&
                     clipboardManager.primaryClip?.getItemAt(0)?.text?.isNotEmpty() == true
-            btnPaste?.visibility = if (hasText) View.VISIBLE else View.GONE
+            pasteContainer?.visibility = if (hasText) View.VISIBLE else View.GONE
         }
     }
 }

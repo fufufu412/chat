@@ -379,19 +379,6 @@
                     android:gravity="center_vertical"
                     android:paddingVertical="0dp" />
 
-                <!-- 粘贴按钮 -->
-                <ImageButton
-                    android:id="@+id/btnPaste"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginEnd="4dp"
-                    android:src="@drawable/ic_paste"
-                    android:background="@drawable/btn_icon_ghost"
-                    android:scaleType="centerInside"
-                    android:padding="8dp"
-                    android:visibility="gone"
-                    android:contentDescription="粘贴" />
-
                 <!-- 语音输入容器 -->
                 <FrameLayout
                     android:id="@+id/voiceInputContainer"
@@ -481,6 +468,35 @@
                     android:enabled="false"
                     android:alpha="0.5"
                     android:contentDescription="发送" />
+            </LinearLayout>
+
+            <!-- 粘贴按钮区域 -->
+            <LinearLayout
+                android:id="@+id/pasteContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ImageButton
+                    android:id="@+id/btnPaste"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:src="@drawable/ic_paste"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="6dp"
+                    android:contentDescription="粘贴" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="粘贴"
+                    android:textColor="#6B7280"
+                    android:textSize="12sp" />
             </LinearLayout>
 
         </LinearLayout>
