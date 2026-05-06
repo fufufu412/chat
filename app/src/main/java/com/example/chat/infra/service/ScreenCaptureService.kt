@@ -136,7 +136,7 @@ class ScreenCaptureService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    override suspend fun onCreate() {
+    override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "onCreate: 服务创建")
 
@@ -146,7 +146,7 @@ class ScreenCaptureService : Service() {
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val displayMetrics = DisplayMetrics()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics().bounds
+            val bounds = windowManager.currentWindowMetrics.bounds
             screenWidth = bounds.width()
             screenHeight = bounds.height()
             screenDensity = resources.displayMetrics.densityDpi
