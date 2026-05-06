@@ -148,7 +148,7 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
                 val argView = TextView(view.context).apply {
                     text = "$key: $value"
                     textSize = 12f
-                    textColor = "#6B7280".toColorInt()
+                    setTextColor("#6B7280".toColorInt())
                     typeface = Typeface.MONOSPACE
                     setPadding(0, 2, 0, 2)
                 }
