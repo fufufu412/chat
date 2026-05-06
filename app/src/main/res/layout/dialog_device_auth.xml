@@ -5,9 +5,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="24dp"
-    app:cardCornerRadius="20dp"
-    app:cardElevation="8dp"
+    android:layout_marginHorizontal="32dp"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="6dp"
     app:cardBackgroundColor="#FAFAFA"
     app:cardPreventCornerOverlap="true">
 
@@ -15,19 +15,19 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="16dp">
 
         <!-- 图标区域 -->
         <FrameLayout
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_gravity="center_horizontal"
             android:background="@drawable/auth_dialog_icon_bg">
 
             <ImageView
                 android:id="@+id/imageIcon"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_shield"
                 app:tint="#7D8A97" />
@@ -38,11 +38,11 @@
             android:id="@+id/textTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="12dp"
             android:gravity="center"
             android:text="确认操作"
             android:textColor="#4A5568"
-            android:textSize="18sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <!-- 消息内容 -->
@@ -50,45 +50,45 @@
             android:id="@+id/textMessage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
             android:gravity="center"
-            android:lineSpacingExtra="4dp"
+            android:lineSpacingExtra="2dp"
             android:text="即将执行操作\n确定要继续吗？"
             android:textColor="#718096"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <!-- 按钮区域 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
             <!-- 取消按钮 -->
             <TextView
                 android:id="@+id/btnCancel"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="6dp"
                 android:gravity="center"
                 android:background="@drawable/auth_dialog_btn_cancel_bg"
                 android:text="取消"
                 android:textColor="#7D8A97"
-                android:textSize="15sp" />
+                android:textSize="14sp" />
 
             <!-- 确认按钮 -->
             <TextView
                 android:id="@+id/btnConfirm"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="36dp"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:gravity="center"
                 android:background="@drawable/auth_dialog_btn_confirm_bg"
                 android:text="确认"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

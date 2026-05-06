@@ -565,10 +565,26 @@ class FloatingChatManager @Inject constructor(
             toggleVoiceInputMode()
         }
 
-        // 语音输入容器 - 点击开始/停止录音
-        view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.setOnClickListener {
+        // 语音输入容器 - 长按录音，松开停止
+        view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.setOnTouchListener { v, event ->
             if (isVoiceInputMode) {
-                if (isRecording) stopRecording() else startRecording()
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        // 更新提示文字
+                        v.findViewById<TextView>(R.id.textVoiceHint)?.text = "松开结束录音"
+                        startRecording()
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        // 恢复提示文字
+                        v.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
+                        stopRecording()
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                false
             }
         }
 
@@ -1057,10 +1073,12 @@ class FloatingChatManager @Inject constructor(
 
         // 更新 UI
         floatingView?.let { view ->
+            view.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
             view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
             view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
         }
 
+        // 停止录音并断开 ASR 连接
         val text = mediaManager.stopRecording()
         Log.i(TAG, "识别结果: $text")
 
@@ -1152,6 +1170,7 @@ class FloatingChatManager @Inject constructor(
             view.findViewById<ImageButton>(R.id.btnVoice)?.setImageResource(R.drawable.ic_keyboard)
 
             // 显示提示文字
+            view.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
             view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
             view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
             view.findViewById<TextView>(R.id.textLiveTranscription)?.visibility = View.GONE
@@ -1364,34 +1383,9 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 启动思考动画 - 三个跳动的小点 + 头像呼吸效果
+     * 启动思考动画 - 头像呼吸效果
      */
     private fun startThinkingAnimation(view: View) {
-        // 小点动画
-        val dots = listOf(
-            view.findViewById<View>(R.id.dot1),
-            view.findViewById<View>(R.id.dot2),
-            view.findViewById<View>(R.id.dot3)
-        )
-
-        dots.forEachIndexed { index, dot ->
-            dot?.let {
-                // 如果已经有动画在运行，不重复启动
-                if (it.animation == null) {
-                    val animation = ScaleAnimation(
-                        0.5f, 1.2f, 0.5f, 1.2f,
-                        Animation.RELATIVE_TO_SELF, 0.5f,
-                        Animation.RELATIVE_TO_SELF, 0.5f
-                    )
-                    animation.duration = 400
-                    animation.repeatCount = Animation.INFINITE
-                    animation.repeatMode = Animation.REVERSE
-                    animation.startOffset = index * 150L
-                    it.startAnimation(animation)
-                }
-            }
-        }
-
         // 头像呼吸动画
         val avatar = view.findViewById<ImageView>(R.id.imageAvatar)
         avatar?.let {
@@ -1415,14 +1409,6 @@ class FloatingChatManager @Inject constructor(
      * 停止思考动画
      */
     private fun stopThinkingAnimation(view: View) {
-        // 停止小点动画
-        val dots = listOf(
-            view.findViewById<View>(R.id.dot1),
-            view.findViewById<View>(R.id.dot2),
-            view.findViewById<View>(R.id.dot3)
-        )
-        dots.forEach { it?.clearAnimation() }
-
         // 停止头像呼吸动画
         view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
     }

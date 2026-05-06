@@ -215,45 +215,11 @@
                 android:gravity="center"
                 android:visibility="gone">
 
-                <!-- 思考动画 - 三个跳动的点 -->
-                <LinearLayout
-                    android:id="@+id/dotsContainer"
-                    android:layout_width="wrap_content"
-                    android:layout_height="24dp"
-                    android:orientation="horizontal"
-                    android:gravity="center">
-
-                    <View
-                        android:id="@+id/dot1"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:layout_marginHorizontal="4dp"
-                        android:background="@drawable/miku_btn_circle"
-                        android:backgroundTint="#6366F1" />
-
-                    <View
-                        android:id="@+id/dot2"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:layout_marginHorizontal="4dp"
-                        android:background="@drawable/miku_btn_circle"
-                        android:backgroundTint="#6366F1" />
-
-                    <View
-                        android:id="@+id/dot3"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:layout_marginHorizontal="4dp"
-                        android:background="@drawable/miku_btn_circle"
-                        android:backgroundTint="#6366F1" />
-                </LinearLayout>
-
                 <!-- 思考提示文字 -->
                 <TextView
                     android:id="@+id/textThinking"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:text="思考中..."
                     android:textColor="#6B7280"
                     android:textSize="13sp" />
