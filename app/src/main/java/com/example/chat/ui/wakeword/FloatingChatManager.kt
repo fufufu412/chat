@@ -1265,12 +1265,13 @@ class FloatingChatManager @Inject constructor(
      * 更新 UI 状态
      */
     private fun updateUI(view: View, state: FloatingChatUiState) {
-        // 响应文本
+        // 响应文本 - 常驻显示
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
-        val responseContainer = view.findViewById<FrameLayout>(R.id.responseContainer)
+        val thinkingDots = view.findViewById<LinearLayout>(R.id.thinkingDots)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
+
+        // 显示文本内容（没有消息时显示空白）
         textResponse?.text = lastBotMessage?.content ?: ""
-        responseContainer?.isVisible = lastBotMessage != null
 
         // 输入框
         val editTextInput = view.findViewById<EditText>(R.id.editTextInput)
@@ -1316,17 +1317,18 @@ class FloatingChatManager @Inject constructor(
             screenShareControls?.visibility = View.GONE
         }
 
-        // 思考状态 - 仅头像呼吸动画
+        // 思考状态 - 头像呼吸动画 + 文本框内跳动小点
         if (state.isLoading || state.isTyping) {
             startThinkingAnimation(view)
+            thinkingDots?.visibility = View.VISIBLE
         } else {
             stopThinkingAnimation(view)
+            thinkingDots?.visibility = View.GONE
         }
 
         // 错误处理
         state.error?.let { error ->
             textResponse?.text = "错误: $error"
-            responseContainer?.visibility = View.VISIBLE
             _uiState.update { it.copy(error = null) }
         }
     }
@@ -1377,7 +1379,7 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 启动思考动画 - 头像呼吸效果
+     * 启动思考动画 - 头像呼吸效果 + 文本框内跳动小点
      */
     private fun startThinkingAnimation(view: View) {
         // 头像呼吸动画
@@ -1397,6 +1399,30 @@ class FloatingChatManager @Inject constructor(
                 it.startAnimation(scaleAnimation)
             }
         }
+
+        // 文本框内跳动小点动画
+        val dots = listOf(
+            view.findViewById<View>(R.id.dot1),
+            view.findViewById<View>(R.id.dot2),
+            view.findViewById<View>(R.id.dot3)
+        )
+
+        dots.forEachIndexed { index, dot ->
+            dot?.let {
+                if (it.animation == null) {
+                    val animation = ScaleAnimation(
+                        0.5f, 1.2f, 0.5f, 1.2f,
+                        Animation.RELATIVE_TO_SELF, 0.5f,
+                        Animation.RELATIVE_TO_SELF, 0.5f
+                    )
+                    animation.duration = 400
+                    animation.repeatCount = Animation.INFINITE
+                    animation.repeatMode = Animation.REVERSE
+                    animation.startOffset = index * 150L
+                    it.startAnimation(animation)
+                }
+            }
+        }
     }
 
     /**
@@ -1405,6 +1431,14 @@ class FloatingChatManager @Inject constructor(
     private fun stopThinkingAnimation(view: View) {
         // 停止头像呼吸动画
         view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
+
+        // 停止跳动小点动画
+        val dots = listOf(
+            view.findViewById<View>(R.id.dot1),
+            view.findViewById<View>(R.id.dot2),
+            view.findViewById<View>(R.id.dot3)
+        )
+        dots.forEach { it?.clearAnimation() }
     }
 
     /**
