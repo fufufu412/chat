@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.ScaleAnimation
@@ -127,6 +128,9 @@ class FloatingChatManager @Inject constructor(
     // 图片选择回调
     private var imagePickerCallback: ((Uri?) -> Unit)? = null
 
+    // 窗口焦点监听器
+    private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
+
     init {
         // 观察媒体状态
         observeMediaStates()
@@ -213,6 +217,18 @@ class FloatingChatManager @Inject constructor(
         floatingView = createFloatingView(context)
         windowManager?.addView(floatingView, layoutParams)
 
+        // 添加窗口焦点监听：失去焦点时恢复 FLAG_NOT_FOCUSABLE
+        windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (!hasFocus) {
+                Log.d(TAG, "悬浮窗失去焦点，恢复 FLAG_NOT_FOCUSABLE")
+                // 清除输入框焦点
+                floatingView?.findViewById<EditText>(R.id.editTextInput)?.clearFocus()
+                // 恢复 FLAG_NOT_FOCUSABLE 标志
+                updateWindowFocusable(true)
+            }
+        }
+        floatingView?.viewTreeObserver?.addOnWindowFocusChangeListener(windowFocusListener)
+
         _isVisible.value = true
 
         // 入场动画
@@ -254,6 +270,12 @@ class FloatingChatManager @Inject constructor(
         if (!_isVisible.value) return
 
         Log.i(TAG, "隐藏悬浮窗")
+
+        // 移除窗口焦点监听器
+        windowFocusListener?.let { listener ->
+            floatingView?.viewTreeObserver?.removeOnWindowFocusChangeListener(listener)
+        }
+        windowFocusListener = null
 
         // 先移除最小化视图
         if (isMinimized) {
