@@ -47,6 +47,7 @@ import com.example.chat.infra.androidtool.AndroidToolCenter
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.service.ScreenCaptureService
+import com.example.chat.infra.service.VoiceAssistantService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -285,6 +286,9 @@ class FloatingChatManager @Inject constructor(
             currentConfig = null
             currentRole = null
             sessionId = ""
+
+            // 通知 VoiceAssistantService 悬浮窗已关闭
+            VoiceAssistantService.notifyFloatingChatHidden(appContext)
         }
     }
 

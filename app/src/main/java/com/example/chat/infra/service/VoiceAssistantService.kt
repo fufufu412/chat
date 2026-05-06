@@ -110,6 +110,9 @@ class VoiceAssistantService : Service() {
     // 应用是否在前台
     private val isAppInForeground = AtomicBoolean(true)
 
+    // 悬浮窗是否可见
+    private val isFloatingChatVisible = AtomicBoolean(false)
+
     // 服务是否已准备好
     private val isReadyToDetect = AtomicBoolean(false)
 
@@ -125,8 +128,8 @@ class VoiceAssistantService : Service() {
             // 更新通知为唤醒提示
             updateNotification()
 
-            // 后台时开始唤醒词检测
-            if (isReadyToDetect.get()) {
+            // 后台时开始唤醒词检测（如果悬浮窗不可见）
+            if (isReadyToDetect.get() && !isFloatingChatVisible.get()) {
                 startWakeWordDetection()
             }
         }
@@ -225,6 +228,10 @@ class VoiceAssistantService : Service() {
                 stopWakeWordDetection()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+            }
+            ACTION_FLOATING_CHAT_HIDDEN -> {
+                // 悬浮窗关闭，重新开始唤醒词检测
+                onFloatingChatHidden()
             }
         }
         return START_STICKY
@@ -454,6 +461,10 @@ class VoiceAssistantService : Service() {
 
                         // 停止唤醒词检测
                         wakeWordService.stopDetection()
+                        stopRecording()
+
+                        // 标记悬浮窗可见
+                        isFloatingChatVisible.set(true)
 
                         // 显示悬浮窗聊天界面
                         floatingChatManager.show(this@VoiceAssistantService, state.config)
@@ -466,4 +477,74 @@ class VoiceAssistantService : Service() {
             }
         }
     }
-}
+
+    /**
+     * 悬浮窗关闭回调
+     * 当悬浮窗关闭时调用，重新开始唤醒词检测
+     */
+    fun onFloatingChatHidden() {
+        Log.i(TAG, "悬浮窗已关闭")
+        isFloatingChatVisible.set(false)
+
+        // 如果应用在后台且服务已准备好，重新开始唤醒词检测
+        if (!isAppInForeground.get() && isReadyToDetect.get()) {
+            Log.i(TAG, "重新开始唤醒词检测")
+            startWakeWordDetection()
+        }
+    }
+
+    companion object {
+        private const val TAG = "VoiceAssistantService"
+        private const val CHANNEL_ID_SILENT = "voice_assistant_silent"
+        private const val CHANNEL_ID_VISIBLE = "voice_assistant_visible"
+        private const val NOTIFICATION_ID = 10003
+
+        const val ACTION_START = "com.example.chat.action.START_VOICE_ASSISTANT"
+        const val ACTION_STOP = "com.example.chat.action.STOP_VOICE_ASSISTANT"
+        const val ACTION_PRELOAD = "com.example.chat.action.PRELOAD_VOICE_ASSISTANT"
+        const val ACTION_FLOATING_CHAT_HIDDEN = "com.example.chat.action.FLOATING_CHAT_HIDDEN"
+
+        // 录音参数
+        private const val SAMPLE_RATE = 16000
+        private const val CHANNEL_CONFIG = AndroidAudioFormat.CHANNEL_IN_MONO
+        private const val AUDIO_FORMAT = AndroidAudioFormat.ENCODING_PCM_16BIT
+
+        /**
+         * 启动语音助手服务（前台服务，开始检测）
+         */
+        fun start(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_START
+            }
+            context.startForegroundService(intent)
+        }
+
+        /**
+         * 预加载模型（启动前台服务，加载模型但不开始录音）
+         * 用于在 SplashActivity 中预加载，加快后续响应速度
+         * 必须使用前台服务才能保持服务存活
+         */
+        fun preload(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_PRELOAD
+            }
+            context.startForegroundService(intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.startService(intent)
+        }
+
+        /**
+         * 通知悬浮窗已关闭
+         */
+        fun notifyFloatingChatHidden(context: Context) {
+            val intent = Intent(context, VoiceAssistantService::class.java).apply {
+                action = ACTION_FLOATING_CHAT_HIDDEN
+            }
+            context.startService(intent)
+        }
+    }
