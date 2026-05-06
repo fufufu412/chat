@@ -227,11 +227,17 @@ class FloatingChatManager @Inject constructor(
                 floatingView?.findViewById<EditText>(R.id.editTextInput)?.clearFocus()
                 // 恢复 FLAG_NOT_FOCUSABLE 标志
                 updateWindowFocusable(true)
+            } else {
+                // 获得焦点时更新粘贴按钮可见性
+                updatePasteButtonVisibility()
             }
         }
         floatingView?.viewTreeObserver?.addOnWindowFocusChangeListener(windowFocusListener)
 
         _isVisible.value = true
+
+        // 更新粘贴按钮可见性
+        updatePasteButtonVisibility()
 
         // 入场动画
         animateEnter()
@@ -558,6 +564,11 @@ class FloatingChatManager @Inject constructor(
         // 发送按钮
         view.findViewById<ImageButton>(R.id.btnSend)?.setOnClickListener {
             sendMessage()
+        }
+
+        // 粘贴按钮
+        view.findViewById<ImageButton>(R.id.btnPaste)?.setOnClickListener {
+            pasteFromClipboard()
         }
 
         // 语音/键盘切换按钮 - 点击切换模式
@@ -1245,7 +1256,7 @@ class FloatingChatManager @Inject constructor(
     private fun updateUI(view: View, state: FloatingChatUiState) {
         // 响应文本
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
-        val responseContainer = view.findViewById<LinearLayout>(R.id.responseContainer)
+        val responseContainer = view.findViewById<FrameLayout>(R.id.responseContainer)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
         textResponse?.text = lastBotMessage?.content ?: ""
         responseContainer?.isVisible = lastBotMessage != null
@@ -1418,5 +1429,37 @@ class FloatingChatManager @Inject constructor(
         clipboardManager.setPrimaryClip(clip)
 
         Toast.makeText(appContext, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 从剪贴板粘贴文本到输入框
+     */
+    private fun pasteFromClipboard() {
+        val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboardManager.primaryClip
+
+        if (clip != null && clip.itemCount > 0) {
+            val text = clip.getItemAt(0).text?.toString() ?: ""
+            if (text.isNotEmpty()) {
+                floatingView?.findViewById<EditText>(R.id.editTextInput)?.let { editText ->
+                    val start = editText.selectionStart
+                    val end = editText.selectionEnd
+                    editText.text.replace(start, end, text)
+                }
+            }
+        }
+    }
+
+    /**
+     * 检查剪贴板并更新粘贴按钮可见性
+     */
+    private fun updatePasteButtonVisibility() {
+        floatingView?.let { view ->
+            val btnPaste = view.findViewById<ImageButton>(R.id.btnPaste)
+            val clipboardManager = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val hasText = clipboardManager.hasPrimaryClip() &&
+                    clipboardManager.primaryClip?.getItemAt(0)?.text?.isNotEmpty() == true
+            btnPaste?.visibility = if (hasText) View.VISIBLE else View.GONE
+        }
     }
 }

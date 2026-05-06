@@ -142,52 +142,87 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 响应文本区域 -->
-            <LinearLayout
+            <!-- 响应文本区域 - 卡片式设计 -->
+            <FrameLayout
                 android:id="@+id/responseContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- 响应文本和复制按钮 -->
-                <LinearLayout
+                <!-- 文本卡片背景 -->
+                <androidx.cardview.widget.CardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:cardBackgroundColor="#F0F4FF"
+                    app:cardPreventCornerOverlap="true">
 
-                    <androidx.core.widget.NestedScrollView
-                        android:layout_width="0dp"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:maxHeight="200dp">
+                        android:orientation="vertical"
+                        android:padding="12dp">
 
-                        <TextView
-                            android:id="@+id/textResponse"
+                        <!-- 顶部栏：AI 标签 + 复制按钮 -->
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:textColor="#374151"
-                            android:textSize="15sp"
-                            android:lineSpacingExtra="4dp"
-                            android:textIsSelectable="true" />
-                    </androidx.core.widget.NestedScrollView>
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                    <!-- 复制按钮 -->
-                    <ImageButton
-                        android:id="@+id/btnCopyResponse"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="8dp"
-                        android:src="@drawable/ic_copy"
-                        android:background="@drawable/btn_icon_ghost"
-                        android:scaleType="centerInside"
-                        android:padding="6dp"
-                        android:contentDescription="复制"
-                        app:tint="#6B7280" />
-                </LinearLayout>
-            </LinearLayout>
+                            <!-- AI 标签 -->
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="AI"
+                                android:textColor="#6366F1"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:background="@drawable/miku_btn_circle"
+                                android:backgroundTint="#E0E7FF"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="2dp" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="0dp"
+                                android:layout_weight="1" />
+
+                            <!-- 复制按钮 -->
+                            <ImageButton
+                                android:id="@+id/btnCopyResponse"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:src="@drawable/ic_copy"
+                                android:background="@drawable/btn_icon_ghost"
+                                android:scaleType="centerInside"
+                                android:padding="5dp"
+                                android:contentDescription="复制"
+                                app:tint="#6366F1" />
+                        </LinearLayout>
+
+                        <!-- 响应文本 -->
+                        <androidx.core.widget.NestedScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:maxHeight="180dp">
+
+                            <TextView
+                                android:id="@+id/textResponse"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textColor="#1F2937"
+                                android:textSize="15sp"
+                                android:lineSpacingExtra="6dp"
+                                android:textIsSelectable="true"
+                                android:gravity="center_horizontal" />
+                        </androidx.core.widget.NestedScrollView>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+            </FrameLayout>
 
             <!-- 加载指示器 - 思考动画 -->
             <LinearLayout
@@ -361,6 +396,19 @@
                     android:inputType="text"
                     android:gravity="center_vertical"
                     android:paddingVertical="0dp" />
+
+                <!-- 粘贴按钮 -->
+                <ImageButton
+                    android:id="@+id/btnPaste"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_paste"
+                    android:background="@drawable/btn_icon_ghost"
+                    android:scaleType="centerInside"
+                    android:padding="8dp"
+                    android:visibility="gone"
+                    android:contentDescription="粘贴" />
 
                 <!-- 语音输入容器 -->
                 <FrameLayout
