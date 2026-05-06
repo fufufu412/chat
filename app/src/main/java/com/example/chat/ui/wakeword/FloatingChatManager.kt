@@ -33,7 +33,6 @@ import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.chat.ChatCoordinator
-import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.media.MediaManager
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -77,7 +76,6 @@ class FloatingChatManager @Inject constructor(
     private val mediaManager: MediaManager,
     private val roleManager: RoleManager,
     private val mcpManager: MCPManager,
-    private val botEmotionManager: BotEmotionManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage
@@ -585,15 +583,68 @@ class FloatingChatManager @Inject constructor(
             captureScreen()
         }
 
+        // 停止共享按钮
+        view.findViewById<ImageButton>(R.id.btnStopShare)?.setOnClickListener {
+            stopScreenShare()
+        }
+
         // 删除图片按钮
         view.findViewById<FrameLayout>(R.id.btnRemoveImage)?.setOnClickListener {
             clearPendingImage()
         }
 
+        // 设置卡片拖动监听
+        setupDraggableCard(view)
+
         // 初始化状态
         updateUI(view, _uiState.value)
 
         return view
+    }
+
+    /**
+     * 设置卡片拖动功能
+     */
+    private fun setupDraggableCard(view: View) {
+        val cardMain = view.findViewById<View>(R.id.cardMain)
+        var isDragging = false
+        var dragStartY = 0f
+        var initialY = 0
+
+        cardMain?.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    isDragging = false
+                    dragStartY = event.rawY
+                    initialY = (floatingView?.layoutParams as? WindowManager.LayoutParams)?.y ?: 0
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaY = (event.rawY - dragStartY).toInt()
+                    if (Math.abs(deltaY) > 10) {
+                        isDragging = true
+                    }
+                    if (isDragging) {
+                        floatingView?.let { fv ->
+                            val params = fv.layoutParams as? WindowManager.LayoutParams
+                            if (params != null) {
+                                params.y = initialY + deltaY
+                                windowManager?.updateViewLayout(fv, params)
+                            }
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!isDragging) {
+                        // 如果不是拖动，传递给子视图处理点击
+                        v.performClick()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     /**
@@ -1199,23 +1250,32 @@ class FloatingChatManager @Inject constructor(
             btnVoice?.setImageResource(R.drawable.ic_mic)
         }
 
-        // 屏幕共享按钮和截屏按钮
+        // 屏幕共享控制区域
         val btnScreenShare = view.findViewById<ImageButton>(R.id.btnScreenShare)
-        val btnScreenshot = view.findViewById<ImageButton>(R.id.btnScreenshot)
+        val screenShareControls = view.findViewById<LinearLayout>(R.id.screenShareControls)
 
         if (state.isScreenSharing) {
-            // 屏幕共享中：隐藏屏幕共享按钮，显示截屏按钮
+            // 屏幕共享中：隐藏屏幕共享按钮，显示控制区域（截屏+停止共享）
             btnScreenShare?.visibility = View.GONE
-            btnScreenshot?.visibility = View.VISIBLE
+            screenShareControls?.visibility = View.VISIBLE
         } else {
-            // 未共享：显示屏幕共享按钮，隐藏截屏按钮
+            // 未共享：显示屏幕共享按钮，隐藏控制区域
             btnScreenShare?.visibility = View.VISIBLE
-            btnScreenshot?.visibility = View.GONE
+            screenShareControls?.visibility = View.GONE
         }
 
-        // 加载指示器
-        val progressLoading = view.findViewById<View>(R.id.progressLoading)
-        progressLoading?.isVisible = state.isLoading
+        // 思考动画容器
+        val thinkingContainer = view.findViewById<LinearLayout>(R.id.thinkingContainer)
+        val textThinking = view.findViewById<TextView>(R.id.textThinking)
+
+        if (state.isLoading || state.isTyping) {
+            thinkingContainer?.visibility = View.VISIBLE
+            textThinking?.text = state.typingMessage.ifBlank { "思考中..." }
+            startThinkingAnimation(view)
+        } else {
+            stopThinkingAnimation(view)
+            thinkingContainer?.visibility = View.GONE
+        }
 
         // 错误处理
         state.error?.let { error ->
@@ -1268,5 +1328,46 @@ class FloatingChatManager @Inject constructor(
                 .withEndAction(onEnd)
                 .start()
         } ?: onEnd()
+    }
+
+    /**
+     * 启动思考动画 - 三个跳动的小点
+     */
+    private fun startThinkingAnimation(view: View) {
+        val dots = listOf(
+            view.findViewById<View>(R.id.dot1),
+            view.findViewById<View>(R.id.dot2),
+            view.findViewById<View>(R.id.dot3)
+        )
+
+        dots.forEachIndexed { index, dot ->
+            dot?.let {
+                // 如果已经有动画在运行，不重复启动
+                if (it.animation == null) {
+                    val animation = ScaleAnimation(
+                        0.5f, 1.2f, 0.5f, 1.2f,
+                        Animation.RELATIVE_TO_SELF, 0.5f,
+                        Animation.RELATIVE_TO_SELF, 0.5f
+                    )
+                    animation.duration = 400
+                    animation.repeatCount = Animation.INFINITE
+                    animation.repeatMode = Animation.REVERSE
+                    animation.startOffset = index * 150L
+                    it.startAnimation(animation)
+                }
+            }
+        }
+    }
+
+    /**
+     * 停止思考动画
+     */
+    private fun stopThinkingAnimation(view: View) {
+        val dots = listOf(
+            view.findViewById<View>(R.id.dot1),
+            view.findViewById<View>(R.id.dot2),
+            view.findViewById<View>(R.id.dot3)
+        )
+        dots.forEach { it?.clearAnimation() }
     }
 }
