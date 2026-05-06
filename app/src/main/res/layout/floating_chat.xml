@@ -163,21 +163,13 @@
                         android:orientation="vertical"
                         android:padding="12dp">
 
-                        <!-- 思考过程区域 -->
+                        <!-- 工具调用卡片列表 -->
                         <LinearLayout
-                            android:id="@+id/thinkingProcessContainer"
+                            android:id="@+id/toolCallsContainer"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <!-- 工具调用列表 -->
-                            <LinearLayout
-                                android:id="@+id/toolCallsContainer"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical" />
-                        </LinearLayout>
+                            android:visibility="gone" />
 
                         <!-- 响应文本 -->
                         <androidx.core.widget.NestedScrollView

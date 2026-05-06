@@ -1296,19 +1296,18 @@ class FloatingChatManager @Inject constructor(
         // 响应文本 - 常驻显示
         val textResponse = view.findViewById<TextView>(R.id.textResponse)
         val thinkingDots = view.findViewById<LinearLayout>(R.id.thinkingDots)
-        val thinkingProcessContainer = view.findViewById<LinearLayout>(R.id.thinkingProcessContainer)
         val toolCallsContainer = view.findViewById<LinearLayout>(R.id.toolCallsContainer)
         val lastBotMessage = state.messages.lastOrNull { it.sender == Sender.BOT }
 
         // 显示文本内容（没有消息时显示空白）
         textResponse?.text = lastBotMessage?.content ?: ""
 
-        // 显示思考过程（工具调用）
+        // 显示思考过程（工具调用卡片）
         if (state.currentToolCalls.isNotEmpty()) {
-            thinkingProcessContainer?.visibility = View.VISIBLE
+            toolCallsContainer?.visibility = View.VISIBLE
             updateToolCallsUI(toolCallsContainer, state.currentToolCalls)
         } else {
-            thinkingProcessContainer?.visibility = View.GONE
+            toolCallsContainer?.visibility = View.GONE
             toolCallsContainer?.removeAllViews()
         }
 
@@ -1387,25 +1386,18 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 创建工具调用视图
+     * 创建工具调用视图 - 卡片样式
      */
     private fun createToolCallView(container: LinearLayout, toolCall: FloatingToolCallInfo): View {
-        return LinearLayout(container.context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 8, 0, 8)
+        return androidx.cardview.widget.CardView(container.context).apply {
+            radius = 12f
+            cardElevation = 0f
+            setCardBackgroundColor(android.graphics.Color.parseColor("#E8EEFF"))
+            useCompatPadding = true
+            setContentPadding(12, 10, 12, 10)
 
-            // 工具名称行
-            val headerView = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-
-                // 加载指示器
-                val loadingIndicator = TextView(context).apply {
-                    text = if (toolCall.isLoading) "⏳" else if (toolCall.error != null) "❌" else "✅"
-                    textSize = 12f
-                    setPadding(0, 0, 8, 0)
-                }
-                addView(loadingIndicator)
+            val contentLayout = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
 
                 // 工具名称
                 val nameView = TextView(context).apply {
@@ -1415,35 +1407,46 @@ class FloatingChatManager @Inject constructor(
                     setTypeface(null, android.graphics.Typeface.BOLD)
                 }
                 addView(nameView)
-            }
-            addView(headerView)
 
-            // 参数（如果有且简短）
-            if (toolCall.arguments.isNotBlank() && toolCall.arguments.length < 100) {
-                val argsView = TextView(context).apply {
-                    text = "参数: ${toolCall.arguments}"
-                    textSize = 11f
-                    setTextColor(android.graphics.Color.parseColor("#6B7280"))
-                    setPadding(16, 2, 0, 0)
+                // 参数（如果有且简短）
+                if (toolCall.arguments.isNotBlank() && toolCall.arguments.length < 100) {
+                    val argsView = TextView(context).apply {
+                        text = toolCall.arguments
+                        textSize = 12f
+                        setTextColor(android.graphics.Color.parseColor("#6B7280"))
+                        setPadding(0, 4, 0, 0)
+                    }
+                    addView(argsView)
                 }
-                addView(argsView)
-            }
 
-            // 结果（如果有）
-            if (toolCall.result != null && !toolCall.isLoading) {
-                val resultText = if (toolCall.result.length > 150) {
-                    toolCall.result.take(150) + "..."
-                } else {
-                    toolCall.result
+                // 结果（如果有）
+                if (toolCall.result != null && !toolCall.isLoading) {
+                    val resultText = if (toolCall.result.length > 150) {
+                        toolCall.result.take(150) + "..."
+                    } else {
+                        toolCall.result
+                    }
+                    val resultView = TextView(context).apply {
+                        text = resultText
+                        textSize = 12f
+                        setTextColor(android.graphics.Color.parseColor(if (toolCall.error != null) "#EF4444" else "#374151"))
+                        setPadding(0, 6, 0, 0)
+                    }
+                    addView(resultView)
                 }
-                val resultView = TextView(context).apply {
-                    text = if (toolCall.error != null) "错误: $resultText" else "结果: $resultText"
-                    textSize = 11f
-                    setTextColor(android.graphics.Color.parseColor(if (toolCall.error != null) "#EF4444" else "#10B981"))
-                    setPadding(16, 2, 0, 0)
+
+                // 加载中状态
+                if (toolCall.isLoading) {
+                    val loadingView = TextView(context).apply {
+                        text = "执行中..."
+                        textSize = 12f
+                        setTextColor(android.graphics.Color.parseColor("#9CA3AF"))
+                        setPadding(0, 4, 0, 0)
+                    }
+                    addView(loadingView)
                 }
-                addView(resultView)
             }
+            addView(contentLayout)
         }
     }
 
