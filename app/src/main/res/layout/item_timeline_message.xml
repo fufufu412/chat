@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 时间线消息项 - 终端风格 -->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="4dp">
+
+    <!-- 用户消息 - 右对齐 -->
+    <LinearLayout
+        android:id="@+id/userMessageContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/textUserMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="260dp"
+            android:background="@drawable/timeline_user_bubble"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:textColor="#374151"
+            android:textSize="14sp"
+            android:lineSpacingExtra="4dp"
+            tools:text="打开微信" />
+
+        <!-- 用户图片 -->
+        <ImageView
+            android:id="@+id/imageUserAttachment"
+            android:layout_width="120dp"
+            android:layout_height="80dp"
+            android:layout_marginTop="4dp"
+            android:scaleType="centerCrop"
+            android:background="@drawable/image_preview_bg"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- AI 消息 - 左对齐，无气泡 -->
+    <LinearLayout
+        android:id="@+id/assistantMessageContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/textAssistantMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="280dp"
+            android:textColor="#1F2937"
+            android:textSize="14sp"
+            android:lineSpacingExtra="4dp"
+            android:fontFamily="sans-serif"
+            tools:text="好的，我来帮你打开微信。" />
+    </LinearLayout>
+
+    <!-- 工具调用日志 - 终端风格 -->
+    <LinearLayout
+        android:id="@+id/toolCallContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <!-- 工具名称行 -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <!-- 箭头 -->
+            <TextView
+                android:id="@+id/textToolArrow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="→"
+                android:textColor="#6366F1"
+                android:textSize="13sp"
+                android:fontFamily="monospace"
+                android:textStyle="bold" />
+
+            <!-- 工具名称 -->
+            <TextView
+                android:id="@+id/textToolName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:textColor="#374151"
+                android:textSize="13sp"
+                android:fontFamily="monospace"
+                tools:text="open_app" />
+        </LinearLayout>
+
+        <!-- 参数列表 -->
+        <LinearLayout
+            android:id="@+id/containerArguments"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="2dp"
+            android:orientation="vertical" />
+
+        <!-- 结果行 -->
+        <LinearLayout
+            android:id="@+id/containerResult"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone">
+
+            <!-- 状态图标 -->
+            <TextView
+                android:id="@+id/textToolStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="✓"
+                android:textColor="#10B981"
+                android:textSize="12sp"
+                android:fontFamily="monospace" />
+
+            <!-- 结果文本 -->
+            <TextView
+                android:id="@+id/textToolResult"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:textColor="#6B7280"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                tools:text="success (1.2s)" />
+        </LinearLayout>
+
+        <!-- 运行中指示器 -->
+        <LinearLayout
+            android:id="@+id/containerRunning"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="..."
+                android:textColor="#6366F1"
+                android:textSize="12sp"
+                android:fontFamily="monospace" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 思考指示器 -->
+    <LinearLayout
+        android:id="@+id/thinkingContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <!-- 动画点 -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/dot1"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:background="@drawable/thinking_dot" />
+
+            <View
+                android:id="@+id/dot2"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/thinking_dot" />
+
+            <View
+                android:id="@+id/dot3"
+                android:layout_width="4dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/thinking_dot" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/textThinking"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="思考中"
+            android:textColor="#6366F1"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 极简风格 AI 执行面板 - 终端风格 -->
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/rootContainer"
+    android:layout_width="320dp"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top|center_horizontal">
+
+    <!-- 主容器 - 毛玻璃效果 -->
+    <LinearLayout
+        android:id="@+id/containerMain"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/floating_panel_bg"
+        android:elevation="8dp">
+
+        <!-- 顶部栏 - 极简设计 -->
+        <LinearLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp">
+
+            <!-- 头像 -->
+            <ImageView
+                android:id="@+id/imageAvatar"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/default_avatar"
+                android:scaleType="centerCrop"
+                android:background="@drawable/avatar_circle_bg" />
+
+            <!-- 名称和状态 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="10dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/textName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="yuzuki"
+                    android:textColor="#1F2937"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:fontFamily="sans-serif-medium" />
+
+                <TextView
+                    android:id="@+id/textStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="在线"
+                    android:textColor="#10B981"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- 最小化按钮 -->
+            <ImageButton
+                android:id="@+id/btnMinimize"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_minimize"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="8dp"
+                android:contentDescription="最小化"
+                app:tint="#6B7280" />
+
+            <!-- 关闭按钮 -->
+            <ImageButton
+                android:id="@+id/btnClose"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_close"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="8dp"
+                android:contentDescription="关闭"
+                app:tint="#9CA3AF" />
+        </LinearLayout>
+
+        <!-- 分隔线 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:background="#E5E7EB" />
+
+        <!-- 时间线区域 - 可滚动 -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerTimeline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxHeight="280dp"
+            android:overScrollMode="never"
+            android:clipToPadding="false"
+            android:paddingVertical="8dp"
+            tools:listitem="@layout/item_timeline_message" />
+
+        <!-- 图片预览区域 -->
+        <FrameLayout
+            android:id="@+id/imagePreviewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/imagePreview"
+                android:layout_width="80dp"
+                android:layout_height="80dp"
+                android:scaleType="centerCrop"
+                android:background="@drawable/image_preview_bg" />
+
+            <ImageButton
+                android:id="@+id/btnRemoveImage"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="top|end"
+                android:src="@drawable/ic_close"
+                android:background="@drawable/btn_remove_image_bg"
+                android:scaleType="centerInside"
+                android:padding="4dp"
+                app:tint="@color/white" />
+        </FrameLayout>
+
+        <!-- 输入栏 - 底部浮动 -->
+        <LinearLayout
+            android:id="@+id/inputBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:background="@drawable/floating_input_bar_bg"
+            android:padding="8dp">
+
+            <!-- 添加按钮 -->
+            <ImageButton
+                android:id="@+id/btnAdd"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_add"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:contentDescription="添加" />
+
+            <!-- 屏幕共享按钮 -->
+            <ImageButton
+                android:id="@+id/btnScreenShare"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_screen_share"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:contentDescription="屏幕共享" />
+
+            <!-- 截屏按钮 -->
+            <ImageButton
+                android:id="@+id/btnScreenshot"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_scissors"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:visibility="gone"
+                android:contentDescription="截屏" />
+
+            <!-- 语音按钮 -->
+            <ImageButton
+                android:id="@+id/btnVoice"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_mic"
+                android:background="@drawable/btn_icon_ghost"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:contentDescription="语音" />
+
+            <!-- 输入框 -->
+            <EditText
+                android:id="@+id/editTextInput"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="4dp"
+                android:background="@drawable/floating_input_field_bg"
+                android:hint="输入消息..."
+                android:textColor="#1F2937"
+                android:textColorHint="#9CA3AF"
+                android:textSize="14sp"
+                android:maxLines="2"
+                android:imeOptions="actionSend"
+                android:inputType="text"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp" />
+
+            <!-- 发送按钮 -->
+            <ImageButton
+                android:id="@+id/btnSend"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:src="@drawable/ic_send"
+                android:background="@drawable/btn_send_bg"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:enabled="false"
+                android:alpha="0.5"
+                android:contentDescription="发送"
+                app:tint="@color/white" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>

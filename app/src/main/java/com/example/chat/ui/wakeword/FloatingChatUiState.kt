@@ -22,6 +22,8 @@ data class FloatingChatUiState(
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),
     // 消息历史（内存中，不持久化）
     val messages: List<FloatingChatMessage> = emptyList(),
+    // 时间线项目 - 新的渲染模型
+    val timelineItems: List<TimelineItem> = emptyList(),
     // 待发送的图片 URI
     val pendingImageUri: String? = null,
     // 屏幕共享状态
@@ -29,8 +31,19 @@ data class FloatingChatUiState(
     // 工具调用信息
     val currentToolCalls: List<FloatingToolCallInfo> = emptyList(),
     // 当前意图
-    val currentIntent: String? = null
+    val currentIntent: String? = null,
+    // AI 状态
+    val aiStatus: AiStatus = AiStatus.IDLE
 )
+
+/**
+ * AI 状态枚举
+ */
+enum class AiStatus {
+    IDLE,       // 在线
+    THINKING,   // 思考中
+    EXECUTING   // 执行中
+}
 
 /**
  * 工具调用信息

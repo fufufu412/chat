@@ -1,21 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 最小化悬浮窗 - 头像气泡 -->
+<!-- 最小化悬浮窗 - 头像气泡带发光环 -->
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootContainer"
-    android:layout_width="64dp"
-    android:layout_height="64dp"
-    android:background="@drawable/floating_avatar_bg">
+    android:layout_width="72dp"
+    android:layout_height="72dp">
 
-    <!-- 头像 -->
-    <ImageView
-        android:id="@+id/imageAvatar"
+    <!-- 发光环背景 -->
+    <View
+        android:id="@+id/viewGlowRing"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:background="@drawable/floating_glow_ring"
+        android:visibility="gone" />
+
+    <!-- 头像容器 -->
+    <FrameLayout
         android:layout_width="56dp"
         android:layout_height="56dp"
-        android:layout_gravity="center"
-        android:src="@drawable/default_avatar"
-        android:scaleType="centerCrop"
-        android:background="@drawable/avatar_circle_bg" />
+        android:layout_gravity="center">
+
+        <!-- 头像 -->
+        <ImageView
+            android:id="@+id/imageAvatar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:src="@drawable/default_avatar"
+            android:scaleType="centerCrop"
+            android:background="@drawable/avatar_circle_bg" />
+
+        <!-- 在线状态点 -->
+        <View
+            android:id="@+id/viewOnlineDot"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/online_dot_green" />
+    </FrameLayout>
 
 </FrameLayout>
