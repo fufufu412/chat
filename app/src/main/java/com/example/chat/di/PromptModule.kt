@@ -1,6 +1,7 @@
 package com.example.chat.di
 
 import android.content.Context
+import com.example.chat.core.prompt.PromptRenderCache
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.prompt.PromptTemplateEngine
 import com.example.chat.core.prompt.PromptTemplateLoader
@@ -43,11 +44,18 @@ object PromptModule {
 
     @Provides
     @Singleton
+    fun providePromptRenderCache(): PromptRenderCache {
+        return PromptRenderCache()
+    }
+
+    @Provides
+    @Singleton
     fun providePromptRuntime(
         templateLoader: PromptTemplateLoader,
         templateEngine: PromptTemplateEngine,
-        variableResolver: PromptVariableResolver
+        variableResolver: PromptVariableResolver,
+        renderCache: PromptRenderCache
     ): PromptRuntime {
-        return PromptRuntime(templateLoader, templateEngine, variableResolver)
+        return PromptRuntime(templateLoader, templateEngine, variableResolver, renderCache)
     }
 }

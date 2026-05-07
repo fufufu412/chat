@@ -13,6 +13,7 @@ import javax.inject.Singleton
  * - 模板加载
  * - 变量解析
  * - 模板渲染
+ * - 渲染缓存
  *
  * 支持自动初始化：首次使用时自动加载模板
  */
@@ -20,7 +21,8 @@ import javax.inject.Singleton
 class PromptRuntime @Inject constructor(
     private val templateLoader: PromptTemplateLoader,
     private val templateEngine: PromptTemplateEngine,
-    private val variableResolver: PromptVariableResolver
+    private val variableResolver: PromptVariableResolver,
+    private val renderCache: PromptRenderCache
 ) {
     companion object {
         private const val TAG = "PromptRuntime"
@@ -40,6 +42,12 @@ class PromptRuntime @Inject constructor(
         const val CHAT_EXAMPLES = "chat_examples"
         const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
         const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
+
+        // 静态子模板（不依赖动态变量，可跨会话缓存）
+        val STATIC_TEMPLATES = setOf(
+            CHAT_STYLE_GUIDANCE,
+            CHAT_PRONOUN_GUIDANCE
+        )
     }
 
     // 初始化状态
@@ -60,10 +68,36 @@ class PromptRuntime @Inject constructor(
             val result = templateLoader.initialize()
             if (result.isSuccess) {
                 initialized = true
+                // 预热静态模板缓存
+                warmupStaticCache()
                 Log.i(TAG, "Prompt Runtime initialized: ${templateLoader.getStats()}")
             }
             result
         }
+    }
+
+    /**
+     * 预热静态模板缓存
+     */
+    private fun warmupStaticCache() {
+        STATIC_TEMPLATES.forEach { templateId ->
+            val template = templateLoader.getTemplate(templateId) ?: return@forEach
+            // 静态模板使用空上下文渲染
+            val result = templateEngine.render(template, emptyMap())
+            if (result.success) {
+                renderCache.putStatic(templateId, result.result)
+                Log.d(TAG, "Warmed up static cache: $templateId")
+            }
+        }
+    }
+
+    /**
+     * 开始新会话
+     * 清除上一会话的动态缓存，保留静态缓存
+     */
+    fun startNewSession(sessionId: String) {
+        renderCache.startNewSession(sessionId)
+        Log.d(TAG, "Started new session: $sessionId")
     }
 
     /**
@@ -130,25 +164,45 @@ class PromptRuntime @Inject constructor(
         templateId: String,
         context: Map<String, Any>
     ): RenderResult {
-        ensureInitializedSync()
-        val template = templateLoader.getTemplate(templateId)
-            ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
-
-        return templateEngine.render(template, context)
+        return render(templateId, context)
     }
 
     /**
-     * 使用自定义模板渲染
+     * 使用自定义模板渲染（带缓存）
      */
     fun render(
         templateId: String,
         context: Map<String, Any>
     ): RenderResult {
         ensureInitializedSync()
+
+        // 1. 检查静态缓存
+        if (templateId in STATIC_TEMPLATES) {
+            val staticResult = renderCache.getStatic(templateId)
+            if (staticResult != null) {
+                Log.v(TAG, "Using static cache for: $templateId")
+                return RenderResult(true, staticResult)
+            }
+        }
+
+        // 2. 检查动态缓存
+        val cachedResult = renderCache.get(templateId, context)
+        if (cachedResult != null) {
+            return RenderResult(true, cachedResult)
+        }
+
+        // 3. 执行渲染
         val template = templateLoader.getTemplate(templateId)
             ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
 
-        return templateEngine.render(template, context)
+        val result = templateEngine.render(template, context)
+
+        // 4. 缓存成功结果
+        if (result.success && templateId !in STATIC_TEMPLATES) {
+            renderCache.put(templateId, context, result.result)
+        }
+
+        return result
     }
 
     /**
@@ -190,16 +244,33 @@ class PromptRuntime @Inject constructor(
     suspend fun reload(): Result<Unit> {
         return templateLoader.reload().also {
             if (it.isSuccess) {
+                // 重新预热静态缓存
+                warmupStaticCache()
                 Log.i(TAG, "Prompt Runtime reloaded: ${templateLoader.getStats()}")
             }
         }
     }
 
     /**
-     * 获取统计信息
+     * 获取模板统计信息
      */
     fun getStats(): TemplateStats {
         return templateLoader.getStats()
+    }
+
+    /**
+     * 获取缓存统计信息
+     */
+    fun getCacheStats(): CacheStats {
+        return renderCache.getStats()
+    }
+
+    /**
+     * 清除渲染缓存
+     */
+    fun clearCache() {
+        renderCache.clear()
+        Log.i(TAG, "Render cache cleared")
     }
 
     /**
@@ -257,7 +328,7 @@ class PromptRuntime @Inject constructor(
             sections["examplesSection"] = examplesResult.result
         }
 
-        // 6. 渲染代词语义说明部分
+        // 6. 渲染代词语义说明部分（静态缓存）
         val pronounResult = render(CHAT_PRONOUN_GUIDANCE, context.toPronounContext())
         if (pronounResult.success) {
             sections["pronounGuidanceSection"] = pronounResult.result
@@ -265,7 +336,7 @@ class PromptRuntime @Inject constructor(
             errors.addAll(pronounResult.errors)
         }
 
-        // 7. 渲染对话风格指导部分
+        // 7. 渲染对话风格指导部分（静态缓存）
         val styleResult = render(CHAT_STYLE_GUIDANCE, emptyMap())
         if (styleResult.success) {
             sections["styleGuidanceSection"] = styleResult.result
@@ -286,11 +357,7 @@ class PromptRuntime @Inject constructor(
      * 渲染单个子模板
      */
     fun renderSubTemplate(templateId: String, context: Map<String, Any>): RenderResult {
-        ensureInitializedSync()
-        val template = templateLoader.getTemplate(templateId)
-            ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
-
-        return templateEngine.render(template, context)
+        return render(templateId, context)
     }
 }
 
