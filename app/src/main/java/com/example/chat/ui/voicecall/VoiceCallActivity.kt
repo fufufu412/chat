@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.example.chat.R
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.message.MessageManager
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.session.SessionManager
 import com.example.chat.databinding.ActivityVoiceCallBinding
@@ -27,6 +29,10 @@ import com.example.chat.infra.realtime.DoubaoRealtimeVoiceService
 import com.example.chat.infra.realtime.RealtimeState
 import com.example.chat.infra.realtime.RealtimeVoiceConfig
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.VoiceCallCaller
+import com.example.chat.ui.chat.VoiceCallMetadata
+import com.example.chat.ui.chat.VoiceCallStatus
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,6 +73,9 @@ class VoiceCallActivity : AppCompatActivity() {
 
     @Inject
     lateinit var secureStorage: SecureStorage
+
+    @Inject
+    lateinit var messageManager: MessageManager
 
     private var currentRole: BotRole? = null
 
@@ -405,9 +414,67 @@ class VoiceCallActivity : AppCompatActivity() {
         stopAvatarAnimation()
         realtimeVoiceService.disconnect()
 
+        // 保存通话记录到数据库
+        saveVoiceCallRecord()
+
         lifecycleScope.launch {
             delay(500)
             finish()
+        }
+    }
+
+    /**
+     * 保存语音通话记录到数据库
+     */
+    private fun saveVoiceCallRecord() {
+        val sessionId = sessionManager.getCurrentSessionId()
+        if (sessionId.isNullOrEmpty()) {
+            Log.w(TAG, "Session ID 为空，跳过保存通话记录")
+            return
+        }
+
+        val messageId = "call_${System.currentTimeMillis()}"
+        val callEndTime = System.currentTimeMillis()
+
+        // 根据通话时长判断状态
+        val status = when {
+            durationSeconds == 0 -> VoiceCallStatus.CANCELLED
+            durationSeconds < 3 -> VoiceCallStatus.MISSED
+            else -> VoiceCallStatus.COMPLETED
+        }
+
+        // 格式化通话内容
+        val content = when (status) {
+            VoiceCallStatus.COMPLETED -> {
+                val minutes = durationSeconds / 60
+                val seconds = durationSeconds % 60
+                if (minutes > 0) "通话 ${minutes}分${seconds}秒"
+                else "通话 ${seconds}秒"
+            }
+            VoiceCallStatus.CANCELLED -> "通话已取消"
+            VoiceCallStatus.MISSED -> "未接来电"
+        }
+
+        val message = ChatUiMessage(
+            id = messageId,
+            sender = Sender.USER,  // 用户发起通话
+            type = "VOICE_CALL",
+            content = content,
+            timestamp = callEndTime,
+            voiceCallMetadata = VoiceCallMetadata(
+                durationSeconds = durationSeconds,
+                status = status,
+                caller = VoiceCallCaller.USER
+            )
+        )
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                messageManager.saveMessage(message, sessionId)
+                Log.i(TAG, "通话记录已保存: duration=${durationSeconds}s, status=$status")
+            } catch (e: Exception) {
+                Log.e(TAG, "保存通话记录失败: ${e.message}")
+            }
         }
     }
 

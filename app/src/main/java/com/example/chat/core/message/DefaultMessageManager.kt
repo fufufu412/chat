@@ -7,6 +7,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageEntity
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.VoiceCallMetadata
 import com.google.gson.Gson
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,6 +54,12 @@ class DefaultMessageManager @Inject constructor(
                 metadataMap["quotedIsImage"] = if (quoted.isImage) "true" else "false"
                 quoted.imageUrl?.let { metadataMap["quotedImageUrl"] = it }
                 quoted.imageBase64?.let { metadataMap["quotedImageBase64"] = it }
+            }
+            // 保存语音通话元数据
+            message.voiceCallMetadata?.let { callMeta ->
+                metadataMap["voiceCallDuration"] = callMeta.durationSeconds.toString()
+                metadataMap["voiceCallStatus"] = callMeta.status.name
+                metadataMap["voiceCallCaller"] = callMeta.caller.name
             }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)

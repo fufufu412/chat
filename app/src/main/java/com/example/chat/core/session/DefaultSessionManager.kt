@@ -11,6 +11,9 @@ import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import com.example.chat.ui.chat.VoiceCallCaller
+import com.example.chat.ui.chat.VoiceCallMetadata
+import com.example.chat.ui.chat.VoiceCallStatus
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +129,7 @@ class DefaultSessionManager @Inject constructor(
             entities.map { entity ->
                 val metadata = extractMetadataFromJson(entity.metadataJson)
                 val quotedMessage = extractQuotedMessage(metadata)
+                val voiceCallMetadata = extractVoiceCallMetadata(entity.type, metadata)
                 ChatUiMessage(
                     id = entity.id,
                     sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
@@ -136,10 +140,32 @@ class DefaultSessionManager @Inject constructor(
                     localImageUri = metadata["localImageUri"],
                     hideTextInBubble = metadata["hideTextInBubble"] == "true",
                     quotedMessage = quotedMessage,
-                    logMessageId = metadata["logMessageId"]  // 读取 logMessageId 用于日志关联
+                    logMessageId = metadata["logMessageId"],  // 读取 logMessageId 用于日志关联
+                    voiceCallMetadata = voiceCallMetadata
                 )
             }
         }
+    }
+
+    /**
+     * 从元数据中提取语音通话元数据
+     */
+    private fun extractVoiceCallMetadata(type: String, metadata: Map<String, String>): VoiceCallMetadata? {
+        if (type != "VOICE_CALL") return null
+
+        val durationSeconds = metadata["voiceCallDuration"]?.toIntOrNull() ?: 0
+        val status = metadata["voiceCallStatus"]?.let {
+            try { VoiceCallStatus.valueOf(it) } catch (e: Exception) { VoiceCallStatus.COMPLETED }
+        } ?: VoiceCallStatus.COMPLETED
+        val caller = metadata["voiceCallCaller"]?.let {
+            try { VoiceCallCaller.valueOf(it) } catch (e: Exception) { VoiceCallCaller.USER }
+        } ?: VoiceCallCaller.USER
+
+        return VoiceCallMetadata(
+            durationSeconds = durationSeconds,
+            status = status,
+            caller = caller
+        )
     }
 
     /**

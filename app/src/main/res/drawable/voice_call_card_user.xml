@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 语音通话记录卡片 - 用户侧，莫兰迪绿色 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#E8F0E0" />
+    <stroke
+        android:width="0.5dp"
+        android:color="#C8D5B8" />
+    <corners android:radius="14dp" />
+</shape>

@@ -22,6 +22,7 @@ import com.example.chat.databinding.ItemMessageBotBinding
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.databinding.ItemMessageUserBinding
 import com.example.chat.databinding.ItemMessageImageGenLoadingBinding
+import com.example.chat.databinding.ItemMessageVoiceCallBinding
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -270,6 +271,8 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_BOT = 1
         private const val VIEW_TYPE_TYPING = 2
         private const val VIEW_TYPE_IMAGE_GEN_LOADING = 3
+        private const val VIEW_TYPE_VOICE_CALL_USER = 4
+        private const val VIEW_TYPE_VOICE_CALL_BOT = 5
 
         /**
          * Static timestamp formatter accessible from ViewHolders
@@ -306,6 +309,8 @@ class ChatMessageAdapter(
         val message = getItem(position)
         return when {
             message.type == "IMAGE_GEN_LOADING" -> VIEW_TYPE_IMAGE_GEN_LOADING
+            message.type == "VOICE_CALL" && message.sender == Sender.USER -> VIEW_TYPE_VOICE_CALL_USER
+            message.type == "VOICE_CALL" && message.sender == Sender.BOT -> VIEW_TYPE_VOICE_CALL_BOT
             message.sender == Sender.USER -> VIEW_TYPE_USER
             message.sender == Sender.BOT -> VIEW_TYPE_BOT
             message.sender == Sender.TYPING -> VIEW_TYPE_TYPING
@@ -339,6 +344,22 @@ class ChatMessageAdapter(
                 )
                 ImageGenLoadingViewHolder(binding)
             }
+            VIEW_TYPE_VOICE_CALL_USER -> {
+                val binding = ItemMessageVoiceCallBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                VoiceCallMessageViewHolder(binding, isUser = true)
+            }
+            VIEW_TYPE_VOICE_CALL_BOT -> {
+                val binding = ItemMessageVoiceCallBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                VoiceCallMessageViewHolder(binding, isUser = false)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -359,6 +380,7 @@ class ChatMessageAdapter(
             is BotMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
             is TypingMessageViewHolder -> holder.bind(message)
             is ImageGenLoadingViewHolder -> holder.bind(message)
+            is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp)
         }
     }
 
@@ -752,6 +774,84 @@ class ChatMessageAdapter(
 
         fun unbind() {
             ThinkingAnimationHelper.stopAnimation(binding.imageThinkingAnimation)
+        }
+    }
+
+    /**
+     * 语音通话记录 ViewHolder
+     */
+    class VoiceCallMessageViewHolder(
+        private val binding: ItemMessageVoiceCallBinding,
+        private val isUser: Boolean
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean) {
+            val metadata = message.voiceCallMetadata ?: return
+
+            // 显示/隐藏对应的卡片
+            if (isUser) {
+                binding.callCardUser.visibility = View.VISIBLE
+                binding.callCardBot.visibility = View.GONE
+                bindUserCard(metadata)
+            } else {
+                binding.callCardUser.visibility = View.GONE
+                binding.callCardBot.visibility = View.VISIBLE
+                bindBotCard(metadata)
+            }
+
+            // 时间戳
+            binding.textTime.isVisible = showTimestamp
+            if (showTimestamp) {
+                binding.textTime.text = formatTimestampStatic(message.timestamp)
+            }
+        }
+
+        private fun bindUserCard(metadata: VoiceCallMetadata) {
+            // 通话时长格式化
+            val duration = metadata.durationSeconds
+            val minutes = duration / 60
+            val seconds = duration % 60
+            binding.textCallDuration.text = String.format("%02d:%02d", minutes, seconds)
+
+            // 状态图标和文字
+            when (metadata.status) {
+                VoiceCallStatus.COMPLETED -> {
+                    binding.imageCallIcon.setImageResource(R.drawable.ic_phone_completed)
+                    binding.textCallStatus.text = "通话结束"
+                }
+                VoiceCallStatus.CANCELLED -> {
+                    binding.imageCallIcon.setImageResource(R.drawable.ic_phone_cancelled)
+                    binding.textCallStatus.text = "已取消"
+                }
+                VoiceCallStatus.MISSED -> {
+                    binding.imageCallIcon.setImageResource(R.drawable.ic_phone_missed)
+                    binding.textCallStatus.text = "未接听"
+                }
+            }
+        }
+
+        private fun bindBotCard(metadata: VoiceCallMetadata) {
+            // 通话时长格式化
+            val duration = metadata.durationSeconds
+            val minutes = duration / 60
+            val seconds = duration % 60
+            binding.textCallDurationBot.text = String.format("%02d:%02d", minutes, seconds)
+
+            // 状态图标和文字
+            when (metadata.status) {
+                VoiceCallStatus.COMPLETED -> {
+                    binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_completed)
+                    binding.textCallStatusBot.text = "通话结束"
+                }
+                VoiceCallStatus.CANCELLED -> {
+                    binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_cancelled)
+                    binding.textCallStatusBot.text = "已取消"
+                }
+                VoiceCallStatus.MISSED -> {
+                    binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_missed)
+                    binding.textCallStatusBot.text = "未接听"
+                }
+            }
         }
     }
 

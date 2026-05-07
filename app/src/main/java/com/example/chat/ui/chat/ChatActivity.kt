@@ -381,6 +381,12 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
         }
 
+        // Back button - return to role config activity
+        binding.btnBack.setOnClickListener {
+            startActivity(android.content.Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
+            finish()
+        }
+
         // Role settings button - configure realtime voice for current role
         binding.btnRoleSettings.setOnClickListener {
             showRoleRealtimeVoiceDialog()

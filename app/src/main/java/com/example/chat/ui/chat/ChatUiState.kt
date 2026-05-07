@@ -48,6 +48,32 @@ data class QuotedMessage(
 )
 
 /**
+ * 语音通话状态
+ */
+enum class VoiceCallStatus {
+    COMPLETED,   // 已完成
+    CANCELLED,   // 已取消
+    MISSED       // 未接听
+}
+
+/**
+ * 语音通话发起方
+ */
+enum class VoiceCallCaller {
+    USER,   // 用户发起
+    BOT     // AI 发起（预留）
+}
+
+/**
+ * 语音通话记录元数据
+ */
+data class VoiceCallMetadata(
+    val durationSeconds: Int,        // 通话时长（秒）
+    val status: VoiceCallStatus,     // 通话状态
+    val caller: VoiceCallCaller      // 发起方
+)
+
+/**
  * MCP Tool Call Info for UI display
  * @param resultTimestamp 结果设置的时间戳，用于判断是否过期
  */
@@ -67,7 +93,7 @@ data class ToolCallInfo(
 data class ChatUiMessage(
     val id: String,
     val sender: Sender,
-    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI
+    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL
     val content: String,
     val timestamp: Long,
     val intent: IntentType? = null,
@@ -76,7 +102,8 @@ data class ChatUiMessage(
     val emojis: List<String>? = null,
     val hideTextInBubble: Boolean = false,  // 表情包消息时隐藏气泡中的文本，只显示图片
     val quotedMessage: QuotedMessage? = null,  // 引用的消息（显示在气泡上方）
-    val logMessageId: String? = null   // 用于关联日志的消息ID（MultiModalResponse拆分的消息共享同一个logMessageId）
+    val logMessageId: String? = null,   // 用于关联日志的消息ID（MultiModalResponse拆分的消息共享同一个logMessageId）
+    val voiceCallMetadata: VoiceCallMetadata? = null  // 语音通话记录元数据
 )
 
 /**
