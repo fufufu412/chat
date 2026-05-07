@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 语音通话记录消息 - 莫兰迪风格 -->
+<!-- 语音通话记录消息 - 精致莫兰迪风格 -->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="8dp">
+    android:paddingVertical="10dp">
 
     <!-- 时间戳 -->
     <TextView
@@ -29,111 +29,195 @@
         tools:visibility="visible" />
 
     <!-- 用户通话记录 - 右对齐 -->
-    <androidx.constraintlayout.widget.ConstraintLayout
+    <LinearLayout
         android:id="@+id/callCardUser"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/voice_call_card_user"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:layout_marginTop="8dp"
+        android:gravity="end|center_vertical"
+        android:orientation="horizontal"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintWidth_max="180dp">
+        app:layout_constraintTop_toBottomOf="@id/textTime">
 
-        <!-- 电话图标 -->
-        <ImageView
-            android:id="@+id/imageCallIcon"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:src="@drawable/ic_phone"
-            app:tint="#6B7A62"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:ignore="ContentDescription" />
-
-        <!-- 通话时长 -->
-        <TextView
-            android:id="@+id/textCallDuration"
-            android:layout_width="wrap_content"
+        <!-- 通话卡片 - 固定宽度 -->
+        <LinearLayout
+            android:layout_width="165dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="#3D3D3D"
-            android:textSize="14sp"
-            app:layout_constraintBottom_toBottomOf="@id/imageCallIcon"
-            app:layout_constraintStart_toEndOf="@id/imageCallIcon"
-            app:layout_constraintTop_toTopOf="@id/imageCallIcon"
-            tools:text="03:24" />
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/miku_bubble_user"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
 
-        <!-- 状态文字 -->
-        <TextView
-            android:id="@+id/textCallStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="sans-serif"
-            android:textColor="#8A8A8A"
-            android:textSize="11sp"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/imageCallIcon"
-            tools:text="通话结束" />
+            <!-- 电话图标容器 - 带圆形背景 -->
+            <FrameLayout
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/voice_call_icon_bg_user">
 
-    </androidx.constraintlayout.widget.ConstraintLayout>
+                <ImageView
+                    android:id="@+id/imageCallIcon"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_phone"
+                    app:tint="#5A6B52"
+                    tools:ignore="ContentDescription" />
+            </FrameLayout>
+
+            <!-- 通话时长 -->
+            <TextView
+                android:id="@+id/textCallDuration"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:letterSpacing="0.02"
+                android:textColor="#3D4A35"
+                android:textSize="15sp"
+                tools:text="03:24" />
+
+            <!-- 分隔点 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="·"
+                android:textColor="#9CAF88"
+                android:textSize="12sp" />
+
+            <!-- 状态文字 - 固定宽度 -->
+            <TextView
+                android:id="@+id/textCallStatus"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.01"
+                android:textColor="#6B7A62"
+                android:textSize="12sp"
+                tools:text="通话结束" />
+
+        </LinearLayout>
+
+        <!-- 用户头像容器 -->
+        <FrameLayout
+            android:id="@+id/userAvatarContainer"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/miku_avatar_modern">
+
+            <ImageView
+                android:id="@+id/imageUserAvatar"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                tools:ignore="ContentDescription"
+                tools:src="@drawable/default_avatar"
+                tools:visibility="visible" />
+        </FrameLayout>
+
+    </LinearLayout>
 
     <!-- Bot 通话记录 - 左对齐 -->
-    <androidx.constraintlayout.widget.ConstraintLayout
+    <LinearLayout
         android:id="@+id/callCardBot"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/voice_call_card_bot"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:layout_marginTop="8dp"
+        android:gravity="start|center_vertical"
+        android:orientation="horizontal"
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintWidth_max="180dp"
         tools:visibility="visible">
 
-        <!-- 电话图标 -->
-        <ImageView
-            android:id="@+id/imageCallIconBot"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:src="@drawable/ic_phone"
-            app:tint="#8B9A82"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:ignore="ContentDescription" />
+        <!-- Bot头像容器 -->
+        <FrameLayout
+            android:id="@+id/botAvatarContainer"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/miku_avatar_modern">
 
-        <!-- 通话时长 -->
-        <TextView
-            android:id="@+id/textCallDurationBot"
-            android:layout_width="wrap_content"
+            <ImageView
+                android:id="@+id/imageBotAvatar"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="center"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                tools:ignore="ContentDescription"
+                tools:src="@drawable/ic_bot_avatar"
+                tools:visibility="visible" />
+        </FrameLayout>
+
+        <!-- 通话卡片 - 固定宽度 -->
+        <LinearLayout
+            android:layout_width="165dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="#3D3D3D"
-            android:textSize="14sp"
-            app:layout_constraintBottom_toBottomOf="@id/imageCallIconBot"
-            app:layout_constraintStart_toEndOf="@id/imageCallIconBot"
-            app:layout_constraintTop_toTopOf="@id/imageCallIconBot"
-            tools:text="02:15" />
+            android:background="@drawable/miku_bubble_bot"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
 
-        <!-- 状态文字 -->
-        <TextView
-            android:id="@+id/textCallStatusBot"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="sans-serif"
-            android:textColor="#8A8A8A"
-            android:textSize="11sp"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/imageCallIconBot"
-            tools:text="通话结束" />
+            <!-- 电话图标容器 - 带圆形背景 -->
+            <FrameLayout
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/voice_call_icon_bg_bot">
 
-    </androidx.constraintlayout.widget.ConstraintLayout>
+                <ImageView
+                    android:id="@+id/imageCallIconBot"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_phone"
+                    app:tint="#6B7A62"
+                    tools:ignore="ContentDescription" />
+            </FrameLayout>
+
+            <!-- 通话时长 -->
+            <TextView
+                android:id="@+id/textCallDurationBot"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:letterSpacing="0.02"
+                android:textColor="#3D4A35"
+                android:textSize="15sp"
+                tools:text="02:15" />
+
+            <!-- 分隔点 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="·"
+                android:textColor="#C4B8A8"
+                android:textSize="12sp" />
+
+            <!-- 状态文字 - 固定宽度 -->
+            <TextView
+                android:id="@+id/textCallStatusBot"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.01"
+                android:textColor="#7A7A7A"
+                android:textSize="12sp"
+                tools:text="通话结束" />
+
+        </LinearLayout>
+
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

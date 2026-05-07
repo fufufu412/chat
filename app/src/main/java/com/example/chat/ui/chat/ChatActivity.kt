@@ -175,9 +175,6 @@ class ChatActivity : AppCompatActivity() {
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Pre-load thinking animation frames
-        ThinkingAnimationHelper.loadFrames(this)
-
         // Initialize camera manager
         cameraManager = CameraManager(
             activity = this,

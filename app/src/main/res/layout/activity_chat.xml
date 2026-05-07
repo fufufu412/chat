@@ -72,7 +72,7 @@
                 android:background="@drawable/miku_icon_button_bg"
                 android:contentDescription="音色设置"
                 android:padding="10dp"
-                android:src="@drawable/ic_tts_voice"
+                android:src="@drawable/ic_settings"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"

@@ -88,6 +88,9 @@ class VoiceCallActivity : AppCompatActivity() {
     private var durationSeconds = 0
     private var durationJob: Job? = null
 
+    // 是否连接成功（接听）
+    private var wasConnected = false
+
     // UI 动画
     private var ringAnimation: ScaleAnimation? = null
 
@@ -196,6 +199,7 @@ class VoiceCallActivity : AppCompatActivity() {
             RealtimeState.Connected -> {
                 binding.textCallStatus.text = "已连接"
                 binding.loadingOverlay.visibility = View.GONE
+                wasConnected = true  // 标记已接听
                 startDurationTimer()
                 startAvatarAnimation()
             }
@@ -427,8 +431,8 @@ class VoiceCallActivity : AppCompatActivity() {
      * 保存语音通话记录到数据库
      */
     private fun saveVoiceCallRecord() {
-        val sessionId = sessionManager.getCurrentSessionId()
-        if (sessionId.isNullOrEmpty()) {
+        val sessionId = sessionManager.currentSessionId.value
+        if (sessionId.isEmpty()) {
             Log.w(TAG, "Session ID 为空，跳过保存通话记录")
             return
         }
@@ -436,11 +440,13 @@ class VoiceCallActivity : AppCompatActivity() {
         val messageId = "call_${System.currentTimeMillis()}"
         val callEndTime = System.currentTimeMillis()
 
-        // 根据通话时长判断状态
-        val status = when {
-            durationSeconds == 0 -> VoiceCallStatus.CANCELLED
-            durationSeconds < 3 -> VoiceCallStatus.MISSED
-            else -> VoiceCallStatus.COMPLETED
+        // 根据连接状态判断：
+        // - wasConnected = true: 已接听，显示通话时长
+        // - wasConnected = false: 未接听（连接失败或用户在连接前挂断）
+        val status = if (wasConnected) {
+            VoiceCallStatus.COMPLETED
+        } else {
+            VoiceCallStatus.MISSED
         }
 
         // 格式化通话内容
@@ -451,8 +457,8 @@ class VoiceCallActivity : AppCompatActivity() {
                 if (minutes > 0) "通话 ${minutes}分${seconds}秒"
                 else "通话 ${seconds}秒"
             }
-            VoiceCallStatus.CANCELLED -> "通话已取消"
-            VoiceCallStatus.MISSED -> "未接来电"
+            VoiceCallStatus.CANCELLED -> "已取消"
+            VoiceCallStatus.MISSED -> "未接听"
         }
 
         val message = ChatUiMessage(

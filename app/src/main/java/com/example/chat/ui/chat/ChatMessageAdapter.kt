@@ -1,7 +1,5 @@
 package com.example.chat.ui.chat
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.text.method.LinkMovementMethod
@@ -15,6 +13,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import coil.transform.CircleCropTransformation
 import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.memory.Sender
@@ -31,182 +30,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import androidx.core.net.toUri
-
-/**
- * Shared animation helper for thinking indicator desk pet animation
- */
-object ThinkingAnimationHelper {
-    private val frames = mutableListOf<Bitmap?>()
-    private var currentFrame = 0
-    private var isAnimating = false
-    private val frameDuration = 80L
-    private val handler = Handler(Looper.getMainLooper())
-    private val subscribedViews = mutableSetOf<ImageView>()
-    private var isLoaded = false
-    private var isLoading = false
-    private const val FRAME_COUNT = 35
-    private const val FRAME_START_INDEX = 1  // 帧文件从 desk_pet_frame_0001 开始
-
-    private val frameRunnable = object : Runnable {
-        override fun run() {
-            if (isAnimating && frames.isNotEmpty()) {
-                currentFrame = (currentFrame + 1) % frames.size
-                subscribedViews.forEach { view ->
-                    frames.getOrNull(currentFrame)?.let { view.setImageBitmap(it) }
-                }
-                handler.postDelayed(this, frameDuration)
-            }
-        }
-    }
-
-    fun loadFrames(context: android.content.Context, onLoaded: (() -> Unit)? = null) {
-        if (isLoaded) {
-            onLoaded?.invoke()
-            return
-        }
-        if (isLoading) {
-            // 正在加载中，等待加载完成
-            handler.postDelayed({ loadFrames(context, onLoaded) }, 100)
-            return
-        }
-        isLoading = true
-
-        // 完全在后台线程加载所有帧
-        Thread {
-            for (i in FRAME_START_INDEX..FRAME_COUNT) {
-                val resName = "desk_pet_frame_${String.format("%04d", i)}"
-                val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
-                if (resId != 0) {
-                    try {
-                        val bitmap = BitmapFactory.decodeResource(context.resources, resId)
-                        synchronized(frames) {
-                            frames.add(bitmap)
-                        }
-                    } catch (e: Exception) {
-                        synchronized(frames) {
-                            frames.add(null)
-                        }
-                    }
-                } else {
-                    synchronized(frames) {
-                        frames.add(null)
-                    }
-                }
-            }
-            // Notify on main thread when done
-            handler.post {
-                isLoaded = true
-                isLoading = false
-                // 加载完成后，如果有订阅的视图，立即显示第一帧并启动动画
-                if (subscribedViews.isNotEmpty() && frames.isNotEmpty()) {
-                    frames.getOrNull(0)?.let { bitmap ->
-                        subscribedViews.forEach { it.setImageBitmap(bitmap) }
-                    }
-                    if (!isAnimating) {
-                        isAnimating = true
-                        handler.post(frameRunnable)
-                    }
-                }
-                onLoaded?.invoke()
-            }
-        }.start()
-    }
-
-    /**
-     * Load frames for Splash screen - fully async loading
-     * Returns immediately, animation will start when frames are loaded
-     */
-    fun loadFramesForSplash(context: android.content.Context) {
-        if (isLoaded) return
-        if (isLoading) return
-        isLoading = true
-
-        // 完全在后台线程加载所有帧，不阻塞主线程
-        Thread {
-            for (i in FRAME_START_INDEX..FRAME_COUNT) {
-                val resName = "desk_pet_frame_${String.format("%04d", i)}"
-                val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
-                if (resId != 0) {
-                    try {
-                        val bitmap = BitmapFactory.decodeResource(context.resources, resId)
-                        synchronized(frames) {
-                            frames.add(bitmap)
-                        }
-                    } catch (e: Exception) {
-                        synchronized(frames) {
-                            frames.add(null)
-                        }
-                    }
-                } else {
-                    synchronized(frames) {
-                        frames.add(null)
-                    }
-                }
-            }
-            // Mark as loaded on main thread
-            handler.post {
-                isLoaded = true
-                isLoading = false
-                // 加载完成后，如果有订阅的视图，立即显示第一帧并启动动画
-                if (subscribedViews.isNotEmpty() && frames.isNotEmpty()) {
-                    frames.getOrNull(0)?.let { bitmap ->
-                        subscribedViews.forEach { it.setImageBitmap(bitmap) }
-                    }
-                    if (!isAnimating) {
-                        isAnimating = true
-                        handler.post(frameRunnable)
-                    }
-                }
-            }
-        }.start()
-    }
-
-    /**
-     * Synchronous frame loading - blocks until all frames are loaded
-     * WARNING: This blocks the main thread and prevents animation from running!
-     * Use loadFramesForSplash instead for splash screen.
-     */
-    fun loadFramesSync(context: android.content.Context) {
-        if (isLoaded) return
-        isLoaded = true
-        for (i in FRAME_START_INDEX..FRAME_COUNT) {
-            val resName = "desk_pet_frame_${String.format("%04d", i)}"
-            val resId = context.resources.getIdentifier(resName, "drawable", context.packageName)
-            if (resId != 0) {
-                try {
-                    val bitmap = BitmapFactory.decodeResource(context.resources, resId)
-                    frames.add(bitmap)
-                } catch (e: Exception) {
-                    frames.add(null)
-                }
-            } else {
-                frames.add(null)
-            }
-        }
-    }
-
-    fun startAnimation(view: ImageView) {
-        subscribedViews.add(view)
-        // 如果帧已加载，立即显示第一帧
-        if (frames.isNotEmpty()) {
-            frames.getOrNull(0)?.let { view.setImageBitmap(it) }
-        }
-        // 如果帧已加载且动画未启动，启动动画
-        if (!isAnimating && frames.isNotEmpty()) {
-            isAnimating = true
-            handler.post(frameRunnable)
-        }
-        // 如果帧未加载，loadFramesForSplash 会在加载完成后自动启动动画
-    }
-
-    fun stopAnimation(view: ImageView) {
-        subscribedViews.remove(view)
-        if (subscribedViews.isEmpty()) {
-            isAnimating = false
-            handler.removeCallbacks(frameRunnable)
-        }
-    }
-}
 
 /**
  * Chat message adapter with pixel-style rendering
@@ -380,7 +203,7 @@ class ChatMessageAdapter(
             is BotMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
             is TypingMessageViewHolder -> holder.bind(message)
             is ImageGenLoadingViewHolder -> holder.bind(message)
-            is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp)
+            is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
         }
     }
 
@@ -755,11 +578,12 @@ class ChatMessageAdapter(
 
         fun bind(message: ChatUiMessage) {
             binding.textTypingMessage.text = message.content.ifEmpty { "思考中..." }
-            ThinkingAnimationHelper.startAnimation(binding.imageThinkingAnimation)
+            // 隐藏桌宠动画视图
+            binding.imageThinkingAnimation.visibility = View.GONE
         }
 
         fun unbind() {
-            ThinkingAnimationHelper.stopAnimation(binding.imageThinkingAnimation)
+            // 不再需要停止动画
         }
     }
 
@@ -769,11 +593,12 @@ class ChatMessageAdapter(
 
         fun bind(message: ChatUiMessage) {
             binding.textImageGenStatus.text = message.content.ifEmpty { "绘制中..." }
-            ThinkingAnimationHelper.startAnimation(binding.imageThinkingAnimation)
+            // 隐藏桌宠动画视图
+            binding.imageThinkingAnimation.visibility = View.GONE
         }
 
         fun unbind() {
-            ThinkingAnimationHelper.stopAnimation(binding.imageThinkingAnimation)
+            // 不再需要停止动画
         }
     }
 
@@ -785,18 +610,18 @@ class ChatMessageAdapter(
         private val isUser: Boolean
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(message: ChatUiMessage, showTimestamp: Boolean) {
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean, userAvatarPath: String?, botAvatarPath: String?) {
             val metadata = message.voiceCallMetadata ?: return
 
             // 显示/隐藏对应的卡片
             if (isUser) {
                 binding.callCardUser.visibility = View.VISIBLE
                 binding.callCardBot.visibility = View.GONE
-                bindUserCard(metadata)
+                bindUserCard(metadata, userAvatarPath)
             } else {
                 binding.callCardUser.visibility = View.GONE
                 binding.callCardBot.visibility = View.VISIBLE
-                bindBotCard(metadata)
+                bindBotCard(metadata, botAvatarPath)
             }
 
             // 时间戳
@@ -806,7 +631,25 @@ class ChatMessageAdapter(
             }
         }
 
-        private fun bindUserCard(metadata: VoiceCallMetadata) {
+        private fun bindUserCard(metadata: VoiceCallMetadata, userAvatarPath: String?) {
+            // 加载用户头像 - 参考 UserMessageViewHolder 的逻辑
+            if (!userAvatarPath.isNullOrEmpty()) {
+                val avatarFile = java.io.File(userAvatarPath)
+                if (avatarFile.exists()) {
+                    binding.imageUserAvatar.load(avatarFile) {
+                        crossfade(true)
+                        transformations(CircleCropTransformation())
+                        placeholder(R.drawable.default_avatar)
+                        error(R.drawable.default_avatar)
+                    }
+                    binding.imageUserAvatar.visibility = View.VISIBLE
+                } else {
+                    binding.imageUserAvatar.visibility = View.GONE
+                }
+            } else {
+                binding.imageUserAvatar.visibility = View.GONE
+            }
+
             // 通话时长格式化
             val duration = metadata.durationSeconds
             val minutes = duration / 60
@@ -830,7 +673,25 @@ class ChatMessageAdapter(
             }
         }
 
-        private fun bindBotCard(metadata: VoiceCallMetadata) {
+        private fun bindBotCard(metadata: VoiceCallMetadata, botAvatarPath: String?) {
+            // 加载Bot头像 - 参考 BotMessageViewHolder 的逻辑
+            if (!botAvatarPath.isNullOrEmpty()) {
+                val avatarFile = java.io.File(botAvatarPath)
+                if (avatarFile.exists()) {
+                    binding.imageBotAvatar.load(avatarFile) {
+                        crossfade(true)
+                        transformations(CircleCropTransformation())
+                        placeholder(R.drawable.ic_bot_avatar)
+                        error(R.drawable.ic_bot_avatar)
+                    }
+                    binding.imageBotAvatar.visibility = View.VISIBLE
+                } else {
+                    binding.imageBotAvatar.visibility = View.GONE
+                }
+            } else {
+                binding.imageBotAvatar.visibility = View.GONE
+            }
+
             // 通话时长格式化
             val duration = metadata.durationSeconds
             val minutes = duration / 60

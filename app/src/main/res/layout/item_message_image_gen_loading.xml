@@ -36,19 +36,26 @@
         android:layout_marginStart="8dp"
         android:layout_marginEnd="56dp"
         android:background="@drawable/miku_bubble_bot"
-        android:gravity="center"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
         android:paddingVertical="14dp"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toTopOf="parent">
 
-        <!-- Desk Pet Animation View -->
+        <!-- 进度指示器 -->
+        <ProgressBar
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:indeterminateTint="@color/primary" />
+
+        <!-- Desk Pet Animation View (隐藏) -->
         <ImageView
             android:id="@+id/imageThinkingAnimation"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:scaleType="centerCrop" />
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            tools:ignore="ContentDescription" />
 
         <TextView
             android:id="@+id/textImageGenStatus"

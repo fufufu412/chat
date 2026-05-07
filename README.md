@@ -1,6 +1,16 @@
 # ChatApp
 
-一款基于 Android 的智能聊天应用，集成了多种 AI 能力、情感识别、MCP 协议支持等功能。
+一款基于 Android 的智能聊天应用，集成了多种 AI 能力、情感识别、MCP 协议支持、实时语音通话等功能。
+
+## 功能亮点
+
+- 🤖 **多模型支持**: OpenAI、豆包、千问、DeepSeek、Anthropic、本地模型
+- 📞 **实时语音通话**: 类似豆包的打电话功能，支持实时语音对话
+- 💭 **情感智能**: 28种细粒度情感分类，共情响应生成
+- 🔧 **MCP 协议**: 支持 MCP Server 工具调用
+- 🧠 **智能记忆**: 滑动窗口短期记忆 + 知识图谱长期记忆
+- 📅 **智能调度**: 时间/位置触发任务，AI 行程规划
+- 🛠️ **设备控制**: 应用管理、系统工具、网络工具等
 
 ## 技术栈
 
@@ -210,16 +220,32 @@ com.example.chat/
 │   │   ├── PreferencesStorage      # 偏好设置
 │   │   └── SecureStorage           # 安全存储（API Key等）
 │   │
+│   ├── realtime/               # 实时语音服务
+│   │   ├── RealtimeVoiceService   # 实时语音服务接口
+│   │   ├── DoubaoRealtimeVoiceService # 豆包实时语音实现
+│   │   ├── RealtimeProtocol       # 实时语音协议
+│   │   ├── RealtimeVoiceConfig    # 实时语音配置
+│   │   └── RealtimeState          # 实时语音状态
+│   │
 │   ├── tts/                     # 语音合成 (TTS)
-│   │   └── TTSService              # 豆包语音合成服务
+│   │   ├── TTSService              # TTS服务接口
+│   │   └── DoubaoTTSService        # 豆包语音合成服务
 │   │
 │   └── worker/                  # 后台Worker
-│       └── ScheduleWorker          # 调度Worker
+│       ├── ScheduleWorker          # 调度Worker
+│       ├── TaskWorker              # 任务Worker
+│       └── PhotoWorker             # 拍照Worker
 │
 └── ui/                          # UI层
     ├── calendar/                # 日历与提醒管理
     │   ├── ItineraryActivity       # 行程管理
-    │   └── CalendarFragment        # 日历视图
+    │   ├── AIDailyItineraryActivity # AI每日行程生成
+    │   ├── ReminderManagementActivity # 提醒管理
+    │   ├── ItineraryViewModel      # 行程ViewModel
+    │   ├── CalendarMonthPagerAdapter # 日历月视图适配器
+    │   ├── WheelTimePicker         # 滚轮时间选择器
+    │   ├── DaysAdapter             # 日期适配器
+    │   └── RoleSelectorDialog      # 角色选择对话框
     │
     ├── chat/                    # 聊天界面
     │   ├── ChatActivity            # 主聊天界面
@@ -231,8 +257,18 @@ com.example.chat/
     │   ├── LiveIslandView          # 灵动岛视图（iOS风格）
     │   ├── DeskPetView             # 桌面宠物视图
     │   ├── EmojiStickerAdapter     # 表情贴纸适配器
+    │   ├── EmojiSticker            # 表情贴纸模型
     │   ├── VoiceRecordingOverlay   # 录音覆盖层
-    │   └── QuotedMessage           # 引用消息模型
+    │   ├── QuotedMessage           # 引用消息模型
+    │   └── ToolCallInfo            # 工具调用信息
+    │
+    ├── voicecall/               # 实时语音通话
+    │   └── VoiceCallActivity       # 语音通话界面（类似豆包打电话）
+    │
+    ├── components/              # 通用UI组件
+    │   ├── VoiceRecordingOverlay   # 语音录制覆盖层（Compose）
+    │   ├── CameraManager           # 相机管理器
+    │   └── ViewExtensions          # 视图扩展（动画等）
     │
     ├── log/                     # 日志查看
     │   ├── MessageLogActivity      # 消息日志界面
@@ -243,10 +279,18 @@ com.example.chat/
     │   └── MCPServerConfigFragment # 服务器配置
     │
     ├── moments/                 # 朋友圈功能
-    │   └── MomentsActivity         # 朋友圈界面
+    │   ├── MomentsActivity         # 朋友圈界面
+    │   ├── PublishMomentsActivity  # 发布朋友圈
+    │   ├── MomentsAdapter          # 朋友圈列表适配器
+    │   ├── MomentsImageAdapter     # 图片适配器
+    │   ├── CommentsAdapter         # 评论适配器
+    │   ├── PublishMediaAdapter     # 发布媒体适配器
+    │   └── MomentsModels           # 朋友圈数据模型
     │
     ├── official/                # 公众号聊天
-    │   └── OfficialAccountChatActivity # 公众号聊天界面
+    │   ├── OfficialAccountChatActivity # 公众号聊天界面
+    │   ├── NewsService             # 新闻服务
+    │   └── NewsData                # 新闻数据模型
     │
     ├── role/                    # 角色配置
     │   ├── RoleConfigActivity      # 角色配置界面
@@ -254,12 +298,17 @@ com.example.chat/
     │
     ├── settings/                # 设置页面
     │   ├── SettingsActivity        # 设置主界面
+    │   ├── DeviceInfoActivity      # 设备信息
+    │   ├── InstalledAppsActivity   # 已安装应用
+    │   ├── InstalledAppAdapter     # 已安装应用适配器
+    │   ├── ProviderAdapter         # LLM Provider适配器
     │   ├── EntityListFragment      # 知识图谱实体
     │   ├── FactListFragment        # 事实列表
     │   └── RelationListFragment    # 关系列表
     │
     ├── task/                    # 任务规则
-    │   └── TaskRuleActivity        # 任务规则界面
+    │   ├── TaskRuleListActivity    # 任务规则列表
+    │   └── TaskRuleListAdapter     # 任务规则适配器
     │
     └── user/                    # 用户资料
         └── UserProfileActivity     # 用户资料界面
@@ -368,6 +417,18 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 对话上下文窗口管理（滑动窗口记忆）
 - 角色/Robot 切换
 - 灵动岛状态显示（iOS 风格）
+- 消息引用回复
+- 图片消息发送与识别
+- 表情贴纸发送
+
+### 实时语音通话
+- 类似豆包的打电话功能
+- 豆包实时语音对话服务（WebSocket）
+- 实时语音识别（ASR）与合成（TTS）
+- 多种语音音色选择（VV、小荷、云舟、小天）
+- 静音/免提控制
+- 通话记录保存
+- 用户打断 AI 回复
 
 ### 情感智能
 - 28种细粒度情感分类
@@ -377,6 +438,8 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 情感调节策略推荐
 - 表情贴纸与情感映射
 - 共情响应生成
+- Bot 情感状态管理
+- 用户情感历史追踪
 
 ### MCP 协议支持
 - MCP Server 配置与管理
@@ -388,12 +451,14 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 基于规则 + LLM 的混合意图识别
 - 8种意图类型自动分类
 - 实体提取与情感分析
+- 关键词匹配与正则模式
 
 ### 记忆系统
 - 滑动窗口短期记忆
 - 知识图谱长期记忆
 - 实体、关系、事实管理
 - 记忆片段存储与检索
+- 记忆 API 客户端
 
 ### 任务与调度
 - 时间触发任务
@@ -401,6 +466,7 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - ICS 日历解析
 - AI 行程规划生成
 - 每日自动生成行程
+- 事件总线与触发调度器
 
 ### 设备工具
 - 应用管理（安装、卸载、启动）
@@ -408,11 +474,18 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 网络工具（WiFi、流量、热点）
 - 设备控制（音量、屏幕、飞行模式）
 - 安全授权与危险操作确认
+- 工具注册与调用机制
 
 ### ASR / TTS
 - 豆包语音识别
 - 豆包语音合成
 - 后台语音播放
+- 实时语音转文字
+
+### 朋友圈功能
+- 朋友圈发布（图片、文字）
+- 点赞与评论
+- 图片九宫格展示
 
 ### 日志系统
 - 完整请求/响应日志记录
@@ -435,9 +508,10 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 ### API Key 配置
 
 在设置页面配置以下 API Key：
-- LLM Provider API Key（OpenAI、豆包等）
+- LLM Provider API Key（OpenAI、豆包、千问、DeepSeek 等）
 - 图片生成 API Key（可选）
-- 语音服务 API Key（可选）
+- 语音服务 API Key（ASR/TTS，可选）
+- 实时语音服务配置（App ID、Access Token）
 
 ### MCP Server 配置
 
@@ -446,10 +520,18 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 服务器 URL
 - 启用/禁用工具
 
+### 角色配置
+
+- 自定义角色名称、头像、Prompt
+- 配置角色的语音音色
+- 选择使用的模型
+
 ## 权限
 
 应用需要以下权限：
 - 网络访问
+- 麦克风权限（语音输入、实时通话）
+- 相机权限（拍照发送）
 - 位置权限
 - 存储权限
 - 通知权限
@@ -468,7 +550,7 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 
 ### 添加新的 LLM Provider
 
-1. 在 `infra/llm/providers/` 创建新的 Provider 类
+1. 在 `infra/llm/LLMConnector.kt` 创建新的 Provider 类
 2. 实现 `LLMConnector` 接口
 3. 在 `LLMProviderFactory` 注册 Provider
 
@@ -477,6 +559,44 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 1. 在 `infra/androidtool/` 创建工具类
 2. 在 `DeviceControlToolProvider` 注册工具定义
 3. 在 `AndroidToolCenter` 添加调用方法
+
+### 添加新的情感类型
+
+1. 在 `EmotionType.kt` 添加新枚举值
+2. 更新 `EmotionAnalyzer` 的分析逻辑
+3. 在 `EmotionResponseStrategy` 添加对应策略
+
+## 关键模块说明
+
+### ChatCoordinator（聊天协调器）
+
+核心协调模块，负责协调各 Manager 处理消息流程：
+- 接收用户输入
+- 调用意图识别
+- 分发到对应的处理器
+- 协调响应生成
+
+### RealtimeVoiceService（实时语音服务）
+
+基于 WebSocket 的实时语音对话服务：
+- 建立与豆包实时语音服务的连接
+- 发送/接收音频流
+- 处理 ASR 结果
+- 播放 TTS 音频
+
+### EmotionAnalyzer（情感分析器）
+
+基于 LLM 的情感分析模块：
+- 分析用户消息的情感
+- 支持多标签情感检测
+- 识别情感原因
+
+### KnowledgeGraphExtractor（知识图谱提取）
+
+从对话中提取知识：
+- 实体识别
+- 关系抽取
+- 事实存储
 
 ## 许可证
 
