@@ -105,11 +105,15 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
         userMessageContainer.visibility = View.VISIBLE
         textUserMessage.text = item.content
 
-        // 图片附件
+        // 图片附件 - 保持原图比例
         if (item.imageUrl != null) {
             imageUserAttachment.visibility = View.VISIBLE
+            // 使用 Coil 的 size(maxSize, maxSize) 限制图片加载尺寸
+            val maxSize = (200 * imageUserAttachment.resources.displayMetrics.density).toInt()
             imageUserAttachment.load(item.imageUrl.toUri()) {
                 crossfade(true)
+                size(maxSize, maxSize)
+                allowHardware(false)  // 确保图片正确显示
             }
         } else {
             imageUserAttachment.visibility = View.GONE
@@ -128,6 +132,15 @@ class TimelineViewHolder(private val view: View) : RecyclerView.ViewHolder(view)
 
     private fun bindToolCall(item: TimelineItem.ToolCallLog) {
         toolCallContainer.visibility = View.VISIBLE
+
+        // 设置工具调用卡片宽度与AI消息气泡一致（260dp）
+        val density = view.resources.displayMetrics.density
+        val toolCardWidth = (260 * density).toInt()
+        val lp = toolCallContainer.layoutParams
+        if (lp != null && lp.width != toolCardWidth) {
+            lp.width = toolCardWidth
+            toolCallContainer.layoutParams = lp
+        }
 
         // 莫兰迪色系：箭头颜色根据状态变化
         val arrowColor = when (item.status) {

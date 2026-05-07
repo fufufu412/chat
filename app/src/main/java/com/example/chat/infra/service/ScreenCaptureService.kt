@@ -1,7 +1,6 @@
 package com.example.chat.infra.service
 
 import android.app.Activity
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -29,10 +28,8 @@ import com.example.chat.R
 import com.example.chat.ui.chat.ChatActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.core.graphics.createBitmap
 
 /**
  * 屏幕截取服务
@@ -118,6 +115,17 @@ class ScreenCaptureService : Service() {
             captureCallback = null
             serviceStateCallback = null
         }
+
+        /**
+         * 检查服务是否正在运行
+         */
+        fun isRunning(): Boolean {
+            // 通过检查静态实例来判断
+            return _instance?.isRunning?.get() == true
+        }
+
+        // 服务实例引用
+        private var _instance: ScreenCaptureService? = null
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -139,6 +147,7 @@ class ScreenCaptureService : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "onCreate: 服务创建")
+        _instance = this
 
         mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
@@ -206,6 +215,7 @@ class ScreenCaptureService : Service() {
         serviceScope.cancel()
         serviceStateCallback?.invoke(false)
         clearCallbacks()
+        _instance = null
         super.onDestroy()
     }
 
@@ -353,11 +363,7 @@ class ScreenCaptureService : Service() {
         val rowPadding = rowStride - pixelStride * screenWidth
 
         // 创建 Bitmap
-        val bitmap = Bitmap.createBitmap(
-            screenWidth + rowPadding / pixelStride,
-            screenHeight,
-            Bitmap.Config.ARGB_8888
-        )
+        val bitmap = createBitmap(screenWidth + rowPadding / pixelStride, screenHeight)
         bitmap.copyPixelsFromBuffer(buffer)
 
         // 裁剪掉多余的部分

@@ -2,6 +2,7 @@
 <!-- 时间线消息项 - 工具调用与消息分离，莫兰迪风格 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -27,20 +28,24 @@
             android:background="@drawable/timeline_user_bubble"
             android:paddingHorizontal="12dp"
             android:paddingVertical="8dp"
-            android:textColor="#374151"
+            android:textColor="#2D3A2D"
             android:textSize="14sp"
             android:lineSpacingExtra="4dp"
             tools:text="打开微信" />
 
-        <!-- 用户图片 -->
+        <!-- 用户图片 - 保持原图比例 -->
         <ImageView
             android:id="@+id/imageUserAttachment"
-            android:layout_width="120dp"
-            android:layout_height="80dp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:scaleType="centerCrop"
+            android:adjustViewBounds="true"
+            android:maxWidth="200dp"
+            android:maxHeight="150dp"
+            android:scaleType="fitCenter"
             android:background="@drawable/image_preview_bg"
-            android:visibility="gone" />
+            android:visibility="gone"
+            tools:visibility="visible" />
     </LinearLayout>
 
     <!-- 思考指示器 - 莫兰迪风格 -->
@@ -94,7 +99,7 @@
     <!-- 工具调用日志 - 莫兰迪风格卡片 -->
     <LinearLayout
         android:id="@+id/toolCallContainer"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:layout_marginTop="6dp"
@@ -197,7 +202,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- AI 消息 - 左对齐，无气泡，只在最终响应时显示 -->
+    <!-- AI 消息 - 左对齐，莫兰迪风格气泡，只在最终响应时显示 -->
     <LinearLayout
         android:id="@+id/assistantMessageContainer"
         android:layout_width="match_parent"
@@ -211,7 +216,10 @@
             android:id="@+id/textAssistantMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:maxWidth="280dp"
+            android:maxWidth="260dp"
+            android:background="@drawable/timeline_ai_bubble"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
             android:textColor="#1F2937"
             android:textSize="14sp"
             android:lineSpacingExtra="4dp"

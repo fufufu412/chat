@@ -64,20 +64,6 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
-            <!-- 语音通话按钮（右侧） -->
-            <ImageButton
-                android:id="@+id/btnVoiceCall"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@drawable/miku_icon_button_bg"
-                android:contentDescription="语音通话"
-                android:padding="10dp"
-                android:src="@drawable/ic_phone"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/primary" />
-
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Messages RecyclerView -->
@@ -329,13 +315,12 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Input Container - Modern glass effect -->
+            <!-- Input Container -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/inputContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/miku_glass_bg"
-                android:elevation="8dp"
+                android:background="#FFFFFF"
                 android:padding="10dp">
 
                 <ImageButton
@@ -414,16 +399,16 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Expand Menu Container (图片/表情包选项) - Modern glass card -->
+            <!-- Expand Menu Container (图片/拍摄/表情包/通话选项) - 简洁风格，紧贴输入框下方 -->
             <LinearLayout
                 android:id="@+id/expandMenuContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:background="#F8F8F8"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:padding="20dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="12dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
@@ -434,24 +419,51 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="6dp">
 
                     <ImageView
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:background="@drawable/miku_button_secondary_modern"
-                        android:padding="12dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@null"
+                        android:padding="8dp"
                         android:src="@drawable/ic_image"
                         app:tint="@color/primary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif-medium"
                         android:text="图片"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnSelectCamera"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@null"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_camera"
+                        app:tint="@color/primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="拍摄"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -461,37 +473,63 @@
                     android:layout_weight="1"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="6dp">
 
                     <ImageView
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:background="@drawable/miku_button_secondary_modern"
-                        android:padding="12dp"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@null"
+                        android:padding="8dp"
                         android:src="@drawable/ic_emoji"
                         app:tint="@color/primary" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif-medium"
                         android:text="表情包"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnSelectVoiceCall"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@null"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_phone"
+                        app:tint="@color/primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="通话"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
             </LinearLayout>
 
-            <!-- Emoji Sticker Picker Container - Modern glass card -->
+            <!-- Emoji Sticker Picker Container -->
             <LinearLayout
                 android:id="@+id/emojiPickerContainer"
                 android:layout_width="match_parent"
                 android:layout_height="200dp"
-                android:background="@drawable/miku_card_modern"
-                android:elevation="4dp"
+                android:background="#F8F8F8"
                 android:orientation="vertical"
-                android:padding="16dp"
+                android:padding="12dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 

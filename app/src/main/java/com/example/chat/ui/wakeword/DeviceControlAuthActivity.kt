@@ -1,7 +1,9 @@
 package com.example.chat.ui.wakeword
 
+import android.Manifest
 import android.app.Dialog
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -11,10 +13,14 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.chat.R
 import com.example.chat.infra.androidtool.DangerousOperation
+import java.io.File
 
 /**
  * 透明 Activity，用于显示设备控制授权对话框
@@ -29,9 +35,13 @@ class DeviceControlAuthActivity : AppCompatActivity() {
         private const val EXTRA_MODE = "mode"
         private const val MODE_AUTH = "auth"
         private const val MODE_IMAGE_PICKER = "image_picker"
+        private const val MODE_CAMERA = "camera"
 
         private var pendingResultCallback: ((Boolean) -> Unit)? = null
         private var pendingImageCallback: ((Uri?) -> Unit)? = null
+
+        // 相机拍照临时文件
+        private var cameraImageFile: File? = null
 
         fun start(context: Context, operation: DangerousOperation, targetPackage: String?, onResult: (Boolean) -> Unit) {
             pendingResultCallback = onResult
@@ -57,16 +67,58 @@ class DeviceControlAuthActivity : AppCompatActivity() {
             }
             context.startActivity(intent)
         }
+
+        /**
+         * 启动相机拍照
+         */
+        fun startCamera(context: Context, onResult: (Uri?) -> Unit) {
+            pendingImageCallback = onResult
+            val intent = Intent(context, DeviceControlAuthActivity::class.java).apply {
+                putExtra(EXTRA_MODE, MODE_CAMERA)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            }
+            context.startActivity(intent)
+        }
     }
 
     private var callbackInvoked = false
     private var dialog: Dialog? = null
+
+    // 相机权限请求
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            doLaunchCamera()
+        } else {
+            Toast.makeText(this, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+            invokeImageCallback(null)
+            finish()
+        }
+    }
 
     // 图片选择器
     private val imagePickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         invokeImageCallback(uri)
+        finish()
+    }
+
+    // 相机拍照
+    private val cameraLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        if (success && cameraImageFile != null && cameraImageFile!!.exists()) {
+            val uri = Uri.fromFile(cameraImageFile)
+            invokeImageCallback(uri)
+        } else {
+            // 拍照失败或取消，清理临时文件
+            cameraImageFile?.delete()
+            cameraImageFile = null
+            invokeImageCallback(null)
+        }
         finish()
     }
 
@@ -82,6 +134,10 @@ class DeviceControlAuthActivity : AppCompatActivity() {
             MODE_IMAGE_PICKER -> {
                 // 启动图片选择器
                 launchImagePicker()
+            }
+            MODE_CAMERA -> {
+                // 启动相机拍照
+                launchCamera()
             }
             else -> {
                 // 授权模式
@@ -116,6 +172,45 @@ class DeviceControlAuthActivity : AppCompatActivity() {
             imagePickerLauncher.launch("image/*")
         } catch (e: Exception) {
             Log.e(TAG, "启动图片选择器失败", e)
+            invokeImageCallback(null)
+            finish()
+        }
+    }
+
+    /**
+     * 启动相机拍照
+     */
+    private fun launchCamera() {
+        // 检查相机权限
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED) {
+            // 请求相机权限
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        } else {
+            doLaunchCamera()
+        }
+    }
+
+    /**
+     * 实际启动相机
+     */
+    private fun doLaunchCamera() {
+        try {
+            // 创建临时文件存储拍照结果
+            cameraImageFile = File(cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+
+            // 使用 FileProvider 获取 URI
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                cameraImageFile!!
+            )
+
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            Log.e(TAG, "启动相机失败", e)
+            cameraImageFile?.delete()
+            cameraImageFile = null
             invokeImageCallback(null)
             finish()
         }

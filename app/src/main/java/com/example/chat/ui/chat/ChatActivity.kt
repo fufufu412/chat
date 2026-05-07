@@ -47,6 +47,7 @@ import com.example.chat.ui.components.slideDown
 import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.VoiceRecordingOverlay
+import com.example.chat.ui.components.CameraManager
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -165,6 +166,9 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // Camera manager
+    private lateinit var cameraManager: CameraManager
+
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -173,6 +177,18 @@ class ChatActivity : AppCompatActivity() {
 
         // Pre-load thinking animation frames
         ThinkingAnimationHelper.loadFrames(this)
+
+        // Initialize camera manager
+        cameraManager = CameraManager(
+            activity = this,
+            onImageCaptured = { uri ->
+                pendingImageUri = uri
+                showImagePreviewForSending(uri)
+            },
+            onError = { error ->
+                Snackbar.make(binding.root, error, Snackbar.LENGTH_SHORT).show()
+            }
+        )
 
         // Set up AndroidToolCenter authorization callback
         setupAndroidToolCenter()
@@ -333,6 +349,9 @@ class ChatActivity : AppCompatActivity() {
         // Setup Compose voice recording overlay
         setupVoiceRecordingCompose()
 
+        // 设置根布局触摸监听器，点击外部区域关闭菜单栏
+        setupRootTouchListener()
+
         // Voice button - press and hold to record
         binding.btnVoice.setOnTouchListener { _, event ->
             when (event.action) {
@@ -367,16 +386,6 @@ class ChatActivity : AppCompatActivity() {
             showRoleRealtimeVoiceDialog()
         }
 
-        // Voice call button - start real-time voice call
-        binding.btnVoiceCall.setOnClickListener {
-            val roleId = viewModel.uiState.value.currentRole?.id
-            val intent = android.content.Intent(this, com.example.chat.ui.voicecall.VoiceCallActivity::class.java)
-            intent.putExtra(com.example.chat.ui.voicecall.VoiceCallActivity.EXTRA_ROLE_ID, roleId)
-            startActivity(intent)
-            // 添加过渡动画
-            overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
-        }
-
         // Menu button - removed, back key handles navigation
 
         // + button - toggle expand menu
@@ -390,10 +399,27 @@ class ChatActivity : AppCompatActivity() {
             imagePickerLauncher.launch("image/*")
         }
 
+        // Expand menu - take photo
+        binding.btnSelectCamera.setOnClickListener {
+            hideExpandMenu()
+            cameraManager.launchCamera()
+        }
+
         // Expand menu - select emoji sticker
         binding.btnSelectEmoji.setOnClickListener {
             hideExpandMenu()
             showEmojiPicker()
+        }
+
+        // Expand menu - voice call
+        binding.btnSelectVoiceCall.setOnClickListener {
+            hideExpandMenu()
+            val roleId = viewModel.uiState.value.currentRole?.id
+            val intent = android.content.Intent(this, com.example.chat.ui.voicecall.VoiceCallActivity::class.java)
+            intent.putExtra(com.example.chat.ui.voicecall.VoiceCallActivity.EXTRA_ROLE_ID, roleId)
+            startActivity(intent)
+            // 添加过渡动画
+            overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
         }
 
         // Remove image button
@@ -514,34 +540,70 @@ class ChatActivity : AppCompatActivity() {
         }
 
         isEmojiPickerVisible = true
-        hideExpandMenu()
+        isExpandMenuVisible = false
 
         // 隐藏表情包和图片按钮
         binding.btnSelectEmoji.isVisible = false
         binding.btnSelectImage.isVisible = false
 
-        // Load emoji stickers if not already loaded
+        // Load emoji stickers if not already loaded (预加载)
         if (emojiStickerAdapter == null) {
-            val stickers = EmojiStickerLoader.loadStickersFromAssets(this)
-            emojiStickerAdapter = EmojiStickerAdapter(stickers) { sticker ->
-                onEmojiStickerSelected(sticker)
-            }
-            binding.recyclerEmojiStickers.apply {
-                layoutManager = GridLayoutManager(this@ChatActivity, 6)
-                adapter = emojiStickerAdapter
+            lifecycleScope.launch {
+                val stickers = EmojiStickerLoader.loadStickersFromAssets(this@ChatActivity)
+                emojiStickerAdapter = EmojiStickerAdapter(stickers) { sticker ->
+                    onEmojiStickerSelected(sticker)
+                }
+                binding.recyclerEmojiStickers.apply {
+                    layoutManager = GridLayoutManager(this@ChatActivity, 6)
+                    adapter = emojiStickerAdapter
+                }
             }
         }
-        binding.emojiPickerContainer.fadeIn(120)
+
+        // 平滑交叉过渡：展开菜单淡出，表情包选择器淡入，同时进行
+        binding.emojiPickerContainer.alpha = 0f
+        binding.emojiPickerContainer.visibility = View.VISIBLE
+
+        // 同时执行两个动画
+        binding.expandMenuContainer.animate()
+            .alpha(0f)
+            .setDuration(150)
+            .withEndAction {
+                binding.expandMenuContainer.visibility = View.GONE
+                binding.expandMenuContainer.alpha = 1f
+            }
+            .start()
+
+        binding.emojiPickerContainer.animate()
+            .alpha(1f)
+            .setDuration(150)
+            .start()
     }
 
     private fun hideEmojiPicker() {
         if (!isEmojiPickerVisible) return
         isEmojiPickerVisible = false
-        binding.emojiPickerContainer.fadeOut(80) {
-            // 动画结束后显示表情包和图片按钮
-            binding.btnSelectEmoji.isVisible = true
-            binding.btnSelectImage.isVisible = true
-        }
+
+        // 平滑交叉过渡：表情包选择器淡出，展开菜单淡入
+        binding.expandMenuContainer.alpha = 0f
+        binding.expandMenuContainer.visibility = View.VISIBLE
+
+        binding.emojiPickerContainer.animate()
+            .alpha(0f)
+            .setDuration(150)
+            .withEndAction {
+                binding.emojiPickerContainer.visibility = View.GONE
+                binding.emojiPickerContainer.alpha = 1f
+                // 动画结束后显示表情包和图片按钮
+                binding.btnSelectEmoji.isVisible = true
+                binding.btnSelectImage.isVisible = true
+            }
+            .start()
+
+        binding.expandMenuContainer.animate()
+            .alpha(1f)
+            .setDuration(150)
+            .start()
     }
 
     private fun onEmojiStickerSelected(sticker: EmojiSticker) {
@@ -563,6 +625,28 @@ class ChatActivity : AppCompatActivity() {
         val hasImage = pendingImageUri != null
         binding.btnSend.isEnabled = hasText || hasImage
         binding.btnSend.alpha = if (hasText || hasImage) 1f else 0.5f
+    }
+
+    /**
+     * 设置根布局触摸监听器，点击外部区域关闭菜单栏
+     */
+    private fun setupRootTouchListener() {
+        binding.rootContainer.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                // 如果菜单栏展开，点击任意位置关闭
+                if (isExpandMenuVisible) {
+                    hideExpandMenu()
+                    true
+                } else if (isEmojiPickerVisible) {
+                    hideEmojiPicker()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
     }
 
     private fun sendMessage() {

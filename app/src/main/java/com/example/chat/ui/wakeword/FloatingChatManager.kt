@@ -1,15 +1,6 @@
 package com.example.chat.ui.wakeword
 
-import android.Manifest
-import android.animation.ValueAnimator
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.PixelFormat
-import android.net.Uri
 import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -17,18 +8,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.animation.Animation
-import android.view.animation.ScaleAnimation
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -40,7 +26,6 @@ import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.chat.ChatCoordinator
 import com.example.chat.core.media.MediaManager
-import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.Response
@@ -54,19 +39,16 @@ import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.service.ScreenCaptureService
 import com.example.chat.infra.service.VoiceAssistantService
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import androidx.core.graphics.toColorInt
 
 /**
  * 悬浮窗聊天管理器
@@ -107,39 +89,25 @@ class FloatingChatManager @Inject constructor(
 
     private val scope get() = lifecycleOwner.lifecycleScope
 
-    // 录音状态
-    private var isRecording = false
-
-    // 语音输入模式
-    private var isVoiceInputMode = false
-
     // 是否显示中
     private val _isVisible = MutableStateFlow(false)
     val isVisible: StateFlow<Boolean> = _isVisible.asStateFlow()
 
     // 是否最小化
     private var isMinimized = false
-    private var minimizedView: View? = null
-    private var minimizedLayoutParams: WindowManager.LayoutParams? = null
-
-    // 最小化视图位置缓存（持久化位置）
-    private var cachedMinimizedX: Int? = null
-    private var cachedMinimizedY: Int? = null
-
-    // 拖动相关
-    private var lastTouchX = 0f
-    private var lastTouchY = 0f
-    private var initialX = 0
-    private var initialY = 0
-
-    // 图片选择回调
-    private var imagePickerCallback: ((Uri?) -> Unit)? = null
 
     // 窗口焦点监听器
     private var windowFocusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
 
     // 时间线适配器
     private var timelineAdapter: TimelineAdapter? = null
+
+    // 子管理器
+    private var voiceInputManager: VoiceInputManager? = null
+    private var imagePickerManager: ImagePickerManager? = null
+    private var sidebarManager: SidebarManager? = null
+    private var minimizedViewManager: MinimizedViewManager? = null
+    private var screenShareManager: ScreenShareManager? = null
 
     init {
         // 观察媒体状态
@@ -204,9 +172,14 @@ class FloatingChatManager @Inject constructor(
         // 创建并显示悬浮窗
         windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
+        // 获取屏幕尺寸，悬浮窗高度固定为屏幕的50%
+        val displayMetrics = appContext.resources.displayMetrics
+        val screenHeight = displayMetrics.heightPixels
+        val floatingHeight = (screenHeight * 0.5f).toInt()
+
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            floatingHeight,  // 直接设置固定高度
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             } else {
@@ -224,8 +197,11 @@ class FloatingChatManager @Inject constructor(
             y = 48 // 顶部留出状态栏空间
         }
 
-        floatingView = createFloatingView(context)
+        floatingView = createFloatingView(context, floatingHeight)
         windowManager?.addView(floatingView, layoutParams)
+
+        // 初始化子管理器
+        initSubManagers()
 
         // 添加窗口焦点监听：失去焦点时恢复 FLAG_NOT_FOCUSABLE
         windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
@@ -242,7 +218,63 @@ class FloatingChatManager @Inject constructor(
         _isVisible.value = true
 
         // 入场动画
-        animateEnter()
+        FloatingChatAnimations.animateEnter(floatingView!!)
+    }
+
+    /**
+     * 初始化子管理器
+     */
+    private fun initSubManagers() {
+        // 语音输入管理器
+        voiceInputManager = VoiceInputManager(
+            context = appContext,
+            mediaManager = mediaManager,
+            scope = scope,
+            getFloatingView = { floatingView },
+            updateWindowFocusable = { updateWindowFocusable(it) },
+            updateSendButtonState = { updateSendButtonState() },
+            updateFloatingUI = { updateFloatingUI() }
+        )
+
+        // 图片选择管理器
+        imagePickerManager = ImagePickerManager(
+            context = appContext,
+            scope = scope,
+            getFloatingView = { floatingView },
+            updateFloatingUI = { updateFloatingUI() },
+            updateSendButtonState = { updateSendButtonState() }
+        )
+
+        // 侧边栏管理器
+        sidebarManager = SidebarManager(
+            context = appContext,
+            getFloatingView = { floatingView },
+            getTimelineAdapter = { timelineAdapter }
+        )
+        floatingView?.let { sidebarManager?.init(it, _uiState) }
+
+        // 最小化视图管理器
+        minimizedViewManager = MinimizedViewManager(
+            context = appContext,
+            windowManager = windowManager!!,
+            onRestore = { restore() }
+        )
+
+        // 屏幕共享管理器
+        screenShareManager = ScreenShareManager(
+            context = appContext,
+            onUpdateUI = {
+                _uiState.update { it.copy(isScreenSharing = ScreenCaptureService.isRunning()) }
+                updateFloatingUI()
+            },
+            getFloatingView = { floatingView },
+            setPendingImage = { uri ->
+                imagePickerManager?.setPendingImage(uri, _uiState)
+            }
+        )
+
+        // 观察媒体状态
+        voiceInputManager?.observeMediaStates(_uiState)
     }
 
     /**
@@ -289,17 +321,12 @@ class FloatingChatManager @Inject constructor(
 
         // 先移除最小化视图
         if (isMinimized) {
-            minimizedView?.let {
-                windowManager?.removeViewImmediate(it)
-            }
-            minimizedView = null
+            minimizedViewManager?.hide()
             isMinimized = false
         }
 
-        animateExit {
-            floatingView?.let {
-                windowManager?.removeViewImmediate(it)
-            }
+        FloatingChatAnimations.animateExit(floatingView!!) {
+            windowManager?.removeViewImmediate(floatingView)
             floatingView = null
             _isVisible.value = false
 
@@ -317,6 +344,13 @@ class FloatingChatManager @Inject constructor(
             currentRole = null
             sessionId = ""
 
+            // 清理子管理器
+            voiceInputManager = null
+            imagePickerManager = null
+            sidebarManager = null
+            minimizedViewManager = null
+            screenShareManager = null
+
             // 通知 VoiceAssistantService 悬浮窗已关闭
             VoiceAssistantService.notifyFloatingChatHidden(appContext)
         }
@@ -333,115 +367,10 @@ class FloatingChatManager @Inject constructor(
         // 隐藏主悬浮窗
         floatingView?.visibility = View.INVISIBLE
 
-        // 创建最小化头像视图
-        createMinimizedView()
+        // 显示最小化视图
+        minimizedViewManager?.show(currentRole)
 
         isMinimized = true
-    }
-
-    /**
-     * 创建最小化头像视图
-     */
-    private fun createMinimizedView() {
-        val inflater = LayoutInflater.from(appContext)
-        minimizedView = inflater.inflate(R.layout.floating_chat_minimized, null)
-
-        // 加载角色头像
-        currentRole?.let { role ->
-            val avatarView = minimizedView?.findViewById<ImageView>(R.id.imageAvatar)
-            if (!role.avatar.isNullOrBlank()) {
-                val avatarFile = File(appContext.filesDir, role.avatar)
-                if (avatarFile.exists()) {
-                    avatarView?.load(avatarFile) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                } else {
-                    avatarView?.load(role.avatar) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                }
-            } else {
-                avatarView?.setImageResource(R.drawable.default_avatar)
-            }
-        }
-
-        // 设置触摸监听 - 点击恢复，拖动移动
-        minimizedView?.setOnTouchListener { v, event ->
-            handleMinimizedTouch(v, event)
-        }
-
-        // 获取屏幕尺寸
-        val displayMetrics = appContext.resources.displayMetrics
-        val screenWidth = displayMetrics.widthPixels
-        val screenHeight = displayMetrics.heightPixels
-
-        // 创建布局参数 - 可拖动的小窗口
-        minimizedLayoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-            // 使用缓存的位置，如果没有缓存则使用默认位置
-            x = cachedMinimizedX ?: (screenWidth - 80)
-            y = cachedMinimizedY ?: (screenHeight / 2 - 32)
-        }
-
-        windowManager?.addView(minimizedView, minimizedLayoutParams)
-
-        // 入场动画
-        animateMinimizedEnter()
-    }
-
-    /**
-     * 处理最小化视图的触摸事件
-     */
-    private fun handleMinimizedTouch(v: View, event: MotionEvent): Boolean {
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                lastTouchX = event.rawX
-                lastTouchY = event.rawY
-                initialX = minimizedLayoutParams?.x ?: 0
-                initialY = minimizedLayoutParams?.y ?: 0
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val deltaX = (event.rawX - lastTouchX).toInt()
-                val deltaY = (event.rawY - lastTouchY).toInt()
-
-                minimizedLayoutParams?.let { params ->
-                    params.x = initialX + deltaX
-                    params.y = initialY + deltaY
-                    windowManager?.updateViewLayout(minimizedView, params)
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val deltaX = Math.abs(event.rawX - lastTouchX).toInt()
-                val deltaY = Math.abs(event.rawY - lastTouchY).toInt()
-
-                // 保存当前位置到缓存
-                minimizedLayoutParams?.let { params ->
-                    cachedMinimizedX = params.x
-                    cachedMinimizedY = params.y
-                }
-
-                // 如果移动距离很小，视为点击，恢复悬浮窗
-                if (deltaX < 15 && deltaY < 15) {
-                    Log.d(TAG, "点击头像，恢复悬浮窗")
-                    restore()
-                }
-                return true
-            }
-        }
-        return false
     }
 
     /**
@@ -452,66 +381,20 @@ class FloatingChatManager @Inject constructor(
 
         Log.i(TAG, "恢复悬浮窗")
 
-        // 保存当前位置到缓存（在移除视图之前）
-        minimizedLayoutParams?.let { params ->
-            cachedMinimizedX = params.x
-            cachedMinimizedY = params.y
-            Log.d(TAG, "保存最小化位置: x=${params.x}, y=${params.y}")
-        }
-
-        // 移除最小化视图
-        minimizedView?.let {
-            animateMinimizedExit {
-                windowManager?.removeViewImmediate(it)
-            }
-        }
-        minimizedView = null
+        // 隐藏最小化视图
+        minimizedViewManager?.hide()
 
         // 显示主悬浮窗
         floatingView?.visibility = View.VISIBLE
-        animateEnter()
+        FloatingChatAnimations.animateEnter(floatingView!!)
 
         isMinimized = false
     }
 
     /**
-     * 最小化视图入场动画
-     */
-    private fun animateMinimizedEnter() {
-        minimizedView?.let { view ->
-            view.scaleX = 0.5f
-            view.scaleY = 0.5f
-            view.alpha = 0f
-            view.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(200)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
-        }
-    }
-
-    /**
-     * 最小化视图退出动画
-     */
-    private fun animateMinimizedExit(onEnd: () -> Unit) {
-        minimizedView?.let { view ->
-            view.animate()
-                .scaleX(0.5f)
-                .scaleY(0.5f)
-                .alpha(0f)
-                .setDuration(150)
-                .setInterpolator(android.view.animation.AccelerateInterpolator())
-                .withEndAction(onEnd)
-                .start()
-        } ?: onEnd()
-    }
-
-    /**
      * 创建悬浮窗视图
      */
-    private fun createFloatingView(context: Context): View {
+    private fun createFloatingView(context: Context, floatingHeight: Int): View {
         val inflater = LayoutInflater.from(context)
         val view = inflater.inflate(R.layout.floating_chat, null)
 
@@ -563,32 +446,14 @@ class FloatingChatManager @Inject constructor(
             sendMessage()
         }
 
-        // 语音/键盘切换按钮 - 点击切换模式
+        // 语音/键盘切换按钮
         view.findViewById<ImageButton>(R.id.btnVoice)?.setOnClickListener {
-            toggleVoiceInputMode()
+            voiceInputManager?.toggleVoiceInputMode()
         }
 
         // 语音输入容器 - 长按录音，松开停止
-        view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.setOnTouchListener { v, event ->
-            if (isVoiceInputMode) {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        // 更新提示文字
-                        v.findViewById<TextView>(R.id.textVoiceHint)?.text = "松开结束录音"
-                        startRecording()
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        // 恢复提示文字
-                        v.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
-                        stopRecording()
-                        true
-                    }
-                    else -> false
-                }
-            } else {
-                false
-            }
+        view.findViewById<android.widget.FrameLayout>(R.id.voiceInputContainer)?.setOnTouchListener { _, event ->
+            voiceInputManager?.handleVoiceInputTouch(event) ?: false
         }
 
         // TTS 开关
@@ -613,33 +478,33 @@ class FloatingChatManager @Inject constructor(
 
         // 图片选择按钮
         view.findViewById<ImageButton>(R.id.btnSelectImage)?.setOnClickListener {
-            launchImagePicker()
+            imagePickerManager?.launchImagePicker(_uiState)
+        }
+
+        // 拍照按钮
+        view.findViewById<ImageButton>(R.id.btnCamera)?.setOnClickListener {
+            imagePickerManager?.launchCamera(_uiState)
         }
 
         // 屏幕共享按钮
         view.findViewById<ImageButton>(R.id.btnScreenShare)?.setOnClickListener {
-            toggleScreenShare()
+            screenShareManager?.toggleScreenShare(_uiState.value.isScreenSharing)
         }
 
         // 截屏按钮
         view.findViewById<ImageButton>(R.id.btnScreenshot)?.setOnClickListener {
-            captureScreen()
+            screenShareManager?.captureScreen(_uiState.value.isScreenSharing, scope)
         }
 
         // 停止共享按钮
         view.findViewById<ImageButton>(R.id.btnStopShare)?.setOnClickListener {
-            stopScreenShare()
+            screenShareManager?.toggleScreenShare(true) // true 表示当前正在共享，停止它
         }
 
         // 删除图片按钮
-        view.findViewById<FrameLayout>(R.id.btnRemoveImage)?.setOnClickListener {
-            clearPendingImage()
+        view.findViewById<android.widget.FrameLayout>(R.id.btnRemoveImage)?.setOnClickListener {
+            imagePickerManager?.clearPendingImage(_uiState)
         }
-
-        // 复制响应文本按钮 - 现在在时间线中处理
-        // view.findViewById<ImageButton>(R.id.btnCopyResponse)?.setOnClickListener {
-        //     copyResponseText()
-        // }
 
         // 初始化时间线 RecyclerView
         val recyclerTimeline = view.findViewById<RecyclerView>(R.id.recyclerTimeline)
@@ -714,7 +579,7 @@ class FloatingChatManager @Inject constructor(
 
         // 清空输入框和图片预览
         floatingView?.findViewById<EditText>(R.id.editTextInput)?.text?.clear()
-        clearPendingImage()
+        imagePickerManager?.clearPendingImage(_uiState)
 
         // 添加用户消息到时间线
         val userTimelineItem = TimelineItem.UserMessage(
@@ -749,7 +614,7 @@ class FloatingChatManager @Inject constructor(
                 override fun onToolStart(toolName: String, arguments: String) {
                     Log.d(TAG, "Tool started: $toolName")
 
-                    // 移除思考指示器，添加工具调用日志
+                    // 添加工具调用日志，保留思考指示器
                     val toolCallItem = TimelineItem.ToolCallLog(
                         id = "tool_${System.currentTimeMillis()}_$toolName",
                         timestamp = System.currentTimeMillis(),
@@ -759,9 +624,8 @@ class FloatingChatManager @Inject constructor(
                     )
 
                     _uiState.update { state ->
-                        val filteredItems = state.timelineItems.filterNot { it is TimelineItem.ThinkingIndicator }
                         state.copy(
-                            timelineItems = filteredItems + toolCallItem,
+                            timelineItems = state.timelineItems + toolCallItem,
                             aiStatus = AiStatus.EXECUTING
                         )
                     }
@@ -834,182 +698,6 @@ class FloatingChatManager @Inject constructor(
         } catch (e: Exception) {
             emptyMap()
         }
-    }
-
-    /**
-     * 启动图片选择器
-     */
-    private fun launchImagePicker() {
-        Log.i(TAG, "启动图片选择器")
-        // 使用 DeviceControlAuthActivity 作为透明 Activity 来启动图片选择器
-        DeviceControlAuthActivity.startImagePicker(appContext) { uri ->
-            if (uri != null) {
-                Log.i(TAG, "图片选择成功: $uri")
-                // 获取持久化权限
-                try {
-                    appContext.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "无法获取持久化权限: ${e.message}")
-                }
-                // 设置待发送图片
-                setPendingImage(uri.toString())
-            }
-        }
-    }
-
-    /**
-     * 设置待发送图片
-     */
-    private fun setPendingImage(imageUri: String) {
-        _uiState.update { it.copy(pendingImageUri = imageUri) }
-        updateFloatingUI()
-
-        // 显示图片预览
-        floatingView?.let { view ->
-            val imagePreviewContainer = view.findViewById<FrameLayout>(R.id.imagePreviewContainer)
-            val imagePreview = view.findViewById<ImageView>(R.id.imagePreview)
-
-            imagePreview?.load(imageUri.toUri()) {
-                crossfade(true)
-                placeholder(R.drawable.pixel_placeholder)
-            }
-            imagePreviewContainer?.visibility = View.VISIBLE
-        }
-
-        updateSendButtonState()
-    }
-
-    /**
-     * 清除待发送图片
-     */
-    private fun clearPendingImage() {
-        _uiState.update { it.copy(pendingImageUri = null) }
-
-        // 隐藏图片预览
-        floatingView?.let { view ->
-            val imagePreviewContainer = view.findViewById<FrameLayout>(R.id.imagePreviewContainer)
-            val imagePreview = view.findViewById<ImageView>(R.id.imagePreview)
-
-            imagePreview?.setImageDrawable(null)
-            imagePreviewContainer?.visibility = View.GONE
-        }
-
-        updateSendButtonState()
-    }
-
-    /**
-     * 切换屏幕共享状态
-     */
-    private fun toggleScreenShare() {
-        if (_uiState.value.isScreenSharing) {
-            // 停止屏幕共享
-            stopScreenShare()
-        } else {
-            // 开始屏幕共享
-            startScreenShare()
-        }
-    }
-
-    /**
-     * 开始屏幕共享
-     */
-    private fun startScreenShare() {
-        Log.i(TAG, "开始屏幕共享")
-
-        // 通过透明 Activity 请求授权
-        ScreenCaptureAuthActivity.startScreenCapture(appContext) { success ->
-            if (success) {
-                Log.i(TAG, "屏幕共享授权成功")
-                _uiState.update { it.copy(isScreenSharing = true) }
-                updateFloatingUI()
-
-                // 设置服务状态回调
-                ScreenCaptureService.setServiceStateCallback { running ->
-                    _uiState.update { it.copy(isScreenSharing = running) }
-                    updateFloatingUI()
-                }
-
-                Toast.makeText(appContext, "屏幕共享已开启", Toast.LENGTH_SHORT).show()
-            } else {
-                Log.w(TAG, "屏幕共享授权失败")
-                Toast.makeText(appContext, "屏幕共享授权失败", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    /**
-     * 停止屏幕共享
-     */
-    private fun stopScreenShare() {
-        Log.i(TAG, "停止屏幕共享")
-
-        ScreenCaptureService.stop(appContext)
-        ScreenCaptureService.clearCallbacks()
-
-        _uiState.update { it.copy(isScreenSharing = false) }
-        updateFloatingUI()
-
-        Toast.makeText(appContext, "屏幕共享已关闭", Toast.LENGTH_SHORT).show()
-    }
-
-    /**
-     * 截取屏幕并添加到图片预览
-     */
-    private fun captureScreen() {
-        if (!_uiState.value.isScreenSharing) {
-            Toast.makeText(appContext, "请先开启屏幕共享", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        Log.i(TAG, "截取屏幕")
-
-        // 截屏前隐藏悬浮窗，避免截入悬浮窗
-        floatingView?.visibility = View.INVISIBLE
-
-        // 延迟一帧后再截屏，确保悬浮窗已隐藏
-        floatingView?.postDelayed({
-            ScreenCaptureService.captureScreen(appContext) { bitmap ->
-                // 恢复悬浮窗显示
-                floatingView?.visibility = View.VISIBLE
-
-                if (bitmap != null) {
-                    Log.i(TAG, "截屏成功")
-
-                    // 保存截图到临时文件
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            val tempFile = File(
-                                appContext.cacheDir,
-                                "screenshot_${System.currentTimeMillis()}.png"
-                            )
-
-                            val outputStream = java.io.FileOutputStream(tempFile)
-                            bitmap.compress(Bitmap.CompressFormat.PNG, 90, outputStream)
-                            outputStream.close()
-
-                            val uri = Uri.fromFile(tempFile)
-
-                            withContext(Dispatchers.Main) {
-                                // 设置为待发送图片
-                                setPendingImage(uri.toString())
-                                Toast.makeText(appContext, "截图已添加到预览", Toast.LENGTH_SHORT).show()
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "保存截图失败", e)
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(appContext, "保存截图失败", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                } else {
-                    Log.e(TAG, "截屏失败")
-                    Toast.makeText(appContext, "截屏失败", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }, 100)
     }
 
     /**
@@ -1091,126 +779,6 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 开始录音
-     */
-    private fun startRecording() {
-        if (isRecording) return
-
-        // 检查录音权限
-        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(appContext, "需要麦克风权限", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        Log.i(TAG, "开始录音")
-        isRecording = true
-
-        // 更新 UI
-        floatingView?.let { view ->
-            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.GONE
-            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.VISIBLE
-            view.findViewById<TextView>(R.id.textLiveTranscription)?.visibility = View.GONE
-        }
-
-        // 启动录音动画
-        startRecordingAnimation()
-
-        scope.launch {
-            val result = mediaManager.startRecording()
-            if (result.isFailure) {
-                Log.e(TAG, "录音启动失败", result.exceptionOrNull())
-                _uiState.update { it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败") }
-                isRecording = false
-                stopRecordingAnimation()
-                withContext(Dispatchers.Main) {
-                    floatingView?.let { view ->
-                        view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
-                        view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * 停止录音
-     */
-    private fun stopRecording() {
-        if (!isRecording) return
-
-        Log.i(TAG, "停止录音")
-        isRecording = false
-
-        // 停止录音动画
-        stopRecordingAnimation()
-
-        // 更新 UI
-        floatingView?.let { view ->
-            view.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
-            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
-            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
-        }
-
-        // 停止录音并断开 ASR 连接
-        val text = mediaManager.stopRecording()
-        Log.i(TAG, "识别结果: $text")
-
-        if (text.isNotBlank()) {
-            // 切换到文本模式，填充到输入框，但不自动发送
-            switchToTextInputMode(text)
-            // 更新发送按钮状态
-            updateSendButtonState()
-        }
-    }
-
-    /**
-     * 启动录音动画
-     */
-    private fun startRecordingAnimation() {
-        floatingView?.let { view ->
-            val waves = listOf(
-                view.findViewById<View>(R.id.wave1),
-                view.findViewById<View>(R.id.wave2),
-                view.findViewById<View>(R.id.wave3),
-                view.findViewById<View>(R.id.wave4),
-                view.findViewById<View>(R.id.wave5)
-            )
-
-            waves.forEachIndexed { index, wave ->
-                wave?.let {
-                    val animation = ScaleAnimation(
-                        1f, 1f, 0.5f, 1.5f,
-                        Animation.RELATIVE_TO_SELF, 0.5f,
-                        Animation.RELATIVE_TO_SELF, 0.5f
-                    )
-                    animation.duration = 300
-                    animation.repeatCount = Animation.INFINITE
-                    animation.repeatMode = Animation.REVERSE
-                    animation.startOffset = index * 50L
-                    it.startAnimation(animation)
-                }
-            }
-        }
-    }
-
-    /**
-     * 停止录音动画
-     */
-    private fun stopRecordingAnimation() {
-        floatingView?.let { view ->
-            val waves = listOf(
-                view.findViewById<View>(R.id.wave1),
-                view.findViewById<View>(R.id.wave2),
-                view.findViewById<View>(R.id.wave3),
-                view.findViewById<View>(R.id.wave4),
-                view.findViewById<View>(R.id.wave5)
-            )
-            waves.forEach { it?.clearAnimation() }
-        }
-    }
-
-    /**
      * 切换 TTS
      */
     private fun toggleSpeaker() {
@@ -1220,110 +788,10 @@ class FloatingChatManager @Inject constructor(
     }
 
     /**
-     * 切换语音输入模式
-     */
-    private fun toggleVoiceInputMode() {
-        if (isVoiceInputMode) {
-            switchToTextInputMode()
-        } else {
-            switchToVoiceInputMode()
-        }
-    }
-
-    /**
-     * 切换到语音输入模式
-     */
-    private fun switchToVoiceInputMode() {
-        isVoiceInputMode = true
-        floatingView?.let { view ->
-            // 隐藏输入框，显示语音输入容器
-            view.findViewById<EditText>(R.id.editTextInput)?.visibility = View.GONE
-            view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.visibility = View.VISIBLE
-
-            // 切换按钮图标为键盘
-            view.findViewById<ImageButton>(R.id.btnVoice)?.setImageResource(R.drawable.ic_keyboard)
-
-            // 显示提示文字
-            view.findViewById<TextView>(R.id.textVoiceHint)?.text = "长按开始录音"
-            view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE
-            view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
-            view.findViewById<TextView>(R.id.textLiveTranscription)?.visibility = View.GONE
-        }
-    }
-
-    /**
-     * 切换到文本输入模式
-     */
-    private fun switchToTextInputMode(text: String = "") {
-        isVoiceInputMode = false
-
-        // 如果正在录音，先停止
-        if (isRecording) {
-            stopRecording()
-        }
-
-        floatingView?.let { view ->
-            // 显示输入框，隐藏语音输入容器
-            view.findViewById<EditText>(R.id.editTextInput)?.visibility = View.VISIBLE
-            view.findViewById<FrameLayout>(R.id.voiceInputContainer)?.visibility = View.GONE
-
-            // 切换按钮图标为麦克风
-            view.findViewById<ImageButton>(R.id.btnVoice)?.setImageResource(R.drawable.ic_mic)
-
-            // 如果有识别结果，填充到输入框
-            if (text.isNotBlank()) {
-                view.findViewById<EditText>(R.id.editTextInput)?.setText(text)
-            }
-
-            // 确保窗口可以获取焦点，允许输入框编辑
-            updateWindowFocusable(false)
-        }
-    }
-
-    /**
      * 观察媒体状态
      */
     private fun observeMediaStates() {
-        scope.launch {
-            mediaManager.isRecording.collect { recording ->
-                _uiState.update { it.copy(isRecording = recording) }
-                updateFloatingUI()
-            }
-        }
-
-        scope.launch {
-            mediaManager.transcription.collect { text ->
-                if (_uiState.value.isRecording && text.isNotBlank()) {
-                    _uiState.update { it.copy(liveTranscription = text) }
-                    // 更新实时转写显示
-                    floatingView?.let { view ->
-                        val textLiveTranscription = view.findViewById<TextView>(R.id.textLiveTranscription)
-                        textLiveTranscription?.text = text
-                        textLiveTranscription?.visibility = View.VISIBLE
-                        view.findViewById<LinearLayout>(R.id.recordingAnimationContainer)?.visibility = View.GONE
-                    }
-                }
-            }
-        }
-
-        scope.launch {
-            mediaManager.recordingDuration.collect { duration ->
-                _uiState.update { it.copy(recordingDuration = duration) }
-            }
-        }
-
-        scope.launch {
-            mediaManager.isSpeaking.collect { speaking ->
-                _uiState.update { it.copy(isSpeaking = speaking) }
-                updateFloatingUI()
-            }
-        }
-
-        scope.launch {
-            mediaManager.ttsEnabled.collect { enabled ->
-                _uiState.update { it.copy(ttsEnabled = enabled) }
-            }
-        }
+        // 媒体状态观察已移至 VoiceInputManager
     }
 
     /**
@@ -1342,6 +810,9 @@ class FloatingChatManager @Inject constructor(
         // 更新时间线
         val items = state.timelineItems
         timelineAdapter?.submitList(items)
+
+        // 更新侧边栏
+        sidebarManager?.updateSidebar(items)
 
         // 控制时间线可见性：只有有内容时才显示
         view.findViewById<RecyclerView>(R.id.recyclerTimeline)?.let { recyclerView ->
@@ -1379,13 +850,13 @@ class FloatingChatManager @Inject constructor(
 
         // 语音/键盘按钮图标 - 根据当前模式显示
         val btnVoice = view.findViewById<ImageButton>(R.id.btnVoice)
-        if (isVoiceInputMode) {
+        if (voiceInputManager?.isVoiceMode() == true) {
             btnVoice?.setImageResource(R.drawable.ic_keyboard)
         } else {
             btnVoice?.setImageResource(R.drawable.ic_mic)
         }
 
-        // 屏幕共享控制区域
+        // 工具栏中的屏幕共享控制区域
         val btnScreenShare = view.findViewById<ImageButton>(R.id.btnScreenShare)
         val screenShareControls = view.findViewById<LinearLayout>(R.id.screenShareControls)
 
@@ -1402,9 +873,9 @@ class FloatingChatManager @Inject constructor(
         // 思考状态 - 头像呼吸动画
         val isThinking = state.isLoading || state.isTyping
         if (isThinking) {
-            startThinkingAnimation(view)
+            FloatingChatAnimations.startThinkingAnimation(view)
         } else {
-            stopThinkingAnimation(view)
+            FloatingChatAnimations.stopThinkingAnimation(view)
         }
     }
 
@@ -1420,67 +891,5 @@ class FloatingChatManager @Inject constructor(
             btnSend?.isEnabled = canSend
             btnSend?.alpha = if (canSend) 1f else 0.5f
         }
-    }
-
-    /**
-     * 入场动画 - 从顶部滑入
-     */
-    private fun animateEnter() {
-        floatingView?.let { view ->
-            view.translationY = -200f
-            view.alpha = 0f
-            view.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(300)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
-                .start()
-        }
-    }
-
-    /**
-     * 退出动画 - 向上滑出
-     */
-    private fun animateExit(onEnd: () -> Unit) {
-        floatingView?.let { view ->
-            view.animate()
-                .translationY(-200f)
-                .alpha(0f)
-                .setDuration(200)
-                .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
-                .withEndAction(onEnd)
-                .start()
-        } ?: onEnd()
-    }
-
-    /**
-     * 启动思考动画 - 头像呼吸效果
-     */
-    private fun startThinkingAnimation(view: View) {
-        // 头像呼吸动画
-        val avatar = view.findViewById<ImageView>(R.id.imageAvatar)
-        avatar?.let {
-            if (it.animation == null) {
-                // 缩放呼吸效果
-                val scaleAnimation = ScaleAnimation(
-                    1f, 1.1f, 1f, 1.1f,
-                    Animation.RELATIVE_TO_SELF, 0.5f,
-                    Animation.RELATIVE_TO_SELF, 0.5f
-                )
-                scaleAnimation.duration = 1000
-                scaleAnimation.repeatCount = Animation.INFINITE
-                scaleAnimation.repeatMode = Animation.REVERSE
-                scaleAnimation.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                it.startAnimation(scaleAnimation)
-            }
-        }
-    }
-
-    /**
-     * 停止思考动画
-     */
-    private fun stopThinkingAnimation(view: View) {
-        // 停止头像呼吸动画
-        view.findViewById<ImageView>(R.id.imageAvatar)?.clearAnimation()
     }
 }
