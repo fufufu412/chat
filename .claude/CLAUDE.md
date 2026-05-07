@@ -67,6 +67,8 @@ git commit -m "chore: save current work before switching branch"
 
 ## 第二步：创建任务分支
 
+在当前分支上新建分支，而不是在main，master分支上新建分支，记住了
+
 ### 分支命名规范
 
 格式：
