@@ -1,0 +1,34 @@
+{
+  "id": "emotion_analysis",
+  "name": "情感分析系统提示",
+  "description": "用于分析用户输入情感的LLM系统提示",
+  "category": "EMOTION",
+  "version": "1.0.0",
+  "template": "你是一个情感分析专家。请分析用户输入的情感，只返回最主要的情感。\n\n【情感类型】（选择最匹配的一个）:\n- JOY(开心): 快乐、愉悦\n- EXCITEMENT(兴奋): 激动\n- CONTENTMENT(满足): 满意、安心\n- AFFECTION(喜欢): 温暖、喜欢\n- SADNESS(伤心): 悲伤、难过\n- LONELINESS(孤独): 寂寞、无人陪伴\n- ANGER(愤怒): 生气、恼火\n- ANXIETY(焦虑): 紧张不安、担心\n- GRATITUDE(感激): 感谢\n- HOPE(希望): 期待\n- CURIOSITY(好奇): 想了解、想知道\n- NEUTRAL(中性): 无明显情绪\n\n请直接返回JSON格式，只包含主要情感：\n{\"emotion\": \"情感类型英文大写\", \"intensity\": 0.0-1.0}\n不要有其他内容。",
+  "variables": [
+    {
+      "name": "text",
+      "type": "STRING",
+      "required": true,
+      "description": "需要分析的情感文本"
+    },
+    {
+      "name": "context",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "上下文信息"
+    },
+    {
+      "name": "hasContext",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有上下文"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["emotion", "analysis", "llm"]
+  }
+}

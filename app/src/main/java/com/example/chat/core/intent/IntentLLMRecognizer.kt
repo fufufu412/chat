@@ -1,6 +1,8 @@
 package com.example.chat.core.intent
 
+import android.util.Log
 import com.example.chat.core.memory.Sender
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.llm.ChatCompletionRequest
@@ -18,46 +20,68 @@ import javax.inject.Singleton
 
 /**
  * LLM-based intent recognizer that uses a language model to classify user intent
+ *
+ * 已迁移到 Prompt Runtime 架构，系统提示从 assets/prompts/intent_recognition.json 加载
  */
 @Singleton
 class IntentLLMRecognizer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
-    private val mcpManager: MCPManager
+    private val mcpManager: MCPManager,
+    private val promptRuntime: PromptRuntime
 ) {
+    companion object {
+        private const val TAG = "IntentLLMRecognizer"
+    }
+
     private val intentTypes = IntentType.entries.filter { it != IntentType.UNKNOWN }
 
     /**
-     * Build system prompt with available MCP tools information
+     * Build system prompt using PromptRuntime
+     * 从 assets/prompts/intent_recognition.json 加载模板并渲染
      */
     private fun buildSystemPrompt(): String {
         val toolsInfo = buildToolsInfo()
-        return """
-你是一个意图识别助手。用户会输入一段文字，你需要判断用户的意图。
+        val hasTools = toolsInfo.isNotEmpty()
 
-可选的意图类型：
-${intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }}
-${if (toolsInfo.isNotEmpty()) "\n\n可用工具名称：\n$toolsInfo" else ""}
+        // 构建意图类型列表
+        val intentTypesList = intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }
 
-重要说明：
-- "你好"只有在作为独立问候语使用时才识别为GREETING，例如用户只发送"你好"、"你好啊"、"你好呀"
-- 如果"你好"是嵌入在其他句子中（如"今天晚上有你好受的"、"你别得意"、"你不好"、"你好无聊"），应识别为CHAT
-- "晚上好"、"早上好"等时间问候语只有单独使用时才是GREETING
-- 发送或回复表情包（如"委屈伤心到哭的表情"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE
-- 只有明确请求"生成一张图片"、"画一张图"，用户想看你的穿搭或是现在在干嘛时才是IMAGE_GENERATE
-- 表情包是预设好的图片，不是AI生成的
-- "打开微信"、"打开设置"、"打开QQ"等打开应用类请求，识别为DEVICE_CONTROL，不是MCP_INVOKE
-- DEVICE_CONTROL是操作本机的意图，会使用Android本地工具（如launchApp）来执行
+        // 使用 PromptRuntime 渲染模板
+        val context = mapOf(
+            "intentTypesList" to intentTypesList,
+            "toolsInfo" to toolsInfo,
+            "hasTools" to hasTools
+        )
 
-请以JSON格式返回结果，格式如下：
-{
-    "intent": "意图类型",
-    "confidence": 0.0-1.0之间的置信度,
-    "reasoning": "简短的理由说明为什么选择这个意图"
-}
+        val result = promptRuntime.render(PromptRuntime.INTENT_RECOGNITION, context)
 
-只返回JSON，不要有其他内容。
-        """.trimIndent()
+        return if (result.success) {
+            result.result
+        } else {
+            Log.w(TAG, "Failed to render intent template: ${result.errors}")
+            // 降级：返回简化版本
+            buildFallbackSystemPrompt(intentTypesList, toolsInfo)
+        }
+    }
+
+    /**
+     * 降级方案：当模板加载失败时使用
+     */
+    private fun buildFallbackSystemPrompt(intentTypesList: String, toolsInfo: String): String {
+        return buildString {
+            appendLine("你是一个意图识别助手。用户会输入一段文字，你需要判断用户的意图。")
+            appendLine()
+            appendLine("可选的意图类型：")
+            appendLine(intentTypesList)
+            if (toolsInfo.isNotEmpty()) {
+                appendLine()
+                appendLine("可用工具名称：")
+                appendLine(toolsInfo)
+            }
+            appendLine()
+            appendLine("请以JSON格式返回结果：{\"intent\": \"意图类型\", \"confidence\": 0.0-1.0, \"reasoning\": \"理由\"}")
+        }
     }
 
     /**

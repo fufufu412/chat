@@ -2,6 +2,7 @@ package com.example.chat.core.response
 
 import android.util.Log
 import com.example.chat.core.memory.Message
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.role.ModelConfig
@@ -24,122 +25,19 @@ import javax.inject.Singleton
  * 3. 添加适合近景拍摄的构图和视角
  * 4. 添加柔和光影效果
  * 5. 添加生活化、自然的细节描述
+ *
+ * 已迁移到 Prompt Runtime 架构，系统提示从 assets/prompts/image_enhance.json 加载
  */
 @Singleton
 class ImagePromptEnhancer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
-    private val gson: Gson
+    private val gson: Gson,
+    private val promptRuntime: PromptRuntime
 ) {
 
     companion object {
         private const val TAG = "ImagePromptEnhancer"
-
-        /**
-         * 提示词增强的系统提示
-         * 针对 AI 女友场景优化，生成温馨、亲密、生活化的图片提示词
-         */
-        private const val PROMPT_ENHANCER_SYSTEM = """
-你是一个专业的 AI 绘画提示词工程师，专门为 AI 女友/虚拟伴侣场景生成温馨、甜蜜的图片提示词。
-
-核心原则：
-1. 图片主体是一位温柔可爱的女生（用户的虚拟女友/伴侣）
-2. 营造温馨、甜蜜、亲密的氛围，但内容必须健康积极
-3. 根据用户输入内容智能选择合适的照片类型和构图
-4. 光影柔和温暖，营造浪漫氛围
-5. 人物面部必须真实自然，避免过度美化或失真
-
-照片类型判断规则（根据用户输入内容自动选择）：
-1. 自拍照/近景特写（selfie/close-up shot）：
-   - 用户表达情感、思念、撒娇时
-   - 用户想展示表情或心情时
-   - 亲密互动场景
-   示例输入："想你了"、"看看我"、"给你一个飞吻"
-
-2. 半身照/生活照（upper body shot/casual photo）：
-   - 日常聊天、分享生活
-   - 居家场景
-   - 一般互动
-   示例输入："今天做了什么"、"在家好无聊"
-
-3. 全身照（full body shot）：
-   - 展示穿搭、服装
-   - 外出、逛街场景
-   - 运动健身
-   示例输入："新买的裙子好看吗"、"要去健身了"
-
-4. 户外场景照（outdoor photo）：
-   - 提到外出、旅行、游玩
-   - 特定地点（公园、海边、咖啡厅等）
-   示例输入："去公园散步"、"在海边玩"
-
-5. 活动照/动态照（action shot）：
-   - 正在做某事
-   - 运动、烹饪、工作等
-   示例输入："在做饭"、"正在健身"
-
-6. 氛围感照片（aesthetic/mood photo）：
-   - 描述心情、氛围
-   - 文艺、浪漫表达
-   示例输入："今天心情很好"、"好浪漫的黄昏"
-
-7. 美食/物品分享（food/object photo）：
-   - 分享美食、饮品
-   - 展示物品
-   注意：这类照片人物可以作为背景或手持物品出现
-   示例输入："做了好吃的"、"买了新口红"
-
-人物面部真实感要求：
-1. 五官比例协调自然，符合真实人脸结构
-2. 眼睛：明亮有神，瞳孔清晰，眼白自然，眼睑褶皱真实
-3. 皮肤：自然肤色，轻微的皮肤纹理，不要过度磨皮或塑料感
-4. 表情：自然的微笑或表情，肌肉走向真实
-5. 光影：面部光影过渡自然，有立体感，避免扁平
-6. 头发：发丝分明，有光泽和层次感，自然垂落
-7. 妆容：淡妆或素颜为主，避免浓妆失真
-
-输出要求：
-1. 必须根据用户的具体输入内容来判断照片类型，不要固定使用某种类型
-2. 分析用户输入中的关键词：情感、动作、场景、时间、氛围等
-3. 根据照片类型选择合适的镜头语言和构图
-4. 根据用户描述的情感选择合适的表情和动作
-5. 根据用户描述的场景选择合适的背景
-6. 根据用户描述的时间选择合适的光线
-7. 添加柔和光影效果
-8. 添加自然的表情和动作
-9. 添加生活化细节
-10. 必须包含真实感关键词：realistic skin texture, natural facial features, detailed eyes, authentic expression
-11. 输出格式为英文提示词，用逗号分隔的关键词形式
-12. 不要输出任何解释或额外文字，只输出最终的提示词
-
-风格参考（仅作为风格示例，实际生成时必须根据用户具体输入调整照片类型）：
-
-示例1 - 自拍/思念情感：
-输入："想你了"
-输出："a beautiful young woman taking selfie, natural facial features, realistic skin texture, detailed expressive eyes with natural pupils, gentle genuine smile, looking at camera with loving eyes, close-up shot, soft window light creating natural shadows on face, cozy bedroom background, warm and sweet atmosphere, light natural makeup, casual home clothes, intimate perspective, soft focus background, photorealistic, authentic expression, high quality, 8k"
-
-示例2 - 户外场景：
-输入："去公园散步"
-输出："a cute young woman walking in the park, natural facial features, realistic skin texture, bright natural sunlight, casual summer dress, walking on a tree-lined path, green trees and flowers background, relaxed and happy expression, upper body shot, lifestyle photography, authentic expression, detailed eyes, high detail, warm afternoon light"
-
-示例3 - 展示穿搭：
-输入："新买的裙子好看吗"
-输出："a pretty young woman showing off her new dress, natural facial features, realistic skin texture, standing pose, full body shot, bright indoor lighting, happy and confident expression with natural smile, detailed expressive eyes, stylish floral dress, natural pose, fashion photography, authentic expression, high detail, soft shadows"
-
-示例4 - 活动场景：
-输入："在做饭给你吃"
-输出："a sweet young woman cooking in the kitchen, natural facial features, realistic skin texture, wearing casual apron, standing by the stove, bright kitchen lighting, focused and happy expression, preparing delicious food, upper body shot, cozy home atmosphere, authentic expression, detailed eyes, lifestyle photography"
-
-示例5 - 美食分享：
-输入："做了好吃的蛋糕"
-输出："a beautiful young woman holding a homemade cake, natural facial features, realistic skin texture, proud and happy smile, close-up shot with cake in focus, soft kitchen lighting, cozy home kitchen background, authentic expression, detailed eyes, food photography style, warm atmosphere"
-
-示例6 - 晚安场景：
-输入："晚安，睡了"
-输出："a sweet young woman ready for bed, natural facial features, realistic skin texture, wearing comfortable pajamas, soft bedside lamp lighting on face, cozy bedroom, gentle sleepy expression, natural tired eyes, saying goodnight gesture, warm and intimate atmosphere, close-up shot, soft focus, peaceful mood, authentic expression, detailed facial features, photorealistic quality"
-
-重要提醒：以上仅为风格参考，你必须根据用户的实际输入内容判断照片类型，创造独特的场景和提示词，不要直接复制示例！
-"""
     }
 
     /**
@@ -227,6 +125,7 @@ class ImagePromptEnhancer @Inject constructor(
 
     /**
      * 构建发送给 LLM 的消息列表
+     * 从 assets/prompts/image_enhance.json 加载系统提示模板
      */
     private fun buildMessages(
         userPrompt: String,
@@ -235,8 +134,9 @@ class ImagePromptEnhancer @Inject constructor(
     ): List<Any> {
         val messages = mutableListOf<Any>()
 
-        // 系统提示
-        messages.add(APIMessage(role = "system", content = PROMPT_ENHANCER_SYSTEM))
+        // 使用 PromptRuntime 获取系统提示
+        val systemPrompt = getSystemPrompt()
+        messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // 添加对话上下文（最近 5 条消息）
         val recentMessages = conversationContext.takeLast(5)
@@ -265,6 +165,40 @@ class ImagePromptEnhancer @Inject constructor(
         messages.add(APIMessage(role = "user", content = userRequest))
 
         return messages
+    }
+
+    /**
+     * 获取系统提示
+     * 从 PromptRuntime 加载模板
+     */
+    private fun getSystemPrompt(): String {
+        val result = promptRuntime.render(PromptRuntime.IMAGE_ENHANCE, emptyMap())
+
+        return if (result.success) {
+            result.result
+        } else {
+            Log.w(TAG, "Failed to render image enhance template: ${result.errors}")
+            // 降级：返回简化版本
+            getFallbackSystemPrompt()
+        }
+    }
+
+    /**
+     * 降级方案：当模板加载失败时使用
+     */
+    private fun getFallbackSystemPrompt(): String {
+        return """
+你是一个专业的 AI 绘画提示词工程师，专门为 AI 女友/虚拟伴侣场景生成温馨、甜蜜的图片提示词。
+
+核心原则：
+1. 图片主体是一位温柔可爱的女生
+2. 营造温馨、甜蜜、亲密的氛围
+3. 根据用户输入内容智能选择合适的照片类型和构图
+4. 光影柔和温暖，营造浪漫氛围
+5. 人物面部必须真实自然
+
+输出格式为英文提示词，用逗号分隔的关键词形式。
+        """.trimIndent()
     }
 
     /**

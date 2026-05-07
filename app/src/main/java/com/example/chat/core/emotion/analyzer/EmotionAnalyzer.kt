@@ -1,10 +1,12 @@
 package com.example.chat.core.emotion.analyzer
 
+import android.util.Log
 import com.example.chat.core.emotion.model.EmotionResult
 import com.example.chat.core.emotion.model.EmotionTrend
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.EmotionVector
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
@@ -27,12 +29,19 @@ import javax.inject.Singleton
  * 3. 情感原因分析
  * 4. 中文语境感知（反讽、委婉表达）
  * 5. 情感调节策略推荐
+ *
+ * 已迁移到 Prompt Runtime 架构，系统提示从 assets/prompts/emotion_analysis.json 加载
  */
 @Singleton
 class EmotionAnalyzer @Inject constructor(
     private val secureStorage: SecureStorage,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    private val promptRuntime: PromptRuntime
 ) {
+    companion object {
+        private const val TAG = "EmotionAnalyzer"
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
@@ -135,28 +144,36 @@ class EmotionAnalyzer @Inject constructor(
 
     /**
      * 构建LLM分析的系统提示
+     * 从 assets/prompts/emotion_analysis.json 加载模板
      */
     private fun buildLLMSystemPrompt(): String {
+        // 使用 PromptRuntime 渲染模板
+        val result = promptRuntime.render(PromptRuntime.EMOTION_ANALYSIS, emptyMap())
+
+        return if (result.success) {
+            result.result
+        } else {
+            Log.w(TAG, "Failed to render emotion template: ${result.errors}")
+            // 降级：返回简化版本
+            buildFallbackSystemPrompt()
+        }
+    }
+
+    /**
+     * 降级方案：当模板加载失败时使用
+     */
+    private fun buildFallbackSystemPrompt(): String {
         return """
 你是一个情感分析专家。请分析用户输入的情感，只返回最主要的情感。
 
 【情感类型】（选择最匹配的一个）:
 - JOY(开心): 快乐、愉悦
-- EXCITEMENT(兴奋): 激动
-- CONTENTMENT(满足): 满意、安心
-- AFFECTION(喜欢): 温暖、喜欢
 - SADNESS(伤心): 悲伤、难过
-- LONELINESS(孤独): 寂寞、无人陪伴
 - ANGER(愤怒): 生气、恼火
 - ANXIETY(焦虑): 紧张不安、担心
-- GRATITUDE(感激): 感谢
-- HOPE(希望): 期待
-- CURIOSITY(好奇): 想了解、想知道
 - NEUTRAL(中性): 无明显情绪
 
-请直接返回JSON格式，只包含主要情感：
-{"emotion": "情感类型英文大写", "intensity": 0.0-1.0}
-不要有其他内容。
+请直接返回JSON格式：{"emotion": "情感类型英文大写", "intensity": 0.0-1.0}
         """.trimIndent()
     }
 
