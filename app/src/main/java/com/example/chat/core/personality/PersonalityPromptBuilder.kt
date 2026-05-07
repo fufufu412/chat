@@ -1,5 +1,6 @@
 package com.example.chat.core.personality
 
+import android.util.Log
 import com.example.chat.core.emotion.manager.BotEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.manager.UserEmotionHistory
@@ -8,6 +9,8 @@ import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.personality.model.*
+import com.example.chat.core.prompt.ChatPromptContext
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
@@ -31,24 +34,164 @@ import javax.inject.Singleton
  * 架构简化：
  * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
  * - 单一事实源：BotEmotionState
+ *
+ * 已迁移到 Prompt Runtime 架构，模板从 assets/prompts/ 目录加载
  */
 @Singleton
 class PersonalityPromptBuilder @Inject constructor(
     private val personalityExamples: PersonalityExamples,
     private val profileBuilder: PersonalityProfileBuilder,
-    private val gson: Gson
+    private val gson: Gson,
+    private val promptRuntime: PromptRuntime
 ) {
+    companion object {
+        private const val TAG = "PersonalityPromptBuilder"
+        private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm")
+        private val WEEKDAY_FORMATTER = DateTimeFormatter.ofPattern("EEEE")
+    }
 
     /**
      * 构建完整的系统 Prompt
      *
-     * 层级压缩设计原则：
-     * 1. 状态优先：行为状态放在最前面（LLM 最容易理解）
-     * 2. 身份核心：角色设定简洁有力
-     * 3. 记忆精简：只保留最相关的线索
-     * 4. 避免稀释：关键信息不被冗余内容淹没
+     * 已迁移到 Prompt Runtime 架构：
+     * - 优先使用 PromptRuntime.renderChatSystemPrompt()
+     * - 保留降级逻辑确保稳定性
      */
     suspend fun buildPersonalityPrompt(request: GenerationRequest): String {
+        // 尝试使用 PromptRuntime 渲染
+        if (promptRuntime.isInitialized()) {
+            val context = buildChatPromptContext(request)
+            val result = promptRuntime.renderChatSystemPrompt(context)
+
+            if (result.success) {
+                return result.result
+            }
+
+            // 渲染失败，记录警告并降级
+            Log.w(TAG, "PromptRuntime 渲染失败，使用降级逻辑: ${result.errors}")
+        } else {
+            Log.w(TAG, "PromptRuntime 未初始化，使用降级逻辑")
+        }
+
+        // 降级到原有的 buildString 逻辑
+        return buildPersonalityPromptFallback(request)
+    }
+
+    /**
+     * 从 GenerationRequest 构建 ChatPromptContext
+     */
+    private suspend fun buildChatPromptContext(request: GenerationRequest): ChatPromptContext {
+        val role = request.role
+        val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
+        val botEmotion = request.botEmotionState
+        val memoryFragments = request.context.memoryFragments
+        val behaviorParams = request.behaviorParams
+        val botEmotionHistory = request.botEmotionHistory
+
+        // 判断情绪是否已恢复
+        val isEmotionRecovered = botEmotion != null &&
+                                  botEmotion.angerLevel < 0.5f &&
+                                  botEmotion.sadnessLevel < 0.5f &&
+                                  botEmotionHistory?.hasUnresolvedNegativeEvents() == true
+
+        // 构建位置时间信息
+        val now = LocalDateTime.now()
+        val currentTime = now.format(DATE_TIME_FORMATTER)
+        val currentWeekday = now.format(WEEKDAY_FORMATTER)
+
+        val locationInfo = request.locationInfo
+        val hasLocation = locationInfo != null
+        val locationAddress = locationInfo?.address ?: locationInfo?.city ?: ""
+        val locationLatitude = locationInfo?.latitude?.let { String.format("%.4f", it) } ?: ""
+        val locationLongitude = locationInfo?.longitude?.let { String.format("%.4f", it) } ?: ""
+
+        // 构建对话示例
+        val examples = buildExamplesList(role.id, userEmotion, behaviorParams)
+
+        // 构建记忆片段列表
+        val memoryContents = memoryFragments
+            .filter { it.content.isNotBlank() }
+            .distinctBy { it.content }
+            .take(3)
+            .map { it.content.trim() }
+
+        return ChatPromptContext(
+            roleName = role.name,
+            rolePrompt = role.promptTemplate.trim(),
+            hasCustomPrompt = role.promptTemplate.isNotBlank(),
+            currentTime = currentTime,
+            currentWeekday = currentWeekday,
+            hasLocation = hasLocation,
+            locationAddress = locationAddress,
+            locationLatitude = locationLatitude,
+            locationLongitude = locationLongitude,
+            isCold = behaviorParams?.coldness?.let { it >= 0.5f } ?: false,
+            isWarm = behaviorParams?.warmth?.let { it >= 0.7f } ?: false,
+            isMelancholy = behaviorParams?.melancholy?.let { it >= 0.5f } ?: false,
+            isProtective = behaviorParams?.isProtectiveMode ?: false,
+            isPlayful = behaviorParams?.playfulness?.let { it >= 0.6f } ?: false,
+            hasEmotionRecovered = isEmotionRecovered,
+            memoryFragments = memoryContents,
+            examples = examples
+        )
+    }
+
+    /**
+     * 构建对话示例列表
+     */
+    private suspend fun buildExamplesList(
+        roleId: String,
+        userEmotion: UserEmotionState,
+        behaviorParams: BehaviorParams? = null
+    ): List<Map<String, String>> {
+        val examples = personalityExamples.getExamplesForEmotion(roleId, userEmotion.emotionType)
+        val exampleCount = getExampleCount(userEmotion, behaviorParams)
+
+        return if (examples.isEmpty()) {
+            // 返回默认示例
+            listOf(getDefaultExample(behaviorParams))
+        } else {
+            examples.take(exampleCount).map { example ->
+                mapOf(
+                    "userMessage" to example.userMessage,
+                    "botResponse" to example.botResponse
+                )
+            }
+        }
+    }
+
+    /**
+     * 获取默认示例
+     */
+    private fun getDefaultExample(behaviorParams: BehaviorParams?): Map<String, String> {
+        return when {
+            behaviorParams != null && behaviorParams.coldness >= 0.5f -> mapOf(
+                "userMessage" to "对不起，我刚才说话太冲了",
+                "botResponse" to "嗯，知道了。"
+            )
+            behaviorParams != null && behaviorParams.warmth >= 0.7f -> mapOf(
+                "userMessage" to "今天心情不太好",
+                "botResponse" to "怎么啦？愿意跟我说说吗？"
+            )
+            behaviorParams != null && behaviorParams.playfulness >= 0.6f -> mapOf(
+                "userMessage" to "哈哈这个好有趣",
+                "botResponse" to "哈哈是啊！太好玩了~"
+            )
+            behaviorParams != null && behaviorParams.melancholy >= 0.5f -> mapOf(
+                "userMessage" to "你还好吗？",
+                "botResponse" to "嗯……有点难过。"
+            )
+            else -> mapOf(
+                "userMessage" to "今天怎么样",
+                "botResponse" to "还不错，你呢？"
+            )
+        }
+    }
+
+    /**
+     * 降级逻辑：使用原有的 buildString 方式构建 Prompt
+     */
+    private suspend fun buildPersonalityPromptFallback(request: GenerationRequest): String {
         val role = request.role
         val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
         val botEmotion = request.botEmotionState
@@ -849,8 +992,32 @@ class PersonalityPromptBuilder @Inject constructor(
 
     /**
      * 构建极简版 Prompt（用于简单对话）
+     *
+     * 已迁移到 Prompt Runtime 架构：
+     * - 优先使用 PromptRuntime 渲染 chat_simple 模板
+     * - 保留降级逻辑确保稳定性
      */
     suspend fun buildSimplePrompt(request: GenerationRequest): String {
+        // 尝试使用 PromptRuntime 渲染
+        if (promptRuntime.isInitialized()) {
+            val context = buildChatPromptContext(request)
+            val result = promptRuntime.render(PromptRuntime.CHAT_SIMPLE, context.toSimpleContext())
+
+            if (result.success) {
+                return result.result
+            }
+
+            Log.w(TAG, "PromptRuntime 简化模板渲染失败，使用降级逻辑: ${result.errors}")
+        }
+
+        // 降级到原有的 buildString 逻辑
+        return buildSimplePromptFallback(request)
+    }
+
+    /**
+     * 降级逻辑：构建极简版 Prompt
+     */
+    private suspend fun buildSimplePromptFallback(request: GenerationRequest): String {
         val role = request.role
         val userEmotion = request.userEmotionState ?: UserEmotionState.neutral()
         val behaviorParams = request.behaviorParams

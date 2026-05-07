@@ -1,0 +1,27 @@
+{
+  "id": "chat_examples",
+  "name": "对话示例模板",
+  "description": "Few-shot 对话示例，引导模型回复风格",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "【回复参考】\n{{#each examples}}用户：{{userMessage}}\n你：{{botResponse}}\n{{/each}}{{#if hasNoExamples}}用户：今天怎么样\n你：还不错，你呢？{{/if}}",
+  "variables": [
+    {
+      "name": "examples",
+      "type": "LIST",
+      "required": false,
+      "description": "对话示例列表，每个示例包含 userMessage 和 botResponse"
+    },
+    {
+      "name": "hasNoExamples",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否没有示例（使用默认示例）"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "examples", "few-shot"]
+  }
+}

@@ -1,6 +1,8 @@
 package com.example.chat.core.prompt
 
 import android.util.Log
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -11,6 +13,8 @@ import javax.inject.Singleton
  * - 模板加载
  * - 变量解析
  * - 模板渲染
+ *
+ * 支持自动初始化：首次使用时自动加载模板
  */
 @Singleton
 class PromptRuntime @Inject constructor(
@@ -27,15 +31,48 @@ class PromptRuntime @Inject constructor(
         const val IMAGE_ENHANCE = "image_enhance"
         const val CHAT_SYSTEM = "chat_system"
         const val CHAT_SIMPLE = "chat_simple"
+
+        // 聊天子模板 ID
+        const val CHAT_LOCATION_TIME = "chat_location_time"
+        const val CHAT_CORE_IDENTITY = "chat_core_identity"
+        const val CHAT_BEHAVIOR_PARAMS = "chat_behavior_params"
+        const val CHAT_MEMORY_HINTS = "chat_memory_hints"
+        const val CHAT_EXAMPLES = "chat_examples"
+        const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
+        const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
     }
+
+    // 初始化状态
+    private var initialized = false
+    private val initMutex = Mutex()
 
     /**
      * 初始化 Prompt Runtime
+     * 幂等操作，多次调用只执行一次
      */
     suspend fun initialize(): Result<Unit> {
-        Log.i(TAG, "Initializing Prompt Runtime...")
-        return templateLoader.initialize().also {
-            Log.i(TAG, "Prompt Runtime initialized: ${templateLoader.getStats()}")
+        if (initialized) return Result.success(Unit)
+
+        return initMutex.withLock {
+            if (initialized) return@withLock Result.success(Unit)
+
+            Log.i(TAG, "Initializing Prompt Runtime...")
+            val result = templateLoader.initialize()
+            if (result.isSuccess) {
+                initialized = true
+                Log.i(TAG, "Prompt Runtime initialized: ${templateLoader.getStats()}")
+            }
+            result
+        }
+    }
+
+    /**
+     * 确保已初始化（同步检查，用于非 suspend 函数）
+     */
+    private fun ensureInitializedSync() {
+        if (!initialized) {
+            Log.w(TAG, "PromptRuntime not initialized! Templates may not be loaded. " +
+                "Call initialize() at app startup for best performance.")
         }
     }
 
@@ -46,6 +83,7 @@ class PromptRuntime @Inject constructor(
         inputText: String,
         availableTools: List<String> = emptyList()
     ): RenderResult {
+        ensureInitializedSync()
         val template = templateLoader.getTemplate(INTENT_RECOGNITION)
             ?: return RenderResult(false, "", listOf("模板不存在: $INTENT_RECOGNITION"))
 
@@ -60,6 +98,7 @@ class PromptRuntime @Inject constructor(
         text: String,
         context: String? = null
     ): RenderResult {
+        ensureInitializedSync()
         val template = templateLoader.getTemplate(EMOTION_ANALYSIS)
             ?: return RenderResult(false, "", listOf("模板不存在: $EMOTION_ANALYSIS"))
 
@@ -76,6 +115,7 @@ class PromptRuntime @Inject constructor(
         quality: String = "standard",
         size: String = "1024x1024"
     ): RenderResult {
+        ensureInitializedSync()
         val template = templateLoader.getTemplate(IMAGE_ENHANCE)
             ?: return RenderResult(false, "", listOf("模板不存在: $IMAGE_ENHANCE"))
 
@@ -90,6 +130,7 @@ class PromptRuntime @Inject constructor(
         templateId: String,
         context: Map<String, Any>
     ): RenderResult {
+        ensureInitializedSync()
         val template = templateLoader.getTemplate(templateId)
             ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
 
@@ -103,6 +144,7 @@ class PromptRuntime @Inject constructor(
         templateId: String,
         context: Map<String, Any>
     ): RenderResult {
+        ensureInitializedSync()
         val template = templateLoader.getTemplate(templateId)
             ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
 
@@ -123,6 +165,7 @@ class PromptRuntime @Inject constructor(
      * 获取模板
      */
     fun getTemplate(id: String): PromptTemplate? {
+        ensureInitializedSync()
         return templateLoader.getTemplate(id)
     }
 
@@ -130,6 +173,7 @@ class PromptRuntime @Inject constructor(
      * 获取分类下所有模板
      */
     fun getTemplatesByCategory(category: PromptCategory): List<PromptTemplate> {
+        ensureInitializedSync()
         return templateLoader.getTemplatesByCategory(category)
     }
 
@@ -144,7 +188,11 @@ class PromptRuntime @Inject constructor(
      * 重新加载模板
      */
     suspend fun reload(): Result<Unit> {
-        return templateLoader.reload()
+        return templateLoader.reload().also {
+            if (it.isSuccess) {
+                Log.i(TAG, "Prompt Runtime reloaded: ${templateLoader.getStats()}")
+            }
+        }
     }
 
     /**
@@ -153,4 +201,190 @@ class PromptRuntime @Inject constructor(
     fun getStats(): TemplateStats {
         return templateLoader.getStats()
     }
+
+    /**
+     * 是否已初始化
+     */
+    fun isInitialized(): Boolean = initialized
+
+    /**
+     * 渲染聊天系统 Prompt（组合多个子模板）
+     *
+     * @param context 包含所有子模板所需变量的上下文
+     * @return 渲染结果
+     */
+    fun renderChatSystemPrompt(context: ChatPromptContext): RenderResult {
+        ensureInitializedSync()
+
+        val sections = mutableMapOf<String, String>()
+        val errors = mutableListOf<String>()
+
+        // 1. 渲染位置时间部分
+        val locationTimeResult = render(CHAT_LOCATION_TIME, context.toLocationTimeContext())
+        if (locationTimeResult.success) {
+            sections["locationTimeSection"] = locationTimeResult.result
+        } else {
+            errors.addAll(locationTimeResult.errors)
+        }
+
+        // 2. 渲染核心身份部分
+        val identityResult = render(CHAT_CORE_IDENTITY, context.toIdentityContext())
+        if (identityResult.success) {
+            sections["coreIdentitySection"] = identityResult.result
+        } else {
+            errors.addAll(identityResult.errors)
+        }
+
+        // 3. 渲染行为参数部分（可选）
+        if (context.hasBehaviorParams()) {
+            val behaviorResult = render(CHAT_BEHAVIOR_PARAMS, context.toBehaviorContext())
+            if (behaviorResult.success) {
+                sections["behaviorSection"] = behaviorResult.result
+            }
+        }
+
+        // 4. 渲染记忆线索部分（可选）
+        if (context.hasMemory()) {
+            val memoryResult = render(CHAT_MEMORY_HINTS, context.toMemoryContext())
+            if (memoryResult.success) {
+                sections["memorySection"] = memoryResult.result
+            }
+        }
+
+        // 5. 渲染对话示例部分
+        val examplesResult = render(CHAT_EXAMPLES, context.toExamplesContext())
+        if (examplesResult.success) {
+            sections["examplesSection"] = examplesResult.result
+        }
+
+        // 6. 渲染代词语义说明部分
+        val pronounResult = render(CHAT_PRONOUN_GUIDANCE, context.toPronounContext())
+        if (pronounResult.success) {
+            sections["pronounGuidanceSection"] = pronounResult.result
+        } else {
+            errors.addAll(pronounResult.errors)
+        }
+
+        // 7. 渲染对话风格指导部分
+        val styleResult = render(CHAT_STYLE_GUIDANCE, emptyMap())
+        if (styleResult.success) {
+            sections["styleGuidanceSection"] = styleResult.result
+        } else {
+            errors.addAll(styleResult.errors)
+        }
+
+        // 如果有错误，返回失败
+        if (errors.isNotEmpty()) {
+            return RenderResult(false, "", errors)
+        }
+
+        // 渲染主模板
+        return render(CHAT_SYSTEM, sections)
+    }
+
+    /**
+     * 渲染单个子模板
+     */
+    fun renderSubTemplate(templateId: String, context: Map<String, Any>): RenderResult {
+        ensureInitializedSync()
+        val template = templateLoader.getTemplate(templateId)
+            ?: return RenderResult(false, "", listOf("模板不存在: $templateId"))
+
+        return templateEngine.render(template, context)
+    }
+}
+
+/**
+ * 聊天 Prompt 上下文
+ * 封装所有聊天系统 Prompt 所需的变量
+ */
+data class ChatPromptContext(
+    // 角色信息
+    val roleName: String,
+    val rolePrompt: String = "",
+    val hasCustomPrompt: Boolean = false,
+
+    // 位置时间
+    val currentTime: String = "",
+    val currentWeekday: String = "",
+    val hasLocation: Boolean = false,
+    val locationAddress: String = "",
+    val locationLatitude: String = "",
+    val locationLongitude: String = "",
+
+    // 行为参数
+    val isCold: Boolean = false,
+    val isWarm: Boolean = false,
+    val isMelancholy: Boolean = false,
+    val isProtective: Boolean = false,
+    val isPlayful: Boolean = false,
+    val hasEmotionRecovered: Boolean = false,
+
+    // 记忆
+    val memoryFragments: List<String> = emptyList(),
+
+    // 示例
+    val examples: List<Map<String, String>> = emptyList()
+) {
+    fun hasBehaviorParams(): Boolean {
+        return isCold || isWarm || isMelancholy || isProtective || isPlayful || hasEmotionRecovered
+    }
+
+    fun hasMemory(): Boolean = memoryFragments.isNotEmpty()
+
+    fun toLocationTimeContext(): Map<String, Any> = mapOf(
+        "currentTime" to currentTime,
+        "currentWeekday" to currentWeekday,
+        "hasLocation" to hasLocation,
+        "locationAddress" to locationAddress,
+        "locationLatitude" to locationLatitude,
+        "locationLongitude" to locationLongitude
+    )
+
+    fun toIdentityContext(): Map<String, Any> = mapOf(
+        "roleName" to roleName,
+        "rolePrompt" to rolePrompt,
+        "hasCustomPrompt" to hasCustomPrompt
+    )
+
+    fun toBehaviorContext(): Map<String, Any> = mapOf(
+        "isCold" to isCold,
+        "isWarm" to isWarm,
+        "isMelancholy" to isMelancholy,
+        "isProtective" to isProtective,
+        "isPlayful" to isPlayful,
+        "hasEmotionRecovered" to hasEmotionRecovered
+    )
+
+    fun toMemoryContext(): Map<String, Any> = mapOf(
+        "hasMemory" to hasMemory(),
+        "memoryFragments" to memoryFragments
+    )
+
+    fun toExamplesContext(): Map<String, Any> = mapOf(
+        "examples" to examples,
+        "hasNoExamples" to examples.isEmpty()
+    )
+
+    fun toPronounContext(): Map<String, Any> = mapOf(
+        "roleName" to roleName
+    )
+
+    fun toSimpleContext(): Map<String, Any> = mapOf(
+        "currentTime" to currentTime,
+        "currentWeekday" to currentWeekday,
+        "hasLocation" to hasLocation,
+        "locationAddress" to locationAddress,
+        "locationLatitude" to locationLatitude,
+        "locationLongitude" to locationLongitude,
+        "roleName" to roleName,
+        "rolePrompt" to rolePrompt,
+        "hasCustomPrompt" to hasCustomPrompt,
+        "isCold" to isCold,
+        "isWarm" to isWarm,
+        "isMelancholy" to isMelancholy,
+        "isProtective" to isProtective,
+        "isPlayful" to isPlayful,
+        "hasEmotionRecovered" to hasEmotionRecovered
+    )
 }

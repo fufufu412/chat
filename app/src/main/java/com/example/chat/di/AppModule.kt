@@ -26,6 +26,7 @@ import com.example.chat.core.personality.PersonalityExamples
 import com.example.chat.core.personality.PersonalityParser
 import com.example.chat.core.personality.PersonalityPromptBuilder
 import com.example.chat.core.personality.PersonalityProfileBuilder
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.KnowledgeGraphExtractor
 import com.example.chat.core.memory.MemoryApiClient
@@ -252,8 +253,9 @@ object AppModule {
     fun providePersonalityPromptBuilder(
         personalityExamples: PersonalityExamples,
         profileBuilder: PersonalityProfileBuilder,
-        gson: Gson
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(personalityExamples, profileBuilder, gson)
+        gson: Gson,
+        promptRuntime: PromptRuntime
+    ): PersonalityPromptBuilder = PersonalityPromptBuilder(personalityExamples, profileBuilder, gson, promptRuntime)
 
     @Provides
     @Singleton

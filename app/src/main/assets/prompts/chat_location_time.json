@@ -1,0 +1,54 @@
+{
+  "id": "chat_location_time",
+  "name": "位置和时间信息",
+  "description": "当前位置和时间信息，帮助模型理解上下文",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "【当前信息】\n时间：{{currentTime}} {{currentWeekday}}{{#if hasLocation}}\n位置：{{locationAddress}}\n经纬度：{{locationLatitude}}, {{locationLongitude}}{{/if}}",
+  "variables": [
+    {
+      "name": "currentTime",
+      "type": "STRING",
+      "required": true,
+      "description": "当前时间"
+    },
+    {
+      "name": "currentWeekday",
+      "type": "STRING",
+      "required": true,
+      "description": "当前星期"
+    },
+    {
+      "name": "hasLocation",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有位置信息"
+    },
+    {
+      "name": "locationAddress",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "位置地址"
+    },
+    {
+      "name": "locationLatitude",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "纬度"
+    },
+    {
+      "name": "locationLongitude",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "经度"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "location", "time"]
+  }
+}

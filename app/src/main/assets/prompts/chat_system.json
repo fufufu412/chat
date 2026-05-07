@@ -1,0 +1,69 @@
+{
+  "id": "chat_system",
+  "name": "聊天系统 Prompt",
+  "description": "完整的聊天系统 Prompt，组合所有子模板",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "{{locationTimeSection}}\n\n{{coreIdentitySection}}\n\n{{behaviorSection}}\n\n{{memorySection}}\n\n{{examplesSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n【重要指示】\n请只回复用户最后发送的一条消息，不要回复历史对话中的消息。\n历史对话只是上下文参考，你的任务是回应用户最新的输入。\n回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。",
+  "variables": [
+    {
+      "name": "locationTimeSection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "位置和时间部分"
+    },
+    {
+      "name": "coreIdentitySection",
+      "type": "STRING",
+      "required": true,
+      "description": "核心身份部分"
+    },
+    {
+      "name": "behaviorSection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "行为参数部分"
+    },
+    {
+      "name": "memorySection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "记忆线索部分"
+    },
+    {
+      "name": "examplesSection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "对话示例部分"
+    },
+    {
+      "name": "pronounGuidanceSection",
+      "type": "STRING",
+      "required": true,
+      "description": "代词语义说明部分"
+    },
+    {
+      "name": "styleGuidanceSection",
+      "type": "STRING",
+      "required": true,
+      "description": "对话风格指导部分"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "system", "composite"],
+    "composition": [
+      "chat_location_time",
+      "chat_core_identity",
+      "chat_behavior_params",
+      "chat_memory_hints",
+      "chat_examples",
+      "chat_pronoun_guidance",
+      "chat_style_guidance"
+    ]
+  }
+}

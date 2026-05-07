@@ -1,0 +1,27 @@
+{
+  "id": "chat_memory_hints",
+  "name": "记忆线索模板",
+  "description": "相关记忆片段，帮助模型理解历史上下文",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "{{#if hasMemory}}【相关记忆】\n{{#each memoryFragments}}- {{this}}\n{{/each}}{{/if}}",
+  "variables": [
+    {
+      "name": "hasMemory",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有记忆片段"
+    },
+    {
+      "name": "memoryFragments",
+      "type": "LIST",
+      "required": false,
+      "description": "记忆片段列表"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "memory", "dynamic"]
+  }
+}

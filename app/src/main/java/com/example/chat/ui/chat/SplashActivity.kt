@@ -14,6 +14,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
@@ -46,6 +47,9 @@ class SplashActivity : AppCompatActivity() {
 
     @Inject
     lateinit var secureStorage: SecureStorage
+
+    @Inject
+    lateinit var promptRuntime: PromptRuntime
 
     // 用于确保只导航一次，防止重复导航
     private val hasNavigated = AtomicBoolean(false)
@@ -114,6 +118,20 @@ class SplashActivity : AppCompatActivity() {
                     // 没有权限，请求权限（异步处理）
                     requestLocationPermission()
                 }
+
+                // 任务5：初始化 Prompt Runtime
+                deferredTasks.add(async(Dispatchers.IO) {
+                    try {
+                        val result = promptRuntime.initialize()
+                        if (result.isSuccess) {
+                            Log.i(TAG, "Prompt Runtime 初始化成功: ${promptRuntime.getStats()}")
+                        } else {
+                            Log.e(TAG, "Prompt Runtime 初始化失败: ${result.exceptionOrNull()?.message}")
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Prompt Runtime 初始化异常: ${e.message}")
+                    }
+                })
 
                 // 等待所有任务完成，设置超时保护
                 withTimeoutOrNull(MAX_WAIT_TIME_MS) {
