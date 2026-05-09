@@ -9,8 +9,9 @@
     {
       "name": "userPrompt",
       "type": "STRING",
-      "required": true,
-      "description": "用户的原始输入"
+      "required": false,
+      "defaultValue": "",
+      "description": "用户的原始输入（作为 user message 传入）"
     },
     {
       "name": "conversationContext",

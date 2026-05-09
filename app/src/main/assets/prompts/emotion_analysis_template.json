@@ -9,8 +9,9 @@
     {
       "name": "text",
       "type": "STRING",
-      "required": true,
-      "description": "需要分析的情感文本"
+      "required": false,
+      "defaultValue": "",
+      "description": "需要分析的情感文本（作为 user message 传入）"
     },
     {
       "name": "context",
