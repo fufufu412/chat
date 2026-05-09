@@ -34,6 +34,7 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("NetworkTool", NetworkTool(context))
         register("AppTool", AppTool(context))
         register("ScheduleTool", ScheduleTool(context))
+        register("NewsTool", NewsTool(context))
     }
 
     /**

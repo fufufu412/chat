@@ -66,48 +66,12 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- Contact Grid with Sidebar -->
-    <FrameLayout
+    <!-- Fragment Container -->
+    <androidx.fragment.app.FragmentContainerView
+        android:id="@+id/fragmentContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <!-- 信息列表 -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerContacts"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:padding="8dp"
-            android:clipToPadding="false" />
-
-        <!-- Sidebar -->
-        <LinearLayout
-            android:id="@+id/sidebarContainer"
-            android:layout_width="30dp"
-            android:layout_height="match_parent"
-            android:layout_gravity="end"
-            android:background="#FFFFFF"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingVertical="4dp" />
-
-        <!-- 朋友圈内容 -->
-        <include
-            android:id="@+id/momentsContent"
-            layout="@layout/activity_moments"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-        <!-- 我界面 -->
-        <include
-            android:id="@+id/meContent"
-            layout="@layout/fragment_me"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-    </FrameLayout>
+        android:layout_weight="1" />
 
     <!-- 底部导航栏 -->
     <include

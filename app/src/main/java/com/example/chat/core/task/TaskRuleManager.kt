@@ -20,7 +20,8 @@ data class TaskRuleConfig(
     val triggerType: TriggerType,
     val triggerConfig: String,
     val actionType: ActionType,
-    val actionConfig: String
+    val actionConfig: String,
+    val isRecurring: Boolean = true  // 是否重复执行，默认true
 )
 
 /**
@@ -78,6 +79,7 @@ class DefaultTaskRuleManager @Inject constructor(
             actionType = config.actionType.name,
             actionConfig = config.actionConfig,
             isEnabled = true,
+            isRecurring = config.isRecurring,
             createdAt = System.currentTimeMillis()
         )
         taskRuleDao.insertRule(rule)
@@ -93,7 +95,8 @@ class DefaultTaskRuleManager @Inject constructor(
             triggerType = config.triggerType.name,
             triggerConfig = config.triggerConfig,
             actionType = config.actionType.name,
-            actionConfig = config.actionConfig
+            actionConfig = config.actionConfig,
+            isRecurring = config.isRecurring
         )
         taskRuleDao.updateRule(updated)
         return updated

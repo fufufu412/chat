@@ -163,6 +163,12 @@
     <color name="miku_slider_inactive">#E8E6E3</color>
     <color name="miku_chip_bg">@android:color/transparent</color>
 
+    <!-- Chip 选择器颜色 -->
+    <color name="chip_bg_color">#F0EFEB</color>
+    <color name="chip_text_color">#3D3D3D</color>
+    <color name="chip_selected_bg">#8B9A82</color>
+    <color name="chip_selected_text">#FFFFFF</color>
+
     <!-- ============================================
          兼容性别名 - 旧pixel_颜色 (保留以兼容)
          ============================================ -->

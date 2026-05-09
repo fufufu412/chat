@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,6 +29,10 @@ import javax.inject.Singleton
  * 音频数据由外部提供（VoiceAssistantService 统一管理 AudioRecord）
  *
  * 支持声纹识别：检测到关键词后，如果开启了声纹识别，会验证说话人身份
+ *
+ * 线程安全：
+ * - 使用 synchronized 保护 native 资源访问
+ * - feedAudio 在 IO 线程调用，stopDetection 可能在主线程调用
  */
 @Singleton
 class SherpaWakeWordService @Inject constructor(
@@ -53,18 +58,30 @@ class SherpaWakeWordService @Inject constructor(
     private var configs: List<WakeWordConfig> = emptyList()
     private var modelManager: SherpaModelManager = SherpaModelManager(context)
 
-    // Sherpa-onnx KeywordSpotter
+    // Sherpa-onnx KeywordSpotter（native 资源，需要线程安全保护）
+    @Volatile
     private var keywordSpotter: KeywordSpotter? = null
+    @Volatile
     private var keywordStream: OnlineStream? = null
 
+    // 同步锁，保护 native 资源访问
+    private val nativeLock = Any()
+
     // 解码节流
+    @Volatile
     private var lastDecodeTime = 0L
+    @Volatile
     private var cooldownUntil = 0L
 
     // 声纹识别音频缓冲区（环形缓冲区）
     private val speakerAudioBuffer = ShortArray(SPEAKER_AUDIO_BUFFER_SIZE)
+    @Volatile
     private var speakerBufferWritePos = 0
+    @Volatile
     private var speakerBufferValidSize = 0
+
+    // 是否正在处理音频（用于防止重入）
+    private val isProcessingAudio = AtomicBoolean(false)
 
     /**
      * 初始化检测器（不启动录音，只初始化模型）
@@ -207,106 +224,118 @@ class SherpaWakeWordService @Inject constructor(
      * 由 VoiceAssistantService 调用
      *
      * 同时将音频存入环形缓冲区，用于声纹识别
+     *
+     * 线程安全：使用 synchronized 保护 native 资源访问
      */
     override fun feedAudio(samples: ShortArray, length: Int) {
         if (!_isRunning.value) {
             return
         }
 
-        val stream = keywordStream
-        if (stream == null) {
-            Log.w(TAG, "feedAudio: keywordStream 为空")
-            return
-        }
-
-        val spotter = keywordSpotter
-        if (spotter == null) {
-            Log.w(TAG, "feedAudio: keywordSpotter 为空")
+        // 防止重入：如果正在处理上一批音频，跳过
+        if (!isProcessingAudio.compareAndSet(false, true)) {
             return
         }
 
         try {
-            // 1. 将音频存入环形缓冲区（用于声纹识别）
+            // 将音频存入环形缓冲区（用于声纹识别）
             storeAudioForSpeakerVerification(samples, length)
 
-            // ShortArray -> FloatArray
-            val floatSamples = FloatArray(length)
-            for (i in 0 until length) {
-                floatSamples[i] = samples[i] / 32768.0f
-            }
+            // 使用同步锁保护 native 资源访问
+            synchronized(nativeLock) {
+                val stream = keywordStream ?: return
+                val spotter = keywordSpotter ?: return
 
-            // 喂入音频
-            stream.acceptWaveform(floatSamples, SAMPLE_RATE)
+                // 再次检查运行状态（可能在等待锁时被停止）
+                if (!_isRunning.value) {
+                    return
+                }
 
-            // 冷却期：检测后 1 秒内不检测
-            val now = System.currentTimeMillis()
-            if (now < cooldownUntil) {
-                return
-            }
+                // ShortArray -> FloatArray
+                val floatSamples = FloatArray(length)
+                for (i in 0 until length) {
+                    floatSamples[i] = samples[i] / 32768.0f
+                }
 
-            // 持续解码直到没有更多数据
-            while (spotter.isReady(stream)) {
-                spotter.decode(stream)
+                // 喂入音频
+                stream.acceptWaveform(floatSamples, SAMPLE_RATE)
 
-                val result: KeywordSpotterResult = spotter.getResult(stream)
-                val keyword = result.keyword
+                // 冷却期：检测后 1 秒内不检测
+                val now = System.currentTimeMillis()
+                if (now < cooldownUntil) {
+                    return
+                }
 
-                Log.d(TAG, "解码结果: keyword='$keyword'")
+                // 持续解码直到没有更多数据
+                while (spotter.isReady(stream) && _isRunning.value) {
+                    spotter.decode(stream)
 
-                if (keyword.isNotEmpty()) {
-                    Log.i(TAG, "检测到关键词: '$keyword'")
+                    val result: KeywordSpotterResult = spotter.getResult(stream)
+                    val keyword = result.keyword
 
-                    // 匹配配置
-                    val matchedConfig = findMatchingConfig(keyword)
-                    if (matchedConfig != null) {
-                        Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
+                    Log.d(TAG, "解码结果: keyword='$keyword'")
 
-                        // 2. 检查是否需要声纹验证
-                        val speakerVerificationEnabled = secureStorage.speakerVerificationEnabled
-                        if (speakerVerificationEnabled) {
-                            Log.i(TAG, "声纹识别已开启，开始验证说话人")
+                    if (keyword.isNotEmpty()) {
+                        Log.i(TAG, "检测到关键词: '$keyword'")
 
-                            // 获取缓冲的音频进行声纹验证
-                            val bufferedAudio = getBufferedAudioForSpeakerVerification()
-                            if (bufferedAudio != null && bufferedAudio.size >= SAMPLE_RATE) {
-                                // 至少需要 1 秒音频
-                                val verifyUserId = secureStorage.speakerVerificationUserId
-                                val verifyResult = speakerService.verifyFromAudio(bufferedAudio, verifyUserId)
+                        // 匹配配置
+                        val matchedConfig = findMatchingConfig(keyword)
+                        if (matchedConfig != null) {
+                            Log.i(TAG, "唤醒词匹配: '${matchedConfig.keyword}'")
 
-                                Log.i(TAG, "声纹验证结果: isMatch=${verifyResult.isMatch}, " +
-                                    "matchedName=${verifyResult.matchedName}, similarity=${verifyResult.similarity}")
+                            // 检查是否需要声纹验证
+                            val speakerVerificationEnabled = secureStorage.speakerVerificationEnabled
+                            if (speakerVerificationEnabled) {
+                                Log.i(TAG, "声纹识别已开启，开始验证说话人")
 
-                                if (verifyResult.isMatch) {
-                                    Log.i(TAG, "声纹验证通过: ${verifyResult.matchedName}")
-                                    _state.value = WakeWordState.Detected(matchedConfig)
+                                // 获取缓冲的音频进行声纹验证
+                                val bufferedAudio = getBufferedAudioForSpeakerVerification()
+                                if (bufferedAudio != null && bufferedAudio.size >= SAMPLE_RATE) {
+                                    // 至少需要 1 秒音频
+                                    val verifyUserId = secureStorage.speakerVerificationUserId
+                                    val verifyResult = speakerService.verifyFromAudio(bufferedAudio, verifyUserId)
+
+                                    Log.i(TAG, "声纹验证结果: isMatch=${verifyResult.isMatch}, " +
+                                        "matchedName=${verifyResult.matchedName}, similarity=${verifyResult.similarity}")
+
+                                    if (verifyResult.isMatch) {
+                                        Log.i(TAG, "声纹验证通过: ${verifyResult.matchedName}")
+                                        _state.value = WakeWordState.Detected(matchedConfig)
+                                    } else {
+                                        Log.w(TAG, "声纹验证失败，忽略唤醒词")
+                                        // 不触发唤醒词，继续检测
+                                    }
                                 } else {
-                                    Log.w(TAG, "声纹验证失败，忽略唤醒词")
-                                    // 不触发唤醒词，继续检测
+                                    Log.w(TAG, "缓冲音频不足，无法进行声纹验证，忽略唤醒词")
                                 }
                             } else {
-                                Log.w(TAG, "缓冲音频不足，无法进行声纹验证，忽略唤醒词")
+                                // 声纹识别未开启，直接触发
+                                _state.value = WakeWordState.Detected(matchedConfig)
                             }
+
+                            // 重置流
+                            try {
+                                spotter.reset(stream)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "reset stream failed: ${e.message}")
+                            }
+
+                            // 清空音频缓冲区
+                            clearSpeakerAudioBuffer()
+
+                            // 冷却 1 秒，防止连续触发
+                            cooldownUntil = now + 1000
+                            break
                         } else {
-                            // 声纹识别未开启，直接触发
-                            _state.value = WakeWordState.Detected(matchedConfig)
+                            Log.d(TAG, "关键词未匹配配置: '$keyword'")
                         }
-
-                        // 重置流
-                        spotter.reset(stream)
-
-                        // 清空音频缓冲区
-                        clearSpeakerAudioBuffer()
-
-                        // 冷却 1 秒，防止连续触发
-                        cooldownUntil = now + 1000
-                        break
-                    } else {
-                        Log.d(TAG, "关键词未匹配配置: '$keyword'")
                     }
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "音频处理错误", e)
+        } finally {
+            isProcessingAudio.set(false)
         }
     }
 
@@ -386,13 +415,18 @@ class SherpaWakeWordService @Inject constructor(
     override fun stopDetection() {
         Log.i(TAG, "停止唤醒词检测")
 
-        keywordStream?.release()
-        keywordStream = null
+        // 先标记停止，防止新的音频处理进入
+        _isRunning.value = false
+
+        // 使用同步锁保护 native 资源释放
+        synchronized(nativeLock) {
+            keywordStream?.release()
+            keywordStream = null
+        }
 
         // 清空音频缓冲区
         clearSpeakerAudioBuffer()
 
-        _isRunning.value = false
         _state.value = WakeWordState.Idle
     }
 
@@ -403,7 +437,11 @@ class SherpaWakeWordService @Inject constructor(
     override fun release() {
         Log.i(TAG, "release")
         stopDetection()
-        keywordSpotter?.release()
-        keywordSpotter = null
+
+        // 使用同步锁保护 native 资源释放
+        synchronized(nativeLock) {
+            keywordSpotter?.release()
+            keywordSpotter = null
+        }
     }
 }

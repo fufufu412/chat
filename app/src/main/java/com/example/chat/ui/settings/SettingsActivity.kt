@@ -157,8 +157,8 @@ class SettingsActivity : AppCompatActivity() {
             // Knowledge Graph Settings
             switchKnowledgeGraph.isChecked = preferencesStorage.knowledgeGraphEnabled
 
-            // Device Control Settings
-            switchDeviceControl.isChecked = preferencesStorage.deviceControlEnabled
+            // Local Tool Settings
+            switchDeviceControl.isChecked = preferencesStorage.localToolEnabled
 
             // Image Generation Settings
             loadImageGenerationSettings()
@@ -336,9 +336,9 @@ class SettingsActivity : AppCompatActivity() {
                 preferencesStorage.knowledgeGraphEnabled = isChecked
             }
 
-            // Device Control toggle
+            // Local Tool toggle
             switchDeviceControl.setOnCheckedChangeListener { _, isChecked ->
-                preferencesStorage.deviceControlEnabled = isChecked
+                preferencesStorage.localToolEnabled = isChecked
             }
 
             // Intent LLM configuration

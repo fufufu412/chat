@@ -40,7 +40,10 @@ class IntentLLMRecognizer @Inject constructor(
      * Build system prompt using PromptRuntime
      * 从 assets/prompts/intent_recognition.json 加载模板并渲染
      */
-    private fun buildSystemPrompt(): String {
+    private suspend fun buildSystemPrompt(): String {
+        // 确保 PromptRuntime 已初始化
+        promptRuntime.ensureInitialized()
+
         val toolsInfo = buildToolsInfo()
         val hasTools = toolsInfo.isNotEmpty()
 
@@ -225,7 +228,7 @@ class IntentLLMRecognizer @Inject constructor(
             IntentType.MCP_INVOKE -> "调用MCP工具，如搜索、查天气、路径规划，打开网页等，具体参考提供给你的tool列表"
             IntentType.ROLE_SWITCH -> "切换角色"
             IntentType.MODEL_SWITCH -> "切换模型"
-            IntentType.DEVICE_CONTROL -> "操作本机，如打开应用（\"打开微信\"、\"打开设置\"）、打开应用设置、查看已安装应用等"
+            IntentType.LOCAL_TOOL_CALL -> "本地工具调用，包括：1) 应用操作：打开应用（如'打开微信'、'打开设置'）、打开应用设置、查看已安装应用、卸载应用等；2) 提醒管理：创建提醒（如'提醒我明天早上8点开会'、'每天晚上10点提醒我睡觉'、'每隔30分钟提醒我休息'）、取消提醒等；3) 新闻获取：获取最新新闻（如'今天有什么新闻'、'体育新闻'、'科技资讯'）"
             IntentType.UNKNOWN -> "未知"
         }
     }

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.example.chat.infra.localtool.anno.DANGEROUS_METHODS
+import com.example.chat.infra.localtool.anno.DangerousOperation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -12,7 +14,7 @@ import kotlin.coroutines.resume
  * 提供统一的工具访问入口
  * 支持危险操作的授权确认
  */
-class LocalToolCenter private constructor(context: Context) {
+class LocalToolCenter private constructor(private val context: Context) {
 
     private val registry = LocalToolRegistry.getInstance(context)
     private val invoker = ToolInvoker(context)
@@ -92,7 +94,7 @@ class LocalToolCenter private constructor(context: Context) {
     fun call(toolClass: String, methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false): ToolResult {
         // 安全验证：在执行任何操作前验证参数
         val toolName = "$toolClass.$methodName"
-        val validation = SecurityValidator.validateToolArguments(toolName, args)
+        val validation = SecurityValidator.validateToolArguments(toolName, args, context)
         if (!validation.isValid) {
             android.util.Log.e("LocalToolCenter", "Security validation failed for $toolName: ${validation.errorMessage}")
             return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
@@ -173,7 +175,7 @@ class LocalToolCenter private constructor(context: Context) {
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
         // 安全验证
-        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args)
+        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args, context)
         if (!validation.isValid) {
             android.util.Log.e("LocalToolCenter", "Security validation failed: ${validation.errorMessage}")
             return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
@@ -193,7 +195,7 @@ class LocalToolCenter private constructor(context: Context) {
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
         // 安全验证
-        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args)
+        val validation = SecurityValidator.validateToolArguments("$toolClass.$methodName", args, context)
         if (!validation.isValid) {
             android.util.Log.e("LocalToolCenter", "Security validation failed: ${validation.errorMessage}")
             return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
@@ -203,10 +205,11 @@ class LocalToolCenter private constructor(context: Context) {
     }
 
     /**
-     * 带授权的调用
+     * 带授权的调用（支持 suspend 函数）
      */
     private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>): ToolResult {
-        val result = invoker.invoke(toolClass, methodName, args)
+        // 使用 suspend 版本的调用
+        val result = invoker.invokeSuspend(toolClass, methodName, args)
 
         // 如果需要授权，使用回调请求授权
         if (result is ToolResult.PendingAuthorization) {
@@ -220,8 +223,8 @@ class LocalToolCenter private constructor(context: Context) {
             }
 
             if (authorized) {
-                // 授权通过，执行方法
-                return invoker.executeInvocation(toolClass, methodName, args)
+                // 授权通过，执行方法（使用 suspend 版本）
+                return invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
             } else {
                 // 授权拒绝
                 return ToolResult.Error("Authorization denied by user", methodName)
@@ -269,12 +272,18 @@ class LocalToolCenter private constructor(context: Context) {
             "cancelReminder"
         )
 
+        val newsMethods = setOf(
+            "getLatestNews", "getSportsNews", "getTechNews", "getEntertainmentNews",
+            "getHealthNews", "getBusinessNews"
+        )
+
         return when (methodName) {
             in deviceMethods -> "DeviceTool"
             in systemMethods -> "SystemTool"
             in networkMethods -> "NetworkTool"
             in appMethods -> "AppTool"
             in scheduleMethods -> "ScheduleTool"
+            in newsMethods -> "NewsTool"
             else -> null
         }
     }

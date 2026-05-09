@@ -33,7 +33,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
-import com.example.chat.infra.androidtool.AndroidToolCenter
+import com.example.chat.infra.localtool.LocalToolCenter
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.service.ScreenCaptureService
@@ -117,12 +117,12 @@ class FloatingChatManager @Inject constructor(
     /**
      * 设置设备控制授权回调
      */
-    private fun setupAndroidToolCenter() {
-        val androidToolCenter = AndroidToolCenter.getInstance(appContext)
+    private fun setupLocalToolCenter() {
+        val androidToolCenter = LocalToolCenter.getInstance(appContext)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
-            // 检查设备控制是否开启
-            if (!preferencesStorage.deviceControlEnabled) {
-                Toast.makeText(appContext, "设备控制功能未开启，请在设置中开启", Toast.LENGTH_SHORT).show()
+            // 检查本地工具是否开启
+            if (!preferencesStorage.localToolEnabled) {
+                Toast.makeText(appContext, "本地工具功能未开启，请在设置中开启", Toast.LENGTH_SHORT).show()
                 onResult(false)
                 return@setAuthorizationCallback
             }
@@ -160,7 +160,7 @@ class FloatingChatManager @Inject constructor(
         )
 
         // 设置设备控制授权回调
-        setupAndroidToolCenter()
+        setupLocalToolCenter()
 
         // 加载 MCP 服务器
         val savedServers = secureStorage.getMCPServers()

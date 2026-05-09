@@ -335,11 +335,12 @@ object AppModule {
         mcpManager: MCPManager,
         preferencesStorage: PreferencesStorage,
         responseGenerator: ResponseGenerator,
+        chatCoordinator: ChatCoordinator,
         gson: Gson
     ): TaskExecutor = TaskExecutor(
         context, roleManager, messageDao, sessionDao,
         intentRecognizer, intentLLMRecognizer, mcpManager, preferencesStorage,
-        responseGenerator, gson
+        responseGenerator, chatCoordinator, gson
     )
 
     @Provides

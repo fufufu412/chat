@@ -8,6 +8,9 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.example.chat.infra.localtool.anno.DangerousOp
+import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.localtool.anno.ToolParam
 
 /**
  * 应用相关工具类
@@ -78,7 +81,7 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权
      */
     @DangerousOp(DangerousOperation.QUERY_APP_INFO)
-    fun getAppInfo(packageName: String): Map<String, Any?> {
+    fun getAppInfo(@ToolParam("packageName") packageName: String): Map<String, Any?> {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(packageName, 0)
             mapOf(
@@ -108,7 +111,7 @@ class AppTool(private val context: Context) {
     /**
      * 检查指定包名是否为系统应用
      */
-    fun isSystemApp(packageName: String): Boolean {
+    fun isSystemApp(@ToolParam("packageName") packageName: String): Boolean {
         return try {
             val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
             (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
@@ -120,7 +123,7 @@ class AppTool(private val context: Context) {
     /**
      * 检查指定包名是否为更新后的系统应用
      */
-    fun isUpdatedSystemApp(packageName: String): Boolean {
+    fun isUpdatedSystemApp(@ToolParam("packageName") packageName: String): Boolean {
         return try {
             val applicationInfo = context.packageManager.getApplicationInfo(packageName, 0)
             (applicationInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
@@ -166,7 +169,7 @@ class AppTool(private val context: Context) {
     /**
      * 检查指定应用是否已安装
      */
-    fun isAppInstalled(packageName: String): Boolean {
+    fun isAppInstalled(@ToolParam("packageName") packageName: String): Boolean {
         return try {
             context.packageManager.getPackageInfo(packageName, 0)
             true
@@ -180,7 +183,7 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认
      */
     @DangerousOp(DangerousOperation.LAUNCH_APP)
-    fun launchApp(packageName: String): Boolean {
+    fun launchApp(@ToolParam("packageName") packageName: String): Boolean {
         android.util.Log.d("AppTool", "launchApp start: $packageName")
 
         // 安全验证：检查包名格式
@@ -190,9 +193,9 @@ class AppTool(private val context: Context) {
             return false
         }
 
-        // 安全验证：检查是否是系统关键包
-        if (SecurityValidator.isSystemCriticalPackage(packageName)) {
-            android.util.Log.e("AppTool", "Attempted to launch system critical package: $packageName")
+        // 安全验证：检查是否是系统应用（静态+动态检查）
+        if (SecurityValidator.isForbiddenPackage(context, packageName)) {
+            android.util.Log.e("AppTool", "Attempted to launch system package: $packageName")
             return false
         }
 
@@ -296,7 +299,7 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认
      */
     @DangerousOp(DangerousOperation.OPEN_APP_SETTINGS)
-    fun openAppSettings(packageName: String): Boolean {
+    fun openAppSettings(@ToolParam("packageName") packageName: String): Boolean {
         // 安全验证
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
@@ -321,7 +324,7 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认，会跳转到系统卸载界面
      */
     @DangerousOp(DangerousOperation.UNINSTALL_APP)
-    fun uninstallApp(packageName: String): Boolean {
+    fun uninstallApp(@ToolParam("packageName") packageName: String): Boolean {
         // 安全验证：检查包名格式
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
@@ -329,9 +332,9 @@ class AppTool(private val context: Context) {
             return false
         }
 
-        // 安全验证：禁止卸载系统关键应用
-        if (SecurityValidator.isSystemCriticalPackage(packageName)) {
-            android.util.Log.e("AppTool", "Attempted to uninstall system critical package: $packageName")
+        // 安全验证：禁止卸载系统应用（静态+动态检查）
+        if (SecurityValidator.isForbiddenPackage(context, packageName)) {
+            android.util.Log.e("AppTool", "Attempted to uninstall system package: $packageName")
             return false
         }
 
@@ -352,7 +355,7 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权
      */
     @DangerousOp(DangerousOperation.QUERY_APP_INFO)
-    fun getAppPermissions(packageName: String): List<String> {
+    fun getAppPermissions(@ToolParam("packageName") packageName: String): List<String> {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
             packageInfo.requestedPermissions?.toList() ?: emptyList()
@@ -364,7 +367,10 @@ class AppTool(private val context: Context) {
     /**
      * 检查应用是否请求了指定权限
      */
-    fun hasAppPermission(packageName: String, permission: String): Boolean {
+    fun hasAppPermission(
+        @ToolParam("packageName") packageName: String,
+        @ToolParam("permission") permission: String
+    ): Boolean {
         return try {
             context.packageManager.checkPermission(permission, packageName) == PackageManager.PERMISSION_GRANTED
         } catch (e: Exception) {

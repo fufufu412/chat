@@ -17,6 +17,7 @@ import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ActivityOfficialAccountChatBinding
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.utils.NewsItem
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject

@@ -1,37 +1,54 @@
 package com.example.chat.ui.task
 
-import android.app.TimePickerDialog
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.widget.ArrayAdapter
+import android.view.ViewGroup
+import android.view.Window
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.abs
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.chat.R
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
+import com.example.chat.core.task.TaskResult
 import com.example.chat.databinding.ActivityTaskRuleBinding
 import com.example.chat.databinding.DialogEditTaskRuleBinding
+import com.example.chat.databinding.DialogCustomDaysBinding
 import com.example.chat.infra.scheduler.TaskScheduler
-import com.example.chat.infra.storage.TriggerType
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TaskRuleEntity
-import com.google.android.material.snackbar.Snackbar
+import com.example.chat.infra.storage.TriggerType
+import com.example.chat.ui.settings.ModernDialogHelper
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.util.Locale
+import java.io.File
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 import javax.inject.Inject
+
+/**
+ * 重复类型
+ */
+enum class RepeatType(val label: String, val desc: String) {
+    ONCE("只响一次", "点击选择重复方式"),
+    DAILY("每天", "每天准时提醒"),
+    WEEKDAY("工作日", "周一至周五"),
+    WEEKEND("周末", "周六和周日"),
+    CUSTOM("自定义", "选择特定日期")
+}
 
 @AndroidEntryPoint
 class TaskRuleListActivity : AppCompatActivity() {
@@ -49,7 +66,12 @@ class TaskRuleListActivity : AppCompatActivity() {
     private val gson = Gson()
 
     private var roles: List<BotRole> = emptyList()
-    private var selectedTimes: MutableList<String> = mutableListOf()
+    private var selectedRoleIndex: Int = -1
+
+    private var currentRepeatType: RepeatType = RepeatType.ONCE
+    private var selectedDays: Set<Int> = emptySet() // 0=周日, 1=周一, ..., 6=周六
+    private var hour: Int = 8
+    private var minute: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,43 +90,45 @@ class TaskRuleListActivity : AppCompatActivity() {
 
         adapter = TaskRuleListAdapter(
             onItemClick = { rule -> showEditRuleDialog(rule) },
-            onEnabledChanged = { rule, enabled -> toggleRuleEnabled(rule, enabled) }
+            onEnabledChanged = { rule, enabled -> toggleRuleEnabled(rule, enabled) },
+            onExecuteClick = { rule -> confirmExecuteRule(rule) },
+            onDeleteClick = { rule -> showDeleteConfirmDialog(rule) }
         )
 
         binding.recyclerTaskRules.layoutManager = LinearLayoutManager(this)
         binding.recyclerTaskRules.adapter = adapter
 
-        // Swipe to delete
-        val swipeHandler = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ) = false
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                val position = viewHolder.adapterPosition
-                val item = adapter.currentList[position]
-                deleteRuleWithUndo(item.rule, position)
+        // RecyclerView 触摸监听 - 点击空白区域或任何项时关闭展开项
+        binding.recyclerTaskRules.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean {
+                if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+                    // 如果有展开的项，关闭它
+                    if (adapter.currentSwipedHolder != null) {
+                        adapter.closeCurrentSwiped()
+                    }
+                }
+                return false
             }
-        }
-        ItemTouchHelper(swipeHandler).attachToRecyclerView(binding.recyclerTaskRules)
 
-        binding.fabAddTask.setOnClickListener {
-            showCreateRuleDialog()
-        }
+            override fun onTouchEvent(rv: RecyclerView, e: android.view.MotionEvent) {}
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+
+        binding.btnAddTask.setOnClickListener { showCreateRuleDialog() }
     }
 
     private fun loadRoles() {
         lifecycleScope.launch {
-            roles = roleManager.listRoles()
+            roles = roleManager.listRoles().filter { !it.isOfficialAccount }
+            if (roles.isNotEmpty() && selectedRoleIndex < 0) {
+                selectedRoleIndex = 0
+            }
         }
     }
 
     private fun observeRules() {
         lifecycleScope.launch {
             taskRuleManager.getAllRules().collectLatest { rules ->
-                // Load roles for each rule to get avatar
                 val items = rules.map { rule ->
                     val role = roleManager.getRole(rule.roleId)
                     TaskRuleListAdapter.TaskRuleItem(rule, role)
@@ -121,215 +145,366 @@ class TaskRuleListActivity : AppCompatActivity() {
     }
 
     private fun showCreateRuleDialog() {
+        selectedRoleIndex = if (roles.isNotEmpty()) 0 else -1
+        currentRepeatType = RepeatType.ONCE
+        selectedDays = emptySet()
+        hour = 8
+        minute = 0
         showEditRuleDialog(null)
     }
 
     private fun showEditRuleDialog(existingRule: TaskRuleEntity?) {
         val dialogBinding = DialogEditTaskRuleBinding.inflate(layoutInflater)
-        selectedTimes.clear()
 
-        // Setup role spinner
-        val roleNames = roles.map { it.name }
-        val roleAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, roleNames)
-        dialogBinding.spinnerRole.adapter = roleAdapter
+        // Initial time display
+        updateTimeDisplay(dialogBinding)
 
-        // Pre-fill if editing
+        // Swipe gesture for hour
+        setupSwipeToAdjust(dialogBinding.layoutHour) { delta ->
+            hour = (hour + delta + 24) % 24
+            updateTimeDisplay(dialogBinding)
+        }
+
+        // Swipe gesture for minute
+        setupSwipeToAdjust(dialogBinding.layoutMinute) { delta ->
+            minute = (minute + delta + 60) % 60
+            updateTimeDisplay(dialogBinding)
+        }
+
+        // Update title based on new or edit
+        dialogBinding.textTitle.text = if (existingRule != null) "编辑任务" else "新建任务"
+
+        // Repeat selection - bottom sheet
+        dialogBinding.cardRepeat.setOnClickListener {
+            val options = RepeatType.entries.map { it.label }.toTypedArray()
+            val currentIndex = RepeatType.entries.indexOf(currentRepeatType)
+            ModernDialogHelper.showListDialog(this, "选择重复方式", options, currentIndex) { index ->
+                currentRepeatType = RepeatType.entries[index]
+                updateRepeatDisplay(dialogBinding)
+                if (currentRepeatType == RepeatType.CUSTOM) {
+                    showCustomDaysDialog()
+                }
+            }
+        }
+
+        // Role selection - bottom sheet
+        dialogBinding.cardRole.setOnClickListener {
+            if (roles.isEmpty()) {
+                Toast.makeText(this, "暂无可用角色", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val roleNames = roles.map { it.name }.toTypedArray()
+            val currentIndex = selectedRoleIndex.coerceIn(0, roles.size - 1)
+            ModernDialogHelper.showListDialog(this, "选择角色", roleNames, currentIndex) { index ->
+                selectedRoleIndex = index
+                updateRoleDisplay(dialogBinding, roles[index])
+            }
+        }
+
+        // Pre-fill existing rule
         if (existingRule != null) {
-            dialogBinding.editTaskName.setText(existingRule.name)
-            dialogBinding.editTaskDescription.setText(existingRule.description)
+            dialogBinding.editLabel.setText(existingRule.name)
 
-            // Select role
-            val roleIndex = roles.indexOfFirst { it.id == existingRule.roleId }
-            if (roleIndex >= 0) {
-                dialogBinding.spinnerRole.setSelection(roleIndex)
+            // Parse time from trigger config
+            try {
+                val config = gson.fromJson(existingRule.triggerConfig, Map::class.java)
+                @Suppress("UNCHECKED_CAST")
+
+                // 方式1: 从 times 字段解析 (SPECIFIC_TIME/INTERVAL)
+                val times = config["times"] as? List<String>
+                if (!times.isNullOrEmpty()) {
+                    val timeParts = times[0].split(":")
+                    if (timeParts.size == 2) {
+                        hour = timeParts[0].toIntOrNull() ?: 8
+                        minute = timeParts[1].toIntOrNull() ?: 0
+                    }
+                } else {
+                    // 方式2: 从 CRON 表达式解析 (CRON类型，如LLM创建的一次性提醒)
+                    val expression = config["expression"] as? String
+                    if (!expression.isNullOrEmpty()) {
+                        val parts = expression.split(" ")
+                        if (parts.size >= 2) {
+                            minute = parts[0].toIntOrNull() ?: minute
+                            hour = parts[1].toIntOrNull() ?: hour
+                        }
+                    } else {
+                        // 方式3: 从 nextTriggerAt 解析 (兜底)
+                        if (existingRule.nextTriggerAt != null && existingRule.nextTriggerAt > System.currentTimeMillis()) {
+                            val calendar = java.util.Calendar.getInstance().apply {
+                                timeInMillis = existingRule.nextTriggerAt
+                            }
+                            hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+                            minute = calendar.get(java.util.Calendar.MINUTE)
+                        }
+                    }
+                }
+            } catch (e: Exception) { /* Ignore */ }
+
+            // Set repeat type based on isRecurring and trigger config
+            currentRepeatType = if (existingRule.isRecurring) {
+                RepeatType.DAILY
+            } else {
+                RepeatType.ONCE
             }
 
-            // Parse trigger config
-            when (existingRule.triggerType) {
-                TriggerType.INTERVAL.name -> {
-                    dialogBinding.radioInterval.isChecked = true
-                    try {
-                        val config = gson.fromJson(existingRule.triggerConfig, Map::class.java)
-                        val minutes = (config["intervalMinutes"] as? Number)?.toInt() ?: 60
-                        dialogBinding.editIntervalMinutes.setText((minutes / 60).toString())
-                    } catch (e: Exception) {
-                        dialogBinding.editIntervalMinutes.setText("1")
-                    }
-                }
-                TriggerType.SPECIFIC_TIME.name -> {
-                    dialogBinding.radioSpecificTime.isChecked = true
-                    try {
-                        val config = gson.fromJson(existingRule.triggerConfig, Map::class.java)
-                        @Suppress("UNCHECKED_CAST")
-                        val times = config["times"] as? List<String> ?: emptyList()
-                        selectedTimes.addAll(times)
-                    } catch (e: Exception) {
-                        // Ignore
-                    }
-                }
-                TriggerType.CRON.name -> {
-                    dialogBinding.radioCron.isChecked = true
-                    try {
-                        val config = gson.fromJson(existingRule.triggerConfig, Map::class.java)
-                        dialogBinding.editCronExpression.setText(config["expression"] as? String ?: "")
-                    } catch (e: Exception) {
-                        // Ignore
-                    }
-                }
+            // Pre-select role
+            val roleIndex = roles.indexOfFirst { it.id == existingRule.roleId }
+            if (roleIndex >= 0) {
+                selectedRoleIndex = roleIndex
+                updateRoleDisplay(dialogBinding, roles[roleIndex])
             }
 
             // Parse action config
             try {
                 val config = gson.fromJson(existingRule.actionConfig, Map::class.java)
                 dialogBinding.editPromptTemplate.setText(config["promptTemplate"] as? String ?: "")
-                @Suppress("UNCHECKED_CAST")
-                val variables = config["variables"] as? Map<String, String> ?: emptyMap()
-                dialogBinding.editCityVariable.setText(variables["city"] ?: "")
-            } catch (e: Exception) {
-                // Ignore
-            }
+            } catch (e: Exception) { /* Ignore */ }
         } else {
-            dialogBinding.editPromptTemplate.setText("请查询{{city}}现在的天气情况，包括温度、湿度等信息。")
+            if (roles.isNotEmpty()) {
+                updateRoleDisplay(dialogBinding, roles[0])
+            }
+            dialogBinding.editPromptTemplate.setText("请查询{{city}}现在的天气情况...")
         }
 
-        // Trigger type radio group listeners
-        dialogBinding.radioGroupTrigger.setOnCheckedChangeListener { _, checkedId ->
-            dialogBinding.layoutIntervalConfig.visibility =
-                if (checkedId == R.id.radioInterval) View.VISIBLE else View.GONE
-            dialogBinding.layoutSpecificTimeConfig.visibility =
-                if (checkedId == R.id.radioSpecificTime) View.VISIBLE else View.GONE
-            dialogBinding.editCronExpression.visibility =
-                if (checkedId == R.id.radioCron) View.VISIBLE else View.GONE
+        updateTimeDisplay(dialogBinding)
+        updateRepeatDisplay(dialogBinding)
+
+        // Create bottom sheet dialog
+        val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(dialogBinding.root)
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            window?.setGravity(Gravity.BOTTOM)
+            window?.setWindowAnimations(R.style.DialogSlideAnimation)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
 
-        // Add time button
-        dialogBinding.btnAddTime.setOnClickListener {
-            showTimePicker { time ->
-                selectedTimes.add(time)
-                updateTimeListView(dialogBinding)
+        dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnSave.setOnClickListener {
+            if (saveRule(dialogBinding, existingRule)) {
+                dialog.dismiss()
             }
         }
 
-        val title = if (existingRule != null) "编辑任务" else "创建任务"
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle(title)
-            .setView(dialogBinding.root)
-            .setPositiveButton("保存") { _, _ ->
-                val name = dialogBinding.editTaskName.text.toString()
-                val description = dialogBinding.editTaskDescription.text.toString()
-                val selectedRoleIndex = dialogBinding.spinnerRole.selectedItemPosition
-
-                if (name.isBlank()) {
-                    Toast.makeText(this, "请输入任务名称", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                if (selectedRoleIndex < 0 || selectedRoleIndex >= roles.size) {
-                    Toast.makeText(this, "请选择关联角色", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                val selectedRole = roles[selectedRoleIndex]
-
-                // Build trigger config
-                val triggerType = when {
-                    dialogBinding.radioInterval.isChecked -> TriggerType.INTERVAL
-                    dialogBinding.radioSpecificTime.isChecked -> TriggerType.SPECIFIC_TIME
-                    dialogBinding.radioCron.isChecked -> TriggerType.CRON
-                    else -> TriggerType.INTERVAL
-                }
-
-                val triggerConfig = when (triggerType) {
-                    TriggerType.INTERVAL -> {
-                        val hours = dialogBinding.editIntervalMinutes.text.toString().toIntOrNull() ?: 1
-                        gson.toJson(mapOf("intervalMinutes" to hours * 60))
-                    }
-                    TriggerType.SPECIFIC_TIME -> {
-                        gson.toJson(mapOf("times" to selectedTimes))
-                    }
-                    TriggerType.CRON -> {
-                        gson.toJson(mapOf("expression" to dialogBinding.editCronExpression.text.toString()))
-                    }
-                }
-
-                // Build action config
-                val promptTemplate = dialogBinding.editPromptTemplate.text.toString()
-                val city = dialogBinding.editCityVariable.text.toString()
-                val actionConfig = gson.toJson(
-                    mapOf(
-                        "promptTemplate" to promptTemplate,
-                        "variables" to mapOf("city" to city)
-                    )
-                )
-
-                val config = TaskRuleConfig(
-                    roleId = selectedRole.id,
-                    name = name,
-                    description = description,
-                    triggerType = triggerType,
-                    triggerConfig = triggerConfig,
-                    actionType = ActionType.LLM_QUERY,
-                    actionConfig = actionConfig
-                )
-
-                lifecycleScope.launch {
-                    val rule = if (existingRule != null) {
-                        taskRuleManager.updateRule(existingRule.id, config)
-                    } else {
-                        taskRuleManager.createRule(config)
-                    }
-
-                    if (rule != null) {
-                        // Schedule the task
-                        val nextTrigger = taskScheduler.calculateNextTriggerTime(rule)
-                        if (nextTrigger != null && rule.isEnabled) {
-                            taskScheduler.scheduleOneTime(rule, nextTrigger)
-                            taskRuleManager.updateTriggerTimes(rule.id, rule.lastTriggeredAt ?: 0, nextTrigger)
-                        }
-                        Toast.makeText(this@TaskRuleListActivity, "任务已保存", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
     }
 
-    private fun showTimePicker(onTimeSelected: (String) -> Unit) {
-        val calendar = Calendar.getInstance()
-        TimePickerDialog(
-            this,
-            { _, hourOfDay, minute ->
-                val time = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minute)
-                onTimeSelected(time)
-            },
-            calendar.get(Calendar.HOUR_OF_DAY),
-            calendar.get(Calendar.MINUTE),
-            true
-        ).show()
+    private fun updateTimeDisplay(dialogBinding: DialogEditTaskRuleBinding) {
+        dialogBinding.textHour.text = String.format("%02d", hour)
+        dialogBinding.textMinute.text = String.format("%02d", minute)
     }
 
-    private fun updateTimeListView(dialogBinding: DialogEditTaskRuleBinding) {
-        dialogBinding.layoutTimeList.removeAllViews()
-        for (time in selectedTimes) {
-            val chip = com.google.android.material.chip.Chip(this).apply {
-                text = time
-                isCloseIconVisible = true
-                setOnCloseIconClickListener {
-                    selectedTimes.remove(time)
-                    updateTimeListView(dialogBinding)
+    /**
+     * 设置滑动调整时间
+     * @param view 需要监听滑动的视图
+     * @param onDelta 滑动回调，delta 为正表示向上滑动（增加），为负表示向下滑动（减少）
+     */
+    private fun setupSwipeToAdjust(view: View, onDelta: (Int) -> Unit) {
+        var lastY = 0f
+        val sensitivity = 20f // 每20像素移动触发一次调整
+
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastY = event.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaY = lastY - event.y
+                    if (abs(deltaY) >= sensitivity) {
+                        val adjust = if (deltaY > 0) 1 else -1
+                        onDelta(adjust)
+                        lastY = event.y
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    lastY = 0f
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    lastY = 0f
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun updateRepeatDisplay(dialogBinding: DialogEditTaskRuleBinding) {
+        dialogBinding.textRepeatLabel.text = currentRepeatType.label
+        dialogBinding.textRepeatDesc.text = currentRepeatType.desc
+    }
+
+    private fun updateRoleDisplay(dialogBinding: DialogEditTaskRuleBinding, role: BotRole) {
+        dialogBinding.textRoleName.text = role.name
+        if (role.avatar != null) {
+            val avatarFile = File(role.avatar)
+            if (avatarFile.exists()) {
+                dialogBinding.imageRoleAvatar.load(avatarFile) {
+                    crossfade(true)
+                    placeholder(R.drawable.icon)
+                    error(R.drawable.icon)
                 }
             }
-            dialogBinding.layoutTimeList.addView(chip)
         }
+    }
+
+    private fun showCustomDaysDialog() {
+        val dialogBinding = DialogCustomDaysBinding.inflate(layoutInflater)
+        val dayNames = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+        val dayCards = listOf(
+            dialogBinding.cardDay0, dialogBinding.cardDay1, dialogBinding.cardDay2,
+            dialogBinding.cardDay3, dialogBinding.cardDay4, dialogBinding.cardDay5,
+            dialogBinding.cardDay6
+        )
+        val dayTexts = listOf(
+            dialogBinding.textDay0, dialogBinding.textDay1, dialogBinding.textDay2,
+            dialogBinding.textDay3, dialogBinding.textDay4, dialogBinding.textDay5,
+            dialogBinding.textDay6
+        )
+
+        // 当前选中状态
+        val currentSelected = BooleanArray(7) { selectedDays.contains(it) }
+
+        // 更新选中状态显示
+        fun updateSelectionDisplay() {
+            for (i in dayCards.indices) {
+                val isSelected = currentSelected[i]
+                dayCards[i].strokeColor = getColor(if (isSelected) R.color.primary else R.color.divider)
+                dayCards[i].setCardBackgroundColor(getColor(if (isSelected) R.color.primary_light else R.color.surface))
+                dayTexts[i].setTextColor(getColor(if (isSelected) R.color.primary else R.color.text_primary))
+                dayTexts[i].setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+        }
+
+        // 初始化显示
+        updateSelectionDisplay()
+
+        // 设置点击事件
+        for (i in dayCards.indices) {
+            dayCards[i].setOnClickListener {
+                currentSelected[i] = !currentSelected[i]
+                updateSelectionDisplay()
+            }
+        }
+
+        // 创建底部弹窗
+        val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(dialogBinding.root)
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            window?.setGravity(Gravity.BOTTOM)
+            window?.setWindowAnimations(R.style.DialogSlideAnimation)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+
+        dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnConfirm.setOnClickListener {
+            selectedDays = currentSelected.mapIndexed { index, selected ->
+                if (selected) index else null
+            }.filterNotNull().toSet()
+            dialog.dismiss()
+        }
+
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+    }
+
+    private fun saveRule(dialogBinding: DialogEditTaskRuleBinding, existingRule: TaskRuleEntity?): Boolean {
+        val label = dialogBinding.editLabel.text.toString()
+        if (label.isBlank()) {
+            Toast.makeText(this, "请输入闹钟名称", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        if (selectedRoleIndex < 0 || selectedRoleIndex >= roles.size) {
+            Toast.makeText(this, "请选择关联角色", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        val selectedRole = roles[selectedRoleIndex]
+        val isRecurring = currentRepeatType != RepeatType.ONCE
+        val timeStr = String.format("%02d:%02d", hour, minute)
+
+        // Build trigger config
+        val triggerConfig: String
+        val triggerType = TriggerType.SPECIFIC_TIME
+
+        when (currentRepeatType) {
+            RepeatType.ONCE -> {
+                triggerConfig = gson.toJson(mapOf("times" to listOf(timeStr)))
+            }
+            RepeatType.DAILY -> {
+                triggerConfig = gson.toJson(mapOf("times" to listOf(timeStr)))
+            }
+            RepeatType.WEEKDAY -> {
+                triggerConfig = gson.toJson(mapOf(
+                    "times" to listOf(timeStr),
+                    "days" to listOf(1, 2, 3, 4, 5)
+                ))
+            }
+            RepeatType.WEEKEND -> {
+                triggerConfig = gson.toJson(mapOf(
+                    "times" to listOf(timeStr),
+                    "days" to listOf(0, 6)
+                ))
+            }
+            RepeatType.CUSTOM -> {
+                if (selectedDays.isEmpty()) {
+                    Toast.makeText(this, "请选择至少一天", Toast.LENGTH_SHORT).show()
+                    return false
+                }
+                triggerConfig = gson.toJson(mapOf(
+                    "times" to listOf(timeStr),
+                    "days" to selectedDays.toList()
+                ))
+            }
+        }
+
+        // Build action config
+        val promptTemplate = dialogBinding.editPromptTemplate.text.toString().ifBlank {
+            "请执行「$label」任务"
+        }
+        val actionConfig = gson.toJson(mapOf("promptTemplate" to promptTemplate))
+
+        val config = TaskRuleConfig(
+            roleId = selectedRole.id,
+            name = label,
+            description = "",
+            triggerType = triggerType,
+            triggerConfig = triggerConfig,
+            actionType = ActionType.LLM_QUERY,
+            actionConfig = actionConfig,
+            isRecurring = isRecurring
+        )
+
+        lifecycleScope.launch {
+            val rule = if (existingRule != null) {
+                taskRuleManager.updateRule(existingRule.id, config)
+            } else {
+                taskRuleManager.createRule(config)
+            }
+
+            if (rule != null) {
+                val nextTrigger = taskScheduler.calculateNextTriggerTime(rule)
+                if (nextTrigger != null && rule.isEnabled) {
+                    taskScheduler.scheduleOneTime(rule, nextTrigger)
+                    taskRuleManager.updateTriggerTimes(rule.id, rule.lastTriggeredAt ?: 0, nextTrigger)
+                }
+                Toast.makeText(this@TaskRuleListActivity, "闹钟已保存", Toast.LENGTH_SHORT).show()
+            }
+        }
+        return true
     }
 
     private fun toggleRuleEnabled(rule: TaskRuleEntity, enabled: Boolean) {
         lifecycleScope.launch {
             taskRuleManager.setRuleEnabled(rule.id, enabled)
-
             if (enabled) {
-                // Schedule next trigger
                 val updatedRule = taskRuleManager.getRuleById(rule.id)
                 if (updatedRule != null) {
                     val nextTrigger = taskScheduler.calculateNextTriggerTime(updatedRule)
@@ -339,47 +514,62 @@ class TaskRuleListActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                // Cancel scheduled trigger
                 taskScheduler.cancelSchedule(rule.id)
             }
         }
     }
 
-    private fun deleteRuleWithUndo(rule: TaskRuleEntity, position: Int) {
+    private fun confirmExecuteRule(rule: TaskRuleEntity) {
+        val options = arrayOf("立即执行", "取消")
+        ModernDialogHelper.showListDialog(this, "手动执行任务", options, -1) { index ->
+            if (index == 0) {
+                executeRuleManually(rule)
+            }
+        }
+    }
+
+    private fun showDeleteConfirmDialog(rule: TaskRuleEntity) {
+        ModernDialogHelper.showConfirmDialog(
+            context = this,
+            title = "删除任务",
+            message = "确定要删除「${rule.name}」吗？\n删除后将无法恢复。",
+            confirmText = "删除",
+            cancelText = "取消"
+        ) {
+            deleteRule(rule)
+        }
+    }
+
+    private fun deleteRule(rule: TaskRuleEntity) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                // Delete from database
                 taskRuleManager.deleteRule(rule.id)
             }
-
-            // Cancel scheduled alarm
             taskScheduler.cancelSchedule(rule.id)
+            Toast.makeText(this@TaskRuleListActivity, "任务已删除", Toast.LENGTH_SHORT).show()
+        }
+    }
 
-            Snackbar.make(binding.root, "任务已删除", Snackbar.LENGTH_LONG)
-                .setAction("撤销") {
-                    lifecycleScope.launch {
-                        // Re-create the rule
-                        val newRule = taskRuleManager.createRule(
-                            TaskRuleConfig(
-                                roleId = rule.roleId,
-                                name = rule.name,
-                                description = rule.description,
-                                triggerType = TriggerType.valueOf(rule.triggerType),
-                                triggerConfig = rule.triggerConfig,
-                                actionType = ActionType.valueOf(rule.actionType),
-                                actionConfig = rule.actionConfig
-                            )
-                        )
+    private fun executeRuleManually(rule: TaskRuleEntity) {
+        lifecycleScope.launch {
+            Toast.makeText(this@TaskRuleListActivity, "正在执行任务...", Toast.LENGTH_SHORT).show()
+            when (val result = taskRuleManager.executeTask(rule)) {
+                is TaskResult.Success -> {
+                    Toast.makeText(this@TaskRuleListActivity, "任务执行成功", Toast.LENGTH_SHORT).show()
+                    val nextTrigger = taskScheduler.calculateNextTriggerTime(rule)
+                    taskRuleManager.updateTriggerTimes(rule.id, System.currentTimeMillis(), nextTrigger)
 
-                        if (newRule.isEnabled) {
-                            val nextTrigger = taskScheduler.calculateNextTriggerTime(newRule)
-                            if (nextTrigger != null) {
-                                taskScheduler.scheduleOneTime(newRule, nextTrigger)
-                            }
-                        }
+                    // 如果是"只响一次"的任务，执行成功后自动禁用
+                    if (!rule.isRecurring) {
+                        taskRuleManager.setRuleEnabled(rule.id, false)
+                        Toast.makeText(this@TaskRuleListActivity, "一次性任务已完成，已自动关闭", Toast.LENGTH_SHORT).show()
                     }
                 }
-                .show()
+                is TaskResult.Failure -> {
+                    taskRuleManager.recordFailure(rule.id, result.error)
+                    Toast.makeText(this@TaskRuleListActivity, "任务执行失败: ${result.error}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 }

@@ -5,19 +5,19 @@ import android.os.Bundle
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.databinding.ActivityDeviceInfoBinding
-import com.example.chat.infra.androidtool.AndroidToolCenter
+import com.example.chat.infra.localtool.LocalToolCenter
 
 class DeviceInfoActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDeviceInfoBinding
-    private lateinit var toolCenter: AndroidToolCenter
+    private lateinit var toolCenter: LocalToolCenter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityDeviceInfoBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        toolCenter = AndroidToolCenter.getInstance(this)
+        toolCenter = LocalToolCenter.getInstance(this)
 
         setupToolbar()
         loadAppCount()

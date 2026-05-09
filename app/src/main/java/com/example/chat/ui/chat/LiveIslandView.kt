@@ -34,9 +34,30 @@ class LiveIslandView @JvmOverloads constructor(
 
     // 状态
     sealed class State {
-        data class Loading(val toolName: String) : State()
-        data class Success(val toolName: String) : State()
-        data class Error(val toolName: String) : State()
+        data class Loading(val toolName: String) : State() {
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is Loading) return false
+                return toolName == other.toolName
+            }
+            override fun hashCode(): Int = toolName.hashCode()
+        }
+        data class Success(val toolName: String) : State() {
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is Success) return false
+                return toolName == other.toolName
+            }
+            override fun hashCode(): Int = toolName.hashCode()
+        }
+        data class Error(val toolName: String) : State() {
+            override fun equals(other: Any?): Boolean {
+                if (this === other) return true
+                if (other !is Error) return false
+                return toolName == other.toolName
+            }
+            override fun hashCode(): Int = toolName.hashCode()
+        }
         object Hidden : State()
     }
 
@@ -56,6 +77,11 @@ class LiveIslandView @JvmOverloads constructor(
     private var rippleAnimator: Animator? = null
     private var hideRunnable: Runnable? = null
     private var currentState: State = State.Hidden
+    private var pendingStateRunnable: Runnable? = null  // 延迟状态切换任务
+
+    // 最小显示时间（毫秒）- 确保用户能感知到状态变化
+    private var stateStartTime: Long = 0
+    private val minDisplayTimeMs: Long = 1500  // 最小显示 1.5 秒
 
     // 尺寸
     private var collapsedWidth = 0
@@ -81,16 +107,53 @@ class LiveIslandView @JvmOverloads constructor(
         scaleX = 0.8f
         scaleY = 0.8f
         visibility = View.GONE
+
+        // 初始化状态时间戳
+        stateStartTime = 0
     }
 
     fun setState(state: State, animate: Boolean = true) {
-        if (currentState == state) return
+        android.util.Log.d("LiveIslandView", "setState: currentState=$currentState, newState=$state, animate=$animate")
 
-        // 取消之前的隐藏任务
+        if (currentState == state) {
+            android.util.Log.d("LiveIslandView", "setState: same state, skipping")
+            return
+        }
+
+        // 取消之前的隐藏任务和延迟状态切换任务
         cancelHideRunnable()
+        cancelPendingStateRunnable()
         cancelAllAnimations()
 
+        // 检查是否需要延迟状态切换（确保最小显示时间）
+        val now = System.currentTimeMillis()
+        val elapsed = now - stateStartTime
+        val needDelay = currentState is State.Loading &&
+                        state is State.Success &&
+                        elapsed < minDisplayTimeMs &&
+                        stateStartTime > 0
+
+        if (needDelay) {
+            val delayMs = minDisplayTimeMs - elapsed
+            android.util.Log.d("LiveIslandView", "setState: delaying state change by ${delayMs}ms (elapsed=${elapsed}ms)")
+            pendingStateRunnable = Runnable {
+                applyState(state, animate)
+            }
+            handler?.postDelayed(pendingStateRunnable!!, delayMs)
+        } else {
+            applyState(state, animate)
+        }
+    }
+
+    private fun cancelPendingStateRunnable() {
+        pendingStateRunnable?.let { handler?.removeCallbacks(it) }
+        pendingStateRunnable = null
+    }
+
+    private fun applyState(state: State, animate: Boolean) {
         currentState = state
+        stateStartTime = System.currentTimeMillis()
+        android.util.Log.d("LiveIslandView", "setState: applying new state")
 
         when (state) {
             is State.Hidden -> hide(animate)
@@ -126,6 +189,11 @@ class LiveIslandView @JvmOverloads constructor(
     }
 
     private fun showLoading(toolName: String, animate: Boolean) {
+        android.util.Log.d("LiveIslandView", "showLoading: toolName=$toolName, animate=$animate, currentVisibility=$visibility")
+
+        // 记录 Loading 状态开始时间
+        stateStartTime = System.currentTimeMillis()
+
         // 设置内容 - 显示完整工具名
         titleView.text = toolName
         subtitleView.isVisible = false  // 不显示副标题，更简洁
@@ -208,8 +276,11 @@ class LiveIslandView @JvmOverloads constructor(
      * 入场动画
      */
     private fun startAppearAnimation(animate: Boolean) {
+        android.util.Log.d("LiveIslandView", "startAppearAnimation: animate=$animate, visibility=$visibility")
+
         if (visibility != View.VISIBLE) {
             visibility = View.VISIBLE
+            android.util.Log.d("LiveIslandView", "startAppearAnimation: set visibility to VISIBLE")
 
             if (animate) {
                 alpha = 0f
@@ -226,11 +297,15 @@ class LiveIslandView @JvmOverloads constructor(
                 set.interpolator = OvershootInterpolator(1.5f)
                 currentAnimator = set
                 set.start()
+                android.util.Log.d("LiveIslandView", "startAppearAnimation: animation started")
             } else {
                 alpha = 1f
                 scaleX = 1f
                 scaleY = 1f
+                android.util.Log.d("LiveIslandView", "startAppearAnimation: set final state without animation")
             }
+        } else {
+            android.util.Log.d("LiveIslandView", "startAppearAnimation: already visible")
         }
     }
 
@@ -442,5 +517,6 @@ class LiveIslandView @JvmOverloads constructor(
         super.onDetachedFromWindow()
         cancelAllAnimations()
         cancelHideRunnable()
+        cancelPendingStateRunnable()
     }
 }

@@ -1,13 +1,18 @@
 package com.example.chat.ui.chat
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager as SystemLocationManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -21,6 +26,7 @@ import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.components.AuthDialogHelper
 import com.example.chat.ui.role.RoleConfigActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -54,8 +61,16 @@ class SplashActivity : AppCompatActivity() {
     // 用于确保只导航一次，防止重复导航
     private val hasNavigated = AtomicBoolean(false)
 
+    // 权限对话框
+    private var permissionDialog: Dialog? = null
+
+    // 健身运动权限请求的 Deferred，用于阻塞式等待
+    private var activityRecognitionDeferred: CompletableDeferred<Boolean>? = null
+
     companion object {
         private const val LOCATION_PERMISSION_REQUEST_CODE = 1001
+        private const val EXACT_ALARM_PERMISSION_REQUEST_CODE = 1002
+        private const val ACTIVITY_RECOGNITION_REQUEST_CODE = 1003
         private const val TAG = "SplashActivity"
         private const val MAX_WAIT_TIME_MS = 8000L // 最大等待时间8秒
         private const val MIN_DISPLAY_TIME_MS = 1500L // 最小显示时间1.5秒
@@ -71,6 +86,9 @@ class SplashActivity : AppCompatActivity() {
         // 启动所有初始化任务
         lifecycleScope.launch {
             try {
+                // 先检查并请求特殊权限（阻塞式）
+                checkAndRequestSpecialPermissionsBlocking()
+
                 // 并行执行所有初始化任务
                 val deferredTasks = mutableListOf<kotlinx.coroutines.Deferred<*>>()
 
@@ -155,6 +173,129 @@ class SplashActivity : AppCompatActivity() {
     }
 
     /**
+     * 检查并请求特殊权限（阻塞式）
+     * 包括：精确闹钟权限、悬浮窗权限、健身运动权限等
+     */
+    private suspend fun checkAndRequestSpecialPermissionsBlocking() {
+        // 等待 Activity 完全显示
+        delay(500)
+
+        // 检查健身运动权限 (Android 10+) - 阻塞式
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val permission = Manifest.permission.ACTIVITY_RECOGNITION
+            val isGranted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+            if (!isGranted) {
+                Log.w(TAG, "健身运动权限未授权，显示请求对话框")
+                // 阻塞式等待用户响应
+                val granted = showActivityRecognitionPermissionDialogBlocking()
+                Log.d(TAG, "健身运动权限请求结果: $granted")
+            }
+        }
+
+        // 检查精确闹钟权限 (Android 12+) - 非阻塞，因为需要跳转设置
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
+            if (!alarmManager.canScheduleExactAlarms()) {
+                Log.w(TAG, "精确闹钟权限未授权，显示引导对话框")
+                showExactAlarmPermissionDialog()
+            }
+        }
+
+        // 检查悬浮窗权限 - 非阻塞
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "悬浮窗权限未授权")
+        }
+    }
+
+    /**
+     * 显示健身运动权限请求对话框（阻塞式）
+     * @return 用户是否授权
+     */
+    private suspend fun showActivityRecognitionPermissionDialogBlocking(): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        activityRecognitionDeferred = deferred
+
+        withContext(Dispatchers.Main) {
+            permissionDialog?.dismiss()
+            permissionDialog = AuthDialogHelper.show(
+                context = this@SplashActivity,
+                config = com.example.chat.ui.components.AuthDialogConfig(
+                    title = "需要健身运动权限",
+                    message = "为了提供步数统计、运动记录等功能，需要获取健身运动权限。\n\n授权后可以：\n• 记录每日步数\n• 追踪运动数据\n• 提供健康建议",
+                    iconRes = R.drawable.ic_directions_run,
+                    confirmText = "授权",
+                    cancelText = "暂不需要"
+                ),
+                onConfirm = {
+                    // 用户确认，请求权限
+                    ActivityCompat.requestPermissions(
+                        this@SplashActivity,
+                        arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+                        ACTIVITY_RECOGNITION_REQUEST_CODE
+                    )
+                    // 注意：结果在 onRequestPermissionsResult 中处理
+                },
+                onCancel = {
+                    Log.d(TAG, "用户拒绝健身运动权限")
+                    deferred.complete(false)
+                },
+                onDismiss = {
+                    // 对话框消失时，如果还没完成，则视为拒绝
+                    if (!deferred.isCompleted) {
+                        deferred.complete(false)
+                    }
+                }
+            )
+        }
+
+        return deferred.await()
+    }
+
+    /**
+     * 显示精确闹钟权限引导对话框 - 使用共享组件
+     */
+    private fun showExactAlarmPermissionDialog() {
+        permissionDialog?.dismiss()
+        permissionDialog = AuthDialogHelper.showPermissionGuide(
+            context = this,
+            title = "需要精确闹钟权限",
+            message = "为了让定时提醒能够准时触发，需要授权「设置精确闹钟」权限。\n\n请在设置页面中找到并开启「闹钟和提醒」权限。",
+            iconRes = R.drawable.ic_timer,
+            onGoSettings = {
+                openExactAlarmSettings()
+            },
+            onLater = {
+                // 用户选择稍后，不做处理
+            }
+        )
+    }
+
+    private fun dismissPermissionDialog() {
+        permissionDialog?.dismiss()
+        permissionDialog = null
+    }
+
+    /**
+     * 打开精确闹钟设置页面
+     */
+    private fun openExactAlarmSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "无法打开应用设置页面: ${e.message}")
+            // 回退到应用列表页面
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+            startActivity(intent)
+        }
+    }
+
+    /**
      * 安全导航，确保只导航一次
      */
     private fun navigateIfNotYet() {
@@ -199,19 +340,32 @@ class SplashActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == LOCATION_PERMISSION_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                // 权限授予成功，在后台执行定位
-                Log.d(TAG, "Location permission granted")
-                lifecycleScope.launch(Dispatchers.IO) {
-                    try {
-                        performLocationUpdate()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "权限授予后定位失败: ${e.message}")
+        when (requestCode) {
+            LOCATION_PERMISSION_REQUEST_CODE -> {
+                if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    // 权限授予成功，在后台执行定位
+                    Log.d(TAG, "Location permission granted")
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        try {
+                            performLocationUpdate()
+                        } catch (e: Exception) {
+                            Log.e(TAG, "权限授予后定位失败: ${e.message}")
+                        }
                     }
+                } else {
+                    Log.w(TAG, "Location permission denied")
                 }
-            } else {
-                Log.w(TAG, "Location permission denied")
+            }
+            ACTIVITY_RECOGNITION_REQUEST_CODE -> {
+                val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    Log.d(TAG, "Activity recognition permission granted")
+                } else {
+                    Log.w(TAG, "Activity recognition permission denied")
+                }
+                // 完成阻塞式等待
+                activityRecognitionDeferred?.complete(granted)
+                activityRecognitionDeferred = null
             }
         }
     }
@@ -392,8 +546,14 @@ class SplashActivity : AppCompatActivity() {
     }
 
     private fun navigateToRoleConfig() {
+        dismissPermissionDialog()
         startActivity(Intent(this, RoleConfigActivity::class.java))
         finish()
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        dismissPermissionDialog()
     }
 }

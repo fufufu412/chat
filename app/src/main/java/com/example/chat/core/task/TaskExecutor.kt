@@ -1,6 +1,7 @@
 package com.example.chat.core.task
 
 import android.content.Context
+import com.example.chat.core.chat.ChatCoordinator
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentResult
@@ -26,6 +27,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.TaskRuleEntity
 import com.example.chat.infra.storage.TriggerType
+import com.example.chat.ui.chat.ChatUiMessage
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +50,7 @@ class TaskExecutor @Inject constructor(
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
     private val responseGenerator: ResponseGenerator,
+    private val chatCoordinator: ChatCoordinator,
     private val gson: Gson,
     private val eventBus: EventBus? = null  // Optional - may be null if not injected
 ) {
@@ -68,17 +71,49 @@ class TaskExecutor @Inject constructor(
             android.util.Log.d("TaskExecutor", "Executing ${rule.actionType} for role ${role.name}")
             val response = when (rule.actionType) {
                 ActionType.LLM_QUERY.name -> executeLlmQuery(rule, role)
-                ActionType.MCP_TOOL_CALL.name -> executeMcpToolCall(rule, role)
+                ActionType.MCP_TOOL_CALL.name -> {
+                    val result = executeMcpToolCall(rule, role)
+                    // 将 MCP 结果包装为 Response
+                    Response.TextResponse(
+                        text = result,
+                        metadata = com.example.chat.core.response.ResponseMetadata(
+                            intent = IntentType.MCP_INVOKE,
+                            logMessageId = UUID.randomUUID().toString()
+                        )
+                    )
+                }
                 else -> return@withContext TaskResult.Failure("Unknown action type: ${rule.actionType}")
             }
 
-            android.util.Log.d("TaskExecutor", "Response received, length: ${response.length}")
+            android.util.Log.d("TaskExecutor", "Response received: ${response::class.simpleName}")
 
-            // 3. Save message to session
-            val messageId = saveMessageToSession(role.id, response, role.name)
+            // 3. 使用 ChatCoordinator 处理响应（包含分句逻辑）
+            val messageId = UUID.randomUUID().toString()
+            val sessionId = getOrCreateSession(role.id, role.name)
+            val processResult = chatCoordinator.processBotResponse(response, sessionId, messageId)
 
-            // 4. Show notification with full response
-            val displayContent = if (response.length > 200) response.take(200) + "..." else response
+            val (fullText, uiMessages) = processResult.fold(
+                onSuccess = { messages ->
+                    val text = messages.joinToString("") { it.content }
+                    android.util.Log.d("TaskExecutor", "Processed ${messages.size} messages, total text length: ${text.length}")
+                    Pair(text, messages)
+                },
+                onFailure = { error ->
+                    android.util.Log.e("TaskExecutor", "Failed to process response: ${error.message}")
+                    val fallbackText = when (response) {
+                        is Response.TextResponse -> response.text
+                        is Response.ErrorResponse -> "错误: ${response.message}"
+                        else -> "无法解析响应"
+                    }
+                    Pair(fallbackText, emptyList<ChatUiMessage>())
+                }
+            )
+
+            // 4. Save messages to session
+            saveMessagesToSession(sessionId, uiMessages)
+
+            // 5. Show notification with full response
+            val displayContent = if (fullText.length > 200) fullText.take(200) + "..." else fullText
             android.util.Log.d("TaskExecutor", "Showing notification: $displayContent")
             NotificationHelper.showTaskResultNotification(
                 context = context,
@@ -89,13 +124,13 @@ class TaskExecutor @Inject constructor(
                 messageId = messageId
             )
 
-            // 5. Publish TaskExecutedEvent for PhotoWorker to consume asynchronously
+            // 6. Publish TaskExecutedEvent for PhotoWorker to consume asynchronously
             eventBus?.let { bus ->
                 try {
                     val event = TaskExecutedEvent(
                         taskId = "task_${rule.id}",
                         ruleId = rule.id,
-                        result = response,
+                        result = fullText,
                         activity = rule.name,
                         location = parseLocationFromRule(rule),
                         needPhoto = parseNeedPhotoFromRule(rule),
@@ -108,7 +143,7 @@ class TaskExecutor @Inject constructor(
                 }
             }
 
-            TaskResult.Success(response, messageId)
+            TaskResult.Success(fullText, messageId)
         } catch (e: Exception) {
             android.util.Log.e("TaskExecutor", "Task execution failed: ${e.message}", e)
             e.printStackTrace()
@@ -116,12 +151,59 @@ class TaskExecutor @Inject constructor(
         }
     }
 
-    private suspend fun executeLlmQuery(rule: TaskRuleEntity, role: BotRole): String {
+    /**
+     * 获取或创建会话
+     */
+    private suspend fun getOrCreateSession(roleId: String, senderName: String): String {
+        var session = sessionDao.getSessionByRole(roleId)
+        if (session == null) {
+            val sessionId = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
+            session = com.example.chat.infra.storage.SessionEntity(
+                id = sessionId,
+                title = senderName,
+                createdAt = now,
+                updatedAt = now,
+                roleId = roleId
+            )
+            sessionDao.insertSession(session)
+        }
+        return session.id
+    }
+
+    /**
+     * 保存消息到会话
+     */
+    private suspend fun saveMessagesToSession(sessionId: String, messages: List<ChatUiMessage>) {
+        messages.forEach { uiMessage ->
+            val message = MessageEntity(
+                id = uiMessage.id,
+                sessionId = sessionId,
+                sender = if (uiMessage.sender == com.example.chat.core.memory.Sender.BOT) "bot" else "user",
+                type = uiMessage.type,
+                content = uiMessage.content,
+                timestamp = uiMessage.timestamp
+            )
+            messageDao.insertMessage(message)
+        }
+        if (messages.isNotEmpty()) {
+            sessionDao.updateTimestamp(sessionId, messages.last().timestamp)
+        }
+    }
+
+    private suspend fun executeLlmQuery(rule: TaskRuleEntity, role: BotRole): Response {
         // Parse action config to get prompt template
         val config = try {
             gson.fromJson(rule.actionConfig, Map::class.java)
         } catch (e: Exception) {
-            return "Error parsing action config: ${e.message}"
+            return Response.ErrorResponse(
+                errorCode = -1,
+                message = "Error parsing action config: ${e.message}",
+                metadata = com.example.chat.core.response.ResponseMetadata(
+                    intent = IntentType.CHAT,
+                    logMessageId = UUID.randomUUID().toString()
+                )
+            )
         }
 
         val promptTemplate = config["promptTemplate"] as? String
@@ -165,12 +247,14 @@ class TaskExecutor @Inject constructor(
         )
 
         // 4. Build GenerationRequest with tools injected
+        val messageId = UUID.randomUUID().toString()
         val request = GenerationRequest(
             intent = intentResult,
             context = conversationContext,
             role = role,
             constraints = constraints,
-            tools = enabledTools  // Inject MCP tools
+            tools = enabledTools,  // Inject MCP tools
+            messageId = messageId
         )
 
         // 5. Call LLM using ResponseGenerator.generate (same as normal chat)
@@ -182,20 +266,34 @@ class TaskExecutor @Inject constructor(
             when (response) {
                 is Response.TextResponse -> {
                     android.util.Log.d("TaskExecutor", "TextResponse text length: ${response.text.length}, first 100 chars: ${response.text.take(100)}")
-                    response.text
+                    response
                 }
                 is Response.ErrorResponse -> {
                     android.util.Log.e("TaskExecutor", "ErrorResponse: ${response.message}")
-                    "错误: ${response.message}"
+                    response
                 }
                 else -> {
                     android.util.Log.w("TaskExecutor", "Unexpected response type: ${response::class.simpleName}")
-                    "无法解析响应"
+                    Response.ErrorResponse(
+                        errorCode = -1,
+                        message = "无法解析响应",
+                        metadata = com.example.chat.core.response.ResponseMetadata(
+                            intent = intentResult.intent,
+                            logMessageId = messageId
+                        )
+                    )
                 }
             }
         } catch (e: Exception) {
             android.util.Log.e("TaskExecutor", "LLM call failed: ${e.message}", e)
-            "调用大模型失败: ${e.message}"
+            Response.ErrorResponse(
+                errorCode = -1,
+                message = "调用大模型失败: ${e.message}",
+                metadata = com.example.chat.core.response.ResponseMetadata(
+                    intent = intentResult.intent,
+                    logMessageId = messageId
+                )
+            )
         }
     }
 
@@ -247,47 +345,6 @@ class TaskExecutor @Inject constructor(
             triggerConfig["photoContext"] as? String
         } catch (e: Exception) {
             null
-        }
-    }
-
-    private suspend fun saveMessageToSession(roleId: String, content: String, senderName: String): String? {
-        return withContext(Dispatchers.IO) {
-            try {
-                // Get or create session for this role
-                var session = sessionDao.getSessionByRole(roleId)
-                if (session == null) {
-                    val sessionId = UUID.randomUUID().toString()
-                    val now = System.currentTimeMillis()
-                    session = com.example.chat.infra.storage.SessionEntity(
-                        id = sessionId,
-                        title = senderName,
-                        createdAt = now,
-                        updatedAt = now,
-                        roleId = roleId
-                    )
-                    sessionDao.insertSession(session)
-                }
-
-                // Create bot message
-                val messageId = UUID.randomUUID().toString()
-                val message = MessageEntity(
-                    id = messageId,
-                    sessionId = session.id,
-                    sender = "bot",
-                    type = "TEXT",
-                    content = content,
-                    timestamp = System.currentTimeMillis()
-                )
-                messageDao.insertMessage(message)
-
-                // Update session timestamp
-                sessionDao.updateTimestamp(session.id, message.timestamp)
-
-                messageId
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
-            }
         }
     }
 }

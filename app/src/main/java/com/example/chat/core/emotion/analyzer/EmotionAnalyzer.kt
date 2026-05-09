@@ -146,7 +146,10 @@ class EmotionAnalyzer @Inject constructor(
      * 构建LLM分析的系统提示
      * 从 assets/prompts/emotion_analysis.json 加载模板
      */
-    private fun buildLLMSystemPrompt(): String {
+    private suspend fun buildLLMSystemPrompt(): String {
+        // 确保 PromptRuntime 已初始化
+        promptRuntime.ensureInitialized()
+
         // 使用 PromptRuntime 渲染模板
         val result = promptRuntime.render(PromptRuntime.EMOTION_ANALYSIS, emptyMap())
 

@@ -2,18 +2,22 @@ package com.example.chat.infra.localtool
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
+import com.example.chat.infra.localtool.anno.ToolParam
 import com.example.chat.infra.scheduler.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TriggerType
 import com.google.gson.Gson
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /**
  * 定时任务工具类
  * 提供创建定时提醒的功能
+ * 注意：所有方法都是 suspend 函数，避免阻塞调用线程
  */
 class ScheduleTool(private val context: Context) {
 
@@ -26,33 +30,36 @@ class ScheduleTool(private val context: Context) {
     /**
      * 创建一次性提醒
      * @param title 提醒标题
-     * @param description 提醒描述（可选）
      * @param triggerTime 触发时间，ISO8601格式 (yyyy-MM-ddTHH:mm:ss) 或时间戳毫秒
      * @param prompt 提醒触发时要执行的提示词
+     * @param description 提醒描述（可选）
+     * @param isRecurring 是否重复执行（默认 false，执行一次后结束）
      * @return 创建结果
      */
-    fun createOneTimeReminder(
-        title: String,
-        description: String?,
-        triggerTime: String,
-        prompt: String
-    ): Map<String, Any> {
-        return try {
+    @JvmOverloads
+    suspend fun createOneTimeReminder(
+        @ToolParam("title") title: String,
+        @ToolParam("triggerTime") triggerTime: String,
+        @ToolParam("prompt") prompt: String,
+        @ToolParam("description") description: String? = null,
+        @ToolParam("isRecurring") isRecurring: Boolean = false
+    ): Map<String, Any> = withContext(Dispatchers.IO) {
+        try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return mapOf(
+                ?: return@withContext mapOf(
                     "success" to false,
                     "error" to "TaskRuleManager not available"
                 )
 
             // 解析触发时间
-            val triggerTimestamp = parseTriggerTime(triggerTime) ?: return mapOf(
+            val triggerTimestamp = parseTriggerTime(triggerTime) ?: return@withContext mapOf(
                 "success" to false,
                 "error" to "Invalid trigger time format: $triggerTime. Use ISO8601 (yyyy-MM-ddTHH:mm:ss) or timestamp in milliseconds"
             )
 
             // 验证时间是否在未来
             if (triggerTimestamp <= System.currentTimeMillis()) {
-                return mapOf(
+                return@withContext mapOf(
                     "success" to false,
                     "error" to "Trigger time must be in the future"
                 )
@@ -75,9 +82,10 @@ class ScheduleTool(private val context: Context) {
                 "oneTime" to true
             ))
 
-            // 创建 LLM 查询动作配置
+            // 创建 LLM 查询动作配置 - 增强 prompt 为完整的提醒格式
+            val enhancedPrompt = "提醒用户：$prompt。请以温柔的女友语气简短提醒用户，2-3句话即可，语气要自然亲切。"
             val actionConfig = gson.toJson(mapOf(
-                "promptTemplate" to prompt
+                "promptTemplate" to enhancedPrompt
             ))
 
             // 获取当前角色ID
@@ -90,14 +98,16 @@ class ScheduleTool(private val context: Context) {
                 triggerType = TriggerType.CRON,
                 triggerConfig = triggerConfig,
                 actionType = ActionType.LLM_QUERY,
-                actionConfig = actionConfig
+                actionConfig = actionConfig,
+                isRecurring = isRecurring
             )
 
-            val rule = runBlocking { taskRuleManager.createRule(config) }
+            val rule = taskRuleManager.createRule(config)
 
-            // 调度任务
+            // 调度任务并更新触发时间
             val taskScheduler = TaskScheduler(context)
             taskScheduler.scheduleOneTime(rule, triggerTimestamp)
+            taskRuleManager.updateTriggerTimes(rule.id, 0, triggerTimestamp)
 
             Log.i(TAG, "Created one-time reminder: ${rule.id} at $triggerTime")
 
@@ -120,20 +130,23 @@ class ScheduleTool(private val context: Context) {
     /**
      * 创建每日提醒
      * @param title 提醒标题
-     * @param description 提醒描述（可选）
      * @param times 触发时间列表，格式为 "HH:mm"，如 ["08:30", "18:00"]
      * @param prompt 提醒触发时要执行的提示词
+     * @param description 提醒描述（可选）
+     * @param isRecurring 是否重复执行（默认 true）
      * @return 创建结果
      */
-    fun createDailyReminder(
-        title: String,
-        description: String?,
-        times: List<String>,
-        prompt: String
-    ): Map<String, Any> {
-        return try {
+    @JvmOverloads
+    suspend fun createDailyReminder(
+        @ToolParam("title") title: String,
+        @ToolParam("times") times: List<String>,
+        @ToolParam("prompt") prompt: String,
+        @ToolParam("description") description: String? = null,
+        @ToolParam("isRecurring") isRecurring: Boolean = true
+    ): Map<String, Any> = withContext(Dispatchers.IO) {
+        try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return mapOf(
+                ?: return@withContext mapOf(
                     "success" to false,
                     "error" to "TaskRuleManager not available"
                 )
@@ -141,7 +154,7 @@ class ScheduleTool(private val context: Context) {
             // 验证时间格式
             val validTimes = times.filter { isValidTimeFormat(it) }
             if (validTimes.isEmpty()) {
-                return mapOf(
+                return@withContext mapOf(
                     "success" to false,
                     "error" to "No valid times provided. Use HH:mm format (e.g., 08:30)"
                 )
@@ -151,9 +164,10 @@ class ScheduleTool(private val context: Context) {
                 "times" to validTimes
             ))
 
-            // 创建 LLM 查询动作配置
+            // 创建 LLM 查询动作配置 - 增强 prompt 为完整的提醒格式
+            val enhancedPrompt = "提醒用户：$prompt。请以温柔的女友语气简短提醒用户，2-3句话即可，语气要自然亲切。"
             val actionConfig = gson.toJson(mapOf(
-                "promptTemplate" to prompt
+                "promptTemplate" to enhancedPrompt
             ))
 
             // 获取当前角色ID
@@ -166,16 +180,18 @@ class ScheduleTool(private val context: Context) {
                 triggerType = TriggerType.SPECIFIC_TIME,
                 triggerConfig = triggerConfig,
                 actionType = ActionType.LLM_QUERY,
-                actionConfig = actionConfig
+                actionConfig = actionConfig,
+                isRecurring = isRecurring
             )
 
-            val rule = runBlocking { taskRuleManager.createRule(config) }
+            val rule = taskRuleManager.createRule(config)
 
-            // 调度任务
+            // 调度任务并更新触发时间
             val taskScheduler = TaskScheduler(context)
             val nextTrigger = taskScheduler.calculateNextTriggerTime(rule)
             if (nextTrigger != null) {
                 taskScheduler.scheduleOneTime(rule, nextTrigger)
+                taskRuleManager.updateTriggerTimes(rule.id, 0, nextTrigger)
             }
 
             Log.i(TAG, "Created daily reminder: ${rule.id} at times: $validTimes")
@@ -199,26 +215,29 @@ class ScheduleTool(private val context: Context) {
     /**
      * 创建间隔提醒
      * @param title 提醒标题
-     * @param description 提醒描述（可选）
      * @param intervalMinutes 间隔分钟数
      * @param prompt 提醒触发时要执行的提示词
+     * @param description 提醒描述（可选）
+     * @param isRecurring 是否重复执行（默认 true）
      * @return 创建结果
      */
-    fun createIntervalReminder(
-        title: String,
-        description: String?,
-        intervalMinutes: Int,
-        prompt: String
-    ): Map<String, Any> {
-        return try {
+    @JvmOverloads
+    suspend fun createIntervalReminder(
+        @ToolParam("title") title: String,
+        @ToolParam("intervalMinutes") intervalMinutes: Int,
+        @ToolParam("prompt") prompt: String,
+        @ToolParam("description") description: String? = null,
+        @ToolParam("isRecurring") isRecurring: Boolean = true
+    ): Map<String, Any> = withContext(Dispatchers.IO) {
+        try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return mapOf(
+                ?: return@withContext mapOf(
                     "success" to false,
                     "error" to "TaskRuleManager not available"
                 )
 
             if (intervalMinutes < 1) {
-                return mapOf(
+                return@withContext mapOf(
                     "success" to false,
                     "error" to "Interval must be at least 1 minute"
                 )
@@ -228,9 +247,10 @@ class ScheduleTool(private val context: Context) {
                 "intervalMinutes" to intervalMinutes
             ))
 
-            // 创建 LLM 查询动作配置
+            // 创建 LLM 查询动作配置 - 增强 prompt 为完整的提醒格式
+            val enhancedPrompt = "提醒用户：$prompt。请以温柔的女友语气简短提醒用户，2-3句话即可，语气要自然亲切。"
             val actionConfig = gson.toJson(mapOf(
-                "promptTemplate" to prompt
+                "promptTemplate" to enhancedPrompt
             ))
 
             // 获取当前角色ID
@@ -243,17 +263,19 @@ class ScheduleTool(private val context: Context) {
                 triggerType = TriggerType.INTERVAL,
                 triggerConfig = triggerConfig,
                 actionType = ActionType.LLM_QUERY,
-                actionConfig = actionConfig
+                actionConfig = actionConfig,
+                isRecurring = isRecurring
             )
 
-            val rule = runBlocking { taskRuleManager.createRule(config) }
+            val rule = taskRuleManager.createRule(config)
 
-            // 调度任务
+            // 调度任务并更新触发时间
             val taskScheduler = TaskScheduler(context)
             val triggerTime = System.currentTimeMillis() + intervalMinutes * 60 * 1000L
             taskScheduler.scheduleOneTime(rule, triggerTime)
+            taskRuleManager.updateTriggerTimes(rule.id, 0, triggerTime)
 
-            Log.i(TAG, "Created interval reminder: ${rule.id} every $intervalMinutes minutes")
+            Log.i(TAG, "Created interval reminder: ${rule.id} every $intervalMinutes minutes, recurring: $isRecurring")
 
             mapOf(
                 "success" to true,
@@ -276,15 +298,15 @@ class ScheduleTool(private val context: Context) {
      * @param ruleId 规则ID
      * @return 取消结果
      */
-    fun cancelReminder(ruleId: String): Map<String, Any> {
-        return try {
+    suspend fun cancelReminder(@ToolParam("ruleId") ruleId: String): Map<String, Any> = withContext(Dispatchers.IO) {
+        try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return mapOf(
+                ?: return@withContext mapOf(
                     "success" to false,
                     "error" to "TaskRuleManager not available"
                 )
 
-            val success = runBlocking { taskRuleManager.deleteRule(ruleId) }
+            val success = taskRuleManager.deleteRule(ruleId)
 
             if (success) {
                 // 取消调度
@@ -314,20 +336,12 @@ class ScheduleTool(private val context: Context) {
     // ========== 辅助方法 ==========
 
     private fun getTaskRuleManager(): TaskRuleManager? {
-        return try {
-            // 通过 ChatApplication 获取（使用 Hilt 注入的实例）
-            val app = com.example.chat.ChatApplication.appContext
-            (app as? com.example.chat.ChatApplication)?.taskRuleManager
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to get TaskRuleManager", e)
-            null
-        }
+        return ChatApplication.getTaskRuleManager()
     }
 
     private fun getCurrentRoleId(): String {
         return try {
-            val app = com.example.chat.ChatApplication.appContext
-            (app as? com.example.chat.ChatApplication)?.roleManager?.getActiveRole()?.id ?: "default"
+            ChatApplication.getRoleManager()?.getActiveRole()?.id ?: "default"
         } catch (e: Exception) {
             "default"
         }

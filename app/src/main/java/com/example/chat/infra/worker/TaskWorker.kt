@@ -55,14 +55,24 @@ class TaskWorker(
             when (result) {
                 is TaskResult.Success -> {
                     Log.d(TAG, "Task $ruleId succeeded, result length: ${result.message.length}")
-                    // Calculate and update next trigger time
-                    val scheduler = TaskScheduler(applicationContext)
-                    val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
-                    taskManager.updateTriggerTimes(ruleId, triggerTime, nextTriggerTime)
 
-                    // Schedule next trigger if it's a recurring task
-                    if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
-                        scheduler.scheduleOneTime(rule, nextTriggerTime)
+                    // 更新触发时间记录
+                    taskManager.updateTriggerTimes(ruleId, triggerTime, rule.nextTriggerAt)
+
+                    // 仅对循环任务计算并调度下一次触发
+                    if (rule.isRecurring) {
+                        val scheduler = TaskScheduler(applicationContext)
+                        val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
+                        if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
+                            taskManager.updateTriggerTimes(ruleId, triggerTime, nextTriggerTime)
+                            scheduler.scheduleOneTime(rule, nextTriggerTime)
+                            Log.d(TAG, "Scheduled next trigger for recurring task at: $nextTriggerTime")
+                        }
+                    } else {
+                        // 非循环任务：标记为已执行，并自动禁用
+                        taskManager.updateTriggerTimes(ruleId, triggerTime, null)
+                        taskManager.setRuleEnabled(ruleId, false)
+                        Log.d(TAG, "One-time task completed, disabled rule")
                     }
 
                     Result.success()
@@ -76,12 +86,19 @@ class TaskWorker(
                     if (runAttemptCount < 3) {
                         Result.retry()
                     } else {
-                        // Max retries reached, schedule next regular trigger
-                        val scheduler = TaskScheduler(applicationContext)
-                        val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
-                        taskManager.updateTriggerTimes(ruleId, triggerTime, nextTriggerTime)
-                        if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
-                            scheduler.scheduleOneTime(rule, nextTriggerTime)
+                        // Max retries reached
+                        if (rule.isRecurring) {
+                            val scheduler = TaskScheduler(applicationContext)
+                            val nextTriggerTime = scheduler.calculateNextTriggerTime(rule)
+                            taskManager.updateTriggerTimes(ruleId, triggerTime, nextTriggerTime)
+                            if (nextTriggerTime != null && nextTriggerTime > System.currentTimeMillis()) {
+                                scheduler.scheduleOneTime(rule, nextTriggerTime)
+                            }
+                        } else {
+                            // 非循环任务：标记为已结束，并自动禁用
+                            taskManager.updateTriggerTimes(ruleId, triggerTime, null)
+                            taskManager.setRuleEnabled(ruleId, false)
+                            Log.d(TAG, "One-time task failed after max retries, disabled rule")
                         }
                         Result.failure()
                     }

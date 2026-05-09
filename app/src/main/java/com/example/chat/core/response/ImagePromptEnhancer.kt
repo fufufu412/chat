@@ -127,7 +127,7 @@ class ImagePromptEnhancer @Inject constructor(
      * 构建发送给 LLM 的消息列表
      * 从 assets/prompts/image_enhance.json 加载系统提示模板
      */
-    private fun buildMessages(
+    private suspend fun buildMessages(
         userPrompt: String,
         conversationContext: List<Message>,
         referenceImageDesc: String?
@@ -171,7 +171,10 @@ class ImagePromptEnhancer @Inject constructor(
      * 获取系统提示
      * 从 PromptRuntime 加载模板
      */
-    private fun getSystemPrompt(): String {
+    private suspend fun getSystemPrompt(): String {
+        // 确保 PromptRuntime 已初始化
+        promptRuntime.ensureInitialized()
+
         val result = promptRuntime.render(PromptRuntime.IMAGE_ENHANCE, emptyMap())
 
         return if (result.success) {

@@ -8,6 +8,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import com.example.chat.infra.localtool.anno.ToolParam
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
@@ -235,7 +236,7 @@ class SystemTool(private val context: Context) {
     /**
      * 获取系统属性
      */
-    fun getSystemProperty(key: String): String {
+    fun getSystemProperty(@ToolParam("key") key: String): String {
         return try {
             val process = Runtime.getRuntime().exec("getprop $key")
             BufferedReader(InputStreamReader(process.inputStream)).use { reader ->

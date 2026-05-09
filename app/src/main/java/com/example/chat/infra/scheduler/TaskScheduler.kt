@@ -26,6 +26,7 @@ class TaskScheduler(private val context: Context) {
 
     /**
      * Schedule a one-time trigger for a rule at the specified time
+     * 优先使用 setAlarmClock 确保精确触发，无权限时回退到 setExactAndAllowWhileIdle
      */
     fun scheduleOneTime(rule: TaskRuleEntity, triggerTime: Long) {
         val intent = Intent(context, TaskTriggerReceiver::class.java).apply {
@@ -40,22 +41,24 @@ class TaskScheduler(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerTime,
-                    pendingIntent
-                )
-            } else {
-                // Fall back to inexact alarm
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerTime,
-                    pendingIntent
-                )
-            }
+        // Android 12+ 需要检查精确闹钟权限
+        val canUseExactAlarm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
         } else {
+            true
+        }
+
+        if (canUseExactAlarm) {
+            // 使用 AlarmManager.AlarmClockInfo 实现精确闹钟
+            // 这会在状态栏显示闹钟图标，并且系统会优先处理，不受省电模式影响
+            val alarmInfo = AlarmManager.AlarmClockInfo(
+                triggerTime,
+                pendingIntent  // 点击闹钟通知时触发
+            )
+            alarmManager.setAlarmClock(alarmInfo, pendingIntent)
+        } else {
+            // 无精确闹钟权限，回退到 setExactAndAllowWhileIdle
+            // 仍然比普通闹钟精确，但可能受 Doze 模式影响
             alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 triggerTime,

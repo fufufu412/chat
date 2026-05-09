@@ -19,7 +19,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.chat.R
-import com.example.chat.infra.androidtool.DangerousOperation
+import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.ui.components.AuthDialogConfig
+import com.example.chat.ui.components.AuthDialogHelper
 import java.io.File
 
 /**
@@ -217,43 +219,26 @@ class DeviceControlAuthActivity : AppCompatActivity() {
     }
 
     private fun showAuthDialog(operation: DangerousOperation, targetPackage: String?) {
-        dialog = Dialog(this).apply {
-            requestWindowFeature(Window.FEATURE_NO_TITLE)
-            setCancelable(false)
+        // 获取对话框内容
+        val (title, message, iconRes) = getDialogContent(operation, targetPackage)
 
-            val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_device_auth, null)
-            setContentView(dialogView)
-
-            // 获取对话框内容
-            val (title, message, iconRes) = getDialogContent(operation, targetPackage)
-
-            // 设置内容
-            dialogView.findViewById<TextView>(R.id.textTitle)?.text = title
-            dialogView.findViewById<TextView>(R.id.textMessage)?.text = message
-            dialogView.findViewById<ImageView>(R.id.imageIcon)?.setImageResource(iconRes)
-
-            // 设置按钮点击
-            dialogView.findViewById<TextView>(R.id.btnCancel)?.setOnClickListener {
-                invokeCallback(false)
-                dismissDialog()
-            }
-
-            dialogView.findViewById<TextView>(R.id.btnConfirm)?.setOnClickListener {
+        dialog = AuthDialogHelper.show(
+            context = this,
+            config = AuthDialogConfig(
+                title = title,
+                message = message,
+                iconRes = iconRes
+            ),
+            onConfirm = {
                 invokeCallback(true)
-                dismissDialog()
+            },
+            onCancel = {
+                invokeCallback(false)
+            },
+            onDismiss = {
+                finish()
             }
-
-            // 设置窗口属性 - 透明背景，底部弹出
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
-            window?.setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT
-            )
-            // 设置对话框在底部显示
-            window?.setGravity(android.view.Gravity.BOTTOM)
-
-            show()
-        }
+        )
     }
 
     private fun dismissDialog() {

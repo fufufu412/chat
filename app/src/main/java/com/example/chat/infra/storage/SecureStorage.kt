@@ -569,10 +569,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getString(KEY_MEMORY_API_BASE_URL, null)
         set(value) = prefs.edit().putString(KEY_MEMORY_API_BASE_URL, value).apply()
 
-    // 设备控制功能开关（打开应用等）
-    var deviceControlEnabled: Boolean
-        get() = prefs.getBoolean(KEY_DEVICE_CONTROL_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_DEVICE_CONTROL_ENABLED, value).apply()
+    // 本地工具调用功能开关（打开应用、获取新闻等）
+    var localToolEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_TOOL_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_LOCAL_TOOL_ENABLED, value).apply()
 
     // AI 每日行程定时生成开关
     var aiDailyItineraryEnabled: Boolean
@@ -602,10 +602,11 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_USER_AVATAR = "user_avatar"
         private const val KEY_USER_NICKNAME = "user_nickname"
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
+        private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
-        private const val KEY_DEVICE_CONTROL_ENABLED = "device_control_enabled"
+        private const val KEY_LOCAL_TOOL_ENABLED = "local_tool_enabled"
         // V2 知识图谱配置
         private const val KEY_MEMORY_AUTO_FORGET_ENABLED = "memory_auto_forget_enabled"
         private const val KEY_MEMORY_RETENTION_DAYS = "memory_retention_days"
@@ -627,6 +628,10 @@ class PreferencesStorage @Inject constructor(
     var latestNewsPreview: String?
         get() = prefs.getString(KEY_LATEST_NEWS_PREVIEW, null)
         set(value) = prefs.edit().putString(KEY_LATEST_NEWS_PREVIEW, value).apply()
+
+    var latestFitnessPreview: String?
+        get() = prefs.getString(KEY_LATEST_FITNESS_PREVIEW, null)
+        set(value) = prefs.edit().putString(KEY_LATEST_FITNESS_PREVIEW, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

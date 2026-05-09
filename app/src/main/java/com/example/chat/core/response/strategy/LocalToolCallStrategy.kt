@@ -15,17 +15,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 设备控制策略 - 处理设备控制意图
+ * 本地工具调用策略 - 处理本地工具调用意图
  */
 @Singleton
-class DeviceControlStrategy @Inject constructor(
+class LocalToolCallStrategy @Inject constructor(
     private val messageBuilder: MessageBuilder,
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
     private val gson: Gson
 ) : ToolAwareStrategy {
 
-    override val supportedIntent: IntentType = IntentType.DEVICE_CONTROL
+    override val supportedIntent: IntentType = IntentType.LOCAL_TOOL_CALL
 
     override suspend fun generate(request: GenerationRequest): StrategyResult {
         return withContext(Dispatchers.IO) {
@@ -46,7 +46,7 @@ class DeviceControlStrategy @Inject constructor(
                     errorCode = -1,
                     message = "未配置API Key，请在设置中配置",
                     metadata = ResponseMetadata(
-                        intent = IntentType.DEVICE_CONTROL,
+                        intent = IntentType.LOCAL_TOOL_CALL,
                         logMessageId = request.messageId ?: ""
                     )
                 )
@@ -57,7 +57,7 @@ class DeviceControlStrategy @Inject constructor(
                 )
             }
 
-            Log.d("DeviceControlStrategy", "generate: using device control tools")
+            Log.d("LocalToolCallStrategy", "generate: using local tool call tools")
 
             val filteredTools = getTools(request)
 
@@ -88,9 +88,9 @@ class DeviceControlStrategy @Inject constructor(
                 onSuccess = { response ->
                     val toolCalls = response.choices.firstOrNull()?.toolCalls
                     if (!toolCalls.isNullOrEmpty()) {
-                        Log.d("DeviceControlStrategy", "========== Device Control Tool Calls ==========")
+                        Log.d("LocalToolCallStrategy", "========== Local Tool Calls ==========")
                         toolCalls.forEachIndexed { index, toolCall ->
-                            Log.d("DeviceControlStrategy", "Tool #$index: ${toolCall.function.name}")
+                            Log.d("LocalToolCallStrategy", "Tool #$index: ${toolCall.function.name}")
                         }
                     }
 
@@ -128,12 +128,12 @@ class DeviceControlStrategy @Inject constructor(
                     )
                 },
                 onFailure = { error ->
-                    Log.e("DeviceControlStrategy", "LLM调用失败: ${error.message}", error)
+                    Log.e("LocalToolCallStrategy", "LLM调用失败: ${error.message}", error)
                     val errorResponse = Response.ErrorResponse(
                         errorCode = -1,
                         message = "LLM调用失败: ${error.message}",
                         metadata = ResponseMetadata(
-                            intent = IntentType.DEVICE_CONTROL,
+                            intent = IntentType.LOCAL_TOOL_CALL,
                             logMessageId = request.messageId ?: ""
                         )
                     )
@@ -150,7 +150,7 @@ class DeviceControlStrategy @Inject constructor(
     }
 
     override fun getTools(request: GenerationRequest): List<ToolDefinition> {
-        return com.example.chat.infra.androidtool.DeviceControlToolProvider.getDeviceControlTools()
+        return com.example.chat.infra.localtool.LocalToolProvider.getLocalTools()
     }
 
     /**

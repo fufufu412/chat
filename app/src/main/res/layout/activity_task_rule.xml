@@ -16,16 +16,15 @@
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="24dp"
-            android:background="@drawable/miku_top_bar_bg"
+            android:background="@color/background"
             android:paddingHorizontal="12dp">
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/miku_button_secondary"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@null"
                 android:contentDescription="返回"
-                android:padding="8dp"
                 android:src="@drawable/ic_arrow_left"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
@@ -45,18 +44,19 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
-        </androidx.constraintlayout.widget.ConstraintLayout>
+            <ImageButton
+                android:id="@+id/btnAddTask"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@null"
+                android:contentDescription="添加任务"
+                android:src="@drawable/ic_add"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:tint="@color/primary" />
 
-        <!-- Hint -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="8dp"
-            android:fontFamily="sans-serif"
-            android:text="左滑删除任务，点击任务卡片编辑"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Task Rules List -->
         <androidx.recyclerview.widget.RecyclerView
@@ -105,17 +105,5 @@
         </LinearLayout>
 
     </LinearLayout>
-
-    <!-- FAB for adding new task -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabAddTask"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="16dp"
-        android:contentDescription="添加任务"
-        android:src="@drawable/ic_add"
-        app:backgroundTint="@color/primary"
-        app:tint="@color/button_text" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

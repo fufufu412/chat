@@ -25,8 +25,8 @@ enum class IntentType {
     /** Model switch request */
     MODEL_SWITCH,
 
-    /** 操作本机（打开应用、设置等） */
-    DEVICE_CONTROL,
+    /** 本地工具调用（打开应用、设置提醒、获取新闻等） */
+    LOCAL_TOOL_CALL,
 
     /** Unknown intent */
     UNKNOWN

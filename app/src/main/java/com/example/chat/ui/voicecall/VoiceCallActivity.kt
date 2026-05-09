@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.util.Log
@@ -98,6 +99,9 @@ class VoiceCallActivity : AppCompatActivity() {
     private var isMuted = false
     private var isSpeakerOn = false
 
+    // 唤醒提示音播放器
+    private var wakeSoundPlayer: MediaPlayer? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityVoiceCallBinding.inflate(layoutInflater)
@@ -121,8 +125,28 @@ class VoiceCallActivity : AppCompatActivity() {
         setupUI()
         observeState()
 
+        // 播放唤醒提示音
+        playWakeSound()
+
         // 开始连接
         startVoiceCall()
+    }
+
+    /**
+     * 播放唤醒提示音
+     */
+    private fun playWakeSound() {
+        try {
+            wakeSoundPlayer = MediaPlayer.create(this, R.raw.reminder).apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    wakeSoundPlayer = null
+                }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "播放唤醒提示音失败: ${e.message}")
+        }
     }
 
     private fun setupUI() {
@@ -489,6 +513,10 @@ class VoiceCallActivity : AppCompatActivity() {
         stopRecording()
         stopDurationTimer()
         stopAvatarAnimation()
+
+        // 释放提示音播放器
+        wakeSoundPlayer?.release()
+        wakeSoundPlayer = null
 
         if (realtimeVoiceService.state.value != RealtimeState.Idle) {
             realtimeVoiceService.disconnect()

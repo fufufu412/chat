@@ -166,4 +166,27 @@
         <item name="android:textSize">18sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
+
+    <!-- 权限对话框动画 - 底部滑入滑出 -->
+    <style name="PermissionDialogAnimation" parent="android:Animation">
+        <item name="android:windowEnterAnimation">@anim/slide_in_bottom</item>
+        <item name="android:windowExitAnimation">@anim/slide_out_bottom</item>
+    </style>
+
+    <!-- NumberPicker 样式 -->
+    <style name="NumberPickerStyle">
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_hint</item>
+        <item name="android:textSize">32sp</item>
+    </style>
+
+    <!-- 圆形 ImageView 样式 -->
+    <style name="CircleImageView">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.App.CircleImageView</item>
+    </style>
+
+    <style name="ShapeAppearanceOverlay.App.CircleImageView" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
 </resources>

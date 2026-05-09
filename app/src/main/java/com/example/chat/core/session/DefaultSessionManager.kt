@@ -2,6 +2,8 @@ package com.example.chat.core.session
 
 import android.util.Log
 import com.example.chat.core.memory.ContextManager
+import com.example.chat.core.memory.Message
+import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.role.BotRole
@@ -38,6 +40,8 @@ class DefaultSessionManager @Inject constructor(
 
     companion object {
         private const val TAG = "SessionManager"
+        // 启动时注入的对话轮数（1轮 = 用户+助手 = 2条消息）
+        private const val INITIAL_ROUNDS = 3
     }
 
     private val _currentSessionId = MutableStateFlow("")
@@ -76,11 +80,59 @@ class DefaultSessionManager @Inject constructor(
             _currentSessionId.value = session.id
             _currentRole.value = role
 
+            // 从数据库加载最近 N 轮对话注入初始化上下文（独立于滑动窗口）
+            injectRecentMessagesToInitialContext(session.id)
+
             Log.d(TAG, "Initialized session ${session.id} for role $roleId")
             Result.success(session.id)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize session for role $roleId", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * 从数据库加载最近 N 轮对话注入初始化上下文
+     * 1轮 = 用户消息 + 助手回复 = 2条消息
+     *
+     * 注意：注入到 ContextManager 的初始化上下文，独立于滑动窗口
+     * 这样历史消息不会占用滑动窗口空间，不会被新消息挤出
+     */
+    private suspend fun injectRecentMessagesToInitialContext(sessionId: String) {
+        try {
+            // 获取最近的消息（最多 INITIAL_ROUNDS * 2 条）
+            val maxMessages = INITIAL_ROUNDS * 2
+            val recentEntities = messageDao.getRecentMessages(sessionId, maxMessages)
+
+            if (recentEntities.isEmpty()) {
+                Log.d(TAG, "No recent messages to inject for session $sessionId")
+                return
+            }
+
+            // 转换为 Message 对象
+            val messages = recentEntities.map { entity ->
+                Message(
+                    id = entity.id,
+                    sessionId = entity.sessionId,
+                    sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
+                    type = when (entity.type) {
+                        "TEXT" -> MessageType.TEXT
+                        "VOICE" -> MessageType.VOICE
+                        "IMAGE" -> MessageType.IMAGE
+                        "EMOJI" -> MessageType.EMOJI
+                        else -> MessageType.MULTI
+                    },
+                    content = entity.content,
+                    timestamp = entity.timestamp
+                )
+            }
+
+            // 注入到 ContextManager 的初始化上下文（独立于滑动窗口）
+            contextManager.setInitialContext(sessionId, messages)
+
+            Log.d(TAG, "Injected ${messages.size} messages to initial context for session $sessionId")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to inject recent messages for session $sessionId", e)
         }
     }
 

@@ -1,8 +1,6 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.anno
 
 import android.Manifest
-import kotlin.annotation.AnnotationRetention
-import kotlin.annotation.AnnotationTarget
 
 /**
  * 危险操作类型枚举

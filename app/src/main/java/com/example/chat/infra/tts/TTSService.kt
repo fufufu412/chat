@@ -28,7 +28,9 @@ data class TTSParams(
     val language: String = "zh-CN",
     val pitch: Float = 1.0f,
     val speechRate: Float = 1.0f,
-    val voiceName: String? = null
+    val voiceName: String? = null,
+    val emotion: String? = null,        // TTS情感参数，如 "happy", "sad", "angry" 等
+    val emotionScale: Int? = null       // 情感强度，范围1-5，默认为4
 )
 
 /**

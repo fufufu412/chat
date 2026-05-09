@@ -553,7 +553,7 @@ class DefaultChatCoordinator @Inject constructor(
         if (text.isBlank()) return emptyList()
 
         val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？', '；', '：', '!', '?', ':', '\n')
+        val singleDelimiters = setOf('。', '！', '？', '；', '!', '?', '\n')
         val chineseEllipsis = '…'
         val bracketPairs = mapOf('【' to '】', '（' to '）')
         val sb = StringBuilder()

@@ -206,12 +206,28 @@ data class PromptTemplateDto(
     @SerializedName("variables") val variables: List<PromptVariableDto> = emptyList(),
     @SerializedName("metadata") val metadata: PromptMetadataDto? = null
 ) {
-    fun toPromptTemplate(): PromptTemplate {
+    fun toPromptTemplate(): PromptTemplate? {
+        // 验证必要字段
+        if (id.isBlank() || category.isBlank()) {
+            return null
+        }
+
+        val resolvedCategory = try {
+            PromptCategory.valueOf(category.uppercase())
+        } catch (e: IllegalArgumentException) {
+            // category 值不在枚举范围内
+            null
+        }
+
+        if (resolvedCategory == null) {
+            return null
+        }
+
         return PromptTemplate(
             id = id,
             name = name,
             description = description,
-            category = PromptCategory.valueOf(category.uppercase()),
+            category = resolvedCategory,
             version = version,
             template = template,
             variables = variables.map { it.toPromptVariable() },

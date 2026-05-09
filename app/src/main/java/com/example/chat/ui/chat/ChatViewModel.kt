@@ -3,6 +3,7 @@ package com.example.chat.ui.chat
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.chat.ChatCoordinator
+import com.example.chat.core.emotion.behavior.BehaviorParamsCalculator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.sticker.StickerSelector
 import com.example.chat.core.media.MediaManager
@@ -375,9 +376,24 @@ class ChatViewModel @Inject constructor(
             val isInForeground = _uiState.value.isInForeground
             Log.d(TAG, "handleBotResponse: isInForeground=$isInForeground")
 
-            // 逐个显示消息
+            // 逐个显示消息，使用情绪影响的动态延迟
+            // 计算 Bot 情绪状态对应的行为参数
+            val botEmotionState = _uiState.value.botEmotionState
+            val behaviorParams = BehaviorParamsCalculator.calculate(botEmotionState)
+
+            // responseDelayMs 是总延迟时间（500-3000ms），分摊到每条消息
+            val totalDelay = behaviorParams.responseDelayMs
+            val messageCount = messages.size
+            val perMessageDelay = if (messageCount > 1) {
+                (totalDelay / (messageCount - 1)).coerceIn(50L, 500L)
+            } else {
+                0L
+            }
+
+            Log.d(TAG, "Message display delay: total=$totalDelay ms, perMessage=$perMessageDelay ms, messages=$messageCount, mood=${botEmotionState.mood}")
+
             messages.forEachIndexed { index, msg ->
-                if (index > 0) delay(100)
+                if (index > 0) delay(perMessageDelay)
 
                 _uiState.update {
                     it.copy(messages = it.messages + msg)

@@ -1,0 +1,251 @@
+{
+  "tools": [
+    {
+      "name": "launchApp",
+      "description": "启动指定的应用。注意：仅支持打开已安装的应用。参数：packageName (应用包名，如 com.tencent.mm 是微信，com.android.settings 是设置)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "应用包名，如 com.tencent.mm 是微信，com.android.settings 是设置"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "openAppSettings",
+      "description": "打开指定应用的详情设置页面，可用于查看权限、卸载应用等。参数：packageName (应用包名)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "应用包名"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "getInstalledApps",
+      "description": "获取设备上所有已安装的应用列表，返回每个应用的包名、版本名、应用名称等信息",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "getAppInfo",
+      "description": "获取指定应用的信息，包括版本名、版本号、应用名称、是否为系统应用等",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "应用包名，如 com.tencent.mm 是微信"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "uninstallApp",
+      "description": "卸载指定应用，会跳转到系统卸载界面确认后卸载",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "要卸载的应用包名"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "isAppInstalled",
+      "description": "检查指定应用是否已安装在设备上",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "应用包名"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "getAppPermissions",
+      "description": "获取指定应用请求的所有权限列表",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageName": {
+            "type": "string",
+            "description": "应用包名"
+          }
+        },
+        "required": ["packageName"]
+      }
+    },
+    {
+      "name": "createOneTimeReminder",
+      "description": "创建一次性提醒（AI提醒用户）。当用户请求在某个时间点被提醒做某事时调用，如'提醒我两点喝水'、'半小时后叫我吃饭'等。参数：title(提醒标题，将显示给用户), triggerTime(触发时间，ISO8601格式如2024-01-15T14:30:00或时间戳毫秒), prompt(提醒用户的内容消息，如'该喝水啦'、'该吃饭啦'等), description(提醒描述，可选)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒标题，用于提醒用户，如'喝水提醒'、'开会提醒'"
+          },
+          "triggerTime": {
+            "type": "string",
+            "description": "触发时间，支持ISO8601格式(yyyy-MM-ddTHH:mm:ss)或时间戳毫秒，如2024-01-15T14:30:00"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "提醒用户的内容消息，如'该喝水啦'、'该开会了，记得带笔记本'"
+          },
+          "description": {
+            "type": "string",
+            "description": "提醒详细描述（可选）"
+          }
+        },
+        "required": ["title", "triggerTime", "prompt"]
+      }
+    },
+    {
+      "name": "createDailyReminder",
+      "description": "创建每日重复提醒（AI提醒用户）。当用户请求每天固定时间被提醒时调用，如'每天早上八点提醒我喝水'、'每天下午两点提醒我休息眼睛'等。参数：title(提醒标题，将显示给用户), times(触发时间列表，HH:mm格式如[\"08:30\", \"18:00\"]), prompt(提醒用户的消息内容), description(提醒描述，可选)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒标题，用于每日提醒用户，如'喝水提醒'、'休息提醒'"
+          },
+          "times": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "触发时间列表，HH:mm格式，如[\"08:30\", \"18:00\"]"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "提醒用户的消息内容，如'该喝水啦'、'该休息一下啦'"
+          },
+          "description": {
+            "type": "string",
+            "description": "提醒详细描述（可选）"
+          }
+        },
+        "required": ["title", "times", "prompt"]
+      }
+    },
+    {
+      "name": "createIntervalReminder",
+      "description": "创建间隔提醒（AI提醒用户）。当用户请求每隔一段时间被提醒时调用，如'每隔一小时提醒我喝水'、'每半小时提醒我休息一下'等。参数：title(提醒标题，将显示给用户), intervalMinutes(间隔分钟数，如60), prompt(提醒用户的消息内容), description(提醒描述，可选)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒标题，用于提醒用户，如'喝水提醒'、'休息提醒'"
+          },
+          "intervalMinutes": {
+            "type": "integer",
+            "description": "间隔分钟数，最小为1，如60表示每隔1小时"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "提醒用户的消息内容，如'该喝水啦'、'该休息一下啦'"
+          },
+          "description": {
+            "type": "string",
+            "description": "提醒详细描述（可选）"
+          }
+        },
+        "required": ["title", "intervalMinutes", "prompt"]
+      }
+    },
+    {
+      "name": "cancelReminder",
+      "description": "取消已创建的提醒（AI发送给用户的提醒）。当用户请求取消某个提醒时调用，如'取消提醒'、'删除定时任务'等。参数：ruleId(规则ID，来自创建提醒时返回)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "description": "要取消的提醒规则ID，来自创建提醒时返回的ruleId"
+          }
+        },
+        "required": ["ruleId"]
+      }
+    },
+    {
+      "name": "getLatestNews",
+      "description": "获取最新新闻。当用户想看新闻、了解时事时调用。参数：category(新闻类别，可选)，支持：sports(体育), domestic(国内), business(商业), education(教育), environment(环境), technology(科技), entertainment(娱乐), health(健康), science(科学), world(国际), politics(政治)。不传category则返回综合新闻",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "新闻类别（可选），如：sports(体育), technology(科技), entertainment(娱乐), health(健康), business(商业)"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "getSportsNews",
+      "description": "获取体育新闻。当用户想了解体育赛事、运动相关资讯时调用",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "getTechNews",
+      "description": "获取科技新闻。当用户想了解科技动态、互联网资讯时调用",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "getEntertainmentNews",
+      "description": "获取娱乐新闻。当用户想了解娱乐圈动态、明星资讯时调用",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "getHealthNews",
+      "description": "获取健康新闻。当用户想了解健康养生、医疗资讯时调用",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "getBusinessNews",
+      "description": "获取商业新闻。当用户想了解财经、商业动态时调用",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  ]
+}

@@ -58,20 +58,19 @@ class PersonalityPromptBuilder @Inject constructor(
      * - 保留降级逻辑确保稳定性
      */
     suspend fun buildPersonalityPrompt(request: GenerationRequest): String {
-        // 尝试使用 PromptRuntime 渲染
-        if (promptRuntime.isInitialized()) {
-            val context = buildChatPromptContext(request)
-            val result = promptRuntime.renderChatSystemPrompt(context)
+        // 确保 PromptRuntime 已初始化
+        promptRuntime.ensureInitialized()
 
-            if (result.success) {
-                return result.result
-            }
+        // 使用 PromptRuntime 渲染
+        val context = buildChatPromptContext(request)
+        val result = promptRuntime.renderChatSystemPrompt(context)
 
-            // 渲染失败，记录警告并降级
-            Log.w(TAG, "PromptRuntime 渲染失败，使用降级逻辑: ${result.errors}")
-        } else {
-            Log.w(TAG, "PromptRuntime 未初始化，使用降级逻辑")
+        if (result.success) {
+            return result.result
         }
+
+        // 渲染失败，记录警告并降级
+        Log.w(TAG, "PromptRuntime 渲染失败，使用降级逻辑: ${result.errors}")
 
         // 降级到原有的 buildString 逻辑
         return buildPersonalityPromptFallback(request)

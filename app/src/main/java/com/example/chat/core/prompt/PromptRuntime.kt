@@ -101,6 +101,20 @@ class PromptRuntime @Inject constructor(
     }
 
     /**
+     * 确保已初始化（挂起函数，会等待初始化完成）
+     */
+    suspend fun ensureInitialized() {
+        if (initialized) return
+        initMutex.withLock {
+            // 双重检查
+            if (!initialized) {
+                Log.w(TAG, "PromptRuntime auto-initializing on first use...")
+                initialize()
+            }
+        }
+    }
+
+    /**
      * 确保已初始化（同步检查，用于非 suspend 函数）
      */
     private fun ensureInitializedSync() {

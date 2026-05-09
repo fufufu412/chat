@@ -164,7 +164,7 @@ class DoubaoTTSService @Inject constructor(
             webSocket = okHttpClient?.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     Log.d(TAG, "===> WebSocket 连接成功")
-                    sendSynthesisRequest(text, voiceToUse)
+                    sendSynthesisRequest(text, voiceToUse, params.emotion, params.emotionScale)
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -348,8 +348,8 @@ class DoubaoTTSService @Inject constructor(
         Log.d(TAG, "===> 淡入淡出播放: crossfade=$crossfadeSize, remaining=$remaining")
     }
 
-    private fun sendSynthesisRequest(text: String, voice: String) {
-        Log.d(TAG, "===> 发送合成请求, voice=$voice")
+    private fun sendSynthesisRequest(text: String, voice: String, emotion: String? = null, emotionScale: Int? = null) {
+        Log.d(TAG, "===> 发送合成请求, voice=$voice, emotion=$emotion, emotionScale=$emotionScale")
 
         val reqParams = JsonObject().apply {
             addProperty("text", text)
@@ -359,6 +359,16 @@ class DoubaoTTSService @Inject constructor(
                 addProperty("format", "pcm")
                 addProperty("sample_rate", DEFAULT_SAMPLE_RATE)
                 addProperty("speech_rate", 25)  // 1.25倍速
+                // 添加情感参数
+                if (!emotion.isNullOrBlank()) {
+                    addProperty("emotion", emotion)
+                    // 如果设置了情感但未设置强度，使用默认值4
+                    addProperty("emotion_scale", emotionScale ?: 4)
+                } else if (emotionScale != null) {
+                    // 只设置了强度，使用neutral情感
+                    addProperty("emotion", "neutral")
+                    addProperty("emotion_scale", emotionScale)
+                }
             })
         }
 

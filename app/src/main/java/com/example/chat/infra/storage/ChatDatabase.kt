@@ -37,7 +37,7 @@ import kotlinx.parcelize.Parcelize
         // 对话示例实体
         ConversationExampleEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -132,7 +132,7 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
     fun getMessagesBySession(sessionId: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY timestamp ASC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentMessages(sessionId: String, limit: Int): List<MessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -286,6 +286,7 @@ data class TaskRuleEntity(
     @ColumnInfo(name = "actionType") val actionType: String,  // LLM_QUERY, MCP_TOOL_CALL
     @ColumnInfo(name = "actionConfig") val actionConfig: String,  // JSON config
     @ColumnInfo(name = "isEnabled") val isEnabled: Boolean = true,
+    @ColumnInfo(name = "isRecurring") val isRecurring: Boolean = true,  // 是否重复执行
     @ColumnInfo(name = "createdAt") val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "lastTriggeredAt") val lastTriggeredAt: Long? = null,
     @ColumnInfo(name = "nextTriggerAt") val nextTriggerAt: Long? = null,

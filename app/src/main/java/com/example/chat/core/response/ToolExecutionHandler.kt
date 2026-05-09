@@ -7,8 +7,8 @@ import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.memory.ConversationContext
-import com.example.chat.infra.androidtool.AndroidToolCenter
-import com.example.chat.infra.androidtool.DeviceControlToolProvider
+import com.example.chat.infra.localtool.LocalToolCenter
+import com.example.chat.infra.localtool.LocalToolProvider
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ToolResult
 import com.example.chat.infra.storage.PreferencesStorage
@@ -41,30 +41,30 @@ class ToolExecutionHandler @Inject constructor(
     ): List<ResponseToolCall> {
         val executedTools = mutableListOf<ResponseToolCall>()
 
-        // Separate tool calls into device control and MCP tools
-        val deviceControlToolCalls = toolCalls.filter {
-            it.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+        // Separate tool calls into local tools and MCP tools
+        val localToolCalls = toolCalls.filter {
+            it.name in LocalToolProvider.LOCAL_TOOL_NAMES
         }
         val mcpToolCalls = toolCalls.filter {
-            it.name !in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
+            it.name !in LocalToolProvider.LOCAL_TOOL_NAMES
         }
 
-        // Execute device control tools
-        val androidToolCenter = AndroidToolCenter.getInstance(context)
-        for (tc in deviceControlToolCalls) {
+        // Execute local tools
+        val androidToolCenter = LocalToolCenter.getInstance(context)
+        for (tc in localToolCalls) {
             toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
 
             try {
                 val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
                 val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
                 val resultText = when (toolResult) {
-                    is com.example.chat.infra.androidtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-                    is com.example.chat.infra.androidtool.ToolResult.Error -> "错误: ${toolResult.message}"
-                    is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+                    is com.example.chat.infra.localtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
+                    is com.example.chat.infra.localtool.ToolResult.Error -> "错误: ${toolResult.message}"
+                    is com.example.chat.infra.localtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                 }
                 executedTools.add(tc.copy(result = resultText))
 
-                val isError = toolResult is com.example.chat.infra.androidtool.ToolResult.Error
+                val isError = toolResult is com.example.chat.infra.localtool.ToolResult.Error
                 toolExecutionCallback?.onToolResult(tc.name, resultText, isError)
             } catch (e: Exception) {
                 val errorText = "错误: ${e.message}"
@@ -159,10 +159,10 @@ class ToolExecutionHandler @Inject constructor(
                 Log.d("ToolExecutionHandler", "generateWithToolResults: allTools count = ${allTools.size}")
                 Log.d("ToolExecutionHandler", "Intent: ${intent.intent}")
 
-                // For DEVICE_CONTROL intent, ensure only device control tools are used
-                val filteredTools = if (intent.intent == IntentType.DEVICE_CONTROL) {
-                    val filtered = DeviceControlToolProvider.getDeviceControlTools()
-                    Log.d("ToolExecutionHandler", "Filtered DEVICE_CONTROL tools: ${filtered.size}")
+                // For LOCAL_TOOL_CALL intent, ensure only local tools are used
+                val filteredTools = if (intent.intent == IntentType.LOCAL_TOOL_CALL) {
+                    val filtered = LocalToolProvider.getLocalTools()
+                    Log.d("ToolExecutionHandler", "Filtered LOCAL_TOOL_CALL tools: ${filtered.size}")
                     filtered
                 } else {
                     allTools
@@ -250,18 +250,19 @@ class ToolExecutionHandler @Inject constructor(
                     // Execute new tool calls
                     Log.d("ToolExecutionHandler", "LLM requested ${responseToolCalls.size} more tool(s)")
                     val executedTools = mutableListOf<ResponseToolCall>()
-                    val androidToolCenter = AndroidToolCenter.getInstance(androidContext)
+                    val androidToolCenter = LocalToolCenter.getInstance(androidContext)
 
                     for (tc in responseToolCalls) {
-                        val isDeviceControlTool = tc.function.name in DeviceControlToolProvider.DEVICE_CONTROL_TOOL_NAMES
-                        if (isDeviceControlTool) {
+                        val isLocalTool = tc.function.name in LocalToolProvider.LOCAL_TOOL_NAMES
+                        if (isLocalTool) {
                             try {
                                 val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
-                                val toolResult = androidToolCenter.callByMethodName(tc.function.name, args)
+                                // 使用 suspend 版本的调用，避免阻塞线程
+                                val toolResult = androidToolCenter.callByMethodNameSuspend(tc.function.name, args)
                                 val resultText = when (toolResult) {
-                                    is com.example.chat.infra.androidtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-                                    is com.example.chat.infra.androidtool.ToolResult.Error -> "错误: ${toolResult.message}"
-                                    is com.example.chat.infra.androidtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+                                    is com.example.chat.infra.localtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
+                                    is com.example.chat.infra.localtool.ToolResult.Error -> "错误: ${toolResult.message}"
+                                    is com.example.chat.infra.localtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                                 }
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
@@ -269,9 +270,9 @@ class ToolExecutionHandler @Inject constructor(
                                     arguments = tc.function.arguments,
                                     result = resultText
                                 ))
-                                Log.d("ToolExecutionHandler", "AndroidToolCenter executed ${tc.function.name}: $resultText")
+                                Log.d("ToolExecutionHandler", "LocalToolCenter executed ${tc.function.name}: $resultText")
                             } catch (e: Exception) {
-                                Log.e("ToolExecutionHandler", "AndroidToolCenter execution failed: ${e.message}")
+                                Log.e("ToolExecutionHandler", "LocalToolCenter execution failed: ${e.message}")
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
                                     name = tc.function.name,

@@ -187,8 +187,8 @@ class ChatActivity : AppCompatActivity() {
             }
         )
 
-        // Set up AndroidToolCenter authorization callback
-        setupAndroidToolCenter()
+        // Set up LocalToolCenter authorization callback
+        setupLocalToolCenter()
 
         setupWindowInsets()
         setupUI()
@@ -204,18 +204,18 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * Set up AndroidToolCenter authorization callback
+     * Set up LocalToolCenter authorization callback
      */
-    private fun setupAndroidToolCenter() {
-        val androidToolCenter = com.example.chat.infra.androidtool.AndroidToolCenter.getInstance(this)
+    private fun setupLocalToolCenter() {
+        val androidToolCenter = com.example.chat.infra.localtool.LocalToolCenter.getInstance(this)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
-                // Check if device control is enabled in settings
-                if (!preferencesStorage.deviceControlEnabled) {
-                    // Device control is disabled, deny authorization
+                // Check if local tool is enabled in settings
+                if (!preferencesStorage.localToolEnabled) {
+                    // Local tool is disabled, deny authorization
                     android.widget.Toast.makeText(
                         this@ChatActivity,
-                        "设备控制功能未开启，请在设置中开启",
+                        "本地工具功能未开启，请在设置中开启",
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                     onResult(false)
@@ -223,7 +223,7 @@ class ChatActivity : AppCompatActivity() {
                 }
 
                 // 显示危险操作确认对话框
-                com.example.chat.infra.androidtool.DangerousOperationConfirmDialog.show(
+                com.example.chat.infra.localtool.DangerousOperationConfirmDialog.show(
                     activity = this@ChatActivity,
                     operation = operation,
                     targetPackage = targetPackage,
@@ -991,18 +991,21 @@ class ChatActivity : AppCompatActivity() {
 
                 when {
                     hasError -> {
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Error: ${firstTool.name}")
                         binding.liveIsland.setState(
                             LiveIslandView.State.Error(firstTool.name)
                         )
                     }
                     hasResult && !isLoading -> {
                         // 工具执行完成，显示成功状态，但不自动隐藏
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Success: ${firstTool.name}")
                         binding.liveIsland.setState(
                             LiveIslandView.State.Success(firstTool.name)
                         )
                     }
                     else -> {
                         // 工具正在执行
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Loading: ${firstTool.name}")
                         binding.liveIsland.setState(
                             LiveIslandView.State.Loading(firstTool.name)
                         )

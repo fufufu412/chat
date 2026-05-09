@@ -45,6 +45,30 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         @Deprecated("Use @ApplicationContext injection instead", ReplaceWith("@ApplicationContext context: Context"))
         lateinit var appContext: Application
             private set
+
+        /**
+         * 获取 TaskRuleManager 实例
+         * 仅在无法使用 Hilt 注入时使用（如反射调用）
+         */
+        fun getTaskRuleManager(): TaskRuleManager? {
+            return try {
+                (appContext as? ChatApplication)?._taskRuleManager
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        /**
+         * 获取 RoleManager 实例
+         * 仅在无法使用 Hilt 注入时使用（如反射调用）
+         */
+        fun getRoleManager(): RoleManager? {
+            return try {
+                (appContext as? ChatApplication)?._roleManager
+            } catch (e: Exception) {
+                null
+            }
+        }
     }
 
     override fun onCreate() {
