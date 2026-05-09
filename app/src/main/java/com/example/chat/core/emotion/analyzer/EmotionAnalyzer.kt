@@ -15,7 +15,9 @@ import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -40,6 +42,7 @@ class EmotionAnalyzer @Inject constructor(
 ) {
     companion object {
         private const val TAG = "EmotionAnalyzer"
+        private const val LLM_TIMEOUT_MS = 30_000L  // 30 秒超时
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -52,18 +55,21 @@ class EmotionAnalyzer @Inject constructor(
      */
     suspend fun analyze(text: String, context: String? = null): EmotionResult = withContext(Dispatchers.Default) {
         try {
-            // 使用LLM进行精确的情感分析
-            val llmResult = analyzeWithLLM(text, context)
+            val llmResult = withTimeout(LLM_TIMEOUT_MS) {
+                analyzeWithLLM(text, context)
+            }
 
             if (llmResult != null) {
                 llmResult
             } else {
-                // LLM分析失败时返回中性
-                EmotionResult.neutral()
+                EmotionResult.Error(errorMessage = "LLM returned null")
             }
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Emotion analysis timeout after ${LLM_TIMEOUT_MS}ms")
+            EmotionResult.Timeout(timeoutMs = LLM_TIMEOUT_MS)
         } catch (e: Exception) {
-            android.util.Log.e("EmotionAnalyzer", "Emotion analysis failed: ${e.message}")
-            EmotionResult.neutral()
+            Log.e(TAG, "Emotion analysis failed: ${e.message}")
+            EmotionResult.Error(errorMessage = e.message ?: "Unknown error")
         }
     }
 
@@ -76,15 +82,35 @@ class EmotionAnalyzer @Inject constructor(
 
         val textPreview = if (text.length > 50) text.take(50) + "..." else text
 
-        return UserEmotionState(
-            emotionType = result.emotionVector.getDominantEmotion(),
-            intensity = result.emotionVector.getDominantIntensity(),
-            emotionVector = result.emotionVector,
-            timestamp = System.currentTimeMillis(),
-            textPreview = textPreview,
-            cause = result.cause,
-            recommendedStrategies = result.recommendedStrategies
-        )
+        return when (result) {
+            is EmotionResult.Success -> UserEmotionState(
+                emotionType = result.emotionVector.getDominantEmotion(),
+                intensity = result.emotionVector.getDominantIntensity(),
+                emotionVector = result.emotionVector,
+                timestamp = System.currentTimeMillis(),
+                textPreview = textPreview,
+                cause = result.cause,
+                recommendedStrategies = result.recommendedStrategies
+            )
+            is EmotionResult.Timeout -> UserEmotionState(
+                emotionType = EmotionType.NEUTRAL,
+                intensity = 0f,
+                emotionVector = EmotionVector.neutral(),
+                timestamp = System.currentTimeMillis(),
+                textPreview = textPreview,
+                cause = null,
+                recommendedStrategies = emptyList()
+            )
+            is EmotionResult.Error -> UserEmotionState(
+                emotionType = EmotionType.NEUTRAL,
+                intensity = 0f,
+                emotionVector = EmotionVector.neutral(),
+                timestamp = System.currentTimeMillis(),
+                textPreview = textPreview,
+                cause = null,
+                recommendedStrategies = emptyList()
+            )
+        }
     }
 
     /**
@@ -193,7 +219,7 @@ class EmotionAnalyzer @Inject constructor(
                 val emotionType = EmotionType.valueOf(parsed.emotion.uppercase())
                 emotions[emotionType] = parsed.intensity.coerceIn(0f, 1f)
             } catch (e: Exception) {
-                android.util.Log.w("EmotionAnalyzer", "Unknown emotion type: ${parsed.emotion}")
+                Log.w(TAG, "Unknown emotion type: ${parsed.emotion}")
             }
 
             val emotionVector = if (emotions.isNotEmpty()) {
@@ -202,7 +228,7 @@ class EmotionAnalyzer @Inject constructor(
                 EmotionVector.neutral()
             }
 
-            EmotionResult(
+            EmotionResult.Success(
                 emotionVector = emotionVector,
                 trend = EmotionTrend.STABLE,
                 cause = null,
@@ -210,8 +236,8 @@ class EmotionAnalyzer @Inject constructor(
                 rawAnalysis = null
             )
         } catch (e: Exception) {
-            android.util.Log.e("EmotionAnalyzer", "Parse LLM response failed: ${e.message}")
-            EmotionResult.neutral()
+            Log.e(TAG, "Parse LLM response failed: ${e.message}")
+            EmotionResult.Error(errorMessage = e.message ?: "Parse failed")
         }
     }
 
