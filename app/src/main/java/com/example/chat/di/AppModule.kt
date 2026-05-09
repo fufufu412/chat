@@ -545,4 +545,41 @@ object AppModule {
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache
     )
+
+    // ==================== 新架构组件 ====================
+
+    // ChatOrchestrator - 业务编排层
+    @Provides
+    @Singleton
+    fun provideChatOrchestrator(
+        chatCoordinator: ChatCoordinator,
+        messageManager: MessageManager,
+        messageContextBuilder: MessageContextBuilder,
+        sessionManager: SessionManager,
+        botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
+        stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector
+    ): com.example.chat.core.chat.ChatOrchestrator = com.example.chat.core.chat.ChatOrchestrator(
+        chatCoordinator = chatCoordinator,
+        messageManager = messageManager,
+        messageContextBuilder = messageContextBuilder,
+        sessionManager = sessionManager,
+        botEmotionManager = botEmotionManager,
+        stickerSelector = stickerSelector
+    )
+
+    // McpController - MCP 状态管理
+    @Provides
+    @Singleton
+    fun provideMcpController(
+        mcpManager: MCPManager,
+        secureStorage: SecureStorage
+    ): com.example.chat.core.mcp.McpController = com.example.chat.core.mcp.McpController(mcpManager, secureStorage)
+
+    // MediaController - 媒体状态管理
+    @Provides
+    @Singleton
+    fun provideMediaController(
+        mediaManager: MediaManager,
+        preferencesStorage: PreferencesStorage
+    ): com.example.chat.core.media.MediaController = com.example.chat.core.media.MediaController(mediaManager, preferencesStorage)
 }
