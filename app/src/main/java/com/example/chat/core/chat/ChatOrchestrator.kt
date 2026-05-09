@@ -92,28 +92,28 @@ class ChatOrchestrator @Inject constructor(
     /**
      * 保存消息
      */
-    fun saveMessage(message: ChatUiMessage, sessionId: String) {
+    suspend fun saveMessage(message: ChatUiMessage, sessionId: String) {
         messageManager.saveMessage(message, sessionId)
     }
 
     /**
      * 获取草稿
      */
-    fun getDraft(sessionId: String): String? {
+    suspend fun getDraft(sessionId: String): String? {
         return sessionManager.getDraft(sessionId)
     }
 
     /**
      * 保存草稿
      */
-    fun saveDraft(sessionId: String, draft: String) {
+    suspend fun saveDraft(sessionId: String, draft: String) {
         sessionManager.saveDraft(sessionId, draft)
     }
 
     /**
      * 清空会话
      */
-    fun clearSession(sessionId: String) {
+    suspend fun clearSession(sessionId: String) {
         sessionManager.clearSession(sessionId)
     }
 
