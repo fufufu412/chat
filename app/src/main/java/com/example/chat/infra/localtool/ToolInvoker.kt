@@ -33,7 +33,7 @@ sealed class ToolResult {
 /**
  * 方法缓存信息
  */
-private data class MethodInfo(
+data class MethodInfo(
     val method: Method,
     val paramNames: List<String>,  // 参数名列表（按顺序）
     val paramTypes: List<Class<*>>,
@@ -58,9 +58,6 @@ open class ToolInvoker(context: Context) {
 
     companion object {
         private const val TAG = "ToolInvoker"
-
-        // 方法缓存：key = "ClassName.methodName(argCount)"
-        private val methodCache = mutableMapOf<String, MethodInfo>()
 
         // 基本类型到包装类型的映射
         private val primitiveToWrapper = mapOf(
@@ -272,15 +269,17 @@ open class ToolInvoker(context: Context) {
      */
     private fun findMethodCached(clazz: Class<*>, methodName: String, args: Map<String, Any?>): MethodInfo? {
         val cacheKey = "${clazz.name}.$methodName(${args.size})"
-        methodCache[cacheKey]?.let { cached ->
-            if (validateArgs(cached, args)) {
-                return cached
-            }
+
+        // 使用进程级共享缓存
+        val cached = MethodCacheRegistry.get(cacheKey)
+        if (cached != null && validateArgs(cached, args)) {
+            return cached
         }
 
         val methodInfo = findMethod(clazz, methodName, args)
         if (methodInfo != null) {
-            methodCache[cacheKey] = methodInfo
+            // 传入 ClassLoader 用于插件化场景
+            MethodCacheRegistry.put(cacheKey, methodInfo, clazz.classLoader)
             Log.d(TAG, "Cached method: $cacheKey")
         }
 
@@ -528,7 +527,14 @@ open class ToolInvoker(context: Context) {
      * 清除方法缓存
      */
     fun clearCache() {
-        methodCache.clear()
+        MethodCacheRegistry.clear()
         Log.d(TAG, "Method cache cleared")
+    }
+
+    /**
+     * 获取缓存统计信息
+     */
+    fun getCacheStats(): CacheStats {
+        return MethodCacheRegistry.getStats()
     }
 }
