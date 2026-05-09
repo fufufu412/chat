@@ -57,10 +57,19 @@ data class PromptTemplate(
 
     /**
      * 从模板内容中提取变量名
+     * 过滤掉 Handlebars 特殊关键字和循环内部变量
      */
     private fun extractVariablesFromTemplate(template: String): Set<String> {
         val regex = Regex("""\{\{(\w+)\}\}""")
-        return regex.findAll(template).map { it.groupValues[1] }.toSet()
+        // Handlebars 特殊关键字，不需要在 variables 中定义
+        val handlebarsKeywords = setOf(
+            "if", "else", "each", "this", "with", "unless",
+            "true", "false", "null"
+        )
+        return regex.findAll(template)
+            .map { it.groupValues[1] }
+            .filter { it !in handlebarsKeywords }
+            .toSet()
     }
 }
 
