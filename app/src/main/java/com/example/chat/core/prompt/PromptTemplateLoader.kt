@@ -27,8 +27,23 @@ class PromptTemplateLoader @Inject constructor(
     companion object {
         private const val TAG = "PromptTemplateLoader"
         private const val PROMPTS_DIR = "prompts"
-        private const val TEMPLATE_SUFFIX = ".json"
-        private const val TEMPLATES_SUFFIX = ".jsonl"
+        private const val TEMPLATE_SUFFIX = "_template.json"
+        private const val TEMPLATES_SUFFIX = "_templates.jsonl"
+        private const val TOOLS_SUFFIX = "_tools.json"
+    }
+
+    /**
+     * 判断是否为模板文件
+     */
+    private fun isTemplateFile(fileName: String): Boolean {
+        return fileName.endsWith(TEMPLATE_SUFFIX) || fileName.endsWith(TEMPLATES_SUFFIX)
+    }
+
+    /**
+     * 判断是否为工具定义文件
+     */
+    private fun isToolsFile(fileName: String): Boolean {
+        return fileName.endsWith(TOOLS_SUFFIX)
     }
 
     // 模板缓存
@@ -54,11 +69,17 @@ class PromptTemplateLoader @Inject constructor(
             // 加载所有模板文件
             assets.forEach { fileName ->
                 when {
+                    isToolsFile(fileName) -> {
+                        Log.d(TAG, "Skipping tools file: $fileName")
+                    }
                     fileName.endsWith(TEMPLATE_SUFFIX) -> {
                         loadSingleTemplate(fileName)
                     }
                     fileName.endsWith(TEMPLATES_SUFFIX) -> {
                         loadMultipleTemplates(fileName)
+                    }
+                    else -> {
+                        Log.d(TAG, "Skipping non-template file: $fileName")
                     }
                 }
             }
@@ -104,6 +125,18 @@ class PromptTemplateLoader @Inject constructor(
      * 加载单个模板文件
      */
     private fun loadSingleTemplate(fileName: String) {
+        // 跳过工具定义文件
+        if (isToolsFile(fileName)) {
+            Log.d(TAG, "Skipping tools file: $fileName")
+            return
+        }
+
+        // 只处理模板文件
+        if (!isTemplateFile(fileName)) {
+            Log.d(TAG, "Skipping non-template file: $fileName")
+            return
+        }
+
         try {
             val filePath = "$PROMPTS_DIR/$fileName"
             val json = context.assets.open(filePath).bufferedReader().use { it.readText() }
@@ -143,19 +176,6 @@ class PromptTemplateLoader @Inject constructor(
      */
     private fun parseTemplate(json: String): PromptTemplate? {
         return try {
-            // 检查是否为数组格式（工具定义文件），如果是则跳过
-            val trimmedJson = json.trim()
-            if (trimmedJson.startsWith("[")) {
-                // 这是一个数组格式的文件，不是模板，跳过
-                return null
-            }
-
-            // 检查是否为工具定义格式（包含 "tools" 字段但没有 "id" 字段）
-            if (trimmedJson.contains("\"tools\"") && !trimmedJson.contains("\"id\"")) {
-                // 这是工具定义文件，不是模板，跳过
-                return null
-            }
-
             val dto = gson.fromJson(json, PromptTemplateDto::class.java)
             dto.toPromptTemplate()
         } catch (e: Exception) {
