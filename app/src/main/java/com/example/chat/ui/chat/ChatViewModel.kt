@@ -2,21 +2,16 @@ package com.example.chat.ui.chat
 
 import android.content.Context
 import android.util.Log
-import com.example.chat.core.chat.ChatCoordinator
+import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.behavior.BehaviorParamsCalculator
 import com.example.chat.core.emotion.manager.BotEmotionManager
-import com.example.chat.core.emotion.sticker.StickerSelector
-import com.example.chat.core.media.MediaManager
+import com.example.chat.core.mcp.McpController
+import com.example.chat.core.media.MediaController
 import com.example.chat.core.memory.Sender
-import com.example.chat.core.message.MessageContextBuilder
-import com.example.chat.core.message.MessageManager
-import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
-import com.example.chat.core.session.SessionManager
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -33,26 +28,19 @@ import javax.inject.Inject
 /**
  * 聊天界面 ViewModel
  *
- * 重构后的版本，职责委托给以下 Manager：
- * - SessionManager: 会话管理
- * - MessageManager: 消息持久化
- * - MediaManager: ASR/TTS 媒体处理
- * - ChatCoordinator: 消息处理协调
- * - MCPManager: MCP 工具管理
+ * 重构后的版本，职责委托给以下 Controller：
+ * - ChatOrchestrator: 业务编排（消息处理、会话、情绪）
+ * - McpController: MCP 工具状态管理
+ * - MediaController: 媒体状态管理
  */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val chatCoordinator: ChatCoordinator,
-    private val messageManager: MessageManager,
-    private val messageContextBuilder: MessageContextBuilder,
-    private val mediaManager: MediaManager,
-    private val sessionManager: SessionManager,
-    private val mcpManager: MCPManager,
-    private val botEmotionManager: BotEmotionManager,
-    private val stickerSelector: StickerSelector,
+    private val orchestrator: ChatOrchestrator,
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage
+    private val mcpController: McpController,
+    private val mediaController: MediaController,
+    private val botEmotionManager: BotEmotionManager
 ) : ViewModel() {
 
     companion object {
@@ -63,14 +51,21 @@ class ChatViewModel @Inject constructor(
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     init {
-        // 加载 MCP 服务器
-        val savedServers = secureStorage.getMCPServers()
-        mcpManager.loadServers(savedServers)
+        // 初始化 MCP（传入 viewModelScope）
+        mcpController.initialize()
+        mcpController.observeTools(viewModelScope)
+        viewModelScope.launch {
+            mcpController.connectAllEnabled()
+        }
+
+        // 初始化媒体（传入 viewModelScope）
+        mediaController.initialize()
+        mediaController.observeMediaStates(viewModelScope)
 
         // 初始化当前角色
         _uiState.update {
             it.copy(
-                currentRole = sessionManager.getCurrentRole(),
+                currentRole = orchestrator.getCurrentRole(),
                 ttsEnabled = preferencesStorage.ttsEnabled
             )
         }
@@ -80,26 +75,9 @@ class ChatViewModel @Inject constructor(
             initializeSession()
         }
 
-        // 观察 MCP 工具
-        viewModelScope.launch {
-            mcpManager.availableTools.collect { tools ->
-                _uiState.update { it.copy(availableTools = tools) }
-            }
-        }
-
-        viewModelScope.launch {
-            mcpManager.enabledTools.collect { enabledIds ->
-                _uiState.update { it.copy(enabledToolIds = enabledIds) }
-            }
-        }
-
-        // 连接 MCP 服务器
-        viewModelScope.launch {
-            mcpManager.connectAllEnabled()
-        }
-
-        // 观察媒体状态
+        // 观察状态
         observeMediaStates()
+        observeMcpTools()
     }
 
     /**
@@ -107,13 +85,13 @@ class ChatViewModel @Inject constructor(
      */
     private fun observeMediaStates() {
         viewModelScope.launch {
-            mediaManager.isRecording.collect { isRecording ->
+            mediaController.isRecording.collect { isRecording ->
                 _uiState.update { it.copy(isRecording = isRecording) }
             }
         }
 
         viewModelScope.launch {
-            mediaManager.transcription.collect { text ->
+            mediaController.transcription.collect { text ->
                 if (_uiState.value.isRecording) {
                     _uiState.update { it.copy(liveTranscription = text) }
                 }
@@ -121,13 +99,13 @@ class ChatViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            mediaManager.recordingDuration.collect { duration ->
+            mediaController.recordingDuration.collect { duration ->
                 _uiState.update { it.copy(recordingDuration = duration) }
             }
         }
 
         viewModelScope.launch {
-            mediaManager.asrError.collect { error ->
+            mediaController.asrError.collect { error ->
                 error?.let {
                     _uiState.update { state -> state.copy(error = it) }
                 }
@@ -135,14 +113,31 @@ class ChatViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            mediaManager.isSpeaking.collect { isSpeaking ->
+            mediaController.isSpeaking.collect { isSpeaking ->
                 _uiState.update { it.copy(isSpeaking = isSpeaking) }
             }
         }
 
         viewModelScope.launch {
-            mediaManager.ttsEnabled.collect { enabled ->
+            mediaController.ttsEnabled.collect { enabled ->
                 _uiState.update { it.copy(ttsEnabled = enabled) }
+            }
+        }
+    }
+
+    /**
+     * 观察 MCP 工具状态
+     */
+    private fun observeMcpTools() {
+        viewModelScope.launch {
+            mcpController.availableTools.collect { tools ->
+                _uiState.update { it.copy(availableTools = tools) }
+            }
+        }
+
+        viewModelScope.launch {
+            mcpController.enabledTools.collect { enabledIds ->
+                _uiState.update { it.copy(enabledToolIds = enabledIds) }
             }
         }
     }
@@ -151,14 +146,14 @@ class ChatViewModel @Inject constructor(
      * 初始化会话
      */
     private suspend fun initializeSession() {
-        val role = sessionManager.getCurrentRole()
+        val role = orchestrator.getCurrentRole()
         if (role != null) {
-            val result = sessionManager.initializeSessionForRole(role.id)
+            val result = orchestrator.initializeSession(role.id)
             result.onSuccess { sessionId ->
                 _uiState.update { it.copy(sessionId = sessionId, isInitialLoading = true) }
 
                 // 加载草稿
-                val draft = sessionManager.getDraft(sessionId)
+                val draft = orchestrator.getDraft(sessionId)
                 if (!draft.isNullOrBlank()) {
                     _uiState.update { it.copy(inputText = draft) }
                     Log.d(TAG, "Loaded draft for session $sessionId: ${draft.take(20)}...")
@@ -166,7 +161,7 @@ class ChatViewModel @Inject constructor(
 
                 // 观察消息
                 viewModelScope.launch {
-                    sessionManager.observeMessages(sessionId).collect { messages ->
+                    orchestrator.observeMessages(sessionId).collect { messages ->
                         _uiState.update {
                             it.copy(
                                 messages = messages,
@@ -222,7 +217,7 @@ class ChatViewModel @Inject constructor(
         val inputText = _uiState.value.inputText
         if (sessionId.isNotEmpty()) {
             viewModelScope.launch {
-                sessionManager.saveDraft(sessionId, inputText)
+                orchestrator.saveDraft(sessionId, inputText)
             }
         }
     }
@@ -252,8 +247,8 @@ class ChatViewModel @Inject constructor(
             val quotedMessage = _uiState.value.quotedMessage
             Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
 
-            // 使用 MessageContextBuilder 创建用户消息
-            val userMessage = messageContextBuilder.createUserUiMessage(
+            // 使用 Orchestrator 创建用户消息
+            val userMessage = orchestrator.createUserUiMessage(
                 text = text,
                 imageUri = imageUri,
                 quotedMessage = quotedMessage,
@@ -272,13 +267,13 @@ class ChatViewModel @Inject constructor(
             }
 
             // 持久化用户消息
-            messageManager.saveMessage(userMessage, sessionId)
+            orchestrator.saveMessage(userMessage, sessionId)
 
             // 创建工具执行回调
             val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
                 override fun onToolStart(toolName: String, arguments: String) {
                     Log.d(TAG, "Tool started: $toolName")
-                    val toolCallInfo = com.example.chat.ui.chat.ToolCallInfo(
+                    val toolCallInfo = ToolCallInfo(
                         id = java.util.UUID.randomUUID().toString(),
                         name = toolName,
                         arguments = arguments,
@@ -313,13 +308,13 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            // 调用协调器处理消息
-            val result = chatCoordinator.processUserMessage(
+            // 使用 Orchestrator 处理消息
+            val result = orchestrator.processUserMessage(
                 text = text,
                 imageUri = imageUri,
                 quotedMessage = quotedMessage,
                 sessionId = sessionId,
-                toolExecutionCallback = toolCallback
+                toolCallback = toolCallback
             )
 
             result.onSuccess { response ->
@@ -345,8 +340,6 @@ class ChatViewModel @Inject constructor(
         Log.d(TAG, "========== handleBotResponse ==========")
         Log.d(TAG, "response type: ${response::class.simpleName}")
         Log.d(TAG, "response.metadata.logMessageId: '${response.metadata.logMessageId}'")
-        Log.d(TAG, "response.metadata.logMessageId.isEmpty: ${response.metadata.logMessageId.isEmpty()}")
-        Log.d(TAG, "response.metadata.logMessageId.isBlank: ${response.metadata.logMessageId.isBlank()}")
 
         // 使用日志保存时使用的 messageId，确保日志和消息 ID 一致
         val botMessageId = response.metadata.logMessageId.ifEmpty {
@@ -357,7 +350,7 @@ class ChatViewModel @Inject constructor(
         Log.d(TAG, "handleBotResponse: using messageId=$botMessageId")
 
         // 处理响应
-        val result = chatCoordinator.processBotResponse(response, sessionId, botMessageId)
+        val result = orchestrator.processBotResponse(response, sessionId, botMessageId)
 
         result.onSuccess { messages ->
             if (messages.isEmpty()) {
@@ -400,7 +393,7 @@ class ChatViewModel @Inject constructor(
                 }
 
                 // 持久化消息
-                messageManager.saveMessage(msg, sessionId)
+                orchestrator.saveMessage(msg, sessionId)
             }
 
             // 更新最终状态
@@ -434,7 +427,7 @@ class ChatViewModel @Inject constructor(
 
             // TTS 播放
             if (preferencesStorage.ttsEnabled && response is Response.TextResponse) {
-                mediaManager.speak(response.text)
+                mediaController.speak(response.text)
             }
 
             // 自动发送表情包
@@ -484,10 +477,10 @@ class ChatViewModel @Inject constructor(
         }
 
         // 获取Bot当前情绪状态
-        val botEmotionState = botEmotionManager.getCurrentState()
+        val botEmotionState = orchestrator.getBotEmotionState()
 
         // 选择最合适的表情包
-        val stickerFileName = stickerSelector.selectSticker(botText, botEmotionState)
+        val stickerFileName = orchestrator.selectSticker(botText, botEmotionState)
 
         if (stickerFileName == null) {
             Log.d(TAG, "No suitable sticker found for response")
@@ -513,7 +506,7 @@ class ChatViewModel @Inject constructor(
         }
 
         // 持久化消息
-        messageManager.saveMessage(emojiMessage, sessionId)
+        orchestrator.saveMessage(emojiMessage, sessionId)
 
         Log.d(TAG, "Auto emoji sent successfully: $stickerFileName")
     }
@@ -522,7 +515,7 @@ class ChatViewModel @Inject constructor(
 
     private fun startRecording() {
         viewModelScope.launch {
-            val result = mediaManager.startRecording()
+            val result = mediaController.startRecording()
             if (result.isFailure) {
                 _uiState.update {
                     it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败")
@@ -532,7 +525,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun stopRecording() {
-        val text = mediaManager.stopRecording()
+        val text = mediaController.stopRecording()
         _uiState.update {
             it.copy(
                 recordingDuration = 0,
@@ -543,7 +536,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun cancelRecording() {
-        mediaManager.cancelRecording()
+        mediaController.cancelRecording()
         _uiState.update {
             it.copy(
                 inputText = "",
@@ -554,13 +547,13 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun toggleSpeaker() {
-        mediaManager.toggleTtsEnabled()
+        mediaController.toggleTtsEnabled()
     }
 
     private fun sendVoiceMessage(audioData: ByteArray) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val text = mediaManager.transcription.value
+            val text = mediaController.transcription.value
             if (text.isNotEmpty()) {
                 _uiState.update {
                     it.copy(inputText = text, isLoading = false)
@@ -580,8 +573,8 @@ class ChatViewModel @Inject constructor(
     // ==================== 会话操作 ====================
 
     private fun toggleRole() {
-        val roles = sessionManager.listRoles()
         val currentRole = _uiState.value.currentRole
+        val roles = com.example.chat.ChatApplication.getRoleManager()?.listRoles() ?: return
         val currentIndex = roles.indexOfFirst { it.id == currentRole?.id }
         val nextIndex = (currentIndex + 1) % roles.size
         selectRole(roles[nextIndex].id)
@@ -589,11 +582,11 @@ class ChatViewModel @Inject constructor(
 
     private fun selectRole(roleId: String) {
         viewModelScope.launch {
-            val result = sessionManager.switchRole(roleId)
+            val result = orchestrator.switchRole(roleId)
             result.onSuccess { sessionId ->
                 _uiState.update {
                     it.copy(
-                        currentRole = sessionManager.getCurrentRole(),
+                        currentRole = orchestrator.getCurrentRole(),
                         sessionId = sessionId,
                         messages = emptyList()
                     )
@@ -601,7 +594,7 @@ class ChatViewModel @Inject constructor(
 
                 // 观察新会话的消息
                 viewModelScope.launch {
-                    sessionManager.observeMessages(sessionId).collect { messages ->
+                    orchestrator.observeMessages(sessionId).collect { messages ->
                         _uiState.update { it.copy(messages = messages) }
                     }
                 }
@@ -612,7 +605,7 @@ class ChatViewModel @Inject constructor(
     private fun clearChat() {
         val sessionId = _uiState.value.sessionId
         viewModelScope.launch {
-            sessionManager.clearSession(sessionId)
+            orchestrator.clearSession(sessionId)
         }
         _uiState.update {
             it.copy(messages = emptyList())
@@ -620,16 +613,15 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun refreshRole() {
-        sessionManager.refreshRole()
         _uiState.update {
-            it.copy(currentRole = sessionManager.getCurrentRole())
+            it.copy(currentRole = orchestrator.getCurrentRole())
         }
     }
 
     // ==================== MCP 工具操作 ====================
 
     private fun toggleTool(toolId: String) {
-        mcpManager.toggleTool(toolId)
+        mcpController.toggleTool(toolId)
     }
 
     private fun toggleToolsPanel() {
@@ -638,7 +630,7 @@ class ChatViewModel @Inject constructor(
 
     private fun refreshTools() {
         viewModelScope.launch {
-            mcpManager.refreshAllTools()
+            mcpController.refreshTools()
         }
     }
 
@@ -695,6 +687,6 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        mediaManager.release()
+        mediaController.release()
     }
 }
