@@ -2,7 +2,7 @@
 
 **日期**: 2026-05-09
 **作者**: Claude Opus 4.6
-**状态**: 待审核
+**状态**: 待审核（第二版 - 已修正架构问题）
 
 ---
 
@@ -151,7 +151,12 @@ companion object {
 
 ### 设计方案
 
-**生产级方案：ConcurrentHashMap + WeakReference**
+**生产级方案：MethodInfo 永久缓存 + ClassLoader 弱引用追踪**
+
+> **关键设计决策**：
+> - MethodInfo 是 JVM 元数据，热点稳定，不需要 WeakReference
+> - ClassLoader 才需要 WeakReference（支持插件化场景）
+> - 层级关系：MethodInfo → Class → ClassLoader
 
 ```kotlin
 package com.example.chat.infra.localtool
@@ -186,8 +191,13 @@ data class CacheStats(
  *
  * 设计考量：
  * 1. ConcurrentHashMap 保证线程安全
- * 2. WeakReference 避免 ClassLoader 泄漏（支持插件化）
- * 3. Method 是 JVM 全局元数据，进程级共享合理
+ * 2. MethodInfo 永久缓存（热点稳定，不需要淘汰）
+ * 3. ClassLoader 弱引用追踪（支持插件化场景）
+ *
+ * 层级关系：
+ * - MethodInfo: 不需要 Weak（小对象，长期使用）
+ * - Class: 不需要 Weak（JVM 元数据）
+ * - ClassLoader: 需要 Weak（插件卸载时释放）
  *
  * 未来演进方向：
  * - MethodHandle 替代 Method 反射（Java 8+ MethodHandles.lookup()）
@@ -195,7 +205,11 @@ data class CacheStats(
  */
 object MethodCacheRegistry {
 
-    private val cache = ConcurrentHashMap<String, WeakReference<MethodInfo>>()
+    // MethodInfo 永久缓存（热点稳定，不需要淘汰）
+    private val cache = ConcurrentHashMap<String, MethodInfo>()
+
+    // ClassLoader 弱引用追踪（用于插件卸载检测）
+    private val classLoaderRefs = ConcurrentHashMap<String, WeakReference<ClassLoader>>()
 
     // 统计信息
     private val hitCount = AtomicLong(0)
@@ -205,15 +219,10 @@ object MethodCacheRegistry {
      * 获取缓存的方法信息
      */
     fun get(key: String): MethodInfo? {
-        val ref = cache[key]
-        val info = ref?.get()
+        val info = cache[key]
         if (info != null) {
             hitCount.incrementAndGet()
             return info
-        }
-        // WeakReference 已被 GC，清理条目
-        if (ref != null) {
-            cache.remove(key)
         }
         missCount.incrementAndGet()
         return null
@@ -221,17 +230,32 @@ object MethodCacheRegistry {
 
     /**
      * 存入方法信息
+     * @param classLoader 可选，用于插件化场景的 ClassLoader 追踪
      */
-    fun put(key: String, info: MethodInfo) {
-        cache[key] = WeakReference(info)
+    fun put(key: String, info: MethodInfo, classLoader: ClassLoader? = null) {
+        cache[key] = info
+        // 追踪 ClassLoader（用于插件卸载检测）
+        if (classLoader != null) {
+            classLoaderRefs[key] = WeakReference(classLoader)
+        }
     }
 
     /**
-     * 清理已被 GC 的缓存条目
+     * 清理已卸载插件的缓存
+     * 当 ClassLoader 被 GC 时，清理对应的方法缓存
      * 建议在低内存时或定期调用
      */
-    fun cleanup() {
-        cache.entries.removeIf { it.value.get() == null }
+    fun cleanupOrphanedEntries() {
+        val orphanedKeys = mutableListOf<String>()
+        classLoaderRefs.forEach { (key, ref) ->
+            if (ref.get() == null) {
+                orphanedKeys.add(key)
+            }
+        }
+        orphanedKeys.forEach { key ->
+            cache.remove(key)
+            classLoaderRefs.remove(key)
+        }
     }
 
     /**
@@ -250,6 +274,7 @@ object MethodCacheRegistry {
      */
     fun clear() {
         cache.clear()
+        classLoaderRefs.clear()
         hitCount.set(0)
         missCount.set(0)
     }
@@ -273,7 +298,8 @@ private fun findMethodCached(clazz: Class<*>, methodName: String, args: Map<Stri
 
     val methodInfo = findMethod(clazz, methodName, args)
     if (methodInfo != null) {
-        MethodCacheRegistry.put(cacheKey, methodInfo)
+        // 传入 ClassLoader 用于插件化场景
+        MethodCacheRegistry.put(cacheKey, methodInfo, clazz.classLoader)
         Log.d(TAG, "Cached method: $cacheKey")
     }
 
@@ -303,7 +329,7 @@ fun getCacheStats(): CacheStats {
 ```kotlin
 override fun onLowMemory() {
     super.onLowMemory()
-    MethodCacheRegistry.cleanup()
+    MethodCacheRegistry.cleanupOrphanedEntries()
 }
 ```
 
@@ -336,12 +362,53 @@ suspend fun analyze(text: String, context: String? = null): EmotionResult = with
 
 ### 设计方案
 
-**添加 withTimeout 超时控制**
+**添加 withTimeout 超时控制 + 区分 Timeout 和 Error**
 
 ```kotlin
 companion object {
     private const val TAG = "EmotionAnalyzer"
     private const val LLM_TIMEOUT_MS = 30_000L  // 30 秒超时
+}
+
+/**
+ * 情感分析结果（区分成功、超时、错误）
+ */
+sealed class EmotionResult {
+    abstract val emotionVector: EmotionVector
+    abstract val trend: EmotionTrend
+
+    /** 成功分析 */
+    data class Success(
+        override val emotionVector: EmotionVector,
+        override val trend: EmotionTrend,
+        val cause: String?,
+        val recommendedStrategies: List<String>,
+        val rawAnalysis: String?
+    ) : EmotionResult()
+
+    /** 超时降级 */
+    data class Timeout(
+        override val emotionVector: EmotionVector = EmotionVector.neutral(),
+        override val trend: EmotionTrend = EmotionTrend.STABLE,
+        val timeoutMs: Long
+    ) : EmotionResult()
+
+    /** 错误降级 */
+    data class Error(
+        override val emotionVector: EmotionVector = EmotionVector.neutral(),
+        override val trend: EmotionTrend = EmotionTrend.STABLE,
+        val errorMessage: String
+    ) : EmotionResult()
+
+    companion object {
+        fun neutral() = Success(
+            emotionVector = EmotionVector.neutral(),
+            trend = EmotionTrend.STABLE,
+            cause = null,
+            recommendedStrategies = emptyList(),
+            rawAnalysis = null
+        )
+    }
 }
 
 /**
@@ -359,14 +426,14 @@ suspend fun analyze(text: String, context: String? = null): EmotionResult = with
         if (llmResult != null) {
             llmResult
         } else {
-            EmotionResult.neutral()
+            EmotionResult.Error(errorMessage = "LLM returned null")
         }
     } catch (e: TimeoutCancellationException) {
         Log.w(TAG, "Emotion analysis timeout after ${LLM_TIMEOUT_MS}ms")
-        EmotionResult.neutral()
+        EmotionResult.Timeout(timeoutMs = LLM_TIMEOUT_MS)
     } catch (e: Exception) {
         Log.e(TAG, "Emotion analysis failed: ${e.message}")
-        EmotionResult.neutral()
+        EmotionResult.Error(errorMessage = e.message ?: "Unknown error")
     }
 }
 ```
@@ -376,15 +443,32 @@ suspend fun analyze(text: String, context: String? = null): EmotionResult = with
 - 情感分析是辅助功能，超时降级为中性是合理的
 
 **降级策略：**
-- 超时 → 返回中性情感
-- 异常 → 返回中性情感
+- 超时 → 返回 `EmotionResult.Timeout`（UI 可做降级动画）
+- 错误 → 返回 `EmotionResult.Error`（UI 可显示错误提示）
 - 不影响主流程
+
+**UI 使用示例：**
+
+```kotlin
+when (val result = emotionAnalyzer.analyze(text)) {
+    is EmotionResult.Success -> {
+        // 正常处理
+    }
+    is EmotionResult.Timeout -> {
+        // 可显示"分析超时"提示或降级动画
+    }
+    is EmotionResult.Error -> {
+        // 可显示错误信息
+    }
+}
+```
 
 ### 验证标准
 
 - [ ] 正常调用返回正确结果
-- [ ] 超时时返回中性情感
-- [ ] 日志正确记录超时事件
+- [ ] 超时时返回 Timeout 结果
+- [ ] 错误时返回 Error 结果
+- [ ] 日志正确记录超时/错误事件
 - [ ] 不影响主对话流程
 
 ---
@@ -411,11 +495,180 @@ class ChatViewModel @Inject constructor(
 ) : ViewModel()
 ```
 
+**本质问题**：ViewModel = Mini Service Layer，而不是 UI State Holder
+
 ### 设计方案
 
-**创建两个 Controller，ViewModel 只保留消息处理和 UI 状态**
+**目标架构：ViewModel 只保留 UiState + Intent dispatch**
 
-#### 4.1 McpController
+```
+ChatViewModel (UiState + Intent dispatch)
+       ↓
+ChatOrchestrator (业务编排)
+       ↓
+[Message / Session / Emotion / Tool]
+       ↓
+McpController / MediaController (状态管理)
+```
+
+#### 4.1 ChatOrchestrator（业务编排层）
+
+```kotlin
+package com.example.chat.core.chat
+
+import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.emotion.sticker.StickerSelector
+import com.example.chat.core.message.MessageContextBuilder
+import com.example.chat.core.message.MessageManager
+import com.example.chat.core.response.Response
+import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.session.SessionManager
+import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.QuotedMessage
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 聊天业务编排器
+ * 统一管理消息处理、会话、情绪等业务逻辑
+ *
+ * 职责：
+ * - 消息处理编排
+ * - 会话管理
+ * - 情绪状态管理
+ * - 表情包选择
+ */
+@Singleton
+class ChatOrchestrator @Inject constructor(
+    private val chatCoordinator: ChatCoordinator,
+    private val messageManager: MessageManager,
+    private val messageContextBuilder: MessageContextBuilder,
+    private val sessionManager: SessionManager,
+    private val botEmotionManager: BotEmotionManager,
+    private val stickerSelector: StickerSelector
+) {
+    /**
+     * 处理用户消息
+     */
+    suspend fun processUserMessage(
+        text: String,
+        imageUri: String?,
+        quotedMessage: QuotedMessage?,
+        sessionId: String,
+        toolCallback: ResponseGenerator.ToolExecutionCallback
+    ): Result<Response> {
+        return chatCoordinator.processUserMessage(
+            text = text,
+            imageUri = imageUri,
+            quotedMessage = quotedMessage,
+            sessionId = sessionId,
+            toolExecutionCallback = toolCallback
+        )
+    }
+
+    /**
+     * 处理 Bot 响应
+     */
+    suspend fun processBotResponse(
+        response: Response,
+        sessionId: String,
+        messageId: String
+    ): Result<List<ChatUiMessage>> {
+        return chatCoordinator.processBotResponse(response, sessionId, messageId)
+    }
+
+    /**
+     * 初始化会话
+     */
+    suspend fun initializeSession(roleId: String): Result<String> {
+        return sessionManager.initializeSessionForRole(roleId)
+    }
+
+    /**
+     * 获取当前角色
+     */
+    fun getCurrentRole() = sessionManager.getCurrentRole()
+
+    /**
+     * 切换角色
+     */
+    suspend fun switchRole(roleId: String): Result<String> {
+        return sessionManager.switchRole(roleId)
+    }
+
+    /**
+     * 观察消息
+     */
+    fun observeMessages(sessionId: String): Flow<List<ChatUiMessage>> {
+        return sessionManager.observeMessages(sessionId)
+    }
+
+    /**
+     * 保存消息
+     */
+    fun saveMessage(message: ChatUiMessage, sessionId: String) {
+        messageManager.saveMessage(message, sessionId)
+    }
+
+    /**
+     * 获取草稿
+     */
+    fun getDraft(sessionId: String): String? {
+        return sessionManager.getDraft(sessionId)
+    }
+
+    /**
+     * 保存草稿
+     */
+    fun saveDraft(sessionId: String, draft: String) {
+        sessionManager.saveDraft(sessionId, draft)
+    }
+
+    /**
+     * 清空会话
+     */
+    fun clearSession(sessionId: String) {
+        sessionManager.clearSession(sessionId)
+    }
+
+    /**
+     * 获取 Bot 情绪状态
+     */
+    fun getBotEmotionState(): BotEmotionState {
+        return botEmotionManager.getCurrentState()
+    }
+
+    /**
+     * 选择表情包
+     */
+    fun selectSticker(text: String, emotionState: BotEmotionState): String? {
+        return stickerSelector.selectSticker(text, emotionState)
+    }
+
+    /**
+     * 创建用户 UI 消息
+     */
+    fun createUserUiMessage(
+        text: String,
+        imageUri: String?,
+        quotedMessage: QuotedMessage?,
+        hideTextInBubble: Boolean = false
+    ): ChatUiMessage {
+        return messageContextBuilder.createUserUiMessage(
+            text = text,
+            imageUri = imageUri,
+            quotedMessage = quotedMessage,
+            hideTextInBubble = hideTextInBubble
+        )
+    }
+}
+```
+
+#### 4.2 McpController（纯状态 + suspend API）
+
+> **关键设计决策**：Controller 不拥有生命周期，由 ViewModel 传入 CoroutineScope
 
 ```kotlin
 package com.example.chat.core.mcp
@@ -423,6 +676,7 @@ package com.example.chat.core.mcp
 import android.util.Log
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.storage.SecureStorage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -433,6 +687,11 @@ import javax.inject.Singleton
 /**
  * MCP 工具控制器
  * 负责管理 MCP 服务器的连接、工具状态
+ *
+ * 设计原则：
+ * - 纯状态 + suspend API
+ * - 不拥有生命周期，由 ViewModel 传入 CoroutineScope
+ * - 不使用 GlobalScope
  */
 @Singleton
 class McpController @Inject constructor(
@@ -450,7 +709,7 @@ class McpController @Inject constructor(
     val enabledTools: StateFlow<Set<String>> = _enabledTools.asStateFlow()
 
     /**
-     * 初始化 MCP 控制器
+     * 初始化 MCP（同步）
      */
     fun initialize() {
         val savedServers = secureStorage.getMCPServers()
@@ -459,17 +718,15 @@ class McpController @Inject constructor(
     }
 
     /**
-     * 开始观察工具状态
+     * 观察工具状态（由 ViewModel 传入 scope）
      */
-    fun observeTools() {
-        // 观察 MCP 工具状态
-        kotlinx.coroutines.GlobalScope.launch {
+    fun observeTools(scope: CoroutineScope) {
+        scope.launch {
             mcpManager.availableTools.collect { tools ->
                 _availableTools.value = tools
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mcpManager.enabledTools.collect { enabledIds ->
                 _enabledTools.value = enabledIds
             }
@@ -477,12 +734,10 @@ class McpController @Inject constructor(
     }
 
     /**
-     * 连接所有已启用的服务器
+     * 连接所有已启用的服务器（suspend）
      */
-    fun connectAllEnabled() {
-        kotlinx.coroutines.GlobalScope.launch {
-            mcpManager.connectAllEnabled()
-        }
+    suspend fun connectAllEnabled() {
+        mcpManager.connectAllEnabled()
     }
 
     /**
@@ -493,23 +748,23 @@ class McpController @Inject constructor(
     }
 
     /**
-     * 刷新所有工具
+     * 刷新所有工具（suspend）
      */
-    fun refreshTools() {
-        kotlinx.coroutines.GlobalScope.launch {
-            mcpManager.refreshAllTools()
-        }
+    suspend fun refreshTools() {
+        mcpManager.refreshAllTools()
     }
 }
 ```
 
-#### 4.2 MediaController
+#### 4.3 MediaController（纯状态 + suspend API）
 
 ```kotlin
 package com.example.chat.core.media
 
 import android.util.Log
+import com.example.chat.core.media.MediaManager
 import com.example.chat.infra.storage.PreferencesStorage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -520,6 +775,11 @@ import javax.inject.Singleton
 /**
  * 媒体控制器
  * 负责管理 ASR/TTS 媒体状态
+ *
+ * 设计原则：
+ * - 纯状态 + suspend API
+ * - 不拥有生命周期，由 ViewModel 传入 CoroutineScope
+ * - 不使用 GlobalScope
  */
 @Singleton
 class MediaController @Inject constructor(
@@ -550,49 +810,43 @@ class MediaController @Inject constructor(
     val asrError: StateFlow<String?> = _asrError.asStateFlow()
 
     /**
-     * 初始化媒体控制器
+     * 初始化媒体控制器（同步）
      */
     fun initialize() {
         _ttsEnabled.value = preferencesStorage.ttsEnabled
-        observeMediaStates()
         Log.d(TAG, "MediaController initialized, ttsEnabled=${_ttsEnabled.value}")
     }
 
     /**
-     * 观察媒体管理器状态
+     * 观察媒体管理器状态（由 ViewModel 传入 scope）
      */
-    private fun observeMediaStates() {
-        kotlinx.coroutines.GlobalScope.launch {
+    fun observeMediaStates(scope: CoroutineScope) {
+        scope.launch {
             mediaManager.isRecording.collect { isRecording ->
                 _isRecording.value = isRecording
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mediaManager.transcription.collect { text ->
                 _transcription.value = text
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mediaManager.recordingDuration.collect { duration ->
                 _recordingDuration.value = duration
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mediaManager.asrError.collect { error ->
                 _asrError.value = error
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mediaManager.isSpeaking.collect { isSpeaking ->
                 _isSpeaking.value = isSpeaking
             }
         }
-
-        kotlinx.coroutines.GlobalScope.launch {
+        scope.launch {
             mediaManager.ttsEnabled.collect { enabled ->
                 _ttsEnabled.value = enabled
             }
@@ -600,12 +854,10 @@ class MediaController @Inject constructor(
     }
 
     /**
-     * 开始录音
+     * 开始录音（suspend）
      */
-    fun startRecording(): Result<Unit> {
-        return kotlinx.coroutines.runBlocking {
-            mediaManager.startRecording()
-        }
+    suspend fun startRecording(): Result<Unit> {
+        return mediaManager.startRecording()
     }
 
     /**
@@ -645,20 +897,14 @@ class MediaController @Inject constructor(
 }
 ```
 
-#### 4.3 重构后的 ChatViewModel
+#### 4.4 重构后的 ChatViewModel
 
 ```kotlin
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val chatCoordinator: ChatCoordinator,
-    private val messageManager: MessageManager,
-    private val messageContextBuilder: MessageContextBuilder,
-    private val sessionManager: SessionManager,
-    private val botEmotionManager: BotEmotionManager,
-    private val stickerSelector: StickerSelector,
+    private val orchestrator: ChatOrchestrator,
     private val preferencesStorage: PreferencesStorage,
-    // 新增 Controller
     private val mcpController: McpController,
     private val mediaController: MediaController
 ) : ViewModel() {
@@ -671,18 +917,21 @@ class ChatViewModel @Inject constructor(
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     init {
-        // 初始化 MCP
+        // 初始化 MCP（传入 viewModelScope）
         mcpController.initialize()
-        mcpController.observeTools()
-        mcpController.connectAllEnabled()
+        mcpController.observeTools(viewModelScope)
+        viewModelScope.launch {
+            mcpController.connectAllEnabled()
+        }
 
-        // 初始化媒体
+        // 初始化媒体（传入 viewModelScope）
         mediaController.initialize()
+        mediaController.observeMediaStates(viewModelScope)
 
         // 初始化当前角色
         _uiState.update {
             it.copy(
-                currentRole = sessionManager.getCurrentRole(),
+                currentRole = orchestrator.getCurrentRole(),
                 ttsEnabled = preferencesStorage.ttsEnabled
             )
         }
@@ -692,10 +941,8 @@ class ChatViewModel @Inject constructor(
             initializeSession()
         }
 
-        // 观察媒体状态
+        // 观察状态
         observeMediaStates()
-
-        // 观察 MCP 工具
         observeMcpTools()
     }
 
@@ -761,14 +1008,16 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    // ... 其他方法委托给 Controller ...
+    // ... 其他方法委托给 Orchestrator 和 Controller ...
 
     private fun toggleTool(toolId: String) {
         mcpController.toggleTool(toolId)
     }
 
     private fun refreshTools() {
-        mcpController.refreshTools()
+        viewModelScope.launch {
+            mcpController.refreshTools()
+        }
     }
 
     private fun startRecording() {
@@ -815,10 +1064,30 @@ class ChatViewModel @Inject constructor(
 }
 ```
 
-#### 4.4 依赖注入配置
+#### 4.5 依赖注入配置
 
 ```kotlin
 // AppModule.kt 添加
+@Provides
+@Singleton
+fun provideChatOrchestrator(
+    chatCoordinator: ChatCoordinator,
+    messageManager: MessageManager,
+    messageContextBuilder: MessageContextBuilder,
+    sessionManager: SessionManager,
+    botEmotionManager: BotEmotionManager,
+    stickerSelector: StickerSelector
+): ChatOrchestrator {
+    return ChatOrchestrator(
+        chatCoordinator = chatCoordinator,
+        messageManager = messageManager,
+        messageContextBuilder = messageContextBuilder,
+        sessionManager = sessionManager,
+        botEmotionManager = botEmotionManager,
+        stickerSelector = stickerSelector
+    )
+}
+
 @Provides
 @Singleton
 fun provideMcpController(
@@ -842,9 +1111,10 @@ fun provideMediaController(
 
 | 组件 | 职责 | 依赖数量 |
 |------|------|---------|
-| **ChatViewModel** | 消息处理、UI 状态、会话管理 | 8（减少 2 个） |
-| **McpController** | MCP 服务器连接、工具状态管理 | 2 |
-| **MediaController** | ASR/TTS 状态、录音控制 | 2 |
+| **ChatViewModel** | UiState + Intent dispatch | 4（大幅减少） |
+| **ChatOrchestrator** | 业务编排 | 6 |
+| **McpController** | MCP 状态管理 | 2 |
+| **MediaController** | 媒体状态管理 | 2 |
 
 ### 验证标准
 
@@ -853,6 +1123,7 @@ fun provideMediaController(
 - [ ] 录音功能正常
 - [ ] 现有对话流程不受影响
 - [ ] 无内存泄漏
+- [ ] ViewModel 销毁时协程正确取消
 
 ---
 
@@ -871,10 +1142,12 @@ fun provideMediaController(
    - 添加低内存清理
 
 3. **优化 3**：EmotionAnalyzer 超时控制
+   - 修改 EmotionResult 为 sealed class
    - 添加 withTimeout
    - 添加异常处理
 
 4. **优化 4**：ChatViewModel 职责拆分
+   - 创建 ChatOrchestrator
    - 创建 McpController
    - 创建 MediaController
    - 重构 ChatViewModel
@@ -885,9 +1158,9 @@ fun provideMediaController(
 ## 风险与注意事项
 
 1. **优化 1**：需要重命名现有模板文件，确保不影响线上用户
-2. **优化 2**：WeakReference 可能导致缓存命中率下降，需监控
+2. **优化 2**：ClassLoader 弱引用追踪需在插件化场景下验证
 3. **优化 3**：超时时间可根据实际 LLM 响应时间调整
-4. **优化 4**：Controller 使用 GlobalScope 需注意生命周期管理
+4. **优化 4**：Controller 不使用 GlobalScope，由 ViewModel 传入 CoroutineScope
 
 ---
 
