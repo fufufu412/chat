@@ -6,11 +6,14 @@
 
 - 🤖 **多模型支持**: OpenAI、豆包、千问、DeepSeek、Anthropic、本地模型
 - 📞 **实时语音通话**: 类似豆包的打电话功能，支持实时语音对话
-- 💭 **情感智能**: 28种细粒度情感分类，共情响应生成
-- 🔧 **MCP 协议**: 支持 MCP Server 工具调用
+- 💭 **情感智能**: 28种细粒度情感分类，共情响应生成，行为状态机
+- 🔧 **MCP 协议**: 支持 MCP Server 工具调用（含本地工具与远程服务器）
 - 🧠 **智能记忆**: 滑动窗口短期记忆 + 知识图谱长期记忆
-- 📅 **智能调度**: 时间/位置触发任务，AI 行程规划
-- 🛠️ **设备控制**: 应用管理、系统工具、网络工具等
+- 📅 **智能调度**: 时间/位置触发任务，AI 自动生成每日行程
+- 🛠️ **设备控制**: 应用管理、系统工具、网络工具、定时提醒等
+- 🎙️ **语音唤醒**: Sherpa 唤醒词检测，支持自定义唤醒词绑定角色
+- 🎤 **VAD 语音活动检测**: 实时语音活动检测，支持打断功能
+- 🎭 **虚拟形象**: 桌面宠物视图，行为表情系统
 
 ## 技术栈
 
@@ -27,27 +30,40 @@ com.example.chat/
 ├── core/                        # 核心业务逻辑层
 │   ├── chat/                    # 聊天协调模块
 │   │   ├── ChatCoordinator          # 聊天协调器接口
-│   │   ├── DefaultChatCoordinator   # 默认实现：协调各Manager处理消息流程
-│   │   ├── IntentProcessorFactory   # 意图处理器工厂
-│   │   ├── IntentProcessor          # 意图处理器接口
-│   │   ├── ChatIntentProcessor      # CHAT意图处理器
-│   │   └── NonChatIntentProcessor   # 非CHAT意图处理器
+│   │   ├── DefaultChatCoordinator    # 默认实现：协调各Manager处理消息流程
+│   │   ├── IntentProcessorFactory    # 意图处理器工厂
+│   │   ├── IntentProcessor           # 意图处理器接口
+│   │   ├── ChatIntentProcessor       # CHAT意图处理器（含情感分析、行为状态管理）
+│   │   └── NonChatIntentProcessor     # 非CHAT意图处理器
 │   │
 │   ├── emotion/                 # 情感分析模块
-│   │   ├── EmotionAnalyzer          # LLM驱动的情感分析
-│   │   ├── EmotionType              # 28种细粒度情感分类
-│   │   ├── EmotionResult            # 情感分析结果
-│   │   ├── BotEmotionManager        # 机器人情感状态管理
-│   │   ├── BotEmotionState          # 机器人情感状态模型
-│   │   ├── BotMood                  # 机器人情绪模型
-│   │   ├── UserEmotionState         # 用户情感状态追踪
-│   │   ├── UserEmotionHistory       # 用户情感历史
-│   │   ├── EmotionContextBuilder    # 情感上下文构建
-│   │   ├── EmotionResponseStrategy  # 情感响应策略
-│   │   ├── EmpathyModule            # 共情模块
-│   │   ├── RegulationStrategy       # 情感调节策略
-│   │   ├── EmotionMatcher           # 情感匹配器
-│   │   └── StickerEmotionMapping    # 表情与情感映射
+│   │   ├── analyzer/
+│   │   │   ├── EmotionAnalyzer       # LLM驱动的情感分析（已迁移到Prompt Runtime）
+│   │   │   └── EmotionContextBuilder # 情感上下文构建
+│   │   ├── behavior/
+│   │   │   ├── BehaviorStateMachine  # 行为状态机（非对称阻尼机制）
+│   │   │   ├── BehaviorTemplate      # 行为模板（基于人格特质动态生成）
+│   │   │   ├── BehaviorParams        # 行为参数（连续值）
+│   │   │   ├── BehaviorParamsCalculator # 参数计算器
+│   │   │   ├── BotBehaviorState      # 行为状态枚举
+│   │   │   └── BehaviorTransitionRules # 状态转换规则
+│   │   ├── manager/
+│   │   │   ├── BotEmotionManager     # Bot情感状态管理
+│   │   │   ├── BotEmotionHistory     # Bot情感历史
+│   │   │   ├── UserEmotionHistory    # 用户情感历史
+│   │   │   └── EmpathyModule        # 共情模块
+│   │   ├── model/
+│   │   │   ├── EmotionType           # 28种细粒度情感分类
+│   │   │   ├── EmotionResult         # 情感分析结果
+│   │   │   ├── BotEmotionState       # Bot情感状态
+│   │   │   ├── BotMood               # Bot情绪模型
+│   │   │   └── UserEmotionState      # 用户情感状态
+│   │   ├── sticker/
+│   │   │   ├── StickerEmotionMapping # 表情与情感映射
+│   │   │   └── StickerSelector       # 贴纸选择器
+│   │   └── strategy/
+│   │       ├── EmotionResponseStrategy # 情感响应策略
+│   │       └── RegulationStrategy      # 情感调节策略
 │   │
 │   ├── intent/                  # 意图识别模块
 │   │   ├── IntentType               # 意图类型枚举
@@ -60,24 +76,34 @@ com.example.chat/
 │   │   │   ├── MODEL_SWITCH         # 模型切换
 │   │   │   └── DEVICE_CONTROL       # 设备控制
 │   │   ├── IntentRecognizer         # 意图识别接口
-│   │   └── IntentLLMRecognizer      # 基于LLM的意图识别
+│   │   └── IntentLLMRecognizer       # 基于LLM的意图识别
+│   │
+│   ├── prompt/                  # Prompt Runtime 模块
+│   │   ├── PromptRuntime            # Prompt运行时门面（统一入口）
+│   │   ├── PromptTemplate           # 模板数据模型
+│   │   ├── PromptTemplateLoader     # 模板加载器（assets/prompts/）
+│   │   ├── PromptTemplateEngine     # 模板渲染引擎
+│   │   ├── PromptVariableResolver   # 变量解析器
+│   │   ├── PromptRenderCache        # 会话级渲染缓存
+│   │   ├── PromptCategory           # 模板分类枚举
+│   │   └── RenderResult             # 渲染结果模型
 │   │
 │   ├── memory/                  # 记忆模块
 │   │   ├── ChatMemory               # 滑动窗口对话记忆
 │   │   ├── SlidingWindowMemory      # 滑动窗口记忆实现
-│   │   ├── ContextManager           # 上下文管理器
+│   │   ├── ContextManager           # 上下文管理器（含知识图谱检索）
 │   │   ├── MemoryApiClient          # 记忆API客户端
-│   │   ├── KnowledgeGraphExtractor  # 知识图谱提取
+│   │   ├── KnowledgeGraphExtractor   # 知识图谱提取
 │   │   └── model/                   # 记忆模型
 │   │       ├── MemoryFragment       # 记忆片段
 │   │       ├── AddMemoryModels      # 添加记忆模型
 │   │       └── SearchModels         # 搜索模型
 │   │
 │   ├── message/                 # 消息管理模块
-│   │   ├── MessageManager            # 消息管理器接口
-│   │   ├── DefaultMessageManager     # 默认实现：消息持久化、格式转换
+│   │   ├── MessageManager           # 消息管理器接口
+│   │   ├── DefaultMessageManager    # 默认实现：消息持久化、格式转换
 │   │   ├── MessageContextBuilder     # 消息上下文构建器接口
-│   │   └── DefaultMessageContextBuilder # 默认实现：构建用户消息
+│   │   └── DefaultMessageContextBuilder # 默认实现
 │   │
 │   ├── media/                   # 媒体管理模块
 │   │   ├── MediaManager             # 媒体管理器接口
@@ -88,13 +114,13 @@ com.example.chat/
 │   │   └── DefaultSessionManager    # 默认实现：会话创建、切换、消息观察
 │   │
 │   ├── personality/             # 人格模块
-│   │   ├── PersonalityPromptBuilder # 个性化Prompt构建
-│   │   ├── PersonalityProfileBuilder# 人格档案构建器
-│   │   ├── PersonalityTemplates     # 人格模板
+│   │   ├── PersonalityPromptBuilder  # 个性化Prompt构建
+│   │   ├── PersonalityProfileBuilder # 人格档案构建器
+│   │   ├── PersonalityParser        # 人格解析器
+│   │   ├── PersonalityExamples      # 对话示例管理
+│   │   ├── RolePersonalityConfig    # 角色人格配置
 │   │   ├── RoleTemplates            # 角色模板
-│   │   ├── BehaviorGuidelinesManager# 行为准则管理
-│   │   ├── EmotionKeywordMapper     # 情感关键词映射
-│   │   ├── SpeakingStyleGuide       # 说话风格指南
+│   │   ├── TraitDescriptor          # 特质描述符
 │   │   └── model/                   # 人格模型
 │   │       ├── Personality          # 人格核心
 │   │       ├── PersonalityProfile   # 人格档案
@@ -105,15 +131,17 @@ com.example.chat/
 │   │       ├── Value                # 价值观
 │   │       ├── Quirk                # 怪癖特点
 │   │       ├── SpeechPatterns       # 语言模式
-│   │       ├── BehaviorGuidelines   # 行为准则
+│   │       ├── BehaviorGuidelines    # 行为准则
 │   │       └── ConversationExample  # 对话示例
 │   │
 │   ├── protocol/                # 协议模块
 │   │   ├── MessageProtocol          # IPC消息协议
 │   │   ├── MCPServerConfig          # MCP服务器配置
-│   │   ├── MCPManager               # MCP管理器
+│   │   ├── MCPManager               # MCP管理器（支持本地/远程工具）
+│   │   ├── MCPModels                # MCP数据模型
+│   │   ├── MCPTransport             # MCP传输层
+│   │   ├── MCPUtils                  # MCP工具类
 │   │   ├── ChatCompletionRequest    # 聊天完成请求
-│   │   ├── ChatCompletionResponse   # 聊天完成响应
 │   │   └── ToolDefinition           # 工具定义
 │   │
 │   ├── response/                # 响应生成模块
@@ -122,12 +150,8 @@ com.example.chat/
 │   │   ├── ToolExecutionHandler     # 工具执行处理器
 │   │   ├── MessageBuilder           # 消息构建器
 │   │   ├── ImageResponseGenerator   # 图片响应生成器
-│   │   ├── ResponseModels           # 响应模型
-│   │   │   ├── Response             # 响应密封类
-│   │   │   ├── ResponseMetadata     # 响应元数据
-│   │   │   ├── GenerationRequest    # 生成请求
-│   │   │   ├── GenerationConstraints# 生成约束
-│   │   │   └── ResponseToolCall     # 工具调用
+│   │   ├── ImagePromptEnhancer      # 图片提示词增强
+│   │   ├── ReferenceImageConfig     # 参考图配置
 │   │   └── strategy/               # 策略模式实现
 │   │       ├── ResponseStrategy     # 策略接口
 │   │       ├── ToolAwareStrategy    # 工具感知策略
@@ -135,183 +159,280 @@ com.example.chat/
 │   │       ├── ResponseStrategyFactory # 策略工厂
 │   │       ├── ChatStrategy         # CHAT意图策略
 │   │       ├── McpInvokeStrategy    # MCP_INVOKE意图策略
-│   │       ├── DeviceControlStrategy# DEVICE_CONTROL意图策略
-│   │       ├── ImageGenerateStrategy# IMAGE_GENERATE意图策略
+│   │       ├── DeviceControlStrategy # DEVICE_CONTROL意图策略
+│   │       ├── ImageGenerateStrategy # IMAGE_GENERATE意图策略
 │   │       ├── VoiceInputStrategy   # VOICE_INPUT意图策略
-│   │       ├── SystemCommandStrategy# SYSTEM_COMMAND意图策略
+│   │       ├── SystemCommandStrategy # SYSTEM_COMMAND意图策略
 │   │       ├── RoleSwitchStrategy   # ROLE_SWITCH意图策略
 │   │       └── ModelSwitchStrategy  # MODEL_SWITCH意图策略
 │   │
 │   ├── role/                    # 角色管理模块
-│   │   ├── RoleManager              # 角色管理器接口
-│   │   ├── PersistentRoleManager    # 持久化角色管理器
-│   │   ├── BotRole                  # 机器人角色模型
-│   │   └── ModelConfig              # 模型配置
+│   │   ├── RoleManager             # 角色管理器接口
+│   │   ├── PersistentRoleManager   # 持久化角色管理器
+│   │   ├── BotRole                 # 机器人角色模型
+│   │   ├── ModelConfig             # 模型配置
+│   │   ├── SkillRouter             # 技能路由
+│   │   └── SpeakingStyle           # 说话风格
 │   │
-│   └── task/                    # 任务模块
-│       ├── TaskRuleManager          # 任务规则管理
-│       └── TaskExecutor             # 任务执行器
+│   ├── task/                    # 任务模块
+│   │   ├── TaskRuleManager         # 任务规则管理
+│   │   └── DefaultTaskRuleManager  # 默认实现
+│   │
+│   └── wakeword/                # 唤醒词模块
+│       ├── WakeWordConfig         # 唤醒词配置
+│       └── PresetKeyword          # 预设唤醒词
 │
 ├── di/                          # Hilt 依赖注入模块
-│   └── AppModule                   # 应用模块绑定
+│   ├── AppModule                # 应用核心模块绑定
+│   ├── PromptModule              # Prompt Runtime 模块
+│   └── SchedulerModule          # 调度引擎模块
 │
 ├── infra/                       # 基础设施层
-│   ├── androidtool/             # Android工具集
-│   │   ├── AndroidToolCenter        # 工具中心（单例）
-│   │   ├── DeviceControlToolProvider# 设备控制工具提供者
-│   │   ├── AppTool                 # 应用工具（安装、卸载、启动）
-│   │   ├── DeviceTool              # 设备控制工具
-│   │   ├── NetworkTool             # 网络工具（WiFi、流量、热点）
-│   │   ├── SystemTool              # 系统工具（截图、弹窗、设置）
-│   │   ├── MediaTool               # 媒体工具
-│   │   ├── ContactTool             # 联系人工具
-│   │   └── SecurityValidator       # 安全验证
-│   │
 │   ├── asr/                     # 语音识别 (ASR)
-│   │   └── ASRService              # 豆包语音识别服务
+│   │   ├── ASRService             # ASR服务接口
+│   │   ├── DoubaoASRService        # 豆包语音识别
+│   │   └── AndroidASRService       # Android系统ASR
 │   │
 │   ├── cache/                   # 缓存模块
-│   │   ├── MemoryCache             # 内存缓存
-│   │   └── ContactCache            # 联系人缓存
+│   │   ├── MemoryCache            # 内存缓存
+│   │   ├── BitmapCache            # 图片缓存
+│   │   ├── FileDiskCache          # 文件磁盘缓存
+│   │   ├── ContactCache           # 联系人缓存
+│   │   └── LocationCache          # 位置缓存
 │   │
 │   ├── image/                   # 图像生成服务
-│   │   └── ImageGenerationService  # 图片生成服务
+│   │   └── DoubaoImageService     # 豆包图片生成服务
 │   │
 │   ├── llm/                     # LLM 连接器
-│   │   ├── LLMConnector            # LLM接口
-│   │   ├── LLMProviderFactory      # Provider工厂
-│   │   ├── ChatCompletionRequest   # 请求模型
-│   │   └── providers/              # 多Provider支持
-│   │       ├── OpenAIProvider      # OpenAI GPT
+│   │   ├── LLMConnector           # LLM接口
+│   │   ├── LLMProviderFactory     # Provider工厂
+│   │   ├── DefaultLLMConnector    # 默认实现
+│   │   └── providers/             # 多Provider支持
+│   │       ├── OpenAIProvider     # OpenAI GPT
 │   │       ├── DoubaoProvider      # 豆包/火山引擎
 │   │       ├── QwenProvider        # 阿里千问
-│   │       ├── DeepSeekProvider    # DeepSeek
-│   │       ├── AnthropicProvider   # Anthropic Claude
+│   │       ├── DeepSeekProvider   # DeepSeek
+│   │       ├── AnthropicProvider  # Anthropic Claude
 │   │       └── LocalProvider       # 本地Ollama/vLLM
 │   │
+│   ├── localtool/               # 本地工具集（Android工具）
+│   │   ├── LocalToolCenter        # 工具中心（统一入口）
+│   │   ├── LocalToolRegistry      # 工具注册表
+│   │   ├── DeviceControlToolProvider # 设备控制工具提供者
+│   │   ├── AppTool                # 应用工具（安装、卸载、启动）
+│   │   ├── DeviceTool             # 设备控制工具
+│   │   ├── NetworkTool            # 网络工具（WiFi、流量、热点）
+│   │   ├── SystemTool             # 系统工具（截图、弹窗、设置）
+│   │   ├── ScheduleTool           # 定时工具（提醒、闹钟）
+│   │   ├── SecurityValidator      # 安全验证
+│   │   ├── ToolInvoker            # 工具调用器
+│   │   ├── ToolAuthorization      # 工具授权
+│   │   └── DangerousOperation     # 危险操作枚举
+│   │
 │   ├── location/                # 位置服务
-│   │   └── LocationService         # 位置服务
+│   │   └── LocationManager        # 位置服务
 │   │
 │   ├── logging/                 # 日志模块
-│   │   ├── ChatLogger              # 聊天日志记录器
-│   │   ├── HttpLogEntry            # HTTP日志条目
-│   │   └── LogDatabase             # 日志数据库
+│   │   └── ChatLogger             # 聊天日志记录器
 │   │
 │   ├── notification/            # 通知与提醒
-│   │   ├── NotificationHelper       # 通知助手
-│   │   ├── ReminderScheduler        # 提醒调度
-│   │   ├── ReminderReceiver         # 提醒接收
-│   │   └── BootReceiver             # 开机广播
+│   │   ├── NotificationHelper      # 通知助手
+│   │   ├── ReminderScheduler      # 提醒调度
+│   │   ├── ReminderReceiver       # 提醒接收
+│   │   ├── TaskTriggerReceiver    # 任务触发接收
+│   │   └── BootReceiver           # 开机广播
 │   │
 │   ├── scheduler/               # 调度引擎
+│   │   ├── EventEngine            # 事件驱动引擎入口
 │   │   ├── EventBus                # 事件总线
 │   │   ├── TriggerDispatcher       # 触发调度器
-│   │   ├── TimeTriggerHandler      # 时间触发
-│   │   └── LocationTriggerHandler  # 位置触发
+│   │   ├── TimeTriggerHandler      # 时间触发处理器
+│   │   ├── LocationTriggerHandler  # 位置触发处理器
+│   │   ├── ItineraryParser        # 行程解析器
+│   │   ├── IcsParser              # ICS日历解析
+│   │   ├── ScheduleValidator      # 行程校验器
+│   │   ├── AIAgentItineraryGenerator # AI自动生成行程
+│   │   ├── DailyItineraryScheduler # 每日行程调度
+│   │   ├── ItineraryTaskExecutor  # 行程任务执行器
+│   │   ├── PhotoPromptBuilder     # 拍照提示词构建
+│   │   ├── PhotoWorker            # 拍照Worker
+│   │   ├── ItineraryDao           # 行程数据库访问
+│   │   └── model/                 # 调度数据模型
+│   │       ├── Trigger            # 触发器
+│   │       ├── Action             # 执行动作
+│   │       ├── ScheduleItem       # 日程项
+│   │       └── Events             # 事件定义
 │   │
 │   ├── service/                 # 后台服务
-│   │   └── ChatBackgroundService   # 聊天后台服务
-│   │
-│   ├── storage/                 # 持久化存储
-│   │   ├── AppDatabase             # Room数据库
-│   │   ├── MessageDao              # 消息DAO
-│   │   ├── SessionDao              # 会话DAO
-│   │   ├── KnowledgeGraphDatabase  # 知识图谱数据库
-│   │   ├── PreferencesStorage      # 偏好设置
-│   │   └── SecureStorage           # 安全存储（API Key等）
+│   │   ├── ChatBackgroundService  # 聊天后台服务
+│   │   ├── VoiceAssistantService  # 语音助手服务（唤醒词监听）
+│   │   ├── ScreenCaptureService   # 屏幕捕获服务
+│   │   └── ServiceManager         # 服务管理器
 │   │
 │   ├── realtime/               # 实时语音服务
 │   │   ├── RealtimeVoiceService   # 实时语音服务接口
 │   │   ├── DoubaoRealtimeVoiceService # 豆包实时语音实现
 │   │   ├── RealtimeProtocol       # 实时语音协议
-│   │   ├── RealtimeVoiceConfig    # 实时语音配置
-│   │   └── RealtimeState          # 实时语音状态
+│   │   └── RealtimeVoiceConfig    # 实时语音配置
+│   │
+│   ├── speaker/                 # 说话人识别服务
+│   │   ├── SpeakerService         # 说话人识别接口
+│   │   └── SherpaSpeakerService   # Sherpa说话人识别实现
+│   │
+│   ├── storage/                 # 持久化存储
+│   │   ├── ChatDatabase           # Room数据库
+│   │   ├── MessageDao             # 消息DAO
+│   │   ├── SessionDao             # 会话DAO
+│   │   ├── RoleDao                # 角色DAO
+│   │   ├── TaskRuleDao            # 任务规则DAO
+│   │   ├── KnowledgeGraphDatabase # 知识图谱数据库
+│   │   ├── KnowledgeGraphEntity   # 知识图谱实体
+│   │   ├── KnowledgeGraphDao      # 知识图谱DAO
+│   │   ├── KnowledgeEntityDao     # 实体DAO
+│   │   ├── KnowledgeRelationDao    # 关系DAO
+│   │   ├── KnowledgeEventDao      # 事件DAO
+│   │   ├── KnowledgeFactDao       # 事实DAO
+│   │   ├── KgSessionMetaDao       # 会话元数据DAO
+│   │   ├── EmbeddingDao           # 向量嵌入DAO
+│   │   ├── EntityAliasDao        # 实体别名DAO
+│   │   ├── EntityTagDao          # 实体标签DAO
+│   │   ├── ItineraryDao          # 行程DAO
+│   │   ├── CalendarEventDao      # 日历事件DAO
+│   │   ├── ConversationExampleDao # 对话示例DAO
+│   │   ├── PreferencesStorage    # 偏好设置
+│   │   └── SecureStorage         # 安全存储（API Key等）
 │   │
 │   ├── tts/                     # 语音合成 (TTS)
-│   │   ├── TTSService              # TTS服务接口
-│   │   └── DoubaoTTSService        # 豆包语音合成服务
+│   │   ├── TTSService             # TTS服务接口
+│   │   ├── DoubaoTTSService       # 豆包语音合成服务
+│   │   └── TtsEmotionMapper       # 情感-音色映射
+│   │
+│   ├── vad/                     # 语音活动检测 (VAD)
+│   │   ├── VadService             # VAD服务接口
+│   │   └── SherpaVadService       # Sherpa VAD实现
+│   │
+│   ├── wakeword/                # 唤醒词服务
+│   │   ├── WakeWordService        # 唤醒词服务接口
+│   │   ├── SherpaWakeWordService  # Sherpa唤醒词实现
+│   │   └── SherpaModelManager     # 模型管理
 │   │
 │   └── worker/                  # 后台Worker
-│       ├── ScheduleWorker          # 调度Worker
-│       ├── TaskWorker              # 任务Worker
-│       └── PhotoWorker             # 拍照Worker
+│       ├── ScheduleWorker         # 调度Worker
+│       ├── TaskWorker             # 任务Worker
+│       ├── PhotoWorker            # 拍照Worker
+│       └── DailyItineraryGeneratorWorker # 每日行程生成Worker
 │
 └── ui/                          # UI层
     ├── calendar/                # 日历与提醒管理
-    │   ├── ItineraryActivity       # 行程管理
+    │   ├── CalendarActivity       # 日历主界面
+    │   ├── ItineraryActivity      # 行程管理
     │   ├── AIDailyItineraryActivity # AI每日行程生成
     │   ├── ReminderManagementActivity # 提醒管理
-    │   ├── ItineraryViewModel      # 行程ViewModel
+    │   ├── ItineraryViewModel     # 行程ViewModel
     │   ├── CalendarMonthPagerAdapter # 日历月视图适配器
-    │   ├── WheelTimePicker         # 滚轮时间选择器
-    │   ├── DaysAdapter             # 日期适配器
-    │   └── RoleSelectorDialog      # 角色选择对话框
+    │   ├── DaysAdapter            # 日期适配器
+    │   ├── DayItem                # 日期项
+    │   ├── ReminderListAdapter    # 提醒列表适配器
+    │   ├── WheelTimePicker       # 滚轮时间选择器
+    │   └── RoleSelectorDialog     # 角色选择对话框
     │
     ├── chat/                    # 聊天界面
-    │   ├── ChatActivity            # 主聊天界面
-    │   ├── ChatViewModel           # 聊天ViewModel（精简后）
-    │   ├── ChatUiState             # 聊天UI状态
-    │   ├── ChatUiEvent             # 聊天UI事件
-    │   ├── ChatMessageAdapter       # 消息适配器
-    │   ├── ChatUiMessage           # UI消息模型
-    │   ├── LiveIslandView          # 灵动岛视图（iOS风格）
-    │   ├── DeskPetView             # 桌面宠物视图
-    │   ├── EmojiStickerAdapter     # 表情贴纸适配器
-    │   ├── EmojiSticker            # 表情贴纸模型
-    │   ├── VoiceRecordingOverlay   # 录音覆盖层
-    │   ├── QuotedMessage           # 引用消息模型
-    │   └── ToolCallInfo            # 工具调用信息
+    │   ├── ChatActivity           # 主聊天界面
+    │   ├── ChatViewModel          # 聊天ViewModel
+    │   ├── ChatUiState            # 聊天UI状态
+    │   ├── ChatUiEvent            # 聊天UI事件
+    │   ├── ChatMessageAdapter     # 消息适配器
+    │   ├── ChatUiMessage          # UI消息模型
+    │   ├── LiveIslandView         # 灵动岛视图（iOS风格）
+    │   ├── EmojiSticker           # 表情贴纸模型
+    │   ├── EmojiStickerAdapter    # 表情贴纸适配器
+    │   ├── SplashActivity         # 启动页
+    │   └── VoiceRecordingOverlay  # 语音录制覆盖层
     │
     ├── voicecall/               # 实时语音通话
-    │   └── VoiceCallActivity       # 语音通话界面（类似豆包打电话）
+    │   └── VoiceCallActivity      # 语音通话界面（类似豆包打电话）
+    │
+    ├── wakeword/                # 唤醒词管理界面
+    │   ├── WakeWordManageActivity  # 唤醒词管理
+    │   ├── WakeWordFloatingManager # 悬浮窗式唤醒词管理
+    │   ├── FloatingChatManager    # 悬浮聊天管理器
+    │   ├── FloatingAIPanelManager # 悬浮AI面板管理器
+    │   ├── FloatingChatUiState    # 悬浮聊天UI状态
+    │   ├── FloatingChatAnimations # 悬浮聊天动画
+    │   ├── ImagePickerManager     # 图片选择管理
+    │   ├── MinimizedViewManager   # 最小化视图管理
+    │   ├── ScreenCaptureAuthActivity # 屏幕捕获授权
+    │   ├── ScreenShareManager     # 屏幕分享管理
+    │   ├── SidebarManager         # 侧边栏管理
+    │   ├── SidebarAdapter        # 侧边栏适配器
+    │   ├── TimelineManager        # 时间线管理
+    │   ├── TimelineAdapter       # 时间线适配器
+    │   ├── TimelineItem          # 时间线项
+    │   ├── DeviceControlAuthActivity # 设备控制授权
+    │   └── VoiceInputManager     # 语音输入管理
     │
     ├── components/              # 通用UI组件
-    │   ├── VoiceRecordingOverlay   # 语音录制覆盖层（Compose）
-    │   ├── CameraManager           # 相机管理器
-    │   └── ViewExtensions          # 视图扩展（动画等）
+    │   ├── CameraManager          # 相机管理器
+    │   ├── ViewExtensions         # 视图扩展（动画等）
+    │   ├── AuthDialogHelper       # 授权对话框助手
+    │   └── VoiceRecordingOverlay  # 语音录制覆盖层（Compose）
     │
     ├── log/                     # 日志查看
-    │   ├── MessageLogActivity      # 消息日志界面
-    │   └── LogDetailFragment       # 日志详情
+    │   ├── MessageLogActivity     # 消息日志界面
+    │   ├── LogPagerAdapter        # 日志分页适配器
+    │   ├── LogContentFragment     # 日志内容Fragment
+    │   └── ToolCallsFragment     # 工具调用日志Fragment
     │
     ├── mcp/                     # MCP管理界面
-    │   ├── MCPManagerActivity      # MCP管理
-    │   └── MCPServerConfigFragment # 服务器配置
+    │   └── MCPManagerActivity     # MCP管理
     │
     ├── moments/                 # 朋友圈功能
-    │   ├── MomentsActivity         # 朋友圈界面
-    │   ├── PublishMomentsActivity  # 发布朋友圈
-    │   ├── MomentsAdapter          # 朋友圈列表适配器
-    │   ├── MomentsImageAdapter     # 图片适配器
-    │   ├── CommentsAdapter         # 评论适配器
-    │   ├── PublishMediaAdapter     # 发布媒体适配器
-    │   └── MomentsModels           # 朋友圈数据模型
+    │   ├── MomentsActivity        # 朋友圈界面
+    │   ├── PublishMomentsActivity # 发布朋友圈
+    │   ├── MomentsAdapter         # 朋友圈列表适配器
+    │   ├── MomentsImageAdapter    # 图片适配器
+    │   ├── PublishMediaAdapter   # 发布媒体适配器
+    │   ├── PublishMediaGridAdapter # 九宫格适配器
+    │   ├── PublishMediaListAdapter # 列表适配器
+    │   ├── CommentsAdapter        # 评论适配器
+    │   └── MomentsModels         # 朋友圈数据模型
     │
     ├── official/                # 公众号聊天
     │   ├── OfficialAccountChatActivity # 公众号聊天界面
-    │   ├── NewsService             # 新闻服务
-    │   └── NewsData                # 新闻数据模型
+    │   ├── NewsService            # 新闻服务
+    │   └── NewsData               # 新闻数据模型
     │
     ├── role/                    # 角色配置
-    │   ├── RoleConfigActivity      # 角色配置界面
-    │   └── RoleListAdapter         # 角色列表适配器
+    │   ├── RoleConfigActivity     # 角色配置界面
+    │   ├── RolePersonalityConfigActivity # 角色人格配置
+    │   ├── ReferenceImageAdapter  # 参考图适配器
+    │   └── RoleListAdapter        # 角色列表适配器
     │
     ├── settings/                # 设置页面
-    │   ├── SettingsActivity        # 设置主界面
-    │   ├── DeviceInfoActivity      # 设备信息
-    │   ├── InstalledAppsActivity   # 已安装应用
-    │   ├── InstalledAppAdapter     # 已安装应用适配器
-    │   ├── ProviderAdapter         # LLM Provider适配器
-    │   ├── EntityListFragment      # 知识图谱实体
-    │   ├── FactListFragment        # 事实列表
-    │   └── RelationListFragment    # 关系列表
+    │   ├── SettingsActivity       # 设置主界面
+    │   ├── DeviceInfoActivity     # 设备信息
+    │   ├── InstalledAppsActivity  # 已安装应用
+    │   ├── InstalledAppAdapter   # 已安装应用适配器
+    │   ├── ProviderAdapter        # LLM Provider适配器
+    │   ├── EntityListFragment     # 知识图谱实体
+    │   ├── FactListFragment       # 事实列表
+    │   ├── RelationListFragment   # 关系列表
+    │   ├── ModernDialogHelper     # 现代风格对话框助手
+    │   └── RoleSelectorDialog     # 角色选择对话框
+    │
+    ├── speaker/                 # 说话人管理
+    │   ├── SpeakerRegistrationActivity # 说话人注册
+    │   └── SpeakerAdapter        # 说话人适配器
     │
     ├── task/                    # 任务规则
-    │   ├── TaskRuleListActivity    # 任务规则列表
-    │   └── TaskRuleListAdapter     # 任务规则适配器
+    │   ├── TaskRuleListActivity   # 任务规则列表
+    │   └── TaskRuleListAdapter    # 任务规则适配器
     │
-    └── user/                    # 用户资料
-        └── UserProfileActivity     # 用户资料界面
+    ├── user/                    # 用户资料
+    │   └── UserProfileActivity    # 用户资料界面
+    │
+    └── widget/                  # 自定义组件
+        └── MikuOrbView           # 虚拟形象/桌面宠物视图
 ```
 
 ## 架构设计
@@ -331,19 +452,21 @@ com.example.chat/
 │                     Core Layer (Domain)                      │
 │  ChatCoordinator / SessionManager / MessageManager /         │
 │  MediaManager / ResponseGenerator / IntentProcessor          │
+│  EmotionAnalyzer / BehaviorStateMachine / PromptRuntime       │
 └─────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                   Infra Layer (Data)                         │
 │  LLMProvider / MCPManager / Database / Storage / Service     │
+│  LocalToolCenter / WakeWordService / RealtimeVoiceService    │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### 核心模块依赖关系
 
 ```
-                    ChatViewModel (精简后)
+                    ChatViewModel
                            │
                            ▼
                     ChatCoordinator (协调器)
@@ -408,6 +531,45 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
               (递归执行)
 ```
 
+### 行为状态机架构
+
+情感系统包含行为状态机（BehaviorStateMachine），用于动态计算 Bot 的行为参数：
+
+```
+用户消息
+    │
+    ▼
+EmotionAnalyzer.analyzeUserInput()
+    │
+    ▼
+BotEmotionManager.updateOnUserMessage() → BotEmotionState
+    │
+    ▼
+BehaviorStateMachine.updateParams()
+    │
+    ├─→ 非对称阻尼计算
+    │   - 负面触发（生气）：快 (ACTIVATION_FACTOR=0.7)
+    │   - 情绪恢复（安抚）：慢 (RECOVERY_FACTOR=0.25)
+    │
+    ▼
+BehaviorParams（连续参数）
+    ├─ warmth（热情度）
+    ├─ coldness（冷淡度）
+    ├─ playfulness（活泼度）
+    ├─ melancholy（忧郁度）
+    ├─ proactiveness（主动性）
+    ├─ vulnerability（脆弱性）
+    ├─ emojiFrequency（表情频率）
+    ├─ responseDelayMs（回复延迟）
+    └─ behaviorDescription（行为描述）
+```
+
+**状态转换规则**：
+- 被骂 → 立刻生气（跳变，快）
+- 被安抚 → 慢慢恢复（渐变，慢）
+- 持续负面 → 进入 MELANCHOLY 状态
+- 严重负面 → 进入 COLD_DISTANT 状态
+
 ## 核心功能
 
 ### AI 对话引擎
@@ -430,6 +592,13 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 通话记录保存
 - 用户打断 AI 回复
 
+### 语音唤醒与 VAD
+- Sherpa 唤醒词检测模型
+- 自定义唤醒词（绑定角色、选择音色、调整灵敏度）
+- 语音活动检测（VAD）支持打断
+- 说话人识别（Speaker Verification）
+- 悬浮窗式唤醒词管理界面
+
 ### 情感智能
 - 28种细粒度情感分类
 - 多标签情感检测
@@ -438,14 +607,17 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 情感调节策略推荐
 - 表情贴纸与情感映射
 - 共情响应生成
-- Bot 情感状态管理
+- Bot 情感状态管理（自动时间衰减）
 - 用户情感历史追踪
+- **行为状态机**：非对称阻尼机制，动态计算行为参数
 
 ### MCP 协议支持
-- MCP Server 配置与管理
-- 工具调用与结果回传
-- IPC 消息协议
-- 多服务器管理
+- MCP Server 配置与管理（HTTP Streamable / HTTP SSE）
+- 本地工具注册（LocalToolCenter）
+- 远程服务器连接与工具调用
+- 工具启用/禁用管理
+- 分页工具列表获取
+- 自动重连机制
 
 ### 意图识别
 - 基于规则 + LLM 的混合意图识别
@@ -455,10 +627,199 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 
 ### 记忆系统
 - 滑动窗口短期记忆
-- 知识图谱长期记忆
-- 实体、关系、事实管理
+- 知识图谱长期记忆（实体、关系、事实、事件）
+- 实体别名与标签管理
 - 记忆片段存储与检索
-- 记忆 API 客户端
+- **启动时自动注入最近 3 轮历史对话到短期记忆**
+
+### Prompt Runtime
+
+Prompt Runtime 是统一的 Prompt 管理系统，提供模板化、可缓存、可维护的 Prompt 生成能力。
+
+#### 核心架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     PromptRuntime (门面)                     │
+│  - 统一入口，整合所有组件                                      │
+│  - 提供场景化的渲染方法                                        │
+└─────────────────────────────────────────────────────────────┘
+                              │
+        ┌─────────────────────┼─────────────────────┐
+        │                     │                     │
+        ▼                     ▼                     ▼
+┌───────────────┐   ┌─────────────────┐   ┌─────────────────┐
+│TemplateLoader │   │ TemplateEngine  │   │VariableResolver │
+│ 模板加载器     │   │ 模板渲染引擎     │   │ 变量解析器       │
+│               │   │                 │   │                 │
+│ - assets加载  │   │ - 变量替换       │   │ - 意图上下文     │
+│ - JSON/JSONL  │   │ - 条件渲染       │   │ - 情感上下文     │
+│ - 分类索引    │   │ - 循环渲染       │   │ - 聊天上下文     │
+│ - 热更新      │   │ - 默认值         │   │ - 位置上下文     │
+└───────────────┘   └─────────────────┘   └─────────────────┘
+                              │
+                              ▼
+                    ┌─────────────────┐
+                    │  RenderCache    │
+                    │  渲染缓存        │
+                    │                 │
+                    │ - 静态缓存(跨会话)│
+                    │ - 动态缓存(会话级)│
+                    │ - LRU 淘汰策略   │
+                    └─────────────────┘
+```
+
+#### 模板文件结构
+
+模板存放在 `assets/prompts/` 目录，支持两种格式：
+
+```
+assets/prompts/
+├── intent_recognition.json    # 意图识别模板
+├── emotion_analysis.json      # 情感分析模板
+├── image_enhance.json         # 图片增强模板
+├── chat_system.json           # 聊天系统主模板
+├── chat_location_time.json    # 位置时间子模板
+├── chat_core_identity.json    # 核心身份子模板
+├── chat_behavior_params.json  # 行为参数子模板
+├── chat_memory_hints.json     # 记忆线索子模板
+├── chat_examples.json         # 对话示例子模板
+├── chat_pronoun_guidance.json # 代词语义子模板（静态缓存）
+├── chat_style_guidance.json   # 对话风格子模板（静态缓存）
+└── chat_simple.json           # 简化聊天模板
+```
+
+#### 模板语法
+
+支持类似 Mustache/Handlebars 的模板语法：
+
+```json
+{
+  "id": "chat_location_time",
+  "template": "【当前信息】\n时间：{{currentTime}}\n{{#if hasLocation}}位置：{{locationAddress}}{{/if}}",
+  "variables": [
+    { "name": "currentTime", "type": "STRING", "required": true },
+    { "name": "hasLocation", "type": "BOOLEAN", "required": false, "defaultValue": "false" },
+    { "name": "locationAddress", "type": "STRING", "required": false }
+  ]
+}
+```
+
+支持的语法：
+- `{{variableName}}` - 简单变量替换
+- `{{variableName|defaultValue}}` - 带默认值的变量
+- `{{#if condition}}...{{/if}}` - 条件渲染
+- `{{#each items}}...{{/each}}` - 循环渲染
+- `{{=expression}}` - 表达式计算
+
+#### 缓存策略
+
+**静态缓存**：不依赖动态变量的模板，跨会话复用
+- `chat_style_guidance` - 对话风格指导
+- `chat_pronoun_guidance` - 代词语义说明
+
+**动态缓存**：依赖运行时变量的模板，会话级缓存
+- 基于变量哈希的渲染结果缓存
+- LRU 淘汰策略（最大 100 条）
+- 会话切换时自动清空
+
+#### 使用示例
+
+```kotlin
+// 注入 PromptRuntime
+@Inject lateinit var promptRuntime: PromptRuntime
+
+// 初始化（应用启动时调用一次）
+promptRuntime.initialize()
+
+// 开始新会话
+promptRuntime.startNewSession(sessionId)
+
+// 渲染意图识别 Prompt
+val result = promptRuntime.renderIntentPrompt(
+    inputText = "帮我打开微信",
+    availableTools = listOf("launchApp", "send_message")
+)
+
+// 渲染聊天系统 Prompt
+val chatContext = ChatPromptContext(
+    roleName = "小助手",
+    currentTime = "2024年5月7日 14:30",
+    hasLocation = true,
+    locationAddress = "北京市海淀区"
+)
+val chatResult = promptRuntime.renderChatSystemPrompt(chatContext)
+
+// 获取渲染结果
+if (chatResult.success) {
+    val systemPrompt = chatResult.result
+    // 发送给 LLM...
+}
+```
+
+#### 模板分类
+
+| 分类 | 说明 | 模板示例 |
+|------|------|----------|
+| INTENT | 意图识别 | intent_recognition |
+| EMOTION | 情感分析 | emotion_analysis |
+| CHAT | 聊天对话 | chat_system, chat_simple |
+| IMAGE | 图片生成 | image_enhance |
+| MEMORY | 记忆相关 | chat_memory_hints |
+| PERSONALITY | 人格设定 | chat_core_identity |
+| SYSTEM | 系统指令 | - |
+
+### 本地工具系统
+
+LocalToolCenter 提供统一的 Android 工具访问入口：
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     LocalToolCenter                         │
+│  - 统一入口                                                   │
+│  - 安全验证                                                   │
+│  - 授权回调                                                   │
+└─────────────────────────────────────────────────────────────┘
+                              │
+        ┌─────────────────────┼─────────────────────┐
+        │                     │                     │
+        ▼                     ▼                     ▼
+┌───────────────┐   ┌─────────────────┐   ┌─────────────────┐
+│  LocalTool    │   │   ToolInvoker    │   │    Security     │
+│   Registry    │   │   工具调用器      │   │    Validator    │
+│               │   │                 │   │                 │
+│ - DeviceTool  │   │ - 方法反射调用   │   │ - 参数安全检查   │
+│ - SystemTool  │   │ - 授权检查       │   │ - 危险操作确认   │
+│ - NetworkTool │   │ - 结果处理       │   │                 │
+│ - AppTool     │   │                 │   │                 │
+│ - ScheduleTool│   │                 │   │                 │
+└───────────────┘   └─────────────────┘   └─────────────────┘
+```
+
+**支持的工具**：
+- DeviceTool: 设备信息查询
+- SystemTool: 系统操作（截图、亮度、音量等）
+- NetworkTool: 网络状态、WiFi 信息
+- AppTool: 应用安装、卸载、启动
+- ScheduleTool: 定时提醒
+
+### 事件驱动调度
+
+EventEngine 负责行程的同步与管理：
+
+```
+用户输入行程 → ItineraryParser 解析 → ScheduleItem
+                                              │
+                                              ▼
+                                     TriggerDispatcher 调度
+                                              │
+              ┌───────────────────────────────┼───────────────────────────────┐
+              ▼                               ▼                               ▼
+     TimeTriggerHandler              LocationTriggerHandler            ItineraryTaskExecutor
+     (时间触发)                        (位置触发)                        (任务执行)
+```
+
+**AI 自动生成行程**：AIAgentItineraryGenerator 根据角色设定自动生成每日行程
 
 ### 任务与调度
 - 时间触发任务
@@ -478,7 +839,8 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 
 ### ASR / TTS
 - 豆包语音识别
-- 豆包语音合成
+- Android 系统 ASR 备选
+- 豆包语音合成（情感-音色映射）
 - 后台语音播放
 - 实时语音转文字
 
@@ -518,6 +880,8 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 支持配置多个 MCP Server：
 - 服务器名称
 - 服务器 URL
+- 传输类型（HTTP Streamable / HTTP SSE）
+- 认证 Token
 - 启用/禁用工具
 
 ### 角色配置
@@ -525,12 +889,13 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 自定义角色名称、头像、Prompt
 - 配置角色的语音音色
 - 选择使用的模型
+- 配置人格特质（用于行为状态机）
 
 ## 权限
 
 应用需要以下权限：
 - 网络访问
-- 麦克风权限（语音输入、实时通话）
+- 麦克风权限（语音输入、实时通话、唤醒词检测）
 - 相机权限（拍照发送）
 - 位置权限
 - 存储权限
@@ -550,21 +915,39 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 
 ### 添加新的 LLM Provider
 
-1. 在 `infra/llm/LLMConnector.kt` 创建新的 Provider 类
+1. 在 `infra/llm/` 创建新的 Provider 类
 2. 实现 `LLMConnector` 接口
 3. 在 `LLMProviderFactory` 注册 Provider
 
-### 添加新的设备工具
+### 添加新的本地工具
 
-1. 在 `infra/androidtool/` 创建工具类
-2. 在 `DeviceControlToolProvider` 注册工具定义
-3. 在 `AndroidToolCenter` 添加调用方法
+1. 在 `infra/localtool/` 创建工具类（如 `CustomTool`）
+2. 在工具类中添加 `@ToolMethod` 注解的方法
+3. 在 `LocalToolRegistry` 注册工具
+4. 工具会自动暴露给 MCP 系统
 
 ### 添加新的情感类型
 
 1. 在 `EmotionType.kt` 添加新枚举值
 2. 更新 `EmotionAnalyzer` 的分析逻辑
 3. 在 `EmotionResponseStrategy` 添加对应策略
+
+### 添加新的 Prompt 模板
+
+1. 在 `assets/prompts/` 创建 `.json` 模板文件
+2. 定义模板 ID、名称、分类、变量
+3. 使用模板语法编写模板内容
+4. 在 `PromptRuntime` 中添加模板 ID 常量（如需预定义）
+5. 如是静态模板，添加到 `STATIC_TEMPLATES` 集合
+6. 调用 `promptRuntime.reload()` 热更新模板
+
+### 配置唤醒词
+
+1. 进入"唤醒词管理"界面
+2. 点击"添加"创建新唤醒词
+3. 选择绑定的角色和 TTS 音色
+4. 调整灵敏度
+5. 启用后自动启动语音助手服务
 
 ## 关键模块说明
 
@@ -575,6 +958,22 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 调用意图识别
 - 分发到对应的处理器
 - 协调响应生成
+
+### SessionManager（会话管理器）
+
+会话生命周期管理：
+- 会话创建与切换
+- 角色绑定
+- 消息持久化与观察
+- **启动时自动注入历史对话**：从数据库加载最近 3 轮（6 条）消息到短期记忆，确保对话连续性
+
+### PromptRuntime（Prompt 运行时）
+
+统一的 Prompt 管理入口：
+- 模板加载与渲染
+- 变量解析与注入
+- 会话级渲染缓存
+- 静态模板预热
 
 ### RealtimeVoiceService（实时语音服务）
 
@@ -590,6 +989,14 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 分析用户消息的情感
 - 支持多标签情感检测
 - 识别情感原因
+- **已迁移到 Prompt Runtime 架构**
+
+### BehaviorStateMachine（行为状态机）
+
+动态行为参数计算模块：
+- 非对称阻尼机制（负面触发快、恢复慢）
+- 基于 BotEmotionState 的连续参数计算
+- 8种行为状态模板（Normal、Warm、Calm、Playful、Cold、Melancholy、Needy、Protective）
 
 ### KnowledgeGraphExtractor（知识图谱提取）
 
@@ -597,6 +1004,29 @@ class ImageGenerateStrategy : ResponseStrategy  // IMAGE_GENERATE 意图
 - 实体识别
 - 关系抽取
 - 事实存储
+- 别名与标签管理
+
+### LocalToolCenter（本地工具中心）
+
+统一的 Android 工具访问入口：
+- 安全参数验证
+- 危险操作授权确认
+- 工具方法反射调用
+- MCP 本地工具注册
+
+### AIAgentItineraryGenerator（AI 自动行程生成）
+
+根据角色设定自动生成每日行程：
+- 调用 LLM 生成符合角色特点的行程
+- 行程解析与校验
+- 自动创建触发器
+
+### WakeWordFloatingManager（唤醒词悬浮管理）
+
+唤醒词管理的 UI 模块：
+- Dialog 方式实现
+- 角色绑定、语音选择、灵敏度调节
+- 自动启动/停止语音助手服务
 
 ## 许可证
 

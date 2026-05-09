@@ -120,6 +120,9 @@ dependencies {
     // Security
     implementation(libs.androidx.security.crypto)
 
+    // SwipeRefreshLayout
+    implementation(libs.androidx.swiperefreshlayout)
+
     // Gson
     implementation(libs.gson)
 

@@ -563,3 +563,105 @@ README 更新内容：
 
 > 用最简单、最合理、最可维护的方式，
 > 精准完成用户当前任务。
+
+---
+
+# LocalTool 编写指南（Android 本地工具）
+
+## 核心原则
+
+> **禁止使用任何阻塞主线程的方式**
+
+---
+
+## 问题背景
+
+LocalTool 是通过 `ToolInvoker` 反射调用的工具类。如果工具方法使用了 `runBlocking` 等阻塞调用，会导致：
+
+1. **主线程被阻塞** - 工具执行期间主线程无法响应
+2. **动画帧丢失** - `Choreographer` 报告 `Skipped N frames`
+3. **UI 卡顿** - 灵动岛等动画无法正常显示
+
+---
+
+## 正确做法
+
+### 1. 使用 suspend 函数
+
+```kotlin
+// ❌ 错误：使用 runBlocking 阻塞线程
+class NewsTool(private val context: Context) {
+    fun getLatestNews(): String {
+        return runBlocking {
+            NewsUtils.getLatestNews()
+        }
+    }
+}
+
+// ✅ 正确：使用 suspend 函数
+class NewsTool(private val context: Context) {
+    suspend fun getLatestNews(): String = withContext(Dispatchers.IO) {
+        NewsUtils.getLatestNews()
+    }
+}
+```
+
+### 2. 使用 withContext 切换到 IO 线程
+
+```kotlin
+// ✅ 正确：网络请求、数据库操作等耗时操作使用 IO 线程
+suspend fun fetchData(): String = withContext(Dispatchers.IO) {
+    // 网络请求、文件读写、数据库操作等
+    apiService.getData()
+}
+```
+
+### 3. 工具方法签名规范
+
+```kotlin
+class MyTool(private val context: Context) {
+
+    // ✅ 正确：suspend 函数 + withContext
+    suspend fun doSomething(@ToolParam("param") param: String): String = withContext(Dispatchers.IO) {
+        // 耗时操作
+        "result"
+    }
+
+    // ✅ 正确：纯计算操作，无需 suspend
+    fun calculate(@ToolParam("value") value: Int): Int {
+        return value * 2
+    }
+}
+```
+
+---
+
+## ToolInvoker 对 suspend 函数的支持
+
+`ToolInvoker` 已支持 suspend 函数调用：
+
+1. 自动检测方法是否为 suspend 函数（通过 `Continuation` 参数）
+2. 提供 `invokeSuspend()` 方法用于挂起调用
+3. `LocalToolCenter.callByMethodNameSuspend()` 会自动处理 suspend 函数
+
+---
+
+## 检查清单
+
+编写 LocalTool 时，确保：
+
+- [ ] 没有使用 `runBlocking`
+- [ ] 没有使用 `BlockingQueue` 等阻塞机制
+- [ ] 耗时操作使用 `suspend` 函数
+- [ ] 网络请求使用 `withContext(Dispatchers.IO)`
+- [ ] 数据库操作使用 `withContext(Dispatchers.IO)`
+- [ ] 文件读写使用 `withContext(Dispatchers.IO)`
+
+---
+
+## 相关文件
+
+- `app/src/main/java/com/example/chat/infra/localtool/ToolInvoker.kt` - 工具调用器
+- `app/src/main/java/com/example/chat/infra/localtool/LocalToolCenter.kt` - 工具中心
+- `app/src/main/java/com/example/chat/infra/localtool/NewsTool.kt` - 示例：新闻工具
+- `app/src/main/java/com/example/chat/infra/localtool/ScheduleTool.kt` - 示例：定时任务工具

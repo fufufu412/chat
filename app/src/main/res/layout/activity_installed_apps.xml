@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         android:layout_marginTop="24dp"
-        android:background="@drawable/miku_top_bar_bg"
+        android:background="@color/miku_bg"
         app:title="已安装应用"
         app:titleTextColor="@color/miku_primary_dark" />
 

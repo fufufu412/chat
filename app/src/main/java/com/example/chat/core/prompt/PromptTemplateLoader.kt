@@ -143,6 +143,19 @@ class PromptTemplateLoader @Inject constructor(
      */
     private fun parseTemplate(json: String): PromptTemplate? {
         return try {
+            // 检查是否为数组格式（工具定义文件），如果是则跳过
+            val trimmedJson = json.trim()
+            if (trimmedJson.startsWith("[")) {
+                // 这是一个数组格式的文件，不是模板，跳过
+                return null
+            }
+
+            // 检查是否为工具定义格式（包含 "tools" 字段但没有 "id" 字段）
+            if (trimmedJson.contains("\"tools\"") && !trimmedJson.contains("\"id\"")) {
+                // 这是工具定义文件，不是模板，跳过
+                return null
+            }
+
             val dto = gson.fromJson(json, PromptTemplateDto::class.java)
             dto.toPromptTemplate()
         } catch (e: Exception) {
@@ -200,20 +213,23 @@ data class PromptTemplateDto(
     @SerializedName("id") val id: String,
     @SerializedName("name") val name: String,
     @SerializedName("description") val description: String = "",
-    @SerializedName("category") val category: String,
+    @SerializedName("category") val category: String?,
     @SerializedName("version") val version: String = "1.0.0",
     @SerializedName("template") val template: String,
     @SerializedName("variables") val variables: List<PromptVariableDto> = emptyList(),
     @SerializedName("metadata") val metadata: PromptMetadataDto? = null
 ) {
     fun toPromptTemplate(): PromptTemplate? {
-        // 验证必要字段
-        if (id.isBlank() || category.isBlank()) {
+        // 验证必要字段（category 可能为 null）
+        if (id.isBlank() || category.isNullOrBlank()) {
             return null
         }
 
+        // category 已经通过上面的检查是非空的
+        val categoryValue: String = category!!
+
         val resolvedCategory = try {
-            PromptCategory.valueOf(category.uppercase())
+            PromptCategory.valueOf(categoryValue.uppercase())
         } catch (e: IllegalArgumentException) {
             // category 值不在枚举范围内
             null

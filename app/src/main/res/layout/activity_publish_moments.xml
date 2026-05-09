@@ -13,7 +13,7 @@
         android:layout_height="56dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:background="@color/miku_surface"
+        android:background="@color/miku_bg"
         android:paddingHorizontal="8dp"
         android:paddingTop="8dp">
 
