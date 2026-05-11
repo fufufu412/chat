@@ -57,6 +57,13 @@ interface SpeakerService {
     fun removeSpeaker(userId: String)
 
     /**
+     * 更新说话人名称
+     * @param userId 用户 ID
+     * @param newName 新名称
+     */
+    fun updateSpeakerName(userId: String, newName: String)
+
+    /**
      * 验证说话人
      * @param embedding 待验证的 embedding
      * @param userId 指定的用户 ID，为 null 则与所有已注册用户比对

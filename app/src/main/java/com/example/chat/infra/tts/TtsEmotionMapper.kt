@@ -38,79 +38,113 @@ object TtsEmotionMapper {
      * 音色情感支持配置
      * key: voice_type
      * value: 支持的情感列表
+     *
+     * 数据来源：火山引擎官方文档
      */
     private val voiceEmotionSupport = mapOf(
-        // 冷酷哥哥（多情感）
+        // ==================== 多情感音色 ====================
+        // 冷酷哥哥（多情感）- 生气、冷漠、恐惧、开心、厌恶、中性、悲伤、沮丧
         "zh_male_lengkugege_emo_v2_mars_bigtts" to listOf(
             "angry", "coldness", "fear", "happy", "hate", "neutral", "sad", "depressed"
         ),
-        // 甜心小美（多情感）
+        // 甜心小美（多情感）- 悲伤、恐惧、厌恶、中性
         "zh_female_tianxinxiaomei_emo_v2_mars_bigtts" to listOf(
             "sad", "fear", "hate", "neutral"
         ),
-        // 高冷御姐（多情感）
+        // 高冷御姐（多情感）- 开心、悲伤、生气、惊讶、恐惧、厌恶、激动、冷漠、中性
         "zh_female_gaolengyujie_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "surprised", "fear", "hate", "excited", "coldness", "neutral"
         ),
-        // 傲娇霸总（多情感）
+        // 傲娇霸总（多情感）- 中性、开心、愤怒、厌恶
         "zh_male_aojiaobazong_emo_v2_mars_bigtts" to listOf(
             "neutral", "happy", "angry", "hate"
         ),
-        // 广州德哥（多情感）
+        // 广州德哥（多情感）- 生气、恐惧、中性
         "zh_male_guangzhoudege_emo_mars_bigtts" to listOf(
             "angry", "fear", "neutral"
         ),
-        // 京腔侃爷（多情感）
+        // 京腔侃爷（多情感）- 开心、生气、惊讶、厌恶、中性
         "zh_male_jingqiangkanye_emo_mars_bigtts" to listOf(
             "happy", "angry", "surprised", "hate", "neutral"
         ),
-        // 邻居阿姨（多情感）
+        // 邻居阿姨（多情感）- 中性、愤怒、冷漠、沮丧、惊讶
         "zh_female_linjuayi_emo_v2_mars_bigtts" to listOf(
             "neutral", "angry", "coldness", "depressed", "surprised"
         ),
-        // 优柔公子（多情感）
+        // 优柔公子（多情感）- 开心、生气、恐惧、厌恶、激动、中性、沮丧
         "zh_male_yourougongzi_emo_v2_mars_bigtts" to listOf(
             "happy", "angry", "fear", "hate", "excited", "neutral", "depressed"
         ),
-        // 儒雅男友（多情感）
+        // 儒雅男友（多情感）- 开心、悲伤、生气、恐惧、激动、冷漠、中性
         "zh_male_ruyayichen_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "fear", "excited", "coldness", "neutral"
         ),
-        // 俊朗男友（多情感）
+        // 俊朗男友（多情感）- 开心、悲伤、生气、惊讶、恐惧、中性
         "zh_male_junlangnanyou_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "surprised", "fear", "neutral"
         ),
-        // 北京小爷（多情感）
+        // 北京小爷（多情感）- 生气、惊讶、恐惧、激动、冷漠、中性
         "zh_male_beijingxiaoye_emo_v2_mars_bigtts" to listOf(
             "angry", "surprised", "fear", "excited", "coldness", "neutral"
         ),
-        // 柔美女友（多情感）
+        // 柔美女友（多情感）- 开心、悲伤、生气、惊讶、恐惧、厌恶、激动、冷漠、中性
         "zh_female_roumeinvyou_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "surprised", "fear", "hate", "excited", "coldness", "neutral"
         ),
-        // 阳光青年（多情感）
+        // 阳光青年（多情感）- 开心、悲伤、生气、恐惧、激动、冷漠、中性
         "zh_male_yangguangqingnian_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "fear", "excited", "coldness", "neutral"
         ),
-        // 魅力女友（多情感）
+        // 魅力女友（多情感）- 悲伤、恐惧、中性
         "zh_female_meilinvyou_emo_v2_mars_bigtts" to listOf(
             "sad", "fear", "neutral"
         ),
-        // 爽快思思（多情感）
+        // 爽快思思（多情感）- 开心、悲伤、生气、惊讶、激动、冷漠、中性
         "zh_female_shuangkuaisisi_emo_v2_mars_bigtts" to listOf(
             "happy", "sad", "angry", "surprised", "excited", "coldness", "neutral"
         ),
-        // Moon版本音色（默认支持的情感较少）
+        // 深夜播客（多情感）- 惊讶、悲伤、中性、厌恶、开心、恐惧、激动、沮丧、冷漠、生气
+        "zh_male_shenyeboke_emo_v2_mars_bigtts" to listOf(
+            "surprised", "sad", "neutral", "hate", "happy", "fear", "excited", "depressed", "coldness", "angry"
+        ),
+
+        // ==================== Moon版本音色（情感支持有限）====================
         "zh_female_linjianvhai_moon_bigtts" to listOf("neutral", "happy", "sad"),
         "zh_female_gaolengyujie_moon_bigtts" to listOf("neutral", "coldness"),
-        "zh_female_meilinvyou_moon_bigtts" to listOf("neutral", "happy", "sad")
+        "zh_female_meilinvyou_moon_bigtts" to listOf("neutral", "happy", "sad"),
+
+        // ==================== 英文音色 ====================
+        // Candice - 深情、愤怒、ASMR、对话/闲聊、兴奋、愉悦、中性、温暖
+        "en_female_candice_emo_v2_mars_bigtts" to listOf(
+            "affectionate", "angry", "ASMR", "chat", "excited", "happy", "neutral", "warm"
+        ),
+        // Serena - 深情、愤怒、ASMR、对话/闲聊、兴奋、愉悦、中性、悲伤、温暖
+        "en_female_skye_emo_v2_mars_bigtts" to listOf(
+            "affectionate", "angry", "ASMR", "chat", "excited", "happy", "neutral", "sad", "warm"
+        ),
+        // Glen - 深情、愤怒、ASMR、对话/闲聊、深情、兴奋、愉悦、中性、悲伤、温暖
+        "en_male_glen_emo_v2_mars_bigtts" to listOf(
+            "affectionate", "angry", "ASMR", "chat", "excited", "happy", "neutral", "sad", "warm"
+        ),
+        // Sylus - 深情、愤怒、ASMR、权威、对话/闲聊、兴奋、愉悦、中性、悲伤、温暖
+        "en_male_sylus_emo_v2_mars_bigtts" to listOf(
+            "affectionate", "angry", "ASMR", "authoritative", "chat", "excited", "happy", "neutral", "sad", "warm"
+        ),
+        // Corey - 愤怒、ASMR、权威、对话/闲聊、深情、兴奋、愉悦、中性、悲伤、温暖
+        "en_male_corey_emo_v2_mars_bigtts" to listOf(
+            "angry", "ASMR", "authoritative", "chat", "affectionate", "excited", "happy", "neutral", "sad", "warm"
+        ),
+        // Nadia - 深情、愤怒、ASMR、对话/闲聊、深情、兴奋、愉悦、中性、悲伤、温暖
+        "en_female_nadia_tips_emo_v2_mars_bigtts" to listOf(
+            "affectionate", "angry", "ASMR", "chat", "excited", "happy", "neutral", "sad", "warm"
+        )
     )
 
     /**
      * EmotionType 到 TTS 情感参数的映射
      */
     private val emotionTypeToTtsMap = mapOf(
-        // 正面情感
+        // ========== 正面情感 ==========
         EmotionType.JOY to "happy",
         EmotionType.EXCITEMENT to "excited",
         EmotionType.CONTENTMENT to "neutral",
@@ -122,27 +156,27 @@ object TtsEmotionMapper {
         EmotionType.AMUSEMENT to "happy",
         EmotionType.LOVE to "tender",
 
-        // 负面情感 - 悲伤类
+        // ========== 负面情感 - 悲伤类 ==========
         EmotionType.SADNESS to "sad",
         EmotionType.GRIEF to "sad",
         EmotionType.LONELINESS to "sad",
         EmotionType.DISAPPOINTMENT to "depressed",
         EmotionType.MELANCHOLY to "sad",
 
-        // 负面情感 - 愤怒类
+        // ========== 负面情感 - 愤怒类 ==========
         EmotionType.ANGER to "angry",
         EmotionType.FRUSTRATION to "angry",
         EmotionType.ANNOYANCE to "angry",
         EmotionType.RESENTMENT to "hate",
 
-        // 负面情感 - 恐惧类
+        // ========== 负面情感 - 恐惧类 ==========
         EmotionType.FEAR to "fear",
         EmotionType.ANXIETY to "fear",
         EmotionType.WORRY to "fear",
         EmotionType.INSECURITY to "fear",
         EmotionType.OVERWHELMED to "tension",
 
-        // 负面情感 - 其他
+        // ========== 负面情感 - 其他 ==========
         EmotionType.DISGUST to "hate",
         EmotionType.ENVY to "hate",
         EmotionType.SHAME to "shy",
@@ -150,13 +184,13 @@ object TtsEmotionMapper {
         EmotionType.EMBARRASSMENT to "shy",
         EmotionType.EXHAUSTION to "depressed",
 
-        // 中性/复杂情感
+        // ========== 中性/复杂情感 ==========
         EmotionType.SURPRISE to "surprised",
         EmotionType.CONFUSION to "neutral",
         EmotionType.CURIOSITY to "neutral",
         EmotionType.NEUTRAL to "neutral",
 
-        // 特殊情感
+        // ========== 特殊情感 ==========
         EmotionType.IRONY to "neutral",
         EmotionType.SARCASM to "neutral"
     )
@@ -187,17 +221,31 @@ object TtsEmotionMapper {
 
     /**
      * 当音色不支持目标情感时，寻找替代情感
+     *
+     * 替代策略：
+     * 1. 正面情感：优先尝试 happy/excited，其次 neutral
+     * 2. 负面情感：根据情感类别找同类替代
+     * 3. 中性情感：默认 neutral
      */
     private fun findAlternativeEmotion(
         emotionType: EmotionType,
         supportedEmotions: List<String>
     ): String? {
-        // 优先级映射：根据情感类别找替代
         return when {
-            // 正面情感优先尝试 happy
-            emotionType.isPositive() && supportedEmotions.contains("happy") -> "happy"
+            // ========== 正面情感替代策略 ==========
+            emotionType.isPositive() -> {
+                // 优先级：happy > excited > tender > neutral
+                when {
+                    supportedEmotions.contains("happy") -> "happy"
+                    supportedEmotions.contains("excited") -> "excited"
+                    supportedEmotions.contains("tender") -> "tender"
+                    supportedEmotions.contains("warm") -> "warm"  // 英文音色
+                    supportedEmotions.contains("neutral") -> "neutral"
+                    else -> supportedEmotions.firstOrNull()
+                }
+            }
 
-            // 负面情感
+            // ========== 负面情感替代策略 ==========
             emotionType.isNegative() -> {
                 when {
                     // 愤怒类 -> angry 或 hate
@@ -208,9 +256,12 @@ object TtsEmotionMapper {
                         when {
                             supportedEmotions.contains("angry") -> "angry"
                             supportedEmotions.contains("hate") -> "hate"
-                            else -> null
+                            supportedEmotions.contains("coldness") -> "coldness"  // 冷漠也可以表达不满
+                            supportedEmotions.contains("neutral") -> "neutral"
+                            else -> supportedEmotions.firstOrNull()
                         }
                     }
+
                     // 悲伤类 -> sad 或 depressed
                     emotionType in listOf(
                         EmotionType.SADNESS, EmotionType.GRIEF,
@@ -220,10 +271,12 @@ object TtsEmotionMapper {
                         when {
                             supportedEmotions.contains("sad") -> "sad"
                             supportedEmotions.contains("depressed") -> "depressed"
-                            else -> null
+                            supportedEmotions.contains("neutral") -> "neutral"
+                            else -> supportedEmotions.firstOrNull()
                         }
                     }
-                    // 恐惧类 -> fear
+
+                    // 恐惧类 -> fear 或 tension
                     emotionType in listOf(
                         EmotionType.FEAR, EmotionType.ANXIETY,
                         EmotionType.WORRY, EmotionType.INSECURITY, EmotionType.OVERWHELMED
@@ -231,21 +284,43 @@ object TtsEmotionMapper {
                         when {
                             supportedEmotions.contains("fear") -> "fear"
                             supportedEmotions.contains("tension") -> "tension"
-                            else -> null
+                            supportedEmotions.contains("depressed") -> "depressed"  // 焦虑也可以用沮丧表达
+                            supportedEmotions.contains("neutral") -> "neutral"
+                            else -> supportedEmotions.firstOrNull()
                         }
                     }
+
+                    // 羞耻类 -> shy
+                    emotionType in listOf(EmotionType.SHAME, EmotionType.EMBARRASSMENT) -> {
+                        when {
+                            supportedEmotions.contains("shy") -> "shy"
+                            supportedEmotions.contains("neutral") -> "neutral"
+                            else -> supportedEmotions.firstOrNull()
+                        }
+                    }
+
                     // 其他负面 -> neutral
-                    else -> if (supportedEmotions.contains("neutral")) "neutral" else null
+                    else -> {
+                        when {
+                            supportedEmotions.contains("neutral") -> "neutral"
+                            else -> supportedEmotions.firstOrNull()
+                        }
+                    }
                 }
             }
 
-            // 中性情感
-            emotionType == EmotionType.SURPRISE && supportedEmotions.contains("surprised") -> "surprised"
+            // ========== 中性情感替代策略 ==========
+            emotionType == EmotionType.SURPRISE -> {
+                when {
+                    supportedEmotions.contains("surprised") -> "surprised"
+                    supportedEmotions.contains("excited") -> "excited"  // 惊讶也可以用激动表达
+                    supportedEmotions.contains("neutral") -> "neutral"
+                    else -> supportedEmotions.firstOrNull()
+                }
+            }
 
-            // 默认返回 neutral
+            // 默认返回 neutral 或第一个支持的情感
             supportedEmotions.contains("neutral") -> "neutral"
-
-            // 如果连 neutral 都不支持，返回第一个支持的情感
             else -> supportedEmotions.firstOrNull()
         }
     }
@@ -265,5 +340,34 @@ object TtsEmotionMapper {
         if (voiceType == null) return false
         val emotions = voiceEmotionSupport[voiceType] ?: return false
         return emotions.size > 1
+    }
+
+    /**
+     * 检查音色是否支持特定情感
+     */
+    fun supportsSpecificEmotion(voiceType: String?, emotion: String): Boolean {
+        if (voiceType == null) return false
+        val emotions = voiceEmotionSupport[voiceType] ?: return false
+        return emotions.contains(emotion)
+    }
+
+    /**
+     * 获取推荐的替代音色（支持更多情感）
+     */
+    fun getRecommendedAlternativeVoice(currentVoiceType: String?): List<String> {
+        // 推荐支持完整情感的音色
+        val recommendedVoices = listOf(
+            "zh_female_gaolengyujie_emo_v2_mars_bigtts",  // 高冷御姐（多情感）
+            "zh_female_roumeinvyou_emo_v2_mars_bigtts",   // 柔美女友（多情感）
+            "zh_male_yangguangqingnian_emo_v2_mars_bigtts", // 阳光青年（多情感）
+            "zh_male_ruyayichen_emo_v2_mars_bigtts"       // 儒雅男友（多情感）
+        )
+
+        // 如果当前音色已经是推荐的，返回空
+        if (currentVoiceType in recommendedVoices) {
+            return emptyList()
+        }
+
+        return recommendedVoices
     }
 }

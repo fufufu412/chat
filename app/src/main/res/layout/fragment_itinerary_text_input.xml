@@ -1,87 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 文本输入Fragment - Material 3 现代化设计 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp">
 
-    <LinearLayout
+    <!-- 输入卡片 -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        app:cardBackgroundColor="@color/surface"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="1dp"
+        app:strokeColor="@android:color/transparent">
 
-        <!-- Text Input Card -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_card"
+            android:layout_height="match_parent"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="20dp">
 
-            <!-- 标题行：行程描述 + 麦克风按钮 -->
+            <!-- 标题行 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_edit"
+                    app:tint="@color/primary" />
+
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
                     android:text="行程描述"
                     android:textColor="@color/text_primary"
-                    android:textSize="15sp" />
+                    android:textSize="16sp" />
 
-                <!-- 麦克风按钮 - 长按录音 -->
-                <FrameLayout
+                <!-- 语音输入按钮 -->
+                <com.google.android.material.card.MaterialCardView
                     android:id="@+id/btnVoiceInput"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_voice_button"
+                    app:cardBackgroundColor="@color/surface_variant"
+                    app:cardCornerRadius="20dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="@android:color/transparent"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
                         android:id="@+id/iconMic"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:layout_gravity="center"
                         android:contentDescription="语音输入"
                         android:src="@drawable/ic_mic"
                         app:tint="@color/primary" />
 
-                    <!-- 录音动画指示器 -->
                     <ImageView
                         android:id="@+id/iconRecording"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:layout_gravity="center"
                         android:contentDescription="正在录音"
                         android:src="@drawable/ic_mic"
                         android:visibility="gone"
                         app:tint="@color/error" />
 
-                </FrameLayout>
+                </com.google.android.material.card.MaterialCardView>
 
             </LinearLayout>
 
-            <!-- 输入框提示 -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:fontFamily="sans-serif"
-                android:text="长按右侧麦克风语音输入，或直接打字描述"
-                android:textColor="@color/text_hint"
-                android:textSize="12sp" />
-
+            <!-- 输入框 -->
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/textInputLayout"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="16dp"
                 android:layout_weight="1"
                 app:boxBackgroundMode="outline"
                 app:boxCornerRadiusBottomEnd="12dp"
@@ -89,6 +94,7 @@
                 app:boxCornerRadiusTopEnd="12dp"
                 app:boxCornerRadiusTopStart="12dp"
                 app:boxStrokeColor="@color/input_border"
+                app:boxStrokeWidth="1dp"
                 app:boxStrokeWidthFocused="1.5dp"
                 app:hintTextColor="@color/text_hint">
 
@@ -97,38 +103,39 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="top"
-                    android:hint="上午9点公司开会，10点结束。\n下午2点拜访客户张总。\n5点回家接孩子。"
                     android:inputType="textMultiLine"
+                    android:lineSpacingMultiplier="1.4"
                     android:maxLength="1000"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
-                    android:lineSpacingMultiplier="1.3" />
+                    android:padding="16dp" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
         </LinearLayout>
 
-        <!-- Create Button -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnParse"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="16dp"
-            android:text="解析并创建行程"
-            android:textSize="15sp"
-            android:textAllCaps="false"
-            app:backgroundTint="@color/primary"
-            app:cornerRadius="16dp"
-            app:rippleColor="@color/primary_light" />
+    </com.google.android.material.card.MaterialCardView>
 
-    </LinearLayout>
+    <!-- 创建按钮 -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnParse"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginBottom="16dp"
+        android:text="解析并创建行程"
+        android:textAllCaps="false"
+        android:textSize="15sp"
+        android:fontFamily="sans-serif-medium"
+        app:backgroundTint="@color/primary"
+        app:cornerRadius="14dp"
+        app:rippleColor="@color/primary_light" />
 
-    <!-- 语音录制浮层 - 使用 Compose -->
+    <!-- 语音录制浮层 -->
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/voiceRecordingComposeView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-</FrameLayout>
+</LinearLayout>

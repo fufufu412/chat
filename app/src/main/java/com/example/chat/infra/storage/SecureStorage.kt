@@ -280,13 +280,19 @@ class SecureStorage @Inject constructor(
         const val VOICE_YUNZHOU = "zh_male_yunzhou_jupiter_bigtts"
         const val VOICE_XIAOTIAN = "zh_male_xiaotian_jupiter_bigtts"
 
-        // TTS 音色列表 (Moon版本 - 用于设置页TTS配置):
+        // TTS 音色列表 (Moon版本 - 情感支持有限):
         // zh_female_linjianvhai_moon_bigtts - 邻家女孩，通用场景
-        // zh_female_gaolengyujie_moon_bigtts - 高冷御姐，角色扮演
+        // zh_female_gaolengyujie_moon_bigtts - 高冷御姐，角色扮演（仅支持 neutral, coldness）
         // zh_female_meilinvyou_moon_bigtts - 魅力女友，角色扮演
         const val TTS_VOICE_LINJIANNVHAI = "zh_female_linjianvhai_moon_bigtts"
         const val TTS_VOICE_GAOLENGYUJIE = "zh_female_gaolengyujie_moon_bigtts"
         const val TTS_VOICE_MEILINYYOU = "zh_female_meilinvyou_moon_bigtts"
+
+        // TTS 音色列表 (emo_v2 多情感版本 - 支持完整情感):
+        // zh_female_gaolengyujie_emo_v2_mars_bigtts - 高冷御姐（多情感），支持 happy, sad, angry, surprised, fear, hate, excited, coldness, neutral
+        // zh_female_roumeinvyou_emo_v2_mars_bigtts - 柔美女友（多情感），支持 happy, sad, angry, surprised, fear, hate, excited, coldness, neutral
+        const val TTS_VOICE_GAOLENGYUJIE_EMO = "zh_female_gaolengyujie_emo_v2_mars_bigtts"
+        const val TTS_VOICE_ROUMEINVYOU_EMO = "zh_female_roumeinvyou_emo_v2_mars_bigtts"
 
         private const val KEY_API_KEY = "api_key"
         private const val KEY_AUTH_TOKEN = "auth_token"

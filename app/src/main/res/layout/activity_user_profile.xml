@@ -115,13 +115,15 @@
     </LinearLayout>
 
     <!-- Save Button -->
-    <com.google.android.material.button.MaterialButton
+    <ImageButton
         android:id="@+id/btnSave"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginTop="24dp"
-        android:text="保存"
-        app:backgroundTint="@color/miku_primary" />
+        android:background="@drawable/miku_button_primary"
+        android:contentDescription="保存"
+        android:src="@drawable/ic_check"
+        app:tint="@color/miku_white" />
 
 </LinearLayout>

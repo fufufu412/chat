@@ -33,7 +33,14 @@
       "Bash(./gradlew kaptDebugKotlin --info)",
       "Bash(./gradlew compileDebugKotlin)",
       "Bash(./gradlew kaptDebugKotlin --stacktrace)",
-      "Bash(claude mcp:*)"
+      "Bash(claude mcp:*)",
+      "Bash(./gradlew :app:test --tests \"*PromptTemplateEngine*\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"*PromptTemplateEngine*\")",
+      "mcp__MiniMax__web_search",
+      "Bash(./gradlew :app:dependencies --configuration releaseRuntimeClasspath)",
+      "mcp__plugin_everything-claude-code_github__search_code",
+      "mcp__plugin_everything-claude-code_exa__web_search_exa",
+      "mcp__plugin_everything-claude-code_exa__web_fetch_exa"
     ]
   },
   "enabledMcpjsonServers": [

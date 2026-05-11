@@ -61,6 +61,7 @@ interface ResponseGenerator {
         tokensUsed: Int,
         toolCallSummary: String?,
         responseSummary: String?,
+        roundType: String = "INITIAL_CALL",
         roundIndex: Int = 0,
         toolCalls: List<ResponseToolCall>? = null,
         requestBody: String? = null,
@@ -226,6 +227,7 @@ class DefaultResponseGenerator @Inject constructor(
         tokensUsed: Int,
         toolCallSummary: String?,
         responseSummary: String?,
+        roundType: String,
         roundIndex: Int,
         toolCalls: List<ResponseToolCall>?,
         requestBody: String?,
@@ -246,6 +248,7 @@ class DefaultResponseGenerator @Inject constructor(
             tokensUsed = tokensUsed,
             toolCalls = toolCalls,
             responseSummary = responseSummary,
+            roundType = roundType,
             roundIndex = roundIndex
         )
     }
@@ -316,7 +319,8 @@ class DefaultResponseGenerator @Inject constructor(
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
                     toolCalls = executedTools.toList(), responseSummary = initialResponseSummary,
                     requestBody = strategyResult.requestBody,
-                    responseBody = strategyResult.responseBody
+                    responseBody = strategyResult.responseBody,
+                    roundType = "INITIAL_CALL"
                 ))
 
                 val toolResultResponse = toolExecutionHandler.generateWithToolResults(
@@ -341,7 +345,8 @@ class DefaultResponseGenerator @Inject constructor(
                     tokensUsed = response.metadata.tokensUsed, processingTimeMs = initialGenerateTimeMs,
                     toolCalls = executedTools.toList(), responseSummary = initialResponseSummary,
                     requestBody = strategyResult.requestBody,
-                    responseBody = strategyResult.responseBody
+                    responseBody = strategyResult.responseBody,
+                    roundType = "INITIAL_CALL"
                 ))
                 val toolResultText = buildString {
                     append("工具执行结果:\n")
@@ -441,7 +446,7 @@ class DefaultResponseGenerator @Inject constructor(
         if (roundLogCollector.logs.isNotEmpty()) {
             Log.d("ResponseGenerator", "保存多轮日志...")
             for (roundLog in roundLogCollector.logs) {
-                Log.d("ResponseGenerator", "保存第 ${roundLog.roundIndex} 轮日志")
+                Log.d("ResponseGenerator", "保存第 ${roundLog.roundIndex} 轮日志, type=${roundLog.roundType}")
                 chatLogger.saveCompleteLog(
                     messageId = messageId,
                     requestUrl = roundLog.requestBody?.let { strategyResult.requestUrl } ?: "",
@@ -455,6 +460,7 @@ class DefaultResponseGenerator @Inject constructor(
                     tokensUsed = roundLog.tokensUsed,
                     toolCalls = roundLog.toolCalls,
                     responseSummary = roundLog.responseSummary,
+                    roundType = roundLog.roundType,
                     roundIndex = roundLog.roundIndex
                 )
             }
@@ -478,6 +484,13 @@ class DefaultResponseGenerator @Inject constructor(
                 else -> null
             }
 
+            // 根据意图类型确定 roundType
+            val roundType = when (request.intent.intent) {
+                IntentType.IMAGE_GENERATE -> "IMAGE_GENERATION"
+                IntentType.MCP_INVOKE, IntentType.LOCAL_TOOL_CALL -> "INITIAL_CALL"
+                else -> "INITIAL_CALL"
+            }
+
             Log.d("ResponseGenerator", "单轮日志详情:")
             Log.d("ResponseGenerator", "  responseStatusCode: $responseStatusCode")
             Log.d("ResponseGenerator", "  responseSummary: ${responseSummary?.take(50)}")
@@ -486,6 +499,7 @@ class DefaultResponseGenerator @Inject constructor(
             Log.d("ResponseGenerator", "  modelUsed: ${strategyResult.modelUsed}")
             Log.d("ResponseGenerator", "  tokensUsed: ${strategyResult.tokensUsed}")
             Log.d("ResponseGenerator", "  intentType: ${request.intent.intent}")
+            Log.d("ResponseGenerator", "  roundType: $roundType")
 
             Log.d("ResponseGenerator", "调用 chatLogger.saveCompleteLog...")
             chatLogger.saveCompleteLog(
@@ -501,6 +515,7 @@ class DefaultResponseGenerator @Inject constructor(
                 tokensUsed = strategyResult.tokensUsed,
                 toolCalls = toolCallsToLog,
                 responseSummary = responseSummary,
+                roundType = roundType,
                 roundIndex = 0
             )
             Log.d("ResponseGenerator", "chatLogger.saveCompleteLog 调用完成")

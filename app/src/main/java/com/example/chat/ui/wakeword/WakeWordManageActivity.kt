@@ -4,12 +4,9 @@ import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.CompoundButton
-import android.widget.RadioButton
-import android.widget.SeekBar
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -20,12 +17,13 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.databinding.ActivityWakeWordManageBinding
 import com.example.chat.databinding.DialogWakeWordConfigBinding
-import com.example.chat.databinding.ItemWakeWordDialogBinding
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter
 
 /**
  * 唤醒词管理界面
@@ -43,6 +41,7 @@ class WakeWordManageActivity : AppCompatActivity() {
 
     private var wakeWordConfigs = mutableListOf<WakeWordConfig>()
     private var roles = listOf<BotRole>()
+    private lateinit var adapter: WakeWordListAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +49,7 @@ class WakeWordManageActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         setupToolbar()
+        setupRecyclerView()
         loadData()
         setupListeners()
     }
@@ -60,16 +60,51 @@ class WakeWordManageActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupRecyclerView() {
+        adapter = WakeWordListAdapter(
+            roles = roles,
+            onEditClick = { config -> showAddDialog(config) },
+            onDeleteClick = { config -> showDeleteConfirmDialog(config) },
+            onToggleEnabled = { config, enabled -> toggleEnabled(config, enabled) }
+        )
+        binding.recyclerView.apply {
+            layoutManager = LinearLayoutManager(this@WakeWordManageActivity)
+            this.adapter = this@WakeWordManageActivity.adapter
+        }
+
+        // 点击空白处关闭滑动展开的项
+        binding.recyclerView.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
+                if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+                    this@WakeWordManageActivity.adapter.closeCurrentSwiped()
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent) {}
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+    }
+
     private fun loadData() {
         lifecycleScope.launch {
             // 加载角色列表
             roles = roleManager.listRoles()
 
+            // 更新适配器的角色列表
+            adapter = WakeWordListAdapter(
+                roles = roles,
+                onEditClick = { config -> showAddDialog(config) },
+                onDeleteClick = { config -> showDeleteConfirmDialog(config) },
+                onToggleEnabled = { config, enabled -> toggleEnabled(config, enabled) }
+            )
+            binding.recyclerView.adapter = adapter
+
             // 加载唤醒词配置
             wakeWordConfigs.clear()
             wakeWordConfigs.addAll(secureStorage.getWakeWordConfigs())
 
-            updateRecyclerView()
+            adapter.submitList(wakeWordConfigs.toList())
         }
     }
 
@@ -79,15 +114,23 @@ class WakeWordManageActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateRecyclerView() {
-        binding.recyclerView.apply {
-            layoutManager = LinearLayoutManager(this@WakeWordManageActivity)
-            adapter = WakeWordAdapter()
+    /**
+     * 显示删除确认弹窗
+     */
+    private fun showDeleteConfirmDialog(config: WakeWordConfig) {
+        ModernDialogHelper.showConfirmDialog(
+            context = this,
+            title = "删除唤醒词",
+            message = "确定要删除「${config.keyword}」吗？",
+            confirmText = "删除",
+            cancelText = "取消"
+        ) {
+            deleteConfig(config)
         }
     }
 
     /**
-     * 显示添加唤醒词弹窗
+     * 显示添加/编辑唤醒词弹窗
      */
     private fun showAddDialog(editConfig: WakeWordConfig? = null) {
         val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet)
@@ -190,7 +233,7 @@ class WakeWordManageActivity : AppCompatActivity() {
         }
 
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
-        updateRecyclerView()
+        adapter.submitList(wakeWordConfigs.toList())
 
         // 如果有启用的配置，自动启动语音助手服务
         val hasEnabled = wakeWordConfigs.any { it.enabled }
@@ -205,7 +248,7 @@ class WakeWordManageActivity : AppCompatActivity() {
     private fun deleteConfig(config: WakeWordConfig) {
         wakeWordConfigs.remove(config)
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
-        updateRecyclerView()
+        adapter.submitList(wakeWordConfigs.toList())
 
         // 如果没有启用的配置，停止服务
         val hasEnabled = wakeWordConfigs.any { it.enabled }
@@ -222,6 +265,7 @@ class WakeWordManageActivity : AppCompatActivity() {
         if (index >= 0) {
             wakeWordConfigs[index] = config.copy(enabled = enabled)
             secureStorage.storeWakeWordConfigs(wakeWordConfigs)
+            adapter.submitList(wakeWordConfigs.toList())
         }
 
         // 根据是否有启用的配置来启动/停止服务
@@ -245,71 +289,5 @@ class WakeWordManageActivity : AppCompatActivity() {
             action = VoiceAssistantService.ACTION_STOP
         }
         startService(intent)
-    }
-
-    /**
-     * 唤醒词列表适配器
-     */
-    inner class WakeWordAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<WakeWordViewHolder>() {
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WakeWordViewHolder {
-            val binding = ItemWakeWordDialogBinding.inflate(
-                LayoutInflater.from(parent.context),
-                parent,
-                false
-            )
-            return WakeWordViewHolder(binding)
-        }
-
-        override fun onBindViewHolder(holder: WakeWordViewHolder, position: Int) {
-            holder.bind(wakeWordConfigs[position])
-        }
-
-        override fun getItemCount(): Int = wakeWordConfigs.size
-    }
-
-    inner class WakeWordViewHolder(
-        private val binding: ItemWakeWordDialogBinding
-    ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
-
-        fun bind(config: WakeWordConfig) {
-            binding.textKeyword.text = config.keyword
-            binding.textRoleName.text = config.roleName
-            binding.switchEnabled.isChecked = config.enabled
-
-            // 显示音色
-            if (config.voiceId != null) {
-                val voiceName = when (config.voiceId) {
-                    SecureStorage.VOICE_VV -> "VV (活泼女声)"
-                    SecureStorage.VOICE_XIAOHE -> "小荷 (甜美女声)"
-                    SecureStorage.VOICE_YUNZHOU -> "云舟 (沉稳男声)"
-                    SecureStorage.VOICE_XIAOTIAN -> "小天 (磁性男声)"
-                    else -> null
-                }
-                if (voiceName != null) {
-                    binding.textVoiceName.text = voiceName
-                    binding.textVoiceName.visibility = View.VISIBLE
-                } else {
-                    binding.textVoiceName.visibility = View.GONE
-                }
-            } else {
-                binding.textVoiceName.visibility = View.GONE
-            }
-
-            // 开关监听
-            binding.switchEnabled.setOnCheckedChangeListener { _: CompoundButton, isChecked: Boolean ->
-                toggleEnabled(config, isChecked)
-            }
-
-            // 编辑按钮
-            binding.btnEdit.setOnClickListener {
-                showAddDialog(config)
-            }
-
-            // 删除按钮
-            binding.btnDelete.setOnClickListener {
-                deleteConfig(config)
-            }
-        }
     }
 }

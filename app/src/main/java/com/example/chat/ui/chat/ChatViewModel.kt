@@ -12,6 +12,8 @@ import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.tts.TTSParams
+import com.example.chat.infra.tts.TtsEmotionMapper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -425,16 +427,35 @@ class ChatViewModel @Inject constructor(
                 )
             }
 
-            // TTS 播放
+            // 先更新 Bot 情绪状态，确保 TTS 使用最新的情绪参数
+            updateBotEmotionState()
+
+            // TTS 播放（带情感参数）
             if (preferencesStorage.ttsEnabled && response is Response.TextResponse) {
-                mediaController.speak(response.text)
+                val botEmotionState = _uiState.value.botEmotionState
+                val voiceType = preferencesStorage.ttsVoiceName
+                // 将 BotMood 转换为 EmotionType
+                val emotionType = when (botEmotionState.mood) {
+                    com.example.chat.core.emotion.model.BotMood.HAPPY -> com.example.chat.core.emotion.model.EmotionType.JOY
+                    com.example.chat.core.emotion.model.BotMood.ANGRY -> com.example.chat.core.emotion.model.EmotionType.ANGER
+                    com.example.chat.core.emotion.model.BotMood.SAD -> com.example.chat.core.emotion.model.EmotionType.SADNESS
+                    com.example.chat.core.emotion.model.BotMood.ANXIOUS -> com.example.chat.core.emotion.model.EmotionType.ANXIETY
+                    com.example.chat.core.emotion.model.BotMood.LONELY -> com.example.chat.core.emotion.model.EmotionType.LONELINESS
+                    com.example.chat.core.emotion.model.BotMood.CONFUSED -> com.example.chat.core.emotion.model.EmotionType.CONFUSION
+                    com.example.chat.core.emotion.model.BotMood.NEUTRAL -> com.example.chat.core.emotion.model.EmotionType.NEUTRAL
+                }
+                val emotion = TtsEmotionMapper.mapEmotion(emotionType, voiceType)
+                val ttsParams = TTSParams(
+                    voiceName = voiceType,
+                    emotion = emotion,
+                    emotionScale = 4  // 默认情感强度
+                )
+                Log.d(TAG, "TTS with emotion: mood=${botEmotionState.mood}, mappedEmotion=$emotion, voice=$voiceType")
+                mediaController.speak(response.text, ttsParams)
             }
 
             // 自动发送表情包
             handleAutoEmoji(response, sessionId)
-
-            // 更新 Bot 情绪状态
-            updateBotEmotionState()
         }.onFailure { error ->
             Log.e(TAG, "Failed to process bot response", error)
             _uiState.update {

@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
+import com.example.chat.ui.calendar.adapter.ReminderListAdapter
 import com.example.chat.infra.notification.ReminderScheduler
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.CalendarEventEntity

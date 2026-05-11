@@ -156,7 +156,8 @@ data class RoundLogEntry(
     val toolCalls: List<ResponseToolCall>?,
     val responseSummary: String?,  // Extracted text summary from response
     val requestBody: String? = null,  // Full request body
-    val responseBody: String? = null  // Full response body
+    val responseBody: String? = null,  // Full response body
+    val roundType: String = "INITIAL_CALL"  // Type of this round for UI display
 )
 
 /**

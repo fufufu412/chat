@@ -2,29 +2,30 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
     android:orientation="vertical"
-    android:padding="8dp"
-    android:background="@color/pixel_dark_surface"
-    android:layout_marginVertical="2dp">
+    android:paddingHorizontal="20dp"
+    android:paddingVertical="12dp">
 
     <TextView
         android:id="@+id/textToolName"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="monospace"
+        android:fontFamily="sans-serif-medium"
         android:text="tool_name"
-        android:textColor="@color/pixel_cyan"
-        android:textSize="10sp" />
+        android:textColor="@color/primary"
+        android:textSize="15sp" />
 
     <TextView
         android:id="@+id/textToolDescription"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:fontFamily="monospace"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
         android:maxLines="2"
         android:text="Tool description"
-        android:textColor="@color/pixel_gray"
-        android:textSize="8sp" />
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp" />
 
 </LinearLayout>

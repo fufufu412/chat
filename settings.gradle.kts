@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "ChatApp"
 include(":app")
+include(":annotations")
+include(":ksp-processor")

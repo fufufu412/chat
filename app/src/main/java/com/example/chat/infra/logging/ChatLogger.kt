@@ -66,6 +66,7 @@ class ChatLogger @Inject constructor(
         tokensUsed: Int,
         toolCalls: List<ResponseToolCall>? = null,
         responseSummary: String? = null,
+        roundType: String = "INITIAL_CALL",
         roundIndex: Int = 0
     ) {
         Log.d(TAG, "========== saveCompleteLog called ==========")
@@ -75,6 +76,7 @@ class ChatLogger @Inject constructor(
         Log.d(TAG, "modelUsed: $modelUsed")
         Log.d(TAG, "tokensUsed: $tokensUsed")
         Log.d(TAG, "processingTimeMs: $processingTimeMs")
+        Log.d(TAG, "roundType: $roundType")
         Log.d(TAG, "roundIndex: $roundIndex")
 
         scope.launch {
@@ -104,6 +106,7 @@ class ChatLogger @Inject constructor(
                     messageId = messageId,
                     timestamp = System.currentTimeMillis(),
                     roundIndex = roundIndex,
+                    roundType = roundType,
                     requestUrl = requestUrl,
                     requestMethod = requestMethod,
                     requestBody = processedRequestBody,
@@ -122,7 +125,7 @@ class ChatLogger @Inject constructor(
 
                 Log.d(TAG, "准备插入数据库...")
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "✅ Log saved: messageId=$messageId, round=$roundIndex, status=$responseStatusCode")
+                Log.d(TAG, "✅ Log saved: messageId=$messageId, round=$roundIndex, type=$roundType, status=$responseStatusCode")
                 Log.d(TAG, "   Original request size: ${requestBody?.length ?: 0} bytes")
                 Log.d(TAG, "   Processed request size: ${processedRequestBody?.length ?: 0} bytes")
                 Log.d(TAG, "   Original response size: ${responseBody?.length ?: 0} bytes")
@@ -344,6 +347,7 @@ class ChatLogger @Inject constructor(
         tokensUsed: Int,
         toolCalls: List<ResponseToolCall>? = null,
         responseSummary: String? = null,
+        roundType: String = "INITIAL_CALL",
         roundIndex: Int,
         previousLogId: String? = null
     ) {
@@ -360,6 +364,7 @@ class ChatLogger @Inject constructor(
             tokensUsed = tokensUsed,
             toolCalls = toolCalls,
             responseSummary = responseSummary,
+            roundType = roundType,
             roundIndex = roundIndex
         )
     }

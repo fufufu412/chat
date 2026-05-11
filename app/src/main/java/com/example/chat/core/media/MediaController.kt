@@ -2,6 +2,7 @@ package com.example.chat.core.media
 
 import android.util.Log
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.tts.TTSParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -122,11 +123,11 @@ class MediaController @Inject constructor(
     /**
      * 播放语音
      */
-    fun speak(text: String) {
+    fun speak(text: String, params: TTSParams = TTSParams()) {
         mediaManager.stopSpeaking()
         // 使用默认参数调用
         kotlinx.coroutines.GlobalScope.launch {
-            mediaManager.speak(text)
+            mediaManager.speak(text, params)
         }
     }
 

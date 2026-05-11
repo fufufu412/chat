@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@color/surface"
+    android:background="@drawable/bg_bottom_sheet"
     android:padding="20dp">
 
     <!-- 标题 -->
@@ -15,7 +15,7 @@
         android:layout_height="wrap_content"
         android:text="添加唤醒词"
         android:textSize="18sp"
-        android:textStyle="bold"
+        android:fontFamily="sans-serif-medium"
         android:textColor="@color/text_primary"
         android:gravity="center" />
 
@@ -23,13 +23,14 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="20dp"
         android:hint="唤醒词"
         app:boxBackgroundMode="outline"
-        app:boxCornerRadiusTopStart="8dp"
-        app:boxCornerRadiusTopEnd="8dp"
-        app:boxCornerRadiusBottomStart="8dp"
-        app:boxCornerRadiusBottomEnd="8dp">
+        app:boxCornerRadiusTopStart="12dp"
+        app:boxCornerRadiusTopEnd="12dp"
+        app:boxCornerRadiusBottomStart="12dp"
+        app:boxCornerRadiusBottomEnd="12dp"
+        app:boxStrokeColor="@color/primary">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/editKeyword"
@@ -40,12 +41,11 @@
             android:text="嗨小美" />
     </com.google.android.material.textfield.TextInputLayout>
 
-    <!-- 提示 -->
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="建议使用 2-4 个字的唤醒词，如「嗨小美」、「小助手」"
+        android:text="建议使用 2-4 个字，如「嗨小美」"
         android:textSize="12sp"
         android:textColor="@color/text_hint" />
 
@@ -61,7 +61,7 @@
     <Spinner
         android:id="@+id/spinnerRole"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
         android:background="@drawable/miku_spinner_dropdown_bg"
         android:padding="12dp" />
@@ -84,32 +84,32 @@
         <RadioButton
             android:id="@+id/radioVoiceDefault"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="使用角色默认音色"
             android:checked="true" />
 
         <RadioButton
             android:id="@+id/radioVoiceVv"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="VV - 活泼灵动的女声" />
 
         <RadioButton
             android:id="@+id/radioVoiceXiaohe"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="小荷 - 甜美活泼的女声（台湾口音）" />
+            android:layout_height="40dp"
+            android:text="小荷 - 甜美女声（台湾口音）" />
 
         <RadioButton
             android:id="@+id/radioVoiceYunzhou"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="云舟 - 清爽沉稳的男声" />
 
         <RadioButton
             android:id="@+id/radioVoiceXiaotian"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="小天 - 清爽磁性的男声" />
     </RadioGroup>
 
@@ -133,7 +133,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="灵敏度越高，唤醒词越容易被检测到，但也可能增加误唤醒"
+        android:text="灵敏度越高越容易被检测，但也可能增加误唤醒"
         android:textSize="12sp"
         android:textColor="@color/text_hint" />
 
@@ -141,30 +141,35 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:gravity="end">
+        android:layout_marginTop="24dp"
+        android:orientation="horizontal">
 
-        <TextView
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCancel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:padding="12dp"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="8dp"
             android:text="取消"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="15sp"
+            app:backgroundTint="@android:color/transparent"
+            app:strokeColor="@color/text_hint"
+            app:strokeWidth="1dp"
+            app:cornerRadius="12dp"
+            android:textColor="@color/text_secondary" />
 
-        <TextView
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:background="?attr/selectableItemBackground"
-            android:padding="12dp"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:text="保存"
-            android:textColor="@color/primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textSize="15sp"
+            app:backgroundTint="@color/primary"
+            app:cornerRadius="12dp"
+            android:textColor="@color/white" />
+
     </LinearLayout>
 
 </LinearLayout>

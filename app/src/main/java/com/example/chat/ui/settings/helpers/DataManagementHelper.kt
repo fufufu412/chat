@@ -1,0 +1,125 @@
+package com.example.chat.ui.settings.helpers
+
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.example.chat.R
+import com.example.chat.core.role.RoleManager
+import com.example.chat.infra.storage.ChatDatabase
+import com.example.chat.infra.storage.MessageDao
+import com.example.chat.infra.storage.SessionDao
+import com.example.chat.infra.storage.SessionEntity
+import com.example.chat.ui.components.ModernDialogHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * 数据管理 Helper
+ * 负责管理数据清除操作
+ */
+class DataManagementHelper(
+    private val activity: AppCompatActivity,
+    private val chatDatabase: ChatDatabase,
+    private val messageDao: MessageDao,
+    private val sessionDao: SessionDao,
+    private val roleManager: RoleManager
+) {
+    /**
+     * 显示清除聊天记录弹窗
+     */
+    fun showClearChatDialog() {
+        activity.lifecycleScope.launch {
+            val sessions = sessionDao.getAllSessions()
+            sessions.collect { sessionList ->
+                if (sessionList.isEmpty()) {
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            showToast("没有聊天记录可清除")
+                        }
+                    }
+                } else {
+                    // Group sessions by role and get role names
+                    val sessionItems = sessionList.mapNotNull { session ->
+                        val role = roleManager.getRole(session.roleId ?: "default")
+                        SessionItem(
+                            session = session,
+                            roleName = role?.name ?: "未知角色"
+                        )
+                    }
+
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            showClearChatSelectionDialog(sessionItems)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 显示清除日志弹窗
+     */
+    fun showClearLogsDialog() {
+        ModernDialogHelper.showConfirmDialog(
+            context = activity,
+            title = "清除日志",
+            message = "确定要清除所有 HTTP 请求日志吗？此操作不可撤销。",
+            confirmText = "清除"
+        ) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                chatDatabase.messageLogDao().deleteAllLogs()
+                showToast("已清除所有日志")
+            }
+        }
+    }
+
+    // ==================== 私有方法 ====================
+
+    private fun showClearChatSelectionDialog(sessionItems: List<SessionItem>) {
+        if (activity.isFinishing || activity.isDestroyed) return
+
+        if (sessionItems.isEmpty()) {
+            showToast("没有聊天记录可清除")
+            return
+        }
+
+        val items = sessionItems.map { "${it.roleName} (${it.session.title ?: "默认会话"})" }.toTypedArray()
+
+        ModernDialogHelper.showListDialog(
+            context = activity,
+            title = "选择要清除的聊天",
+            items = items
+        ) { which ->
+            val selected = sessionItems[which]
+            showConfirmClearChat(selected)
+        }
+    }
+
+    private fun showConfirmClearChat(item: SessionItem) {
+        if (activity.isFinishing || activity.isDestroyed) return
+
+        ModernDialogHelper.showConfirmDialog(
+            context = activity,
+            title = "确认清除",
+            message = "确定要清除与「${item.roleName}」的聊天记录吗？此操作不可撤销。",
+            confirmText = "清除"
+        ) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                messageDao.deleteMessagesBySession(item.session.id)
+                showToast("已清除与「${item.roleName}」的聊天记录")
+            }
+        }
+    }
+
+    private fun showToast(message: String) {
+        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 会话项数据类
+     */
+    private data class SessionItem(
+        val session: SessionEntity,
+        val roleName: String
+    )
+}

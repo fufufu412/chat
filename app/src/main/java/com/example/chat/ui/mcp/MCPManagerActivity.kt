@@ -1,15 +1,8 @@
 package com.example.chat.ui.mcp
 
-import android.os.Build
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.RadioGroup
-import android.widget.TextView
-import androidx.annotation.RequiresApi
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -21,11 +14,10 @@ import com.example.chat.core.protocol.MCPTool
 import com.example.chat.core.protocol.TransportType
 import com.example.chat.databinding.ActivityMcpManagerBinding
 import com.example.chat.databinding.ItemMcpServerBinding
-import com.google.android.material.chip.Chip
+import com.example.chat.ui.components.ModernDialogHelper
 import com.google.android.material.snackbar.Snackbar
 import com.google.gson.Gson
 import com.google.gson.JsonObject
-import com.google.gson.JsonPrimitive
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -41,12 +33,10 @@ class MCPManagerActivity : AppCompatActivity() {
 
     private val serverAdapter = MCPServerAdapter()
 
-    @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMcpManagerBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        hideStatusBar()
 
         setupToolbar()
         setupUI()
@@ -54,15 +44,6 @@ class MCPManagerActivity : AppCompatActivity() {
 
         // Load saved servers
         loadServers()
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun hideStatusBar() {
-        window.insetsController?.let { controller ->
-            controller.hide(android.view.WindowInsets.Type.statusBars())
-            controller.systemBarsBehavior =
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
     }
 
     private fun setupToolbar() {
@@ -77,6 +58,15 @@ class MCPManagerActivity : AppCompatActivity() {
         binding.recyclerServers.apply {
             layoutManager = LinearLayoutManager(this@MCPManagerActivity)
             adapter = serverAdapter
+
+            // 滚动时关闭滑开的项
+            addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: androidx.recyclerview.widget.RecyclerView, newState: Int) {
+                    if (newState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_DRAGGING) {
+                        serverAdapter.closeCurrentSwiped()
+                    }
+                }
+            })
         }
 
         binding.btnAddServer.setOnClickListener {
@@ -86,13 +76,26 @@ class MCPManagerActivity : AppCompatActivity() {
         // Hide Connect All and Disconnect All buttons - not needed in one-time connection model
         binding.btnConnectAll.visibility = View.GONE
         binding.btnDisconnectAll.visibility = View.GONE
+
+        // 点击任意位置关闭滑开的编辑/删除按钮
+        binding.coordinatorLayout.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+                if (serverAdapter.hasSwipedItem()) {
+                    serverAdapter.closeCurrentSwiped()
+                    true  // 消费事件，防止触发其他点击
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
     }
 
     private fun observeState() {
         lifecycleScope.launch {
             mcpManager.servers.collectLatest { servers ->
                 serverAdapter.submitList(servers)
-                updateServerCount(servers.size)
             }
         }
 
@@ -117,35 +120,29 @@ class MCPManagerActivity : AppCompatActivity() {
         ).saveMCPServers(servers)
     }
 
-    private fun updateServerCount(count: Int) {
-        binding.textServerCount.text = "服务器数量: $count"
-    }
-
     private fun showAddServerDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_add_mcp_server, null)
-        val editName = dialogView.findViewById<EditText>(R.id.editServerName)
-        val editUrl = dialogView.findViewById<EditText>(R.id.editServerUrl)
-        val editToken = dialogView.findViewById<EditText>(R.id.editAuthToken)
-        val radioGroup = dialogView.findViewById<RadioGroup>(R.id.radioGroupTransport)
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("添加 MCP 服务器")
-            .setView(dialogView)
-            .setPositiveButton("添加") { _, _ ->
-                val name = editName.text.toString().trim()
-                val url = editUrl.text.toString().trim()
-                val token = editToken.text.toString().trim().takeIf { it.isNotEmpty() }
-                val transportType = when (radioGroup.checkedRadioButtonId) {
-                    R.id.radioHttpStreamable -> TransportType.HTTP_STREAMABLE
-                    R.id.radioHttpSSE -> TransportType.HTTP_SSE
-                    else -> TransportType.HTTP_STREAMABLE
-                }
+        ModernDialogHelper.showMcpServerDialog(
+            context = this,
+            title = "添加 MCP 服务器",
+            onConfirm = { name, url, transportType, token ->
                 if (name.isNotBlank() && url.isNotBlank()) {
                     addServer(name, url, transportType, token)
                 }
             }
-            .setNegativeButton("取消", null)
-            .show()
+        )
+    }
+
+    private fun showEditServerDialog(server: MCPServerConfig) {
+        ModernDialogHelper.showMcpServerEditDialog(
+            context = this,
+            title = "编辑 MCP 服务器",
+            server = server,
+            onConfirm = { name, url, transportType, token ->
+                if (name.isNotBlank() && url.isNotBlank()) {
+                    updateServer(server.id, name, url, transportType, token)
+                }
+            }
+        )
     }
 
     private fun addServer(name: String, url: String, transportType: TransportType = TransportType.HTTP_STREAMABLE, authToken: String? = null) {
@@ -155,25 +152,36 @@ class MCPManagerActivity : AppCompatActivity() {
             transportType = transportType,
             authToken = authToken,
             enabled = true,
-            tools = emptyList()  // Tools will be fetched on demand
+            tools = emptyList()
         )
         mcpManager.addServer(server)
         saveServers()
-        // No auto-connect - user will click "Test & Fetch Tools" when ready
+    }
+
+    private fun updateServer(serverId: String, name: String, url: String, transportType: TransportType, authToken: String?) {
+        val currentServer = mcpManager.servers.value.find { it.id == serverId }
+        if (currentServer != null) {
+            val updatedServer = currentServer.copy(
+                name = name,
+                url = url,
+                transportType = transportType,
+                authToken = authToken
+            )
+            mcpManager.removeServer(serverId)
+            mcpManager.addServer(updatedServer)
+            saveServers()
+        }
     }
 
     /**
      * One-time connection to test and fetch tools from MCP server
-     * Tools are saved to database after successful fetch
      */
     private suspend fun testAndFetchTools(server: MCPServerConfig) {
-        // Show connecting state
         mcpManager.updateConnectionState(server.id, ConnectionState.Connecting)
 
         val result = mcpManager.connectAndFetchTools(server.id)
 
         if (result.success) {
-            // Update server config with fetched tools and save
             val updatedServer = mcpManager.servers.value.find { it.id == server.id }
             if (updatedServer != null) {
                 mcpManager.updateServerWithTools(server.id, updatedServer.tools)
@@ -202,13 +210,13 @@ class MCPManagerActivity : AppCompatActivity() {
     }
 
     /**
-     * MCP Server adapter
+     * MCP Server adapter with swipe gesture support
      */
     inner class MCPServerAdapter : androidx.recyclerview.widget.RecyclerView.Adapter<MCPServerAdapter.ViewHolder>() {
 
         private var servers: List<MCPServerConfig> = emptyList()
         private var connectionStates: Map<String, ConnectionState> = emptyMap()
-        private val expandedItems = mutableSetOf<String>()
+        private var currentSwipedHolder: ViewHolder? = null
 
         fun submitList(newServers: List<MCPServerConfig>) {
             servers = newServers
@@ -218,6 +226,24 @@ class MCPManagerActivity : AppCompatActivity() {
         fun updateConnectionStates(states: Map<String, ConnectionState>) {
             connectionStates = states
             notifyDataSetChanged()
+        }
+
+        fun closeCurrentSwiped() {
+            currentSwipedHolder?.resetSwipe()
+            currentSwipedHolder = null
+        }
+
+        fun hasSwipedItem(): Boolean = currentSwipedHolder != null
+
+        fun setSwipedHolder(holder: ViewHolder) {
+            if (currentSwipedHolder != null && currentSwipedHolder != holder) {
+                currentSwipedHolder?.resetSwipe()
+            }
+            currentSwipedHolder = holder
+        }
+
+        fun clearSwipedHolder() {
+            currentSwipedHolder = null
         }
 
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): ViewHolder {
@@ -237,7 +263,17 @@ class MCPManagerActivity : AppCompatActivity() {
             private val binding: ItemMcpServerBinding
         ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
 
+            private val swipeThreshold: Float
+            private var isSwipedOpen = false
+            private var currentServer: MCPServerConfig? = null
+
+            init {
+                val density = itemView.context.resources.displayMetrics.density
+                swipeThreshold = 112f * density  // 56dp * 2 = 112dp for edit + delete buttons
+            }
+
             fun bind(server: MCPServerConfig) {
+                currentServer = server
                 binding.textServerName.text = server.name
                 binding.textServerUrl.text = server.url
 
@@ -248,7 +284,7 @@ class MCPManagerActivity : AppCompatActivity() {
                     state is ConnectionState.Connecting -> "连接中..."
                     state is ConnectionState.Error -> "错误: ${state.message}"
                     toolCount > 0 -> "已保存 $toolCount 个工具"
-                    else -> "未获取工具 (点击测试连接)"
+                    else -> "未获取工具"
                 }
                 binding.textConnectionStatus.setTextColor(
                     when (state) {
@@ -258,67 +294,145 @@ class MCPManagerActivity : AppCompatActivity() {
                     }
                 )
 
-                // Expand/Collapse state
-                val isExpanded = expandedItems.contains(server.id)
-                binding.layoutToolsContainer.visibility = if (isExpanded) View.VISIBLE else View.GONE
-                binding.iconExpand.rotation = if (isExpanded) 180f else 0f
+                resetSwipeInternal()
+                setupSwipeGesture()
 
-                // Header click - toggle expand/collapse
-                binding.layoutServerHeader.setOnClickListener {
-                    if (expandedItems.contains(server.id)) {
-                        expandedItems.remove(server.id)
-                        binding.layoutToolsContainer.visibility = View.GONE
-                        binding.iconExpand.animate().rotation(0f).setDuration(200).start()
-                    } else {
-                        expandedItems.add(server.id)
-                        binding.layoutToolsContainer.visibility = View.VISIBLE
-                        binding.iconExpand.animate().rotation(180f).setDuration(200).start()
+                // 编辑按钮
+                binding.btnEdit.setOnClickListener {
+                    resetSwipe()
+                    showEditServerDialog(server)
+                }
+
+                // 删除按钮
+                binding.btnDelete.setOnClickListener {
+                    resetSwipe()
+                    ModernDialogHelper.showConfirmDialog(
+                        context = this@MCPManagerActivity,
+                        title = "删除服务器",
+                        message = "确定要删除 ${server.name} 吗？",
+                        confirmText = "删除",
+                        cancelText = "取消"
+                    ) {
+                        deleteServer(server.id)
                     }
                 }
 
+                // 连接按钮
                 binding.btnConnect.setOnClickListener {
                     lifecycleScope.launch {
                         testAndFetchTools(server)
                     }
                 }
-                binding.btnConnect.text = "连接"
+            }
 
-                binding.btnDelete.setOnClickListener {
-                    AlertDialog.Builder(this@MCPManagerActivity, R.style.PixelDialog)
-                        .setTitle("删除服务器")
-                        .setMessage("确定要删除 ${server.name} 吗？")
-                        .setPositiveButton("删除") { _, _ ->
-                            deleteServer(server.id)
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                }
+            private fun setupSwipeGesture() {
+                var startX = 0f
+                var lastX = 0f
+                var isDragging = false
 
-                // Show tools from server config (persisted tools, not dependent on connection)
-                binding.chipGroupTools.removeAllViews()
-                if (server.tools.isNotEmpty()) {
-                    server.tools.forEach { tool ->
-                        val chip = Chip(this@MCPManagerActivity).apply {
-                            text = tool.name
-                            isCheckable = false
-                            setOnClickListener {
-                                showToolDetailDialog(tool)
-                            }
-                            setOnLongClickListener {
-                                Snackbar.make(binding.root, tool.description, Snackbar.LENGTH_SHORT).show()
-                                true
-                            }
+                binding.foregroundContent.setOnTouchListener { view, event ->
+                    when (event.action) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            startX = event.rawX
+                            lastX = event.rawX
+                            isDragging = false
+                            true
                         }
-                        binding.chipGroupTools.addView(chip)
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val deltaX = event.rawX - lastX
+                            val newTranslation = binding.foregroundContent.translationX + deltaX
+
+                            if (newTranslation <= 0 && newTranslation >= -swipeThreshold) {
+                                binding.foregroundContent.translationX = newTranslation
+                            }
+
+                            if (Math.abs(event.rawX - startX) > 10) {
+                                isDragging = true
+                            }
+                            lastX = event.rawX
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            val currentTranslation = binding.foregroundContent.translationX
+
+                            when {
+                                currentTranslation < -swipeThreshold / 4 -> {
+                                    binding.foregroundContent.animate()
+                                        .translationX(-swipeThreshold)
+                                        .setDuration(150)
+                                        .start()
+                                    isSwipedOpen = true
+                                    setSwipedHolder(this)
+                                }
+                                else -> {
+                                    resetSwipe()
+                                }
+                            }
+
+                            if (!isDragging) {
+                                if (isSwipedOpen) {
+                                    resetSwipe()
+                                } else {
+                                    currentServer?.let { server ->
+                                        if (server.tools.isNotEmpty()) {
+                                            showServerToolsDialog(server)
+                                        }
+                                    }
+                                }
+                                view.performClick()
+                            }
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            if (binding.foregroundContent.translationX < -swipeThreshold / 4) {
+                                binding.foregroundContent.animate()
+                                    .translationX(-swipeThreshold)
+                                    .setDuration(150)
+                                    .start()
+                                isSwipedOpen = true
+                                setSwipedHolder(this)
+                            } else {
+                                resetSwipe()
+                            }
+                            true
+                        }
+                        else -> false
                     }
                 }
-                binding.chipGroupTools.visibility = if (server.tools.isNotEmpty()) View.VISIBLE else View.GONE
+            }
+
+            private fun resetSwipeInternal() {
+                binding.foregroundContent.translationX = 0f
+                isSwipedOpen = false
+            }
+
+            fun resetSwipe() {
+                binding.foregroundContent.animate()
+                    .translationX(0f)
+                    .setDuration(150)
+                    .start()
+                isSwipedOpen = false
+                clearSwipedHolder()
             }
         }
     }
 
     /**
-     * Show detailed information about a tool in a dialog
+     * 显示服务器工具列表弹窗
+     */
+    private fun showServerToolsDialog(server: MCPServerConfig) {
+        ModernDialogHelper.showMcpToolsDialog(
+            context = this,
+            serverName = server.name,
+            tools = server.tools,
+            onToolClick = { tool ->
+                showToolDetailDialog(tool)
+            }
+        )
+    }
+
+    /**
+     * Show detailed information about a tool in a bottom sheet dialog
      */
     private fun showToolDetailDialog(tool: MCPTool) {
         val inputSchemaStr = try {
@@ -333,24 +447,14 @@ class MCPManagerActivity : AppCompatActivity() {
             tool.outputSchema.toString()
         }
 
-        val dialogView = layoutInflater.inflate(R.layout.dialog_tool_detail, null)
-        val textName = dialogView.findViewById<TextView>(R.id.textToolName)
-        val textId = dialogView.findViewById<TextView>(R.id.textToolId)
-        val textDesc = dialogView.findViewById<TextView>(R.id.textToolDescription)
-        val textInputSchema = dialogView.findViewById<TextView>(R.id.textInputSchema)
-        val textOutputSchema = dialogView.findViewById<TextView>(R.id.textOutputSchema)
-
-        textName.text = tool.name
-        textId.text = tool.id
-        textDesc.text = tool.description
-        textInputSchema.text = formatJson(inputSchemaStr)
-        textOutputSchema.text = formatJson(outputSchemaStr)
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setTitle("工具详情")
-            .setView(dialogView)
-            .setPositiveButton("确定", null)
-            .show()
+        ModernDialogHelper.showToolDetailDialog(
+            context = this,
+            toolName = tool.name,
+            toolId = tool.id,
+            toolDescription = tool.description,
+            inputSchema = formatJson(inputSchemaStr),
+            outputSchema = formatJson(outputSchemaStr)
+        )
     }
 
     /**

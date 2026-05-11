@@ -5,7 +5,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#fdfdfd">
+    android:background="@color/miku_bg">
 
     <!-- Main Content: LinearLayout for vertical arrangement -->
     <LinearLayout
@@ -19,7 +19,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="24dp"
-            android:background="#fdfdfd"
+            android:background="@color/miku_bg"
             android:paddingHorizontal="16dp">
 
             <!-- 返回按钮（左侧） -->
@@ -577,7 +577,7 @@
         tools:visibility="visible" />
 
     <!-- 灵动岛组件 - 现代玻璃态设计 -->
-    <com.example.chat.ui.chat.LiveIslandView
+    <com.example.chat.ui.chat.widget.LiveIslandView
         android:id="@+id/liveIsland"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -591,7 +591,7 @@
         android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#fdfdfd"
+        android:background="@color/miku_bg"
         android:visibility="visible">
 
         <LinearLayout

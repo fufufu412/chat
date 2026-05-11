@@ -1,141 +1,137 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 可左滑显示操作按钮的MCP服务器列表项 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/miku_surface_rounded_bg"
-    android:orientation="vertical"
-    android:padding="12dp"
-    android:layout_marginVertical="4dp">
+    android:layout_marginBottom="1dp">
 
-    <!-- Server Header - Clickable for expand/collapse -->
+    <!-- 背景操作按钮层 -->
     <LinearLayout
-        android:id="@+id/layoutServerHeader"
+        android:id="@+id/backgroundActions"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:orientation="horizontal">
+
+        <!-- 编辑按钮 -->
+        <FrameLayout
+            android:id="@+id/btnEdit"
+            android:layout_width="56dp"
+            android:layout_height="match_parent"
+            android:background="@color/primary"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="编辑"
+                android:src="@drawable/ic_edit"
+                android:tint="@color/white" />
+        </FrameLayout>
+
+        <!-- 删除按钮 -->
+        <FrameLayout
+            android:id="@+id/btnDelete"
+            android:layout_width="56dp"
+            android:layout_height="match_parent"
+            android:background="@color/error"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:contentDescription="删除"
+                android:src="@drawable/ic_delete"
+                android:tint="@color/white" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 前景内容层（可滑动） -->
+    <LinearLayout
+        android:id="@+id/foregroundContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:background="?attr/selectableItemBackground"
-        android:padding="4dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
+
+        <!-- 服务器图标 -->
+        <ImageView
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/settings_icon_bg_green"
+            android:padding="6dp"
+            android:src="@drawable/ic_mcp"
+            app:tint="@color/primary" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/textServerName"
-                android:layout_width="wrap_content"
+            <!-- 服务器名称 + 工具数量 -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="Server Name"
-                android:textColor="@color/miku_primary_dark"
-                android:textSize="15sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/textServerName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Server Name"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/textConnectionStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFamily="sans-serif"
+                    android:text="未连接"
+                    android:textColor="@color/text_hint"
+                    android:textSize="12sp" />
+
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/textServerUrl"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif"
+                android:maxLines="1"
                 android:text="https://..."
-                android:textColor="@color/miku_text_secondary"
-                android:textSize="12sp" />
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
         </LinearLayout>
 
-        <!-- Expand/Collapse Arrow -->
-        <ImageView
-            android:id="@+id/iconExpand"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginEnd="8dp"
-            android:src="@drawable/ic_expand_more"
-            android:rotation="0"
-            app:tint="@color/miku_text_secondary"
-            tools:ignore="ContentDescription" />
-
+        <!-- 刷新按钮 - 垂直居中 -->
         <ImageButton
-            android:id="@+id/btnDelete"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/miku_button_secondary"
-            android:contentDescription="Delete"
-            android:padding="8dp"
-            android:src="@drawable/ic_clear"
-            app:tint="@color/morandi_error" />
-    </LinearLayout>
-
-    <!-- Connection Status -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/textConnectionStatus"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="sans-serif"
-            android:text="未连接"
-            android:textColor="@color/pixel_gray"
-            android:textSize="12sp" />
-
-        <TextView
             android:id="@+id/btnConnect"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minWidth="80dp"
-            android:gravity="center"
-            android:text="连接"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:background="@color/miku_primary"
-            android:paddingHorizontal="16dp" />
-
-        <TextView
-            android:id="@+id/btnDisconnect"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:minWidth="80dp"
-            android:gravity="center"
-            android:text="断开"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:background="@color/pixel_gray"
-            android:paddingHorizontal="16dp"
-            android:visibility="gone" />
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="连接"
+            android:padding="4dp"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/primary" />
 
     </LinearLayout>
 
-    <!-- Expandable Tools Section -->
-    <LinearLayout
-        android:id="@+id/layoutToolsContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="8dp"
-            android:background="@color/pixel_gray"
-            android:alpha="0.3" />
-
-        <!-- Tools Chips -->
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipGroupTools"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:visibility="gone" />
-
-    </LinearLayout>
-
-</LinearLayout>
+</FrameLayout>

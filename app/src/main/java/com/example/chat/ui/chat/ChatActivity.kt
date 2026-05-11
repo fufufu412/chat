@@ -48,6 +48,11 @@ import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
+import com.example.chat.ui.chat.adapter.ChatMessageAdapter
+import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
+import com.example.chat.ui.chat.emoji.EmojiSticker
+import com.example.chat.ui.chat.emoji.EmojiStickerLoader
+import com.example.chat.ui.chat.widget.LiveIslandView
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -241,14 +246,21 @@ class ChatActivity : AppCompatActivity() {
 
             // 如果展开菜单或表情包选择器可见，检查点击位置
             if (expandMenu.isVisible || emojiPicker.isVisible) {
-                val touchY = ev.y
-                val inputArea = binding.inputAreaContainer
-                val inputTop = inputArea.top
+                // 获取菜单容器的位置
+                val menuLocation = intArrayOf(0, 0)
+                if (expandMenu.isVisible) {
+                    expandMenu.getLocationOnScreen(menuLocation)
+                } else if (emojiPicker.isVisible) {
+                    emojiPicker.getLocationOnScreen(menuLocation)
+                }
 
-                android.util.Log.d("ChatActivity", "dispatchTouchEvent: touchY=$touchY, inputTop=$inputTop")
+                val menuTop = menuLocation[1]
+                val touchY = ev.rawY
 
-                // 如果点击在输入区域之上（空白区域），收起菜单
-                if (touchY < inputTop) {
+                android.util.Log.d("ChatActivity", "dispatchTouchEvent: touchY=$touchY, menuTop=$menuTop")
+
+                // 如果点击在菜单容器之上（空白区域），收起菜单
+                if (touchY < menuTop) {
                     hideExpandMenu()
                     hideEmojiPicker()
                 }
@@ -346,8 +358,7 @@ class ChatActivity : AppCompatActivity() {
         // Setup Compose voice recording overlay
         setupVoiceRecordingCompose()
 
-        // 设置根布局触摸监听器，点击外部区域关闭菜单栏
-        setupRootTouchListener()
+        // 设置根布局触摸监听器已移除，使用 dispatchTouchEvent 统一处理
 
         // Voice button - press and hold to record
         binding.btnVoice.setOnTouchListener { _, event ->
@@ -628,28 +639,6 @@ class ChatActivity : AppCompatActivity() {
         val hasImage = pendingImageUri != null
         binding.btnSend.isEnabled = hasText || hasImage
         binding.btnSend.alpha = if (hasText || hasImage) 1f else 0.5f
-    }
-
-    /**
-     * 设置根布局触摸监听器，点击外部区域关闭菜单栏
-     */
-    private fun setupRootTouchListener() {
-        binding.rootContainer.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_DOWN) {
-                // 如果菜单栏展开，点击任意位置关闭
-                if (isExpandMenuVisible) {
-                    hideExpandMenu()
-                    true
-                } else if (isEmojiPickerVisible) {
-                    hideEmojiPicker()
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        }
     }
 
     private fun sendMessage() {
@@ -1217,7 +1206,7 @@ class ChatActivity : AppCompatActivity() {
         val currentVoice = secureStorage.getRoleRealtimeVoice(role.id)
         val currentIndex = voices.indexOfFirst { it.first == currentVoice }.coerceAtLeast(0)
 
-        com.example.chat.ui.settings.ModernDialogHelper.showListDialog(
+        com.example.chat.ui.components.ModernDialogHelper.showListDialog(
             context = this,
             title = "「${role.name}」的语音音色",
             items = voices.map { it.second }.toTypedArray(),

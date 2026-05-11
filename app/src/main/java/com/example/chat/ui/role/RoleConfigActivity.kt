@@ -16,6 +16,11 @@ import com.example.chat.databinding.ActivityRoleConfigBinding
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.moments.PublishMomentsActivity
+import com.example.chat.ui.role.tab.MessageFragment
+import com.example.chat.ui.role.tab.ContactsFragment
+import com.example.chat.ui.role.tab.MomentsFragment
+import com.example.chat.ui.role.tab.MeFragment
+import com.example.chat.ui.role.config.RolePersonalityConfigActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File

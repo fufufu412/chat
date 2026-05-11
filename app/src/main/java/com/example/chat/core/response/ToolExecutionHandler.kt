@@ -231,7 +231,8 @@ class ToolExecutionHandler @Inject constructor(
                                 toolCalls = null,
                                 responseSummary = responseSummary,
                                 requestBody = roundRequestBody,
-                                responseBody = roundResponseBody
+                                responseBody = roundResponseBody,
+                                roundType = "FINAL_RESPONSE"
                             )
                             roundLogCollector.addLog(finalRoundLog)
                         }
@@ -330,7 +331,8 @@ class ToolExecutionHandler @Inject constructor(
                             toolCalls = executedTools.toList(),
                             responseSummary = responseSummary,
                             requestBody = roundRequestBody,
-                            responseBody = roundResponseBody
+                            responseBody = roundResponseBody,
+                            roundType = "TOOL_RESULT"
                         )
                         roundLogCollector.addLog(roundLog)
                     }

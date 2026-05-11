@@ -37,7 +37,7 @@ import kotlinx.parcelize.Parcelize
         // 对话示例实体
         ConversationExampleEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -516,6 +516,9 @@ data class MessageLogEntity(
     // Round info (for MCP multi-round tracking)
     // 0 = initial LLM call, 1+ = subsequent tool-result rounds
     @ColumnInfo(name = "roundIndex") val roundIndex: Int = 0,
+
+    // Round type - identifies the operation type for this round
+    @ColumnInfo(name = "roundType") val roundType: String = "INITIAL_CALL",
 
     // Request info (minimal - URL and method only)
     @ColumnInfo(name = "requestUrl") val requestUrl: String,

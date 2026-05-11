@@ -199,6 +199,22 @@ class SherpaSpeakerService @Inject constructor(
         saveRegisteredSpeakers()
     }
 
+    override fun updateSpeakerName(userId: String, newName: String) {
+        Log.i(TAG, "更新说话人名称: userId=$userId, newName=$newName")
+
+        val currentList = _registeredSpeakers.value.toMutableList()
+        val index = currentList.indexOfFirst { it.userId == userId }
+        if (index >= 0) {
+            val oldProfile = currentList[index]
+            currentList[index] = oldProfile.copy(name = newName)
+            _registeredSpeakers.value = currentList
+            saveRegisteredSpeakers()
+            Log.i(TAG, "说话人名称更新成功")
+        } else {
+            Log.w(TAG, "未找到说话人: $userId")
+        }
+    }
+
     override fun verifySpeaker(embedding: FloatArray, userId: String?): SpeakerVerifyResult {
         val speakers = _registeredSpeakers.value
 

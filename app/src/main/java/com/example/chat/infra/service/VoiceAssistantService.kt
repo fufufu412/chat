@@ -25,7 +25,7 @@ import com.example.chat.core.wakeword.WakeWordState
 import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.ui.chat.ChatActivity
-import com.example.chat.ui.wakeword.FloatingChatManager
+import com.example.chat.ui.floating.FloatingChatManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean

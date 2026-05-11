@@ -29,7 +29,7 @@ import com.example.chat.infra.scheduler.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TaskRuleEntity
 import com.example.chat.infra.storage.TriggerType
-import com.example.chat.ui.settings.ModernDialogHelper
+import com.example.chat.ui.components.ModernDialogHelper
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -263,7 +263,6 @@ class TaskRuleListActivity : AppCompatActivity() {
             if (roles.isNotEmpty()) {
                 updateRoleDisplay(dialogBinding, roles[0])
             }
-            dialogBinding.editPromptTemplate.setText("请查询{{city}}现在的天气情况...")
         }
 
         updateTimeDisplay(dialogBinding)

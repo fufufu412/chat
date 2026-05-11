@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 紧凑卡片背景 - 精致简约风格 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 阴影层 - 增强层级感 -->
-    <item android:bottom="2dp" android:left="1dp" android:right="1dp">
+    <!-- 微阴影层 -->
+    <item android:bottom="1dp" android:left="0.5dp" android:right="0.5dp">
         <shape android:shape="rectangle">
-            <corners android:radius="20dp"/>
-            <solid android:color="#15000000"/>
+            <corners android:radius="12dp"/>
+            <solid android:color="#10000000"/>
         </shape>
     </item>
-    <!-- 主背景 - 纯白卡片 -->
-    <item android:top="1dp">
+    <!-- 主背景 -->
+    <item android:top="0.5dp">
         <shape android:shape="rectangle">
-            <corners android:radius="20dp"/>
+            <corners android:radius="12dp"/>
             <solid android:color="@color/surface"/>
         </shape>
     </item>

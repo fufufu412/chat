@@ -151,7 +151,11 @@ class DefaultMediaManager @Inject constructor(
         }
 
         val voiceName = params.voiceName ?: preferencesStorage.ttsVoiceName
-        val result = ttsService.speak(text, TTSParams(voiceName = voiceName))
+        val result = ttsService.speak(text, TTSParams(
+            voiceName = voiceName,
+            emotion = params.emotion,
+            emotionScale = params.emotionScale
+        ))
 
         if (result.isFailure) {
             Log.e(TAG, "TTS speak failed: ${result.exceptionOrNull()?.message}")

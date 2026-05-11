@@ -21,13 +21,14 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.ui.calendar.RoleSelectorDialog
+import com.example.chat.ui.components.RoleSelectorDialog
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter
 
 /**
  * 悬浮窗风格的唤醒词管理器

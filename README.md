@@ -323,59 +323,61 @@ com.example.chat/
 │       └── DailyItineraryGeneratorWorker # 每日行程生成Worker
 │
 └── ui/                          # UI层
+    ├── aiitinerary/             # AI每日行程生成
+    │   └── AIDailyItineraryActivity # AI每日行程管理界面
+    │
     ├── calendar/                # 日历与提醒管理
     │   ├── CalendarActivity       # 日历主界面
-    │   ├── ItineraryActivity      # 行程管理
-    │   ├── AIDailyItineraryActivity # AI每日行程生成
     │   ├── ReminderManagementActivity # 提醒管理
-    │   ├── ItineraryViewModel     # 行程ViewModel
-    │   ├── CalendarMonthPagerAdapter # 日历月视图适配器
-    │   ├── DaysAdapter            # 日期适配器
-    │   ├── DayItem                # 日期项
-    │   ├── ReminderListAdapter    # 提醒列表适配器
-    │   ├── WheelTimePicker       # 滚轮时间选择器
-    │   └── RoleSelectorDialog     # 角色选择对话框
+    │   ├── adapter/               # 适配器子目录
+    │   │   ├── CalendarMonthPagerAdapter # 月份滑动适配器
+    │   │   ├── DaysAdapter        # 日期网格适配器
+    │   │   └── ReminderListAdapter # 提醒列表适配器
+    │   ├── model/                 # 数据模型子目录
+    │   │   └── DayItem            # 日期数据模型
+    │   └── widget/                # 自定义组件子目录
+    │       └── WheelTimePicker   # 滚轮时间选择器
     │
     ├── chat/                    # 聊天界面
     │   ├── ChatActivity           # 主聊天界面
     │   ├── ChatViewModel          # 聊天ViewModel
     │   ├── ChatUiState            # 聊天UI状态
     │   ├── ChatUiEvent            # 聊天UI事件
-    │   ├── ChatMessageAdapter     # 消息适配器
-    │   ├── ChatUiMessage          # UI消息模型
-    │   ├── LiveIslandView         # 灵动岛视图（iOS风格）
-    │   ├── EmojiSticker           # 表情贴纸模型
-    │   ├── EmojiStickerAdapter    # 表情贴纸适配器
-    │   ├── SplashActivity         # 启动页
-    │   └── VoiceRecordingOverlay  # 语音录制覆盖层
-    │
-    ├── voicecall/               # 实时语音通话
-    │   └── VoiceCallActivity      # 语音通话界面（类似豆包打电话）
-    │
-    ├── wakeword/                # 唤醒词管理界面
-    │   ├── WakeWordManageActivity  # 唤醒词管理
-    │   ├── WakeWordFloatingManager # 悬浮窗式唤醒词管理
-    │   ├── FloatingChatManager    # 悬浮聊天管理器
-    │   ├── FloatingAIPanelManager # 悬浮AI面板管理器
-    │   ├── FloatingChatUiState    # 悬浮聊天UI状态
-    │   ├── FloatingChatAnimations # 悬浮聊天动画
-    │   ├── ImagePickerManager     # 图片选择管理
-    │   ├── MinimizedViewManager   # 最小化视图管理
-    │   ├── ScreenCaptureAuthActivity # 屏幕捕获授权
-    │   ├── ScreenShareManager     # 屏幕分享管理
-    │   ├── SidebarManager         # 侧边栏管理
-    │   ├── SidebarAdapter        # 侧边栏适配器
-    │   ├── TimelineManager        # 时间线管理
-    │   ├── TimelineAdapter       # 时间线适配器
-    │   ├── TimelineItem          # 时间线项
-    │   ├── DeviceControlAuthActivity # 设备控制授权
-    │   └── VoiceInputManager     # 语音输入管理
+    │   ├── adapter/               # 适配器子目录
+    │   │   ├── ChatMessageAdapter # 消息适配器（多类型支持）
+    │   │   └── EmojiStickerAdapter # 表情包适配器
+    │   ├── emoji/                 # 表情贴纸子目录
+    │   │   └── EmojiSticker       # 表情包数据模型与加载器
+    │   └── widget/                # 自定义组件子目录
+    │       └── LiveIslandView    # 灵动岛视图
     │
     ├── components/              # 通用UI组件
-    │   ├── CameraManager          # 相机管理器
-    │   ├── ViewExtensions         # 视图扩展（动画等）
+    │   ├── ModernDialogHelper     # 现代化弹窗工具类
+    │   ├── RoleSelectorDialog    # 角色选择器弹窗
     │   ├── AuthDialogHelper       # 授权对话框助手
-    │   └── VoiceRecordingOverlay  # 语音录制覆盖层（Compose）
+    │   ├── CameraManager          # 相机管理器
+    │   ├── VoiceRecordingOverlay  # 语音录制浮层（Compose）
+    │   └── ViewExtensions         # 视图动画扩展
+    │
+    ├── floating/                 # 悬浮窗聊天（完整功能模块）
+    │   ├── FloatingChatManager   # 悬浮窗生命周期与消息处理
+    │   ├── FloatingAIPanelManager # AI执行面板（终端风格）
+    │   ├── FloatingChatUiState    # UI状态
+    │   ├── FloatingChatAnimations # 动画工具
+    │   ├── ImagePickerManager     # 图片选择管理
+    │   ├── MinimizedViewManager   # 最小化视图（头像气泡）
+    │   ├── ScreenShareManager     # 屏幕共享管理
+    │   ├── SidebarManager         # 侧边栏管理
+    │   ├── VoiceInputManager      # 语音输入管理
+    │   ├── TimelineItem           # 时间线项数据模型
+    │   ├── TimelineAdapter        # 时间线适配器
+    │   ├── SidebarAdapter         # 侧边栏适配器
+    │   ├── ScreenCaptureAuthActivity # 屏幕捕获授权
+    │   └── DeviceControlAuthActivity # 设备控制授权
+    │
+    ├── itinerary/                # 行程管理（独立界面）
+    │   ├── ItineraryActivity      # 行程管理主界面（支持文本/文件/历史三种模式）
+    │   └── ItineraryViewModel     # 行程ViewModel
     │
     ├── log/                     # 日志查看
     │   ├── MessageLogActivity     # 消息日志界面
@@ -397,32 +399,49 @@ com.example.chat/
     │   ├── CommentsAdapter        # 评论适配器
     │   └── MomentsModels         # 朋友圈数据模型
     │
-    ├── official/                # 公众号聊天
-    │   ├── OfficialAccountChatActivity # 公众号聊天界面
-    │   ├── NewsService            # 新闻服务
-    │   └── NewsData               # 新闻数据模型
+    ├── official/                # 公众号功能（按类型分组）
+    │   ├── fitness/              # 运动健康公众号
+    │   │   ├── FitnessAccountChatActivity # 运动健康聊天界面
+    │   │   ├── FitnessService     # 运动数据服务（步数传感器）
+    │   │   └── FitnessData        # 运动数据结构
+    │   └── news/                 # 新闻公众号
+    │       ├── OfficialAccountChatActivity # 新闻聊天界面
+    │       └── NewsService        # 新闻服务
     │
-    ├── role/                    # 角色配置
-    │   ├── RoleConfigActivity     # 角色配置界面
-    │   ├── RolePersonalityConfigActivity # 角色人格配置
-    │   ├── ReferenceImageAdapter  # 参考图适配器
-    │   └── RoleListAdapter        # 角色列表适配器
+    ├── role/                    # 角色配置（按功能分组）
+    │   ├── RoleConfigActivity     # 角色配置主界面
+    │   ├── common/               # 公共组件
+    │   │   ├── ContactListItem   # 联系人列表项模型
+    │   │   ├── ContactsAdapter    # 联系人列表适配器
+    │   │   └── SidebarView        # 侧边栏快速索引视图
+    │   ├── config/               # 配置相关
+    │   │   └── RolePersonalityConfigActivity # 角色人格配置（底部弹窗）
+    │   │   └── ReferenceImageAdapter # 参考图适配器
+    │   └── tab/                  # Tab页面
+    │       ├── ContactsFragment   # 联系人Tab
+    │       ├── MeFragment         # "我" Tab
+    │       ├── MessageFragment    # 消息Tab
+    │       └── MomentsFragment    # 朋友圈Tab
     │
-    ├── settings/                # 设置页面
+    ├── settings/                # 设置页面（按功能分组）
     │   ├── SettingsActivity       # 设置主界面
-    │   ├── DeviceInfoActivity     # 设备信息
-    │   ├── InstalledAppsActivity  # 已安装应用
-    │   ├── InstalledAppAdapter   # 已安装应用适配器
-    │   ├── ProviderAdapter        # LLM Provider适配器
-    │   ├── EntityListFragment     # 知识图谱实体
-    │   ├── FactListFragment       # 事实列表
-    │   ├── RelationListFragment   # 关系列表
-    │   ├── ModernDialogHelper     # 现代风格对话框助手
-    │   └── RoleSelectorDialog     # 角色选择对话框
+    │   ├── device/               # 设备相关
+    │   │   ├── DeviceInfoActivity # 设备信息
+    │   │   ├── InstalledAppsActivity # 已安装应用
+    │   │   └── InstalledAppAdapter   # 应用列表适配器
+    │   └── helpers/              # 设置辅助类
+    │       ├── ProviderAdapter    # AI Provider适配器
+    │       ├── VoiceConfigHelper  # 语音配置管理
+    │       ├── ModelConfigHelper   # 模型配置管理
+    │       ├── DataManagementHelper # 数据管理
+    │       └── SettingsHelper     # 其他设置
     │
     ├── speaker/                 # 说话人管理
     │   ├── SpeakerRegistrationActivity # 说话人注册
     │   └── SpeakerAdapter        # 说话人适配器
+    │
+    ├── splash/                  # 启动页
+    │   └── SplashActivity         # 启动页（初始化所有服务）
     │
     ├── task/                    # 任务规则
     │   ├── TaskRuleListActivity   # 任务规则列表
@@ -430,6 +449,12 @@ com.example.chat/
     │
     ├── user/                    # 用户资料
     │   └── UserProfileActivity    # 用户资料界面
+    │
+    ├── wakeword/                # 唤醒词管理
+    │   ├── WakeWordManageActivity # 唤醒词管理主界面
+    │   ├── WakeWordFloatingManager # 悬浮窗唤醒词管理
+    │   └── adapter/              # 适配器子目录
+    │       └── WakeWordListAdapter # 唤醒词列表适配器
     │
     └── widget/                  # 自定义组件
         └── MikuOrbView           # 虚拟形象/桌面宠物视图
@@ -998,35 +1023,36 @@ EventEngine 负责行程的同步与管理：
 - 基于 BotEmotionState 的连续参数计算
 - 8种行为状态模板（Normal、Warm、Calm、Playful、Cold、Melancholy、Needy、Protective）
 
-### KnowledgeGraphExtractor（知识图谱提取）
+### FloatingChatManager（悬浮窗聊天管理器）
 
-从对话中提取知识：
-- 实体识别
-- 关系抽取
-- 事实存储
-- 别名与标签管理
+悬浮窗聊天的核心管理模块：
+- 管理悬浮窗生命周期（显示/最小化/关闭）
+- 复用 ChatCoordinator 处理消息流程
+- 复用 MediaManager 处理 ASR/TTS
+- 协调多个子管理器（面板、图片、语音、侧边栏）
+
+### ItineraryActivity（行程管理界面）
+
+独立行程管理界面，支持三种输入模式：
+- 文本输入：自然语言描述行程
+- 文件导入：ICS 日历文件
+- 历史行程管理
+
+### SplashActivity（启动页）
+
+应用启动初始化页面：
+- 预加载联系人、表情贴纸、唤醒词模型、定位服务、Prompt Runtime
+- 检查并请求特殊权限（健身运动、精确闹钟、悬浮窗）
+- 使用 CompletableDeferred 实现阻塞式权限请求
+- 支持高德定位和系统定位兜底方案
 
 ### LocalToolCenter（本地工具中心）
 
 统一的 Android 工具访问入口：
 - 安全参数验证
 - 危险操作授权确认
-- 工具方法反射调用
+- 工具方法反射调用（suspend 函数支持）
 - MCP 本地工具注册
-
-### AIAgentItineraryGenerator（AI 自动行程生成）
-
-根据角色设定自动生成每日行程：
-- 调用 LLM 生成符合角色特点的行程
-- 行程解析与校验
-- 自动创建触发器
-
-### WakeWordFloatingManager（唤醒词悬浮管理）
-
-唤醒词管理的 UI 模块：
-- Dialog 方式实现
-- 角色绑定、语音选择、灵敏度调节
-- 自动启动/停止语音助手服务
 
 ## 许可证
 

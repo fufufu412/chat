@@ -57,6 +57,10 @@ dependencies {
     // Kotlin Standard Library
     implementation(kotlin("stdlib"))
 
+    // Annotations module (for @LogRound)
+    implementation(project(":annotations"))
+    ksp(project(":ksp-processor"))
+
     // Android Core
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -125,6 +129,10 @@ dependencies {
 
     // Gson
     implementation(libs.gson)
+
+    // Gson
+    implementation(libs.gson)
+    // 无需外部模板引擎依赖
 
     // Sherpa-onnx for wake word detection
     implementation(files("libs/sherpa-onnx-1.12.18.aar"))

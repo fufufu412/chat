@@ -16,9 +16,11 @@ import com.example.chat.R
 import com.example.chat.infra.notification.ReminderScheduler
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.CalendarEventEntity
+import com.example.chat.ui.calendar.adapter.CalendarMonthPagerAdapter
+import com.example.chat.ui.calendar.adapter.ReminderListAdapter
+import com.example.chat.ui.calendar.widget.WheelTimePicker
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import dagger.hilt.android.AndroidEntryPoint
@@ -139,7 +141,7 @@ class CalendarActivity : AppCompatActivity() {
         ItemTouchHelper(swipeHandler).attachToRecyclerView(todayRecyclerView)
 
         // FAB to add new reminder
-        findViewById<ExtendedFloatingActionButton>(R.id.fabAddReminder).setOnClickListener {
+        findViewById<ImageButton>(R.id.fabAddReminder).setOnClickListener {
             showAddEventDialog()
         }
     }

@@ -28,7 +28,6 @@ import com.example.chat.core.personality.PersonalityPromptBuilder
 import com.example.chat.core.personality.PersonalityProfileBuilder
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.memory.ContextManager
-import com.example.chat.core.memory.KnowledgeGraphExtractor
 import com.example.chat.core.memory.MemoryApiClient
 import com.example.chat.core.response.DefaultResponseGenerator
 import com.example.chat.core.response.ResponseGenerator
@@ -260,20 +259,6 @@ object AppModule {
     @Provides
     @Singleton
     fun provideSlidingWindowMemory(): SlidingWindowMemory = SlidingWindowMemory()
-
-    @Provides
-    @Singleton
-    fun provideKnowledgeGraphExtractor(
-        entityDao: KnowledgeEntityDao,
-        relationDao: KnowledgeRelationDao,
-        factDao: KnowledgeFactDao,
-        eventDao: KnowledgeEventDao,
-        metaDao: KgSessionMetaDao,
-        preferencesStorage: PreferencesStorage,
-        secureStorage: SecureStorage
-    ): KnowledgeGraphExtractor = KnowledgeGraphExtractor(
-        entityDao, relationDao, factDao, eventDao, metaDao, preferencesStorage, secureStorage
-    )
 
     @Provides
     @Singleton

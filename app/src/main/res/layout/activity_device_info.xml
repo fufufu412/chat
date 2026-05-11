@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#fdfdfd"
+    android:background="@color/miku_bg"
     android:orientation="vertical">
 
     <androidx.appcompat.widget.Toolbar
@@ -45,131 +45,144 @@
                 <TextView
                     android:id="@+id/textDeviceName"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="16dp"
                     android:fontFamily="sans-serif"
                     android:text="设备名称: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 制造商 -->
                 <TextView
                     android:id="@+id/textManufacturer"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="制造商: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 型号 -->
                 <TextView
                     android:id="@+id/textModel"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="型号: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- Android版本 -->
                 <TextView
                     android:id="@+id/textAndroidVersion"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="Android版本: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- SDK版本 -->
                 <TextView
                     android:id="@+id/textSdkVersion"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="SDK版本: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- CPU架构 -->
                 <TextView
                     android:id="@+id/textCpuArch"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="CPU架构: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 总内存 -->
                 <TextView
                     android:id="@+id/textTotalMemory"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="总内存: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 可用内存 -->
                 <TextView
                     android:id="@+id/textAvailableMemory"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="可用内存: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 屏幕分辨率 -->
                 <TextView
                     android:id="@+id/textScreenResolution"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="屏幕分辨率: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 电池电量 -->
                 <TextView
                     android:id="@+id/textBatteryLevel"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="电池电量: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 唯一设备ID -->
                 <TextView
                     android:id="@+id/textUniqueId"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="唯一ID: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- 刷新按钮 -->
-                <Button
+                <ImageButton
                     android:id="@+id/btnRefreshDeviceInfo"
-                    style="@style/PixelButtonSecondary"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="16dp"
-                    android:text="刷新信息" />
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="刷新信息"
+                    android:src="@drawable/ic_refresh"
+                    app:tint="@color/miku_primary" />
 
             </LinearLayout>
 
@@ -217,13 +230,15 @@
                     android:textColor="@color/miku_text_secondary"
                     android:textSize="12sp" />
 
-                <Button
+                <ImageButton
                     android:id="@+id/btnViewInstalledApps"
-                    style="@style/PixelButtonSecondary"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="12dp"
-                    android:text="查看已安装应用" />
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="查看已安装应用"
+                    android:src="@drawable/ic_install"
+                    app:tint="@color/miku_primary" />
 
             </LinearLayout>
 
@@ -249,53 +264,59 @@
                 <TextView
                     android:id="@+id/textNetworkStatus"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="16dp"
                     android:fontFamily="sans-serif"
                     android:text="网络状态: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- WiFi名称 -->
                 <TextView
                     android:id="@+id/textWifiSsid"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="WiFi名称: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- WiFi信号 -->
                 <TextView
                     android:id="@+id/textWifiRssi"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="WiFi信号: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
                 <!-- IP地址 -->
                 <TextView
                     android:id="@+id/textIpAddress"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:fontFamily="sans-serif"
                     android:text="IP地址: 加载中..."
                     android:textColor="@color/miku_text"
-                    android:textSize="14sp" />
+                    android:textSize="14sp"
+                    android:gravity="center_vertical" />
 
-                <Button
+                <ImageButton
                     android:id="@+id/btnRefreshNetworkInfo"
-                    style="@style/PixelButtonSecondary"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="16dp"
-                    android:text="刷新网络信息" />
+                    android:background="@drawable/miku_button_secondary"
+                    android:contentDescription="刷新网络信息"
+                    android:src="@drawable/ic_refresh"
+                    app:tint="@color/miku_primary" />
 
             </LinearLayout>
 

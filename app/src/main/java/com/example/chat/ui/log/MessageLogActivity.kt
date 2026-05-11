@@ -29,13 +29,16 @@ class MessageLogActivity : AppCompatActivity() {
     private val _logEntities = MutableStateFlow<List<MessageLogEntity>>(emptyList())
     val logEntitiesFlow: StateFlow<List<MessageLogEntity>> = _logEntities.asStateFlow()
 
-    // 使用单独的 StateFlow 跟踪当前日志索引，这样切换时能正确触发更新
     private val _currentLogIndex = MutableStateFlow(0)
     val currentLogIndexFlow: StateFlow<Int> = _currentLogIndex.asStateFlow()
 
-    // 当前显示的日志
     val currentLog: MessageLogEntity?
         get() = _logEntities.value.getOrNull(_currentLogIndex.value)
+
+    // 滑动检测相关
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private val swipeThreshold = 100f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +49,6 @@ class MessageLogActivity : AppCompatActivity() {
 
             messageId = intent.getStringExtra(EXTRA_MESSAGE_ID) ?: ""
 
-            android.util.Log.d("MessageLogActivity", "========== onCreate ==========")
             android.util.Log.d("MessageLogActivity", "Received messageId: $messageId")
 
             if (messageId.isBlank()) {
@@ -65,12 +67,10 @@ class MessageLogActivity : AppCompatActivity() {
     }
 
     private fun setupUI() {
-        // Setup Toolbar navigation
         binding.toolbar.setNavigationOnClickListener {
             finish()
         }
 
-        // Setup ViewPager with tabs
         val adapter = LogPagerAdapter(this)
         binding.viewPager.adapter = adapter
 
@@ -82,47 +82,43 @@ class MessageLogActivity : AppCompatActivity() {
                 else -> ""
             }
         }.attach()
+    }
 
-        // 设置导航按钮点击事件
-        binding.btnPrevLog.setOnClickListener {
-            showPreviousLog()
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                touchStartX = event.x
+                touchStartY = event.y
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val deltaX = event.x - touchStartX
+                val deltaY = event.y - touchStartY
+
+                // 确保是水平滑动（水平位移大于垂直位移）
+                if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > swipeThreshold) {
+                    if (deltaX > 0) {
+                        // 右滑 -> 上一条
+                        showPreviousLog()
+                    } else {
+                        // 左滑 -> 下一条
+                        showNextLog()
+                    }
+                }
+            }
         }
-        binding.btnNextLog.setOnClickListener {
-            showNextLog()
-        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun loadLog() {
         lifecycleScope.launch {
             try {
-                android.util.Log.d("MessageLogActivity", "========== Loading Log ==========")
-                android.util.Log.d("MessageLogActivity", "MessageId: $messageId")
-
-                // First check if any logs exist at all
-                val totalCount = database.messageLogDao().getLogCount()
-                android.util.Log.d("MessageLogActivity", "Total logs in database: $totalCount")
-
-                // Get recent logs for debugging
-                val recentLogs = database.messageLogDao().getRecentLogs()
-                android.util.Log.d("MessageLogActivity", "Recent logs: ${recentLogs.size}")
-                recentLogs.forEachIndexed { index, log ->
-                    android.util.Log.d("MessageLogActivity", "Recent[$index]: messageId=${log.messageId}, roundIndex=${log.roundIndex}, status=${log.responseStatusCode}")
-                }
-
                 val logs = database.messageLogDao().getLogsByMessage(messageId)
-                android.util.Log.d("MessageLogActivity", "Found ${logs.size} logs for messageId: $messageId")
-
-                // 按 roundIndex 排序，确保图片生成（roundIndex=0）在前
                 val sortedLogs = logs.sortedBy { it.roundIndex }
                 _logEntities.value = sortedLogs
 
                 if (sortedLogs.isNotEmpty()) {
-                    // 默认显示第一条（图片生成）
                     _currentLogIndex.value = 0
                     updateInfoCard(sortedLogs[0])
-                    updateNavigationButtons()
-                } else {
-                    android.util.Log.d("MessageLogActivity", "No log found for messageId: $messageId")
                 }
             } catch (e: Exception) {
                 android.util.Log.e("MessageLogActivity", "Error loading log: ${e.message}", e)
@@ -136,24 +132,27 @@ class MessageLogActivity : AppCompatActivity() {
             val totalLogs = logs.size
             val currentIndex = _currentLogIndex.value
 
-            // 显示轮次信息标签
-            val roundInfo = when (log.roundIndex) {
-                0 -> "图片生成"
-                1 -> "文字回复"
+            // 显示轮次信息
+            val roundInfo = when (log.roundType) {
+                "INITIAL_CALL" -> "初始调用"
+                "TOOL_EXECUTION" -> "工具执行"
+                "TOOL_RESULT" -> "结果处理"
+                "IMAGE_GENERATION" -> "图片生成"
+                "TEXT_RESPONSE" -> "文字回复"
+                "FINAL_RESPONSE" -> "最终响应"
                 else -> "第${log.roundIndex}轮"
             }
             binding.textRoundInfo.text = roundInfo
+            binding.textRoundIndicator.text = "${currentIndex + 1}/$totalLogs"
 
             // 如果有多条日志，显示导航栏
             if (totalLogs > 1) {
                 binding.roundNavigationContainer.visibility = android.view.View.VISIBLE
-                binding.dividerNavigation.visibility = android.view.View.VISIBLE
             } else {
                 binding.roundNavigationContainer.visibility = android.view.View.GONE
-                binding.dividerNavigation.visibility = android.view.View.GONE
             }
 
-            // 更新状态码和图标
+            // 更新状态码
             binding.textStatusCode.text = "${log.responseStatusCode}"
             val isSuccess = log.responseStatusCode == 200
             binding.textStatusCode.setTextColor(
@@ -167,35 +166,11 @@ class MessageLogActivity : AppCompatActivity() {
 
             binding.textModel.text = log.modelUsed ?: "-"
             binding.textProcessingTime.text = "${log.processingTimeMs}ms"
-            binding.textTokens.text = "${log.tokensUsed}"
+            binding.textTokens.text = "${log.tokensUsed} tokens"
             binding.textIntent.text = log.intentType ?: "-"
         } catch (e: Exception) {
             android.util.Log.e("MessageLogActivity", "Error updating info card: ${e.message}", e)
         }
-    }
-
-    private fun updateNavigationButtons() {
-        val logs = _logEntities.value
-        val totalLogs = logs.size
-        val currentIndex = _currentLogIndex.value
-
-        if (totalLogs <= 1) {
-            binding.btnPrevLog.visibility = android.view.View.INVISIBLE
-            binding.btnNextLog.visibility = android.view.View.INVISIBLE
-            return
-        }
-
-        // 显示导航按钮
-        binding.btnPrevLog.visibility = android.view.View.VISIBLE
-        binding.btnNextLog.visibility = android.view.View.VISIBLE
-
-        // 更新按钮状态
-        binding.btnPrevLog.isEnabled = currentIndex > 0
-        binding.btnNextLog.isEnabled = currentIndex < totalLogs - 1
-
-        // 更新按钮透明度（禁用时半透明）
-        binding.btnPrevLog.alpha = if (currentIndex > 0) 1.0f else 0.3f
-        binding.btnNextLog.alpha = if (currentIndex < totalLogs - 1) 1.0f else 0.3f
     }
 
     private fun showPreviousLog() {
@@ -204,7 +179,6 @@ class MessageLogActivity : AppCompatActivity() {
         if (currentIndex > 0) {
             _currentLogIndex.value = currentIndex - 1
             updateInfoCard(logs[currentIndex - 1])
-            updateNavigationButtons()
         }
     }
 
@@ -214,7 +188,6 @@ class MessageLogActivity : AppCompatActivity() {
         if (currentIndex < logs.size - 1) {
             _currentLogIndex.value = currentIndex + 1
             updateInfoCard(logs[currentIndex + 1])
-            updateNavigationButtons()
         }
     }
 

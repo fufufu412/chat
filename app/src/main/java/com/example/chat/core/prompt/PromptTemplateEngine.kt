@@ -7,44 +7,37 @@ import javax.inject.Singleton
 /**
  * Prompt 模板渲染引擎
  *
- * 支持的模板语法：
+ * 支持的模板语法（Handlebars 风格）：
  * 1. 简单变量替换：{{variableName}}
- * 2. 条件渲染：{{#if condition}}...{{/if}}
+ * 2. 条件渲染：{{#if condition}}...{{else}}...{{/if}}
  * 3. 循环渲染：{{#each items}}...{{/each}}
  * 4. 默认值：{{variableName|defaultValue}}
- * 5. 表达式计算：{{=expression}}
+ *
+ * 核心算法：
+ * - 使用深度追踪正确处理嵌套的 {{#if}} 块
+ * - depth 从 1 开始（当前 if 自己算一层）
+ * - 遇到 {{#if}} -> depth++
+ * - 遇到 {{/if}} -> depth--
+ * - depth == 0 时匹配结束
  */
 @Singleton
 class PromptTemplateEngine @Inject constructor() {
 
     companion object {
         private const val TAG = "PromptTemplateEngine"
+        private const val MAX_ITERATIONS = 100
 
-        // 变量匹配正则：{{variableName}}
+        // 正则模式
         private val VARIABLE_PATTERN = Regex("""\{\{(\w+)\}\}""")
-
-        // 带默认值的变量匹配：{{variableName|defaultValue}}
         private val VARIABLE_WITH_DEFAULT_PATTERN = Regex("""\{\{(\w+)\|([^}]*)\}\}""")
-
-        // 条件块匹配：{{#if condition}}...{{/if}}
-        private val IF_PATTERN = Regex("""\{\{#if\s+(\w+)\}\}([\s\S]*?)\{\{/if\}\}""")
-
-        // 循环块匹配：{{#each items}}...{{/each}}
+        private val IF_START_PATTERN = Regex("""\{\{#if\s+(\w+)\}\}""")
         private val EACH_PATTERN = Regex("""\{\{#each\s+(\w+)\}\}([\s\S]*?)\{\{/each\}\}""")
-
-        // 循环内当前项：{{this}} 或 {{.}}
         private val THIS_PATTERN = Regex("""\{\{(this|\.)\}\}""")
-
-        // 表达式匹配：{{=expression}}
         private val EXPRESSION_PATTERN = Regex("""\{\{=(.+?)\}\}""")
     }
 
     /**
      * 渲染模板
-     *
-     * @param template 模板对象
-     * @param context 渲染上下文（变量名 -> 值）
-     * @return 渲染后的字符串
      */
     fun render(template: PromptTemplate, context: Map<String, Any>): RenderResult {
         return render(template.template, context, template.variables)
@@ -52,11 +45,6 @@ class PromptTemplateEngine @Inject constructor() {
 
     /**
      * 渲染模板字符串
-     *
-     * @param templateString 模板字符串
-     * @param context 渲染上下文
-     * @param variableDefinitions 变量定义（可选，用于验证）
-     * @return 渲染结果
      */
     fun render(
         templateString: String,
@@ -80,7 +68,7 @@ class PromptTemplateEngine @Inject constructor() {
             // 3. 渲染模板
             var result = templateString
 
-            // 3.1 处理条件块
+            // 3.1 处理条件块（循环处理直到所有嵌套都展开）
             result = processConditionals(result, mergedContext)
 
             // 3.2 处理循环块
@@ -95,10 +83,7 @@ class PromptTemplateEngine @Inject constructor() {
             // 3.5 处理简单变量
             result = processSimpleVariables(result, mergedContext)
 
-            RenderResult(
-                success = true,
-                result = result.trim()
-            )
+            RenderResult(success = true, result = result.trim())
         } catch (e: Exception) {
             Log.e(TAG, "Template rendering failed", e)
             RenderResult(
@@ -110,44 +95,31 @@ class PromptTemplateEngine @Inject constructor() {
     }
 
     /**
-     * 验证必填变量
-     */
-    private fun validateRequiredVariables(
-        definitions: List<PromptVariable>,
-        context: Map<String, Any>
-    ): List<String> {
-        return definitions
-            .filter { it.required && it.defaultValue == null }
-            .filter { it.name !in context || context[it.name] == null }
-            .map { it.name }
-    }
-
-    /**
-     * 合并默认值
-     */
-    private fun mergeWithDefaults(
-        context: Map<String, Any>,
-        definitions: List<PromptVariable>
-    ): Map<String, Any> {
-        val result = context.toMutableMap()
-
-        definitions.forEach { def ->
-            if (def.name !in result && def.defaultValue != null) {
-                result[def.name] = def.defaultValue
-            }
-        }
-
-        return result
-    }
-
-    /**
-     * 处理条件块
+     * 处理条件块（支持 else 分支和嵌套）
+     * 循环处理直到所有条件块都被展开
      */
     private fun processConditionals(template: String, context: Map<String, Any>): String {
-        return IF_PATTERN.replace(template) { matchResult ->
-            val conditionVar = matchResult.groupValues[1]
-            val content = matchResult.groupValues[2]
+        var result = template
+        var iterations = 0
 
+        while (iterations < MAX_ITERATIONS) {
+            iterations++
+
+            val ifStartMatch = IF_START_PATTERN.find(result) ?: break
+            val ifStartIndex = ifStartMatch.range.first
+            val conditionVar = ifStartMatch.groupValues[1]
+
+            val ifEndIndex = findMatchingEndIf(result, ifStartIndex)
+            if (ifEndIndex == -1) {
+                Log.w(TAG, "No matching {{/if}} for: $conditionVar")
+                break
+            }
+
+            // 提取 if 块内容（从 {{#if ...}} 后面到 {{/if}} 前）
+            val ifBlockContent = result.substring(ifStartMatch.range.last + 1, ifEndIndex)
+            val (ifContent, elseContent) = parseIfElseBranches(ifBlockContent)
+
+            // 计算条件值
             val conditionValue = context[conditionVar]
             val shouldRender = when (conditionValue) {
                 is Boolean -> conditionValue
@@ -158,8 +130,83 @@ class PromptTemplateEngine @Inject constructor() {
                 else -> true
             }
 
-            if (shouldRender) content else ""
+            // 替换整个 if 块（{{/if}} 长度是 7）
+            val replacement = if (shouldRender) ifContent else elseContent
+            result = result.substring(0, ifStartIndex) + replacement + result.substring(ifEndIndex + 7)
         }
+
+        return result
+    }
+
+    /**
+     * 从指定位置开始，找到匹配的 {{/if}}
+     *
+     * 核心逻辑：
+     * - depth 从 1 开始（当前 if 自己算第一层）
+     * - 遇到 {{#if}} -> depth++
+     * - 遇到 {{/if}} -> depth--
+     * - depth == 0 时匹配结束
+     */
+    private fun findMatchingEndIf(template: String, startIndex: Int): Int {
+        var depth = 1
+        var currentIndex = template.indexOf("}}", startIndex) + 2
+
+        while (currentIndex < template.length) {
+            val nextIf = template.indexOf("{{#if", currentIndex)
+            val nextEnd = template.indexOf("{{/if}}", currentIndex)
+
+            when {
+                nextEnd == -1 -> return -1
+                nextIf != -1 && nextIf < nextEnd -> {
+                    depth++
+                    val ifEnd = template.indexOf("}}", nextIf)
+                    if (ifEnd == -1) return -1
+                    currentIndex = ifEnd + 2
+                }
+                else -> {
+                    depth--
+                    if (depth == 0) return nextEnd
+                    currentIndex = nextEnd + 7
+                }
+            }
+        }
+
+        return -1
+    }
+
+    /**
+     * 解析 if 块内容，分离 if 分支和 else 分支
+     *
+     * 核心逻辑：
+     * - depth = 0 表示当前层级
+     * - 只有 depth == 0 时的 {{else}} 才是当前层级的 else
+     */
+    private fun parseIfElseBranches(blockContent: String): Pair<String, String> {
+        var depth = 0
+        var index = 0
+
+        while (index < blockContent.length) {
+            when {
+                blockContent.startsWith("{{#if", index) -> {
+                    depth++
+                    val ifEnd = blockContent.indexOf("}}", index)
+                    if (ifEnd == -1) break
+                    index = ifEnd + 2
+                }
+                blockContent.startsWith("{{/if}}", index) -> {
+                    depth--
+                    index += 7
+                }
+                blockContent.startsWith("{{else}}", index) && depth == 0 -> {
+                    val ifContent = blockContent.substring(0, index)
+                    val elseContent = blockContent.substring(index + 8)
+                    return Pair(ifContent, elseContent)
+                }
+                else -> index++
+            }
+        }
+
+        return Pair(blockContent, "")
     }
 
     /**
@@ -182,14 +229,12 @@ class PromptTemplateEngine @Inject constructor() {
             }
 
             items.mapIndexed { index, item ->
-                // 为每个项创建上下文
                 val itemContext = mutableMapOf<String, Any>(
                     "index" to index,
                     "first" to (index == 0),
                     "last" to (index == items.size - 1)
                 )
 
-                // 如果项是 Map，展开其属性
                 if (item is Map<*, *>) {
                     @Suppress("UNCHECKED_CAST")
                     (item as Map<String, Any>).forEach { (k, v) ->
@@ -199,45 +244,28 @@ class PromptTemplateEngine @Inject constructor() {
                     itemContext["this"] = item ?: ""
                 }
 
-                // 渲染项模板
-                var renderedItem = itemTemplate
-                renderedItem = processSimpleVariables(renderedItem, itemContext)
+                var renderedItem = processSimpleVariables(itemTemplate, itemContext)
                 renderedItem = THIS_PATTERN.replace(renderedItem) { item?.toString() ?: "" }
                 renderedItem
             }.joinToString("")
         }
     }
 
-    /**
-     * 处理表达式
-     */
     private fun processExpressions(template: String, context: Map<String, Any>): String {
         return EXPRESSION_PATTERN.replace(template) { matchResult ->
-            val expression = matchResult.groupValues[1].trim()
-            evaluateExpression(expression, context)
+            evaluateExpression(matchResult.groupValues[1].trim(), context)
         }
     }
 
-    /**
-     * 处理带默认值的变量
-     */
     private fun processVariablesWithDefaults(template: String, context: Map<String, Any>): String {
         return VARIABLE_WITH_DEFAULT_PATTERN.replace(template) { matchResult ->
             val varName = matchResult.groupValues[1]
             val defaultValue = matchResult.groupValues[2]
-
             val value = context[varName]
-            if (value != null && value.toString().isNotBlank()) {
-                value.toString()
-            } else {
-                defaultValue
-            }
+            if (value != null && value.toString().isNotBlank()) value.toString() else defaultValue
         }
     }
 
-    /**
-     * 处理简单变量
-     */
     private fun processSimpleVariables(template: String, context: Map<String, Any>): String {
         return VARIABLE_PATTERN.replace(template) { matchResult ->
             val varName = matchResult.groupValues[1]
@@ -245,27 +273,46 @@ class PromptTemplateEngine @Inject constructor() {
         }
     }
 
-    /**
-     * 计算表达式
-     * 支持简单的算术和字符串操作
-     */
+    private fun validateRequiredVariables(
+        definitions: List<PromptVariable>,
+        context: Map<String, Any>
+    ): List<String> {
+        return definitions
+            .filter { it.required && it.defaultValue == null }
+            .filter { it.name !in context || context[it.name] == null }
+            .map { it.name }
+    }
+
+    private fun mergeWithDefaults(
+        context: Map<String, Any>,
+        definitions: List<PromptVariable>
+    ): Map<String, Any> {
+        val result = context.toMutableMap()
+        definitions.forEach { def ->
+            if (def.name !in result && def.defaultValue != null) {
+                result[def.name] = parseDefaultValue(def.defaultValue, def.type)
+            }
+        }
+        return result
+    }
+
+    private fun parseDefaultValue(value: String, type: VariableType): Any {
+        return when (type) {
+            VariableType.BOOLEAN -> value.toBooleanStrictOrNull() ?: false
+            VariableType.NUMBER -> value.toIntOrNull() ?: value.toDoubleOrNull() ?: 0
+            else -> value
+        }
+    }
+
     private fun evaluateExpression(expression: String, context: Map<String, Any>): String {
         return try {
-            // 替换表达式中的变量
             var expr = expression
-            context.forEach { (key, value) ->
-                expr = expr.replace(key, value.toString())
-            }
-
-            // 简单的字符串操作
+            context.forEach { (key, value) -> expr = expr.replace(key, value.toString()) }
             when {
-                expr.contains("+") && expr.all { it.isDigit() || it == '+' || it.isWhitespace() } -> {
+                expr.contains("+") && expr.all { it.isDigit() || it == '+' || it.isWhitespace() } ->
                     expr.split("+").map { it.trim().toInt() }.sum().toString()
-                }
-                expr.contains("-") && expr.count { it == '-' } == 1 -> {
-                    val parts = expr.split("-").map { it.trim().toInt() }
-                    (parts[0] - parts[1]).toString()
-                }
+                expr.contains("-") && expr.count { it == '-' } == 1 ->
+                    expr.split("-").map { it.trim().toInt() }.let { it[0] - it[1] }.toString()
                 else -> expr
             }
         } catch (e: Exception) {
@@ -274,56 +321,25 @@ class PromptTemplateEngine @Inject constructor() {
         }
     }
 
-    /**
-     * 提取模板中使用的所有变量名
-     */
     fun extractVariables(templateString: String): Set<String> {
         val variables = mutableSetOf<String>()
-
-        // 提取简单变量
-        VARIABLE_PATTERN.findAll(templateString).forEach {
-            variables.add(it.groupValues[1])
-        }
-
-        // 提取带默认值的变量
-        VARIABLE_WITH_DEFAULT_PATTERN.findAll(templateString).forEach {
-            variables.add(it.groupValues[1])
-        }
-
-        // 提取条件变量
-        IF_PATTERN.findAll(templateString).forEach {
-            variables.add(it.groupValues[1])
-        }
-
-        // 提取循环变量
-        EACH_PATTERN.findAll(templateString).forEach {
-            variables.add(it.groupValues[1])
-        }
-
+        VARIABLE_PATTERN.findAll(templateString).forEach { variables.add(it.groupValues[1]) }
+        VARIABLE_WITH_DEFAULT_PATTERN.findAll(templateString).forEach { variables.add(it.groupValues[1]) }
+        IF_START_PATTERN.findAll(templateString).forEach { variables.add(it.groupValues[1]) }
+        EACH_PATTERN.findAll(templateString).forEach { variables.add(it.groupValues[1]) }
         return variables
     }
 }
 
-/**
- * 渲染结果
- */
 data class RenderResult(
     val success: Boolean,
     val result: String,
     val errors: List<String> = emptyList()
 ) {
-    /**
-     * 获取渲染结果，如果失败则抛出异常
-     */
     fun getOrThrow(): String {
-        if (!success) {
-            throw PromptRenderException(errors.joinToString("; "))
-        }
+        if (!success) throw PromptRenderException(errors.joinToString("; "))
         return result
     }
 }
 
-/**
- * Prompt 渲染异常
- */
 class PromptRenderException(message: String) : Exception(message)

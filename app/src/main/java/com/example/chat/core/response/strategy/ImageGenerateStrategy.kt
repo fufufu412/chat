@@ -207,6 +207,7 @@ class ImageGenerateStrategy @Inject constructor(
                         processingTimeMs = processingTimeMs,
                         tokensUsed = response.usage.totalTokens,
                         responseSummary = text.take(200),
+                        roundType = "TEXT_RESPONSE",
                         roundIndex = 1  // 使用 roundIndex=1 表示这是第二轮（文字回复）
                     )
 
@@ -238,6 +239,7 @@ class ImageGenerateStrategy @Inject constructor(
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
                         responseSummary = "Error: ${error.message}",
+                        roundType = "TEXT_RESPONSE",
                         roundIndex = 1
                     )
 
@@ -262,6 +264,7 @@ class ImageGenerateStrategy @Inject constructor(
                 processingTimeMs = processingTimeMs,
                 tokensUsed = 0,
                 responseSummary = "Exception: ${e.message}",
+                roundType = "TEXT_RESPONSE",
                 roundIndex = 1
             )
 
