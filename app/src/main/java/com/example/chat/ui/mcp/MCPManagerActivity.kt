@@ -284,13 +284,18 @@ class MCPManagerActivity : AppCompatActivity() {
                     state is ConnectionState.Connecting -> "连接中..."
                     state is ConnectionState.Error -> "错误: ${state.message}"
                     toolCount > 0 -> "已保存 $toolCount 个工具"
+                    !server.lastConnectSuccess -> "连接失败"
                     else -> "未获取工具"
                 }
                 binding.textConnectionStatus.setTextColor(
                     when (state) {
                         is ConnectionState.Connecting -> getColor(R.color.pixel_gold)
                         is ConnectionState.Error -> getColor(R.color.pixel_red)
-                        else -> if (toolCount > 0) getColor(R.color.pixel_green) else getColor(R.color.pixel_gray)
+                        else -> when {
+                            toolCount > 0 -> getColor(R.color.pixel_green)
+                            !server.lastConnectSuccess -> getColor(R.color.pixel_red)
+                            else -> getColor(R.color.pixel_gray)
+                        }
                     }
                 )
 
