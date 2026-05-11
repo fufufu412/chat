@@ -745,6 +745,7 @@ class ChatMessageAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private var waveAnimationJob: kotlinx.coroutines.Job? = null
+        private var stateCollectionJob: kotlinx.coroutines.Job? = null
         private val scope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
         )
@@ -801,7 +802,9 @@ class ChatMessageAdapter(
 
             // 观察播放状态
             audioPlayerController?.getState(message.id)?.let { stateFlow ->
-                scope.launch {
+                // 取消之前的收集任务，避免重复收集
+                stateCollectionJob?.cancel()
+                stateCollectionJob = scope.launch {
                     stateFlow.collect { state ->
                         if (state.isPlaying) {
                             startWaveAnimation()
@@ -853,6 +856,12 @@ class ChatMessageAdapter(
         fun unbind() {
             waveAnimationJob?.cancel()
             waveAnimationJob = null
+            stateCollectionJob?.cancel()
+            stateCollectionJob = null
+            // 清除点击监听器，避免内存泄漏
+            binding.root.setOnClickListener(null)
+            binding.voiceContainer.setOnClickListener(null)
+            binding.voiceContainer.setOnLongClickListener(null)
         }
     }
 
