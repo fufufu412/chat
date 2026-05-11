@@ -349,6 +349,33 @@ class SecureStorage @Inject constructor(
         }
     }
 
+    /**
+     * 清除指定服务器的工具缓存
+     */
+    fun clearMCPTools(serverId: String) {
+        val servers = getMCPServers().map { server ->
+            if (server.id == serverId) server.copy(tools = emptyList()) else server
+        }
+        saveMCPServers(servers)
+    }
+
+    /**
+     * 更新服务器连接状态
+     */
+    fun updateMCPServerStatus(serverId: String, success: Boolean, time: Long) {
+        val servers = getMCPServers().map { server ->
+            if (server.id == serverId) {
+                server.copy(
+                    lastConnectSuccess = success,
+                    lastConnectTime = time
+                )
+            } else {
+                server
+            }
+        }
+        saveMCPServers(servers)
+    }
+
     var momentsBackgroundImage: String?
         get() = encryptedPrefs.getString(KEY_MOMENTS_BACKGROUND_IMAGE, null)
         set(value) = encryptedPrefs.edit().putString(KEY_MOMENTS_BACKGROUND_IMAGE, value).apply()
