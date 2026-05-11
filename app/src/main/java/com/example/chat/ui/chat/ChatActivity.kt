@@ -128,7 +128,8 @@ class ChatActivity : AppCompatActivity() {
         onQuoteClick = { quotedMessage ->
             // 点击引用预览，显示完整引用内容
             showQuotedMessageDialog(quotedMessage)
-        }
+        },
+        audioPlayerController = viewModel.getAudioPlayerController()
     ).also { chatAdapter ->
         // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动
     }

@@ -14,6 +14,9 @@ import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.tts.TtsEmotionMapper
+import com.example.chat.infra.tts.TTSAudioRecorder
+import com.example.chat.infra.tts.DoubaoTTSService
+import com.example.chat.ui.chat.player.AudioPlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
@@ -42,7 +45,8 @@ class ChatViewModel @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val mcpController: McpController,
     private val mediaController: MediaController,
-    private val botEmotionManager: BotEmotionManager
+    private val botEmotionManager: BotEmotionManager,
+    private val ttsService: DoubaoTTSService  // 注入 DoubaoTTSService 用于设置音频回调
 ) : ViewModel() {
 
     companion object {
@@ -51,6 +55,12 @@ class ChatViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    // TTS 音频录制器
+    private val ttsAudioRecorder: TTSAudioRecorder = TTSAudioRecorder(context)
+
+    // 音频播放控制器
+    private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)
 
     init {
         // 初始化 MCP（传入 viewModelScope）
@@ -63,6 +73,11 @@ class ChatViewModel @Inject constructor(
         // 初始化媒体（传入 viewModelScope）
         mediaController.initialize()
         mediaController.observeMediaStates(viewModelScope)
+
+        // 设置 TTS 音频数据回调，累积音频数据
+        ttsService.setAudioDataCallback { pcmData ->
+            ttsAudioRecorder.appendAudioData(pcmData)
+        }
 
         // 初始化当前角色
         _uiState.update {
@@ -430,7 +445,7 @@ class ChatViewModel @Inject constructor(
             // 先更新 Bot 情绪状态，确保 TTS 使用最新的情绪参数
             updateBotEmotionState()
 
-            // TTS 播放（带情感参数）
+            // TTS 播放（带情感参数）并生成语音消息
             if (preferencesStorage.ttsEnabled && response is Response.TextResponse) {
                 val botEmotionState = _uiState.value.botEmotionState
                 val voiceType = preferencesStorage.ttsVoiceName
@@ -451,7 +466,46 @@ class ChatViewModel @Inject constructor(
                     emotionScale = 4  // 默认情感强度
                 )
                 Log.d(TAG, "TTS with emotion: mood=${botEmotionState.mood}, mappedEmotion=$emotion, voice=$voiceType")
+
+                // 启动 TTS 音频录制会话
+                val ttsSessionId = java.util.UUID.randomUUID().toString()
+                ttsAudioRecorder.startSession(ttsSessionId)
+
+                // 播放 TTS
                 mediaController.speak(response.text, ttsParams)
+
+                // 等待 TTS 完成（监听 isSpeaking 状态）
+                var waitCount = 0
+                while (_uiState.value.isSpeaking && waitCount < 120) {  // 最多等待 2 分钟
+                    delay(1000)
+                    waitCount++
+                }
+
+                // 保存 TTS 音频文件
+                val audioResult = ttsAudioRecorder.finishSession()
+                if (audioResult != null) {
+                    Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
+
+                    // 创建 TTS 音频消息
+                    val ttsAudioMessage = ChatUiMessage(
+                        id = java.util.UUID.randomUUID().toString(),
+                        sender = Sender.BOT,
+                        type = "TTS_AUDIO",
+                        content = response.text,  // 保存文本内容，用于长按显示
+                        timestamp = System.currentTimeMillis(),
+                        audioFilePath = audioResult.filePath,
+                        audioDuration = audioResult.durationSeconds,
+                        isAudioLoading = false
+                    )
+
+                    // 更新 UI
+                    _uiState.update {
+                        it.copy(messages = it.messages + ttsAudioMessage)
+                    }
+
+                    // 持久化消息
+                    orchestrator.saveMessage(ttsAudioMessage, sessionId)
+                }
             }
 
             // 自动发送表情包
@@ -700,6 +754,11 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
+     * 获取音频播放控制器
+     */
+    fun getAudioPlayerController(): AudioPlayerController = audioPlayerController
+
+    /**
      * 设置前台状态
      */
     fun setInForeground(inForeground: Boolean) {
@@ -709,5 +768,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         mediaController.release()
+        audioPlayerController.release()
+        ttsAudioRecorder.cancelSession()
     }
 }
