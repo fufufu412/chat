@@ -46,7 +46,8 @@ class ChatViewModel @Inject constructor(
     private val mcpController: McpController,
     private val mediaController: MediaController,
     private val botEmotionManager: BotEmotionManager,
-    private val ttsService: DoubaoTTSService  // 注入 DoubaoTTSService 用于设置音频回调
+    private val ttsService: DoubaoTTSService,  // 注入 DoubaoTTSService 用于设置音频回调
+    private val ttsAudioRecorder: TTSAudioRecorder  // 注入 TTSAudioRecorder
 ) : ViewModel() {
 
     companion object {
@@ -55,9 +56,6 @@ class ChatViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
-
-    // TTS 音频录制器
-    private val ttsAudioRecorder: TTSAudioRecorder = TTSAudioRecorder(context)
 
     // 音频播放控制器
     private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)

@@ -15,6 +15,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.SessionDao
+import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.example.chat.ui.speaker.SpeakerRegistrationActivity
@@ -54,6 +55,9 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var wakeWordFloatingManager: WakeWordFloatingManager
 
+    @Inject
+    lateinit var ttsAudioRecorder: TTSAudioRecorder
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
@@ -82,7 +86,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun initHelpers() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
-        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager)
+        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
     }
 
@@ -247,6 +251,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnClearLogs.setOnClickListener {
                 dataManagementHelper.showClearLogsDialog()
+            }
+
+            btnClearTTSAudio.setOnClickListener {
+                dataManagementHelper.showTTSAudioManagementDialog()
             }
 
             // ==================== 导航 ====================

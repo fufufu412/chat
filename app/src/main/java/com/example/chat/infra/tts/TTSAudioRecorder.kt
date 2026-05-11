@@ -2,6 +2,7 @@ package com.example.chat.infra.tts
 
 import android.content.Context
 import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -9,12 +10,17 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * TTS 音频累积保存服务
  * 监听 TTS 音频流，累积 PCM 数据并封装为 WAV 格式保存
  */
-class TTSAudioRecorder(private val context: Context) {
+@Singleton
+class TTSAudioRecorder @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
 
     companion object {
         private const val TAG = "TTSAudioRecorder"
