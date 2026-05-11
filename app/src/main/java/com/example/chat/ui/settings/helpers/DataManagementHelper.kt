@@ -83,10 +83,9 @@ class DataManagementHelper(
         val totalSize = ttsAudioRecorder?.getAudioFilesTotalSize() ?: 0L
         val sizeInMB = String.format("%.2f", totalSize / (1024.0 * 1024.0))
 
-        ModernDialogHelper.showOptionsDialog(
+        ModernDialogHelper.showListDialog(
             context = activity,
-            title = "TTS 音频管理",
-            message = "当前保存 $fileCount 条音频，共 ${sizeInMB}MB",
+            title = "TTS 音频管理 (当前 $fileCount 条，${sizeInMB}MB)",
             items = arrayOf("立即清理所有音频")
         ) { which ->
             when (which) {
