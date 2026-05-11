@@ -648,6 +648,9 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_SHARE_ENABLED = "memory_share_enabled"
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
+        // TTS 音频累积配置
+        private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
+        private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
     }
 
     var userAvatarPath: String?
@@ -665,6 +668,16 @@ class PreferencesStorage @Inject constructor(
     var latestFitnessPreview: String?
         get() = prefs.getString(KEY_LATEST_FITNESS_PREVIEW, null)
         set(value) = prefs.edit().putString(KEY_LATEST_FITNESS_PREVIEW, value).apply()
+
+    // TTS 音频累积功能开关
+    var ttsAudioAccumulationEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TTS_AUDIO_ACCUMULATION_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_TTS_AUDIO_ACCUMULATION_ENABLED, value).apply()
+
+    // TTS 音频最大保留条数
+    var ttsAudioMaxRetention: Int
+        get() = prefs.getInt(KEY_TTS_AUDIO_MAX_RETENTION, 100)
+        set(value) = prefs.edit().putInt(KEY_TTS_AUDIO_MAX_RETENTION, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)
