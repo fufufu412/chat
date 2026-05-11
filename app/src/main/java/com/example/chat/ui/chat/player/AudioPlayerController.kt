@@ -42,8 +42,11 @@ class AudioPlayerController(private val context: Context) {
         if (currentPlayingId == messageId && mediaPlayer?.isPlaying == true) {
             // 当前正在播放，暂停
             pause(messageId)
+        } else if (currentPlayingId == messageId && mediaPlayer?.isPlaying == false) {
+            // 当前已暂停，恢复播放
+            resume(messageId)
         } else {
-            // 播放新音频或继续播放
+            // 播放新音频
             play(filePath, messageId)
         }
     }
@@ -72,7 +75,18 @@ class AudioPlayerController(private val context: Context) {
 
             mediaPlayer?.apply {
                 setDataSource(filePath)
-                prepare()
+                setOnPreparedListener {
+                    // 准备完成后开始播放
+                    start()
+                    currentPlayingId = messageId
+
+                    // 更新状态
+                    val stateFlow = _playbackStates[messageId] ?: return@setOnPreparedListener
+                    val duration = duration?.div(1000) ?: 0
+                    stateFlow.value = PlaybackState(messageId, isPlaying = true, duration = duration)
+
+                    Log.d(TAG, "开始播放: $messageId, 时长: ${duration}s")
+                }
                 setOnCompletionListener {
                     onPlaybackComplete(messageId)
                 }
@@ -81,17 +95,8 @@ class AudioPlayerController(private val context: Context) {
                     onPlaybackError(messageId)
                     true
                 }
-                start()
+                prepareAsync()
             }
-
-            currentPlayingId = messageId
-
-            // 更新状态
-            val stateFlow = _playbackStates[messageId] ?: return
-            val duration = mediaPlayer?.duration?.div(1000) ?: 0
-            stateFlow.value = PlaybackState(messageId, isPlaying = true, duration = duration)
-
-            Log.d(TAG, "开始播放: $messageId, 时长: ${duration}s")
         } catch (e: Exception) {
             Log.e(TAG, "播放失败: ${e.message}", e)
         }
@@ -107,6 +112,18 @@ class AudioPlayerController(private val context: Context) {
         stateFlow.value = stateFlow.value.copy(isPlaying = false)
 
         Log.d(TAG, "暂停播放: $messageId")
+    }
+
+    /**
+     * 恢复播放
+     */
+    private fun resume(messageId: String) {
+        mediaPlayer?.start()
+
+        val stateFlow = _playbackStates[messageId] ?: return
+        stateFlow.value = stateFlow.value.copy(isPlaying = true)
+
+        Log.d(TAG, "恢复播放: $messageId")
     }
 
     /**
