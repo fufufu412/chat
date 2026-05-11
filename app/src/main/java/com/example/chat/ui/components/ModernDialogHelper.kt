@@ -612,9 +612,14 @@ object ModernDialogHelper {
                 .inflate(R.layout.dialog_modern_mcp_tools, null)
             setContentView(view)
 
+            // 设置弹窗高度为屏幕高度的 50%
+            val displayMetrics = context.resources.displayMetrics
+            val screenHeight = displayMetrics.heightPixels
+            val dialogHeight = (screenHeight * 0.5).toInt()
+
             window?.setLayout(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                dialogHeight
             )
             window?.setGravity(android.view.Gravity.BOTTOM)
             window?.setWindowAnimations(R.style.DialogSlideAnimation)
