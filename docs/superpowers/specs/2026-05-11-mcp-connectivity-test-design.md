@@ -39,6 +39,12 @@
 
 **解决：** 新增 `testConnection()` 只做 initialize 握手，成功后再决定是否获取工具。
 
+### 隐患 5：工具注入未过滤失败服务器
+
+**问题：** `MCPManager.updateAvailableTools()` 只检查 `server.enabled && server.tools.isNotEmpty()`，没有检查 `lastConnectSuccess`。即使服务器连接失败，如果之前保存了工具，这些工具仍会被注入到 LLM。
+
+**解决：** 修改 `updateAvailableTools()` 增加 `lastConnectSuccess` 检查。
+
 ## 架构
 
 ### 新增组件
@@ -299,7 +305,40 @@ private fun handleMCPTestResult(result: MCPTestResult) {
 }
 ```
 
-### 7. 数据类
+### 7. MCPManager 工具注入过滤（关键修改）
+
+修改 `MCPManager.updateAvailableTools()` 方法，增加 `lastConnectSuccess` 检查：
+
+```kotlin
+private fun updateAvailableTools() {
+    val tools = mutableListOf<MCPToolWithEnabled>()
+
+    // 使用服务器配置，增加 lastConnectSuccess 检查
+    _servers.value.filter { server ->
+        server.enabled &&
+        server.tools.isNotEmpty() &&
+        server.lastConnectSuccess  // 新增：只注入连接成功的服务器工具
+    }.forEach { server ->
+        server.tools.forEach { tool ->
+            val existingIndex = tools.indexOfFirst { it.tool.name == tool.name }
+            if (existingIndex >= 0) {
+                tools[existingIndex] = MCPToolWithEnabled(tool, tools[existingIndex].enabled)
+            } else {
+                tools.add(MCPToolWithEnabled(tool, true))
+            }
+        }
+    }
+
+    // ... 后续逻辑不变
+}
+```
+
+**效果：**
+- `lastConnectSuccess = false` 的服务器工具不会被注入
+- 用户在 MCP 管理页面手动重试成功后，`lastConnectSuccess` 变为 `true`，工具恢复注入
+- 连接失败的服务器配置保留，但工具暂时不可用
+
+### 8. 数据类
 
 ```kotlin
 data class ServerTestResult(
@@ -343,6 +382,8 @@ data class MCPTestResult(
 6. 失败的服务器标记 `lastConnectSuccess = false`
 7. Activity 销毁后测试仍能完成
 8. 并发测试不会导致状态覆盖
+9. **`lastConnectSuccess = false` 的服务器工具不会被注入到 LLM**
+10. **手动重试成功后，工具恢复注入**
 
 ## 后续优化
 
