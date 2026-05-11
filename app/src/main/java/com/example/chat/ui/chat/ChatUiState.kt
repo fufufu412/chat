@@ -93,7 +93,7 @@ data class ToolCallInfo(
 data class ChatUiMessage(
     val id: String,
     val sender: Sender,
-    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL
+    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL, TTS_AUDIO
     val content: String,
     val timestamp: Long,
     val intent: IntentType? = null,
@@ -103,7 +103,12 @@ data class ChatUiMessage(
     val hideTextInBubble: Boolean = false,  // 表情包消息时隐藏气泡中的文本，只显示图片
     val quotedMessage: QuotedMessage? = null,  // 引用的消息（显示在气泡上方）
     val logMessageId: String? = null,   // 用于关联日志的消息ID（MultiModalResponse拆分的消息共享同一个logMessageId）
-    val voiceCallMetadata: VoiceCallMetadata? = null  // 语音通话记录元数据
+    val voiceCallMetadata: VoiceCallMetadata? = null,  // 语音通话记录元数据
+
+    // TTS 音频信息
+    val audioFilePath: String? = null,  // WAV 文件路径
+    val audioDuration: Int = 0,          // 音频时长（秒）
+    val isAudioLoading: Boolean = false  // 是否正在生成音频
 )
 
 /**
