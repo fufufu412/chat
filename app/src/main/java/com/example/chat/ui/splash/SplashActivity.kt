@@ -17,8 +17,11 @@ import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
+import com.example.chat.core.protocol.ConnectionTestResult
+import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.infra.cache.ContactCache
@@ -34,11 +37,13 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CompletableDeferred
+import android.widget.Toast
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -60,6 +65,9 @@ class SplashActivity : AppCompatActivity() {
     @Inject
     lateinit var promptRuntime: PromptRuntime
 
+    @Inject
+    lateinit var mcpManager: MCPManager
+
     // 用于确保只导航一次，防止重复导航
     private val hasNavigated = AtomicBoolean(false)
 
@@ -68,6 +76,19 @@ class SplashActivity : AppCompatActivity() {
 
     // 健身运动权限请求的 Deferred，用于阻塞式等待
     private var activityRecognitionDeferred: CompletableDeferred<Boolean>? = null
+
+    // MCP 测试结果数据类
+    private data class ServerTestResult(
+        val serverId: String,
+        val serverName: String,
+        val success: Boolean,
+        val message: String?
+    )
+
+    private data class MCPTestResult(
+        val successCount: Int,
+        val failedNames: List<String>
+    )
 
     companion object {
         private const val LOCATION_PERMISSION_REQUEST_CODE = 1001
@@ -163,6 +184,9 @@ class SplashActivity : AppCompatActivity() {
                 if (elapsed < MIN_DISPLAY_TIME_MS) {
                     delay(MIN_DISPLAY_TIME_MS - elapsed)
                 }
+
+                // 启动 MCP 连通性测试（后台运行，不阻塞）
+                startMCPConnectivityTest()
 
                 // 所有任务完成，导航到下一页
                 navigateIfNotYet()
@@ -545,6 +569,95 @@ class SplashActivity : AppCompatActivity() {
         )
         locationCache.cacheLocation(locationInfo)
         Log.d(TAG, "系统定位缓存成功: lat=${locationInfo.latitude}, lng=${locationInfo.longitude}")
+    }
+
+    /**
+     * 启动 MCP 服务器连通性测试
+     * 使用应用级 scope，确保任务完成
+     */
+    private fun startMCPConnectivityTest() {
+        ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val result = testAllMCPServers()
+                withContext(Dispatchers.Main) {
+                    handleMCPTestResult(result)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "MCP 测试异常: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * 并发测试所有 MCP 服务器
+     */
+    private suspend fun testAllMCPServers(): MCPTestResult {
+        val servers = secureStorage.getMCPServers()
+        if (servers.isEmpty()) {
+            return MCPTestResult(0, emptyList())
+        }
+
+        // 并发测试，使用轻量级 testConnection 方法
+        val results = coroutineScope {
+            servers.map { server ->
+                async(Dispatchers.IO) {
+                    val testResult = mcpManager.testConnection(server)
+                    ServerTestResult(
+                        serverId = server.id,
+                        serverName = server.name,
+                        success = testResult.success,
+                        message = testResult.message
+                    )
+                }
+            }.awaitAll()
+        }
+
+        val currentTime = System.currentTimeMillis()
+
+        // 更新每个服务器的状态
+        results.forEach { result ->
+            secureStorage.updateMCPServerStatus(
+                serverId = result.serverId,
+                success = result.success,
+                time = currentTime
+            )
+
+            // 连接失败时清除工具缓存
+            if (!result.success) {
+                secureStorage.clearMCPTools(result.serverId)
+                Log.w(TAG, "MCP 服务器 ${result.serverName} 连接失败: ${result.message}")
+            }
+        }
+
+        // 同步更新 MCPManager 内存状态
+        val updatedServers = secureStorage.getMCPServers()
+        mcpManager.loadServers(updatedServers)
+
+        val failedNames = results.filter { !it.success }.map { it.serverName }
+        return MCPTestResult(
+            successCount = results.count { it.success },
+            failedNames = failedNames
+        )
+    }
+
+    /**
+     * 处理 MCP 测试结果，显示提示
+     */
+    private fun handleMCPTestResult(result: MCPTestResult) {
+        if (result.failedNames.isNotEmpty()) {
+            val message = buildString {
+                append("MCP 连接: ${result.successCount}个成功")
+                if (result.failedNames.isNotEmpty()) {
+                    append("，${result.failedNames.size}个失败")
+                    append("（可在设置中重试）")
+                }
+            }
+            Toast.makeText(
+                applicationContext,
+                message,
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun navigateToRoleConfig() {
