@@ -53,21 +53,71 @@ class SettingsHelper(
             // 初始化控件
             val textTemperatureValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
             val sliderTemperature = view.findViewById<com.google.android.material.slider.Slider>(R.id.sliderTemperature)
+            val textMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textMaxTokensValue)
+            val chipGroupMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupMaxTokens)
             val editMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editMaxTokens)
             val switchStream = view.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchStream)
             val btnClose = view.findViewById<android.widget.ImageView>(R.id.btnClose)
             val btnSave = view.findViewById<android.widget.TextView>(R.id.btnSave)
 
+            // Token 预设值映射
+            val tokenPresets = listOf(500, 1000, 2000, 4000, 8000)
+            val chipIds = listOf(
+                R.id.chipToken500, R.id.chipToken1000, R.id.chipToken2000,
+                R.id.chipToken4000, R.id.chipToken8000
+            )
+
             // 加载当前值
-            sliderTemperature.value = preferencesStorage.temperature
-            textTemperatureValue.text = String.format("%.1f", preferencesStorage.temperature)
-            editMaxTokens.setText(preferencesStorage.maxTokens.toString())
+            val currentTemp = preferencesStorage.temperature
+            val currentMaxTokens = preferencesStorage.maxTokens
+            sliderTemperature.value = currentTemp
+            textTemperatureValue.text = String.format("%.1f", currentTemp)
+            editMaxTokens.setText(currentMaxTokens.toString())
+            textMaxTokensValue.text = currentMaxTokens.toString()
             switchStream.isChecked = preferencesStorage.streamEnabled
+
+            // 设置 Chip 选择状态
+            val presetIndex = tokenPresets.indexOf(currentMaxTokens)
+            if (presetIndex >= 0) {
+                chipGroupMaxTokens.check(chipIds[presetIndex])
+            }
 
             // 温度滑块监听
             sliderTemperature.addOnChangeListener { _, value, _ ->
                 textTemperatureValue.text = String.format("%.1f", value)
             }
+
+            // Chip 选择监听
+            chipGroupMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
+                if (checkedIds.isNotEmpty()) {
+                    val chipId = checkedIds[0]
+                    val index = chipIds.indexOf(chipId)
+                    if (index >= 0) {
+                        val tokens = tokenPresets[index]
+                        editMaxTokens.setText(tokens.toString())
+                        textMaxTokensValue.text = tokens.toString()
+                    }
+                }
+            }
+
+            // 自定义输入监听
+            editMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val value = s?.toString()?.toIntOrNull()
+                    if (value != null) {
+                        textMaxTokensValue.text = value.toString()
+                        // 如果是预设值，选中对应 Chip
+                        val index = tokenPresets.indexOf(value)
+                        if (index >= 0) {
+                            chipGroupMaxTokens.check(chipIds[index])
+                        } else {
+                            chipGroupMaxTokens.clearCheck()
+                        }
+                    }
+                }
+            })
 
             // 关闭按钮
             btnClose.setOnClickListener { dismiss() }

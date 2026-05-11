@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:background="@drawable/settings_card_bg"
     android:orientation="vertical"
-    android:paddingBottom="12dp">
+    android:paddingBottom="16dp">
 
     <!-- 标题栏 -->
     <LinearLayout
@@ -51,106 +51,319 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <!-- Temperature -->
+        <!-- Temperature 卡片 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:background="@drawable/settings_card_bg"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <TextView
-                android:layout_width="0dp"
+            <!-- 标题行 -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="sans-serif"
-                android:text="温度"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_temperature"
+                    android:tint="@color/accent"
+                    android:layout_marginEnd="8dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="温度 (Temperature)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/textTemperatureValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/param_value_badge"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="4dp"
+                    android:text="0.7"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 描述 -->
             <TextView
-                android:id="@+id/textTemperatureValue"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="0.7"
-                android:textColor="@color/accent"
-                android:textSize="14sp" />
+                android:layout_marginTop="4dp"
+                android:text="控制回复的随机性，值越低越稳定"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- Slider -->
+            <com.google.android.material.slider.Slider
+                android:id="@+id/sliderTemperature"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:valueFrom="0.0"
+                android:valueTo="2.0"
+                android:stepSize="0.1"
+                app:thumbColor="@color/accent"
+                app:trackColorActive="@color/accent"
+                app:trackColorInactive="@color/accent_light"
+                app:haloColor="@color/accent_light"
+                app:labelBehavior="floating" />
+
+            <!-- 范围标签 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="精确"
+                    android:textColor="@color/text_hint"
+                    android:textSize="11sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="创意"
+                    android:textColor="@color/text_hint"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <com.google.android.material.slider.Slider
-            android:id="@+id/sliderTemperature"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:thumbTint="@color/miku_primary"
-            android:valueFrom="0.0"
-            android:valueTo="2.0"
-            android:stepSize="0.1"
-            app:trackTint="@color/miku_secondary" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="14dp"
-            android:background="@color/divider" />
-
-        <!-- Max Tokens -->
+        <!-- Max Tokens 卡片 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="12dp"
+            android:background="@drawable/settings_card_bg"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <TextView
-                android:layout_width="0dp"
+            <!-- 标题行 -->
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="sans-serif"
-                android:text="最大 Token"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/editMaxTokens"
-                android:layout_width="64dp"
-                android:layout_height="36dp"
-                android:background="@drawable/miku_input_modern"
-                android:fontFamily="sans-serif"
-                android:gravity="center"
-                android:inputType="number"
-                android:paddingHorizontal="8dp"
-                android:text="1000"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_token"
+                    android:tint="@color/primary"
+                    android:layout_marginEnd="8dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="最大 Token"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/textMaxTokensValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/param_value_badge"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="4dp"
+                    android:text="1000"
+                    android:textColor="@color/primary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 描述 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="限制回复的最大长度"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- Token 分段选择器 -->
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupMaxTokens"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                app:selectionRequired="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipToken500"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="500"
+                    android:textSize="13sp"
+                    android:textColor="@color/chip_selector_text"
+                    app:chipBackgroundColor="@color/chip_selector_bg"
+                    app:textStartPadding="12dp"
+                    app:textEndPadding="12dp" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipToken1000"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1000"
+                    android:textSize="13sp"
+                    android:checked="true"
+                    android:textColor="@color/chip_selector_text"
+                    app:chipBackgroundColor="@color/chip_selector_bg"
+                    app:textStartPadding="12dp"
+                    app:textEndPadding="12dp" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipToken2000"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="2000"
+                    android:textSize="13sp"
+                    android:textColor="@color/chip_selector_text"
+                    app:chipBackgroundColor="@color/chip_selector_bg"
+                    app:textStartPadding="12dp"
+                    app:textEndPadding="12dp" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipToken4000"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4000"
+                    android:textSize="13sp"
+                    android:textColor="@color/chip_selector_text"
+                    app:chipBackgroundColor="@color/chip_selector_bg"
+                    app:textStartPadding="12dp"
+                    app:textEndPadding="12dp" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipToken8000"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="8000"
+                    android:textSize="13sp"
+                    android:textColor="@color/chip_selector_text"
+                    app:chipBackgroundColor="@color/chip_selector_bg"
+                    app:textStartPadding="12dp"
+                    app:textEndPadding="12dp" />
+            </com.google.android.material.chip.ChipGroup>
+
+            <!-- 自定义输入 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="自定义："
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/inputLayoutMaxTokens"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                    android:layout_width="80dp"
+                    android:layout_height="wrap_content"
+                    app:boxStrokeColor="@color/primary"
+                    app:boxCornerRadiusTopStart="8dp"
+                    app:boxCornerRadiusTopEnd="8dp"
+                    app:boxCornerRadiusBottomStart="8dp"
+                    app:boxCornerRadiusBottomEnd="8dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editMaxTokens"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:text="1000"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+            </LinearLayout>
         </LinearLayout>
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="14dp"
-            android:background="@color/divider" />
-
-        <!-- Stream -->
+        <!-- Stream 卡片 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="12dp"
+            android:background="@drawable/settings_card_bg"
+            android:orientation="vertical"
+            android:padding="16dp">
 
+            <!-- 标题行 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_stream"
+                    android:tint="@color/secondary"
+                    android:layout_marginEnd="8dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="流式输出"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchStream"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:thumbTint="@color/switch_thumb_on"
+                    app:trackTint="@color/switch_track_on" />
+            </LinearLayout>
+
+            <!-- 描述 -->
             <TextView
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="sans-serif"
-                android:text="流式输出"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchStream"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:thumbTint="@color/miku_primary"
-                app:trackTint="@color/miku_secondary" />
+                android:layout_marginTop="4dp"
+                android:text="实时显示回复内容，响应更快"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
