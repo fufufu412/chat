@@ -79,6 +79,17 @@ class DoubaoTTSService @Inject constructor(
     // 流式播放用：上一帧的尾部（用于淡入淡出）
     private var lastChunkTail: ByteArray? = null
 
+    // 音频数据回调，用于 TTSAudioRecorder 累积音频
+    private var audioDataCallback: ((ByteArray) -> Unit)? = null
+
+    /**
+     * 设置音频数据回调
+     * 回调会在每次收到音频数据时触发，用于 TTSAudioRecorder 累积音频
+     */
+    fun setAudioDataCallback(callback: ((ByteArray) -> Unit)?) {
+        this.audioDataCallback = callback
+    }
+
     init {
         Log.d(TAG, "===> DoubaoTTSService 初始化")
         secureStorage.getDoubaoTTSConfig()?.let { config ->
@@ -173,7 +184,9 @@ class DoubaoTTSService @Inject constructor(
                         val result = handleServerMessageStreaming(bytes.toByteArray())
                         if (result != null && result.isNotEmpty()) {
                             audioReceived = true
-                            // 直接播放，不做淡入淡出处理
+                            // 回调音频数据给 Recorder
+                            audioDataCallback?.invoke(result)
+                            // 直接播放
                             playAudioChunk(result)
                         }
                         // 检查是否收到 SessionFinished
