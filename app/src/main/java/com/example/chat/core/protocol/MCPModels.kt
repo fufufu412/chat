@@ -14,7 +14,11 @@ data class MCPServerConfig(
     val transportType: TransportType = TransportType.HTTP_STREAMABLE,
     val authToken: String? = null,  // Bearer token for authentication
     val enabled: Boolean = true,
-    val tools: List<MCPTool> = emptyList()
+    val tools: List<MCPTool> = emptyList(),
+
+    // 连接状态字段
+    val lastConnectSuccess: Boolean = true,  // 上次连接是否成功
+    val lastConnectTime: Long? = null        // 上次连接时间戳
 )
 
 /**
@@ -113,4 +117,12 @@ data class ToolFetchResult(
     val success: Boolean,
     val message: String?,
     val toolCount: Int
+)
+
+/**
+ * 连接测试结果
+ */
+data class ConnectionTestResult(
+    val success: Boolean,
+    val message: String?
 )
