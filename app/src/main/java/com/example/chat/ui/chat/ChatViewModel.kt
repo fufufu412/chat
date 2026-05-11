@@ -472,6 +472,13 @@ class ChatViewModel @Inject constructor(
                 // 播放 TTS
                 mediaController.speak(response.text, ttsParams)
 
+                // 等待 TTS 开始播放（最多等待 5 秒）
+                var startWaitCount = 0
+                while (!_uiState.value.isSpeaking && startWaitCount < 50) {
+                    delay(100)
+                    startWaitCount++
+                }
+
                 // 等待 TTS 完成（监听 isSpeaking 状态）
                 var waitCount = 0
                 while (_uiState.value.isSpeaking && waitCount < 120) {  // 最多等待 2 分钟
