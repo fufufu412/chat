@@ -562,6 +562,60 @@ class MCPManager @Inject constructor(
     }
 
     /**
+     * 轻量级连接探测
+     * 只做 initialize 握手，不修改全局状态，线程安全
+     */
+    suspend fun testConnection(server: MCPServerConfig): ConnectionTestResult {
+        return withContext(Dispatchers.IO) {
+            var transport: MCPTransport? = null
+            try {
+                transport = createTransport(server)
+
+                val protocolVersion = when (server.transportType) {
+                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
+                    TransportType.HTTP_SSE -> "2024-11-05"
+                    TransportType.STDIO -> "2025-03-26"
+                }
+
+                // For Legacy SSE: Start SSE stream FIRST
+                if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
+                    transport.startSSEStream { }
+                    val endpointReceived = transport.waitForEndpoint()
+                    if (!endpointReceived) {
+                        return@withContext ConnectionTestResult(false, "Failed to receive endpoint from SSE")
+                    }
+                }
+
+                // Send initialize request only
+                val initRequest = MCPRequest(
+                    jsonrpc = "2.0",
+                    id = generateId(),
+                    method = "initialize",
+                    params = JsonObject().apply {
+                        addProperty("protocolVersion", protocolVersion)
+                        add("clientInfo", JsonObject().apply {
+                            addProperty("name", "ai-chat-android")
+                            addProperty("version", "1.0.0")
+                        })
+                    }
+                )
+
+                val response = sendRequest(transport, initRequest)
+
+                if (response.status.value >= 400) {
+                    return@withContext ConnectionTestResult(false, "HTTP ${response.status.value}")
+                }
+
+                ConnectionTestResult(true, "Connected")
+            } catch (e: Exception) {
+                ConnectionTestResult(false, e.message ?: "Unknown error")
+            } finally {
+                transport?.close()
+            }
+        }
+    }
+
+    /**
      * Connect to server, fetch tools, then disconnect
      * Used for one-time tool fetching
      */
