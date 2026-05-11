@@ -212,7 +212,7 @@ class ChatActivity : AppCompatActivity() {
      * Set up LocalToolCenter authorization callback
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = com.example.chat.infra.localtool.LocalToolCenter.getInstance(this)
+        val androidToolCenter = com.example.chat.infra.localtool.core.LocalToolCenter.getInstance(this)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
                 // Check if local tool is enabled in settings
@@ -228,7 +228,7 @@ class ChatActivity : AppCompatActivity() {
                 }
 
                 // 显示危险操作确认对话框
-                com.example.chat.infra.localtool.DangerousOperationConfirmDialog.show(
+                com.example.chat.infra.localtool.security.DangerousOperationConfirmDialog.show(
                     activity = this@ChatActivity,
                     operation = operation,
                     targetPackage = targetPackage,
@@ -955,48 +955,52 @@ class ChatActivity : AppCompatActivity() {
      * Update the Live Island (灵动岛) for tool calls
      * 现代简约设计，显示完整工具名
      *
-     * 逻辑：
-     * 1. 有工具调用时显示对应状态（加载中/成功/错误）
-     * 2. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
-     * 3. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
+     * 多轮工具调用支持：
+     * 1. 优先显示正在执行的工具（isLoading=true）
+     * 2. 如果没有正在执行的，显示最后一个完成的工具
+     * 3. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
+     * 4. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
      */
     private fun updateToolCallPill(state: ChatUiState) {
         val hasToolCalls = state.currentToolCalls.isNotEmpty()
-        val firstTool = state.currentToolCalls.firstOrNull()
 
-        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}")
+        // 多轮工具调用：优先显示正在执行的工具，否则显示最后一个完成的工具
+        val activeTool = state.currentToolCalls.find { it.isLoading }
+            ?: state.currentToolCalls.lastOrNull()
+
+        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}, activeTool=${activeTool?.name}")
 
         // Always hide the bottom panel - we only show in the Live Island now
         binding.toolCallsContainer.fadeOut(150)
 
         when {
             // 有工具调用 - 显示工具状态
-            hasToolCalls && firstTool != null -> {
-                val isLoading = firstTool.isLoading
-                val hasError = firstTool.error != null
-                val hasResult = firstTool.result != null
+            hasToolCalls && activeTool != null -> {
+                val isLoading = activeTool.isLoading
+                val hasError = activeTool.error != null
+                val hasResult = activeTool.result != null
 
-                android.util.Log.d("ChatActivity", "Tool state: toolName=${firstTool.name}, isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
+                android.util.Log.d("ChatActivity", "Tool state: toolName=${activeTool.name}, isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
 
                 when {
                     hasError -> {
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Error: ${firstTool.name}")
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Error: ${activeTool.name}")
                         binding.liveIsland.setState(
-                            LiveIslandView.State.Error(firstTool.name)
+                            LiveIslandView.State.Error(activeTool.name)
                         )
                     }
                     hasResult && !isLoading -> {
                         // 工具执行完成，显示成功状态，但不自动隐藏
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Success: ${firstTool.name}")
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Success: ${activeTool.name}")
                         binding.liveIsland.setState(
-                            LiveIslandView.State.Success(firstTool.name)
+                            LiveIslandView.State.Success(activeTool.name)
                         )
                     }
                     else -> {
                         // 工具正在执行
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Loading: ${firstTool.name}")
+                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Loading: ${activeTool.name}")
                         binding.liveIsland.setState(
-                            LiveIslandView.State.Loading(firstTool.name)
+                            LiveIslandView.State.Loading(activeTool.name)
                         )
                     }
                 }

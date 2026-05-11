@@ -91,6 +91,6 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     override fun onLowMemory() {
         super.onLowMemory()
         // 清理已卸载插件的方法缓存
-        com.example.chat.infra.localtool.MethodCacheRegistry.cleanupOrphanedEntries()
+        com.example.chat.infra.localtool.core.cache.MethodCacheRegistry.cleanupOrphanedEntries()
     }
 }

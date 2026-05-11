@@ -336,14 +336,14 @@ class McpInvokeStrategy @Inject constructor(
         val executedTools = mutableListOf<ResponseToolCall>()
 
         val localToolCalls = toolCalls.filter {
-            it.name in com.example.chat.infra.localtool.LocalToolProvider.LOCAL_TOOL_NAMES
+            it.name in com.example.chat.infra.localtool.core.LocalToolProvider.LOCAL_TOOL_NAMES
         }
         val mcpToolCalls = toolCalls.filter {
-            it.name !in com.example.chat.infra.localtool.LocalToolProvider.LOCAL_TOOL_NAMES
+            it.name !in com.example.chat.infra.localtool.core.LocalToolProvider.LOCAL_TOOL_NAMES
         }
 
         // 执行本地工具
-        val androidToolCenter = com.example.chat.infra.localtool.LocalToolCenter.getInstance(androidContext)
+        val androidToolCenter = com.example.chat.infra.localtool.core.LocalToolCenter.getInstance(androidContext)
         for (tc in localToolCalls) {
             toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
 
@@ -351,13 +351,13 @@ class McpInvokeStrategy @Inject constructor(
                 val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
                 val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
                 val resultText = when (toolResult) {
-                    is com.example.chat.infra.localtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-                    is com.example.chat.infra.localtool.ToolResult.Error -> "错误: ${toolResult.message}"
-                    is com.example.chat.infra.localtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+                    is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
+                    is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
+                    is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                 }
                 executedTools.add(tc.copy(result = resultText))
 
-                val isError = toolResult is com.example.chat.infra.localtool.ToolResult.Error
+                val isError = toolResult is com.example.chat.infra.localtool.core.ToolResult.Error
                 toolExecutionCallback?.onToolResult(tc.name, resultText, isError)
             } catch (e: Exception) {
                 val errorText = "错误: ${e.message}"

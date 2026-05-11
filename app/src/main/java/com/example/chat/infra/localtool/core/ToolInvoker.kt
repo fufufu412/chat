@@ -9,6 +9,7 @@ import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.infra.localtool.anno.DangerousOp
 import com.example.chat.infra.localtool.anno.RUNTIME_PERMISSION_METHODS
 import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.localtool.core.cache.CacheStats
 import com.example.chat.infra.localtool.core.cache.MethodCacheRegistry
 import com.example.chat.infra.localtool.core.cache.MethodInfo
 import com.example.chat.infra.localtool.core.registry.LocalToolRegistry

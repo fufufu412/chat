@@ -115,7 +115,8 @@ class ToolExecutionHandler @Inject constructor(
         androidContext: android.content.Context,
         executedToolsCollector: MutableList<ResponseToolCall>? = null,
         roundLogCollector: RoundLogCollector? = null,
-        messageId: String? = null
+        messageId: String? = null,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): Response {
         return withContext(Dispatchers.IO) {
             try {
@@ -254,6 +255,9 @@ class ToolExecutionHandler @Inject constructor(
                     val androidToolCenter = LocalToolCenter.getInstance(androidContext)
 
                     for (tc in responseToolCalls) {
+                        // 通知 UI 工具开始执行
+                        toolExecutionCallback?.onToolStart(tc.function.name, tc.function.arguments)
+
                         val isLocalTool = tc.function.name in LocalToolProvider.LOCAL_TOOL_NAMES
                         if (isLocalTool) {
                             try {
@@ -272,14 +276,17 @@ class ToolExecutionHandler @Inject constructor(
                                     result = resultText
                                 ))
                                 Log.d("ToolExecutionHandler", "LocalToolCenter executed ${tc.function.name}: $resultText")
+                                toolExecutionCallback?.onToolResult(tc.function.name, resultText, toolResult is com.example.chat.infra.localtool.core.ToolResult.Error)
                             } catch (e: Exception) {
                                 Log.e("ToolExecutionHandler", "LocalToolCenter execution failed: ${e.message}")
+                                val errorText = "错误: ${e.message}"
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
                                     name = tc.function.name,
                                     arguments = tc.function.arguments,
-                                    result = "错误: ${e.message}"
+                                    result = errorText
                                 ))
+                                toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                             }
                         } else {
                             val serverId = findServerForTool(tc.function.name)
@@ -299,23 +306,28 @@ class ToolExecutionHandler @Inject constructor(
                                         result = resultText
                                     ))
                                     Log.d("ToolExecutionHandler", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
+                                    toolExecutionCallback?.onToolResult(tc.function.name, resultText, !invokeResult.success)
                                 } catch (e: Exception) {
                                     Log.e("ToolExecutionHandler", "Tool execution failed: ${e.message}")
+                                    val errorText = "错误: ${e.message}"
                                     executedTools.add(ResponseToolCall(
                                         id = tc.id,
                                         name = tc.function.name,
                                         arguments = tc.function.arguments,
-                                        result = "错误: ${e.message}"
+                                        result = errorText
                                     ))
+                                    toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                                 }
                             } else {
                                 Log.e("ToolExecutionHandler", "Server not found for tool: ${tc.function.name}")
+                                val errorText = "错误: 未找到工具 ${tc.function.name}"
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
                                     name = tc.function.name,
                                     arguments = tc.function.arguments,
-                                    result = "错误: 未找到工具 ${tc.function.name}"
+                                    result = errorText
                                 ))
+                                toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                             }
                         }
                     }

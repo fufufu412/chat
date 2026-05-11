@@ -47,7 +47,8 @@ interface ResponseGenerator {
         executedToolsCollector: MutableList<ResponseToolCall>? = null,
         skipLogUpdate: Boolean = false,
         roundLogCollector: RoundLogCollector? = null,
-        messageId: String? = null
+        messageId: String? = null,
+        toolExecutionCallback: ToolExecutionCallback? = null
     ): Response
 
     suspend fun saveHttpLog(
@@ -150,7 +151,8 @@ class DefaultResponseGenerator @Inject constructor(
                 tools = (strategyFactory.getStrategy(request.intent.intent) as? ToolAwareStrategy)
                     ?.getTools(request),
                 androidContext = this.context,
-                messageId = request.messageId
+                messageId = request.messageId,
+                toolExecutionCallback = null
             )
         }
 
@@ -200,7 +202,8 @@ class DefaultResponseGenerator @Inject constructor(
         executedToolsCollector: MutableList<ResponseToolCall>?,
         skipLogUpdate: Boolean,
         roundLogCollector: RoundLogCollector?,
-        messageId: String?
+        messageId: String?,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
     ): Response {
         return toolExecutionHandler.generateWithToolResults(
             previousResponseId = previousResponseId,
@@ -212,7 +215,8 @@ class DefaultResponseGenerator @Inject constructor(
             androidContext = this.context,
             executedToolsCollector = executedToolsCollector,
             roundLogCollector = roundLogCollector,
-            messageId = messageId
+            messageId = messageId,
+            toolExecutionCallback = toolExecutionCallback
         )
     }
 
@@ -333,7 +337,8 @@ class DefaultResponseGenerator @Inject constructor(
                     androidContext = context,
                     executedToolsCollector = executedTools,
                     roundLogCollector = roundLogCollector,
-                    messageId = messageId
+                    messageId = messageId,
+                    toolExecutionCallback = toolExecutionCallback
                 )
                 response = toolResultResponse
                 processingTimeMs = System.currentTimeMillis() - startTime

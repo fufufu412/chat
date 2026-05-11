@@ -150,7 +150,7 @@ class LocalToolCallStrategy @Inject constructor(
     }
 
     override fun getTools(request: GenerationRequest): List<ToolDefinition> {
-        return com.example.chat.infra.localtool.LocalToolProvider.getLocalTools()
+        return com.example.chat.infra.localtool.core.LocalToolProvider.getLocalTools()
     }
 
     /**
