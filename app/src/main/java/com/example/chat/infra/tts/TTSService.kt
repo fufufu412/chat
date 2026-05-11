@@ -19,6 +19,12 @@ interface TTSService {
     suspend fun speak(text: String, params: TTSParams = TTSParams()): Result<Unit>
     fun stop()
     fun release()
+
+    /**
+     * 设置音频数据回调（用于录音保存）
+     * 回调会在每次收到音频数据时触发
+     */
+    fun setAudioDataCallback(callback: ((ByteArray) -> Unit)?) {}
 }
 
 /**

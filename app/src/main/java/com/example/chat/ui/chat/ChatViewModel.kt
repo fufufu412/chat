@@ -15,7 +15,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.tts.TtsEmotionMapper
 import com.example.chat.infra.tts.TTSAudioRecorder
-import com.example.chat.infra.tts.DoubaoTTSService
+import com.example.chat.infra.tts.TTSService
 import com.example.chat.ui.chat.player.AudioPlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -46,7 +46,7 @@ class ChatViewModel @Inject constructor(
     private val mcpController: McpController,
     private val mediaController: MediaController,
     private val botEmotionManager: BotEmotionManager,
-    private val ttsService: DoubaoTTSService,  // 注入 DoubaoTTSService 用于设置音频回调
+    private val ttsService: TTSService,  // 注入 TTSService 接口，确保与 MediaManager 使用同一实例
     private val ttsAudioRecorder: TTSAudioRecorder  // 注入 TTSAudioRecorder
 ) : ViewModel() {
 

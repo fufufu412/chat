@@ -86,7 +86,7 @@ class DoubaoTTSService @Inject constructor(
      * 设置音频数据回调
      * 回调会在每次收到音频数据时触发，用于 TTSAudioRecorder 累积音频
      */
-    fun setAudioDataCallback(callback: ((ByteArray) -> Unit)?) {
+    override fun setAudioDataCallback(callback: ((ByteArray) -> Unit)?) {
         this.audioDataCallback = callback
     }
 
