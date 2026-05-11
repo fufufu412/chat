@@ -72,67 +72,7 @@ class ChatActivity : AppCompatActivity() {
     @Inject
     lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
 
-    private val adapter = ChatMessageAdapter(
-        onImageClick = { imageUri ->
-            // Preview user image when clicking attachment indicator
-            showImagePreviewDialog(imageUri)
-        },
-        onBotImageClick = { imageUrl ->
-            // Download bot image to gallery
-            downloadImageToGallery(imageUrl)
-        },
-        onBotMessageDoubleClick = { messageId ->
-            // 双击 Bot 头像显示对应日志
-            showLogForMessage(messageId)
-        },
-        onQuoteMessage = { message ->
-            // 长按消息引用
-            val isImage = message.localImageUri != null || message.imageUrl != null
-            val content = if (isImage) "[图片]" else message.content
-            val sender = if (message.sender == Sender.USER) "我" else viewModel.uiState.value.currentRole?.name ?: "AI"
-
-            // 如果是图片消息，需要获取图片的 Base64 数据
-            val imageUrl = message.localImageUri ?: message.imageUrl
-            android.util.Log.d("ChatActivity", "onQuoteMessage: isImage=$isImage, imageUrl=$imageUrl")
-
-            val imageBase64 = if (isImage && imageUrl != null) {
-                // 尝试读取图片并转换为 Base64
-                try {
-                    val path = when {
-                        imageUrl.startsWith("file://") -> imageUrl.substring(7)
-                        imageUrl.startsWith("/") -> imageUrl
-                        else -> null
-                    }
-
-                    android.util.Log.d("ChatActivity", "onQuoteMessage: path=$path")
-
-                    if (path != null) {
-                        val file = java.io.File(path)
-                        android.util.Log.d("ChatActivity", "onQuoteMessage: file.exists=${file.exists()}, path=$path")
-                        if (file.exists()) {
-                            val bytes = file.readBytes()
-                            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                            android.util.Log.d("ChatActivity", "onQuoteMessage: base64 size=${base64.length}")
-                            base64
-                        } else null
-                    } else null
-                } catch (e: Exception) {
-                    android.util.Log.w("ChatActivity", "Failed to read image for quote: ${e.message}")
-                    null
-                }
-            } else null
-
-            android.util.Log.d("ChatActivity", "onQuoteMessage: final imageBase64=${imageBase64?.length ?: "null"}")
-            viewModel.onEvent(ChatUiEvent.QuoteMessage(message.id, sender, content, isImage, imageUrl, imageBase64))
-        },
-        onQuoteClick = { quotedMessage ->
-            // 点击引用预览，显示完整引用内容
-            showQuotedMessageDialog(quotedMessage)
-        },
-        audioPlayerController = viewModel.getAudioPlayerController()
-    ).also { chatAdapter ->
-        // 不使用 AdapterDataObserver，改用 submitList 的 commitCallback 控制滚动
-    }
+    private lateinit var adapter: ChatMessageAdapter
 
     // Pending image URI (not sent yet)
     private var pendingImageUri: Uri? = null
@@ -191,6 +131,25 @@ class ChatActivity : AppCompatActivity() {
             onError = { error ->
                 Snackbar.make(binding.root, error, Snackbar.LENGTH_SHORT).show()
             }
+        )
+
+        // Initialize adapter (must be after setContentView to access ViewModel)
+        adapter = ChatMessageAdapter(
+            onImageClick = { imageUri -> showImagePreviewDialog(imageUri) },
+            onBotImageClick = { imageUrl -> downloadImageToGallery(imageUrl) },
+            onBotMessageDoubleClick = { messageId -> showLogForMessage(messageId) },
+            onQuoteMessage = { message ->
+                viewModel.onEvent(ChatUiEvent.QuoteMessage(
+                    messageId = message.id,
+                    sender = message.sender.name,
+                    content = message.content,
+                    isImage = message.localImageUri != null || message.imageUrl != null,
+                    imageUrl = message.localImageUri ?: message.imageUrl,
+                    imageBase64 = null
+                ))
+            },
+            onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
+            audioPlayerController = viewModel.getAudioPlayerController()
         )
 
         // Set up LocalToolCenter authorization callback
