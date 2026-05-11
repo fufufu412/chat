@@ -535,9 +535,11 @@ class MCPManager @Inject constructor(
     private fun updateAvailableTools() {
         val tools = mutableListOf<MCPToolWithEnabled>()
 
-        // Use servers with saved tools (one-time connection model - no persistent connection required)
+        // 使用服务器配置，增加 lastConnectSuccess 检查
         _servers.value.filter { server ->
-            server.enabled && server.tools.isNotEmpty()
+            server.enabled &&
+            server.tools.isNotEmpty() &&
+            server.lastConnectSuccess  // 只注入连接成功的服务器工具
         }.forEach { server ->
             server.tools.forEach { tool ->
                 val existingIndex = tools.indexOfFirst { it.tool.name == tool.name }
