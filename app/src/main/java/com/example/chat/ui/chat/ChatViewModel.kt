@@ -400,7 +400,32 @@ class ChatViewModel @Inject constructor(
 
             Log.d(TAG, "Message display delay: total=$totalDelay ms, perMessage=$perMessageDelay ms, messages=$messageCount, mood=${botEmotionState.mood}")
 
-            messages.forEachIndexed { index, msg ->
+            // TTS 启用时，将 TEXT 消息转换为 TTS_AUDIO_LOADING 占位消息
+            val ttsEnabled = preferencesStorage.ttsEnabled && response is Response.TextResponse
+            val displayMessages = if (ttsEnabled) {
+                // 合并所有 TEXT 消息为一个 TTS_AUDIO_LOADING 占位消息
+                val textContent = messages.filter { it.type == "TEXT" }.joinToString("") { it.content }
+                if (textContent.isNotBlank()) {
+                    listOf(
+                        ChatUiMessage(
+                            id = messages.first().id,  // 使用第一条消息的 ID
+                            sender = Sender.BOT,
+                            type = "TTS_AUDIO_LOADING",
+                            content = textContent,
+                            timestamp = messages.first().timestamp,
+                            intent = response.metadata.intent,
+                            logMessageId = botMessageId,
+                            isAudioLoading = true
+                        )
+                    )
+                } else {
+                    messages
+                }
+            } else {
+                messages
+            }
+
+            displayMessages.forEachIndexed { index, msg ->
                 if (index > 0) delay(perMessageDelay)
 
                 _uiState.update {
@@ -491,25 +516,40 @@ class ChatViewModel @Inject constructor(
                 if (audioResult != null) {
                     Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
 
-                    // 创建 TTS 音频消息
-                    val ttsAudioMessage = ChatUiMessage(
-                        id = java.util.UUID.randomUUID().toString(),
-                        sender = Sender.BOT,
-                        type = "TTS_AUDIO",
-                        content = response.text,  // 保存文本内容，用于长按显示
-                        timestamp = System.currentTimeMillis(),
-                        audioFilePath = audioResult.filePath,
-                        audioDuration = audioResult.durationSeconds,
-                        isAudioLoading = false
-                    )
+                    // 更新最后一条 Bot 消息为 TTS_AUDIO 类型
+                    val currentMessages = _uiState.value.messages
+                    val lastBotMessageIndex = currentMessages.indexOfLast { it.sender == Sender.BOT && it.type == "TTS_AUDIO_LOADING" }
 
-                    // 更新 UI
-                    _uiState.update {
-                        it.copy(messages = it.messages + ttsAudioMessage)
+                    if (lastBotMessageIndex >= 0) {
+                        // 更新现有消息
+                        val updatedMessage = currentMessages[lastBotMessageIndex].copy(
+                            type = "TTS_AUDIO",
+                            audioFilePath = audioResult.filePath,
+                            audioDuration = audioResult.durationSeconds,
+                            isAudioLoading = false
+                        )
+                        val updatedMessages = currentMessages.toMutableList()
+                        updatedMessages[lastBotMessageIndex] = updatedMessage
+                        _uiState.update { it.copy(messages = updatedMessages) }
+
+                        // 持久化更新
+                        orchestrator.saveMessage(updatedMessage, sessionId)
+                    } else {
+                        // 如果找不到占位消息，创建新的 TTS_AUDIO 消息
+                        Log.w(TAG, "TTS_AUDIO_LOADING message not found, creating new TTS_AUDIO message")
+                        val ttsAudioMessage = ChatUiMessage(
+                            id = java.util.UUID.randomUUID().toString(),
+                            sender = Sender.BOT,
+                            type = "TTS_AUDIO",
+                            content = response.text,
+                            timestamp = System.currentTimeMillis(),
+                            audioFilePath = audioResult.filePath,
+                            audioDuration = audioResult.durationSeconds,
+                            isAudioLoading = false
+                        )
+                        _uiState.update { it.copy(messages = it.messages + ttsAudioMessage) }
+                        orchestrator.saveMessage(ttsAudioMessage, sessionId)
                     }
-
-                    // 持久化消息
-                    orchestrator.saveMessage(ttsAudioMessage, sessionId)
                 }
             }
 

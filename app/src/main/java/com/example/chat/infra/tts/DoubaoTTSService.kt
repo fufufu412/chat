@@ -371,12 +371,12 @@ class DoubaoTTSService @Inject constructor(
             add("audio_params", JsonObject().apply {
                 addProperty("format", "pcm")
                 addProperty("sample_rate", DEFAULT_SAMPLE_RATE)
-                addProperty("speech_rate", 25)  // 1.25倍速
+                addProperty("speech_rate", 0)  // 1倍速
                 // 添加情感参数
                 if (!emotion.isNullOrBlank()) {
                     addProperty("emotion", emotion)
                     // 如果设置了情感但未设置强度，使用默认值4
-                    addProperty("emotion_scale", emotionScale ?: 4)
+                    addProperty("emotion_scale", emotionScale ?: 1)
                 } else if (emotionScale != null) {
                     // 只设置了强度，使用neutral情感
                     addProperty("emotion", "neutral")

@@ -4,6 +4,7 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.SessionDao
+import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -17,6 +18,7 @@ data class ContactItem(
     val latestMessage: String?,
     val latestMessageTime: Long? = null,
     val latestMessageType: String? = null, // 消息类型，用于区分表情包等特殊消息
+    val latestMessageDuration: Int? = null, // 音频消息时长（秒）
     val draftText: String? = null // 草稿内容
 )
 
@@ -27,7 +29,8 @@ data class ContactItem(
 class ContactCache @Inject constructor(
     private val roleManager: RoleManager,
     private val sessionDao: SessionDao,
-    private val messageDao: MessageDao
+    private val messageDao: MessageDao,
+    private val gson: Gson
 ) {
     private var cachedContacts: List<ContactItem>? = null
     private var cacheTime: Long = 0
@@ -57,10 +60,31 @@ class ContactCache @Inject constructor(
                 } catch (e: Exception) {
                     null
                 }
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, draftText)
+                // 解析音频时长
+                val audioDuration = extractAudioDuration(latestMsg?.metadataJson)
+                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, audioDuration, draftText)
             }
             cachedContacts = contactItems
             cacheTime = System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * 从 metadataJson 中提取音频时长
+     * 支持数字和字符串两种格式
+     */
+    private fun extractAudioDuration(metadataJson: String?): Int? {
+        if (metadataJson.isNullOrBlank()) return null
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            when (val value = map["audioDuration"]) {
+                is Number -> value.toInt()
+                is String -> value.toIntOrNull()
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 

@@ -133,6 +133,12 @@ class ContactsAdapter(
                 } else {
                     val previewText = when (item.latestMessageType) {
                         "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"
+                        "TTS_AUDIO", "TTS_AUDIO_LOADING" -> {
+                            val duration = item.latestMessageDuration ?: 0
+                            val minutes = duration / 60
+                            val seconds = duration % 60
+                            "[语音] ${String.format("%02d:%02d", minutes, seconds)}"
+                        }
                         else -> item.latestMessage ?: "暂无消息"
                     }
                     binding.textLatestMessage.text = previewText

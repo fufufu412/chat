@@ -199,7 +199,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // 点击空白区域收起展开的菜单和表情包选择器
+        // 点击空白区域收起展开的菜单和表情包选择器，以及关闭语音消息文本覆盖层
         if (ev.action == MotionEvent.ACTION_DOWN) {
             val expandMenu = binding.expandMenuContainer
             val emojiPicker = binding.emojiPickerContainer
@@ -225,6 +225,9 @@ class ChatActivity : AppCompatActivity() {
                     hideEmojiPicker()
                 }
             }
+
+            // 点击任意位置关闭语音消息的文本覆盖层
+            ChatMessageAdapter.VoiceMessageViewHolder.hideCurrentTextOverlay()
         }
         return super.dispatchTouchEvent(ev)
     }

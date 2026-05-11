@@ -28,6 +28,7 @@ import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.fitness.FitnessService
 import com.example.chat.ui.official.news.OfficialAccountChatActivity
 import com.example.chat.ui.role.common.ContactListItem
+import com.google.gson.Gson
 import com.example.chat.ui.role.common.ContactsAdapter
 import com.example.chat.ui.role.config.RolePersonalityConfigActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.core.graphics.toColorInt
 
 @AndroidEntryPoint
 class MessageFragment : Fragment() {
@@ -57,6 +59,9 @@ class MessageFragment : Fragment() {
     @Inject
     lateinit var fitnessService: FitnessService
 
+    @Inject
+    lateinit var gson: Gson
+
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
     private var cachedOfficialAccounts: List<ContactListItem.OfficialAccount>? = null
@@ -73,7 +78,7 @@ class MessageFragment : Fragment() {
                 layoutManager = LinearLayoutManager(context)
                 setPadding(0, 16, 0, 16)
                 clipToPadding = false
-                setBackgroundColor(android.graphics.Color.parseColor("#fdfdfd"))
+                setBackgroundColor("#fdfdfd".toColorInt())
             }
             // 设置刷新指示器颜色
             setColorSchemeResources(
@@ -192,7 +197,9 @@ class MessageFragment : Fragment() {
                 } catch (e: Exception) {
                     null
                 }
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, draftText)
+                // 解析音频时长
+                val audioDuration = extractAudioDuration(latestMsg?.metadataJson)
+                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, audioDuration, draftText)
             }
         }
 
@@ -334,5 +341,24 @@ class MessageFragment : Fragment() {
 
     companion object {
         fun newInstance() = MessageFragment()
+    }
+
+    /**
+     * 从 metadataJson 中提取音频时长
+     * 支持数字和字符串两种格式
+     */
+    private fun extractAudioDuration(metadataJson: String?): Int? {
+        if (metadataJson.isNullOrBlank()) return null
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            when (val value = map["audioDuration"]) {
+                is Number -> value.toInt()
+                is String -> value.toIntOrNull()
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 }

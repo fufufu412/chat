@@ -1,41 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- User message bubble - modern gradient style with shadow -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Soft shadow layer -->
-    <item
-        android:left="0dp"
-        android:top="1dp"
-        android:right="0dp"
-        android:bottom="2dp">
-        <shape android:shape="rectangle">
-            <solid android:color="#15000000"/>
-            <corners
-                android:topLeftRadius="20dp"
-                android:topRightRadius="20dp"
-                android:bottomLeftRadius="20dp"
-                android:bottomRightRadius="6dp"/>
-        </shape>
-    </item>
-    <!-- Main bubble with gradient - Morandi sage green -->
-    <item
-        android:left="0dp"
-        android:top="0dp"
-        android:right="0dp"
-        android:bottom="3dp">
-        <shape android:shape="rectangle">
-            <gradient
-                android:angle="135"
-                android:startColor="#B5C4A5"
-                android:endColor="#C8D5B8"
-                android:type="linear"/>
-            <stroke
-                android:width="0.5dp"
-                android:color="@color/bubble_user_border"/>
-            <corners
-                android:topLeftRadius="20dp"
-                android:topRightRadius="20dp"
-                android:bottomLeftRadius="20dp"
-                android:bottomRightRadius="6dp"/>
-        </shape>
-    </item>
-</layer-list>
+<!-- User message bubble - simple rounded rectangle -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#B5C4A5"/>
+    <corners android:radius="16dp"/>
+</shape>

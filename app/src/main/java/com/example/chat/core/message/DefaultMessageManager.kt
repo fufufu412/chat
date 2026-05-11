@@ -61,6 +61,16 @@ class DefaultMessageManager @Inject constructor(
                 metadataMap["voiceCallStatus"] = callMeta.status.name
                 metadataMap["voiceCallCaller"] = callMeta.caller.name
             }
+            // 保存 TTS 音频信息
+            if (message.audioFilePath != null) {
+                metadataMap["audioFilePath"] = message.audioFilePath
+            }
+            if (message.audioDuration > 0) {
+                metadataMap["audioDuration"] = message.audioDuration.toString()
+            }
+            if (message.isAudioLoading) {
+                metadataMap["isAudioLoading"] = "true"
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null

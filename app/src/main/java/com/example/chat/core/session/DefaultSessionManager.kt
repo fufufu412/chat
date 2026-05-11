@@ -182,6 +182,9 @@ class DefaultSessionManager @Inject constructor(
                 val metadata = extractMetadataFromJson(entity.metadataJson)
                 val quotedMessage = extractQuotedMessage(metadata)
                 val voiceCallMetadata = extractVoiceCallMetadata(entity.type, metadata)
+                val audioFilePath = metadata["audioFilePath"]
+                val audioDuration = metadata["audioDuration"]?.toIntOrNull() ?: 0
+                val isAudioLoading = metadata["isAudioLoading"] == "true"
                 ChatUiMessage(
                     id = entity.id,
                     sender = if (entity.sender == "USER") Sender.USER else Sender.BOT,
@@ -193,7 +196,10 @@ class DefaultSessionManager @Inject constructor(
                     hideTextInBubble = metadata["hideTextInBubble"] == "true",
                     quotedMessage = quotedMessage,
                     logMessageId = metadata["logMessageId"],  // 读取 logMessageId 用于日志关联
-                    voiceCallMetadata = voiceCallMetadata
+                    voiceCallMetadata = voiceCallMetadata,
+                    audioFilePath = audioFilePath,  // 读取音频文件路径
+                    audioDuration = audioDuration,  // 读取音频时长
+                    isAudioLoading = isAudioLoading  // 读取加载状态
                 )
             }
         }
