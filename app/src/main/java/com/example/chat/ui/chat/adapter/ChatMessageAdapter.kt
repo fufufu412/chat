@@ -22,7 +22,9 @@ import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.databinding.ItemMessageUserBinding
 import com.example.chat.databinding.ItemMessageImageGenLoadingBinding
 import com.example.chat.databinding.ItemMessageVoiceCallBinding
+import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
 import com.example.chat.ui.chat.VoiceCallMetadata
 import com.example.chat.ui.chat.VoiceCallStatus
@@ -34,6 +36,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import androidx.core.net.toUri
+import kotlinx.coroutines.launch
 
 /**
  * Chat message adapter with pixel-style rendering
@@ -45,7 +48,8 @@ class ChatMessageAdapter(
     private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
     private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
     private var userAvatarPath: String? = null,
-    private var botAvatarPath: String? = null
+    private var botAvatarPath: String? = null,
+    private val audioPlayerController: AudioPlayerController? = null  // 新增
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -100,6 +104,7 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_IMAGE_GEN_LOADING = 3
         private const val VIEW_TYPE_VOICE_CALL_USER = 4
         private const val VIEW_TYPE_VOICE_CALL_BOT = 5
+        private const val VIEW_TYPE_TTS_AUDIO = 6  // 新增
 
         /**
          * Static timestamp formatter accessible from ViewHolders
@@ -138,6 +143,7 @@ class ChatMessageAdapter(
             message.type == "IMAGE_GEN_LOADING" -> VIEW_TYPE_IMAGE_GEN_LOADING
             message.type == "VOICE_CALL" && message.sender == Sender.USER -> VIEW_TYPE_VOICE_CALL_USER
             message.type == "VOICE_CALL" && message.sender == Sender.BOT -> VIEW_TYPE_VOICE_CALL_BOT
+            message.type == "TTS_AUDIO" -> VIEW_TYPE_TTS_AUDIO  // 新增
             message.sender == Sender.USER -> VIEW_TYPE_USER
             message.sender == Sender.BOT -> VIEW_TYPE_BOT
             message.sender == Sender.TYPING -> VIEW_TYPE_TYPING
@@ -187,6 +193,14 @@ class ChatMessageAdapter(
                 )
                 VoiceCallMessageViewHolder(binding, isUser = false)
             }
+            VIEW_TYPE_TTS_AUDIO -> {
+                val binding = ItemMessageVoiceBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                VoiceMessageViewHolder(binding, audioPlayerController)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -208,6 +222,7 @@ class ChatMessageAdapter(
             is TypingMessageViewHolder -> holder.bind(message)
             is ImageGenLoadingViewHolder -> holder.bind(message)
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
+            is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // 新增
         }
     }
 
@@ -217,6 +232,7 @@ class ChatMessageAdapter(
             is UserMessageViewHolder -> holder.unbind()
             is TypingMessageViewHolder -> holder.unbind()
             is ImageGenLoadingViewHolder -> holder.unbind()
+            is VoiceMessageViewHolder -> holder.unbind()  // 新增
         }
     }
 
@@ -717,6 +733,126 @@ class ChatMessageAdapter(
                     binding.textCallStatusBot.text = "未接听"
                 }
             }
+        }
+    }
+
+    /**
+     * TTS 语音消息 ViewHolder
+     */
+    class VoiceMessageViewHolder(
+        private val binding: ItemMessageVoiceBinding,
+        private val audioPlayerController: AudioPlayerController?
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        private var waveAnimationJob: kotlinx.coroutines.Job? = null
+        private val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()
+        )
+
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+            val audioPath = message.audioFilePath
+
+            // 时间戳
+            binding.textTime.isVisible = showTimestamp
+            if (showTimestamp) {
+                binding.textTime.text = formatTimestampStatic(message.timestamp)
+            }
+
+            // Bot 头像
+            if (botAvatarPath != null) {
+                val avatarFile = java.io.File(botAvatarPath)
+                if (avatarFile.exists()) {
+                    binding.imageBotAvatar.load(avatarFile) {
+                        crossfade(true)
+                        transformations(coil.transform.CircleCropTransformation())
+                        placeholder(R.drawable.icon)
+                        error(R.drawable.icon)
+                    }
+                    binding.imageBotAvatar.isVisible = true
+                } else {
+                    binding.imageBotAvatar.isVisible = false
+                }
+            } else {
+                binding.imageBotAvatar.isVisible = false
+            }
+
+            // 时长显示
+            val duration = message.audioDuration
+            binding.textDuration.text = formatDuration(duration)
+
+            // 加载状态
+            if (message.isAudioLoading) {
+                binding.voiceContainer.isEnabled = false
+                binding.textDuration.text = "生成中..."
+            } else if (audioPath != null) {
+                binding.voiceContainer.isEnabled = true
+
+                // 点击播放/暂停
+                binding.voiceContainer.setOnClickListener {
+                    audioPlayerController?.togglePlay(audioPath, message.id)
+                }
+
+                // 长按显示文本
+                binding.voiceContainer.setOnLongClickListener {
+                    showTextOverlay(message.content)
+                    true
+                }
+            }
+
+            // 观察播放状态
+            audioPlayerController?.getState(message.id)?.let { stateFlow ->
+                scope.launch {
+                    stateFlow.collect { state ->
+                        if (state.isPlaying) {
+                            startWaveAnimation()
+                        } else {
+                            stopWaveAnimation()
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun formatDuration(seconds: Int): String {
+            val minutes = seconds / 60
+            val secs = seconds % 60
+            return String.format("%02d:%02d", minutes, secs)
+        }
+
+        private fun startWaveAnimation() {
+            waveAnimationJob?.cancel()
+            waveAnimationJob = scope.launch {
+                var index = 0
+                while (true) {
+                    binding.wave1.alpha = if (index == 0) 1.0f else 0.4f
+                    binding.wave2.alpha = if (index == 1) 1.0f else 0.6f
+                    binding.wave3.alpha = if (index == 2) 1.0f else 0.8f
+                    index = (index + 1) % 3
+                    kotlinx.coroutines.delay(200)
+                }
+            }
+        }
+
+        private fun stopWaveAnimation() {
+            waveAnimationJob?.cancel()
+            waveAnimationJob = null
+            binding.wave1.alpha = 0.6f
+            binding.wave2.alpha = 0.8f
+            binding.wave3.alpha = 1.0f
+        }
+
+        private fun showTextOverlay(text: String) {
+            binding.textContent.text = text
+            binding.textOverlay.isVisible = true
+            binding.root.setOnClickListener {
+                binding.textOverlay.isVisible = false
+                binding.root.setOnClickListener(null)
+            }
+        }
+
+        fun unbind() {
+            waveAnimationJob?.cancel()
+            waveAnimationJob = null
         }
     }
 
