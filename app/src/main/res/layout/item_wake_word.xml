@@ -1,122 +1,182 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 唤醒词列表项 - 支持左滑显示操作按钮 -->
+<!-- 可左滑显示操作按钮的唤醒词列表项 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="16dp"
-    android:layout_marginTop="8dp">
+    android:layout_marginHorizontal="8dp"
+    android:layout_marginVertical="4dp">
 
-    <!-- 背景操作按钮 -->
+    <!-- 背景操作按钮层 -->
     <LinearLayout
+        android:id="@+id/backgroundActions"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:orientation="horizontal">
 
         <!-- 编辑按钮 -->
-        <ImageButton
+        <FrameLayout
             android:id="@+id/btnEdit"
             android:layout_width="72dp"
             android:layout_height="match_parent"
             android:background="@color/primary"
-            android:src="@drawable/ic_edit"
-            android:tint="@color/white"
-            android:contentDescription="编辑" />
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_edit"
+                app:tint="@color/white"
+                android:contentDescription="编辑" />
+        </FrameLayout>
 
         <!-- 删除按钮 -->
-        <ImageButton
+        <FrameLayout
             android:id="@+id/btnDelete"
             android:layout_width="72dp"
             android:layout_height="match_parent"
-            android:background="@color/error"
-            android:src="@drawable/ic_delete"
-            android:tint="@color/white"
-            android:contentDescription="删除" />
+            android:background="#FF5252"
+            android:clickable="true"
+            android:focusable="true">
 
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_delete"
+                app:tint="@color/white"
+                android:contentDescription="删除" />
+        </FrameLayout>
     </LinearLayout>
 
-    <!-- 前景内容 -->
+    <!-- 前景内容层（可滑动） -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/foregroundContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:cardBackgroundColor="@color/surface"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="0dp"
         app:cardElevation="1dp"
-        app:strokeColor="@android:color/transparent">
+        app:strokeColor="@color/divider"
+        app:strokeWidth="0dp">
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="12dp">
 
-            <!-- 顶部：唤醒词和开关 -->
-            <LinearLayout
-                android:layout_width="match_parent"
+            <!-- Role Avatar with badge -->
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/imageAvatar"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/default_avatar"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:shapeAppearanceOverlay="@style/CircleImageView"
+                app:strokeColor="@color/divider"
+                app:strokeWidth="1dp" />
+
+            <!-- Wake word indicator badge -->
+            <ImageView
+                android:id="@+id/imageWakeWordBadge"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginBottom="-2dp"
+                android:layout_marginEnd="-2dp"
+                android:background="@drawable/miku_primary_circle_bg"
+                android:padding="2dp"
+                android:src="@drawable/ic_mic"
+                app:layout_constraintBottom_toBottomOf="@id/imageAvatar"
+                app:layout_constraintEnd_toEndOf="@id/imageAvatar"
+                app:tint="@color/white" />
+
+            <!-- Wake Word (Keyword) -->
+            <TextView
+                android:id="@+id/textKeyword"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical">
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                app:layout_constraintEnd_toStartOf="@id/switchEnabled"
+                app:layout_constraintStart_toEndOf="@id/imageAvatar"
+                app:layout_constraintTop_toTopOf="@id/imageAvatar"
+                tools:text="嗨小美" />
 
-                <TextView
-                    android:id="@+id/textKeyword"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:text="嗨小美"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp" />
-
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/switchEnabled"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <!-- 角色信息 -->
-            <LinearLayout
-                android:layout_width="match_parent"
+            <!-- Role Name Tag -->
+            <TextView
+                android:id="@+id/textRoleName"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical">
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/miku_info_chip_primary_bg"
+                android:fontFamily="sans-serif"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:textColor="@color/primary_dark"
+                android:textSize="11sp"
+                app:layout_constraintStart_toEndOf="@id/imageAvatar"
+                app:layout_constraintTop_toBottomOf="@id/textKeyword"
+                tools:text="初音未来" />
 
-                <!-- 角色头像 -->
-                <ImageView
-                    android:id="@+id/imageAvatar"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/default_avatar" />
+            <!-- Voice Name Tag -->
+            <TextView
+                android:id="@+id/textVoiceName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/miku_tag_bg"
+                android:fontFamily="sans-serif"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone"
+                app:layout_constraintStart_toEndOf="@id/textRoleName"
+                app:layout_constraintTop_toBottomOf="@id/textKeyword"
+                tools:text="VV"
+                tools:visibility="visible" />
 
-                <TextView
-                    android:id="@+id/textRoleName"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="初音未来"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+            <!-- Sensitivity indicator -->
+            <TextView
+                android:id="@+id/textSensitivity"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text_hint"
+                android:textSize="12sp"
+                app:layout_constraintEnd_toStartOf="@id/switchEnabled"
+                app:layout_constraintStart_toEndOf="@id/imageAvatar"
+                app:layout_constraintTop_toBottomOf="@id/textRoleName"
+                tools:text="灵敏度: 50%" />
 
-                <!-- 音色标签 -->
-                <TextView
-                    android:id="@+id/textVoiceName"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_tag_rounded"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="2dp"
-                    android:text="高冷御姐"
-                    android:textColor="@color/primary"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
+            <!-- Enabled Switch -->
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchEnabled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
-            </LinearLayout>
-
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
     </com.google.android.material.card.MaterialCardView>
 

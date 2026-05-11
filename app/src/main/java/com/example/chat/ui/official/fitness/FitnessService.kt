@@ -107,6 +107,7 @@ class FitnessService @Inject constructor(
 
     /**
      * 获取周运动统计
+     * 返回本周（周一到周日）的数据
      */
     suspend fun getWeeklyStats(): Result<WeeklyStats> = withContext(Dispatchers.IO) {
         try {
@@ -120,9 +121,21 @@ class FitnessService @Inject constructor(
             val dailyDistance = mutableListOf<Float>()
             val dailyCalories = mutableListOf<Int>()
 
-            // 获取过去7天的数据
-            for (i in 6 downTo 0) {
-                val date = getDateBeforeDays(i)
+            // 计算本周的日期范围
+            val calendar = Calendar.getInstance()
+            val currentDayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
+
+            // 计算本周周一距离今天多少天
+            // Calendar.DAY_OF_WEEK: 周日=1, 周一=2, 周二=3, ..., 周六=7
+            val daysFromMonday = when (currentDayOfWeek) {
+                Calendar.SUNDAY -> 6  // 周日，周一在6天前
+                Calendar.MONDAY -> 0  // 周一，周一就是今天
+                else -> currentDayOfWeek - 2  // 周二=1天前, 周三=2天前, ...
+            }
+
+            // 获取本周周一到周日的数据（索引0=周一, 索引6=周日）
+            for (dayOffset in daysFromMonday downTo (daysFromMonday - 6)) {
+                val date = getDateBeforeDays(dayOffset)
                 val steps = prefs.getInt("steps_$date", 0)
                 dailySteps.add(steps)
                 dailyDistance.add(steps * 0.7f)
@@ -181,6 +194,11 @@ class FitnessService @Inject constructor(
     /**
      * 获取今日步数
      * 步数传感器返回的是开机后的累计步数，需要计算今日新增步数
+     *
+     * 核心逻辑：
+     * - daily_start_steps: 每天开始时的累计步数（用于计算今日步数）
+     * - 今日步数 = 当前累计步数 - daily_start_steps
+     * - 新的一天到来时，更新 daily_start_steps 为当前累计步数
      */
     private fun getTodaySteps(): Int {
         val prefs = context.getSharedPreferences("fitness_data", Context.MODE_PRIVATE)
@@ -189,40 +207,57 @@ class FitnessService @Inject constructor(
         val lastRecordDate = prefs.getString("last_date", "") ?: ""
         Log.d(TAG, "getTodaySteps: today=$today, lastRecordDate=$lastRecordDate")
 
-        if (lastRecordDate != today) {
-            // 新的一天
-            val bootStepsAtStart = prefs.getInt("boot_steps_at_start", -1)
-            val currentBootSteps = getCurrentBootSteps()
-            Log.d(TAG, "新的一天: bootStepsAtStart=$bootStepsAtStart, currentBootSteps=$currentBootSteps")
+        val currentBootSteps = getCurrentBootSteps()
+        Log.d(TAG, "当前累计步数: $currentBootSteps")
 
-            if (bootStepsAtStart == -1 || currentBootSteps < bootStepsAtStart) {
-                // 首次启动或设备重启，记录当前步数作为基准
+        if (lastRecordDate != today) {
+            // 新的一天到来
+            // 获取昨天的累计步数作为今天的起点
+            val dailyStartSteps = prefs.getInt("daily_start_steps", -1)
+            Log.d(TAG, "新的一天: dailyStartSteps=$dailyStartSteps")
+
+            if (dailyStartSteps == -1 || currentBootSteps < dailyStartSteps) {
+                // 首次使用或设备重启，当前累计步数作为起点
                 prefs.edit().apply {
-                    putInt("boot_steps_at_start", currentBootSteps)
+                    putInt("daily_start_steps", currentBootSteps)
                     putInt("steps_$today", 0)
                     putString("last_date", today)
                     apply()
                 }
-                Log.d(TAG, "首次启动/设备重启，设置基准步数: $currentBootSteps")
+                Log.d(TAG, "首次启动/设备重启，设置今日起点: $currentBootSteps")
                 return 0
             } else {
-                // 计算今日新增步数
-                val todaySteps = currentBootSteps - bootStepsAtStart
-                prefs.edit().putInt("steps_$today", todaySteps).apply()
-                Log.d(TAG, "计算今日步数: $todaySteps (currentBootSteps=$currentBootSteps - bootStepsAtStart=$bootStepsAtStart)")
-                return todaySteps
+                // 正常跨天：保存昨天的累计步数，计算今日步数
+                // 先保存昨天的最终步数
+                val yesterdaySteps = currentBootSteps - dailyStartSteps
+                val yesterday = prefs.getString("last_date", "")
+                if (!yesterday.isNullOrEmpty()) {
+                    prefs.edit().putInt("steps_$yesterday", yesterdaySteps).apply()
+                    Log.d(TAG, "保存昨天步数: steps_$yesterday = $yesterdaySteps")
+                }
+
+                // 更新今天的起点和步数
+                prefs.edit().apply {
+                    putInt("daily_start_steps", currentBootSteps)
+                    putInt("steps_$today", 0)
+                    putString("last_date", today)
+                    apply()
+                }
+                Log.d(TAG, "新的一天开始，今日起点设为: $currentBootSteps")
+                return 0
             }
         } else {
             // 同一天，更新实时步数
-            val bootStepsAtStart = prefs.getInt("boot_steps_at_start", 0)
-            val currentBootSteps = getCurrentBootSteps()
-            Log.d(TAG, "同一天: bootStepsAtStart=$bootStepsAtStart, currentBootSteps=$currentBootSteps")
-            if (currentBootSteps > 0 && bootStepsAtStart >= 0) {
-                val todaySteps = currentBootSteps - bootStepsAtStart
+            val dailyStartSteps = prefs.getInt("daily_start_steps", 0)
+            Log.d(TAG, "同一天: dailyStartSteps=$dailyStartSteps")
+
+            if (currentBootSteps >= dailyStartSteps && dailyStartSteps >= 0) {
+                val todaySteps = currentBootSteps - dailyStartSteps
                 prefs.edit().putInt("steps_$today", todaySteps).apply()
-                Log.d(TAG, "更新今日步数: $todaySteps")
+                Log.d(TAG, "更新今日步数: $todaySteps (当前累计=$currentBootSteps - 今日起点=$dailyStartSteps)")
                 return todaySteps
             }
+
             val cachedSteps = prefs.getInt("steps_$today", 0)
             Log.d(TAG, "使用缓存步数: $cachedSteps")
             return cachedSteps

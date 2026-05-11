@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.security
 
 import android.content.Context
 import android.content.Intent

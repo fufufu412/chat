@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.core
 
 import android.content.Context
 import android.content.pm.PackageManager
@@ -9,6 +9,9 @@ import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.infra.localtool.anno.DangerousOp
 import com.example.chat.infra.localtool.anno.RUNTIME_PERMISSION_METHODS
 import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.localtool.core.cache.MethodCacheRegistry
+import com.example.chat.infra.localtool.core.cache.MethodInfo
+import com.example.chat.infra.localtool.core.registry.LocalToolRegistry
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -29,18 +32,6 @@ sealed class ToolResult {
         val methodName: String
     ) : ToolResult()
 }
-
-/**
- * 方法缓存信息
- */
-data class MethodInfo(
-    val method: Method,
-    val paramNames: List<String>,  // 参数名列表（按顺序）
-    val paramTypes: List<Class<*>>,
-    val hasDangerousAnnotation: Boolean,
-    val dangerousType: DangerousOperation?,
-    val isSuspend: Boolean = false  // 是否是 suspend 函数
-)
 
 /**
  * 安全工具调用器

@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.core
 
 import android.util.Log
 import com.example.chat.ChatApplication

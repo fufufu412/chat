@@ -1,12 +1,10 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.tools
 
 import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import com.example.chat.infra.localtool.anno.ToolParam
 import java.io.BufferedReader

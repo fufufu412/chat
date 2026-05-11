@@ -39,7 +39,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
-import com.example.chat.infra.localtool.LocalToolCenter
+import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.service.VoiceAssistantService

@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.CompoundButton
+import android.widget.TextView
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -151,6 +152,27 @@ class WakeWordManageActivity : AppCompatActivity() {
         val adapter = ArrayAdapter(this, R.layout.spinner_item, roleNames)
         dialogBinding.spinnerRole.adapter = adapter
 
+        // 灵敏度选择相关
+        val sensitivityTextIds = listOf(
+            dialogBinding.textSensitivity25,
+            dialogBinding.textSensitivity50,
+            dialogBinding.textSensitivity75,
+            dialogBinding.textSensitivity100
+        )
+        var selectedSensitivityIndex = 1  // 默认50%
+
+        // 更新灵敏度选中状态显示
+        fun updateSensitivityDisplay() {
+            sensitivityTextIds.forEachIndexed { index, textView ->
+                textView.setTextColor(
+                    if (index == selectedSensitivityIndex)
+                        getColor(R.color.text_primary)  // 选中：黑色
+                    else
+                        getColor(R.color.text_hint)     // 未选中：灰色
+                )
+            }
+        }
+
         // 如果是编辑模式，填充现有数据
         if (editConfig != null) {
             dialogBinding.editKeyword.setText(editConfig.keyword)
@@ -158,7 +180,14 @@ class WakeWordManageActivity : AppCompatActivity() {
             if (roleIndex >= 0) {
                 dialogBinding.spinnerRole.setSelection(roleIndex)
             }
-            dialogBinding.seekBarSensitivity.progress = (editConfig.sensitivity * 100).toInt()
+
+            // 设置灵敏度选中状态
+            selectedSensitivityIndex = when {
+                editConfig.sensitivity <= 0.25f -> 0
+                editConfig.sensitivity <= 0.50f -> 1
+                editConfig.sensitivity <= 0.75f -> 2
+                else -> 3
+            }
 
             when (editConfig.voiceId) {
                 SecureStorage.VOICE_VV -> dialogBinding.radioVoiceVv.isChecked = true
@@ -166,6 +195,17 @@ class WakeWordManageActivity : AppCompatActivity() {
                 SecureStorage.VOICE_YUNZHOU -> dialogBinding.radioVoiceYunzhou.isChecked = true
                 SecureStorage.VOICE_XIAOTIAN -> dialogBinding.radioVoiceXiaotian.isChecked = true
                 else -> dialogBinding.radioVoiceDefault.isChecked = true
+            }
+        }
+
+        // 设置灵敏度初始选中状态
+        updateSensitivityDisplay()
+
+        // 设置灵敏度点击监听
+        sensitivityTextIds.forEachIndexed { index, textView ->
+            textView.setOnClickListener {
+                selectedSensitivityIndex = index
+                updateSensitivityDisplay()
             }
         }
 
@@ -188,31 +228,39 @@ class WakeWordManageActivity : AppCompatActivity() {
                 else -> null
             }
 
-            val sensitivity = dialogBinding.seekBarSensitivity.progress / 100f
-
-            val config = if (editConfig != null) {
-                editConfig.copy(
-                    keyword = keyword,
-                    roleId = selectedRole.id,
-                    roleName = selectedRole.name,
-                    voiceId = voiceId,
-                    sensitivity = sensitivity
-                )
-            } else {
-                WakeWordConfig(
-                    keyword = keyword,
-                    roleId = selectedRole.id,
-                    roleName = selectedRole.name,
-                    voiceId = voiceId,
-                    sensitivity = sensitivity
-                )
+            // 从索引获取灵敏度
+            val sensitivity = when (selectedSensitivityIndex) {
+                0 -> 0.25f
+                1 -> 0.50f
+                2 -> 0.75f
+                else -> 1.0f
             }
+
+            val config = editConfig?.copy(
+                keyword = keyword,
+                roleId = selectedRole.id,
+                roleName = selectedRole.name,
+                voiceId = voiceId,
+                sensitivity = sensitivity
+            )
+                ?: WakeWordConfig(
+                    keyword = keyword,
+                    roleId = selectedRole.id,
+                    roleName = selectedRole.name,
+                    voiceId = voiceId,
+                    sensitivity = sensitivity
+                )
 
             saveConfig(config, editConfig != null)
             dialog.dismiss()
         }
 
         dialogBinding.btnCancel.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        // 关闭按钮
+        dialogBinding.btnClose.setOnClickListener {
             dialog.dismiss()
         }
 

@@ -78,7 +78,7 @@
 
         <!-- Splash Activity (Launcher) -->
         <activity
-            android:name=".ui.chat.SplashActivity"
+            android:name=".ui.splash.SplashActivity"
             android:exported="true"
             android:theme="@style/Theme.Chat.Splash">
             <intent-filter>
@@ -108,7 +108,7 @@
 
         <!-- Role Personality Config Activity -->
         <activity
-            android:name=".ui.role.RolePersonalityConfigActivity"
+            android:name=".ui.role.config.RolePersonalityConfigActivity"
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
@@ -126,13 +126,13 @@
 
         <!-- Itinerary Activity -->
         <activity
-            android:name=".ui.calendar.ItineraryActivity"
+            android:name=".ui.itinerary.ItineraryActivity"
             android:exported="false"
             android:parentActivityName=".ui.calendar.CalendarActivity" />
 
         <!-- AI Daily Itinerary Activity -->
         <activity
-            android:name=".ui.calendar.AIDailyItineraryActivity"
+            android:name=".ui.aiitinerary.AIDailyItineraryActivity"
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
@@ -191,13 +191,13 @@
 
         <!-- Official Account Chat Activity -->
         <activity
-            android:name=".ui.official.OfficialAccountChatActivity"
+            android:name=".ui.official.news.OfficialAccountChatActivity"
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
         <!-- Fitness Account Chat Activity -->
         <activity
-            android:name=".ui.official.FitnessAccountChatActivity"
+            android:name=".ui.official.fitness.FitnessAccountChatActivity"
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
@@ -221,15 +221,15 @@
 
         <!-- Device Info Activity -->
         <activity
-            android:name=".ui.settings.DeviceInfoActivity"
+            android:name=".ui.settings.device.DeviceInfoActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
         <!-- Installed Apps Activity -->
         <activity
-            android:name=".ui.settings.InstalledAppsActivity"
+            android:name=".ui.settings.device.InstalledAppsActivity"
             android:exported="false"
-            android:parentActivityName=".ui.settings.DeviceInfoActivity" />
+            android:parentActivityName=".ui.settings.device.DeviceInfoActivity" />
 
         <!-- Wake Word Manage Activity (唤醒词管理) -->
         <activity
@@ -258,7 +258,7 @@
 
         <!-- Device Control Auth Activity (设备控制授权) -->
         <activity
-            android:name=".ui.wakeword.DeviceControlAuthActivity"
+            android:name=".ui.floating.auth.DeviceControlAuthActivity"
             android:exported="false"
             android:theme="@style/Theme.Chat.Transparent"
             android:excludeFromRecents="true"
@@ -267,7 +267,7 @@
 
         <!-- Screen Capture Auth Activity (屏幕截取授权) -->
         <activity
-            android:name=".ui.wakeword.ScreenCaptureAuthActivity"
+            android:name=".ui.floating.auth.ScreenCaptureAuthActivity"
             android:exported="false"
             android:theme="@style/Theme.Chat.Transparent"
             android:excludeFromRecents="true"

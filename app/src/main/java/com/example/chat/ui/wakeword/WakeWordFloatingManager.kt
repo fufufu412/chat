@@ -6,8 +6,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.RadioButton
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -18,17 +16,19 @@ import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
+import com.example.chat.core.wakeword.PresetKeyword
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.service.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.RoleSelectorDialog
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
-import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter
 
 /**
  * 悬浮窗风格的唤醒词管理器
@@ -96,16 +96,22 @@ class WakeWordFloatingManager @Inject constructor(
     }
 
     private fun loadData(view: View) {
-        lifecycleOwner.lifecycleScope.launch {
-            // 加载角色列表
-            roles = roleManager.listRoles()
+        // 同步加载角色列表（内存操作）
+        roles = roleManager.listRoles()
 
-            // 加载唤醒词配置
-            wakeWordConfigs.clear()
-            wakeWordConfigs.addAll(secureStorage.getWakeWordConfigs())
+        // 同步加载唤醒词配置
+        wakeWordConfigs.clear()
+        wakeWordConfigs.addAll(secureStorage.getWakeWordConfigs())
 
-            updateRecyclerView(view)
-            updateEmptyState(view)
+        // 更新 UI
+        updateRecyclerView(view)
+        updateEmptyState(view)
+
+        // 提交数据到 adapter
+        view.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.let { adapter ->
+            if (adapter is WakeWordListAdapter) {
+                adapter.submitList(wakeWordConfigs.toList())
+            }
         }
     }
 
@@ -113,7 +119,20 @@ class WakeWordFloatingManager @Inject constructor(
         val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerView)
         recyclerView?.apply {
             layoutManager = LinearLayoutManager(appContext)
-            adapter = WakeWordAdapter()
+            adapter = WakeWordListAdapter(
+                roles = roles,
+                onEditClick = { config ->
+                    manageDialog?.context?.let { ctx ->
+                        showConfigDialog(ctx, config)
+                    }
+                },
+                onDeleteClick = { config ->
+                    deleteConfig(config)
+                },
+                onToggleEnabled = { config, enabled ->
+                    toggleEnabled(config, enabled)
+                }
+            )
         }
     }
 
@@ -123,6 +142,9 @@ class WakeWordFloatingManager @Inject constructor(
     }
 
     private var selectedRole: BotRole? = null
+    private var selectedKeywordIndex: Int = 0  // 选中的唤醒词索引
+    private var selectedVoiceIndex: Int = 0    // 选中的音色索引 (0=默认, 1=VV, 2=小荷, 3=云舟, 4=小天)
+    private var selectedSensitivityIndex: Int = 1  // 选中的灵敏度索引 (0=25%, 1=50%, 2=75%, 3=100%)
 
     /**
      * 显示配置对话框
@@ -133,8 +155,28 @@ class WakeWordFloatingManager @Inject constructor(
         // 初始化选中角色
         if (editConfig != null) {
             selectedRole = roles.find { it.id == editConfig.roleId }
+            // 查找唤醒词索引
+            selectedKeywordIndex = PresetKeyword.PRESETS.indexOfFirst { it.keyword == editConfig.keyword }.takeIf { it >= 0 } ?: 0
+            // 查找音色索引
+            selectedVoiceIndex = when (editConfig.voiceId) {
+                SecureStorage.VOICE_VV -> 1
+                SecureStorage.VOICE_XIAOHE -> 2
+                SecureStorage.VOICE_YUNZHOU -> 3
+                SecureStorage.VOICE_XIAOTIAN -> 4
+                else -> 0
+            }
+            // 查找灵敏度索引
+            selectedSensitivityIndex = when {
+                editConfig.sensitivity <= 0.25f -> 0
+                editConfig.sensitivity <= 0.50f -> 1
+                editConfig.sensitivity <= 0.75f -> 2
+                else -> 3
+            }
         } else {
             selectedRole = roles.firstOrNull()
+            selectedKeywordIndex = 0
+            selectedVoiceIndex = 0
+            selectedSensitivityIndex = 1  // 默认50%
         }
 
         configDialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
@@ -165,31 +207,14 @@ class WakeWordFloatingManager @Inject constructor(
                 showRoleSelectDialog(context, view)
             }
 
-            // 如果是编辑模式，填充现有数据
-            if (editConfig != null) {
-                view.findViewById<TextView>(R.id.editKeyword).text = editConfig.keyword
-                view.findViewById<SeekBar>(R.id.seekBarSensitivity).progress =
-                    (editConfig.sensitivity * 100).toInt()
+            // 设置唤醒词选择
+            setupKeywordSelection(view)
 
-                when (editConfig.voiceId) {
-                    SecureStorage.VOICE_VV -> view.findViewById<RadioButton>(R.id.radioVoiceVv).isChecked = true
-                    SecureStorage.VOICE_XIAOHE -> view.findViewById<RadioButton>(R.id.radioVoiceXiaohe).isChecked = true
-                    SecureStorage.VOICE_YUNZHOU -> view.findViewById<RadioButton>(R.id.radioVoiceYunzhou).isChecked = true
-                    SecureStorage.VOICE_XIAOTIAN -> view.findViewById<RadioButton>(R.id.radioVoiceXiaotian).isChecked = true
-                    else -> view.findViewById<RadioButton>(R.id.radioVoiceDefault).isChecked = true
-                }
-            }
+            // 设置音色选择
+            setupVoiceSelection(view)
 
-            // 灵敏度显示
-            view.findViewById<SeekBar>(R.id.seekBarSensitivity).setOnSeekBarChangeListener(
-                object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        view.findViewById<TextView>(R.id.textSensitivity).text = "$progress%"
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                }
-            )
+            // 设置灵敏度选择
+            setupSensitivitySelection(view)
 
             // 取消按钮
             view.findViewById<TextView>(R.id.btnCancel).setOnClickListener {
@@ -204,6 +229,108 @@ class WakeWordFloatingManager @Inject constructor(
 
             setCanceledOnTouchOutside(true)
             show()
+        }
+    }
+
+    /**
+     * 设置唤醒词选择
+     */
+    private fun setupKeywordSelection(view: View) {
+        val textIds = listOf(
+            R.id.textKeyword1, R.id.textKeyword2, R.id.textKeyword3, R.id.textKeyword4,
+            R.id.textKeyword5, R.id.textKeyword6, R.id.textKeyword7, R.id.textKeyword8
+        )
+
+        // 更新选中状态显示
+        fun updateSelectionDisplay() {
+            textIds.forEachIndexed { index, textId ->
+                val textView = view.findViewById<TextView>(textId)
+                textView?.setTextColor(
+                    if (index == selectedKeywordIndex)
+                        view.context.getColor(R.color.text_primary)  // 选中：黑色
+                    else
+                        view.context.getColor(R.color.text_hint)     // 未选中：灰色
+                )
+            }
+        }
+
+        // 设置初始选中状态
+        updateSelectionDisplay()
+
+        // 设置点击监听
+        textIds.forEachIndexed { index, textId ->
+            view.findViewById<TextView>(textId)?.setOnClickListener {
+                selectedKeywordIndex = index
+                updateSelectionDisplay()
+            }
+        }
+    }
+
+    /**
+     * 设置音色选择
+     */
+    private fun setupVoiceSelection(view: View) {
+        val textIds = listOf(
+            R.id.textVoiceDefault, R.id.textVoiceVv, R.id.textVoiceXiaohe,
+            R.id.textVoiceYunzhou, R.id.textVoiceXiaotian
+        )
+
+        // 更新选中状态显示
+        fun updateSelectionDisplay() {
+            textIds.forEachIndexed { index, textId ->
+                val textView = view.findViewById<TextView>(textId)
+                textView?.setTextColor(
+                    if (index == selectedVoiceIndex)
+                        view.context.getColor(R.color.text_primary)  // 选中：黑色
+                    else
+                        view.context.getColor(R.color.text_hint)     // 未选中：灰色
+                )
+            }
+        }
+
+        // 设置初始选中状态
+        updateSelectionDisplay()
+
+        // 设置点击监听
+        textIds.forEachIndexed { index, textId ->
+            view.findViewById<TextView>(textId)?.setOnClickListener {
+                selectedVoiceIndex = index
+                updateSelectionDisplay()
+            }
+        }
+    }
+
+    /**
+     * 设置灵敏度选择
+     */
+    private fun setupSensitivitySelection(view: View) {
+        val textIds = listOf(
+            R.id.textSensitivity25, R.id.textSensitivity50,
+            R.id.textSensitivity75, R.id.textSensitivity100
+        )
+
+        // 更新选中状态显示
+        fun updateSelectionDisplay() {
+            textIds.forEachIndexed { index, textId ->
+                val textView = view.findViewById<TextView>(textId)
+                textView?.setTextColor(
+                    if (index == selectedSensitivityIndex)
+                        view.context.getColor(R.color.text_primary)  // 选中：黑色
+                    else
+                        view.context.getColor(R.color.text_hint)     // 未选中：灰色
+                )
+            }
+        }
+
+        // 设置初始选中状态
+        updateSelectionDisplay()
+
+        // 设置点击监听
+        textIds.forEachIndexed { index, textId ->
+            view.findViewById<TextView>(textId)?.setOnClickListener {
+                selectedSensitivityIndex = index
+                updateSelectionDisplay()
+            }
         }
     }
 
@@ -255,28 +382,27 @@ class WakeWordFloatingManager @Inject constructor(
     }
 
     private fun saveConfig(editConfig: WakeWordConfig?, view: View) {
-        val keyword = view.findViewById<TextView>(R.id.editKeyword).text?.toString()?.trim()
-        if (keyword.isNullOrEmpty()) {
-            return
-        }
+        // 从预设列表获取选中的唤醒词
+        val keyword = PresetKeyword.PRESETS.getOrNull(selectedKeywordIndex)?.keyword ?: return
 
         val selectedRole = this.selectedRole ?: return
 
-        val voiceId = when (view.findViewById<RadioButton>(R.id.radioVoiceVv).isChecked) {
-            true -> SecureStorage.VOICE_VV
-            else -> when (view.findViewById<RadioButton>(R.id.radioVoiceXiaohe).isChecked) {
-                true -> SecureStorage.VOICE_XIAOHE
-                else -> when (view.findViewById<RadioButton>(R.id.radioVoiceYunzhou).isChecked) {
-                    true -> SecureStorage.VOICE_YUNZHOU
-                    else -> when (view.findViewById<RadioButton>(R.id.radioVoiceXiaotian).isChecked) {
-                        true -> SecureStorage.VOICE_XIAOTIAN
-                        else -> null
-                    }
-                }
-            }
+        // 从索引获取音色
+        val voiceId = when (selectedVoiceIndex) {
+            1 -> SecureStorage.VOICE_VV
+            2 -> SecureStorage.VOICE_XIAOHE
+            3 -> SecureStorage.VOICE_YUNZHOU
+            4 -> SecureStorage.VOICE_XIAOTIAN
+            else -> null
         }
 
-        val sensitivity = view.findViewById<SeekBar>(R.id.seekBarSensitivity).progress / 100f
+        // 从索引获取灵敏度
+        val sensitivity = when (selectedSensitivityIndex) {
+            0 -> 0.25f
+            1 -> 0.50f
+            2 -> 0.75f
+            else -> 1.0f
+        }
 
         val config = editConfig?.copy(
             keyword = keyword,
@@ -306,7 +432,11 @@ class WakeWordFloatingManager @Inject constructor(
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
 
         // 刷新列表
-        manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.notifyDataSetChanged()
+        manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.let { adapter ->
+            if (adapter is WakeWordListAdapter) {
+                adapter.submitList(wakeWordConfigs.toList())
+            }
+        }
         manageDialog?.window?.decorView?.findViewById<View>(R.id.emptyState)?.let {
             it.visibility = if (wakeWordConfigs.isEmpty()) View.VISIBLE else View.GONE
         }
@@ -323,7 +453,11 @@ class WakeWordFloatingManager @Inject constructor(
         secureStorage.storeWakeWordConfigs(wakeWordConfigs)
 
         // 刷新列表
-        manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.notifyDataSetChanged()
+        manageDialog?.findViewById<RecyclerView>(R.id.recyclerView)?.adapter?.let { adapter ->
+            if (adapter is WakeWordListAdapter) {
+                adapter.submitList(wakeWordConfigs.toList())
+            }
+        }
         manageDialog?.window?.decorView?.findViewById<View>(R.id.emptyState)?.let {
             it.visibility = if (wakeWordConfigs.isEmpty()) View.VISIBLE else View.GONE
         }
@@ -364,69 +498,4 @@ class WakeWordFloatingManager @Inject constructor(
         }
         appContext.startService(intent)
     }
-
-    /**
-     * 唤醒词列表适配器
-     */
-    inner class WakeWordAdapter : RecyclerView.Adapter<WakeWordViewHolder>() {
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WakeWordViewHolder {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.item_wake_word_dialog, parent, false)
-            return WakeWordViewHolder(view)
-        }
-
-        override fun onBindViewHolder(holder: WakeWordViewHolder, position: Int) {
-            holder.bind(wakeWordConfigs[position])
-        }
-
-        override fun getItemCount(): Int = wakeWordConfigs.size
-    }
-
-    inner class WakeWordViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-
-        fun bind(config: WakeWordConfig) {
-            itemView.findViewById<TextView>(R.id.textKeyword).text = config.keyword
-            itemView.findViewById<TextView>(R.id.textRoleName).text = config.roleName
-            itemView.findViewById<SwitchMaterial>(R.id.switchEnabled).isChecked = config.enabled
-
-            // 显示音色
-            val textVoiceName = itemView.findViewById<TextView>(R.id.textVoiceName)
-            if (config.voiceId != null) {
-                val voiceName = when (config.voiceId) {
-                    SecureStorage.VOICE_VV -> "VV"
-                    SecureStorage.VOICE_XIAOHE -> "小荷"
-                    SecureStorage.VOICE_YUNZHOU -> "云舟"
-                    SecureStorage.VOICE_XIAOTIAN -> "小天"
-                    else -> null
-                }
-                if (voiceName != null) {
-                    textVoiceName.text = voiceName
-                    textVoiceName.visibility = View.VISIBLE
-                } else {
-                    textVoiceName.visibility = View.GONE
-                }
-            } else {
-                textVoiceName.visibility = View.GONE
-            }
-
-            // 开关监听
-            itemView.findViewById<SwitchMaterial>(R.id.switchEnabled).setOnCheckedChangeListener { _, isChecked ->
-                toggleEnabled(config, isChecked)
-            }
-
-            // 编辑按钮
-            itemView.findViewById<TextView>(R.id.btnEdit).setOnClickListener {
-                manageDialog?.context?.let { ctx ->
-                    showConfigDialog(ctx, config)
-                }
-            }
-
-            // 删除按钮
-            itemView.findViewById<TextView>(R.id.btnDelete).setOnClickListener {
-                deleteConfig(config)
-            }
-        }
-    }
-
-    }
+}

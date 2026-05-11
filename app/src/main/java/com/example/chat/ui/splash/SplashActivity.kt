@@ -20,7 +20,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
-import com.example.chat.core.protocol.ConnectionTestResult
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.LocationInfo
@@ -97,6 +96,7 @@ class SplashActivity : AppCompatActivity() {
         private const val TAG = "SplashActivity"
         private const val MAX_WAIT_TIME_MS = 8000L // 最大等待时间8秒
         private const val MIN_DISPLAY_TIME_MS = 1500L // 最小显示时间1.5秒
+        private const val MCP_CACHE_TTL_MS = 3 * 60 * 60 * 1000L // MCP 缓存 TTL: 3小时
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -574,11 +574,34 @@ class SplashActivity : AppCompatActivity() {
     /**
      * 启动 MCP 服务器连通性测试
      * 使用应用级 scope，确保任务完成
+     * 带缓存机制，3小时内不重复测试
      */
     private fun startMCPConnectivityTest() {
         ProcessLifecycleOwner.get().lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val result = testAllMCPServers()
+                val servers = secureStorage.getMCPServers()
+                if (servers.isEmpty()) {
+                    return@launch
+                }
+
+                val currentTime = System.currentTimeMillis()
+
+                // 检查是否所有服务器都在缓存有效期内
+                val allCached = servers.all { server ->
+                    server.lastConnectTime != null &&
+                    (currentTime - server.lastConnectTime) < MCP_CACHE_TTL_MS
+                }
+
+                if (allCached) {
+                    // 所有服务器都在缓存有效期内，跳过测试
+                    Log.d(TAG, "MCP 连接状态在缓存有效期内，跳过测试")
+                    // 同步加载到 MCPManager
+                    mcpManager.loadServers(servers)
+                    return@launch
+                }
+
+                // 有服务器需要测试
+                val result = testAllMCPServers(servers)
                 withContext(Dispatchers.Main) {
                     handleMCPTestResult(result)
                 }
@@ -591,31 +614,53 @@ class SplashActivity : AppCompatActivity() {
     /**
      * 并发测试所有 MCP 服务器
      */
-    private suspend fun testAllMCPServers(): MCPTestResult {
-        val servers = secureStorage.getMCPServers()
+    private suspend fun testAllMCPServers(servers: List<com.example.chat.core.protocol.MCPServerConfig>): MCPTestResult {
         if (servers.isEmpty()) {
             return MCPTestResult(0, emptyList())
         }
 
-        // 并发测试，使用轻量级 testConnection 方法
-        val results = coroutineScope {
-            servers.map { server ->
-                async(Dispatchers.IO) {
-                    val testResult = mcpManager.testConnection(server)
-                    ServerTestResult(
-                        serverId = server.id,
-                        serverName = server.name,
-                        success = testResult.success,
-                        message = testResult.message
-                    )
-                }
-            }.awaitAll()
-        }
-
         val currentTime = System.currentTimeMillis()
 
-        // 更新每个服务器的状态
-        results.forEach { result ->
+        // 过滤出需要测试的服务器（缓存过期或从未测试过）
+        val serversToTest = servers.filter { server ->
+            server.lastConnectTime == null ||
+            (currentTime - server.lastConnectTime) >= MCP_CACHE_TTL_MS
+        }
+
+        // 缓存有效的服务器直接使用缓存结果
+        val cachedResults = servers.filter { server ->
+            server.lastConnectTime != null &&
+            (currentTime - server.lastConnectTime) < MCP_CACHE_TTL_MS
+        }.map { server ->
+            ServerTestResult(
+                serverId = server.id,
+                serverName = server.name,
+                success = server.lastConnectSuccess,
+                message = null
+            )
+        }
+
+        // 并发测试需要测试的服务器
+        val testResults = if (serversToTest.isNotEmpty()) {
+            coroutineScope {
+                serversToTest.map { server ->
+                    async(Dispatchers.IO) {
+                        val testResult = mcpManager.testConnection(server)
+                        ServerTestResult(
+                            serverId = server.id,
+                            serverName = server.name,
+                            success = testResult.success,
+                            message = testResult.message
+                        )
+                    }
+                }.awaitAll()
+            }
+        } else {
+            emptyList()
+        }
+
+        // 更新测试过的服务器状态
+        testResults.forEach { result ->
             secureStorage.updateMCPServerStatus(
                 serverId = result.serverId,
                 success = result.success,
@@ -629,13 +674,16 @@ class SplashActivity : AppCompatActivity() {
             }
         }
 
+        // 合并结果
+        val allResults = cachedResults + testResults
+
         // 同步更新 MCPManager 内存状态
         val updatedServers = secureStorage.getMCPServers()
         mcpManager.loadServers(updatedServers)
 
-        val failedNames = results.filter { !it.success }.map { it.serverName }
+        val failedNames = allResults.filter { !it.success }.map { it.serverName }
         return MCPTestResult(
-            successCount = results.count { it.success },
+            successCount = allResults.count { it.success },
             failedNames = failedNames
         )
     }
@@ -647,10 +695,8 @@ class SplashActivity : AppCompatActivity() {
         if (result.failedNames.isNotEmpty()) {
             val message = buildString {
                 append("MCP 连接: ${result.successCount}个成功")
-                if (result.failedNames.isNotEmpty()) {
-                    append("，${result.failedNames.size}个失败")
-                    append("（可在设置中重试）")
-                }
+                append("，失败: ")
+                append(result.failedNames.joinToString(", "))
             }
             Toast.makeText(
                 applicationContext,

@@ -1,6 +1,12 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.core.registry
 
 import android.content.Context
+import com.example.chat.infra.localtool.tools.DeviceTool
+import com.example.chat.infra.localtool.tools.SystemTool
+import com.example.chat.infra.localtool.tools.NetworkTool
+import com.example.chat.infra.localtool.tools.AppTool
+import com.example.chat.infra.localtool.tools.ScheduleTool
+import com.example.chat.infra.localtool.tools.NewsTool
 
 /**
  * Android工具注册中心

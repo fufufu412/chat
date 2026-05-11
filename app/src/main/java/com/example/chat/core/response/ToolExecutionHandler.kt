@@ -7,8 +7,8 @@ import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.memory.ConversationContext
-import com.example.chat.infra.localtool.LocalToolCenter
-import com.example.chat.infra.localtool.LocalToolProvider
+import com.example.chat.infra.localtool.core.LocalToolCenter
+import com.example.chat.infra.localtool.core.LocalToolProvider
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ToolResult
 import com.example.chat.infra.storage.PreferencesStorage
@@ -58,13 +58,13 @@ class ToolExecutionHandler @Inject constructor(
                 val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
                 val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
                 val resultText = when (toolResult) {
-                    is com.example.chat.infra.localtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-                    is com.example.chat.infra.localtool.ToolResult.Error -> "错误: ${toolResult.message}"
-                    is com.example.chat.infra.localtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+                    is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
+                    is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
+                    is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                 }
                 executedTools.add(tc.copy(result = resultText))
 
-                val isError = toolResult is com.example.chat.infra.localtool.ToolResult.Error
+                val isError = toolResult is com.example.chat.infra.localtool.core.ToolResult.Error
                 toolExecutionCallback?.onToolResult(tc.name, resultText, isError)
             } catch (e: Exception) {
                 val errorText = "错误: ${e.message}"
@@ -261,9 +261,9 @@ class ToolExecutionHandler @Inject constructor(
                                 // 使用 suspend 版本的调用，避免阻塞线程
                                 val toolResult = androidToolCenter.callByMethodNameSuspend(tc.function.name, args)
                                 val resultText = when (toolResult) {
-                                    is com.example.chat.infra.localtool.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-                                    is com.example.chat.infra.localtool.ToolResult.Error -> "错误: ${toolResult.message}"
-                                    is com.example.chat.infra.localtool.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+                                    is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
+                                    is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
+                                    is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                                 }
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,

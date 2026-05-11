@@ -91,19 +91,33 @@ class WakeWordListAdapter(
             binding.textRoleName.text = config.roleName
             binding.switchEnabled.isChecked = config.enabled
 
+            val sensitivityPercent = (config.sensitivity * 100).toInt()
+            binding.textSensitivity.text = "灵敏度: ${sensitivityPercent}%"
+
             // 查找对应角色并加载头像
             val role = roles.find { it.id == config.roleId }
-            if (role != null && !role.avatar.isNullOrEmpty()) {
-                binding.imageAvatar.load(File(role.avatar)) {
-                    crossfade(true)
-                    placeholder(R.drawable.default_avatar)
-                    error(R.drawable.default_avatar)
+            if (role != null && !role.avatar.isNullOrBlank()) {
+                // 头像路径可能是相对路径，需要拼接 filesDir
+                val avatarFile = File(itemView.context.filesDir, role.avatar)
+                if (avatarFile.exists()) {
+                    binding.imageAvatar.load(avatarFile) {
+                        crossfade(true)
+                        placeholder(R.drawable.default_avatar)
+                        error(R.drawable.default_avatar)
+                    }
+                } else {
+                    // 尝试直接加载（可能是绝对路径或URL）
+                    binding.imageAvatar.load(role.avatar) {
+                        crossfade(true)
+                        placeholder(R.drawable.default_avatar)
+                        error(R.drawable.default_avatar)
+                    }
                 }
             } else {
                 binding.imageAvatar.setImageResource(R.drawable.default_avatar)
             }
 
-            // 显示音色
+            // 显示音色标签
             if (config.voiceId != null) {
                 val voiceName = when (config.voiceId) {
                     "vv" -> "VV"
@@ -122,7 +136,7 @@ class WakeWordListAdapter(
                 binding.textVoiceName.visibility = View.GONE
             }
 
-            // 开关监听（防止滑动时触发）
+            // 开关监听
             binding.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
                 currentConfig?.let { onToggleEnabled(it, isChecked) }
             }

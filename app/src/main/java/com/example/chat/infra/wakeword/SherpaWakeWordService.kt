@@ -184,18 +184,32 @@ class SherpaWakeWordService @Inject constructor(
             modelConfig.provider = "cpu"
             modelConfig.modelType = "zipformer2"
 
+            // 计算平均灵敏度（多个配置时取平均值）
+            val avgSensitivity = if (configs.isNotEmpty()) {
+                configs.map { it.sensitivity }.average().toFloat()
+            } else {
+                0.5f
+            }
+
+            // 根据灵敏度计算检测参数
+            // sensitivity 越高 → 越容易触发
+            // keywordsScore: 1.0 ~ 2.5 (灵敏度越高，得分加成越大)
+            // keywordsThreshold: 0.3 ~ 0.1 (灵敏度越高，阈值越低)
+            val keywordsScore = 1.0f + avgSensitivity * 1.5f
+            val keywordsThreshold = 0.3f - avgSensitivity * 0.2f
+
             // KeywordSpotterConfig
             val kwsConfig = KeywordSpotterConfig(
                 featConfig = featConfig,
                 modelConfig = modelConfig,
                 maxActivePaths = 4,
                 keywordsFile = keywordsFile.absolutePath,
-                keywordsScore = 1.0f,  // 降低关键词得分阈值
-                keywordsThreshold = 0.1f,  // 降低检测阈值
+                keywordsScore = keywordsScore,
+                keywordsThreshold = keywordsThreshold,
                 numTrailingBlanks = 2
             )
 
-            Log.i(TAG, "关键词配置: score=1.0, threshold=0.1, file=${keywordsFile.absolutePath}")
+            Log.i(TAG, "关键词配置: sensitivity=$avgSensitivity, score=$keywordsScore, threshold=$keywordsThreshold, file=${keywordsFile.absolutePath}")
             Log.i(TAG, "用户启用的关键词: ${configs.map { it.keyword }}")
 
             // 创建 KeywordSpotter

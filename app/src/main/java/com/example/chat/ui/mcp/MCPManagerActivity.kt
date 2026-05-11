@@ -14,6 +14,7 @@ import com.example.chat.core.protocol.MCPTool
 import com.example.chat.core.protocol.TransportType
 import com.example.chat.databinding.ActivityMcpManagerBinding
 import com.example.chat.databinding.ItemMcpServerBinding
+import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
 import com.google.android.material.snackbar.Snackbar
 import com.google.gson.Gson
@@ -30,6 +31,9 @@ class MCPManagerActivity : AppCompatActivity() {
 
     @Inject
     lateinit var mcpManager: MCPManager
+
+    @Inject
+    lateinit var secureStorage: SecureStorage
 
     private val serverAdapter = MCPServerAdapter()
 
@@ -107,17 +111,25 @@ class MCPManagerActivity : AppCompatActivity() {
     }
 
     private fun loadServers() {
-        val savedServers = com.example.chat.infra.storage.SecureStorage(
-            applicationContext
-        ).getMCPServers()
+        val savedServers = secureStorage.getMCPServers()
         mcpManager.loadServers(savedServers)
     }
 
     private fun saveServers() {
         val servers = mcpManager.servers.value
-        com.example.chat.infra.storage.SecureStorage(
-            applicationContext
-        ).saveMCPServers(servers)
+        secureStorage.saveMCPServers(servers)
+    }
+
+    /**
+     * 更新服务器连接状态并刷新缓存 TTL
+     */
+    private fun updateServerStatusWithTTL(serverId: String, success: Boolean) {
+        val currentTime = System.currentTimeMillis()
+        secureStorage.updateMCPServerStatus(
+            serverId = serverId,
+            success = success,
+            time = currentTime
+        )
     }
 
     private fun showAddServerDialog() {
@@ -161,20 +173,35 @@ class MCPManagerActivity : AppCompatActivity() {
     private fun updateServer(serverId: String, name: String, url: String, transportType: TransportType, authToken: String?) {
         val currentServer = mcpManager.servers.value.find { it.id == serverId }
         if (currentServer != null) {
+            // 检查 URL 或 transportType 是否变化，如果变化则重置连接状态
+            val urlChanged = currentServer.url != url
+            val transportChanged = currentServer.transportType != transportType
+            val tokenChanged = currentServer.authToken != authToken
+
             val updatedServer = currentServer.copy(
                 name = name,
                 url = url,
                 transportType = transportType,
-                authToken = authToken
+                authToken = authToken,
+                // 如果关键配置变化，重置连接状态和工具
+                tools = if (urlChanged || transportChanged || tokenChanged) emptyList() else currentServer.tools,
+                lastConnectSuccess = if (urlChanged || transportChanged || tokenChanged) true else currentServer.lastConnectSuccess,
+                lastConnectTime = if (urlChanged || transportChanged || tokenChanged) null else currentServer.lastConnectTime
             )
             mcpManager.removeServer(serverId)
             mcpManager.addServer(updatedServer)
             saveServers()
+
+            // 如果配置变化，清除工具缓存
+            if (urlChanged || transportChanged || tokenChanged) {
+                secureStorage.clearMCPTools(serverId)
+            }
         }
     }
 
     /**
      * One-time connection to test and fetch tools from MCP server
+     * 连接成功或失败时更新缓存状态并刷新 TTL
      */
     private suspend fun testAndFetchTools(server: MCPServerConfig) {
         mcpManager.updateConnectionState(server.id, ConnectionState.Connecting)
@@ -187,9 +214,15 @@ class MCPManagerActivity : AppCompatActivity() {
                 mcpManager.updateServerWithTools(server.id, updatedServer.tools)
                 saveServers()
             }
+            // 更新缓存状态并刷新 TTL
+            updateServerStatusWithTTL(server.id, success = true)
             Snackbar.make(binding.root, "工具获取成功: ${result.toolCount} 个工具", Snackbar.LENGTH_SHORT).show()
         } else {
             mcpManager.updateConnectionState(server.id, ConnectionState.Error(result.message ?: "连接失败"))
+            // 更新缓存状态并刷新 TTL（失败也要记录，避免频繁重试）
+            updateServerStatusWithTTL(server.id, success = false)
+            // 清除工具缓存
+            secureStorage.clearMCPTools(server.id)
             Snackbar.make(binding.root, "连接失败: ${result.message}", Snackbar.LENGTH_SHORT).show()
         }
     }

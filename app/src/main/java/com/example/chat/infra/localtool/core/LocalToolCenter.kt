@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.core
 
 import android.app.Activity
 import android.content.Context
@@ -6,6 +6,13 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.example.chat.infra.localtool.anno.DANGEROUS_METHODS
 import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.localtool.core.registry.LocalToolRegistry
+import com.example.chat.infra.localtool.security.SecurityValidator
+import com.example.chat.infra.localtool.tools.DeviceTool
+import com.example.chat.infra.localtool.tools.SystemTool
+import com.example.chat.infra.localtool.tools.NetworkTool
+import com.example.chat.infra.localtool.tools.AppTool
+import com.example.chat.infra.localtool.tools.ScheduleTool
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 

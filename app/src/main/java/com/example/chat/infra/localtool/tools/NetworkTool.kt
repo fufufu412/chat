@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.tools
 
 import android.content.Context
 import android.net.ConnectivityManager

@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.core.cache
 
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
@@ -11,6 +11,18 @@ data class CacheStats(
     val size: Int,
     val hitCount: Long,
     val missCount: Long
+)
+
+/**
+ * 方法缓存信息
+ */
+data class MethodInfo(
+    val method: java.lang.reflect.Method,
+    val paramNames: List<String>,  // 参数名列表（按顺序）
+    val paramTypes: List<Class<*>>,
+    val hasDangerousAnnotation: Boolean,
+    val dangerousType: com.example.chat.infra.localtool.anno.DangerousOperation?,
+    val isSuspend: Boolean = false  // 是否是 suspend 函数
 )
 
 /**

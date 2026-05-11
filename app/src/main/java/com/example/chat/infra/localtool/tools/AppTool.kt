@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool
+package com.example.chat.infra.localtool.tools
 
 import android.content.Context
 import android.content.Intent
@@ -11,6 +11,7 @@ import android.provider.Settings
 import com.example.chat.infra.localtool.anno.DangerousOp
 import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.localtool.security.SecurityValidator
 
 /**
  * 应用相关工具类

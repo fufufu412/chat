@@ -151,23 +151,6 @@ class MessageLogActivity : AppCompatActivity() {
             } else {
                 binding.roundNavigationContainer.visibility = android.view.View.GONE
             }
-
-            // 更新状态码
-            binding.textStatusCode.text = "${log.responseStatusCode}"
-            val isSuccess = log.responseStatusCode == 200
-            binding.textStatusCode.setTextColor(
-                if (isSuccess) getColor(R.color.miku_success)
-                else getColor(R.color.morandi_error)
-            )
-            binding.iconStatus.setImageResource(
-                if (isSuccess) R.drawable.ic_status_success
-                else R.drawable.ic_status_error
-            )
-
-            binding.textModel.text = log.modelUsed ?: "-"
-            binding.textProcessingTime.text = "${log.processingTimeMs}ms"
-            binding.textTokens.text = "${log.tokensUsed} tokens"
-            binding.textIntent.text = log.intentType ?: "-"
         } catch (e: Exception) {
             android.util.Log.e("MessageLogActivity", "Error updating info card: ${e.message}", e)
         }
