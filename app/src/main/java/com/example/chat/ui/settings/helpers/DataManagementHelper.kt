@@ -8,6 +8,7 @@ import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
+import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.ui.components.ModernDialogHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,7 +22,8 @@ class DataManagementHelper(
     private val chatDatabase: ChatDatabase,
     private val messageDao: MessageDao,
     private val sessionDao: SessionDao,
-    private val roleManager: RoleManager
+    private val roleManager: RoleManager,
+    private val ttsAudioRecorder: TTSAudioRecorder? = null
 ) {
     /**
      * 显示清除聊天记录弹窗
@@ -73,6 +75,26 @@ class DataManagementHelper(
         }
     }
 
+    /**
+     * 显示 TTS 音频管理弹窗
+     */
+    fun showTTSAudioManagementDialog() {
+        val fileCount = ttsAudioRecorder?.getAudioFileCount() ?: 0
+        val totalSize = ttsAudioRecorder?.getAudioFilesTotalSize() ?: 0L
+        val sizeInMB = String.format("%.2f", totalSize / (1024.0 * 1024.0))
+
+        ModernDialogHelper.showOptionsDialog(
+            context = activity,
+            title = "TTS 音频管理",
+            message = "当前保存 $fileCount 条音频，共 ${sizeInMB}MB",
+            items = arrayOf("立即清理所有音频")
+        ) { which ->
+            when (which) {
+                0 -> showConfirmClearAllTTSAudio()
+            }
+        }
+    }
+
     // ==================== 私有方法 ====================
 
     private fun showClearChatSelectionDialog(sessionItems: List<SessionItem>) {
@@ -108,6 +130,20 @@ class DataManagementHelper(
                 messageDao.deleteMessagesBySession(item.session.id)
                 showToast("已清除与「${item.roleName}」的聊天记录")
             }
+        }
+    }
+
+    private fun showConfirmClearAllTTSAudio() {
+        if (activity.isFinishing || activity.isDestroyed) return
+
+        ModernDialogHelper.showConfirmDialog(
+            context = activity,
+            title = "确认清理",
+            message = "确定要清理所有 TTS 音频文件吗？此操作不可撤销。",
+            confirmText = "清理"
+        ) {
+            ttsAudioRecorder?.clearAllFiles()
+            showToast("已清理所有 TTS 音频文件")
         }
     }
 
