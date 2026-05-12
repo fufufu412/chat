@@ -33,6 +33,15 @@ class SecureStorage @Inject constructor(
 
     fun getApiKey(): String? = encryptedPrefs.getString(KEY_API_KEY, null)
 
+    /**
+     * 获取 API Key 的 SecureBytes 版本
+     * 使用后应立即调用 clear() 或使用 use {} 扩展函数
+     */
+    fun getApiKeySecure(): SecureBytes? {
+        val key = encryptedPrefs.getString(KEY_API_KEY, null)
+        return key?.let { SecureBytes.from(it) }
+    }
+
     // Per-provider API Keys
     fun storeModelApiKey(provider: String, key: String) {
         encryptedPrefs.edit().putString("${KEY_MODEL_PREFIX}$provider", key).apply()
@@ -40,6 +49,15 @@ class SecureStorage @Inject constructor(
 
     fun getModelApiKey(provider: String): String? =
         encryptedPrefs.getString("${KEY_MODEL_PREFIX}$provider", null)
+
+    /**
+     * 获取指定 provider 的 API Key 的 SecureBytes 版本
+     * 使用后应立即调用 clear() 或使用 use {} 扩展函数
+     */
+    fun getModelApiKeySecure(provider: String): SecureBytes? {
+        val key = encryptedPrefs.getString("${KEY_MODEL_PREFIX}${provider}_api_key", null)
+        return key?.let { SecureBytes.from(it) }
+    }
 
     // Current role ID (stored in encrypted prefs for security)
     var currentRoleId: String?
