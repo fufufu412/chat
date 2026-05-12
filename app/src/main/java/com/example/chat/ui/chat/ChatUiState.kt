@@ -98,7 +98,8 @@ data class ChatUiMessage(
     val timestamp: Long,
     val intent: IntentType? = null,
     val imageUrl: String? = null,      // Remote image URL (from AI response)
-    val localImageUri: String? = null, // Local image URI (user attached)
+    val localImageUri: String? = null, // Local image URI (user attached) - 第一张图片用于显示
+    val imageUris: List<String> = emptyList(),  // 所有图片URI列表（多图支持）
     val emojis: List<String>? = null,
     val hideTextInBubble: Boolean = false,  // 表情包消息时隐藏气泡中的文本，只显示图片
     val quotedMessage: QuotedMessage? = null,  // 引用的消息（显示在气泡上方）
@@ -115,7 +116,7 @@ data class ChatUiMessage(
  * UI Event
  */
 sealed class ChatUiEvent {
-    data class SendMessage(val text: String, val imageUri: String? = null, val hideTextInBubble: Boolean = false) : ChatUiEvent()
+    data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false) : ChatUiEvent()
     data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
     data class SendImage(val imageUri: String) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()

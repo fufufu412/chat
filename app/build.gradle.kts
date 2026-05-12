@@ -69,6 +69,8 @@ dependencies {
     // Lifecycle
     implementation(libs.bundles.lifecycle)
 
+    implementation("androidx.activity:activity-ktx:1.8.2")
+
     // Activity Compose
     implementation(libs.androidx.activity.compose)
 
@@ -119,6 +121,7 @@ dependencies {
 
     // Retrofit for V2 Memory API
     implementation(libs.retrofit)
+
     implementation("com.squareup.retrofit2:converter-gson:${libs.versions.retrofit.get()}")
 
     // Security

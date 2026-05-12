@@ -2,6 +2,8 @@ package com.example.chat.core.prompt
 
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.memory.Message
+import com.example.chat.core.memory.Sender
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.response.LocationInfo
 import java.time.LocalDateTime
@@ -26,16 +28,45 @@ class PromptVariableResolver @Inject constructor() {
 
     /**
      * 解析意图识别上下文
+     *
+     * @param inputText 用户输入文本
+     * @param availableTools 可用工具列表
+     * @param historyMessages 历史对话消息（短期记忆）
      */
     fun resolveIntentContext(
         inputText: String,
-        availableTools: List<String> = emptyList()
+        availableTools: List<String> = emptyList(),
+        historyMessages: List<Message> = emptyList()
     ): Map<String, Any> {
-        return mapOf(
+        val hasHistory = historyMessages.isNotEmpty()
+        val conversationHistory = if (hasHistory) {
+            buildConversationHistory(historyMessages)
+        } else {
+            ""
+        }
+
+        return mutableMapOf<String, Any>(
             "inputText" to inputText,
             "availableTools" to availableTools,
-            "toolsInfo" to buildToolsInfo(availableTools)
+            "toolsInfo" to buildToolsInfo(availableTools),
+            "hasHistory" to hasHistory,
+            "conversationHistory" to conversationHistory
         )
+    }
+
+    /**
+     * 构建对话历史字符串
+     * 格式：用户: xxx\n助手: xxx
+     */
+    private fun buildConversationHistory(messages: List<Message>): String {
+        return messages.joinToString("\n") { msg ->
+            val role = when (msg.sender) {
+                Sender.USER -> "用户"
+                Sender.BOT -> "助手"
+                Sender.TYPING -> "助手"
+            }
+            "$role: ${msg.content}"
+        }
     }
 
     /**

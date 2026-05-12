@@ -55,7 +55,7 @@ class DefaultChatCoordinator @Inject constructor(
 
     override suspend fun processUserMessage(
         text: String,
-        imageUri: String?,
+        imageUris: List<String>,
         quotedMessage: QuotedMessage?,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
@@ -63,7 +63,7 @@ class DefaultChatCoordinator @Inject constructor(
         saveLog: Boolean
     ): Result<Response> {
         return try {
-            Log.d(TAG, "Processing user message: ${text.take(50)}..., skipExtraProcessing=$skipExtraProcessing, saveLog=$saveLog")
+            Log.d(TAG, "Processing user message: ${text.take(50)}..., skipExtraProcessing=$skipExtraProcessing, saveLog=$saveLog, images=${imageUris.size}")
 
             // 1. 构建消息内容（包含引用）
             val messageContent = if (quotedMessage != null) {
@@ -72,12 +72,12 @@ class DefaultChatCoordinator @Inject constructor(
                 text
             }
 
-            // 2. 处理图片数据（转换为Base64）- 在创建消息之前处理
-            var imageBase64: String? = null
-            if (!imageUri.isNullOrEmpty()) {
+            // 2. 处理多张图片数据（转换为Base64）- 在创建消息之前处理
+            val imageBase64List = mutableListOf<String>()
+            imageUris.forEach { imageUri ->
                 val imageResult = messageContextBuilder.processImageToBase64(imageUri)
                 imageResult.onSuccess { base64 ->
-                    imageBase64 = base64
+                    imageBase64List.add(base64)
                     Log.d(TAG, "Image converted to Base64, size: ${base64.length}")
                 }.onFailure { error ->
                     Log.w(TAG, "Failed to process image: ${error.message}")
@@ -101,17 +101,17 @@ class DefaultChatCoordinator @Inject constructor(
                 userMessageMetadata["quotedSender"] = quotedMessage.sender
                 userMessageMetadata["quotedContent"] = quotedMessage.content
             }
-            // 添加用户上传图片的 Base64
-            if (!imageBase64.isNullOrEmpty()) {
-                userMessageMetadata["imageBase64"] = imageBase64!!
-                Log.d(TAG, "User image Base64 added to metadata, size: ${imageBase64!!.length}")
+            // 添加用户上传图片的 Base64 列表
+            if (imageBase64List.isNotEmpty()) {
+                userMessageMetadata["imageBase64List"] = imageBase64List
+                Log.d(TAG, "User images Base64 added to metadata, count: ${imageBase64List.size}")
             }
 
             val userMessage = Message(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
                 sender = Sender.USER,
-                type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
+                type = if (imageUris.isNotEmpty()) MessageType.IMAGE else MessageType.TEXT,
                 content = messageContent,
                 timestamp = System.currentTimeMillis(),
                 metadata = userMessageMetadata.toMap()
@@ -188,7 +188,7 @@ class DefaultChatCoordinator @Inject constructor(
                     maxTokens = preferencesStorage.maxTokens,
                     temperature = preferencesStorage.temperature
                 ),
-                imageData = imageBase64,
+                imageDataList = imageBase64List,
                 quotedImageData = quotedImageBase64,
                 tools = enabledTools,
                 userEmotionState = userEmotion,
@@ -214,8 +214,21 @@ class DefaultChatCoordinator @Inject constructor(
 
     /**
      * 意图识别
+     * 获取历史对话消息作为上下文传入意图识别器
      */
     private suspend fun recognizeIntent(text: String, sessionId: String): IntentResult {
+        // 获取历史对话消息（用于理解上下文，如代词指代）
+        val historyMessages = if (sessionId.isNotEmpty()) {
+            slidingWindowMemory.getRecentMessages(sessionId, 6)
+                // 排除刚存入的当前用户消息（内容与 text 相同的最后一条）
+                .filterNot { it.sender == Sender.USER && it.content == text &&
+                    System.currentTimeMillis() - it.timestamp < 5000 }
+        } else {
+            emptyList()
+        }
+
+        Log.d(TAG, "Intent recognition with ${historyMessages.size} history messages")
+
         return if (preferencesStorage.intentRecognitionEnabled) {
             intentLLMRecognizer.recognize(
                 UserInput(
@@ -223,7 +236,8 @@ class DefaultChatCoordinator @Inject constructor(
                     audioData = null,
                     imageData = null,
                     sessionId = sessionId
-                )
+                ),
+                historyMessages
             )
         } else {
             intentRecognizer.recognize(

@@ -97,19 +97,35 @@ class MessageBuilder @Inject constructor(
             }
 
             // 处理图片消息：将图片转换为多模态格式
-            if (msg.type.name == "IMAGE" && msg.metadata.containsKey("imageBase64")) {
-                val imageBase64 = msg.metadata["imageBase64"] as? String
-                if (!imageBase64.isNullOrEmpty()) {
-                    // 构建多模态消息，包含文字说明和 Base64 图片
-                    val contentBlocks = listOf(
-                        ContentBlock(type = "text", text = msg.content),
-                        ContentBlock(
-                            type = "image_url",
-                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$imageBase64", detail = "low")
+            if (msg.type.name == "IMAGE" && (msg.metadata.containsKey("imageBase64") || msg.metadata.containsKey("imageBase64List"))) {
+                // 支持多图：优先使用 imageBase64List
+                @Suppress("UNCHECKED_CAST")
+                val imageBase64List = msg.metadata["imageBase64List"] as? List<String>
+                val singleImageBase64 = msg.metadata["imageBase64"] as? String
+
+                val allImages = mutableListOf<String>()
+                if (!imageBase64List.isNullOrEmpty()) {
+                    allImages.addAll(imageBase64List)
+                } else if (!singleImageBase64.isNullOrEmpty()) {
+                    allImages.add(singleImageBase64)
+                }
+
+                if (allImages.isNotEmpty()) {
+                    // 构建多模态消息，包含文字说明和多张 Base64 图片
+                    val contentBlocks = mutableListOf<ContentBlock>()
+                    contentBlocks.add(ContentBlock(type = "text", text = msg.content))
+
+                    allImages.forEach { imageBase64 ->
+                        contentBlocks.add(
+                            ContentBlock(
+                                type = "image_url",
+                                imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$imageBase64", detail = "low")
+                            )
                         )
-                    )
+                    }
+
                     messages.add(MultimodalAPIMessage(role = msgRole, content = contentBlocks))
-                    Log.d("MessageBuilder", "buildMessages: adding image message from $msgRole with Base64")
+                    Log.d("MessageBuilder", "buildMessages: adding image message from $msgRole with ${allImages.size} images")
                 } else {
                     // 没有 Base64 数据，只添加文字
                     Log.d("MessageBuilder", "buildMessages: adding msg from $msgRole: ${msg.content.take(50)}")
@@ -146,6 +162,15 @@ class MessageBuilder @Inject constructor(
         if (!skipAddingCurrentInput) {
             // 处理引用图片：如果有引用图片的 Base64 数据，需要作为多模态消息发送
             Log.d("MessageBuilder", "quotedImageData: ${request.quotedImageData?.length ?: "null"}")
+
+            // 合并所有图片数据
+            val allImages = mutableListOf<String>()
+            if (request.imageDataList.isNotEmpty()) {
+                allImages.addAll(request.imageDataList)
+            } else if (request.imageData != null) {
+                allImages.add(request.imageData)
+            }
+
             if (request.quotedImageData != null) {
                 // 构建包含引用图片的多模态消息
                 val contentBlocks = mutableListOf<ContentBlock>()
@@ -161,28 +186,34 @@ class MessageBuilder @Inject constructor(
                     )
                 )
 
-                // 如果还有当前用户上传的图片，也添加进来
-                if (request.imageData != null) {
+                // 添加用户上传的图片（支持多图）
+                allImages.forEach { imageData ->
                     contentBlocks.add(
                         ContentBlock(
                             type = "image_url",
-                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$imageData", detail = "low")
                         )
                     )
                 }
 
                 messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
-                Log.d("MessageBuilder", "buildMessages: adding multimodal user input with quoted image, base64 size=${request.quotedImageData!!.length}")
-            } else if (request.imageData != null) {
-                val contentBlocks = listOf(
-                    ContentBlock(type = "text", text = request.intent.originalText),
-                    ContentBlock(
-                        type = "image_url",
-                        imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,${request.imageData}", detail = "low")
+                Log.d("MessageBuilder", "buildMessages: adding multimodal user input with quoted image, base64 size=${request.quotedImageData!!.length}, user images=${allImages.size}")
+            } else if (allImages.isNotEmpty()) {
+                // 构建包含多张图片的多模态消息
+                val contentBlocks = mutableListOf<ContentBlock>()
+                contentBlocks.add(ContentBlock(type = "text", text = request.intent.originalText))
+
+                allImages.forEach { imageData ->
+                    contentBlocks.add(
+                        ContentBlock(
+                            type = "image_url",
+                            imageUrl = ImageUrlBlock(url = "data:image/jpeg;base64,$imageData", detail = "low")
+                        )
                     )
-                )
+                }
+
                 messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
-                Log.d("MessageBuilder", "buildMessages: adding multimodal user input")
+                Log.d("MessageBuilder", "buildMessages: adding multimodal user input with ${allImages.size} images")
             } else {
                 Log.d("MessageBuilder", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
                 messages.add(APIMessage(role = "user", content = request.intent.originalText))

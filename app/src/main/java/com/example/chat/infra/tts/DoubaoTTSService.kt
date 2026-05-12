@@ -241,8 +241,8 @@ class DoubaoTTSService @Inject constructor(
                 delay(100)
             }
 
-            // 等待一小段时间让 AudioTrack 播放完成
-            delay(500)
+            // 等待 AudioTrack 实际播放完成（检查播放位置）
+            waitForAudioTrackPlaybackComplete()
 
             webSocket?.close(1000, "合成完成")
             webSocket = null
@@ -514,6 +514,38 @@ class DoubaoTTSService @Inject constructor(
             audioTrack = null
         } catch (e: Exception) {
             Log.e(TAG, "===> 停止播放失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 等待 AudioTrack 实际播放完成
+     * 通过检查播放位置来判断是否播放完毕
+     */
+    private fun waitForAudioTrackPlaybackComplete() {
+        val track = audioTrack ?: return
+
+        try {
+            // 获取总写入的帧数（近似值，通过缓冲区大小估算）
+            val bufferSize = track.bufferSizeInFrames
+            var lastPosition = track.playbackHeadPosition
+            var stableCount = 0
+
+            // 等待播放位置不再变化（表示播放完成或停止）
+            while (track.playState == AudioTrack.PLAYSTATE_PLAYING && stableCount < 5) {
+                Thread.sleep(50)
+                val currentPosition = track.playbackHeadPosition
+
+                if (currentPosition == lastPosition) {
+                    stableCount++
+                } else {
+                    stableCount = 0
+                    lastPosition = currentPosition
+                }
+            }
+
+            Log.d(TAG, "===> AudioTrack 播放完成，最终位置: $lastPosition")
+        } catch (e: Exception) {
+            Log.e(TAG, "===> 等待播放完成失败: ${e.message}")
         }
     }
 

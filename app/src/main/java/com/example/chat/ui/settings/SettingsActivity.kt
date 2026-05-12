@@ -16,6 +16,8 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.tts.TTSAudioRecorder
+import com.example.chat.infra.cache.ShortTermMemoryStorage
+import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.example.chat.ui.speaker.SpeakerRegistrationActivity
@@ -58,6 +60,12 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var ttsAudioRecorder: TTSAudioRecorder
 
+    @Inject
+    lateinit var shortTermMemoryStorage: ShortTermMemoryStorage
+
+    @Inject
+    lateinit var slidingWindowMemory: SlidingWindowMemory
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
@@ -86,7 +94,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun initHelpers() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
-        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder)
+        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder, shortTermMemoryStorage, slidingWindowMemory)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
     }
 
@@ -255,6 +263,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnClearTTSAudio.setOnClickListener {
                 dataManagementHelper.showTTSAudioManagementDialog()
+            }
+
+            btnClearShortTermMemory.setOnClickListener {
+                dataManagementHelper.showClearShortTermMemoryDialog()
             }
 
             // ==================== 导航 ====================

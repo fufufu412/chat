@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Build
@@ -128,6 +129,9 @@ class VoiceAssistantService : Service() {
 
     // 标记服务是否正在启动（防止生命周期回调干扰）
     private val isServiceStarting = AtomicBoolean(false)
+
+    // 唤醒提示音播放器
+    private var wakeSoundPlayer: MediaPlayer? = null
 
     // 生命周期观察者
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -260,6 +264,9 @@ class VoiceAssistantService : Service() {
         stopRecording()
         wakeWordService.release()
         speakerService.release()
+        // 释放唤醒提示音播放器
+        wakeSoundPlayer?.release()
+        wakeSoundPlayer = null
         super.onDestroy()
     }
 
@@ -469,6 +476,9 @@ class VoiceAssistantService : Service() {
                     is WakeWordState.Detected -> {
                         Log.i(TAG, "检测到唤醒词: ${state.config.keyword}")
 
+                        // 播放唤醒提示音
+                        playWakeSound()
+
                         // 停止唤醒词检测
                         wakeWordService.stopDetection()
                         stopRecording()
@@ -485,6 +495,23 @@ class VoiceAssistantService : Service() {
                     else -> {}
                 }
             }
+        }
+    }
+
+    /**
+     * 播放唤醒提示音
+     */
+    private fun playWakeSound() {
+        try {
+            wakeSoundPlayer = MediaPlayer.create(this, R.raw.reminder).apply {
+                setOnCompletionListener { mp ->
+                    mp.release()
+                    wakeSoundPlayer = null
+                }
+                start()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "播放唤醒提示音失败: ${e.message}")
         }
     }
 

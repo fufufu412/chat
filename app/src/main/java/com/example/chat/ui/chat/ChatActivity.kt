@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
@@ -39,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.net.toUri
+import androidx.transition.TransitionManager
+import androidx.transition.AutoTransition
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.scaleIn
 import com.example.chat.ui.components.scaleOut
@@ -50,6 +53,7 @@ import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
 import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
+import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.LiveIslandView
@@ -74,8 +78,9 @@ class ChatActivity : AppCompatActivity() {
 
     private lateinit var adapter: ChatMessageAdapter
 
-    // Pending image URI (not sent yet)
-    private var pendingImageUri: Uri? = null
+    // Pending image URIs (not sent yet) - max 5 images
+    private val pendingImageUris = mutableListOf<Uri>()
+    private lateinit var imagePreviewAdapter: ImagePreviewAdapter
 
     // Voice recording overlay state
     private var isVoiceRecordingVisible = false
@@ -93,22 +98,17 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    // Image picker launcher
+    // Image picker launcher - Photo Picker (bottom sheet gallery style)
     private val imagePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let {
-            // Take persistable permission
-            try {
-                contentResolver.takePersistableUriPermission(
-                    it,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (e: Exception) {
-                // Permission may not be persistable
+            if (pendingImageUris.size >= 5) {
+                Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                return@registerForActivityResult
             }
-            pendingImageUri = it
-            showImagePreviewForSending(it)
+            pendingImageUris.add(it)
+            updateImagePreview()
         }
     }
 
@@ -125,8 +125,12 @@ class ChatActivity : AppCompatActivity() {
         cameraManager = CameraManager(
             activity = this,
             onImageCaptured = { uri ->
-                pendingImageUri = uri
-                showImagePreviewForSending(uri)
+                if (pendingImageUris.size < 5) {
+                    pendingImageUris.add(uri)
+                    updateImagePreview()
+                } else {
+                    Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                }
             },
             onError = { error ->
                 Snackbar.make(binding.root, error, Snackbar.LENGTH_SHORT).show()
@@ -154,6 +158,16 @@ class ChatActivity : AppCompatActivity() {
 
         // Set up LocalToolCenter authorization callback
         setupLocalToolCenter()
+
+        // Initialize image preview adapter
+        imagePreviewAdapter = ImagePreviewAdapter { uri ->
+            pendingImageUris.remove(uri)
+            updateImagePreview()
+        }
+        binding.recyclerImagePreview.apply {
+            layoutManager = LinearLayoutManager(this@ChatActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = imagePreviewAdapter
+        }
 
         setupWindowInsets()
         setupUI()
@@ -373,8 +387,7 @@ class ChatActivity : AppCompatActivity() {
         // Expand menu - select image
         binding.btnSelectImage.setOnClickListener {
             hideExpandMenu()
-            imagePickerLauncher.launch("image/*")
-        }
+            imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
         // Expand menu - take photo
         binding.btnSelectCamera.setOnClickListener {
@@ -397,11 +410,6 @@ class ChatActivity : AppCompatActivity() {
             startActivity(intent)
             // 添加过渡动画
             overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
-        }
-
-        // Remove image button
-        binding.btnRemoveImage.setOnClickListener {
-            clearPendingImage()
         }
 
         // Remove quote button
@@ -465,25 +473,21 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun showImagePreviewForSending(uri: Uri) {
-        binding.imagePreviewContainer.scaleIn(300)
-        binding.imagePreview.load(uri) {
-            crossfade(true)
-            placeholder(R.drawable.pixel_placeholder)
-        }
-        updateSendButtonState()
-    }
-
-    private fun clearPendingImage() {
-        pendingImageUri = null
-        binding.imagePreviewContainer.scaleOut(200) {
-            binding.imagePreview.setImageDrawable(null)
-        }
+    private fun updateImagePreview() {
+        // 创建新列表确保 DiffUtil 正确更新
+        val newList = pendingImageUris.toList()
+        imagePreviewAdapter.submitList(newList)
+        binding.imagePreviewContainer.isVisible = newList.isNotEmpty()
         updateSendButtonState()
     }
 
     // Expand menu state
     private var isExpandMenuVisible = false
+
+    // 布局过渡动画
+    private val layoutTransition = AutoTransition().apply {
+        duration = 150
+    }
 
     private fun toggleExpandMenu() {
         if (isExpandMenuVisible) {
@@ -497,13 +501,15 @@ class ChatActivity : AppCompatActivity() {
         if (isExpandMenuVisible) return
         isExpandMenuVisible = true
         hideEmojiPicker()
-        binding.expandMenuContainer.slideUp(150)
+        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
+        binding.expandMenuContainer.isVisible = true
     }
 
     private fun hideExpandMenu() {
         if (!isExpandMenuVisible) return
         isExpandMenuVisible = false
-        binding.expandMenuContainer.slideDown(120)
+        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
+        binding.expandMenuContainer.isVisible = false
     }
 
     // Emoji picker state
@@ -537,50 +543,23 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        // 平滑交叉过渡：展开菜单淡出，表情包选择器淡入，同时进行
-        binding.emojiPickerContainer.alpha = 0f
-        binding.emojiPickerContainer.visibility = View.VISIBLE
-
-        // 同时执行两个动画
-        binding.expandMenuContainer.animate()
-            .alpha(0f)
-            .setDuration(150)
-            .withEndAction {
-                binding.expandMenuContainer.visibility = View.GONE
-                binding.expandMenuContainer.alpha = 1f
-            }
-            .start()
-
-        binding.emojiPickerContainer.animate()
-            .alpha(1f)
-            .setDuration(150)
-            .start()
+        // 使用 TransitionManager 处理布局过渡，自动添加淡入淡出效果
+        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
+        binding.expandMenuContainer.isVisible = false
+        binding.emojiPickerContainer.isVisible = true
     }
 
     private fun hideEmojiPicker() {
         if (!isEmojiPickerVisible) return
         isEmojiPickerVisible = false
 
-        // 平滑交叉过渡：表情包选择器淡出，展开菜单淡入
-        binding.expandMenuContainer.alpha = 0f
-        binding.expandMenuContainer.visibility = View.VISIBLE
-
-        binding.emojiPickerContainer.animate()
-            .alpha(0f)
-            .setDuration(150)
-            .withEndAction {
-                binding.emojiPickerContainer.visibility = View.GONE
-                binding.emojiPickerContainer.alpha = 1f
-                // 动画结束后显示表情包和图片按钮
-                binding.btnSelectEmoji.isVisible = true
-                binding.btnSelectImage.isVisible = true
-            }
-            .start()
-
-        binding.expandMenuContainer.animate()
-            .alpha(1f)
-            .setDuration(150)
-            .start()
+        // 使用 TransitionManager 处理布局过渡，自动添加淡入淡出效果
+        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
+        binding.emojiPickerContainer.isVisible = false
+        binding.expandMenuContainer.isVisible = true
+        binding.btnSelectEmoji.isVisible = true
+        binding.btnSelectImage.isVisible = true
+        isExpandMenuVisible = true
     }
 
     private fun onEmojiStickerSelected(sticker: EmojiSticker) {
@@ -589,7 +568,7 @@ class ChatActivity : AppCompatActivity() {
             val cacheUri = EmojiStickerLoader.copyToCache(this@ChatActivity, sticker)
             if (cacheUri != null) {
                 // 发送表情包：text 是 sticker.name（发送给大模型），hideTextInBubble=true（气泡中不显示文字）
-                viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, cacheUri.toString(), hideTextInBubble = true))
+                viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, listOf(cacheUri.toString()), hideTextInBubble = true))
                 hideEmojiPicker()
             } else {
                 Snackbar.make(binding.root, "表情包发送失败", Snackbar.LENGTH_SHORT).show()
@@ -599,19 +578,24 @@ class ChatActivity : AppCompatActivity() {
 
     private fun updateSendButtonState() {
         val hasText = !binding.editTextInput.text.isNullOrBlank()
-        val hasImage = pendingImageUri != null
-        binding.btnSend.isEnabled = hasText || hasImage
-        binding.btnSend.alpha = if (hasText || hasImage) 1f else 0.5f
+        val hasImages = pendingImageUris.isNotEmpty()
+        val shouldShow = hasText || hasImages
+        binding.btnSend.isEnabled = shouldShow
+        binding.btnSend.visibility = if (shouldShow) View.VISIBLE else View.GONE
+        // 发送按钮显示时隐藏语音和扬声器按钮容器
+        binding.voiceSpeakerContainer.visibility = if (shouldShow) View.GONE else View.VISIBLE
     }
 
     private fun sendMessage() {
         val text = binding.editTextInput.text?.toString() ?: ""
-        val imageUri = pendingImageUri?.toString()
+        val imageUris = pendingImageUris.map { it.toString() }
 
-        if (text.isNotBlank() || imageUri != null) {
-            viewModel.onEvent(ChatUiEvent.SendMessage(text, imageUri))
+        if (text.isNotBlank() || imageUris.isNotEmpty()) {
+            // 将所有图片作为一个请求发送
+            viewModel.onEvent(ChatUiEvent.SendMessage(text, imageUris))
             binding.editTextInput.text?.clear()
-            clearPendingImage()
+            pendingImageUris.clear()
+            updateImagePreview()
         }
     }
 
@@ -669,8 +653,16 @@ class ChatActivity : AppCompatActivity() {
     private var isFirstMessagesLoad = true
 
     private fun updateUI(state: ChatUiState) {
-        // 处理加载遮罩层 - 首次加载完成后淡出
+        // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
         if (!state.isInitialLoading && binding.loadingOverlay.visibility == View.VISIBLE) {
+            // 消息列表初始透明度为0，加载完成后淡入
+            binding.recyclerMessages.alpha = 0f
+            binding.recyclerMessages.animate()
+                .alpha(1f)
+                .setDuration(300)
+                .start()
+
+            // 加载遮罩层淡出
             binding.loadingOverlay.animate()
                 .alpha(0f)
                 .setDuration(300)
@@ -738,8 +730,13 @@ class ChatActivity : AppCompatActivity() {
         // 思考时隐藏昵称，不思考时显示昵称
         binding.textRoleName.isVisible = !state.isTyping
 
-        // Input
-        binding.editTextInput.setText(state.inputText)
+        // Input - 只在输入框没有焦点时才从状态更新，避免覆盖用户正在输入的内容
+        if (!binding.editTextInput.hasFocus()) {
+            val currentInput = binding.editTextInput.text?.toString() ?: ""
+            if (state.inputText != currentInput) {
+                binding.editTextInput.setText(state.inputText)
+            }
+        }
 
         // Quote preview
         val quotedMessage = state.quotedMessage

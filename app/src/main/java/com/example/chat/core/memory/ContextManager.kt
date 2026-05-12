@@ -39,10 +39,6 @@ class ContextManager @Inject constructor(
         private const val BATCH_SIZE = 6  // 3对对话，满6条消息时触发批量添加
     }
 
-    // 初始化上下文（历史消息，独立于滑动窗口）
-    // 用于存储启动时加载的历史对话，不占用滑动窗口空间
-    private val initialContexts = mutableMapOf<String, List<Message>>()
-
     // Long-term memory summary per session
     private val longTermSummaries = mutableMapOf<String, String>()
 
@@ -79,28 +75,6 @@ class ContextManager @Inject constructor(
         val entityCount: Int,
         val relationCount: Int
     )
-
-    /**
-     * 设置初始化上下文（历史消息）
-     * 这些消息独立于滑动窗口存储，不会被新消息挤出
-     */
-    fun setInitialContext(sessionId: String, messages: List<Message>) {
-        initialContexts[sessionId] = messages
-    }
-
-    /**
-     * 获取初始化上下文
-     */
-    fun getInitialContext(sessionId: String): List<Message> {
-        return initialContexts[sessionId] ?: emptyList()
-    }
-
-    /**
-     * 清除初始化上下文
-     */
-    fun clearInitialContext(sessionId: String) {
-        initialContexts.remove(sessionId)
-    }
 
     /**
      * Get or create conversation context
@@ -160,7 +134,6 @@ class ContextManager @Inject constructor(
             activeContexts.remove(sessionId)
             slidingWindowMemory.forget(sessionId)
             longTermSummaries.remove(sessionId)
-            initialContexts.remove(sessionId)  // 清除初始化上下文
         }
         pendingMutex.withLock {
             pendingMemories.remove(sessionId)
@@ -183,7 +156,6 @@ class ContextManager @Inject constructor(
     /**
      * Get context as prompt-formatted string
      * 消息直接从 slidingWindowMemory 获取
-     * 初始化上下文（历史消息）独立显示，不占用滑动窗口空间
      */
     fun getContextPrompt(sessionId: String): String {
         val builder = StringBuilder()
@@ -198,17 +170,6 @@ class ContextManager @Inject constructor(
 
         if (longTermSummary.isNotEmpty()) {
             builder.appendLine("[长期记忆] $longTermSummary")
-        }
-
-        // 注入初始化上下文（历史消息），独立于滑动窗口
-        val initialMessages = initialContexts[sessionId]
-        if (!initialMessages.isNullOrEmpty()) {
-            builder.appendLine("[历史对话]")
-            for (msg in initialMessages) {
-                val role = if (msg.sender == Sender.USER) "用户" else "助手"
-                builder.appendLine("$role: ${msg.content}")
-            }
-            builder.appendLine()
         }
 
         // 直接从 slidingWindowMemory 获取当前会话消息

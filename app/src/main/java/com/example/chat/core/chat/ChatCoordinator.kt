@@ -21,7 +21,7 @@ interface ChatCoordinator {
      */
     suspend fun processUserMessage(
         text: String,
-        imageUri: String? = null,
+        imageUris: List<String> = emptyList(),
         quotedMessage: QuotedMessage? = null,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,

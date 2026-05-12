@@ -34,7 +34,7 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/primary" />
+                app:tint="#000000" />
 
             <TextView
                 android:id="@+id/textRoleName"
@@ -42,7 +42,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
                 android:text="Miku"
-                android:textColor="@color/miku_primary_dark"
+                android:textColor="#000000"
                 android:textSize="18sp"
                 android:focusable="true"
                 android:clickable="true"
@@ -76,7 +76,7 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tint="@color/primary" />
+                app:tint="#000000" />
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -89,7 +89,8 @@
             android:clipToPadding="false"
             android:paddingHorizontal="10dp"
             android:paddingTop="0dp"
-            android:paddingBottom="0dp" />
+            android:paddingBottom="0dp"
+            android:alpha="0" />
 
         <!-- Speaking Indicator -->
         <View
@@ -152,7 +153,7 @@
                     android:contentDescription="Refresh Tools"
                     android:padding="8dp"
                     android:src="@drawable/ic_refresh"
-                    app:tint="@color/primary" />
+                    app:tint="#000000" />
             </LinearLayout>
 
             <com.google.android.material.chip.ChipGroup
@@ -214,7 +215,6 @@
             android:id="@+id/inputAreaContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:animateLayoutChanges="true"
             android:orientation="vertical">
 
             <!-- Quote Preview -->
@@ -280,51 +280,24 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Image Preview -->
+            <!-- Image Preview Container -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/imagePreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/miku_input_bg"
+                android:background="@color/miku_bg"
                 android:padding="10dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <ImageView
-                    android:id="@+id/imagePreview"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:background="@drawable/miku_input_bg"
-                    android:scaleType="centerCrop"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent"
-                    tools:src="@color/miku_secondary" />
-
-                <ImageButton
-                    android:id="@+id/btnRemoveImage"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:background="@drawable/miku_button_primary"
-                    android:contentDescription="Remove Image"
-                    android:padding="4dp"
-                    android:src="@drawable/ic_clear"
-                    app:layout_constraintEnd_toEndOf="@id/imagePreview"
-                    app:layout_constraintTop_toTopOf="@id/imagePreview"
-                    app:tint="@color/miku_white" />
-
-                <TextView
-                    android:id="@+id/textImageHint"
-                    android:layout_width="0dp"
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerImagePreview"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:fontFamily="sans-serif"
-                    android:text="图片已添加，点击发送"
-                    android:textColor="@color/miku_text_secondary"
-                    android:textSize="13sp"
+                    android:orientation="horizontal"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toEndOf="@id/imagePreview"
+                    app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
@@ -341,14 +314,14 @@
                     android:id="@+id/btnAttachImage"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="@drawable/miku_button_secondary_modern"
+                    android:background="@null"
                     android:contentDescription="Attach"
                     android:padding="10dp"
                     android:src="@drawable/ic_add"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="@id/editTextInput"
-                    app:tint="@color/primary" />
+                    app:tint="#000000" />
 
                 <EditText
                     android:id="@+id/editTextInput"
@@ -357,59 +330,66 @@
                     android:layout_marginHorizontal="8dp"
                     android:background="@drawable/miku_input_modern"
                     android:fontFamily="sans-serif"
-                    android:hint="输入消息..."
-                    android:imeOptions="actionSend"
-                    android:inputType="text"
-                    android:maxLines="3"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:maxLines="4"
+                    android:minLines="1"
                     android:padding="14dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_hint"
                     android:textSize="15sp"
                     app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toStartOf="@id/btnVoice"
+                    app:layout_constraintEnd_toStartOf="@id/buttonsContainer"
                     app:layout_constraintStart_toEndOf="@id/btnAttachImage"
                     app:layout_constraintTop_toTopOf="parent" />
 
-                <ImageButton
-                    android:id="@+id/btnVoice"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/miku_button_secondary_modern"
-                    android:contentDescription="Voice"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_mic"
-                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
-                    app:layout_constraintEnd_toStartOf="@id/btnSpeaker"
-                    app:layout_constraintTop_toTopOf="@id/editTextInput"
-                    app:tint="@color/primary" />
-
-                <ImageButton
-                    android:id="@+id/btnSpeaker"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/miku_button_secondary_modern"
-                    android:contentDescription="Text to Speech"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_speaker"
-                    app:layout_constraintBottom_toBottomOf="@id/editTextInput"
-                    app:layout_constraintEnd_toStartOf="@id/btnSend"
-                    app:layout_constraintTop_toTopOf="@id/editTextInput"
-                    app:tint="@color/primary" />
-
-                <ImageButton
-                    android:id="@+id/btnSend"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/miku_button_modern"
-                    android:contentDescription="Send"
-                    android:enabled="false"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_send"
+                <!-- 右侧按钮容器：语音/扬声器 或 发送按钮 -->
+                <FrameLayout
+                    android:id="@+id/buttonsContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintTop_toTopOf="@id/editTextInput"
-                    app:tint="@color/button_text" />
+                    app:layout_constraintTop_toTopOf="@id/editTextInput">
+
+                    <LinearLayout
+                        android:id="@+id/voiceSpeakerContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <ImageButton
+                            android:id="@+id/btnVoice"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@null"
+                            android:contentDescription="Voice"
+                            android:padding="10dp"
+                            android:src="@drawable/ic_mic"
+                            app:tint="#000000" />
+
+                        <ImageButton
+                            android:id="@+id/btnSpeaker"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@null"
+                            android:contentDescription="Text to Speech"
+                            android:padding="10dp"
+                            android:src="@drawable/ic_speaker"
+                            app:tint="#000000" />
+                    </LinearLayout>
+
+                    <ImageButton
+                        android:id="@+id/btnSend"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@null"
+                        android:contentDescription="Send"
+                        android:enabled="false"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_send"
+                        android:visibility="gone"
+                        app:tint="#000000" />
+                </FrameLayout>
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -441,7 +421,7 @@
                         android:background="@null"
                         android:padding="8dp"
                         android:src="@drawable/ic_image"
-                        app:tint="@color/primary" />
+                        app:tint="#000000" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -468,7 +448,7 @@
                         android:background="@null"
                         android:padding="8dp"
                         android:src="@drawable/ic_camera"
-                        app:tint="@color/primary" />
+                        app:tint="#000000" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -495,7 +475,7 @@
                         android:background="@null"
                         android:padding="8dp"
                         android:src="@drawable/ic_emoji"
-                        app:tint="@color/primary" />
+                        app:tint="#000000" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -522,7 +502,7 @@
                         android:background="@null"
                         android:padding="8dp"
                         android:src="@drawable/ic_phone"
-                        app:tint="@color/primary" />
+                        app:tint="#000000" />
 
                     <TextView
                         android:layout_width="wrap_content"

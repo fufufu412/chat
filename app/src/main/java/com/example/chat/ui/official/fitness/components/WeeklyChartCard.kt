@@ -208,13 +208,13 @@ fun WeeklyBarColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom
     ) {
-        // 步数标签（仅今天显示）
-        if (isToday && steps > 0) {
+        // 步数标签（有数据的天数都显示）
+        if (steps > 0) {
             Text(
                 text = steps.toString(),
                 style = MaterialTheme.typography.labelSmall,
-                color = FitnessColors.Primary,
-                fontWeight = FontWeight.Medium
+                color = if (isToday) FitnessColors.Primary else FitnessColors.TextSecondary,
+                fontWeight = if (isToday) FontWeight.Medium else FontWeight.Normal
             )
             Spacer(modifier = Modifier.height(4.dp))
         }

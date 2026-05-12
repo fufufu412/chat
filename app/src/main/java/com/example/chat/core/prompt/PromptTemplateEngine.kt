@@ -238,7 +238,7 @@ class PromptTemplateEngine @Inject constructor() {
                 if (item is Map<*, *>) {
                     @Suppress("UNCHECKED_CAST")
                     (item as Map<String, Any>).forEach { (k, v) ->
-                        itemContext[k.toString()] = v
+                        itemContext[k] = v
                     }
                 } else {
                     itemContext["this"] = item ?: ""

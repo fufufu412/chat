@@ -665,9 +665,10 @@ class FloatingChatManager @Inject constructor(
 
             // 调用 ChatCoordinator 处理消息
             // 悬浮窗聊天：跳过情感分析和记忆检索，不保存日志
+            val imageUris = if (imageUri != null) listOf(imageUri) else emptyList()
             val result = chatCoordinator.processUserMessage(
                 text = text,
-                imageUri = imageUri,
+                imageUris = imageUris,
                 sessionId = sessionId,
                 toolExecutionCallback = toolCallback,
                 skipExtraProcessing = true,

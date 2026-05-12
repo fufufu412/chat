@@ -56,26 +56,26 @@ class FitnessService @Inject constructor(
 
             // 检查传感器是否可用
             if (stepCounterSensor == null) {
-                Log.w(TAG, "步数传感器不可用，使用模拟数据")
-                return@withContext Result.success(getMockFitnessData())
+                Log.w(TAG, "步数传感器不可用，显示0步")
+                return@withContext Result.success(FitnessData(
+                    steps = 0,
+                    distance = 0f,
+                    calories = 0,
+                    activeMinutes = 0,
+                    stepGoal = STEPS_GOAL,
+                    lastUpdateTime = System.currentTimeMillis()
+                ))
             }
 
             val steps = getTodaySteps()
+            // 直接使用实际步数，不使用 mock 数据
 
-            // 如果步数为0（刚启动），显示模拟数据用于演示
-            val displaySteps = if (steps == 0) {
-                Log.d(TAG, "今日步数为0，使用模拟数据演示")
-                getMockFitnessData().steps
-            } else {
-                steps
-            }
-
-            val distance = displaySteps * 0.7f  // 平均步长约0.7米
-            val calories = (displaySteps * 0.04).toInt()  // 每步约消耗0.04卡路里
-            val activeMinutes = (displaySteps / 100).coerceAtMost(180)  // 每100步约1分钟
+            val distance = steps * 0.7f  // 平均步长约0.7米
+            val calories = (steps * 0.04).toInt()  // 每步约消耗0.04卡路里
+            val activeMinutes = (steps / 100).coerceAtMost(180)  // 每100步约1分钟
 
             val fitnessData = FitnessData(
-                steps = displaySteps,
+                steps = steps,
                 distance = distance,
                 calories = calories,
                 activeMinutes = activeMinutes,
@@ -88,21 +88,6 @@ class FitnessService @Inject constructor(
             Log.e(TAG, "获取运动数据失败", e)
             Result.failure(e)
         }
-    }
-
-    /**
-     * 获取模拟数据（用于演示或传感器不可用时）
-     */
-    private fun getMockFitnessData(): FitnessData {
-        val mockSteps = (3000..8000).random()
-        return FitnessData(
-            steps = mockSteps,
-            distance = mockSteps * 0.7f,
-            calories = (mockSteps * 0.04).toInt(),
-            activeMinutes = (mockSteps / 100),
-            stepGoal = STEPS_GOAL,
-            lastUpdateTime = System.currentTimeMillis()
-        )
     }
 
     /**

@@ -39,34 +39,36 @@ class DefaultMessageContextBuilder @Inject constructor(
     }
 
     /**
-     * 创建用户 UI 消息
+     * 创建用户 UI 消息（支持多图）
      */
     override fun createUserUiMessage(
         text: String,
-        imageUri: String?,
+        imageUris: List<String>,
         quotedMessage: QuotedMessage?,
         hideTextInBubble: Boolean
     ): ChatUiMessage {
         // 不再将引用内容合并到消息文本中，而是单独存储
+        // 多图时，取第一张图片作为主图显示，其他图片存储在 imageUris 列表中
         return ChatUiMessage(
             id = UUID.randomUUID().toString(),
             sender = Sender.USER,
-            type = if (imageUri != null) "IMAGE" else "TEXT",
+            type = if (imageUris.isNotEmpty()) "IMAGE" else "TEXT",
             content = text,  // 只保存用户输入的文本
             timestamp = System.currentTimeMillis(),
-            localImageUri = imageUri,
+            localImageUri = imageUris.firstOrNull(),  // 第一张图片用于显示
+            imageUris = imageUris,  // 所有图片URI列表
             hideTextInBubble = hideTextInBubble,
             quotedMessage = quotedMessage  // 引用消息单独存储
         )
     }
 
     /**
-     * 创建用户消息（用于记忆存储）
+     * 创建用户消息（用于记忆存储，支持多图）
      */
     override fun createUserMessage(
         text: String,
         sessionId: String,
-        imageUri: String?,
+        imageUris: List<String>,
         quotedMessage: QuotedMessage?
     ): Message {
         val messageContent = buildMessageContent(text, quotedMessage)
@@ -75,7 +77,7 @@ class DefaultMessageContextBuilder @Inject constructor(
             id = UUID.randomUUID().toString(),
             sessionId = sessionId,
             sender = Sender.USER,
-            type = if (imageUri != null) MessageType.IMAGE else MessageType.TEXT,
+            type = if (imageUris.isNotEmpty()) MessageType.IMAGE else MessageType.TEXT,
             content = messageContent,
             timestamp = System.currentTimeMillis()
         )

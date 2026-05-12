@@ -194,7 +194,7 @@ class ChatViewModel @Inject constructor(
      */
     fun onEvent(event: ChatUiEvent) {
         when (event) {
-            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUri, event.hideTextInBubble)
+            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
@@ -239,7 +239,7 @@ class ChatViewModel @Inject constructor(
 
     // ==================== 消息发送 ====================
 
-    private fun sendMessage(text: String, imageUri: String? = null, hideTextInBubble: Boolean = false) {
+    private fun sendMessage(text: String, imageUris: List<String> = emptyList(), hideTextInBubble: Boolean = false) {
         viewModelScope.launch {
             val sessionId = _uiState.value.sessionId
             if (sessionId.isEmpty()) {
@@ -262,10 +262,10 @@ class ChatViewModel @Inject constructor(
             val quotedMessage = _uiState.value.quotedMessage
             Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
 
-            // 使用 Orchestrator 创建用户消息
+            // 使用 Orchestrator 创建用户消息（支持多图）
             val userMessage = orchestrator.createUserUiMessage(
                 text = text,
-                imageUri = imageUri,
+                imageUris = imageUris,
                 quotedMessage = quotedMessage,
                 hideTextInBubble = hideTextInBubble
             )
@@ -326,7 +326,7 @@ class ChatViewModel @Inject constructor(
             // 使用 Orchestrator 处理消息
             val result = orchestrator.processUserMessage(
                 text = text,
-                imageUri = imageUri,
+                imageUris = imageUris,
                 quotedMessage = quotedMessage,
                 sessionId = sessionId,
                 toolCallback = toolCallback
@@ -513,6 +513,7 @@ class ChatViewModel @Inject constructor(
 
                 // 保存 TTS 音频文件
                 val audioResult = ttsAudioRecorder.finishSession()
+                Log.d(TAG, "TTS audio result: $audioResult")
                 if (audioResult != null) {
                     Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
 
@@ -520,7 +521,10 @@ class ChatViewModel @Inject constructor(
                     val currentMessages = _uiState.value.messages
                     val lastBotMessageIndex = currentMessages.indexOfLast { it.sender == Sender.BOT && it.type == "TTS_AUDIO_LOADING" }
 
+                    Log.d(TAG, "Updating TTS message: lastBotMessageIndex=$lastBotMessageIndex, currentMessages.size=${currentMessages.size}")
                     if (lastBotMessageIndex >= 0) {
+                        val oldMessage = currentMessages[lastBotMessageIndex]
+                        Log.d(TAG, "Old message: id=${oldMessage.id}, type=${oldMessage.type}, isAudioLoading=${oldMessage.isAudioLoading}")
                         // 更新现有消息
                         val updatedMessage = currentMessages[lastBotMessageIndex].copy(
                             type = "TTS_AUDIO",
@@ -528,6 +532,7 @@ class ChatViewModel @Inject constructor(
                             audioDuration = audioResult.durationSeconds,
                             isAudioLoading = false
                         )
+                        Log.d(TAG, "New message: id=${updatedMessage.id}, type=${updatedMessage.type}, audioFilePath=${updatedMessage.audioFilePath}")
                         val updatedMessages = currentMessages.toMutableList()
                         updatedMessages[lastBotMessageIndex] = updatedMessage
                         _uiState.update { it.copy(messages = updatedMessages) }
@@ -687,7 +692,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun sendImageMessage(imageUri: String) {
-        sendMessage("", imageUri)
+        sendMessage("", listOf(imageUri))
     }
 
     // ==================== 会话操作 ====================

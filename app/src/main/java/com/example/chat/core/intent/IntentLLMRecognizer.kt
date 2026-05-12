@@ -1,8 +1,10 @@
 package com.example.chat.core.intent
 
 import android.util.Log
+import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.PromptRuntime
+import com.example.chat.core.prompt.PromptVariableResolver
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.llm.ChatCompletionRequest
@@ -22,16 +24,19 @@ import javax.inject.Singleton
  * LLM-based intent recognizer that uses a language model to classify user intent
  *
  * 已迁移到 Prompt Runtime 架构，系统提示从 assets/prompts/intent_recognition.json 加载
+ * 支持历史对话上下文，帮助理解代词指代和连续对话意图
  */
 @Singleton
 class IntentLLMRecognizer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
     private val mcpManager: MCPManager,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val promptVariableResolver: PromptVariableResolver
 ) {
     companion object {
         private const val TAG = "IntentLLMRecognizer"
+        private const val MAX_HISTORY_MESSAGES = 6  // 最近3轮对话（用户+助手各3条）
     }
 
     private val intentTypes = IntentType.entries.filter { it != IntentType.UNKNOWN }
@@ -39,8 +44,10 @@ class IntentLLMRecognizer @Inject constructor(
     /**
      * Build system prompt using PromptRuntime
      * 从 assets/prompts/intent_recognition.json 加载模板并渲染
+     *
+     * @param historyMessages 历史对话消息（短期记忆）
      */
-    private suspend fun buildSystemPrompt(): String {
+    private suspend fun buildSystemPrompt(historyMessages: List<Message> = emptyList()): String {
         // 确保 PromptRuntime 已初始化
         promptRuntime.ensureInitialized()
 
@@ -50,28 +57,39 @@ class IntentLLMRecognizer @Inject constructor(
         // 构建意图类型列表
         val intentTypesList = intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }
 
-        // 使用 PromptRuntime 渲染模板
-        val context = mapOf(
+        // 使用 PromptVariableResolver 构建上下文（包含历史对话）
+        val context = promptVariableResolver.resolveIntentContext(
+            inputText = "",
+            availableTools = emptyList(),
+            historyMessages = historyMessages
+        )
+
+        // 添加意图类型和工具信息
+        val fullContext = context + mapOf(
             "intentTypesList" to intentTypesList,
             "toolsInfo" to toolsInfo,
             "hasTools" to hasTools
         )
 
-        val result = promptRuntime.render(PromptRuntime.INTENT_RECOGNITION, context)
+        val result = promptRuntime.render(PromptRuntime.INTENT_RECOGNITION, fullContext)
 
         return if (result.success) {
             result.result
         } else {
             Log.w(TAG, "Failed to render intent template: ${result.errors}")
             // 降级：返回简化版本
-            buildFallbackSystemPrompt(intentTypesList, toolsInfo)
+            buildFallbackSystemPrompt(intentTypesList, toolsInfo, historyMessages)
         }
     }
 
     /**
      * 降级方案：当模板加载失败时使用
      */
-    private fun buildFallbackSystemPrompt(intentTypesList: String, toolsInfo: String): String {
+    private fun buildFallbackSystemPrompt(
+        intentTypesList: String,
+        toolsInfo: String,
+        historyMessages: List<Message> = emptyList()
+    ): String {
         return buildString {
             appendLine("你是一个意图识别助手。用户会输入一段文字，你需要判断用户的意图。")
             appendLine()
@@ -81,6 +99,18 @@ class IntentLLMRecognizer @Inject constructor(
                 appendLine()
                 appendLine("可用工具名称：")
                 appendLine(toolsInfo)
+            }
+            if (historyMessages.isNotEmpty()) {
+                appendLine()
+                appendLine("【历史对话】")
+                historyMessages.forEach { msg ->
+                    val role = when (msg.sender) {
+                        Sender.USER -> "用户"
+                        Sender.BOT -> "助手"
+                        Sender.TYPING -> "助手"
+                    }
+                    appendLine("$role: ${msg.content}")
+                }
             }
             appendLine()
             appendLine("请以JSON格式返回结果：{\"intent\": \"意图类型\", \"confidence\": 0.0-1.0, \"reasoning\": \"理由\"}")
@@ -107,8 +137,14 @@ class IntentLLMRecognizer @Inject constructor(
 
     /**
      * Recognize intent using LLM
+     *
+     * @param input 用户输入
+     * @param historyMessages 历史对话消息（短期记忆），用于理解上下文
      */
-    suspend fun recognize(input: UserInput): IntentResult = withContext(Dispatchers.Default) {
+    suspend fun recognize(
+        input: UserInput,
+        historyMessages: List<Message> = emptyList()
+    ): IntentResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         val text = input.text ?: return@withContext createDefaultResult(input, startTime)
 
@@ -122,8 +158,11 @@ class IntentLLMRecognizer @Inject constructor(
                 apiKey = config.apiKey ?: ""
             ))
 
+            // 取最近的历史消息（限制数量）
+            val recentHistory = historyMessages.takeLast(MAX_HISTORY_MESSAGES)
+
             val messages = listOf(
-                APIMessage(role = "system", content = buildSystemPrompt()),
+                APIMessage(role = "system", content = buildSystemPrompt(recentHistory)),
                 APIMessage(role = "user", content = "用户输入：$text")
             )
 
@@ -143,6 +182,7 @@ class IntentLLMRecognizer @Inject constructor(
                 parseLLMResponse(content, text, startTime)
             } ?: createDefaultResult(input, startTime)
         } catch (e: Exception) {
+            Log.e(TAG, "Intent recognition failed", e)
             createDefaultResult(input, startTime)
         }
     }

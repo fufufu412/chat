@@ -39,6 +39,10 @@ class DefaultMessageManager @Inject constructor(
             if (message.localImageUri != null) {
                 metadataMap["localImageUri"] = message.localImageUri
             }
+            // 保存所有图片 URI 列表（多图支持）
+            if (message.imageUris.isNotEmpty()) {
+                metadataMap["imageUris"] = gson.toJson(message.imageUris)
+            }
             if (message.hideTextInBubble) {
                 metadataMap["hideTextInBubble"] = "true"
             }

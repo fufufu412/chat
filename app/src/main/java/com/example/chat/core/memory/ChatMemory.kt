@@ -1,5 +1,10 @@
 package com.example.chat.core.memory
 
+import android.util.Log
+import com.example.chat.infra.cache.ShortTermMemoryStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -46,9 +51,17 @@ enum class MessageType {
 /**
  * Sliding window memory implementation with LRU eviction
  * Uses ArrayDeque for O(1) add/remove at head
+ *
+ * 支持持久化存储，应用重启后可恢复短期记忆
  */
 @Singleton
-class SlidingWindowMemory @Inject constructor() : ChatMemory {
+class SlidingWindowMemory @Inject constructor(
+    private val storage: ShortTermMemoryStorage
+) : ChatMemory {
+
+    companion object {
+        private const val TAG = "SlidingWindowMemory"
+    }
 
     private val maxWindowSize: Int = 10
     private val maxTotalSize: Int = 500
@@ -61,6 +74,63 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
 
     // Memory statistics
     private val totalMessages = AtomicLong(0)
+
+    // 已加载的会话集合
+    private val loadedSessions = ConcurrentHashMap.newKeySet<String>()
+
+    // 协程作用域用于后台保存
+    private val ioScope = CoroutineScope(Dispatchers.IO)
+
+    /**
+     * 从持久化存储加载会话消息
+     * 通常在进入聊天页面时调用
+     */
+    suspend fun loadSession(sessionId: String): List<Message> {
+        if (loadedSessions.contains(sessionId)) {
+            return getRecentMessages(sessionId)
+        }
+
+        val messages = storage.loadMessages(sessionId)
+        if (messages.isNotEmpty()) {
+            val list = sessionMessages.computeIfAbsent(sessionId) {
+                ArrayList(maxWindowSize)
+            }
+            synchronized(list) {
+                list.clear()
+                list.addAll(messages)
+            }
+            loadedSessions.add(sessionId)
+            Log.d(TAG, "Loaded ${messages.size} messages from storage for session $sessionId")
+        }
+
+        return messages
+    }
+
+    /**
+     * 保存会话消息到持久化存储
+     */
+    suspend fun saveSession(sessionId: String) {
+        val messages = sessionMessages[sessionId] ?: return
+        val messagesCopy: List<Message>
+        synchronized(messages) {
+            messagesCopy = messages.toList()
+        }
+        storage.saveMessages(sessionId, messagesCopy)
+    }
+
+    /**
+     * 保存所有会话到持久化存储
+     */
+    suspend fun saveAll() {
+        sessionMessages.forEach { (sessionId, messages) ->
+            val messagesCopy: List<Message>
+            synchronized(messages) {
+                messagesCopy = messages.toList()
+            }
+            storage.saveMessages(sessionId, messagesCopy)
+        }
+        Log.d(TAG, "Saved all ${sessionMessages.size} sessions to storage")
+    }
 
     override fun remember(message: Message) {
         val messages = sessionMessages.computeIfAbsent(message.sessionId) {
@@ -83,6 +153,11 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
 
         // Clear related cache
         recentAccess.remove(message.sessionId)
+
+        // 异步保存到持久化存储
+        ioScope.launch {
+            storage.saveMessages(message.sessionId, messages.toList())
+        }
     }
 
     override fun recall(query: String, limit: Int): List<Message> {
@@ -148,6 +223,12 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
     override fun forget(sessionId: String) {
         sessionMessages.remove(sessionId)
         recentAccess.remove(sessionId)
+        loadedSessions.remove(sessionId)
+
+        // 删除持久化文件
+        ioScope.launch {
+            storage.deleteSessionFile(sessionId)
+        }
     }
 
     override fun gc() {
@@ -167,13 +248,23 @@ class SlidingWindowMemory @Inject constructor() : ChatMemory {
         // Remove oldest sessions until under limit
         var removed = 0
         val targetRemoval = maxTotalSize / 10 // Remove 10% at a time
+        val sessionsToRemove = mutableListOf<String>()
 
         for ((sessionId, messages) in sessionsByAge) {
             if (removed >= targetRemoval) break
             val count = messages.size
             sessionMessages.remove(sessionId)
             recentAccess.remove(sessionId)
+            loadedSessions.remove(sessionId)
+            sessionsToRemove.add(sessionId)
             removed += count
+        }
+
+        // 异步删除持久化文件
+        if (sessionsToRemove.isNotEmpty()) {
+            ioScope.launch {
+                sessionsToRemove.forEach { storage.deleteSessionFile(it) }
+            }
         }
     }
 

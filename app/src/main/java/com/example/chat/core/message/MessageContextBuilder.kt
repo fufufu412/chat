@@ -1,14 +1,8 @@
 package com.example.chat.core.message
 
-import android.net.Uri
-import android.util.Base64
-import android.util.Log
 import com.example.chat.core.memory.Message
-import com.example.chat.core.memory.MessageType
-import com.example.chat.core.memory.Sender
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
-import java.util.UUID
 
 /**
  * 消息上下文构建器
@@ -21,22 +15,22 @@ interface MessageContextBuilder {
     fun buildMessageContent(text: String, quotedMessage: QuotedMessage?): String
 
     /**
-     * 创建用户 UI 消息
+     * 创建用户 UI 消息（支持多图）
      */
     fun createUserUiMessage(
         text: String,
-        imageUri: String?,
+        imageUris: List<String> = emptyList(),
         quotedMessage: QuotedMessage?,
         hideTextInBubble: Boolean = false
     ): ChatUiMessage
 
     /**
-     * 创建用户消息（用于记忆存储）
+     * 创建用户消息（用于记忆存储，支持多图）
      */
     fun createUserMessage(
         text: String,
         sessionId: String,
-        imageUri: String?,
+        imageUris: List<String> = emptyList(),
         quotedMessage: QuotedMessage?
     ): Message
 

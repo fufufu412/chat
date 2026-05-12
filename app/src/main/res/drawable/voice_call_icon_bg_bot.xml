@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 语音通话图标背景 - Bot侧 - 柔和米色 -->
+<!-- 语音通话图标背景 - Bot侧 - 半透明自适应背景 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
-    <solid android:color="#E8E4DC" />
-    <size android:width="26dp" android:height="26dp" />
+    <solid android:color="#40FFFFFF" />
+    <size android:width="32dp" android:height="32dp" />
 </shape>

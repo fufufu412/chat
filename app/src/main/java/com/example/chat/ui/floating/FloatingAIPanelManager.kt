@@ -367,9 +367,10 @@ class FloatingAIPanelManager @Inject constructor(
 
         scope.launch {
             val toolCallback = createToolCallback()
+            val imageUris = if (imageUri != null) listOf(imageUri) else emptyList()
             val result = chatCoordinator.processUserMessage(
                 text = text,
-                imageUri = imageUri,
+                imageUris = imageUris,
                 sessionId = sessionId,
                 toolExecutionCallback = toolCallback,
                 skipExtraProcessing = true,

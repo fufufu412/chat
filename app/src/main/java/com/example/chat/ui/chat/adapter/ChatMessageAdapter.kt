@@ -37,6 +37,7 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
+import androidx.recyclerview.widget.GridLayoutManager
 
 /**
  * Chat message adapter with pixel-style rendering
@@ -58,28 +59,54 @@ class ChatMessageAdapter(
 
     /**
      * 拆分用户消息：将包含图片和文字的消息拆分成多条消息
-     * 先显示图片，再显示文字
+     * 多图时：每张图片单独一条消息，文字作为最后一条消息
+     * 单图时：先显示图片，再显示文字
      */
     private fun splitUserMessages(messages: List<ChatUiMessage>): List<ChatUiMessage> {
         val result = mutableListOf<ChatUiMessage>()
         for (message in messages) {
-            if (message.sender == Sender.USER && message.localImageUri != null && message.content.isNotBlank() && !message.hideTextInBubble) {
-                // 拆分成图片消息和文字消息
-                // 先添加图片消息（使用原始时间戳，不带引用信息）
-                result.add(message.copy(
-                    id = "${message.id}_img",
-                    content = "",
-                    hideTextInBubble = true,
-                    quotedMessage = null  // 图片消息不显示引用
-                ))
-                // 再添加文字消息（使用稍后的时间戳，保留引用信息）
-                result.add(message.copy(
-                    id = "${message.id}_text",
-                    localImageUri = null,
-                    type = "TEXT",
-                    timestamp = message.timestamp + 1, // 确保不会触发时间戳显示
-                    quotedMessage = message.quotedMessage  // 引用信息显示在文字消息上
-                ))
+            if (message.sender == Sender.USER) {
+                val imageUris = message.imageUris.filter { it.isNotBlank() }
+                val hasText = message.content.isNotBlank() && !message.hideTextInBubble
+                val hasImages = imageUris.isNotEmpty()
+
+                if (hasImages && hasText) {
+                    // 有图片且有文字：拆分
+                    // 先添加图片消息（每张图片一条消息）
+                    imageUris.forEachIndexed { index, uri ->
+                        result.add(message.copy(
+                            id = "${message.id}_img_$index",
+                            content = "",
+                            localImageUri = uri,
+                            imageUris = listOf(uri),  // 单图消息
+                            hideTextInBubble = true,
+                            quotedMessage = null  // 图片消息不显示引用
+                        ))
+                    }
+                    // 再添加文字消息（保留引用信息）
+                    result.add(message.copy(
+                        id = "${message.id}_text",
+                        localImageUri = null,
+                        imageUris = emptyList(),
+                        type = "TEXT",
+                        timestamp = message.timestamp + imageUris.size, // 确保不会触发时间戳显示
+                        quotedMessage = message.quotedMessage  // 引用信息显示在文字消息上
+                    ))
+                } else if (hasImages && imageUris.size > 1) {
+                    // 只有多图无文字：每张图片单独一条消息
+                    imageUris.forEachIndexed { index, uri ->
+                        result.add(message.copy(
+                            id = "${message.id}_img_$index",
+                            localImageUri = uri,
+                            imageUris = listOf(uri),
+                            hideTextInBubble = true,
+                            quotedMessage = null
+                        ))
+                    }
+                } else {
+                    // 单图无文字、无图片有文字、或其他情况：保持原样
+                    result.add(message)
+                }
             } else {
                 result.add(message)
             }
@@ -266,9 +293,14 @@ class ChatMessageAdapter(
         private val onQuoteClick: ((QuotedMessage) -> Unit)?
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var imageAdapter: UserImageAdapter? = null
+
         fun unbind() {
             Glide.with(binding.imageUserContent.context).clear(binding.imageUserContent)
             binding.imageUserContent.setImageDrawable(null)
+            // 清理多图 RecyclerView
+            binding.recyclerImages.adapter = null
+            imageAdapter = null
         }
 
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
@@ -277,8 +309,13 @@ class ChatMessageAdapter(
             val isEmoji = message.hideTextInBubble
             val hasVisibleBubble = hasText && !isEmoji
 
+            // 判断图片数量
+            val imageUris = message.imageUris.filter { it.isNotBlank() }
+            val hasMultipleImages = imageUris.size > 1
+            val hasSingleImage = imageUris.size == 1
+
             // 调试日志
-            android.util.Log.d("ChatMessageAdapter", "bind: id=${message.id}, content=${message.content.take(20)}, quotedMessage=${message.quotedMessage}")
+            android.util.Log.d("ChatMessageAdapter", "bind: id=${message.id}, content=${message.content.take(20)}, imageUris=${imageUris.size}, hasMultipleImages=$hasMultipleImages")
 
             // 显示引用预览（在气泡上方）
             val quotedMsg = message.quotedMessage
@@ -344,10 +381,35 @@ class ChatMessageAdapter(
                 binding.imageUserAvatar.isVisible = false
             }
 
-            // Local image (user attached) - show as actual image
-            if (message.localImageUri != null) {
-                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
-                binding.imageUserContent.visibility = android.view.View.VISIBLE
+            // 多图显示逻辑
+            binding.imageAttachmentIndicator.visibility = View.GONE
+
+            if (hasMultipleImages) {
+                // 多图模式：使用 RecyclerView 显示
+                binding.imageUserContent.visibility = View.GONE
+                binding.recyclerImages.visibility = View.VISIBLE
+
+                // 动态修改约束：RecyclerView 约束到 messageBubble 下方
+                val params = binding.recyclerImages.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+                params.topToBottom = binding.messageBubble.id
+                params.topMargin = (4 * binding.recyclerImages.resources.displayMetrics.density).toInt()
+                binding.recyclerImages.layoutParams = params
+
+                // 设置 GridLayoutManager（最多3列）
+                val spanCount = minOf(3, imageUris.size)
+                binding.recyclerImages.layoutManager = GridLayoutManager(binding.root.context, spanCount)
+
+                // 创建并设置 Adapter
+                if (imageAdapter == null) {
+                    imageAdapter = UserImageAdapter(onImageClick)
+                }
+                binding.recyclerImages.adapter = imageAdapter
+                imageAdapter?.submitList(imageUris)
+
+            } else if (hasSingleImage) {
+                // 单图模式：使用原来的 ImageView 显示
+                binding.recyclerImages.visibility = View.GONE
+                binding.imageUserContent.visibility = View.VISIBLE
 
                 // 动态修改约束：图片约束到 messageBubble 下方
                 val params = binding.imageUserContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
@@ -356,7 +418,7 @@ class ChatMessageAdapter(
                 binding.imageUserContent.layoutParams = params
 
                 // Load local image (supports GIF animation)
-                val uri = message.localImageUri.toUri()
+                val uri = imageUris.first().toUri()
                 val maxSize = (240 * binding.imageUserContent.resources.displayMetrics.density).toInt()
                 Glide.with(binding.imageUserContent.context)
                     .load(uri)
@@ -365,11 +427,12 @@ class ChatMessageAdapter(
                     .error(R.drawable.pixel_placeholder)
                     .into(binding.imageUserContent)
                 binding.imageUserContent.setOnClickListener {
-                    onImageClick?.invoke(message.localImageUri)
+                    onImageClick?.invoke(imageUris.first())
                 }
             } else {
-                binding.imageAttachmentIndicator.visibility = android.view.View.GONE
-                binding.imageUserContent.visibility = android.view.View.GONE
+                // 无图片
+                binding.imageUserContent.visibility = View.GONE
+                binding.recyclerImages.visibility = View.GONE
             }
 
             // 长按引用消息
@@ -685,21 +748,29 @@ class ChatMessageAdapter(
             val duration = metadata.durationSeconds
             val minutes = duration / 60
             val seconds = duration % 60
-            binding.textCallDuration.text = String.format("%02d:%02d", minutes, seconds)
 
             // 状态图标和文字
             when (metadata.status) {
                 VoiceCallStatus.COMPLETED -> {
+                    // 通话成功：只显示时长
                     binding.imageCallIcon.setImageResource(R.drawable.ic_phone_completed)
-                    binding.textCallStatus.text = "通话结束"
+                    binding.textCallDuration.text = String.format("%02d:%02d", minutes, seconds)
+                    binding.textCallDuration.visibility = View.VISIBLE
+                    binding.textCallStatus.visibility = View.GONE
                 }
                 VoiceCallStatus.CANCELLED -> {
+                    // 已取消：只显示状态
                     binding.imageCallIcon.setImageResource(R.drawable.ic_phone_cancelled)
+                    binding.textCallDuration.visibility = View.GONE
                     binding.textCallStatus.text = "已取消"
+                    binding.textCallStatus.visibility = View.VISIBLE
                 }
                 VoiceCallStatus.MISSED -> {
+                    // 未接听：只显示状态
                     binding.imageCallIcon.setImageResource(R.drawable.ic_phone_missed)
+                    binding.textCallDuration.visibility = View.GONE
                     binding.textCallStatus.text = "未接听"
+                    binding.textCallStatus.visibility = View.VISIBLE
                 }
             }
         }
@@ -727,21 +798,29 @@ class ChatMessageAdapter(
             val duration = metadata.durationSeconds
             val minutes = duration / 60
             val seconds = duration % 60
-            binding.textCallDurationBot.text = String.format("%02d:%02d", minutes, seconds)
 
             // 状态图标和文字
             when (metadata.status) {
                 VoiceCallStatus.COMPLETED -> {
+                    // 通话成功：只显示时长
                     binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_completed)
-                    binding.textCallStatusBot.text = "通话结束"
+                    binding.textCallDurationBot.text = String.format("%02d:%02d", minutes, seconds)
+                    binding.textCallDurationBot.visibility = View.VISIBLE
+                    binding.textCallStatusBot.visibility = View.GONE
                 }
                 VoiceCallStatus.CANCELLED -> {
+                    // 已取消：只显示状态
                     binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_cancelled)
+                    binding.textCallDurationBot.visibility = View.GONE
                     binding.textCallStatusBot.text = "已取消"
+                    binding.textCallStatusBot.visibility = View.VISIBLE
                 }
                 VoiceCallStatus.MISSED -> {
+                    // 未接听：只显示状态
                     binding.imageCallIconBot.setImageResource(R.drawable.ic_phone_missed)
+                    binding.textCallDurationBot.visibility = View.GONE
                     binding.textCallStatusBot.text = "未接听"
+                    binding.textCallStatusBot.visibility = View.VISIBLE
                 }
             }
         }
@@ -788,6 +867,12 @@ class ChatMessageAdapter(
         fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
             val audioPath = message.audioFilePath
             currentMessage = message
+
+            // 调试日志：跟踪 bind 调用
+            Log.d("VoiceMessageViewHolder", "bind: id=${message.id}, type=${message.type}, isAudioLoading=${message.isAudioLoading}, audioPath=$audioPath")
+
+            // 先停止之前的动画和计时器，避免状态混乱
+            stopTimerAndAnimation()
 
             // 重置状态：确保文本覆盖层默认隐藏
             binding.textOverlay.isVisible = false
@@ -912,8 +997,10 @@ class ChatMessageAdapter(
          * 启动计时器和动画（同步工作）
          */
         private fun startTimerWithAnimation(startTimestamp: Long) {
+            Log.d("VoiceMessageViewHolder", "startTimerWithAnimation: cancelling existing timerJob=${timerJob?.isActive}")
             timerJob?.cancel()
             timerJob = scope.launch {
+                Log.d("VoiceMessageViewHolder", "timerJob started")
                 var waveIndex = 0
                 while (true) {
                     // 更新计时器
@@ -935,6 +1022,7 @@ class ChatMessageAdapter(
          * 停止计时器和动画
          */
         private fun stopTimerAndAnimation() {
+            Log.d("VoiceMessageViewHolder", "stopTimerAndAnimation: timerJob=${timerJob?.isActive}")
             timerJob?.cancel()
             timerJob = null
             // 恢复声波默认状态
@@ -989,6 +1077,54 @@ class ChatMessageAdapter(
 
         override fun areContentsTheSame(oldItem: ChatUiMessage, newItem: ChatUiMessage): Boolean {
             return oldItem == newItem
+        }
+    }
+
+    /**
+     * 多图列表 Adapter - 用于显示用户发送的多张图片
+     */
+    class UserImageAdapter(
+        private val onImageClick: ((String) -> Unit)?
+    ) : RecyclerView.Adapter<UserImageAdapter.ImageViewHolder>() {
+
+        private var imageUris: List<String> = emptyList()
+
+        fun submitList(uris: List<String>) {
+            imageUris = uris
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImageViewHolder {
+            val imageView = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_user_image, parent, false) as ImageView
+            return ImageViewHolder(imageView, onImageClick)
+        }
+
+        override fun onBindViewHolder(holder: ImageViewHolder, position: Int) {
+            holder.bind(imageUris[position])
+        }
+
+        override fun getItemCount(): Int = imageUris.size
+
+        class ImageViewHolder(
+            private val imageView: ImageView,
+            private val onImageClick: ((String) -> Unit)?
+        ) : RecyclerView.ViewHolder(imageView) {
+
+            fun bind(uri: String) {
+                val parsedUri = uri.toUri()
+                Glide.with(imageView.context)
+                    .load(parsedUri)
+                    .override(240, 240)
+                    .centerCrop()
+                    .placeholder(R.drawable.pixel_placeholder)
+                    .error(R.drawable.pixel_placeholder)
+                    .into(imageView)
+
+                imageView.setOnClickListener {
+                    onImageClick?.invoke(uri)
+                }
+            }
         }
     }
 }

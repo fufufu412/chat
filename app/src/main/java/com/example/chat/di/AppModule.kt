@@ -42,6 +42,7 @@ import com.example.chat.infra.cache.BitmapCache
 import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.cache.MemoryCache
+import com.example.chat.infra.cache.ShortTermMemoryStorage
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
 import com.example.chat.infra.logging.ChatLogger
@@ -258,7 +259,20 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideSlidingWindowMemory(): SlidingWindowMemory = SlidingWindowMemory()
+    fun provideSlidingWindowMemory(storage: ShortTermMemoryStorage): SlidingWindowMemory =
+        SlidingWindowMemory(storage)
+
+    @Provides
+    @Singleton
+    fun provideShortTermMemoryStorage(
+        @ApplicationContext context: Context,
+        gson: Gson
+    ): ShortTermMemoryStorage = ShortTermMemoryStorage(context, gson)
+
+    @Provides
+    @Singleton
+    fun provideLocationCache(storage: ShortTermMemoryStorage): LocationCache =
+        LocationCache(storage)
 
     @Provides
     @Singleton

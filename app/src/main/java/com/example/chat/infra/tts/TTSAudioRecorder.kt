@@ -72,7 +72,12 @@ class TTSAudioRecorder @Inject constructor(
      * 结束累积，保存为 WAV 文件
      */
     suspend fun finishSession(): AudioResult? = withContext(Dispatchers.IO) {
-        val sessionId = currentSessionId ?: return@withContext null
+        val sessionId = currentSessionId
+        Log.d(TAG, "finishSession: sessionId=$sessionId, buffer size=${pcmBuffer.size()}")
+        if (sessionId == null) {
+            Log.w(TAG, "finishSession: no active session")
+            return@withContext null
+        }
 
         try {
             val pcmData = pcmBuffer.toByteArray()

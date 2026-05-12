@@ -34,18 +34,18 @@ class ChatOrchestrator @Inject constructor(
     private val stickerSelector: StickerSelector
 ) {
     /**
-     * 处理用户消息
+     * 处理用户消息（支持多图）
      */
     suspend fun processUserMessage(
         text: String,
-        imageUri: String?,
+        imageUris: List<String> = emptyList(),
         quotedMessage: QuotedMessage?,
         sessionId: String,
         toolCallback: ResponseGenerator.ToolExecutionCallback
     ): Result<Response> {
         return chatCoordinator.processUserMessage(
             text = text,
-            imageUri = imageUri,
+            imageUris = imageUris,
             quotedMessage = quotedMessage,
             sessionId = sessionId,
             toolExecutionCallback = toolCallback
@@ -132,17 +132,17 @@ class ChatOrchestrator @Inject constructor(
     }
 
     /**
-     * 创建用户 UI 消息
+     * 创建用户 UI 消息（支持多图）
      */
     fun createUserUiMessage(
         text: String,
-        imageUri: String?,
+        imageUris: List<String> = emptyList(),
         quotedMessage: QuotedMessage?,
         hideTextInBubble: Boolean = false
     ): ChatUiMessage {
         return messageContextBuilder.createUserUiMessage(
             text = text,
-            imageUri = imageUri,
+            imageUris = imageUris,
             quotedMessage = quotedMessage,
             hideTextInBubble = hideTextInBubble
         )
