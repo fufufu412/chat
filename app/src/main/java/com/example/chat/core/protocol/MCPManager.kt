@@ -737,4 +737,77 @@ class MCPManager @Inject constructor(
         scope.cancel()
         disconnectAll()
     }
+
+    /**
+     * Fetch UI resource from MCP server
+     * @param serverId MCP server ID
+     * @param uri UI resource URI (e.g., ui://server-id/resource-id)
+     * @return UIResource or null if failed
+     */
+    suspend fun fetchUIResource(serverId: String, uri: String): UIResource? {
+        val transport = transports[serverId] ?: return null
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val request = MCPRequest(
+                    jsonrpc = "2.0",
+                    id = generateId(),
+                    method = "resources/read",
+                    params = JsonObject().apply {
+                        addProperty("uri", uri)
+                    }
+                )
+
+                val response = sendRequest(transport, request)
+                val body = response.bodyAsText()
+
+                if (body.isBlank()) return@withContext null
+
+                val jsonBody = parseSSEJSON(body)
+                val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
+
+                if (mcpResponse.error != null) {
+                    android.util.Log.e("MCPManager", "fetchUIResource error: ${mcpResponse.error.message}")
+                    return@withContext null
+                }
+
+                // Parse UIResource from result
+                val result = mcpResponse.result ?: return@withContext null
+                val contents = result.getAsJsonArray("contents") ?: return@withContext null
+
+                if (contents.size() == 0) return@withContext null
+
+                val contentObj = contents[0].asJsonObject
+                UIResource(
+                    uri = contentObj.get("uri")?.asString ?: uri,
+                    mimeType = contentObj.get("mimeType")?.asString ?: "",
+                    text = contentObj.get("text")?.asString,
+                    blob = contentObj.get("blob")?.asString
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("MCPManager", "fetchUIResource failed", e)
+                null
+            }
+        }
+    }
+
+    /**
+     * Get server ID by tool name
+     * @param toolName Tool name
+     * @return Server ID or null if not found
+     */
+    fun getServerIdByToolName(toolName: String): String? {
+        return _servers.value.find { server ->
+            server.tools.any { it.name == toolName }
+        }?.id
+    }
+
+    /**
+     * Get MCPTool by name
+     * @param toolName Tool name
+     * @return MCPTool or null if not found
+     */
+    fun getToolByName(toolName: String): MCPTool? {
+        return _servers.value.flatMap { it.tools }.find { it.name == toolName }
+    }
 }
