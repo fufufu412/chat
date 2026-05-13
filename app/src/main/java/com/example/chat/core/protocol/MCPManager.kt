@@ -140,6 +140,13 @@ class MCPManager @Inject constructor(
                             addProperty("name", "ai-chat-android")
                             addProperty("version", "1.0.0")
                         })
+                        // 客户端能力声明（必需）
+                        add("capabilities", JsonObject().apply {
+                            // 声明支持的 MCP Apps 扩展
+                            add("extensions", JsonObject().apply {
+                                addProperty("io.modelcontextprotocol/ui", true)
+                            })
+                        })
                     }
                 )
 
@@ -637,6 +644,12 @@ class MCPManager @Inject constructor(
                             addProperty("name", "ai-chat-android")
                             addProperty("version", "1.0.0")
                         })
+                        // 客户端能力声明（必需）
+                        add("capabilities", JsonObject().apply {
+                            add("extensions", JsonObject().apply {
+                                addProperty("io.modelcontextprotocol/ui", true)
+                            })
+                        })
                     }
                 )
 
@@ -701,6 +714,13 @@ class MCPManager @Inject constructor(
                         add("clientInfo", JsonObject().apply {
                             addProperty("name", "ai-chat-android")
                             addProperty("version", "1.0.0")
+                        })
+                        // 客户端能力声明（必需）
+                        add("capabilities", JsonObject().apply {
+                            // 声明支持的 MCP Apps 扩展
+                            add("extensions", JsonObject().apply {
+                                addProperty("io.modelcontextprotocol/ui", true)
+                            })
                         })
                     }
                 )
@@ -830,6 +850,12 @@ class MCPManager @Inject constructor(
                         add("clientInfo", JsonObject().apply {
                             addProperty("name", "ai-chat-android")
                             addProperty("version", "1.0.0")
+                        })
+                        // 客户端能力声明（必需）
+                        add("capabilities", JsonObject().apply {
+                            add("extensions", JsonObject().apply {
+                                addProperty("io.modelcontextprotocol/ui", true)
+                            })
                         })
                     }
                 )
