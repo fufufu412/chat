@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">miku</string>
+    <string name="fullscreen">全屏</string>
+    <string name="retry">重试</string>
 </resources>
