@@ -367,11 +367,17 @@ class DefaultResponseGenerator @Inject constructor(
         }
 
         // 更新 metadata，确保 logMessageId 正确设置
+        // 同时保留已执行的工具信息用于 MCP App 检测
         val responseWithUpdatedMetadata = updateMetadata(response, request.copy(messageId = messageId), startTime)
-        Log.d("ResponseGenerator", "Updated metadata with logMessageId: ${responseWithUpdatedMetadata.metadata.logMessageId}")
+        val responseWithToolCalls = if (responseWithUpdatedMetadata is Response.TextResponse && executedTools.isNotEmpty()) {
+            responseWithUpdatedMetadata.copy(toolCalls = executedTools)
+        } else {
+            responseWithUpdatedMetadata
+        }
+        Log.d("ResponseGenerator", "Updated metadata with logMessageId: ${responseWithToolCalls.metadata.logMessageId}")
 
         // 异步保存日志
-        val finalResponse = responseWithUpdatedMetadata
+        val finalResponse = responseWithToolCalls
         val finalProcessingTimeMs = processingTimeMs
         val finalExecutedTools = executedTools.toList()
         val finalRequestBody = strategyResult.requestBody
@@ -423,7 +429,7 @@ class DefaultResponseGenerator @Inject constructor(
         }
 
         Log.d("ResponseGenerator", "========== generateAndLog END ==========")
-        return responseWithUpdatedMetadata
+        return responseWithToolCalls
     }
 
     private suspend fun saveLogsAsync(
