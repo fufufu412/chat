@@ -1185,8 +1185,10 @@ class ChatMessageAdapter(
             val uiUri = message.mcpAppUri
             val serverId = message.mcpAppServerId
 
+            android.util.Log.d("MCPAppMessageViewHolder", "bind: uiUri=$uiUri, serverId=$serverId, mcpAppsRenderer=$mcpAppsRenderer")
+
             if (uiUri.isNullOrBlank() || serverId.isNullOrBlank() || mcpAppsRenderer == null) {
-                showError("无效的 MCP App 配置")
+                showError("无效的 MCP App 配置: uiUri=${uiUri ?: "null"}, serverId=${serverId ?: "null"}, renderer=${if (mcpAppsRenderer == null) "null" else "ok"}")
                 return
             }
 

@@ -75,6 +75,16 @@ class DefaultMessageManager @Inject constructor(
             if (message.isAudioLoading) {
                 metadataMap["isAudioLoading"] = "true"
             }
+            // 保存 MCP App 信息
+            if (!message.mcpAppUri.isNullOrBlank()) {
+                metadataMap["mcpAppUri"] = message.mcpAppUri
+            }
+            if (!message.mcpAppServerId.isNullOrBlank()) {
+                metadataMap["mcpAppServerId"] = message.mcpAppServerId
+            }
+            if (!message.mcpAppToolName.isNullOrBlank()) {
+                metadataMap["mcpAppToolName"] = message.mcpAppToolName
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null

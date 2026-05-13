@@ -131,6 +131,10 @@ class DefaultSessionManager @Inject constructor(
                 val audioFilePath = metadata["audioFilePath"]
                 val audioDuration = metadata["audioDuration"]?.toIntOrNull() ?: 0
                 val isAudioLoading = metadata["isAudioLoading"] == "true"
+                // 读取 MCP App 信息
+                val mcpAppUri = metadata["mcpAppUri"]
+                val mcpAppServerId = metadata["mcpAppServerId"]
+                val mcpAppToolName = metadata["mcpAppToolName"]
                 // 读取图片 URI 列表（多图支持）
                 val imageUris = try {
                     metadata["imageUris"]?.let { json ->
@@ -155,7 +159,10 @@ class DefaultSessionManager @Inject constructor(
                     voiceCallMetadata = voiceCallMetadata,
                     audioFilePath = audioFilePath,  // 读取音频文件路径
                     audioDuration = audioDuration,  // 读取音频时长
-                    isAudioLoading = isAudioLoading  // 读取加载状态
+                    isAudioLoading = isAudioLoading,  // 读取加载状态
+                    mcpAppUri = mcpAppUri,  // 读取 MCP App URI
+                    mcpAppServerId = mcpAppServerId,  // 读取 MCP App Server ID
+                    mcpAppToolName = mcpAppToolName  // 读取 MCP App Tool Name
                 )
             }
         }
