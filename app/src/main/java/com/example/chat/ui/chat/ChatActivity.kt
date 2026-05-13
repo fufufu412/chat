@@ -153,7 +153,8 @@ class ChatActivity : AppCompatActivity() {
                 ))
             },
             onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
-            audioPlayerController = viewModel.getAudioPlayerController()
+            audioPlayerController = viewModel.getAudioPlayerController(),
+            mcpAppsRenderer = viewModel.mcpAppsRenderer
         )
 
         // Set up LocalToolCenter authorization callback

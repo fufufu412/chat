@@ -81,4 +81,9 @@ class McpController @Inject constructor(
     suspend fun refreshTools() {
         mcpManager.refreshAllTools()
     }
+
+    /**
+     * 获取 MCPManager 实例（供 MCPAppsRenderer 使用）
+     */
+    fun getMCPManager(): MCPManager = mcpManager
 }

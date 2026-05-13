@@ -59,6 +59,15 @@ class ChatViewModel @Inject constructor(
     // 音频播放控制器
     private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)
 
+    // MCP Apps 渲染器（延迟初始化）
+    private var _mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null
+    val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer?
+        get() = _mcpAppsRenderer ?: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer(
+            context = context,
+            mcpManager = mcpController.getMCPManager(),
+            scope = viewModelScope
+        ).also { _mcpAppsRenderer = it }
+
     init {
         // 初始化 MCP（传入 viewModelScope）
         mcpController.initialize()
