@@ -133,10 +133,10 @@ dependencies {
 
     // Gson
     implementation(libs.gson)
-
-    // Gson
-    implementation(libs.gson)
     // 无需外部模板引擎依赖
+
+    // Jsoup for HTML parsing and rewriting (MCP Apps)
+    implementation("org.jsoup:jsoup:1.17.2")
 
     // Sherpa-onnx for wake word detection
     implementation(files("libs/sherpa-onnx-1.12.18.aar"))
