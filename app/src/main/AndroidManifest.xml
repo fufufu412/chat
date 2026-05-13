@@ -274,6 +274,15 @@
             android:taskAffinity=""
             android:launchMode="singleInstance" />
 
+        <!-- Permission Dialog Activity (权限对话框 - 可在任何界面显示) -->
+        <activity
+            android:name=".ui.dialog.PermissionDialogActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chat.Transparent"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance" />
+
         <!-- FileProvider for camera images -->
         <provider
             android:name="androidx.core.content.FileProvider"

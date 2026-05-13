@@ -342,6 +342,29 @@
                     app:layout_constraintStart_toEndOf="@id/btnAttachImage"
                     app:layout_constraintTop_toTopOf="parent" />
 
+                <!-- 语音输入容器 - 语音模式下显示 -->
+                <FrameLayout
+                    android:id="@+id/voiceInputContainer"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_marginHorizontal="8dp"
+                    android:background="@drawable/miku_input_modern"
+                    android:visibility="gone"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toStartOf="@id/buttonsContainer"
+                    app:layout_constraintStart_toEndOf="@id/btnAttachImage"
+                    app:layout_constraintTop_toTopOf="parent">
+
+                    <TextView
+                        android:id="@+id/textVoiceHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:text="按住录音"
+                        android:textColor="@color/text_hint"
+                        android:textSize="15sp" />
+                </FrameLayout>
+
                 <!-- 右侧按钮容器：语音/扬声器 或 发送按钮 -->
                 <FrameLayout
                     android:id="@+id/buttonsContainer"

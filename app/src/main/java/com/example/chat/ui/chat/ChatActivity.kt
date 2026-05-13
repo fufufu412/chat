@@ -201,9 +201,9 @@ class ChatActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
 
-                // 显示危险操作确认对话框
+                // 显示危险操作确认对话框（使用 context 而非 activity，支持后台显示）
                 com.example.chat.infra.localtool.security.DangerousOperationConfirmDialog.show(
-                    activity = this@ChatActivity,
+                    context = this@ChatActivity,
                     operation = operation,
                     targetPackage = targetPackage,
                     onResult = onResult
@@ -337,8 +337,13 @@ class ChatActivity : AppCompatActivity() {
 
         // 设置根布局触摸监听器已移除，使用 dispatchTouchEvent 统一处理
 
-        // Voice button - press and hold to record
-        binding.btnVoice.setOnTouchListener { _, event ->
+        // Voice button - click to toggle voice input mode
+        binding.btnVoice.setOnClickListener {
+            viewModel.onEvent(ChatUiEvent.ToggleVoiceInputMode)
+        }
+
+        // Voice input container touch listener - press and hold to record
+        binding.voiceInputContainer.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -351,8 +356,7 @@ class ChatActivity : AppCompatActivity() {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    binding.btnVoice.performClick()
-                    // Released - stop and send
+                    binding.voiceInputContainer.performClick()
                     viewModel.onEvent(ChatUiEvent.StopRecording)
                     showVoiceRecordingOverlay(false)
                     true
@@ -470,6 +474,25 @@ class ChatActivity : AppCompatActivity() {
                 duration = voiceRecordingDuration,
                 transcriptionText = voiceTranscriptionText
             )
+        }
+    }
+
+    /**
+     * Update voice input mode UI
+     */
+    private fun updateVoiceInputModeUI(isVoiceMode: Boolean, isRecording: Boolean) {
+        if (isVoiceMode) {
+            // 语音模式：隐藏输入框，显示语音提示，按钮变为键盘
+            binding.editTextInput.visibility = View.GONE
+            binding.voiceInputContainer.visibility = View.VISIBLE
+            binding.btnVoice.setImageResource(R.drawable.ic_keyboard)
+            // 更新提示文字
+            binding.textVoiceHint.text = if (isRecording) "松开发送" else "按住录音"
+        } else {
+            // 文本模式：显示输入框，隐藏语音提示，按钮变为麦克风
+            binding.editTextInput.visibility = View.VISIBLE
+            binding.voiceInputContainer.visibility = View.GONE
+            binding.btnVoice.setImageResource(R.drawable.ic_mic)
         }
     }
 
@@ -753,6 +776,9 @@ class ChatActivity : AppCompatActivity() {
             if (state.isRecording) R.drawable.ic_mic_off else R.drawable.ic_mic
         )
         binding.voiceIndicator.isVisible = state.isRecording
+
+        // Voice input mode state
+        updateVoiceInputModeUI(state.isVoiceInputMode, state.isRecording)
 
         // Speaker icon - shows speaker_off when TTS is disabled or speaking, speaker when TTS enabled and idle
         binding.btnSpeaker.setImageResource(

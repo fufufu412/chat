@@ -11,7 +11,7 @@ import com.example.chat.R
 import com.example.chat.infra.localtool.anno.DANGEROUS_METHODS
 import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.ui.components.AuthDialogConfig
-import com.example.chat.ui.components.AuthDialogHelper
+import com.example.chat.ui.dialog.PermissionDialogActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -156,36 +156,41 @@ class ToolSecurityChecker(private val context: Context) {
 
 /**
  * 危险操作确认对话框
- * 使用统一的莫兰迪色系底部弹出风格
+ * 使用 PermissionDialogActivity 实现，可以在任何界面甚至后台显示
  */
 object DangerousOperationConfirmDialog {
 
     /**
      * 显示危险操作确认对话框
-     * @param activity 当前的Activity
+     * @param context 上下文（可以是任何 Context，包括 Service）
      * @param operation 危险操作类型
      * @param targetPackage 目标包名（可选）
      * @param onConfirm 确认回调
      * @param onCancel 取消回调（可选）
      */
     fun show(
-        activity: Activity,
+        context: Context,
         operation: DangerousOperation,
         targetPackage: String?,
         onConfirm: () -> Unit,
         onCancel: (() -> Unit)? = null
-    ): Dialog {
+    ) {
         val (title, message, iconRes) = getDialogContent(operation, targetPackage)
 
-        return AuthDialogHelper.show(
-            context = activity,
+        PermissionDialogActivity.show(
+            context = context,
             config = AuthDialogConfig(
                 title = title,
                 message = message,
                 iconRes = iconRes
             ),
-            onConfirm = onConfirm,
-            onCancel = onCancel
+            onResult = { granted ->
+                if (granted) {
+                    onConfirm()
+                } else {
+                    onCancel?.invoke()
+                }
+            }
         )
     }
 
@@ -193,22 +198,21 @@ object DangerousOperationConfirmDialog {
      * 显示危险操作确认对话框（使用lambda回调）
      */
     fun show(
-        activity: Activity,
+        context: Context,
         operation: DangerousOperation,
         targetPackage: String?,
         onResult: (confirmed: Boolean) -> Unit
-    ): Dialog {
+    ) {
         val (title, message, iconRes) = getDialogContent(operation, targetPackage)
 
-        return AuthDialogHelper.show(
-            context = activity,
+        PermissionDialogActivity.show(
+            context = context,
             config = AuthDialogConfig(
                 title = title,
                 message = message,
                 iconRes = iconRes
             ),
-            onConfirm = { onResult(true) },
-            onCancel = { onResult(false) }
+            onResult = onResult
         )
     }
 

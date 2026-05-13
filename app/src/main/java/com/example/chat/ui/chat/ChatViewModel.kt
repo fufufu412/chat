@@ -3,14 +3,13 @@ package com.example.chat.ui.chat
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.chat.ChatOrchestrator
-import com.example.chat.core.emotion.behavior.BehaviorParamsCalculator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.mcp.McpController
 import com.example.chat.core.media.MediaController
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
-import com.example.chat.infra.notification.NotificationHelper
+import com.example.chat.infra.service.BackgroundTaskExecutor
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.tts.TtsEmotionMapper
@@ -27,7 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -47,7 +45,8 @@ class ChatViewModel @Inject constructor(
     private val mediaController: MediaController,
     private val botEmotionManager: BotEmotionManager,
     private val ttsService: TTSService,  // 注入 TTSService 接口，确保与 MediaManager 使用同一实例
-    private val ttsAudioRecorder: TTSAudioRecorder  // 注入 TTSAudioRecorder
+    private val ttsAudioRecorder: TTSAudioRecorder,  // 注入 TTSAudioRecorder
+    private val backgroundTaskExecutor: BackgroundTaskExecutor  // 后台任务执行器
 ) : ViewModel() {
 
     companion object {
@@ -212,6 +211,7 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.ToggleSpeaker -> toggleSpeaker()
             ChatUiEvent.ToggleExpandMenu -> { /* Handled in Activity */ }
             ChatUiEvent.ToggleEmojiPicker -> { /* Handled in Activity */ }
+            ChatUiEvent.ToggleVoiceInputMode -> toggleVoiceInputMode()
             is ChatUiEvent.QuoteMessage -> quoteMessage(event.messageId, event.sender, event.content, event.isImage, event.imageUrl, event.imageBase64)
             ChatUiEvent.RemoveQuote -> removeQuote()
             is ChatUiEvent.UpdateInputText -> updateInputText(event.text)
@@ -240,101 +240,136 @@ class ChatViewModel @Inject constructor(
     // ==================== 消息发送 ====================
 
     private fun sendMessage(text: String, imageUris: List<String> = emptyList(), hideTextInBubble: Boolean = false) {
-        viewModelScope.launch {
-            val sessionId = _uiState.value.sessionId
-            if (sessionId.isEmpty()) {
-                Log.w(TAG, "Session not initialized")
-                return@launch
-            }
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) {
+            Log.w(TAG, "Session not initialized")
+            return
+        }
 
-            // 更新 UI 状态
-            _uiState.update {
-                it.copy(
-                    isLoading = true,
-                    isTyping = true,
-                    typingMessage = "思考中...",
-                    currentToolCalls = emptyList(),
-                    isWaitingForToolResults = false
-                )
-            }
-
-            // 获取引用消息
-            val quotedMessage = _uiState.value.quotedMessage
-            Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
-
-            // 使用 Orchestrator 创建用户消息（支持多图）
-            val userMessage = orchestrator.createUserUiMessage(
-                text = text,
-                imageUris = imageUris,
-                quotedMessage = quotedMessage,
-                hideTextInBubble = hideTextInBubble
+        // 更新 UI 状态
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                isTyping = true,
+                typingMessage = "思考中...",
+                currentToolCalls = emptyList(),
+                isWaitingForToolResults = false
             )
+        }
 
-            // 更新 UI
-            _uiState.update {
-                it.copy(
-                    messages = it.messages + userMessage,
-                    inputText = "",
-                    quotedMessage = null,
-                    isLoading = true,
-                    isTyping = true
+        // 获取引用消息
+        val quotedMessage = _uiState.value.quotedMessage
+        Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
+
+        // 使用 Orchestrator 创建用户消息（支持多图）
+        val userMessage = orchestrator.createUserUiMessage(
+            text = text,
+            imageUris = imageUris,
+            quotedMessage = quotedMessage,
+            hideTextInBubble = hideTextInBubble
+        )
+
+        // 更新 UI
+        _uiState.update {
+            it.copy(
+                messages = it.messages + userMessage,
+                inputText = "",
+                quotedMessage = null,
+                isLoading = true,
+                isTyping = true
+            )
+        }
+
+        // 创建工具执行回调
+        val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
+            override fun onToolStart(toolName: String, arguments: String) {
+                Log.d(TAG, "Tool started: $toolName")
+                val toolCallInfo = ToolCallInfo(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = toolName,
+                    arguments = arguments,
+                    isLoading = true
                 )
-            }
-
-            // 持久化用户消息
-            orchestrator.saveMessage(userMessage, sessionId)
-
-            // 创建工具执行回调
-            val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
-                override fun onToolStart(toolName: String, arguments: String) {
-                    Log.d(TAG, "Tool started: $toolName")
-                    val toolCallInfo = ToolCallInfo(
-                        id = java.util.UUID.randomUUID().toString(),
-                        name = toolName,
-                        arguments = arguments,
-                        isLoading = true
+                _uiState.update { state ->
+                    state.copy(
+                        currentToolCalls = state.currentToolCalls + toolCallInfo,
+                        isWaitingForToolResults = true
                     )
-                    _uiState.update { state ->
-                        state.copy(
-                            currentToolCalls = state.currentToolCalls + toolCallInfo,
-                            isWaitingForToolResults = true
-                        )
-                    }
-                }
-
-                override fun onToolResult(toolName: String, result: String, isError: Boolean) {
-                    Log.d(TAG, "Tool result: $toolName, error=$isError")
-                    _uiState.update { state ->
-                        val updatedCalls = state.currentToolCalls.map { call ->
-                            if (call.name == toolName && call.isLoading) {
-                                call.copy(
-                                    isLoading = false,
-                                    result = result,
-                                    error = if (isError) result else null,
-                                    resultTimestamp = System.currentTimeMillis()
-                                )
-                            } else call
-                        }
-                        state.copy(
-                            currentToolCalls = updatedCalls,
-                            isWaitingForToolResults = updatedCalls.any { it.isLoading }
-                        )
-                    }
                 }
             }
 
-            // 使用 Orchestrator 处理消息
-            val result = orchestrator.processUserMessage(
-                text = text,
-                imageUris = imageUris,
-                quotedMessage = quotedMessage,
-                sessionId = sessionId,
-                toolCallback = toolCallback
-            )
+            override fun onToolResult(toolName: String, result: String, isError: Boolean) {
+                Log.d(TAG, "Tool result: $toolName, error=$isError")
+                _uiState.update { state ->
+                    val updatedCalls = state.currentToolCalls.map { call ->
+                        if (call.name == toolName && call.isLoading) {
+                            call.copy(
+                                isLoading = false,
+                                result = result,
+                                error = if (isError) result else null,
+                                resultTimestamp = System.currentTimeMillis()
+                            )
+                        } else call
+                    }
+                    state.copy(
+                        currentToolCalls = updatedCalls,
+                        isWaitingForToolResults = updatedCalls.any { it.isLoading }
+                    )
+                }
+            }
+        }
 
-            result.onSuccess { response ->
-                handleBotResponse(response, sessionId)
-            }.onFailure { error ->
+        // 获取当前状态用于后台处理
+        val role = _uiState.value.currentRole
+        val roleName = role?.name ?: "AI助手"
+        val roleId = role?.id ?: ""
+
+        // 使用后台任务执行器处理消息，确保 Activity 进入后台时任务不会被取消
+        backgroundTaskExecutor.processMessageInBackground(
+            chatOrchestrator = orchestrator,
+            text = text,
+            imageUris = imageUris,
+            quotedMessage = quotedMessage,
+            sessionId = sessionId,
+            toolCallback = toolCallback,
+            onSuccess = { response ->
+                // 在后台处理响应（数据库保存、通知发送）
+                backgroundTaskExecutor.processBotResponseInBackground(
+                    chatOrchestrator = orchestrator,
+                    botEmotionManager = botEmotionManager,
+                    preferencesStorage = preferencesStorage,
+                    response = response,
+                    sessionId = sessionId,
+                    roleName = roleName,
+                    roleId = roleId,
+                    isInForegroundSupplier = { _uiState.value.isInForeground },
+                    onMessagesReady = { messages, botMessageId ->
+                        // UI 更新（在主线程）
+                        handleMessagesReady(messages, response, sessionId, botMessageId)
+                    },
+                    onComplete = {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isTyping = false,
+                                isGeneratingImage = false,
+                                currentToolCalls = emptyList()
+                            )
+                        }
+                    },
+                    onFailure = { error ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isTyping = false,
+                                isGeneratingImage = false,
+                                error = error.message
+                            )
+                        }
+                    }
+                )
+            },
+            onFailure = { error ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -344,230 +379,119 @@ class ChatViewModel @Inject constructor(
                     )
                 }
             }
-        }
+        )
+
+        // 在后台保存用户消息
+        backgroundTaskExecutor.saveMessageInBackground(orchestrator, userMessage, sessionId)
     }
 
     /**
-     * 处理 Bot 响应
+     * 处理消息准备好的回调（UI 更新）
+     * 注意：消息已保存到数据库，observeMessages Flow 会自动更新 UI
+     * 这里只处理 TTS 和其他 UI 状态更新
      */
-    private suspend fun handleBotResponse(response: Response, sessionId: String) {
-        // 调试日志：检查 response.metadata.logMessageId 的值
-        Log.d(TAG, "========== handleBotResponse ==========")
-        Log.d(TAG, "response type: ${response::class.simpleName}")
-        Log.d(TAG, "response.metadata.logMessageId: '${response.metadata.logMessageId}'")
-
-        // 使用日志保存时使用的 messageId，确保日志和消息 ID 一致
-        val botMessageId = response.metadata.logMessageId.ifEmpty {
-            val newId = UUID.randomUUID().toString()
-            Log.d(TAG, "logMessageId is empty, generating new UUID: $newId")
-            newId
-        }
-        Log.d(TAG, "handleBotResponse: using messageId=$botMessageId")
-
-        // 处理响应
-        val result = orchestrator.processBotResponse(response, sessionId, botMessageId)
-
-        result.onSuccess { messages ->
-            if (messages.isEmpty()) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isTyping = false,
-                        isGeneratingImage = false,
-                        currentToolCalls = emptyList()
-                    )
-                }
-                return@onSuccess
-            }
-
-            // 检查是否在后台，如果在后台则发送通知
-            val isInForeground = _uiState.value.isInForeground
-            Log.d(TAG, "handleBotResponse: isInForeground=$isInForeground")
-
-            // 逐个显示消息，使用情绪影响的动态延迟
-            // 计算 Bot 情绪状态对应的行为参数
-            val botEmotionState = _uiState.value.botEmotionState
-            val behaviorParams = BehaviorParamsCalculator.calculate(botEmotionState)
-
-            // responseDelayMs 是总延迟时间（500-3000ms），分摊到每条消息
-            val totalDelay = behaviorParams.responseDelayMs
-            val messageCount = messages.size
-            val perMessageDelay = if (messageCount > 1) {
-                (totalDelay / (messageCount - 1)).coerceIn(50L, 500L)
-            } else {
-                0L
-            }
-
-            Log.d(TAG, "Message display delay: total=$totalDelay ms, perMessage=$perMessageDelay ms, messages=$messageCount, mood=${botEmotionState.mood}")
-
-            // TTS 启用时，将 TEXT 消息转换为 TTS_AUDIO_LOADING 占位消息
-            val ttsEnabled = preferencesStorage.ttsEnabled && response is Response.TextResponse
-            val displayMessages = if (ttsEnabled) {
-                // 合并所有 TEXT 消息为一个 TTS_AUDIO_LOADING 占位消息
-                val textContent = messages.filter { it.type == "TEXT" }.joinToString("") { it.content }
-                if (textContent.isNotBlank()) {
-                    listOf(
-                        ChatUiMessage(
-                            id = messages.first().id,  // 使用第一条消息的 ID
-                            sender = Sender.BOT,
-                            type = "TTS_AUDIO_LOADING",
-                            content = textContent,
-                            timestamp = messages.first().timestamp,
-                            intent = response.metadata.intent,
-                            logMessageId = botMessageId,
-                            isAudioLoading = true
-                        )
-                    )
-                } else {
-                    messages
-                }
-            } else {
-                messages
-            }
-
-            displayMessages.forEachIndexed { index, msg ->
-                if (index > 0) delay(perMessageDelay)
-
-                _uiState.update {
-                    it.copy(messages = it.messages + msg)
-                }
-
-                // 持久化消息
-                orchestrator.saveMessage(msg, sessionId)
-            }
-
-            // 更新最终状态
+    private fun handleMessagesReady(messages: List<ChatUiMessage>, response: Response, sessionId: String, botMessageId: String) {
+        if (messages.isEmpty()) {
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     isTyping = false,
                     isGeneratingImage = false,
-                    isWaitingForToolResults = false,
                     currentToolCalls = emptyList()
                 )
             }
+            return
+        }
 
-            // 如果在后台，发送通知
-            if (!isInForeground && response is Response.TextResponse) {
-                val role = _uiState.value.currentRole
-                val roleName = role?.name ?: "AI助手"
-                val roleId = role?.id ?: ""
-                val responseText = response.text
+        // 更新 Bot 情绪状态
+        updateBotEmotionState()
 
-                Log.d(TAG, "App in background, showing notification for: ${responseText.take(50)}...")
-                NotificationHelper.showTaskResultNotification(
-                    context = context,
-                    roleName = roleName,
-                    roleId = roleId,
-                    title = "新消息",
-                    content = responseText,
-                    messageId = botMessageId
-                )
+        // 更新最终状态
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isTyping = false,
+                isGeneratingImage = false,
+                isWaitingForToolResults = false,
+                currentToolCalls = emptyList()
+            )
+        }
+
+        // TTS 播放（仅在启用且在前台时）
+        if (preferencesStorage.ttsEnabled && response is Response.TextResponse && _uiState.value.isInForeground) {
+            playTTS(response, sessionId, messages.first().id)
+        }
+    }
+
+    /**
+     * 播放 TTS
+     */
+    private fun playTTS(response: Response.TextResponse, sessionId: String, messageId: String) {
+        viewModelScope.launch {
+            val botEmotionState = _uiState.value.botEmotionState
+            val voiceType = preferencesStorage.ttsVoiceName
+            val emotionType = when (botEmotionState.mood) {
+                com.example.chat.core.emotion.model.BotMood.HAPPY -> com.example.chat.core.emotion.model.EmotionType.JOY
+                com.example.chat.core.emotion.model.BotMood.ANGRY -> com.example.chat.core.emotion.model.EmotionType.ANGER
+                com.example.chat.core.emotion.model.BotMood.SAD -> com.example.chat.core.emotion.model.EmotionType.SADNESS
+                com.example.chat.core.emotion.model.BotMood.ANXIOUS -> com.example.chat.core.emotion.model.EmotionType.ANXIETY
+                com.example.chat.core.emotion.model.BotMood.LONELY -> com.example.chat.core.emotion.model.EmotionType.LONELINESS
+                com.example.chat.core.emotion.model.BotMood.CONFUSED -> com.example.chat.core.emotion.model.EmotionType.CONFUSION
+                com.example.chat.core.emotion.model.BotMood.NEUTRAL -> com.example.chat.core.emotion.model.EmotionType.NEUTRAL
+            }
+            val emotion = TtsEmotionMapper.mapEmotion(emotionType, voiceType)
+            val ttsParams = TTSParams(
+                voiceName = voiceType,
+                emotion = emotion,
+                emotionScale = 4
+            )
+            Log.d(TAG, "TTS with emotion: mood=${botEmotionState.mood}, mappedEmotion=$emotion, voice=$voiceType")
+
+            // 启动 TTS 音频录制会话
+            val ttsSessionId = java.util.UUID.randomUUID().toString()
+            ttsAudioRecorder.startSession(ttsSessionId)
+
+            // 播放 TTS
+            mediaController.speak(response.text, ttsParams)
+
+            // 等待 TTS 开始播放（最多等待 5 秒）
+            var startWaitCount = 0
+            while (!_uiState.value.isSpeaking && startWaitCount < 50) {
+                delay(100)
+                startWaitCount++
             }
 
-            // 先更新 Bot 情绪状态，确保 TTS 使用最新的情绪参数
-            updateBotEmotionState()
-
-            // TTS 播放（带情感参数）并生成语音消息
-            if (preferencesStorage.ttsEnabled && response is Response.TextResponse) {
-                val botEmotionState = _uiState.value.botEmotionState
-                val voiceType = preferencesStorage.ttsVoiceName
-                // 将 BotMood 转换为 EmotionType
-                val emotionType = when (botEmotionState.mood) {
-                    com.example.chat.core.emotion.model.BotMood.HAPPY -> com.example.chat.core.emotion.model.EmotionType.JOY
-                    com.example.chat.core.emotion.model.BotMood.ANGRY -> com.example.chat.core.emotion.model.EmotionType.ANGER
-                    com.example.chat.core.emotion.model.BotMood.SAD -> com.example.chat.core.emotion.model.EmotionType.SADNESS
-                    com.example.chat.core.emotion.model.BotMood.ANXIOUS -> com.example.chat.core.emotion.model.EmotionType.ANXIETY
-                    com.example.chat.core.emotion.model.BotMood.LONELY -> com.example.chat.core.emotion.model.EmotionType.LONELINESS
-                    com.example.chat.core.emotion.model.BotMood.CONFUSED -> com.example.chat.core.emotion.model.EmotionType.CONFUSION
-                    com.example.chat.core.emotion.model.BotMood.NEUTRAL -> com.example.chat.core.emotion.model.EmotionType.NEUTRAL
-                }
-                val emotion = TtsEmotionMapper.mapEmotion(emotionType, voiceType)
-                val ttsParams = TTSParams(
-                    voiceName = voiceType,
-                    emotion = emotion,
-                    emotionScale = 4  // 默认情感强度
-                )
-                Log.d(TAG, "TTS with emotion: mood=${botEmotionState.mood}, mappedEmotion=$emotion, voice=$voiceType")
-
-                // 启动 TTS 音频录制会话
-                val ttsSessionId = java.util.UUID.randomUUID().toString()
-                ttsAudioRecorder.startSession(ttsSessionId)
-
-                // 播放 TTS
-                mediaController.speak(response.text, ttsParams)
-
-                // 等待 TTS 开始播放（最多等待 5 秒）
-                var startWaitCount = 0
-                while (!_uiState.value.isSpeaking && startWaitCount < 50) {
-                    delay(100)
-                    startWaitCount++
-                }
-
-                // 等待 TTS 完成（监听 isSpeaking 状态）
-                var waitCount = 0
-                while (_uiState.value.isSpeaking && waitCount < 120) {  // 最多等待 2 分钟
-                    delay(1000)
-                    waitCount++
-                }
-
-                // 保存 TTS 音频文件
-                val audioResult = ttsAudioRecorder.finishSession()
-                Log.d(TAG, "TTS audio result: $audioResult")
-                if (audioResult != null) {
-                    Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
-
-                    // 更新最后一条 Bot 消息为 TTS_AUDIO 类型
-                    val currentMessages = _uiState.value.messages
-                    val lastBotMessageIndex = currentMessages.indexOfLast { it.sender == Sender.BOT && it.type == "TTS_AUDIO_LOADING" }
-
-                    Log.d(TAG, "Updating TTS message: lastBotMessageIndex=$lastBotMessageIndex, currentMessages.size=${currentMessages.size}")
-                    if (lastBotMessageIndex >= 0) {
-                        val oldMessage = currentMessages[lastBotMessageIndex]
-                        Log.d(TAG, "Old message: id=${oldMessage.id}, type=${oldMessage.type}, isAudioLoading=${oldMessage.isAudioLoading}")
-                        // 更新现有消息
-                        val updatedMessage = currentMessages[lastBotMessageIndex].copy(
-                            type = "TTS_AUDIO",
-                            audioFilePath = audioResult.filePath,
-                            audioDuration = audioResult.durationSeconds,
-                            isAudioLoading = false
-                        )
-                        Log.d(TAG, "New message: id=${updatedMessage.id}, type=${updatedMessage.type}, audioFilePath=${updatedMessage.audioFilePath}")
-                        val updatedMessages = currentMessages.toMutableList()
-                        updatedMessages[lastBotMessageIndex] = updatedMessage
-                        _uiState.update { it.copy(messages = updatedMessages) }
-
-                        // 持久化更新
-                        orchestrator.saveMessage(updatedMessage, sessionId)
-                    } else {
-                        // 如果找不到占位消息，创建新的 TTS_AUDIO 消息
-                        Log.w(TAG, "TTS_AUDIO_LOADING message not found, creating new TTS_AUDIO message")
-                        val ttsAudioMessage = ChatUiMessage(
-                            id = java.util.UUID.randomUUID().toString(),
-                            sender = Sender.BOT,
-                            type = "TTS_AUDIO",
-                            content = response.text,
-                            timestamp = System.currentTimeMillis(),
-                            audioFilePath = audioResult.filePath,
-                            audioDuration = audioResult.durationSeconds,
-                            isAudioLoading = false
-                        )
-                        _uiState.update { it.copy(messages = it.messages + ttsAudioMessage) }
-                        orchestrator.saveMessage(ttsAudioMessage, sessionId)
-                    }
-                }
+            // 等待 TTS 完成（监听 isSpeaking 状态）
+            var waitCount = 0
+            while (_uiState.value.isSpeaking && waitCount < 120) {
+                delay(1000)
+                waitCount++
             }
 
-            // 自动发送表情包
-            handleAutoEmoji(response, sessionId)
-        }.onFailure { error ->
-            Log.e(TAG, "Failed to process bot response", error)
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isTyping = false,
-                    error = error.message
-                )
+            // 保存 TTS 音频文件
+            val audioResult = ttsAudioRecorder.finishSession()
+            Log.d(TAG, "TTS audio result: $audioResult")
+            if (audioResult != null) {
+                Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
+
+                // 更新消息为 TTS_AUDIO 类型
+                val currentMessages = _uiState.value.messages
+                val messageIndex = currentMessages.indexOfFirst { it.id == messageId }
+
+                if (messageIndex >= 0) {
+                    val updatedMessage = currentMessages[messageIndex].copy(
+                        type = "TTS_AUDIO",
+                        audioFilePath = audioResult.filePath,
+                        audioDuration = audioResult.durationSeconds,
+                        isAudioLoading = false
+                    )
+                    val updatedMessages = currentMessages.toMutableList()
+                    updatedMessages[messageIndex] = updatedMessage
+                    _uiState.update { it.copy(messages = updatedMessages) }
+
+                    // 在后台保存更新
+                    backgroundTaskExecutor.saveMessageInBackground(orchestrator, updatedMessage, sessionId)
+                }
             }
         }
     }
@@ -655,7 +579,8 @@ class ChatViewModel @Inject constructor(
             it.copy(
                 recordingDuration = 0,
                 liveTranscription = "",
-                inputText = text
+                inputText = text,
+                isVoiceInputMode = false  // 录音结束后切换回文本模式
             )
         }
     }
@@ -793,6 +718,13 @@ class ChatViewModel @Inject constructor(
 
     private fun removeQuote() {
         _uiState.update { it.copy(quotedMessage = null) }
+    }
+
+    /**
+     * 切换语音输入模式
+     */
+    private fun toggleVoiceInputMode() {
+        _uiState.update { it.copy(isVoiceInputMode = !it.isVoiceInputMode) }
     }
 
     /**

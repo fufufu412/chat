@@ -25,7 +25,7 @@ object SecureLog {
         // API Key 格式 (sk-xxx, api-key=xxx 等)
         Regex("(api[_-]?key|apikey)[=:][\\s]*[\\w\\-]{20,}", RegexOption.IGNORE_CASE),
         // Bearer Token
-        Regex("Bearer[\\s]+[\\w\\-\\._]+", RegexOption.IGNORE_CASE),
+        Regex("Bearer\\s+[\\w\\-._]+", RegexOption.IGNORE_CASE),
         // OpenAI/DeepSeek API Key 格式
         Regex("sk-[a-zA-Z0-9]{20,}"),
         // Token 格式

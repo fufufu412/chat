@@ -31,6 +31,7 @@ com.example.chat/
 │   ├── chat/                    # 聊天协调模块
 │   │   ├── ChatCoordinator          # 聊天协调器接口
 │   │   ├── DefaultChatCoordinator    # 默认实现：协调各Manager处理消息流程
+│   │   ├── ChatOrchestrator          # 聊天编排器（流程编排）
 │   │   ├── IntentProcessorFactory    # 意图处理器工厂
 │   │   ├── IntentProcessor           # 意图处理器接口
 │   │   ├── ChatIntentProcessor       # CHAT意图处理器（含情感分析、行为状态管理）
@@ -104,6 +105,9 @@ com.example.chat/
 │   │   ├── DefaultMessageManager    # 默认实现：消息持久化、格式转换
 │   │   ├── MessageContextBuilder     # 消息上下文构建器接口
 │   │   └── DefaultMessageContextBuilder # 默认实现
+│   │
+│   ├── mcp/                    # MCP 控制器模块
+│   │   └── MCPController            # MCP 调用控制器（本地工具调用入口）
 │   │
 │   ├── media/                   # 媒体管理模块
 │   │   ├── MediaManager             # 媒体管理器接口
@@ -216,18 +220,28 @@ com.example.chat/
 │   │       └── LocalProvider       # 本地Ollama/vLLM
 │   │
 │   ├── localtool/               # 本地工具集（Android工具）
-│   │   ├── LocalToolCenter        # 工具中心（统一入口）
-│   │   ├── LocalToolRegistry      # 工具注册表
-│   │   ├── DeviceControlToolProvider # 设备控制工具提供者
-│   │   ├── AppTool                # 应用工具（安装、卸载、启动）
-│   │   ├── DeviceTool             # 设备控制工具
-│   │   ├── NetworkTool            # 网络工具（WiFi、流量、热点）
-│   │   ├── SystemTool             # 系统工具（截图、弹窗、设置）
-│   │   ├── ScheduleTool           # 定时工具（提醒、闹钟）
-│   │   ├── SecurityValidator      # 安全验证
-│   │   ├── ToolInvoker            # 工具调用器
-│   │   ├── ToolAuthorization      # 工具授权
-│   │   └── DangerousOperation     # 危险操作枚举
+│   │   ├── anno/                    # 注解定义
+│   │   │   ├── ToolParam             # 工具参数注解
+│   │   │   └── DangerousOp           # 危险操作注解
+│   │   ├── core/                    # 核心实现
+│   │   │   ├── LocalToolCenter        # 工具中心（统一入口）
+│   │   │   ├── LocalToolProvider      # 工具提供者接口
+│   │   │   ├── ToolInvoker            # 工具调用器（支持suspend函数）
+│   │   │   ├── cache/                 # 方法缓存
+│   │   │   │   └── MethodCacheRegistry # 反射方法缓存
+│   │   │   └── registry/              # 工具注册
+│   │   │       └── LocalToolRegistry   # 工具注册表
+│   │   ├── security/                # 安全验证
+│   │   │   ├── SecurityValidator      # 参数安全验证
+│   │   │   ├── ToolAuthorization      # 工具授权管理
+│   │   │   └── DangerousOperation     # 危险操作枚举
+│   │   └── tools/                   # 具体工具实现
+│   │       ├── AppTool                # 应用工具（安装、卸载、启动）
+│   │       ├── DeviceTool             # 设备控制工具
+│   │       ├── NetworkTool            # 网络工具（WiFi、流量、热点）
+│   │       ├── SystemTool             # 系统工具（截图、弹窗、设置）
+│   │       ├── ScheduleTool           # 定时工具（提醒、闹钟）
+│   │       └── NewsTool               # 新闻工具（获取最新新闻）
 │   │
 │   ├── location/                # 位置服务
 │   │   └── LocationManager        # 位置服务
@@ -263,10 +277,14 @@ com.example.chat/
 │   │       ├── ScheduleItem       # 日程项
 │   │       └── Events             # 事件定义
 │   │
+│   ├── security/                # 安全检测模块
+│   │   └── HookDetector             # Hook 检测（Xposed、Frida 等）
+│   │
 │   ├── service/                 # 后台服务
 │   │   ├── ChatBackgroundService  # 聊天后台服务
 │   │   ├── VoiceAssistantService  # 语音助手服务（唤醒词监听）
 │   │   ├── ScreenCaptureService   # 屏幕捕获服务
+│   │   ├── BackgroundTaskExecutor # 后台任务执行器（安全执行异步任务）
 │   │   └── ServiceManager         # 服务管理器
 │   │
 │   ├── realtime/               # 实时语音服务
@@ -300,12 +318,17 @@ com.example.chat/
 │   │   ├── CalendarEventDao      # 日历事件DAO
 │   │   ├── ConversationExampleDao # 对话示例DAO
 │   │   ├── PreferencesStorage    # 偏好设置
-│   │   └── SecureStorage         # 安全存储（API Key等）
+│   │   ├── SecureStorage          # 安全存储（API Key等）
+│   │   └── SecureBytes             # 安全字节处理（内存加密）
 │   │
 │   ├── tts/                     # 语音合成 (TTS)
 │   │   ├── TTSService             # TTS服务接口
 │   │   ├── DoubaoTTSService       # 豆包语音合成服务
-│   │   └── TtsEmotionMapper       # 情感-音色映射
+│   │   ├── TtsEmotionMapper       # 情感-音色映射
+│   │   └── TTSAudioRecorder       # TTS 音频录制器
+│   │
+│   ├── utils/                   # 工具类
+│   │   └── SecureLog              # 安全日志（敏感信息脱敏）
 │   │
 │   ├── vad/                     # 语音活动检测 (VAD)
 │   │   ├── VadService             # VAD服务接口
@@ -345,9 +368,12 @@ com.example.chat/
     │   ├── ChatUiEvent            # 聊天UI事件
     │   ├── adapter/               # 适配器子目录
     │   │   ├── ChatMessageAdapter # 消息适配器（多类型支持）
-    │   │   └── EmojiStickerAdapter # 表情包适配器
+    │   │   ├── EmojiStickerAdapter # 表情包适配器
+    │   │   └── ImagePreviewAdapter # 图片预览适配器
     │   ├── emoji/                 # 表情贴纸子目录
     │   │   └── EmojiSticker       # 表情包数据模型与加载器
+    │   ├── player/                # 音频播放子目录
+    │   │   └── AudioPlayerController # 音频播放控制器（语音消息）
     │   └── widget/                # 自定义组件子目录
     │       └── LiveIslandView    # 灵动岛视图
     │
@@ -359,25 +385,45 @@ com.example.chat/
     │   ├── VoiceRecordingOverlay  # 语音录制浮层（Compose）
     │   └── ViewExtensions         # 视图动画扩展
     │
+    ├── dialog/                  # 对话框组件
+    │   └── PermissionRequestDialog # 权限请求对话框
+    │
     ├── floating/                 # 悬浮窗聊天（完整功能模块）
     │   ├── FloatingChatManager   # 悬浮窗生命周期与消息处理
     │   ├── FloatingAIPanelManager # AI执行面板（终端风格）
     │   ├── FloatingChatUiState    # UI状态
-    │   ├── FloatingChatAnimations # 动画工具
-    │   ├── ImagePickerManager     # 图片选择管理
-    │   ├── MinimizedViewManager   # 最小化视图（头像气泡）
-    │   ├── ScreenShareManager     # 屏幕共享管理
     │   ├── SidebarManager         # 侧边栏管理
+    │   ├── MinimizedViewManager   # 最小化视图（头像气泡）
     │   ├── VoiceInputManager      # 语音输入管理
+    │   ├── ScreenShareManager     # 屏幕共享管理
+    │   ├── ImagePickerManager     # 图片选择管理
     │   ├── TimelineItem           # 时间线项数据模型
-    │   ├── TimelineAdapter        # 时间线适配器
-    │   ├── SidebarAdapter         # 侧边栏适配器
-    │   ├── ScreenCaptureAuthActivity # 屏幕捕获授权
-    │   └── DeviceControlAuthActivity # 设备控制授权
+    │   ├── adapter/               # 适配器子目录
+    │   │   ├── TimelineAdapter    # 时间线适配器
+    │   │   └── SidebarAdapter     # 侧边栏适配器
+    │   ├── animation/             # 动画子目录
+    │   │   └── FloatingChatAnimations # 悬浮窗动画工具
+    │   ├── auth/                  # 权限授权子目录
+    │   │   ├── ScreenCaptureAuthActivity # 屏幕捕获授权
+    │   │   └── DeviceControlAuthActivity # 设备控制授权
+    │   ├── model/                 # 数据模型子目录
+    │   │   └── FloatingChatUiState # 悬浮窗UI状态
+    │   └── submanagers/           # 子管理器
+    │       ├── VoiceSubManager     # 语音子管理器
+    │       ├── ScreenShareSubManager # 屏幕共享子管理器
+    │       ├── MinimizedSubManager  # 最小化子管理器
+    │       ├── DragSubManager       # 拖拽子管理器
+    │       ├── TimelineSubManager   # 时间线子管理器
+    │       ├── AnimationSubManager  # 动画子管理器
+    │       └── ImagePickerSubManager # 图片选择子管理器
     │
     ├── itinerary/                # 行程管理（独立界面）
     │   ├── ItineraryActivity      # 行程管理主界面（支持文本/文件/历史三种模式）
-    │   └── ItineraryViewModel     # 行程ViewModel
+    │   ├── ItineraryViewModel     # 行程ViewModel
+    │   ├── adapter/               # 适配器子目录
+    │   │   └── ItineraryAdapter   # 行程列表适配器
+    │   └── fragment/              # Fragment子目录
+    │       └── ItineraryListFragment # 行程列表Fragment
     │
     ├── log/                     # 日志查看
     │   ├── MessageLogActivity     # 消息日志界面
@@ -403,10 +449,25 @@ com.example.chat/
     │   ├── fitness/              # 运动健康公众号
     │   │   ├── FitnessAccountChatActivity # 运动健康聊天界面
     │   │   ├── FitnessService     # 运动数据服务（步数传感器）
-    │   │   └── FitnessData        # 运动数据结构
+    │   │   ├── FitnessData        # 运动数据结构
+    │   │   ├── components/        # UI组件
+    │   │   │   ├── HealthDashboard # 健康仪表板
+    │   │   │   ├── TodayStepsCard  # 今日步数卡片
+    │   │   │   ├── HealthAdviceCard # 健康建议卡片
+    │   │   │   └── LoadingPermissionView # 加载与权限视图
+    │   │   └── theme/             # 主题配置
+    │   │       ├── FitnessTheme    # 健身主题配色
+    │   │       └── FitnessTypography # 健身字体样式
     │   └── news/                 # 新闻公众号
     │       ├── OfficialAccountChatActivity # 新闻聊天界面
-    │       └── NewsService        # 新闻服务
+    │       ├── NewsService        # 新闻服务
+    │       ├── components/        # UI组件
+    │       │   ├── NewsCard        # 新闻卡片
+    │       │   ├── CategoryCard    # 分类卡片
+    │       │   └── NewsDashboard   # 新闻仪表板
+    │       └── theme/             # 主题配置
+    │           ├── NewsTheme       # 新闻主题配色
+    │           └── NewsTypography  # 新闻字体样式
     │
     ├── role/                    # 角色配置（按功能分组）
     │   ├── RoleConfigActivity     # 角色配置主界面
@@ -441,7 +502,14 @@ com.example.chat/
     │   └── SpeakerAdapter        # 说话人适配器
     │
     ├── splash/                  # 启动页
-    │   └── SplashActivity         # 启动页（初始化所有服务）
+    │   ├── SplashActivity         # 启动页（初始化所有服务）
+    │   └── initializer/           # 初始化器子目录
+    │       ├── AppInitializer      # 应用初始化器（联系人、表情贴纸等）
+    │       ├── MCPInitializer      # MCP 服务初始化
+    │       ├── LocationInitializer # 位置服务初始化
+    │       ├── MemoryPreloader     # 记忆预加载器
+    │       ├── PermissionHandler   # 权限处理器
+    │       └── InitStateHub        # 初始化状态中心（状态管理）
     │
     ├── task/                    # 任务规则
     │   ├── TaskRuleListActivity   # 任务规则列表
@@ -449,6 +517,10 @@ com.example.chat/
     │
     ├── user/                    # 用户资料
     │   └── UserProfileActivity    # 用户资料界面
+    │
+    ├── voicecall/               # 语音通话
+    │   ├── VoiceCallActivity      # 语音通话界面
+    │   └── VoiceCallViewModel     # 语音通话ViewModel
     │
     ├── wakeword/                # 唤醒词管理
     │   ├── WakeWordManageActivity # 唤醒词管理主界面
@@ -1053,6 +1125,69 @@ EventEngine 负责行程的同步与管理：
 - 危险操作授权确认
 - 工具方法反射调用（suspend 函数支持）
 - MCP 本地工具注册
+
+### BackgroundTaskExecutor（后台任务执行器）
+
+独立于 ViewModel 生命周期的后台任务执行器，确保任务在 Activity 进入后台时不会被取消。
+
+**核心设计**：
+- 使用 `SupervisorJob` + `Dispatchers.IO` 创建独立协程作用域
+- 子任务失败不会影响其他任务
+- 回调自动切换到主线程执行
+
+**适用场景**：
+- 意图识别
+- 情感分析
+- LLM 响应生成
+- MCP 工具调用
+- 消息持久化
+
+**主要方法**：
+
+| 方法 | 说明 |
+|------|------|
+| `executeInBackground()` | 通用后台任务执行 |
+| `processMessageInBackground()` | 用户消息处理（含工具回调） |
+| `processBotResponseInBackground()` | Bot 响应完整处理（分割、持久化、通知） |
+| `saveMessageInBackground()` | 后台保存消息到数据库 |
+| `cleanup()` | 清理资源（应用退出时调用） |
+
+**后台通知机制**：
+
+当 Activity 进入后台时，`processBotResponseInBackground()` 会：
+1. 完成消息处理和持久化
+2. 检查前台状态（通过 `isInForegroundSupplier`）
+3. 若在后台，发送通知提醒用户
+4. 回调 UI 更新（若前台则立即显示）
+
+**使用示例**：
+
+```kotlin
+// 注入 BackgroundTaskExecutor
+@Inject lateinit var backgroundTaskExecutor: BackgroundTaskExecutor
+
+// 执行后台消息处理
+backgroundTaskExecutor.processMessageInBackground(
+    chatOrchestrator = chatOrchestrator,
+    text = "帮我打开微信",
+    imageUris = emptyList(),
+    quotedMessage = null,
+    sessionId = currentSessionId,
+    toolCallback = toolCallback,
+    onSuccess = { response -> updateUi(response) },
+    onFailure = { error -> showError(error) }
+)
+
+// 执行通用后台任务
+backgroundTaskExecutor.executeInBackground("sync-data") {
+    // 耗时操作，即使 Activity 进入后台也会继续执行
+    dataSyncService.syncAll()
+}
+```
+
+**生命周期管理**：
+- `@Singleton` 单例，应用级生命周期
+- 在 `ChatApplication.onTerminate()` 或合适时机调用 `cleanup()` 清理资源
 
 ## 许可证
 

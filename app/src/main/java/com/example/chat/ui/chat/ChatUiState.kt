@@ -32,7 +32,8 @@ data class ChatUiState(
     val isInForeground: Boolean = true,  // 应用是否在前台
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),  // Bot情绪状态
     val quotedMessage: QuotedMessage? = null,  // 引用的消息
-    val isInitialLoading: Boolean = true  // 首次加载状态，用于显示加载动画
+    val isInitialLoading: Boolean = true,  // 首次加载状态，用于显示加载动画
+    val isVoiceInputMode: Boolean = false  // 是否处于语音输入模式
 )
 
 /**
@@ -134,6 +135,7 @@ sealed class ChatUiEvent {
     data object ToggleSpeaker : ChatUiEvent()
     data object ToggleExpandMenu : ChatUiEvent()  // 展开/收起 + 按钮菜单
     data object ToggleEmojiPicker : ChatUiEvent()  // 显示/隐藏表情包选择器
+    data object ToggleVoiceInputMode : ChatUiEvent()  // 切换语音/文本输入模式
     data class QuoteMessage(val messageId: String, val sender: String, val content: String, val isImage: Boolean = false, val imageUrl: String? = null, val imageBase64: String? = null) : ChatUiEvent()  // 引用消息
     data object RemoveQuote : ChatUiEvent()  // 取消引用
     data class UpdateInputText(val text: String) : ChatUiEvent()  // 更新输入框文本

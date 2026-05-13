@@ -30,12 +30,24 @@ data class AuthDialogConfig(
 object AuthDialogHelper {
 
     /**
+     * 检查 Context 是否为有效的 Activity
+     */
+    private fun isActivityValid(context: Context): Boolean {
+        return if (context is android.app.Activity) {
+            !context.isFinishing && !context.isDestroyed
+        } else {
+            true // 非 Activity Context，允许显示（如 Service 的 Context）
+        }
+    }
+
+    /**
      * 显示授权对话框
      * @param context 上下文
      * @param config 对话框配置
      * @param onConfirm 确认回调
      * @param onCancel 取消回调（可选）
      * @param onDismiss 对话框消失回调（可选）
+     * @return 对话框实例，如果 Context 无效则返回 null
      */
     fun show(
         context: Context,
@@ -43,7 +55,15 @@ object AuthDialogHelper {
         onConfirm: () -> Unit,
         onCancel: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
-    ): Dialog {
+    ): Dialog? {
+        // 检查 Activity 是否有效
+        if (!isActivityValid(context)) {
+            android.util.Log.w("AuthDialogHelper", "Activity is not valid, cannot show dialog")
+            onCancel?.invoke()
+            onDismiss?.invoke()
+            return null
+        }
+
         return Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setCancelable(true)
@@ -93,6 +113,7 @@ object AuthDialogHelper {
     /**
      * 显示权限引导对话框
      * 用于引导用户去设置页面授权
+     * @return 对话框实例，如果 Context 无效则返回 null
      */
     fun showPermissionGuide(
         context: Context,
@@ -102,7 +123,14 @@ object AuthDialogHelper {
         steps: List<String> = emptyList(),
         onGoSettings: () -> Unit,
         onLater: (() -> Unit)? = null
-    ): Dialog {
+    ): Dialog? {
+        // 检查 Activity 是否有效
+        if (!isActivityValid(context)) {
+            android.util.Log.w("AuthDialogHelper", "Activity is not valid, cannot show dialog")
+            onLater?.invoke()
+            return null
+        }
+
         return Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setCancelable(true)
