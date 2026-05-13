@@ -528,31 +528,49 @@ class MCPManager @Inject constructor(
      * SSE format: data: {"jsonrpc": "2.0", "id": "1", "result": {...}}\n\n
      */
     private fun parseSSEJSON(body: String): String {
-        // Handle SSE format: data: {...}\n\n
-        // Could be multiple data: lines, we need the first complete JSON object
+        val trimmed = body.trim()
 
-        val dataPattern = Regex("""data:\s*(\{.*?\})(?:\s*$|\n\n)""", RegexOption.DOT_MATCHES_ALL)
-        val match = dataPattern.find(body)
-        if (match != null) {
-            val json = match.groupValues[1]
-            if (json.isNotBlank() && json.startsWith("{")) {
-                return json
-            }
-        }
+        // 已经是纯 JSON
+        if (trimmed.startsWith("{")) return trimmed
 
-        // Fallback: try simple line-by-line parsing
-        val lines = body.split("\n")
+        // SSE 格式：收集所有 data: 行，找第一个完整 JSON 对象
+        val lines = trimmed.split("\n")
+        val dataBuffer = StringBuilder()
         for (line in lines) {
-            if (line.startsWith("data:")) {
-                val json = line.substringAfter("data:").trim()
-                if (json.isNotBlank() && json.startsWith("{")) {
-                    return json
+            when {
+                line.startsWith("data:") -> {
+                    val content = line.substringAfter("data:").trim()
+                    if (content == "[DONE]") continue
+                    dataBuffer.append(content)
+                    // 尝试解析累积的内容
+                    val candidate = dataBuffer.toString().trim()
+                    if (candidate.startsWith("{") && isValidJson(candidate)) {
+                        return candidate
+                    }
+                }
+                line.isEmpty() -> {
+                    // 事件边界，重置缓冲
+                    dataBuffer.clear()
                 }
             }
         }
 
-        // If not SSE format, return as-is
-        return body
+        // 如果缓冲区有内容，尝试解析
+        val candidate = dataBuffer.toString().trim()
+        if (candidate.startsWith("{") && isValidJson(candidate)) {
+            return candidate
+        }
+
+        return trimmed
+    }
+
+    private fun isValidJson(s: String): Boolean {
+        return try {
+            gson.fromJson(s, JsonObject::class.java)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /**
@@ -868,9 +886,14 @@ class MCPManager @Inject constructor(
 
                 // 解析初始化响应中的能力
                 val initBody = initResponse.bodyAsText()
+                Log.d(TAG, "fetchUIResource init response body: $initBody")
+
                 if (initBody.isNotBlank()) {
                     val capabilities = parseServerCapabilities(initBody)
-                    if (capabilities?.resources == null) {
+                    Log.d(TAG, "fetchUIResource parsed capabilities: $capabilities")
+                    // 只有明确解析成功且没有 resources 时才拒绝
+                    // 解析失败（capabilities == null）时继续尝试
+                    if (capabilities != null && capabilities.resources == null) {
                         Log.e(TAG, "fetchUIResource: Server does not support resources capability")
                         return@withContext null
                     }
