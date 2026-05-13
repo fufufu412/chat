@@ -96,7 +96,7 @@ class MCPAppsBridge(
                         id = request.id,
                         result = mapOf(
                             "success" to result.success,
-                            "content" to result.content
+                            "result" to result.result
                         )
                     )
                     sendResponse(response)
