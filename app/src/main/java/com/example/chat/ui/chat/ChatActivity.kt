@@ -292,6 +292,23 @@ class ChatActivity : AppCompatActivity() {
         // Update foreground state and show foreground notification
         viewModel.setInForeground(false)
         ChatBackgroundService.showNotification(this)
+
+        // 释放非活跃的 WebView 以节省内存
+        viewModel.mcpAppsRenderer?.releaseInactiveWebViews(emptySet())
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // 清理所有 WebView 资源
+        viewModel.mcpAppsRenderer?.cleanup()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // 在内存紧张时释放 WebView 资源
+        if (level >= TRIM_MEMORY_MODERATE) {
+            viewModel.mcpAppsRenderer?.cleanup()
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
