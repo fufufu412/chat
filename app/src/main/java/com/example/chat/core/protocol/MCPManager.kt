@@ -320,12 +320,23 @@ class MCPManager @Inject constructor(
                     toolsArray?.forEach { element ->
                         try {
                             val obj = element.asJsonObject
+                            // 解析 _meta 字段中的 UI 引用
+                            val metaObj = obj.get("_meta")?.takeIf { it.isJsonObject }?.asJsonObject
+                            val uiRef = metaObj?.get("ui")?.takeIf { it.isJsonObject }?.asJsonObject
+                            val resourceUri = uiRef?.get("resourceUri")?.asString
+                            val meta = if (resourceUri != null) {
+                                ToolMeta(ui = UIReference(resourceUri = resourceUri))
+                            } else {
+                                null
+                            }
+
                             allTools.add(MCPTool(
                                 id = obj.get("name")?.asString ?: generateId(),
                                 name = obj.get("name")?.asString ?: "",
                                 description = obj.get("description")?.asString ?: "",
                                 inputSchema = obj.getAsJsonObject("inputSchema") ?: JsonObject(),
-                                outputSchema = obj.getAsJsonObject("outputSchema") ?: JsonObject()
+                                outputSchema = obj.getAsJsonObject("outputSchema") ?: JsonObject(),
+                                meta = meta
                             ))
                         } catch (e: Exception) {
                             // Skip malformed tool
