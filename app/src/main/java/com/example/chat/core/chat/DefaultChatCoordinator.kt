@@ -20,6 +20,7 @@ import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
+import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.logging.ChatLogger
@@ -264,48 +265,56 @@ class DefaultChatCoordinator @Inject constructor(
 
             when (response) {
                 is Response.TextResponse -> {
-                    val sentences = splitIntoSentences(response.text)
-                    Log.d(TAG, "Split response into ${sentences.size} sentences")
+                    // 检查是否有 MCP App 工具调用
+                    val mcpAppMessages = handleMCPAppToolCalls(response.toolCalls, messageId)
+                    if (mcpAppMessages.isNotEmpty()) {
+                        Log.d(TAG, "Found ${mcpAppMessages.size} MCP App tool calls")
+                        messages.addAll(mcpAppMessages)
+                    } else {
+                        // 常规文本消息处理
+                        val sentences = splitIntoSentences(response.text)
+                        Log.d(TAG, "Split response into ${sentences.size} sentences")
 
-                    // 使用传入的 messageId 作为第一条消息的 ID，以便日志能正确关联
-                    // 所有消息共享同一个 logMessageId 用于日志查询
-                    val sharedLogMessageId = messageId
-                    // 每个句子递增时间戳，确保最后一句有最大的时间戳
-                    val baseTimestamp = System.currentTimeMillis()
-                    sentences.forEachIndexed { index, sentence ->
-                        messages.add(
-                            ChatUiMessage(
-                                id = if (index == 0) messageId else UUID.randomUUID().toString(),
+                        // 使用传入的 messageId 作为第一条消息的 ID，以便日志能正确关联
+                        // 所有消息共享同一个 logMessageId 用于日志查询
+                        val sharedLogMessageId = messageId
+                        // 每个句子递增时间戳，确保最后一句有最大的时间戳
+                        val baseTimestamp = System.currentTimeMillis()
+                        sentences.forEachIndexed { index, sentence ->
+                            messages.add(
+                                ChatUiMessage(
+                                    id = if (index == 0) messageId else UUID.randomUUID().toString(),
+                                    sender = Sender.BOT,
+                                    type = "TEXT",
+                                    content = sentence,
+                                    timestamp = baseTimestamp + index,  // 递增时间戳
+                                    intent = response.metadata.intent,
+                                    logMessageId = sharedLogMessageId
+                                )
+                            )
+                        }
+
+                        // 存入记忆
+                        if (sessionId.isNotEmpty() && sentences.isNotEmpty()) {
+                            val fullContent = sentences.joinToString("")
+                            val botMsg = Message(
+                                id = messageId,
+                                sessionId = sessionId,
                                 sender = Sender.BOT,
-                                type = "TEXT",
-                                content = sentence,
-                                timestamp = baseTimestamp + index,  // 递增时间戳
-                                intent = response.metadata.intent,
-                                logMessageId = sharedLogMessageId
+                                type = MessageType.TEXT,
+                                content = fullContent,
+                                timestamp = System.currentTimeMillis()
                             )
-                        )
-                    }
+                            slidingWindowMemory.remember(botMsg)
 
-                    // 存入记忆
-                    if (sessionId.isNotEmpty() && sentences.isNotEmpty()) {
-                        val fullContent = sentences.joinToString("")
-                        val botMsg = Message(
-                            id = messageId,
-                            sessionId = sessionId,
-                            sender = Sender.BOT,
-                            type = MessageType.TEXT,
-                            content = fullContent,
-                            timestamp = System.currentTimeMillis()
-                        )
-                        slidingWindowMemory.remember(botMsg)
-
-                        // 根据处理器决定是否存入知识图谱
-                        if (processor.shouldStoreToKnowledgeGraph()) {
-                            processor.storeBotResponseToKnowledgeGraph(
-                                sessionId,
-                                botMsg,
-                                response.metadata.intent
-                            )
+                            // 根据处理器决定是否存入知识图谱
+                            if (processor.shouldStoreToKnowledgeGraph()) {
+                                processor.storeBotResponseToKnowledgeGraph(
+                                    sessionId,
+                                    botMsg,
+                                    response.metadata.intent
+                                )
+                            }
                         }
                     }
                 }
@@ -558,6 +567,49 @@ class DefaultChatCoordinator @Inject constructor(
             Log.e(TAG, "Failed to process bot response", e)
             Result.failure(e)
         }
+    }
+
+    /**
+     * 处理 MCP App 工具调用
+     * 检查工具是否有 UI 引用，如果有则创建 MCP_APP 消息
+     */
+    private fun handleMCPAppToolCalls(
+        toolCalls: List<ResponseToolCall>?,
+        messageId: String
+    ): List<ChatUiMessage> {
+        if (toolCalls.isNullOrEmpty()) return emptyList()
+
+        val mcpAppMessages = mutableListOf<ChatUiMessage>()
+
+        for (toolCall in toolCalls) {
+            // 查找工具定义
+            val tool = mcpManager.getToolByName(toolCall.name)
+
+            // 检查是否有 UI 引用
+            val uiUri = tool?.meta?.ui?.resourceUri
+            if (uiUri != null) {
+                val serverId = mcpManager.getServerIdByToolName(toolCall.name)
+
+                Log.d(TAG, "MCP App tool call: ${toolCall.name}, uiUri=$uiUri, serverId=$serverId")
+
+                mcpAppMessages.add(
+                    ChatUiMessage(
+                        id = UUID.randomUUID().toString(),
+                        sender = Sender.BOT,
+                        type = "MCP_APP",
+                        content = tool.description,
+                        timestamp = System.currentTimeMillis(),
+                        intent = null,
+                        logMessageId = messageId,
+                        mcpAppUri = uiUri,
+                        mcpAppServerId = serverId,
+                        mcpAppToolName = toolCall.name
+                    )
+                )
+            }
+        }
+
+        return mcpAppMessages
     }
 
     /**
