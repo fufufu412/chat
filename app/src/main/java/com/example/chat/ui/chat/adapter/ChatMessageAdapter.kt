@@ -23,6 +23,7 @@ import com.example.chat.databinding.ItemMessageUserBinding
 import com.example.chat.databinding.ItemMessageImageGenLoadingBinding
 import com.example.chat.databinding.ItemMessageVoiceCallBinding
 import com.example.chat.databinding.ItemMessageVoiceBinding
+import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
@@ -50,7 +51,8 @@ class ChatMessageAdapter(
     private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null,
-    private val audioPlayerController: AudioPlayerController? = null  // 新增
+    private val audioPlayerController: AudioPlayerController? = null,  // 新增
+    private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null  // MCP Apps 渲染器
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(DiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -133,6 +135,7 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_VOICE_CALL_BOT = 5
         private const val VIEW_TYPE_TTS_AUDIO = 6  // TTS 音频消息
         private const val VIEW_TYPE_TTS_AUDIO_LOADING = 7  // TTS 音频加载中
+        private const val VIEW_TYPE_MCP_APP = 8  // MCP App 消息
 
         /**
          * Static timestamp formatter accessible from ViewHolders
@@ -173,6 +176,7 @@ class ChatMessageAdapter(
             message.type == "VOICE_CALL" && message.sender == Sender.BOT -> VIEW_TYPE_VOICE_CALL_BOT
             message.type == "TTS_AUDIO" -> VIEW_TYPE_TTS_AUDIO
             message.type == "TTS_AUDIO_LOADING" -> VIEW_TYPE_TTS_AUDIO_LOADING  // 加载中状态
+            message.type == "MCP_APP" -> VIEW_TYPE_MCP_APP
             message.sender == Sender.USER -> VIEW_TYPE_USER
             message.sender == Sender.BOT -> VIEW_TYPE_BOT
             message.sender == Sender.TYPING -> VIEW_TYPE_TYPING
@@ -239,6 +243,14 @@ class ChatMessageAdapter(
                 )
                 VoiceMessageViewHolder(binding, audioPlayerController, onBotMessageDoubleClick)
             }
+            VIEW_TYPE_MCP_APP -> {
+                val binding = ItemMessageMcpAppBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                MCPAppMessageViewHolder(binding, onBotMessageDoubleClick)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -261,6 +273,7 @@ class ChatMessageAdapter(
             is ImageGenLoadingViewHolder -> holder.bind(message)
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
+            is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer)
         }
     }
 
@@ -271,6 +284,7 @@ class ChatMessageAdapter(
             is TypingMessageViewHolder -> holder.unbind()
             is ImageGenLoadingViewHolder -> holder.unbind()
             is VoiceMessageViewHolder -> holder.unbind()  // TTS_AUDIO 和 TTS_AUDIO_LOADING
+            is MCPAppMessageViewHolder -> holder.unbind()  // MCP_APP
         }
     }
 
@@ -1125,6 +1139,110 @@ class ChatMessageAdapter(
                     onImageClick?.invoke(uri)
                 }
             }
+        }
+    }
+
+    /**
+     * MCP App 消息 ViewHolder
+     */
+    class MCPAppMessageViewHolder(
+        private val binding: ItemMessageMcpAppBinding,
+        private val onDoubleClick: ((String) -> Unit)? = null
+    ) : RecyclerView.ViewHolder(binding.root) {
+
+        private var webView: android.webkit.WebView? = null
+        private var lastClickTime = 0L
+        private val doubleClickThreshold = 300L
+
+        fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?, mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer?) {
+            // 时间戳
+            binding.textTime.isVisible = showTimestamp
+            if (showTimestamp) {
+                binding.textTime.text = formatTimestampStatic(message.timestamp)
+            }
+
+            // Bot 头像
+            if (botAvatarPath != null) {
+                val avatarFile = java.io.File(botAvatarPath)
+                if (avatarFile.exists()) {
+                    binding.imageAvatar.load(avatarFile) {
+                        transformations(CircleCropTransformation())
+                    }
+                }
+            }
+
+            // 应用名称
+            val appName = message.content.takeIf { it.isNotBlank() } ?: message.mcpAppToolName ?: "Interactive App"
+            binding.textAppName.text = appName
+            binding.headerContainer.visibility = View.VISIBLE
+
+            // 显示加载状态
+            binding.progressBar.visibility = View.VISIBLE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+
+            // 获取 UI URI 和 Server ID
+            val uiUri = message.mcpAppUri
+            val serverId = message.mcpAppServerId
+
+            if (uiUri.isNullOrBlank() || serverId.isNullOrBlank() || mcpAppsRenderer == null) {
+                showError("无效的 MCP App 配置")
+                return
+            }
+
+            // 创建 WebView
+            binding.webViewContainer.removeAllViews()
+            webView = mcpAppsRenderer.createEmbeddedWebView(
+                container = binding.webViewContainer,
+                serverId = serverId,
+                uiUri = uiUri,
+                height = 400
+            )
+
+            // 监听渲染状态
+            binding.progressBar.visibility = View.GONE
+            binding.webViewContainer.visibility = View.VISIBLE
+
+            // 全屏按钮
+            binding.btnFullscreen.setOnClickListener {
+                // TODO: 通过回调通知 Activity 打开全屏对话框
+            }
+
+            // 重试按钮
+            binding.btnRetry.setOnClickListener {
+                // 重新加载
+                mcpAppsRenderer.cleanup()
+                webView = mcpAppsRenderer.createEmbeddedWebView(
+                    container = binding.webViewContainer,
+                    serverId = serverId,
+                    uiUri = uiUri,
+                    height = 400
+                )
+            }
+
+            // 双击头像显示日志
+            binding.imageAvatar.setOnClickListener {
+                val now = System.currentTimeMillis()
+                if (now - lastClickTime < doubleClickThreshold) {
+                    onDoubleClick?.invoke(message.id)
+                }
+                lastClickTime = now
+            }
+        }
+
+        private fun showError(message: String) {
+            binding.progressBar.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.VISIBLE
+            binding.textError.text = message
+        }
+
+        fun unbind() {
+            webView?.let {
+                it.loadUrl("about:blank")
+                binding.webViewContainer.removeView(it)
+            }
+            webView = null
         }
     }
 }

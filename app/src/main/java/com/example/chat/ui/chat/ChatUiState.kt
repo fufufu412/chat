@@ -94,7 +94,7 @@ data class ToolCallInfo(
 data class ChatUiMessage(
     val id: String,
     val sender: Sender,
-    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL, TTS_AUDIO
+    val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL, TTS_AUDIO, MCP_APP
     val content: String,
     val timestamp: Long,
     val intent: IntentType? = null,
@@ -110,7 +110,12 @@ data class ChatUiMessage(
     // TTS 音频信息
     val audioFilePath: String? = null,  // WAV 文件路径
     val audioDuration: Int = 0,          // 音频时长（秒）
-    val isAudioLoading: Boolean = false  // 是否正在生成音频
+    val isAudioLoading: Boolean = false,  // 是否正在生成音频
+
+    // MCP App 信息
+    val mcpAppUri: String? = null,       // UI 资源 URI (ui://xxx)
+    val mcpAppServerId: String? = null,  // MCP Server ID
+    val mcpAppToolName: String? = null   // 工具名称（用于显示）
 )
 
 /**
