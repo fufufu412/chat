@@ -80,7 +80,8 @@ data class MCPTool(
     val name: String,
     val description: String,
     val inputSchema: JsonObject,
-    val outputSchema: JsonObject
+    val outputSchema: JsonObject,
+    val meta: ToolMeta? = null  // MCP Apps UI 引用
 )
 
 /**
@@ -125,4 +126,28 @@ data class ToolFetchResult(
 data class ConnectionTestResult(
     val success: Boolean,
     val message: String?
+)
+
+/**
+ * Tool metadata for MCP Apps
+ */
+data class ToolMeta(
+    val ui: UIReference? = null
+)
+
+/**
+ * UI resource reference in tool definition
+ */
+data class UIReference(
+    val resourceUri: String  // ui://server-id/resource-id
+)
+
+/**
+ * UI Resource content from MCP server
+ */
+data class UIResource(
+    val uri: String,
+    val mimeType: String,  // "text/html;profile=mcp-app"
+    val text: String? = null,  // HTML content (if encoding is text)
+    val blob: String? = null   // Base64 encoded content (if encoding is base64)
 )
