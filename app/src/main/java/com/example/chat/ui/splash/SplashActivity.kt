@@ -12,9 +12,9 @@ import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.ui.role.RoleConfigActivity
 import com.example.chat.ui.splash.initializer.AppInitializer
+import com.example.chat.ui.splash.initializer.InitStateHub
 import com.example.chat.ui.splash.initializer.PermissionHandler
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -32,6 +32,9 @@ class SplashActivity : AppCompatActivity() {
     lateinit var appInitializer: AppInitializer
 
     @Inject
+    lateinit var initStateHub: InitStateHub
+
+    @Inject
     lateinit var permissionHandler: PermissionHandler
 
     // 用于确保只导航一次，防止重复导航
@@ -46,9 +49,39 @@ class SplashActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 设置状态栏为透明背景 + 白色图标
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+
         setContentView(R.layout.activity_splash)
 
-        // 记录开始时间，确保动画至少显示一段时间
+        // 确保状态栏图标为白色（深色状态栏）
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(
+                0,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = window.decorView.systemUiVisibility
+            window.decorView.systemUiVisibility = flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
+
+        // 检测 Activity 重建（热启动场景）
+        val isActivityRecreated = savedInstanceState != null
+        val activityHash = this.hashCode()
+
+        // 检测启动模式
+        val launchMode = if (initStateHub.isAppInitialized()) {
+            InitStateHub.LaunchMode.HOT_START
+        } else {
+            InitStateHub.LaunchMode.COLD_START
+        }
+        initStateHub.setLaunchMode(launchMode)
+        Log.i(TAG, "Launch mode: $launchMode, activityHash: $activityHash, isActivityRecreated: $isActivityRecreated")
+
+        // 记录开始时间
         val startTime = System.currentTimeMillis()
 
         // 启动初始化任务
@@ -57,6 +90,7 @@ class SplashActivity : AppCompatActivity() {
                 val result = appInitializer.initialize(
                     context = this@SplashActivity,
                     startTime = startTime,
+                    activityHash = activityHash,
                     onLocationPermissionRequest = {
                         requestLocationPermission()
                     }
@@ -99,17 +133,21 @@ class SplashActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        permissionHandler.handlePermissionResult(
+        // 处理结果并继续下一个权限请求
+        permissionHandler.handlePermissionResultAndContinue(
+            context = this,
             requestCode = requestCode,
-            grantResults = grantResults,
-            onLocationGranted = {
-                // 权限授予成功，由 AppInitializer 内部处理定位
-                Log.d(TAG, "Location permission granted")
-            },
-            onLocationDenied = {
-                Log.w(TAG, "Location permission denied")
-            }
+            grantResults = grantResults
         )
+    }
+
+    /**
+     * 从设置页返回时检查权限状态并继续
+     */
+    override fun onResume() {
+        super.onResume()
+        // 检查设置页权限结果并继续下一个权限请求
+        permissionHandler.checkSettingsResultAndContinue(this)
     }
 
     /**
@@ -136,6 +174,9 @@ class SplashActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         dismissPermissionDialog()
+
+        // 取消当前权限请求会话，防止 Activity 销毁后 Deferred 永不完成
+        permissionHandler.cancelCurrentSession()
         permissionHandler.cleanup()
     }
 }

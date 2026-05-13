@@ -18,6 +18,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +33,7 @@ import javax.inject.Singleton
 @Singleton
 class AppInitializer @Inject constructor(
     private val contactCache: ContactCache,
+    private val initStateHub: InitStateHub,
     private val locationInitializer: LocationInitializer,
     private val mcpInitializer: MCPInitializer,
     private val memoryPreloader: MemoryPreloader,
@@ -41,8 +43,9 @@ class AppInitializer @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AppInitializer"
-        private const val MAX_WAIT_TIME_MS = 8000L // 最大等待时间8秒
-        private const val MIN_DISPLAY_TIME_MS = 1500L // 最小显示时间1.5秒
+        private const val MAX_WAIT_TIME_MS = 5000L // 最大等待时间5秒
+        private const val MIN_DISPLAY_TIME_MS = 500L // 最小显示时间0.5秒
+        private const val PERMISSION_WAIT_TIMEOUT_MS = 30000L // 权限授权等待时间30秒（多个权限）
     }
 
     /**
@@ -56,20 +59,39 @@ class AppInitializer @Inject constructor(
 
     /**
      * 执行所有初始化任务
+     * @param context Context
+     * @param startTime 启动时间戳
+     * @param activityHash Activity 的 hashCode，用于生命周期追踪
+     * @param onLocationPermissionRequest 定位权限请求回调
      * @return 初始化结果
      */
     suspend fun initialize(
         context: Context,
         startTime: Long,
+        activityHash: Int,
         onLocationPermissionRequest: () -> Unit
     ): InitResult = coroutineScope {
+
+        // === 幂等性检查 ===
+        if (!initStateHub.shouldInitialize()) {
+            Log.i(TAG, "App already initialized or initializing, skip")
+            return@coroutineScope InitResult(
+                success = true,
+                durationMs = System.currentTimeMillis() - startTime,
+                errors = emptyList()
+            )
+        }
+
+        initStateHub.markInitializationStarted()
         val errors = mutableListOf<String>()
 
         try {
-            // 先检查并请求特殊权限（阻塞式）
-            checkAndRequestSpecialPermissionsBlocking(context, onLocationPermissionRequest)
+            // 权限检查（非阻塞，但缺失权限时等待3秒）
+            val permissionJob = async(Dispatchers.Main) {
+                checkAndRequestPermissionsAsync(context, activityHash, onLocationPermissionRequest)
+            }
 
-            // 并行执行所有初始化任务
+            // 并行执行所有初始化任务（不等待定位完成）
             val deferredTasks = mutableListOf<kotlinx.coroutines.Deferred<*>>()
 
             // 任务1：预加载联系人列表
@@ -105,20 +127,18 @@ class AppInitializer @Inject constructor(
                 })
             }
 
-            // 任务4：定位（如果有权限且缓存无效）
-            val hasLocationPermission = permissionHandler.hasLocationPermission(context)
-            if (hasLocationPermission) {
-                deferredTasks.add(async(Dispatchers.IO) {
-                    try {
+            // 任务4：定位（完全后台，不阻塞启动）
+            async(Dispatchers.IO) {
+                try {
+                    if (permissionHandler.hasLocationPermission(context)) {
                         locationInitializer.initialize(context)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "定位初始化失败: ${e.message}")
-                        errors.add("定位初始化失败")
                     }
-                })
+                } catch (e: Exception) {
+                    Log.e(TAG, "定位初始化失败: ${e.message}")
+                }
             }
 
-            // 任务5：预加载短期记忆到内存（避免后续频繁IO）
+            // 任务5：预加载短期记忆到内存
             deferredTasks.add(async(Dispatchers.IO) {
                 try {
                     val loadedCount = memoryPreloader.preloadAllSessions()
@@ -145,12 +165,15 @@ class AppInitializer @Inject constructor(
                 }
             })
 
-            // 等待所有任务完成，设置超时保护
+            // 等待核心任务完成（不含定位），设置超时保护
             kotlinx.coroutines.withTimeoutOrNull(MAX_WAIT_TIME_MS) {
                 deferredTasks.awaitAll()
             }
 
-            // 确保动画至少显示最小时间
+            // 等待权限检查完成
+            permissionJob.await()
+
+            // 确保最小显示时间
             val elapsed = System.currentTimeMillis() - startTime
             if (elapsed < MIN_DISPLAY_TIME_MS) {
                 delay(MIN_DISPLAY_TIME_MS - elapsed)
@@ -166,6 +189,10 @@ class AppInitializer @Inject constructor(
             }
 
             val durationMs = System.currentTimeMillis() - startTime
+
+            // 标记初始化完成
+            initStateHub.markInitializationComplete(errors.isEmpty(), errors)
+
             InitResult(
                 success = errors.isEmpty(),
                 durationMs = durationMs,
@@ -173,6 +200,10 @@ class AppInitializer @Inject constructor(
             )
         } catch (e: Exception) {
             Log.e(TAG, "初始化任务异常: ${e.message}")
+
+            // 标记初始化失败
+            initStateHub.markInitializationComplete(false, listOf(e.message ?: "Unknown error"))
+
             InitResult(
                 success = false,
                 durationMs = System.currentTimeMillis() - startTime,
@@ -182,43 +213,22 @@ class AppInitializer @Inject constructor(
     }
 
     /**
-     * 检查并请求特殊权限（阻塞式）
+     * 异步检查并请求权限（合并显示）
+     * 缺失权限时等待用户授权（最多30秒）
      */
-    private suspend fun checkAndRequestSpecialPermissionsBlocking(
+    private suspend fun checkAndRequestPermissionsAsync(
         context: Context,
+        activityHash: Int,
         onLocationPermissionRequest: () -> Unit
     ) {
-        // 等待 Activity 完全显示
-        delay(500)
-
-        // 检查健身运动权限 (Android 10+) - 阻塞式
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (!permissionHandler.hasActivityRecognitionPermission(context)) {
-                Log.w(TAG, "健身运动权限未授权，显示请求对话框")
-                val granted = permissionHandler.showActivityRecognitionPermissionDialogBlocking(
-                    context = context,
-                    onRequestPermission = {
-                        // 权限请求由 Activity 处理
-                    }
-                )
-                Log.d(TAG, "健身运动权限请求结果: $granted")
-            }
+        // 使用合并的权限请求对话框
+        withTimeoutOrNull(PERMISSION_WAIT_TIMEOUT_MS) {
+            permissionHandler.showCombinedPermissionDialogBlocking(
+                context = context,
+                activityHash = activityHash,
+                onLocationPermissionRequest = onLocationPermissionRequest
+            )
         }
-
-        // 检查精确闹钟权限 (Android 12+) - 非阻塞
-        if (!permissionHandler.hasExactAlarmPermission(context)) {
-            Log.w(TAG, "精确闹钟权限未授权")
-        }
-
-        // 检查悬浮窗权限 - 非阻塞
-        if (!permissionHandler.hasOverlayPermission(context)) {
-            Log.w(TAG, "悬浮窗权限未授权")
-        }
-
-        // 检查定位权限
-        if (!permissionHandler.hasLocationPermission(context)) {
-            Log.w(TAG, "定位权限未授权，请求权限")
-            onLocationPermissionRequest()
-        }
+        Log.d(TAG, "权限请求流程完成")
     }
 }
