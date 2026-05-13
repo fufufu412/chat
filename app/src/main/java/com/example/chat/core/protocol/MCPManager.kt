@@ -141,12 +141,7 @@ class MCPManager @Inject constructor(
                             addProperty("version", "1.0.0")
                         })
                         // 客户端能力声明（必需）
-                        add("capabilities", JsonObject().apply {
-                            // 声明支持的 MCP Apps 扩展
-                            add("extensions", JsonObject().apply {
-                                addProperty("io.modelcontextprotocol/ui", true)
-                            })
-                        })
+                        add("capabilities", JsonObject())
                     }
                 )
 
@@ -734,12 +729,7 @@ class MCPManager @Inject constructor(
                             addProperty("version", "1.0.0")
                         })
                         // 客户端能力声明（必需）
-                        add("capabilities", JsonObject().apply {
-                            // 声明支持的 MCP Apps 扩展
-                            add("extensions", JsonObject().apply {
-                                addProperty("io.modelcontextprotocol/ui", true)
-                            })
-                        })
+                        add("capabilities", JsonObject())
                     }
                 )
 
