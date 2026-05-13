@@ -7,13 +7,14 @@ import com.google.gson.JsonObject
  * MCP Apps JSON-RPC 消息定义
  *
  * 通信协议：
- * - Guest -> Host: tools/call, ui/message, ui/open-link, notifications/message
+ * - Guest -> Host: app/ready, tools/call, ui/message, ui/open-link, notifications/message
  * - Host -> Guest: ui/notifications/tool-input, ui/notifications/tool-result, ui/resource-teardown
  */
 object MCPAppsProtocol {
 
     // ============ Guest -> Host 方法 ============
 
+    const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互
     const val METHOD_TOOLS_CALL = "tools/call"
     const val METHOD_UI_MESSAGE = "ui/message"
     const val METHOD_UI_OPEN_LINK = "ui/open-link"

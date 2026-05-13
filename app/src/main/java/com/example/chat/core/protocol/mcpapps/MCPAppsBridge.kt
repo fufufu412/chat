@@ -62,12 +62,26 @@ class MCPAppsBridge(
      */
     private fun handleRequest(request: MCPAppsRequest) {
         when (request.method) {
+            MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
             MCPAppsProtocol.METHOD_TOOLS_CALL -> handleToolsCall(request)
             MCPAppsProtocol.METHOD_UI_MESSAGE -> handleUIMessage(request)
             MCPAppsProtocol.METHOD_UI_OPEN_LINK -> handleOpenLink(request)
             MCPAppsProtocol.METHOD_NOTIFICATIONS_MESSAGE -> handleNotification(request)
             else -> sendError(request.id, -32601, "Method not found: ${request.method}")
         }
+    }
+
+    /**
+     * 处理 app/ready 请求
+     * 应用初始化完成，准备进行交互
+     */
+    private fun handleAppReady(request: MCPAppsRequest) {
+        Log.d(TAG, "App ready signal received")
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf("acknowledged" to true)
+        )
+        sendResponse(response)
     }
 
     /**

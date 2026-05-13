@@ -18,7 +18,10 @@ data class MCPServerConfig(
 
     // 连接状态字段
     val lastConnectSuccess: Boolean = true,  // 上次连接是否成功
-    val lastConnectTime: Long? = null        // 上次连接时间戳
+    val lastConnectTime: Long? = null,        // 上次连接时间戳
+
+    // 服务器能力声明
+    val capabilities: ServerCapabilities? = null
 )
 
 /**
@@ -150,4 +153,43 @@ data class UIResource(
     val mimeType: String,  // "text/html;profile=mcp-app"
     val text: String? = null,  // HTML content (if encoding is text)
     val blob: String? = null   // Base64 encoded content (if encoding is base64)
+)
+
+/**
+ * Server capabilities from initialize response
+ */
+data class ServerCapabilities(
+    val tools: ToolsCapability? = null,
+    val resources: ResourcesCapability? = null,
+    val prompts: PromptsCapability? = null,
+    val logging: LoggingCapability? = null
+)
+
+/**
+ * Tools capability
+ */
+data class ToolsCapability(
+    val listChanged: Boolean = false
+)
+
+/**
+ * Resources capability
+ */
+data class ResourcesCapability(
+    val subscribe: Boolean = false,
+    val listChanged: Boolean = false
+)
+
+/**
+ * Prompts capability
+ */
+data class PromptsCapability(
+    val listChanged: Boolean = false
+)
+
+/**
+ * Logging capability
+ */
+class LoggingCapability(
+    // No specific fields for logging capability
 )

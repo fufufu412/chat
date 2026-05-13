@@ -1,5 +1,6 @@
 package com.example.chat.core.protocol
 
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import io.ktor.client.statement.*
@@ -33,12 +34,16 @@ class MCPManager @Inject constructor(
     private val transports = ConcurrentHashMap<String, MCPTransport>()
     private val serverMessageFlows = ConcurrentHashMap<String, SharedFlow<String>>()
 
+    // 服务器能力缓存
+    private val serverCapabilities = ConcurrentHashMap<String, ServerCapabilities>()
+
     // 本地工具调用处理器 (用于本地MCP服务器如Android工具)
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
+        private const val TAG = "MCPManager"
         private const val RECONNECT_DELAY_MS = 5_000L      // 5s reconnect delay
         private const val MAX_RECONNECT_ATTEMPTS = 3
     }
@@ -196,6 +201,16 @@ class MCPManager @Inject constructor(
                     }
                 }
 
+                // Step 3.5: Parse server capabilities from init response
+                val initBody = initResponse.bodyAsText()
+                if (initBody.isNotBlank()) {
+                    val capabilities = parseServerCapabilities(initBody)
+                    if (capabilities != null) {
+                        serverCapabilities[serverId] = capabilities
+                        Log.d(TAG, "Server $serverId capabilities: tools=${capabilities.tools != null}, resources=${capabilities.resources != null}")
+                    }
+                }
+
                 // Step 4: Send initialized notification (after successful init)
                 sendNotification(transport, MCPRequest(
                     jsonrpc = "2.0",
@@ -239,6 +254,16 @@ class MCPManager @Inject constructor(
         transport: MCPTransport,
         response: HttpResponse
     ): ConnectionResult {
+        // Parse server capabilities from init response
+        val initBody = response.bodyAsText()
+        if (initBody.isNotBlank()) {
+            val capabilities = parseServerCapabilities(initBody)
+            if (capabilities != null) {
+                serverCapabilities[serverId] = capabilities
+                Log.d(TAG, "Server $serverId capabilities (legacy): tools=${capabilities.tools != null}, resources=${capabilities.resources != null}")
+            }
+        }
+
         // Send initialized notification
         sendNotification(transport, MCPRequest(
             jsonrpc = "2.0",
@@ -363,6 +388,7 @@ class MCPManager @Inject constructor(
     fun disconnectServer(serverId: String) {
         transports.remove(serverId)?.close()
         serverMessageFlows.remove(serverId)
+        serverCapabilities.remove(serverId)  // 清除能力缓存
         _connectionStates.value = _connectionStates.value - serverId
         updateAvailableTools()
     }
@@ -371,6 +397,7 @@ class MCPManager @Inject constructor(
         transports.forEach { (_, transport) -> transport.close() }
         transports.clear()
         serverMessageFlows.clear()
+        serverCapabilities.clear()  // 清除所有能力缓存
         _connectionStates.value = emptyMap()
         updateAvailableTools()
     }
@@ -751,16 +778,88 @@ class MCPManager @Inject constructor(
 
     /**
      * Fetch UI resource from MCP server
+     *
+     * 对于无状态 MCP 服务器，需要在同一请求中完成初始化和资源读取。
+     * 使用 JSON-RPC 批量请求或顺序请求。
+     *
      * @param serverId MCP server ID
      * @param uri UI resource URI (e.g., ui://server-id/resource-id)
      * @return UIResource or null if failed
      */
     suspend fun fetchUIResource(serverId: String, uri: String): UIResource? {
-        val transport = transports[serverId] ?: return null
+        val server = _servers.value.find { it.id == serverId }
+        if (server == null) {
+            Log.e(TAG, "fetchUIResource: Server $serverId not found")
+            return null
+        }
 
+        // 创建临时传输进行请求（无状态模式需要每次都初始化）
         return withContext(Dispatchers.IO) {
+            var transport: MCPTransport? = null
             try {
-                val request = MCPRequest(
+                // 创建新的传输
+                transport = when (server.transportType) {
+                    TransportType.HTTP_STREAMABLE -> StreamableHTTPTransport(server.url, authToken = server.authToken)
+                    TransportType.HTTP_SSE -> LegacySSETransport(server.url, authToken = server.authToken)
+                    TransportType.STDIO -> return@withContext null
+                }
+
+                val protocolVersion = when (server.transportType) {
+                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
+                    TransportType.HTTP_SSE -> "2024-11-05"
+                    TransportType.STDIO -> "2025-03-26"
+                }
+
+                // 对于 Legacy SSE，需要先启动 SSE 流
+                if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
+                    transport.startSSEStream { }
+                    val endpointReceived = transport.waitForEndpoint()
+                    if (!endpointReceived) {
+                        Log.e(TAG, "fetchUIResource: Failed to receive endpoint from SSE")
+                        return@withContext null
+                    }
+                }
+
+                // Step 1: 发送初始化请求
+                val initRequest = MCPRequest(
+                    jsonrpc = "2.0",
+                    id = generateId(),
+                    method = "initialize",
+                    params = JsonObject().apply {
+                        addProperty("protocolVersion", protocolVersion)
+                        add("clientInfo", JsonObject().apply {
+                            addProperty("name", "ai-chat-android")
+                            addProperty("version", "1.0.0")
+                        })
+                    }
+                )
+
+                val initResponse = sendRequest(transport, initRequest)
+                if (initResponse.status.value >= 400) {
+                    Log.e(TAG, "fetchUIResource: Init failed with HTTP ${initResponse.status.value}")
+                    return@withContext null
+                }
+
+                // 解析初始化响应中的能力
+                val initBody = initResponse.bodyAsText()
+                if (initBody.isNotBlank()) {
+                    val capabilities = parseServerCapabilities(initBody)
+                    if (capabilities?.resources == null) {
+                        Log.e(TAG, "fetchUIResource: Server does not support resources capability")
+                        return@withContext null
+                    }
+                }
+
+                // Step 2: 发送 initialized 通知
+                sendNotification(transport, MCPRequest(
+                    jsonrpc = "2.0",
+                    id = null,
+                    method = "notifications/initialized",
+                    params = null
+                ))
+
+                // Step 3: 发送 resources/read 请求
+                val resourceRequest = MCPRequest(
                     jsonrpc = "2.0",
                     id = generateId(),
                     method = "resources/read",
@@ -769,7 +868,7 @@ class MCPManager @Inject constructor(
                     }
                 )
 
-                val response = sendRequest(transport, request)
+                val response = sendRequest(transport, resourceRequest)
                 val body = response.bodyAsText()
 
                 if (body.isBlank()) return@withContext null
@@ -778,7 +877,7 @@ class MCPManager @Inject constructor(
                 val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
 
                 if (mcpResponse.error != null) {
-                    android.util.Log.e("MCPManager", "fetchUIResource error: ${mcpResponse.error.message}")
+                    Log.e(TAG, "fetchUIResource error: code=${mcpResponse.error.code}, message=${mcpResponse.error.message}")
                     return@withContext null
                 }
 
@@ -796,10 +895,68 @@ class MCPManager @Inject constructor(
                     blob = contentObj.get("blob")?.asString
                 )
             } catch (e: Exception) {
-                android.util.Log.e("MCPManager", "fetchUIResource failed", e)
+                Log.e(TAG, "fetchUIResource failed", e)
                 null
+            } finally {
+                transport?.close()
             }
         }
+    }
+
+    /**
+     * Parse server capabilities from initialize response
+     */
+    private fun parseServerCapabilities(responseBody: String): ServerCapabilities? {
+        return try {
+            val jsonBody = parseSSEJSON(responseBody)
+            val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
+            val result = mcpResponse.result ?: return null
+
+            val capabilitiesObj = result.getAsJsonObject("capabilities") ?: return null
+
+            val toolsCap = capabilitiesObj.getAsJsonObject("tools")?.let {
+                ToolsCapability(listChanged = it.get("listChanged")?.asBoolean ?: false)
+            }
+
+            val resourcesCap = capabilitiesObj.getAsJsonObject("resources")?.let {
+                ResourcesCapability(
+                    subscribe = it.get("subscribe")?.asBoolean ?: false,
+                    listChanged = it.get("listChanged")?.asBoolean ?: false
+                )
+            }
+
+            val promptsCap = capabilitiesObj.getAsJsonObject("prompts")?.let {
+                PromptsCapability(listChanged = it.get("listChanged")?.asBoolean ?: false)
+            }
+
+            val loggingCap = capabilitiesObj.getAsJsonObject("logging")?.let {
+                LoggingCapability()
+            }
+
+            ServerCapabilities(
+                tools = toolsCap,
+                resources = resourcesCap,
+                prompts = promptsCap,
+                logging = loggingCap
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to parse server capabilities", e)
+            null
+        }
+    }
+
+    /**
+     * Get server capabilities
+     */
+    fun getServerCapabilities(serverId: String): ServerCapabilities? {
+        return serverCapabilities[serverId]
+    }
+
+    /**
+     * Check if server supports resources
+     */
+    fun supportsResources(serverId: String): Boolean {
+        return serverCapabilities[serverId]?.resources != null
     }
 
     /**
