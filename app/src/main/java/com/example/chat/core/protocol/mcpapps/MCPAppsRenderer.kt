@@ -459,6 +459,9 @@ class MCPAppsRenderer(
         }
     }
 
+    // 记录上次设置的高度，用于防抖
+    private val lastSetHeights = mutableMapOf<String, Int>()
+
     /**
      * 调整 WebView 高度以适应内容
      */
@@ -475,21 +478,35 @@ class MCPAppsRenderer(
         // 检查是否需要调整（避免不必要的布局更新和无限循环）
         val currentHeight = webView.layoutParams.height
 
-        // 添加容差：只有当高度变化超过 50 像素时才调整，避免来回抖动
-        if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < 50) {
+        // 使用百分比容差：高度变化超过 10% 才调整
+        val tolerance = if (currentHeight > 0) {
+            (currentHeight * 0.1).toInt().coerceAtLeast(80)  // 至少 80 像素容差
+        } else {
+            80
+        }
+
+        if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < tolerance) {
+            return
+        }
+
+        // 防抖：检查是否与上次设置的高度相同
+        val webViewId = webView.hashCode().toString()
+        val lastHeight = lastSetHeights[webViewId]
+        if (lastHeight != null && kotlin.math.abs(lastHeight - finalHeight) < tolerance) {
             return
         }
 
         webView.post {
             // 再次检查（可能在 post 期间已变化）
             val currentHeightInPost = webView.layoutParams.height
-            if (currentHeightInPost > 0 && kotlin.math.abs(currentHeightInPost - finalHeight) < 50) {
+            if (currentHeightInPost > 0 && kotlin.math.abs(currentHeightInPost - finalHeight) < tolerance) {
                 return@post
             }
 
             webView.layoutParams = webView.layoutParams.apply {
                 this.height = finalHeight
             }
+            lastSetHeights[webViewId] = finalHeight
             Log.d(TAG, "Adjusted WebView height: content=${contentWidth}x${contentHeight}, view=$viewWidth, final height=$finalHeight")
         }
     }
