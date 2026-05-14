@@ -212,6 +212,10 @@ class MCPAppsRenderer(
             onSizeChanged = { contentWidth, contentHeight ->
                 // 根据内容尺寸调整 WebView 高度
                 adjustWebViewHeight(webView, contentWidth, contentHeight)
+            },
+            onInitialized = {
+                // WebView 初始化完成，发送缓存的工具结果
+                sendPendingToolResult(serverId)
             }
         )
 
@@ -760,14 +764,20 @@ class MCPAppsRenderer(
 
     private val rendererGson = Gson()
 
+    // 缓存待发送的工具结果（按 serverId 缓存）
+    // 当 WebView 还未创建时，缓存结果；WebView 初始化后发送
+    private val pendingToolResults = mutableMapOf<String, Map<String, Any?>>()
+
     /**
      * 通知 WebView 工具开始执行
      * @param serverId MCP 服务器 ID
      * @param arguments 工具调用参数
      */
     fun notifyToolInput(serverId: String, arguments: Map<String, Any?>) {
-        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}")
-        activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${activeWebViews.size}")
+        val matchingViews = activeWebViews.filter { it.serverId == serverId }
+        Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
+        matchingViews.forEach { info ->
             info.bridge.notifyToolInput(arguments)
         }
     }
@@ -778,7 +788,7 @@ class MCPAppsRenderer(
      * @param invokeResult MCP 工具执行结果
      */
     fun notifyToolResult(serverId: String, invokeResult: InvokeResult) {
-        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}")
+        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}, activeWebViews=${activeWebViews.size}")
 
         // 构建 CallToolResult 格式
         val callToolResult: Map<String, Any?> = if (invokeResult.success) {
@@ -801,8 +811,31 @@ class MCPAppsRenderer(
             )
         }
 
-        activeWebViews.filter { it.serverId == serverId }.forEach { info ->
-            info.bridge.notifyToolResult(callToolResult)
+        val matchingViews = activeWebViews.filter { it.serverId == serverId }
+        Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
+
+        if (matchingViews.isEmpty()) {
+            // WebView 还未创建，缓存结果
+            Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
+            pendingToolResults[serverId] = callToolResult
+        } else {
+            matchingViews.forEach { info ->
+                info.bridge.notifyToolResult(callToolResult)
+            }
+        }
+    }
+
+    /**
+     * 发送缓存的工具结果到 WebView（在 WebView 初始化后调用）
+     * @param serverId MCP 服务器 ID
+     */
+    fun sendPendingToolResult(serverId: String) {
+        val pending = pendingToolResults.remove(serverId)
+        if (pending != null) {
+            Log.d(TAG, "sendPendingToolResult: sending cached result for serverId=$serverId")
+            activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+                info.bridge.notifyToolResult(pending)
+            }
         }
     }
 }

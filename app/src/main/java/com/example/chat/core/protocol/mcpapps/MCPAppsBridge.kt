@@ -25,7 +25,8 @@ class MCPAppsBridge(
     private val onResponse: (String) -> Unit,
     private val onOpenLink: (String) -> Unit,
     private val onUIMessage: (String, Map<String, Any?>?) -> Unit,
-    private val onSizeChanged: ((Int, Int) -> Unit)? = null
+    private val onSizeChanged: ((Int, Int) -> Unit)? = null,
+    private val onInitialized: (() -> Unit)? = null
 ) {
     companion object {
         private const val TAG = "MCPAppsBridge"
@@ -192,6 +193,8 @@ class MCPAppsBridge(
     private fun handleUINotificationsInitialized(request: MCPAppsRequest) {
         Log.d(TAG, "UI notifications/initialized received: ${request.params}")
         // 这是一个通知，不需要发送响应
+        // 通知 Host WebView 初始化完成，可以发送缓存的工具结果
+        onInitialized?.invoke()
     }
 
     /**
