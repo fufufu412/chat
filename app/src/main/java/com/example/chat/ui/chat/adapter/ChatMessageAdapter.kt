@@ -28,6 +28,7 @@ import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
 import com.example.chat.ui.chat.VoiceCallMetadata
+import com.example.chat.ui.components.MCPAppFullscreenDialog
 import com.example.chat.ui.chat.VoiceCallStatus
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -1197,8 +1198,7 @@ class ChatMessageAdapter(
             webView = mcpAppsRenderer.createEmbeddedWebView(
                 container = binding.webViewContainer,
                 serverId = serverId,
-                uiUri = uiUri,
-                height = 400
+                uiUri = uiUri
             )
 
             // 监听渲染状态
@@ -1207,7 +1207,15 @@ class ChatMessageAdapter(
 
             // 全屏按钮
             binding.btnFullscreen.setOnClickListener {
-                // TODO: 通过回调通知 Activity 打开全屏对话框
+                // 打开全屏对话框
+                val appName = message.content.takeIf { it.isNotBlank() } ?: message.mcpAppToolName ?: "Interactive App"
+                MCPAppFullscreenDialog.show(
+                    context = binding.root.context,
+                    appName = appName,
+                    serverId = serverId,
+                    uiUri = uiUri,
+                    mcpAppsRenderer = mcpAppsRenderer
+                )
             }
 
             // 重试按钮
@@ -1217,8 +1225,7 @@ class ChatMessageAdapter(
                 webView = mcpAppsRenderer.createEmbeddedWebView(
                     container = binding.webViewContainer,
                     serverId = serverId,
-                    uiUri = uiUri,
-                    height = 400
+                    uiUri = uiUri
                 )
             }
 

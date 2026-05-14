@@ -42,6 +42,14 @@ class MCPAppsBridge(
         Log.d(TAG, "Received from WebView: $json")
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
+            Log.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
+
+            // 检查 method 是否为 null
+            if (request.method == null) {
+                Log.w(TAG, "Request method is null, skipping")
+                return
+            }
+
             handleRequest(request)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse request", e)
@@ -61,14 +69,146 @@ class MCPAppsBridge(
      * 处理 JSON-RPC 请求
      */
     private fun handleRequest(request: MCPAppsRequest) {
+        Log.d(TAG, "Handling request: method=${request.method}")
         when (request.method) {
-            MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
+            // SDK 标准方法
+            MCPAppsProtocol.METHOD_UI_INITIALIZE -> handleUIInitialize(request)
             MCPAppsProtocol.METHOD_TOOLS_CALL -> handleToolsCall(request)
             MCPAppsProtocol.METHOD_UI_MESSAGE -> handleUIMessage(request)
             MCPAppsProtocol.METHOD_UI_OPEN_LINK -> handleOpenLink(request)
+            MCPAppsProtocol.METHOD_UI_REQUEST_DISPLAY_MODE -> handleRequestDisplayMode(request)
+            MCPAppsProtocol.METHOD_UI_DOWNLOAD_FILE -> handleDownloadFile(request)
+            MCPAppsProtocol.METHOD_UI_UPDATE_MODEL_CONTEXT -> handleUpdateModelContext(request)
             MCPAppsProtocol.METHOD_NOTIFICATIONS_MESSAGE -> handleNotification(request)
+
+            // SDK 通知方法（无需响应）
+            MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_INITIALIZED -> handleUINotificationsInitialized(request)
+            MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SIZE_CHANGED -> handleUINotificationsSizeChanged(request)
+            MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SANDBOX_READY -> handleUINotificationsSandboxReady(request)
+
+            // 兼容旧方法名
+            MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
+
             else -> sendError(request.id, -32601, "Method not found: ${request.method}")
         }
+    }
+
+    /**
+     * 处理 ui/initialize 请求
+     * SDK 初始化 UI，返回 Host 能力
+     */
+    private fun handleUIInitialize(request: MCPAppsRequest) {
+        Log.d(TAG, "UI initialize request received")
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf(
+                "protocolVersion" to "2026-01-26",
+                "hostInfo" to mapOf(
+                    "name" to "ai-chat-android",
+                    "version" to "1.0.0"
+                ),
+                "hostCapabilities" to mapOf(
+                    "tools" to mapOf("listChanged" to true),
+                    "resources" to mapOf("subscribe" to false, "listChanged" to true),
+                    "prompts" to mapOf("listChanged" to false)
+                ),
+                "hostContext" to mapOf(
+                    "safeAreaInsets" to mapOf(
+                        "top" to 0,
+                        "right" to 0,
+                        "bottom" to 0,
+                        "left" to 0
+                    ),
+                    "colorScheme" to "dark",
+                    "displayMode" to "inline"
+                )
+            )
+        )
+        sendResponse(response)
+
+        // 发送初始化完成通知（通过 mainHandler 确保在主线程执行）
+        mainHandler.post {
+            val notification = mapOf(
+                "jsonrpc" to "2.0",
+                "method" to MCPAppsProtocol.METHOD_UI_INITIALIZED,
+                "params" to mapOf("initialized" to true)
+            )
+            onResponse(gson.toJson(notification))
+        }
+    }
+
+    /**
+     * 处理 ui/request-display-mode 请求
+     * 请求特定的显示模式
+     */
+    private fun handleRequestDisplayMode(request: MCPAppsRequest) {
+        val params = request.params ?: run {
+            sendError(request.id, -32602, "Invalid params: missing params")
+            return
+        }
+
+        val mode = params["mode"] as? String ?: "app"
+        Log.d(TAG, "Request display mode: $mode")
+
+        // 返回实际设置的显示模式
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf("mode" to mode)
+        )
+        sendResponse(response)
+    }
+
+    /**
+     * 处理 ui/download-file 请求
+     * 下载文件（暂不支持）
+     */
+    private fun handleDownloadFile(request: MCPAppsRequest) {
+        Log.d(TAG, "Download file request received - not supported")
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf("success" to false, "error" to "Download not supported")
+        )
+        sendResponse(response)
+    }
+
+    /**
+     * 处理 ui/update-model-context 请求
+     * 更新模型上下文（暂不处理）
+     */
+    private fun handleUpdateModelContext(request: MCPAppsRequest) {
+        Log.d(TAG, "Update model context request received")
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf("updated" to true)
+        )
+        sendResponse(response)
+    }
+
+    /**
+     * 处理 ui/notifications/initialized 通知
+     * SDK 发送的初始化完成通知，无需响应
+     */
+    private fun handleUINotificationsInitialized(request: MCPAppsRequest) {
+        Log.d(TAG, "UI notifications/initialized received: ${request.params}")
+        // 这是一个通知，不需要发送响应
+    }
+
+    /**
+     * 处理 ui/notifications/size-changed 通知
+     * UI 尺寸变化通知，无需响应
+     */
+    private fun handleUINotificationsSizeChanged(request: MCPAppsRequest) {
+        Log.d(TAG, "UI notifications/size-changed received: ${request.params}")
+        // 这是一个通知，不需要发送响应
+    }
+
+    /**
+     * 处理 ui/notifications/sandbox-resource-ready 通知
+     * 沙箱资源就绪通知，无需响应
+     */
+    private fun handleUINotificationsSandboxReady(request: MCPAppsRequest) {
+        Log.d(TAG, "UI notifications/sandbox-resource-ready received: ${request.params}")
+        // 这是一个通知，不需要发送响应
     }
 
     /**

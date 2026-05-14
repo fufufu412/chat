@@ -5,15 +5,15 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="4dp">
 
     <!-- 时间戳 - 居中，现代胶囊样式 -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="6dp"
+        android:layout_marginBottom="4dp"
         android:background="@drawable/bg_timestamp"
         android:fontFamily="sans-serif-medium"
         android:paddingHorizontal="12dp"
@@ -30,34 +30,36 @@
     <!-- Bot 头像容器 -->
     <FrameLayout
         android:id="@+id/avatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginTop="8dp"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginTop="4dp"
         android:background="@drawable/miku_avatar_modern"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <ImageView
             android:id="@+id/imageAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:layout_gravity="center"
             android:scaleType="centerCrop"
             android:src="@drawable/icon"
             tools:ignore="ContentDescription" />
     </FrameLayout>
 
-    <!-- MCP App 容器 -->
-    <androidx.cardview.widget.CardView
+    <!-- MCP App 容器 - Chrome 浏览器风格 -->
+    <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardMCPApp"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="60dp"
-        app:cardBackgroundColor="@color/surface"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="2dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="40dp"
+        app:cardBackgroundColor="#FFFFFF"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="1dp"
+        app:strokeColor="#E0E0E0"
+        app:strokeWidth="0.5dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
         app:layout_constraintTop_toBottomOf="@id/textTime">
@@ -67,53 +69,72 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- 标题栏 -->
+            <!-- Chrome 风格标题栏 -->
             <LinearLayout
                 android:id="@+id/headerContainer"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@color/surface_variant"
+                android:layout_height="36dp"
+                android:background="#F5F5F5"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="12dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="8dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <ImageView
-                    android:id="@+id/imageAppIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_apps"
-                    app:tint="@color/primary" />
+                <!-- Chrome 风格窗口控制按钮 -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:background="@drawable/circle_red" />
+
+                    <View
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/circle_yellow" />
+
+                    <View
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/circle_green" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/textAppName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    tools:text="Interactive App" />
+                    android:textColor="#5F6368"
+                    android:textSize="12sp"
+                    tools:text="Tetris" />
 
                 <ImageButton
                     android:id="@+id/btnFullscreen"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/fullscreen"
                     android:src="@drawable/ic_fullscreen"
-                    app:tint="@color/text_secondary" />
+                    android:padding="4dp"
+                    app:tint="#5F6368" />
             </LinearLayout>
 
-            <!-- WebView 容器 -->
+            <!-- WebView 容器 - 自适应高度 -->
             <FrameLayout
                 android:id="@+id/webViewContainer"
                 android:layout_width="match_parent"
-                android:layout_height="400dp"
+                android:layout_height="wrap_content"
                 android:visibility="gone"
                 tools:visibility="visible" />
 
@@ -121,9 +142,9 @@
             <ProgressBar
                 android:id="@+id/progressBar"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="100dp"
                 android:layout_gravity="center"
-                android:padding="12dp" />
+                android:padding="24dp" />
 
             <!-- 错误容器 -->
             <LinearLayout
@@ -155,6 +176,6 @@
 
         </LinearLayout>
 
-    </androidx.cardview.widget.CardView>
+    </com.google.android.material.card.MaterialCardView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

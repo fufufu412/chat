@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MCP App 全屏 WebView 容器 ID -->
+    <item type="id" name="fullscreen_webview_container" />
+</resources>

@@ -14,17 +14,31 @@ object MCPAppsProtocol {
 
     // ============ Guest -> Host 方法 ============
 
-    const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互
+    // SDK 标准方法
+    const val METHOD_UI_INITIALIZE = "ui/initialize"  // UI 初始化
     const val METHOD_TOOLS_CALL = "tools/call"
     const val METHOD_UI_MESSAGE = "ui/message"
     const val METHOD_UI_OPEN_LINK = "ui/open-link"
+    const val METHOD_UI_REQUEST_DISPLAY_MODE = "ui/request-display-mode"  // 请求显示模式
+    const val METHOD_UI_DOWNLOAD_FILE = "ui/download-file"  // 下载文件
+    const val METHOD_UI_UPDATE_MODEL_CONTEXT = "ui/update-model-context"  // 更新模型上下文
     const val METHOD_NOTIFICATIONS_MESSAGE = "notifications/message"
+
+    // SDK 通知方法（Guest -> Host，无需响应）
+    const val METHOD_UI_NOTIFICATIONS_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知
+    const val METHOD_UI_NOTIFICATIONS_SIZE_CHANGED = "ui/notifications/size-changed"  // 尺寸变化通知
+    const val METHOD_UI_NOTIFICATIONS_SANDBOX_READY = "ui/notifications/sandbox-resource-ready"  // 沙箱就绪通知
+
+    // 兼容旧方法名
+    const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互（已废弃，保留兼容）
 
     // ============ Host -> Guest 方法 ============
 
     const val METHOD_UI_TOOL_INPUT = "ui/notifications/tool-input"
     const val METHOD_UI_TOOL_RESULT = "ui/notifications/tool-result"
     const val METHOD_UI_RESOURCE_TEARDOWN = "ui/resource-teardown"
+    const val METHOD_UI_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知
+    const val METHOD_UI_HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed"  // Host 上下文变化
 }
 
 /**

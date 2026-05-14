@@ -68,9 +68,42 @@ object MCPAppsConfig {
             (function() {
                 'use strict';
 
+                console.log('[MCP Apps] Runtime loading...');
+
+                // 消息转发：拦截 window.postMessage 并转发到 MCPAppsHost
+                // SDK 使用 window.postMessage 发送消息，我们需要转发到原生 Bridge
+                var originalPostMessage = window.postMessage;
+                window.postMessage = function(message, targetOrigin, transfer) {
+                    // 只转发请求消息（有 method 字段），不转发响应消息（有 error 或 result 字段）
+                    if (typeof message === 'object' && message.jsonrpc === '2.0' && message.method) {
+                        console.log('[MCP Apps] Forwarding request to host:', JSON.stringify(message));
+                        if (window.MCPAppsHost && window.MCPAppsHost.postMessage) {
+                            window.MCPAppsHost.postMessage(JSON.stringify(message));
+                        }
+                        return;
+                    }
+                    // 其他消息使用原始 postMessage
+                    if (originalPostMessage) {
+                        originalPostMessage.call(window, message, targetOrigin, transfer);
+                    }
+                };
+
+                // 监听来自 Host 的消息（响应和通知）
+                window.addEventListener('message', function(event) {
+                    // 只处理来自 Host 的消息
+                    if (event.data && typeof event.data === 'object' && event.data.jsonrpc === '2.0') {
+                        console.log('[MCP Apps] Received from host:', JSON.stringify(event.data));
+                        // 分发到等待的回调
+                        if (event.data.id && window.__mcpCallbacks && window.__mcpCallbacks[event.data.id]) {
+                            window.__mcpCallbacks[event.data.id](event.data);
+                            delete window.__mcpCallbacks[event.data.id];
+                        }
+                    }
+                });
+
                 // MCP Apps Runtime API
                 window.MCPApps = {
-                    _callbacks: new Map(),
+                    _callbacks: {},
                     _requestId: 0,
 
                     // 调用 MCP 工具
@@ -79,18 +112,15 @@ object MCPAppsConfig {
                         return new Promise(function(resolve, reject) {
                             var id = 'req-' + Date.now() + '-' + (++self._requestId);
 
-                            var callback = function(event) {
-                                if (event.data && event.data.id === id) {
-                                    window.removeEventListener('message', callback);
-                                    if (event.data.error) {
-                                        reject(new Error(event.data.error.message || 'Tool call failed'));
-                                    } else {
-                                        resolve(event.data.result);
-                                    }
+                            // 注册回调
+                            window.__mcpCallbacks = window.__mcpCallbacks || {};
+                            window.__mcpCallbacks[id] = function(response) {
+                                if (response.error) {
+                                    reject(new Error(response.error.message || 'Tool call failed'));
+                                } else {
+                                    resolve(response.result);
                                 }
                             };
-
-                            window.addEventListener('message', callback);
 
                             window.MCPAppsHost.postMessage(JSON.stringify({
                                 jsonrpc: '2.0',
@@ -101,8 +131,10 @@ object MCPAppsConfig {
 
                             // 30秒超时
                             setTimeout(function() {
-                                window.removeEventListener('message', callback);
-                                reject(new Error('Tool call timeout'));
+                                if (window.__mcpCallbacks[id]) {
+                                    delete window.__mcpCallbacks[id];
+                                    reject(new Error('Tool call timeout'));
+                                }
                             }, 30000);
                         });
                     },

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import androidx.core.net.toUri
 
 /**
  * MCP Apps 渲染管理器
@@ -81,7 +82,7 @@ class MCPAppsRenderer(
         serverId: String,
         uiUri: String,
         width: Int = FrameLayout.LayoutParams.MATCH_PARENT,
-        height: Int = 400
+        height: Int = FrameLayout.LayoutParams.WRAP_CONTENT
     ): WebView {
         // 内存优化：超过限制时销毁最旧的 WebView
         while (activeWebViews.size >= MAX_ACTIVE_WEBVIEWS) {
@@ -91,8 +92,15 @@ class MCPAppsRenderer(
         }
 
         val webViewId = UUID.randomUUID().toString()
+        val density = context.resources.displayMetrics.density
+
         val webView = WebView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(width, height)
+            // 设置初始高度为屏幕宽度
+            val screenWidth = context.resources.displayMetrics.widthPixels
+            val initialHeight = screenWidth
+
+            layoutParams = FrameLayout.LayoutParams(width, initialHeight)
+            Log.d(TAG, "Initial WebView height: ${initialHeight}px (screen width: ${screenWidth}px)")
         }
 
         val bridge = setupWebView(webView, serverId)
@@ -173,6 +181,44 @@ class MCPAppsRenderer(
                 super.onPageFinished(view, url)
                 Log.d(TAG, "Page finished loading: $url")
                 _renderState.value = RenderState.Loaded(url ?: "")
+
+                // 获取内容尺寸并调整 WebView 高度
+                view?.evaluateJavascript(
+                    "(function() { " +
+                    "var body = document.body, html = document.documentElement; " +
+                    "var width = Math.max(body.scrollWidth, body.offsetWidth, html.clientWidth, html.scrollWidth, html.offsetWidth); " +
+                    "var height = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight); " +
+                    "return width + ',' + height; " +
+                    "})();"
+                ) { result ->
+                    try {
+                        val parts = result.replace("\"", "").split(",")
+                        if (parts.size == 2) {
+                            val contentWidth = parts[0].toFloat()
+                            val contentHeight = parts[1].toFloat()
+
+                            if (contentWidth > 0 && contentHeight > 0) {
+                                // 获取 WebView 实际显示宽度
+                                val viewWidth = view.width
+                                // 根据宽度比例计算高度
+                                val scale = viewWidth.toFloat() / contentWidth
+                                val scaledHeight = (contentHeight * scale).toInt()
+
+                                // 加上一些 padding
+                                val finalHeight = scaledHeight + 20
+
+                                view.post {
+                                    view.layoutParams = view.layoutParams.apply {
+                                        this.height = finalHeight
+                                    }
+                                    Log.d(TAG, "Adjusted WebView: content=${contentWidth}x${contentHeight}, view=$viewWidth, scaled height=$finalHeight")
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to parse size: $result", e)
+                    }
+                }
             }
 
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
@@ -319,7 +365,7 @@ class MCPAppsRenderer(
      */
     private fun openExternalLink(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open link: $url", e)

@@ -265,29 +265,33 @@ class DefaultChatCoordinator @Inject constructor(
 
             when (response) {
                 is Response.TextResponse -> {
+                    // 使用统一的时间戳基准，确保消息顺序正确
+                    val baseTimestamp = System.currentTimeMillis()
+                    val sharedLogMessageId = messageId
+
                     // 检查是否有 MCP App 工具调用
-                    val mcpAppMessages = handleMCPAppToolCalls(response.toolCalls, messageId)
+                    val mcpAppMessages = handleMCPAppToolCalls(response.toolCalls, messageId, baseTimestamp)
                     if (mcpAppMessages.isNotEmpty()) {
                         Log.d(TAG, "Found ${mcpAppMessages.size} MCP App tool calls")
                         messages.addAll(mcpAppMessages)
-                    } else {
-                        // 常规文本消息处理
+                    }
+
+                    // 无论是否有 MCP App，都要处理文本内容
+                    if (response.text.isNotBlank()) {
                         val sentences = splitIntoSentences(response.text)
                         Log.d(TAG, "Split response into ${sentences.size} sentences")
 
-                        // 使用传入的 messageId 作为第一条消息的 ID，以便日志能正确关联
-                        // 所有消息共享同一个 logMessageId 用于日志查询
-                        val sharedLogMessageId = messageId
-                        // 每个句子递增时间戳，确保最后一句有最大的时间戳
-                        val baseTimestamp = System.currentTimeMillis()
+                        // 文本消息的时间戳在 MCP App 消息之后
+                        // MCP App 消息占用时间戳 0, 1, 2...，文本消息从 mcpAppMessages.size 开始
+                        val textStartIndex = mcpAppMessages.size
                         sentences.forEachIndexed { index, sentence ->
                             messages.add(
                                 ChatUiMessage(
-                                    id = if (index == 0) messageId else UUID.randomUUID().toString(),
+                                    id = if (index == 0 && mcpAppMessages.isEmpty()) messageId else UUID.randomUUID().toString(),
                                     sender = Sender.BOT,
                                     type = "TEXT",
                                     content = sentence,
-                                    timestamp = baseTimestamp + index,  // 递增时间戳
+                                    timestamp = baseTimestamp + textStartIndex + index,  // 文本消息在 MCP App 之后
                                     intent = response.metadata.intent,
                                     logMessageId = sharedLogMessageId
                                 )
@@ -572,16 +576,20 @@ class DefaultChatCoordinator @Inject constructor(
     /**
      * 处理 MCP App 工具调用
      * 检查工具是否有 UI 引用，如果有则创建 MCP_APP 消息
+     * @param toolCalls 工具调用列表
+     * @param messageId 消息ID用于日志关联
+     * @param baseTimestamp 基准时间戳，用于确保消息顺序正确
      */
     private fun handleMCPAppToolCalls(
         toolCalls: List<ResponseToolCall>?,
-        messageId: String
+        messageId: String,
+        baseTimestamp: Long
     ): List<ChatUiMessage> {
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
         val mcpAppMessages = mutableListOf<ChatUiMessage>()
 
-        for (toolCall in toolCalls) {
+        toolCalls.forEachIndexed { index, toolCall ->
             // 查找工具定义
             val tool = mcpManager.getToolByName(toolCall.name)
 
@@ -598,7 +606,7 @@ class DefaultChatCoordinator @Inject constructor(
                         sender = Sender.BOT,
                         type = "MCP_APP",
                         content = tool.description,
-                        timestamp = System.currentTimeMillis(),
+                        timestamp = baseTimestamp + index,  // MCP App 消息使用较小的时间戳
                         intent = null,
                         logMessageId = messageId,
                         mcpAppUri = uiUri,

@@ -860,9 +860,14 @@ class MCPManager @Inject constructor(
                     }
                 )
 
+                Log.d(TAG, "fetchUIResource: Sending init request to ${server.url}")
+                Log.d(TAG, "fetchUIResource: Init request body: ${gson.toJson(initRequest)}")
+
                 val initResponse = sendRequest(transport, initRequest)
+                Log.d(TAG, "fetchUIResource: Init response status: ${initResponse.status.value}")
                 if (initResponse.status.value >= 400) {
-                    Log.e(TAG, "fetchUIResource: Init failed with HTTP ${initResponse.status.value}")
+                    val errorBody = initResponse.bodyAsText()
+                    Log.e(TAG, "fetchUIResource: Init failed with HTTP ${initResponse.status.value}, body: $errorBody")
                     return@withContext null
                 }
 
