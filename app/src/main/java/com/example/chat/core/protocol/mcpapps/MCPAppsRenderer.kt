@@ -768,6 +768,9 @@ class MCPAppsRenderer(
     // 当 WebView 还未创建时，缓存结果；WebView 初始化后发送
     private val pendingToolResults = mutableMapOf<String, Map<String, Any?>>()
 
+    // 主线程 Handler
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
     /**
      * 通知 WebView 工具开始执行
      * @param serverId MCP 服务器 ID
@@ -777,8 +780,11 @@ class MCPAppsRenderer(
         Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${activeWebViews.size}")
         val matchingViews = activeWebViews.filter { it.serverId == serverId }
         Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
-        matchingViews.forEach { info ->
-            info.bridge.notifyToolInput(arguments)
+        // 确保在主线程调用 WebView 方法
+        mainHandler.post {
+            matchingViews.forEach { info ->
+                info.bridge.notifyToolInput(arguments)
+            }
         }
     }
 
@@ -819,8 +825,11 @@ class MCPAppsRenderer(
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
             pendingToolResults[serverId] = callToolResult
         } else {
-            matchingViews.forEach { info ->
-                info.bridge.notifyToolResult(callToolResult)
+            // 确保在主线程调用 WebView 方法
+            mainHandler.post {
+                matchingViews.forEach { info ->
+                    info.bridge.notifyToolResult(callToolResult)
+                }
             }
         }
     }
@@ -833,8 +842,11 @@ class MCPAppsRenderer(
         val pending = pendingToolResults.remove(serverId)
         if (pending != null) {
             Log.d(TAG, "sendPendingToolResult: sending cached result for serverId=$serverId")
-            activeWebViews.filter { it.serverId == serverId }.forEach { info ->
-                info.bridge.notifyToolResult(pending)
+            // 确保在主线程调用 WebView 方法
+            mainHandler.post {
+                activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+                    info.bridge.notifyToolResult(pending)
+                }
             }
         }
     }
