@@ -369,32 +369,32 @@ class MCPAppsBridge(
 
     /**
      * 发送工具输入通知到 WebView
+     * SDK 期望格式: { method: "ui/notifications/tool-input", params: { arguments: {...} } }
      */
-    fun notifyToolInput(toolName: String, arguments: Map<String, Any?>) {
+    fun notifyToolInput(arguments: Map<String, Any?>) {
         val notification = mapOf(
             "jsonrpc" to "2.0",
             "method" to MCPAppsProtocol.METHOD_UI_TOOL_INPUT,
             "params" to mapOf(
-                "toolName" to toolName,
                 "arguments" to arguments
             )
         )
+        Log.d(TAG, "Sending tool-input notification: arguments=${arguments.keys}")
         onResponse(gson.toJson(notification))
     }
 
     /**
      * 发送工具结果通知到 WebView
+     * SDK 期望格式: { method: "ui/notifications/tool-result", params: CallToolResult }
+     * CallToolResult = { content: [...], isError?: boolean }
      */
-    fun notifyToolResult(toolName: String, result: Any?, error: String?) {
+    fun notifyToolResult(callToolResult: Map<String, Any?>) {
         val notification = mapOf(
             "jsonrpc" to "2.0",
             "method" to MCPAppsProtocol.METHOD_UI_TOOL_RESULT,
-            "params" to mapOf(
-                "toolName" to toolName,
-                "result" to result,
-                "error" to error
-            )
+            "params" to callToolResult
         )
+        Log.d(TAG, "Sending tool-result notification: isError=${callToolResult["isError"]}")
         onResponse(gson.toJson(notification))
     }
 

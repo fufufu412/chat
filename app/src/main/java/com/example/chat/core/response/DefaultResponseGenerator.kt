@@ -33,8 +33,8 @@ interface ResponseGenerator {
     ): Response
 
     interface ToolExecutionCallback {
-        fun onToolStart(toolName: String, arguments: String)
-        fun onToolResult(toolName: String, result: String, isError: Boolean)
+        fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
+        fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
     }
 
     suspend fun generateWithToolResults(

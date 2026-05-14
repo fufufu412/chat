@@ -387,8 +387,8 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun createToolCallback(): ResponseGenerator.ToolExecutionCallback {
         return object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String) {
-                Log.d(TAG, "Tool started: $toolName")
+            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
 
                 val toolCallItem = TimelineItem.ToolCallLog(
                     id = "tool_${System.currentTimeMillis()}_$toolName",
@@ -408,8 +408,8 @@ class FloatingAIPanelManager @Inject constructor(
                 updateTimelineUI()
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean) {
-                Log.d(TAG, "Tool result: $toolName, error=$isError")
+            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
 
                 _uiState.update { state ->
                     val updatedItems = state.timelineItems.map { item ->

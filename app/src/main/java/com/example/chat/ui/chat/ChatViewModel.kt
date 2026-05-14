@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
@@ -67,6 +68,10 @@ class ChatViewModel @Inject constructor(
             mcpManager = mcpController.getMCPManager(),
             scope = viewModelScope
         ).also { _mcpAppsRenderer = it }
+
+    // MCP Manager（用于缓存操作）
+    val mcpManager: com.example.chat.core.protocol.MCPManager
+        get() = mcpController.getMCPManager()
 
     init {
         // 初始化 MCP（传入 viewModelScope）
@@ -184,14 +189,31 @@ class ChatViewModel @Inject constructor(
 
                 // 观察消息
                 viewModelScope.launch {
-                    orchestrator.observeMessages(sessionId).collect { messages ->
-                        _uiState.update {
-                            it.copy(
-                                messages = messages,
-                                isInitialLoading = false
-                            )
+                    orchestrator.observeMessages(sessionId)
+                        .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
+                            // 过滤掉只有 mcpAppTtlExpiresAt 变化的更新，避免触发不必要的 UI 重绘
+                            if (old.size != new.size) return@distinctUntilChanged false
+                            old.zip(new).all { (oldMsg, newMsg) ->
+                                // 比较除 TTL 外的所有字段
+                                oldMsg.id == newMsg.id &&
+                                oldMsg.sender == newMsg.sender &&
+                                oldMsg.type == newMsg.type &&
+                                oldMsg.content == newMsg.content &&
+                                oldMsg.timestamp == newMsg.timestamp &&
+                                oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                                oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                                oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                                // 故意不比较 mcpAppTtlExpiresAt
+                            }
                         }
-                    }
+                        .collect { messages ->
+                            _uiState.update {
+                                it.copy(
+                                    messages = messages,
+                                    isInitialLoading = false
+                                )
+                            }
+                        }
                 }
             }
         }
@@ -291,8 +313,8 @@ class ChatViewModel @Inject constructor(
 
         // 创建工具执行回调
         val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String) {
-                Log.d(TAG, "Tool started: $toolName")
+            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
                 val toolCallInfo = ToolCallInfo(
                     id = java.util.UUID.randomUUID().toString(),
                     name = toolName,
@@ -305,10 +327,20 @@ class ChatViewModel @Inject constructor(
                         isWaitingForToolResults = true
                     )
                 }
+
+                // 通知 MCP Apps WebView 工具开始执行
+                serverId?.let { sid ->
+                    try {
+                        val argsMap = com.google.gson.Gson().fromJson(arguments, Map::class.java) as Map<String, Any?>
+                        mcpAppsRenderer?.notifyToolInput(sid, argsMap)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to parse tool arguments for notification: ${e.message}")
+                    }
+                }
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean) {
-                Log.d(TAG, "Tool result: $toolName, error=$isError")
+            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
                 _uiState.update { state ->
                     val updatedCalls = state.currentToolCalls.map { call ->
                         if (call.name == toolName && call.isLoading) {
@@ -324,6 +356,13 @@ class ChatViewModel @Inject constructor(
                         currentToolCalls = updatedCalls,
                         isWaitingForToolResults = updatedCalls.any { it.isLoading }
                     )
+                }
+
+                // 通知 MCP Apps WebView 工具执行结果
+                serverId?.let { sid ->
+                    invokeResult?.let { ir ->
+                        mcpAppsRenderer?.notifyToolResult(sid, ir)
+                    }
                 }
             }
         }
@@ -690,6 +729,44 @@ class ChatViewModel @Inject constructor(
     private fun refreshTools() {
         viewModelScope.launch {
             mcpController.refreshTools()
+        }
+    }
+
+    /**
+     * 重新加载 MCP App UI（跳过缓存，指定实例）
+     */
+    fun reloadMCPAppUI(serverId: String, uiUri: String, messageId: String) {
+        viewModelScope.launch {
+            // 清除缓存失效状态（使用 instanceId）
+            val key = mcpManager.uiCache.generateKey(serverId, uiUri, messageId)
+            mcpManager.uiCache.clearExpiredState(key)
+            // 强制刷新资源（使用 instanceId）
+            mcpManager.refreshUIResource(serverId, uiUri, messageId)
+        }
+    }
+
+    /**
+     * MCP App TTL 续期（类似 Redis TTL 续期）
+     * 更新消息的 mcpAppTtlExpiresAt 字段，延长 30 分钟
+     * 同时持久化到数据库
+     *
+     * 注意：不更新 _uiState，避免触发 RecyclerView 滚动
+     */
+    fun renewMCPAppTtl(messageId: String) {
+        val newExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L  // 续期 30 分钟
+        Log.d(TAG, "renewMCPAppTtl: messageId=$messageId, newExpiresAt=$newExpiresAt")
+
+        // 持久化到数据库（异步，不阻塞 UI）
+        viewModelScope.launch {
+            try {
+                val sessionId = _uiState.value.sessionId
+                if (sessionId.isNotBlank()) {
+                    orchestrator.updateMessageTtl(messageId, newExpiresAt)
+                    Log.d(TAG, "TTL persisted to database for message $messageId")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to persist TTL: ${e.message}")
+            }
         }
     }
 

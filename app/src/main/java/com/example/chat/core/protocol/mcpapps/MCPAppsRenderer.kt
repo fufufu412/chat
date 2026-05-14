@@ -9,6 +9,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.UIResource
+import com.example.chat.core.protocol.InvokeResult
+import com.google.gson.Gson
+import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,14 +52,15 @@ class MCPAppsRenderer(
     private var fullscreenBridge: MCPAppsBridge? = null
 
     /**
-     * WebView 信息封装
+     * WebView 信息封装（支持多实例）
      */
     data class WebViewInfo(
         val id: String,
         val webView: WebView,
         val bridge: MCPAppsBridge,
         val serverId: String,
-        val uiUri: String
+        val uiUri: String,
+        val instanceId: String  // 实例 ID，用于区分同一 App 的多个实例
     )
 
     /**
@@ -76,15 +81,29 @@ class MCPAppsRenderer(
      * 用于在消息气泡中显示小型 UI
      *
      * 内存优化：超过 MAX_ACTIVE_WEBVIEWS 时销毁最旧的
+     *
+     * @param onPageFinished 页面加载完成回调
+     * @param instanceId 实例 ID（用于区分同一 App 的多个实例，默认使用 WebView ID）
      */
     fun createEmbeddedWebView(
         container: FrameLayout,
         serverId: String,
         uiUri: String,
         width: Int = FrameLayout.LayoutParams.MATCH_PARENT,
-        height: Int = FrameLayout.LayoutParams.WRAP_CONTENT
+        height: Int = FrameLayout.LayoutParams.WRAP_CONTENT,
+        onPageFinished: (() -> Unit)? = null,
+        instanceId: String? = null
     ): WebView {
-        // 内存优化：超过限制时销毁最旧的 WebView
+        val effectiveInstanceId = instanceId ?: UUID.randomUUID().toString()
+
+        // 1. 先销毁相同 instanceId 的旧 WebView（重新加载场景）
+        findWebViewByInstance(effectiveInstanceId)?.let { existing ->
+            activeWebViews.remove(existing)
+            destroyWebView(existing)
+            Log.d(TAG, "Destroyed existing WebView for instanceId=$effectiveInstanceId, remaining: ${activeWebViews.size}")
+        }
+
+        // 2. 内存优化：超过限制时销毁最旧的 WebView（其他实例）
         while (activeWebViews.size >= MAX_ACTIVE_WEBVIEWS) {
             val oldest = activeWebViews.removeAt(0)
             destroyWebView(oldest)
@@ -95,25 +114,23 @@ class MCPAppsRenderer(
         val density = context.resources.displayMetrics.density
 
         val webView = WebView(context).apply {
-            // 设置初始高度为屏幕宽度
-            val screenWidth = context.resources.displayMetrics.widthPixels
-            val initialHeight = screenWidth
-
-            layoutParams = FrameLayout.LayoutParams(width, initialHeight)
-            Log.d(TAG, "Initial WebView height: ${initialHeight}px (screen width: ${screenWidth}px)")
+            // 设置初始高度为 wrap_content，让 WebView 根据内容自适应
+            layoutParams = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT)
+            Log.d(TAG, "WebView created with wrap_content height")
         }
 
-        val bridge = setupWebView(webView, serverId)
+        val bridge = setupWebView(webView, serverId, onPageFinished)
         container.addView(webView)
 
-        loadUIResource(webView, serverId, uiUri)
+        loadUIResource(webView, serverId, uiUri, effectiveInstanceId)
 
         val info = WebViewInfo(
             id = webViewId,
             webView = webView,
             bridge = bridge,
             serverId = serverId,
-            uiUri = uiUri
+            uiUri = uiUri,
+            instanceId = effectiveInstanceId
         )
         activeWebViews.add(info)
 
@@ -124,10 +141,16 @@ class MCPAppsRenderer(
     /**
      * 创建全屏 WebView
      * 用于显示完整的交互式 UI
+     * 复用缓存的 HTML 内容，避免重新加载
+     *
+     * @param serverId MCP 服务器 ID
+     * @param uiUri UI 资源 URI
+     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
      */
     fun createFullscreenWebView(
         serverId: String,
-        uiUri: String
+        uiUri: String,
+        instanceId: String? = null
     ): WebView {
         // 先清理之前的全屏 WebView
         cleanupFullscreen()
@@ -139,22 +162,38 @@ class MCPAppsRenderer(
             )
         }
 
-        fullscreenBridge = setupWebView(webView, serverId)
-        loadUIResource(webView, serverId, uiUri)
+        // 全屏模式启用缩放支持
+        fullscreenBridge = setupWebView(webView, serverId, enableZoom = true)
+
+        // 从缓存获取资源并渲染（fetchUIResource 会自动使用缓存）
+        scope.launch {
+            try {
+                val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
+                renderResourceToWebView(webView, resource, enableZoom = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load UI resource for fullscreen", e)
+                withContext(Dispatchers.Main) {
+                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
+                    loadErrorPage(webView, "加载失败: ${e.message}")
+                }
+            }
+        }
 
         fullscreenWebView = webView
 
-        Log.d(TAG, "Created fullscreen WebView")
+        Log.d(TAG, "Created fullscreen WebView (using cache)")
         return webView
     }
 
     /**
      * 配置 WebView
+     * @param onPageFinished 页面加载完成回调
+     * @param enableZoom 是否启用缩放（全屏模式需要）
      * @return 创建的 MCPAppsBridge 实例
      */
-    private fun setupWebView(webView: WebView, serverId: String): MCPAppsBridge {
+    private fun setupWebView(webView: WebView, serverId: String, onPageFinished: (() -> Unit)? = null, enableZoom: Boolean = false): MCPAppsBridge {
         // 应用安全配置
-        MCPAppsConfig.configureWebView(webView)
+        MCPAppsConfig.configureWebView(webView, enableZoom)
 
         // 创建 JavaScript Bridge
         val bridge = MCPAppsBridge(
@@ -169,6 +208,10 @@ class MCPAppsRenderer(
             },
             onUIMessage = { type, data ->
                 handleUIMessage(type, data)
+            },
+            onSizeChanged = { contentWidth, contentHeight ->
+                // 根据内容尺寸调整 WebView 高度
+                adjustWebViewHeight(webView, contentWidth, contentHeight)
             }
         )
 
@@ -182,43 +225,9 @@ class MCPAppsRenderer(
                 Log.d(TAG, "Page finished loading: $url")
                 _renderState.value = RenderState.Loaded(url ?: "")
 
-                // 获取内容尺寸并调整 WebView 高度
-                view?.evaluateJavascript(
-                    "(function() { " +
-                    "var body = document.body, html = document.documentElement; " +
-                    "var width = Math.max(body.scrollWidth, body.offsetWidth, html.clientWidth, html.scrollWidth, html.offsetWidth); " +
-                    "var height = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight); " +
-                    "return width + ',' + height; " +
-                    "})();"
-                ) { result ->
-                    try {
-                        val parts = result.replace("\"", "").split(",")
-                        if (parts.size == 2) {
-                            val contentWidth = parts[0].toFloat()
-                            val contentHeight = parts[1].toFloat()
-
-                            if (contentWidth > 0 && contentHeight > 0) {
-                                // 获取 WebView 实际显示宽度
-                                val viewWidth = view.width
-                                // 根据宽度比例计算高度
-                                val scale = viewWidth.toFloat() / contentWidth
-                                val scaledHeight = (contentHeight * scale).toInt()
-
-                                // 加上一些 padding
-                                val finalHeight = scaledHeight + 20
-
-                                view.post {
-                                    view.layoutParams = view.layoutParams.apply {
-                                        this.height = finalHeight
-                                    }
-                                    Log.d(TAG, "Adjusted WebView: content=${contentWidth}x${contentHeight}, view=$viewWidth, scaled height=$finalHeight")
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to parse size: $result", e)
-                    }
-                }
+                // 通知页面加载完成
+                onPageFinished?.invoke()
+                // 高度调整由 size-changed 通知处理
             }
 
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
@@ -242,71 +251,171 @@ class MCPAppsRenderer(
     /**
      * 加载 UI 资源
      */
-    private fun loadUIResource(webView: WebView, serverId: String, uiUri: String) {
+    private fun loadUIResource(webView: WebView, serverId: String, uiUri: String, instanceId: String) {
         _renderState.value = RenderState.Loading(uiUri)
+        val cacheKey = mcpManager.uiCache.generateKey(serverId, uiUri, instanceId)
+        val isCached = mcpManager.uiCache.isExpired(cacheKey) == false
+        Log.d(TAG, "loadUIResource: serverId=$serverId, uiUri=$uiUri, instanceId=$instanceId, cacheKey=$cacheKey, isCached=$isCached")
 
         scope.launch {
             try {
-                val resource = mcpManager.fetchUIResource(serverId, uiUri)
-
-                if (resource == null) {
-                    withContext(Dispatchers.Main) {
-                        _renderState.value = RenderState.Error("Failed to fetch UI resource")
-                        loadErrorPage(webView, "无法加载 UI 资源")
-                    }
-                    return@launch
-                }
-
-                // 检查 MIME 类型
-                if (!resource.mimeType.contains("text/html", ignoreCase = true)) {
-                    withContext(Dispatchers.Main) {
-                        _renderState.value = RenderState.Error("Invalid MIME type: ${resource.mimeType}")
-                        loadErrorPage(webView, "不支持的资源类型")
-                    }
-                    return@launch
-                }
-
-                // 获取 HTML 内容
-                val htmlContent = when {
-                    resource.text != null -> resource.text
-                    resource.blob != null -> {
-                        // Base64 解码
-                        try {
-                            android.util.Base64.decode(resource.blob, android.util.Base64.DEFAULT)
-                                .toString(Charsets.UTF_8)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to decode base64 content", e)
-                            null
-                        }
-                    }
-                    else -> null
-                }
-
-                if (htmlContent.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) {
-                        _renderState.value = RenderState.Error("Empty content")
-                        loadErrorPage(webView, "UI 资源内容为空")
-                    }
-                    return@launch
-                }
-
-                // 包装 HTML 内容
-                val wrappedHtml = MCPAppsConfig.wrapHTMLContent(htmlContent)
-
-                withContext(Dispatchers.Main) {
-                    webView.loadDataWithBaseURL(
-                        "https://mcp-apps.local/",  // 基础 URL
-                        wrappedHtml,
-                        "text/html",
-                        "UTF-8",
-                        null
-                    )
-                }
+                val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
+                Log.d(TAG, "loadUIResource: resource fetched, text length=${resource?.text?.length ?: 0}")
+                renderResourceToWebView(webView, resource)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource", e)
                 withContext(Dispatchers.Main) {
                     _renderState.value = RenderState.Error(e.message ?: "Unknown error")
                     loadErrorPage(webView, "加载失败: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * 渲染 UI 资源到 WebView（用于缓存命中场景）
+     *
+     * @param webView 目标 WebView
+     * @param resource UI 资源（可能为 null 表示加载失败）
+     * @param enableZoom 是否启用缩放（全屏模式需要）
+     */
+    private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false) {
+        if (resource == null) {
+            withContext(Dispatchers.Main) {
+                _renderState.value = RenderState.Error("Failed to fetch UI resource")
+                loadErrorPage(webView, "无法加载 UI 资源")
+            }
+            return
+        }
+
+        // 检查 MIME 类型
+        if (!resource.mimeType.contains("text/html", ignoreCase = true)) {
+            withContext(Dispatchers.Main) {
+                _renderState.value = RenderState.Error("Invalid MIME type: ${resource.mimeType}")
+                loadErrorPage(webView, "不支持的资源类型")
+            }
+            return
+        }
+
+        // 获取 HTML 内容
+        val htmlContent = when {
+            resource.text != null -> resource.text
+            resource.blob != null -> {
+                // Base64 解码
+                try {
+                    android.util.Base64.decode(resource.blob, android.util.Base64.DEFAULT)
+                        .toString(Charsets.UTF_8)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to decode base64 content", e)
+                    null
+                }
+            }
+            else -> null
+        }
+
+        if (htmlContent.isNullOrBlank()) {
+            withContext(Dispatchers.Main) {
+                _renderState.value = RenderState.Error("Empty content")
+                loadErrorPage(webView, "UI 资源内容为空")
+            }
+            return
+        }
+
+        // 包装 HTML 内容
+        val wrappedHtml = MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom)
+
+        withContext(Dispatchers.Main) {
+            webView.loadDataWithBaseURL(
+                "https://mcp-apps.local/",  // 基础 URL
+                wrappedHtml,
+                "text/html",
+                "UTF-8",
+                null
+            )
+        }
+    }
+
+    /**
+     * 渲染 UI 资源（带回调，用于 ViewHolder 场景）
+     *
+     * @param webView 目标 WebView
+     * @param serverId MCP 服务器 ID
+     * @param uiUri UI 资源 URI
+     * @param onSuccess 成功回调
+     * @param onError 失败回调
+     */
+    fun renderUIResource(
+        webView: WebView,
+        serverId: String,
+        uiUri: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        _renderState.value = RenderState.Loading(uiUri)
+
+        scope.launch {
+            try {
+                val resource = mcpManager.fetchUIResource(serverId, uiUri)
+                if (resource == null) {
+                    withContext(Dispatchers.Main) {
+                        _renderState.value = RenderState.Error("Failed to fetch UI resource")
+                        loadErrorPage(webView, "无法加载 UI 资源")
+                        onError("无法加载 UI 资源")
+                    }
+                    return@launch
+                }
+
+                renderResourceToWebView(webView, resource)
+                withContext(Dispatchers.Main) { onSuccess() }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to render UI resource", e)
+                withContext(Dispatchers.Main) {
+                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
+                    loadErrorPage(webView, "加载失败: ${e.message}")
+                    onError(e.message ?: "Unknown error")
+                }
+            }
+        }
+    }
+
+    /**
+     * 强制刷新并渲染 UI 资源（跳过缓存）
+     *
+     * @param webView 目标 WebView
+     * @param serverId MCP 服务器 ID
+     * @param uiUri UI 资源 URI
+     * @param onSuccess 成功回调
+     * @param onError 失败回调
+     */
+    fun refreshAndRenderUIResource(
+        webView: WebView,
+        serverId: String,
+        uiUri: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        _renderState.value = RenderState.Loading(uiUri)
+
+        scope.launch {
+            try {
+                val resource = mcpManager.refreshUIResource(serverId, uiUri)
+                if (resource == null) {
+                    withContext(Dispatchers.Main) {
+                        _renderState.value = RenderState.Error("Failed to refresh UI resource")
+                        loadErrorPage(webView, "无法刷新 UI 资源")
+                        onError("无法刷新 UI 资源")
+                    }
+                    return@launch
+                }
+
+                renderResourceToWebView(webView, resource)
+                withContext(Dispatchers.Main) { onSuccess() }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to refresh UI resource", e)
+                withContext(Dispatchers.Main) {
+                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
+                    loadErrorPage(webView, "刷新失败: ${e.message}")
+                    onError(e.message ?: "Unknown error")
                 }
             }
         }
@@ -322,42 +431,20 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 加载错误页面
+     * 加载错误页面（从 assets 加载模板）
      */
     private fun loadErrorPage(webView: WebView, message: String) {
-        val errorHtml = """
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <style>
-                    body {
-                        display: flex;
-                        justify-content: center;
-                        align-items: center;
-                        height: 100vh;
-                        margin: 0;
-                        background: #f5f5f5;
-                    }
-                    .error {
-                        text-align: center;
-                        padding: 20px;
-                    }
-                    .icon { font-size: 48px; margin-bottom: 16px; }
-                    .message { font-size: 14px; color: #666; }
-                </style>
-            </head>
-            <body>
-                <div class="error">
-                    <div class="icon">⚠️</div>
-                    <div class="message">$message</div>
-                </div>
-            </body>
-            </html>
-        """.trimIndent()
-
-        webView.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null)
+        try {
+            // 从 assets 加载 HTML 模板
+            val htmlTemplate = context.assets.open("mcp-apps/error_page.html").bufferedReader().use { it.readText() }
+            // 替换占位符
+            val errorHtml = htmlTemplate.replace("{{MESSAGE}}", message)
+            webView.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load error page template", e)
+            // 降级处理：使用简单的错误信息
+            webView.loadDataWithBaseURL(null, "<html><body style='display:flex;justify-content:center;align-items:center;height:100vh;background:#667eea;'><div style='color:white;text-align:center;'><h2>加载失败</h2><p>$message</p></div></body></html>", "text/html", "UTF-8", null)
+        }
     }
 
     /**
@@ -369,6 +456,41 @@ class MCPAppsRenderer(
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open link: $url", e)
+        }
+    }
+
+    /**
+     * 调整 WebView 高度以适应内容
+     */
+    private fun adjustWebViewHeight(webView: WebView, contentWidth: Int, contentHeight: Int) {
+        if (contentWidth <= 0 || contentHeight <= 0) return
+
+        val viewWidth = webView.width
+        if (viewWidth <= 0) return
+
+        // 根据宽度比例计算高度
+        val scale = viewWidth.toFloat() / contentWidth.toFloat()
+        val finalHeight = (contentHeight.toFloat() * scale).toInt()
+
+        // 检查是否需要调整（避免不必要的布局更新和无限循环）
+        val currentHeight = webView.layoutParams.height
+
+        // 添加容差：只有当高度变化超过 50 像素时才调整，避免来回抖动
+        if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < 50) {
+            return
+        }
+
+        webView.post {
+            // 再次检查（可能在 post 期间已变化）
+            val currentHeightInPost = webView.layoutParams.height
+            if (currentHeightInPost > 0 && kotlin.math.abs(currentHeightInPost - finalHeight) < 50) {
+                return@post
+            }
+
+            webView.layoutParams = webView.layoutParams.apply {
+                this.height = finalHeight
+            }
+            Log.d(TAG, "Adjusted WebView height: content=${contentWidth}x${contentHeight}, view=$viewWidth, final height=$finalHeight")
         }
     }
 
@@ -395,18 +517,163 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 清理全屏 WebView
+     * 清理全屏 WebView（不销毁，仅移除引用）
      */
     fun cleanupFullscreen() {
-        fullscreenBridge?.notifyResourceTeardown()
-        fullscreenWebView?.let { webView ->
-            webView.removeJavascriptInterface("MCPAppsHost")
-            webView.loadUrl("about:blank")
-            (webView.parent as? FrameLayout)?.removeView(webView)
-            webView.destroy()
-        }
         fullscreenWebView = null
         fullscreenBridge = null
+    }
+
+    /**
+     * 根据 instanceId 查找已存在的 WebView（支持多实例）
+     */
+    fun findWebViewByInstance(instanceId: String): WebViewInfo? {
+        return activeWebViews.find { it.instanceId == instanceId }
+    }
+
+    /**
+     * 销毁指定 instanceId 的 WebView
+     * @param instanceId 实例 ID
+     * @return 是否成功销毁
+     */
+    fun destroyWebViewByInstance(instanceId: String): Boolean {
+        val info = findWebViewByInstance(instanceId) ?: return false
+        activeWebViews.remove(info)
+        destroyWebView(info)
+        Log.d(TAG, "Destroyed WebView for instanceId=$instanceId, remaining: ${activeWebViews.size}")
+        return true
+    }
+
+    /**
+     * 根据 serverId 和 uiUri 查找已存在的 WebView（兼容旧逻辑）
+     * 注意：如果有多个实例，返回第一个匹配的
+     */
+    fun findWebView(serverId: String, uiUri: String): WebViewInfo? {
+        return activeWebViews.find { it.serverId == serverId && it.uiUri == uiUri }
+    }
+
+    /**
+     * 将 WebView 从原容器移动到新容器（支持多实例）
+     * @param instanceId 实例 ID，用于查找特定的 WebView
+     * @return 返回原容器，用于关闭全屏时移回
+     */
+    fun moveWebViewToContainer(
+        serverId: String,
+        uiUri: String,
+        instanceId: String,
+        newContainer: FrameLayout
+    ): FrameLayout? {
+        val info = findWebViewByInstance(instanceId) ?: return null
+        val webView = info.webView
+        val oldContainer = webView.parent as? FrameLayout ?: return null
+
+        // 从原容器移除
+        oldContainer.removeView(webView)
+
+        // 更新布局参数为全屏
+        webView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+
+        // 启用全屏模式的缩放支持
+        webView.settings.apply {
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+
+        // 通过 JavaScript 动态修改 viewport，允许用户缩放
+        webView.evaluateJavascript(
+            """
+            (function() {
+                var viewport = document.querySelector('meta[name="viewport"]');
+                if (viewport) {
+                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes');
+                } else {
+                    viewport = document.createElement('meta');
+                    viewport.name = 'viewport';
+                    viewport.content = 'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes';
+                    document.head.appendChild(viewport);
+                }
+            })();
+            """.trimIndent(),
+            null
+        )
+
+        // 添加到新容器
+        newContainer.addView(webView)
+
+        // 标记为全屏模式
+        fullscreenWebView = webView
+        fullscreenBridge = info.bridge
+
+        Log.d(TAG, "Moved WebView to fullscreen container with zoom enabled, instanceId=$instanceId")
+        return oldContainer
+    }
+
+    /**
+     * 将 WebView 从全屏容器移回原容器（支持多实例）
+     * 使用淡入动画平滑过渡
+     * @param instanceId 实例 ID，用于查找特定的 WebView
+     */
+    fun moveWebViewBack(
+        serverId: String,
+        uiUri: String,
+        instanceId: String,
+        originalContainer: FrameLayout
+    ) {
+        val info = findWebViewByInstance(instanceId) ?: return
+        val webView = info.webView
+        val currentContainer = webView.parent as? FrameLayout ?: return
+
+        // 从当前容器移除
+        currentContainer.removeView(webView)
+
+        // 恢复布局参数为 wrap_content
+        webView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        // 禁用缩放（恢复内嵌模式）
+        webView.settings.apply {
+            setSupportZoom(false)
+            builtInZoomControls = false
+        }
+
+        // 通过 JavaScript 恢复 viewport，禁止用户缩放
+        webView.evaluateJavascript(
+            """
+            (function() {
+                var viewport = document.querySelector('meta[name="viewport"]');
+                if (viewport) {
+                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                }
+            })();
+            """.trimIndent(),
+            null
+        )
+
+        // 设置初始透明度为 0，准备淡入动画
+        webView.alpha = 0f
+
+        // 添加回原容器
+        originalContainer.addView(webView)
+
+        // 淡入动画
+        webView.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+
+        // 清除全屏标记
+        if (fullscreenWebView == webView) {
+            fullscreenWebView = null
+            fullscreenBridge = null
+        }
+
+        Log.d(TAG, "Moved WebView back to original container with fade-in, instanceId=$instanceId")
     }
 
     /**
@@ -470,5 +737,55 @@ class MCPAppsRenderer(
     fun onResume() {
         activeWebViews.forEach { it.webView.onResume() }
         fullscreenWebView?.onResume()
+    }
+
+    // ============ MCP Apps 工具通知方法 ============
+
+    private val rendererGson = Gson()
+
+    /**
+     * 通知 WebView 工具开始执行
+     * @param serverId MCP 服务器 ID
+     * @param arguments 工具调用参数
+     */
+    fun notifyToolInput(serverId: String, arguments: Map<String, Any?>) {
+        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}")
+        activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+            info.bridge.notifyToolInput(arguments)
+        }
+    }
+
+    /**
+     * 通知 WebView 工具执行结果
+     * @param serverId MCP 服务器 ID
+     * @param invokeResult MCP 工具执行结果
+     */
+    fun notifyToolResult(serverId: String, invokeResult: InvokeResult) {
+        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}")
+
+        // 构建 CallToolResult 格式
+        val callToolResult: Map<String, Any?> = if (invokeResult.success) {
+            // 成功时，从 result 中提取 content 数组
+            val contentArray = invokeResult.result?.getAsJsonArray("content")?.map { element ->
+                rendererGson.fromJson(element, Map::class.java)
+            } ?: emptyList<Any>()
+
+            mapOf(
+                "content" to contentArray,
+                "isError" to false
+            )
+        } else {
+            // 失败时，构建错误 content
+            mapOf(
+                "content" to listOf(
+                    mapOf("type" to "text", "text" to (invokeResult.error ?: "Unknown error"))
+                ),
+                "isError" to true
+            )
+        }
+
+        activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+            info.bridge.notifyToolResult(callToolResult)
+        }
     }
 }

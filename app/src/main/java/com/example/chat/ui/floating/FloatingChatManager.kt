@@ -623,8 +623,8 @@ class FloatingChatManager @Inject constructor(
         scope.launch {
             // 创建工具执行回调
             val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
-                override fun onToolStart(toolName: String, arguments: String) {
-                    Log.d(TAG, "Tool started: $toolName")
+                override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                    Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
 
                     // 添加工具调用日志，保留思考指示器
                     val toolCallItem = TimelineItem.ToolCallLog(
@@ -644,8 +644,8 @@ class FloatingChatManager @Inject constructor(
                     updateFloatingUI()
                 }
 
-                override fun onToolResult(toolName: String, result: String, isError: Boolean) {
-                    Log.d(TAG, "Tool result: $toolName, error=$isError")
+                override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                    Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
 
                     _uiState.update { state ->
                         val updatedItems = state.timelineItems.map { item ->

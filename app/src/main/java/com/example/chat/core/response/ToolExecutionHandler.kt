@@ -85,11 +85,11 @@ class ToolExecutionHandler @Inject constructor(
                     val resultText = if (result.success) result.result?.toString() ?: "执行成功" else "错误: ${result.error}"
                     executedTools.add(tc.copy(result = resultText))
 
-                    toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success)
+                    toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success, serverId, result)
                 } catch (e: Exception) {
                     val errorText = "错误: ${e.message}"
                     executedTools.add(tc.copy(result = errorText))
-                    toolExecutionCallback?.onToolResult(tc.name, errorText, true)
+                    toolExecutionCallback?.onToolResult(tc.name, errorText, true, serverId)
                 }
             } else {
                 val errorText = "错误: 未找到工具 ${tc.name}"
@@ -306,7 +306,7 @@ class ToolExecutionHandler @Inject constructor(
                                         result = resultText
                                     ))
                                     Log.d("ToolExecutionHandler", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
-                                    toolExecutionCallback?.onToolResult(tc.function.name, resultText, !invokeResult.success)
+                                    toolExecutionCallback?.onToolResult(tc.function.name, resultText, !invokeResult.success, serverId, invokeResult)
                                 } catch (e: Exception) {
                                     Log.e("ToolExecutionHandler", "Tool execution failed: ${e.message}")
                                     val errorText = "错误: ${e.message}"
@@ -316,7 +316,7 @@ class ToolExecutionHandler @Inject constructor(
                                         arguments = tc.function.arguments,
                                         result = errorText
                                     ))
-                                    toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
+                                    toolExecutionCallback?.onToolResult(tc.function.name, errorText, true, serverId)
                                 }
                             } else {
                                 Log.e("ToolExecutionHandler", "Server not found for tool: ${tc.function.name}")

@@ -378,11 +378,11 @@ class McpInvokeStrategy @Inject constructor(
                     val resultText = if (result.success) result.result?.toString() ?: "执行成功" else "错误: ${result.error}"
                     executedTools.add(tc.copy(result = resultText))
 
-                    toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success)
+                    toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success, serverId, result)
                 } catch (e: Exception) {
                     val errorText = "错误: ${e.message}"
                     executedTools.add(tc.copy(result = errorText))
-                    toolExecutionCallback?.onToolResult(tc.name, errorText, true)
+                    toolExecutionCallback?.onToolResult(tc.name, errorText, true, serverId)
                 }
             } else {
                 val errorText = "错误: 未找到工具 ${tc.name}"
