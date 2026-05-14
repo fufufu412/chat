@@ -4,10 +4,11 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
+import android.util.Log
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.webkit.WebView
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -19,21 +20,45 @@ import com.google.android.material.card.MaterialCardView
 /**
  * MCP App 全屏对话框
  * 用于全屏显示 MCP App UI
+ * 支持 WebView 移动复用，避免重新渲染
+ * 支持缩放过渡动画
  */
 class MCPAppFullscreenDialog(
     context: Context,
     private val appName: String,
     private val serverId: String,
     private val uiUri: String,
-    private val mcpAppsRenderer: MCPAppsRenderer
+    private val instanceId: String,  // 实例 ID，用于区分同一 App 的多个实例
+    private val mcpAppsRenderer: MCPAppsRenderer,
+    private val originalContainer: FrameLayout? = null
 ) : Dialog(context, android.R.style.Theme_Material_Light_NoActionBar) {
 
-    private var webView: WebView? = null
+    private var webViewContainer: FrameLayout? = null
+    private var movedFromContainer: FrameLayout? = null
+    private var contentView: View? = null
+    private var cardContainer: MaterialCardView? = null
+    private var isDismissing = false
 
     init {
         // 先设置内容视图，再设置窗口属性
-        setContentView(createContentView())
+        contentView = createContentView()
+        setContentView(contentView!!)
         setupWindow()
+    }
+
+    override fun show() {
+        super.show()
+        // 入场动画：淡入 + 轻微放大
+        contentView?.alpha = 0f
+        contentView?.scaleX = 0.95f
+        contentView?.scaleY = 0.95f
+        contentView?.animate()
+            ?.alpha(1f)
+            ?.scaleX(1f)
+            ?.scaleY(1f)
+            ?.setDuration(250)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.start()
     }
 
     private fun setupWindow() {
@@ -44,8 +69,11 @@ class MCPAppFullscreenDialog(
                 WindowManager.LayoutParams.MATCH_PARENT
             )
 
+            // 设置透明背景，以便动画效果更好
+            setBackgroundDrawableResource(android.R.color.transparent)
+
             // 设置状态栏和导航栏颜色
-            statusBarColor = Color.WHITE
+            statusBarColor = Color.TRANSPARENT
             navigationBarColor = Color.parseColor("#F5F5F5")
 
             // 设置状态栏图标为深色（浅色背景）
@@ -73,6 +101,10 @@ class MCPAppFullscreenDialog(
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#F5F5F5"))
 
+            // 禁止裁剪超出边界的内容（缩放时内容可能超出边界）
+            clipChildren = false
+            clipToPadding = false
+
             // Chrome 风格标题栏
             addView(createHeader())
 
@@ -90,29 +122,28 @@ class MCPAppFullscreenDialog(
     }
 
     private fun createHeader(): View {
+        // 获取状态栏高度并添加 padding
+        val statusBarHeight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val windowMetrics = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
+            val insets = windowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+            insets.top
+        } else {
+            @Suppress("DEPRECATION")
+            val resourceId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (resourceId > 0) context.resources.getDimensionPixelSize(resourceId) else 0
+        }
+
+        // 标题栏高度 36dp + 状态栏高度
+        val density = context.resources.displayMetrics.density
+        val headerHeight = (36 * density).toInt() + statusBarHeight
+
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#F5F5F5"))
-
-            // 获取状态栏高度并添加 padding
-            val statusBarHeight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val windowMetrics = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
-                val insets = windowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
-                insets.top
-            } else {
-                @Suppress("DEPRECATION")
-                val resourceId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-                if (resourceId > 0) context.resources.getDimensionPixelSize(resourceId) else 0
-            }
-
-            // 标题栏高度 36dp + 状态栏高度
-            val density = context.resources.displayMetrics.density
-            val headerHeight = (36 * density).toInt() + statusBarHeight
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 headerHeight
             )
-
             setPadding((12 * density).toInt(), statusBarHeight + (9 * density).toInt(), (8 * density).toInt(), 0)
             gravity = android.view.Gravity.CENTER_VERTICAL
 
@@ -177,55 +208,126 @@ class MCPAppFullscreenDialog(
     private fun createWebViewContainer(): View {
         val density = context.resources.displayMetrics.density
         return MaterialCardView(context).apply {
-            // 与卡片样式一致
-            radius = (12 * density)
-            cardElevation = (1 * density)
+            // 全屏模式：移除边框和圆角，让内容完全填充
+            radius = 0f
+            cardElevation = 0f
             setCardBackgroundColor(Color.WHITE)
-            strokeColor = Color.parseColor("#E0E0E0")
-            strokeWidth = (0.5f * density).toInt()
+            strokeColor = Color.TRANSPARENT
+            strokeWidth = 0
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
 
-            // WebView 容器
-            val container = FrameLayout(context).apply {
-                id = R.id.fullscreen_webview_container
-            }
-            addView(container)
+            // 禁止裁剪超出边界的内容（缩放时内容可能超出卡片边界）
+            clipChildren = false
+            clipToPadding = false
+            // 禁止按轮廓裁剪（圆角裁剪）
+            clipToOutline = false
 
-            // 创建 WebView
-            webView = mcpAppsRenderer.createFullscreenWebView(serverId, uiUri)
-            container.addView(webView, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ))
+            // 保存卡片容器引用
+            cardContainer = this
+
+            // WebView 容器
+            webViewContainer = FrameLayout(context).apply {
+                id = R.id.fullscreen_webview_container
+                // 禁止裁剪
+                clipChildren = false
+                clipToPadding = false
+            }
+            addView(webViewContainer)
+
+            // 尝试移动已存在的 WebView（通过 instanceId 查找）
+            if (originalContainer != null) {
+                movedFromContainer = mcpAppsRenderer.moveWebViewToContainer(
+                    serverId = serverId,
+                    uiUri = uiUri,
+                    instanceId = instanceId,
+                    newContainer = webViewContainer!!
+                )
+                if (movedFromContainer != null) {
+                    Log.d("MCPAppFullscreen", "WebView moved from card to fullscreen (reuse), instanceId=$instanceId")
+                } else {
+                    // 没有找到可移动的 WebView，创建新的
+                    Log.d("MCPAppFullscreen", "No WebView found, creating new one, instanceId=$instanceId")
+                    val webView = mcpAppsRenderer.createFullscreenWebView(serverId, uiUri, instanceId)
+                    webViewContainer?.addView(webView, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                }
+            } else {
+                // 没有提供原容器，创建新的 WebView
+                Log.d("MCPAppFullscreen", "No original container, creating new WebView")
+                val webView = mcpAppsRenderer.createFullscreenWebView(serverId, uiUri, instanceId)
+                webViewContainer?.addView(webView, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
         }
     }
 
     override fun dismiss() {
-        // 清理 WebView
-        webView?.let {
-            it.loadUrl("about:blank")
-            (it.parent as? FrameLayout)?.removeView(it)
-        }
-        webView = null
-        mcpAppsRenderer.cleanupFullscreen()
-        super.dismiss()
+        if (isDismissing) return
+        isDismissing = true
+
+        // 退出动画：淡出 + 缩小
+        contentView?.animate()
+            ?.alpha(0f)
+            ?.scaleX(0.9f)
+            ?.scaleY(0.9f)
+            ?.setDuration(200)
+            ?.setInterpolator(DecelerateInterpolator())
+            ?.withEndAction {
+                // 如果 WebView 是移动过来的，移回原容器
+                if (movedFromContainer != null) {
+                    mcpAppsRenderer.moveWebViewBack(
+                        serverId = serverId,
+                        uiUri = uiUri,
+                        instanceId = instanceId,
+                        originalContainer = movedFromContainer!!
+                    )
+                    Log.d("MCPAppFullscreen", "WebView moved back to card, instanceId=$instanceId")
+                } else {
+                    // 清理新创建的 WebView
+                    mcpAppsRenderer.cleanupFullscreen()
+                }
+                webViewContainer = null
+                movedFromContainer = null
+                contentView = null
+                cardContainer = null
+                super.dismiss()
+            }
+            ?.start()
     }
 
     companion object {
+        private const val TAG = "MCPAppFullscreenDialog"
+
         /**
-         * 显示全屏 MCP App 对话框
+         * 显示全屏 MCP App 对话框（复用 WebView，支持多实例）
+         * @param originalContainer 卡片中的 WebView 容器，用于移动复用
+         * @param instanceId 实例 ID，用于区分同一 App 的多个实例
          */
         fun show(
             context: Context,
             appName: String,
             serverId: String,
             uiUri: String,
-            mcpAppsRenderer: MCPAppsRenderer
+            instanceId: String,
+            mcpAppsRenderer: MCPAppsRenderer,
+            originalContainer: FrameLayout? = null
         ): MCPAppFullscreenDialog {
-            return MCPAppFullscreenDialog(context, appName, serverId, uiUri, mcpAppsRenderer).apply {
+            return MCPAppFullscreenDialog(
+                context = context,
+                appName = appName,
+                serverId = serverId,
+                uiUri = uiUri,
+                instanceId = instanceId,
+                mcpAppsRenderer = mcpAppsRenderer,
+                originalContainer = originalContainer
+            ).apply {
                 show()
             }
         }

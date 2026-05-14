@@ -97,6 +97,13 @@ class ChatOrchestrator @Inject constructor(
     }
 
     /**
+     * 更新消息 TTL（类似 Redis TTL 续期）
+     */
+    suspend fun updateMessageTtl(messageId: String, ttlExpiresAt: Long) {
+        messageManager.updateMessageTtl(messageId, ttlExpiresAt)
+    }
+
+    /**
      * 获取草稿
      */
     suspend fun getDraft(sessionId: String): String? {

@@ -85,6 +85,9 @@ class DefaultMessageManager @Inject constructor(
             if (!message.mcpAppToolName.isNullOrBlank()) {
                 metadataMap["mcpAppToolName"] = message.mcpAppToolName
             }
+            if (message.mcpAppTtlExpiresAt > 0) {
+                metadataMap["mcpAppTtlExpiresAt"] = message.mcpAppTtlExpiresAt.toString()
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null
@@ -104,6 +107,37 @@ class DefaultMessageManager @Inject constructor(
             updateSessionTimestamp(sessionId, message.timestamp)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save message: ${e.message}")
+        }
+    }
+
+    /**
+     * 更新消息 TTL（类似 Redis TTL 续期）
+     * 只更新 metadata 中的 mcpAppTtlExpiresAt 字段
+     */
+    override suspend fun updateMessageTtl(messageId: String, ttlExpiresAt: Long) {
+        try {
+            val existingMessage = messageDao.getMessageById(messageId) ?: run {
+                Log.w(TAG, "Message not found for TTL update: $messageId")
+                return
+            }
+
+            // 解析现有 metadata
+            val metadataMap = if (existingMessage.metadataJson != null) {
+                gson.fromJson(existingMessage.metadataJson, mutableMapOf<String, String>().javaClass)
+            } else {
+                mutableMapOf()
+            }
+
+            // 更新 TTL
+            metadataMap["mcpAppTtlExpiresAt"] = ttlExpiresAt.toString()
+
+            // 保存更新后的消息
+            messageDao.updateMessage(
+                existingMessage.copy(metadataJson = gson.toJson(metadataMap))
+            )
+            Log.d(TAG, "Updated TTL for message $messageId to $ttlExpiresAt")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update message TTL: ${e.message}")
         }
     }
 

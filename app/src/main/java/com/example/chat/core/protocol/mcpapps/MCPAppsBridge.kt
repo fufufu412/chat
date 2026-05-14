@@ -87,6 +87,7 @@ class MCPAppsBridge(
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_INITIALIZED -> handleUINotificationsInitialized(request)
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SIZE_CHANGED -> handleUINotificationsSizeChanged(request)
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SANDBOX_READY -> handleUINotificationsSandboxReady(request)
+            MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_TOOL_RESULT -> handleUINotificationsToolResult(request)
 
             // 兼容旧方法名
             MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
@@ -224,6 +225,15 @@ class MCPAppsBridge(
     private fun handleUINotificationsSandboxReady(request: MCPAppsRequest) {
         Log.d(TAG, "UI notifications/sandbox-resource-ready received: ${request.params}")
         // 这是一个通知，不需要发送响应
+    }
+
+    /**
+     * 处理 ui/notifications/tool-result 通知
+     * App 处理完 Host 发送的 tool-result 后的确认通知，无需响应
+     */
+    private fun handleUINotificationsToolResult(request: MCPAppsRequest) {
+        Log.d(TAG, "UI notifications/tool-result received: ${request.params}")
+        // 这是一个通知，App 确认已处理 tool-result，不需要发送响应
     }
 
     /**

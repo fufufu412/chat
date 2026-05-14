@@ -14,8 +14,9 @@ object MCPAppsConfig {
 
     /**
      * 配置 WebView 安全设置
+     * @param enableZoom 是否启用缩放（全屏模式需要）
      */
-    fun configureWebView(webView: WebView) {
+    fun configureWebView(webView: WebView, enableZoom: Boolean = false) {
         webView.settings.apply {
             // 基础设置
             javaScriptEnabled = true
@@ -40,6 +41,13 @@ object MCPAppsConfig {
 
             // User Agent
             userAgentString = "MCP-Apps-Android/1.0"
+
+            // 缩放支持（全屏模式启用）
+            if (enableZoom) {
+                setSupportZoom(true)
+                builtInZoomControls = true
+                displayZoomControls = false  // 隐藏缩放按钮，只保留手势
+            }
         }
 
         webView.setInitialScale(100)
@@ -186,8 +194,10 @@ object MCPAppsConfig {
      * 2. CSP meta 标签正确插入到 <head> 内
      * 3. Runtime 脚本正确注入
      * 4. 基础样式注入
+     *
+     * @param enableZoom 是否启用缩放（全屏模式需要）
      */
-    fun wrapHTMLContent(html: String, baseUrl: String = "about:blank"): String {
+    fun wrapHTMLContent(html: String, baseUrl: String = "about:blank", enableZoom: Boolean = false): String {
         // 使用 Jsoup 解析 HTML
         val doc: Document = try {
             Jsoup.parse(html, baseUrl)
@@ -216,9 +226,16 @@ object MCPAppsConfig {
 
         // 3. 注入 viewport meta（如果不存在）
         if (head.select("meta[name=viewport]").isEmpty()) {
+            val viewportContent = if (enableZoom) {
+                // 全屏模式：允许用户缩放
+                "width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes"
+            } else {
+                // 内嵌模式：禁止缩放，保持固定尺寸
+                "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+            }
             head.appendElement("meta")
                 .attr("name", "viewport")
-                .attr("content", "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no")
+                .attr("content", viewportContent)
         }
 
         // 4. 注入基础样式

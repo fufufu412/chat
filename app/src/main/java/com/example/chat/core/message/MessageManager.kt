@@ -11,6 +11,9 @@ interface MessageManager {
     // 消息持久化
     suspend fun saveMessage(message: ChatUiMessage, sessionId: String)
 
+    // 更新消息 TTL（类似 Redis TTL 续期）
+    suspend fun updateMessageTtl(messageId: String, ttlExpiresAt: Long)
+
     // 格式转换
     fun messageFromResponse(response: Response, messageId: String): ChatUiMessage
 

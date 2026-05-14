@@ -597,8 +597,9 @@ class DefaultChatCoordinator @Inject constructor(
             val uiUri = tool?.meta?.ui?.resourceUri
             if (uiUri != null) {
                 val serverId = mcpManager.getServerIdByToolName(toolCall.name)
+                val serverName = serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
 
-                Log.d(TAG, "MCP App tool call: ${toolCall.name}, uiUri=$uiUri, serverId=$serverId")
+                Log.d(TAG, "MCP App tool call: ${toolCall.name}, uiUri=$uiUri, serverId=$serverId, serverName=$serverName")
 
                 mcpAppMessages.add(
                     ChatUiMessage(
@@ -611,7 +612,8 @@ class DefaultChatCoordinator @Inject constructor(
                         logMessageId = messageId,
                         mcpAppUri = uiUri,
                         mcpAppServerId = serverId,
-                        mcpAppToolName = toolCall.name
+                        mcpAppToolName = serverName,  // 使用服务器名称
+                        mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L  // 初始 TTL 30 分钟
                     )
                 )
             }

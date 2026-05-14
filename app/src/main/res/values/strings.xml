@@ -2,4 +2,12 @@
     <string name="app_name">miku</string>
     <string name="fullscreen">全屏</string>
     <string name="retry">重试</string>
+    <string name="cache_expired">缓存已失效</string>
+    <string name="cache_expired_title">内容已过期</string>
+    <string name="cache_expired_desc">此内容已超过有效期\n点击重新获取最新数据</string>
+    <string name="reload">重新加载</string>
+    <string name="load_error_title">加载失败</string>
+    <string name="app_closed_title">已关闭</string>
+    <string name="app_closed_desc">此应用已关闭\n点击重新连接</string>
+    <string name="reconnect">重新连接</string>
 </resources>

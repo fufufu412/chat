@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MCP App 消息布局 -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -8,7 +7,6 @@
     android:paddingHorizontal="8dp"
     android:paddingVertical="4dp">
 
-    <!-- 时间戳 - 居中，现代胶囊样式 -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
@@ -18,7 +16,7 @@
         android:fontFamily="sans-serif-medium"
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
-        android:textColor="#8A8A8A"
+        android:textColor="#819387"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -27,11 +25,10 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- Bot 头像容器 -->
     <FrameLayout
         android:id="@+id/avatarContainer"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:layout_marginTop="4dp"
         android:background="@drawable/miku_avatar_modern"
         app:layout_constraintStart_toStartOf="parent"
@@ -39,15 +36,14 @@
 
         <ImageView
             android:id="@+id/imageAvatar"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_gravity="center"
             android:scaleType="centerCrop"
             android:src="@drawable/icon"
             tools:ignore="ContentDescription" />
     </FrameLayout>
 
-    <!-- MCP App 容器 - Chrome 浏览器风格 -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardMCPApp"
         android:layout_width="0dp"
@@ -55,10 +51,10 @@
         android:layout_marginStart="6dp"
         android:layout_marginTop="4dp"
         android:layout_marginEnd="40dp"
-        app:cardBackgroundColor="#FFFFFF"
+        app:cardBackgroundColor="#F2F6F3"
         app:cardCornerRadius="12dp"
         app:cardElevation="1dp"
-        app:strokeColor="#E0E0E0"
+        app:strokeColor="#D5DFD8"
         app:strokeWidth="0.5dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
@@ -74,7 +70,7 @@
                 android:id="@+id/headerContainer"
                 android:layout_width="match_parent"
                 android:layout_height="36dp"
-                android:background="#F5F5F5"
+                android:background="#E8EFEA"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
@@ -82,12 +78,12 @@
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <!-- Chrome 风格窗口控制按钮 -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
 
+                    <!-- 关闭按钮（红色圆点） -->
                     <View
                         android:layout_width="10dp"
                         android:layout_height="10dp"
@@ -115,9 +111,20 @@
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
-                    android:textColor="#5F6368"
+                    android:textColor="#4A5C50"
                     android:textSize="12sp"
                     tools:text="Tetris" />
+
+                <!-- 关闭按钮（X图标） -->
+                <ImageButton
+                    android:id="@+id/btnClose"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/app_closed_title"
+                    android:src="@drawable/ic_close"
+                    android:padding="4dp"
+                    app:tint="#4A5C50" />
 
                 <ImageButton
                     android:id="@+id/btnFullscreen"
@@ -127,55 +134,262 @@
                     android:contentDescription="@string/fullscreen"
                     android:src="@drawable/ic_fullscreen"
                     android:padding="4dp"
-                    app:tint="#5F6368" />
+                    app:tint="#4A5C50" />
             </LinearLayout>
 
-            <!-- WebView 容器 - 自适应高度 -->
+            <!-- 使用 FrameLayout 作为容器，支持重叠显示 -->
             <FrameLayout
-                android:id="@+id/webViewContainer"
+                android:id="@+id/contentContainer"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                android:layout_height="wrap_content">
 
-            <!-- 加载进度 -->
-            <ProgressBar
-                android:id="@+id/progressBar"
-                android:layout_width="match_parent"
-                android:layout_height="100dp"
-                android:layout_gravity="center"
-                android:padding="24dp" />
-
-            <!-- 错误容器 -->
-            <LinearLayout
-                android:id="@+id/errorContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="24dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <TextView
-                    android:id="@+id/textError"
-                    android:layout_width="wrap_content"
+                <!-- 骨架屏 -->
+                <LinearLayout
+                    android:id="@+id/skeletonContainer"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/error"
-                    android:textSize="14sp"
-                    tools:text="加载失败" />
+                    android:minHeight="200dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="#F2F6F3"
+                    android:visibility="gone"
+                    tools:visibility="visible">
 
-                <Button
-                    android:id="@+id/btnRetry"
-                    android:layout_width="wrap_content"
+                    <View
+                        android:id="@+id/skeletonLine1"
+                        android:layout_width="match_parent"
+                        android:layout_height="20dp"
+                        android:layout_marginBottom="12dp"
+                        android:background="@drawable/skeleton_background" />
+
+                    <View
+                        android:id="@+id/skeletonLine2"
+                        android:layout_width="match_parent"
+                        android:layout_height="16dp"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/skeleton_background" />
+
+                    <View
+                        android:id="@+id/skeletonLine3"
+                        android:layout_width="240dp"
+                        android:layout_height="16dp"
+                        android:layout_marginBottom="16dp"
+                        android:background="@drawable/skeleton_background" />
+
+                    <View
+                        android:id="@+id/skeletonBlock"
+                        android:layout_width="match_parent"
+                        android:layout_height="100dp"
+                        android:background="@drawable/skeleton_background" />
+                </LinearLayout>
+
+                <!-- WebView 容器 -->
+                <FrameLayout
+                    android:id="@+id/webViewContainer"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/retry"
-                    android:textSize="12sp" />
-            </LinearLayout>
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+
+                <!-- 缓存过期蒙版（覆盖层） -->
+                <FrameLayout
+                    android:id="@+id/expiredOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minHeight="200dp"
+                    android:background="#E6F2F6F3"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="32dp"
+                        android:paddingVertical="40dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.05"
+                            android:text="@string/cache_expired_title"
+                            android:textColor="#2C3E32"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:layout_width="24dp"
+                            android:layout_height="1.5dp"
+                            android:layout_marginTop="12dp"
+                            android:background="#262C3E32" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:lineSpacingExtra="4dp"
+                            android:text="@string/cache_expired_desc"
+                            android:textColor="#597061"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnReload"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="28dp"
+                            android:paddingHorizontal="24dp"
+                            android:paddingVertical="10dp"
+                            android:text="@string/reload"
+                            android:textColor="#2C3E32"
+                            android:textSize="13.5sp"
+                            android:letterSpacing="0.02"
+                            app:backgroundTint="#0F627D6A"
+                            app:cornerRadius="100dp"
+                            app:icon="@drawable/mcp_ic_refresh_small"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconTint="#2C3E32"
+                            app:strokeColor="#4D627D6A"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- 已关闭蒙版（覆盖层） -->
+                <FrameLayout
+                    android:id="@+id/closedOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minHeight="200dp"
+                    android:background="#E6F2F6F3"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="32dp"
+                        android:paddingVertical="40dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.05"
+                            android:text="@string/app_closed_title"
+                            android:textColor="#2C3E32"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:layout_width="24dp"
+                            android:layout_height="1.5dp"
+                            android:layout_marginTop="12dp"
+                            android:background="#262C3E32" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:lineSpacingExtra="4dp"
+                            android:text="@string/app_closed_desc"
+                            android:textColor="#597061"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnReconnect"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="28dp"
+                            android:paddingHorizontal="24dp"
+                            android:paddingVertical="10dp"
+                            android:text="@string/reconnect"
+                            android:textColor="#2C3E32"
+                            android:textSize="13.5sp"
+                            android:letterSpacing="0.02"
+                            app:backgroundTint="#0F627D6A"
+                            app:cornerRadius="100dp"
+                            app:icon="@drawable/mcp_ic_refresh_small"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconTint="#2C3E32"
+                            app:strokeColor="#4D627D6A"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- 错误蒙版（覆盖层） -->
+                <FrameLayout
+                    android:id="@+id/errorContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minHeight="200dp"
+                    android:background="#E6F2F6F3"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="32dp"
+                        android:paddingVertical="40dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.05"
+                            android:text="@string/load_error_title"
+                            android:textColor="#2C3E32"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:layout_width="24dp"
+                            android:layout_height="1.5dp"
+                            android:layout_marginTop="12dp"
+                            android:background="#262C3E32" />
+
+                        <TextView
+                            android:id="@+id/textError"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:lineSpacingExtra="4dp"
+                            android:textColor="#597061"
+                            android:textSize="13sp"
+                            tools:text="网络连接失败" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRetry"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="28dp"
+                            android:paddingHorizontal="24dp"
+                            android:paddingVertical="10dp"
+                            android:text="@string/retry"
+                            android:textColor="#2C3E32"
+                            android:textSize="13.5sp"
+                            android:letterSpacing="0.02"
+                            app:backgroundTint="#0F627D6A"
+                            app:cornerRadius="100dp"
+                            app:icon="@drawable/mcp_ic_refresh_small"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconTint="#2C3E32"
+                            app:strokeColor="#4D627D6A"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
+                </FrameLayout>
+
+            </FrameLayout>
 
         </LinearLayout>
-
     </com.google.android.material.card.MaterialCardView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

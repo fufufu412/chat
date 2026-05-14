@@ -1,6 +1,7 @@
 package com.example.chat.core.protocol
 
 import android.util.Log
+import com.example.chat.core.protocol.mcpapps.MCPAppsUICache
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import io.ktor.client.statement.*
@@ -39,6 +40,9 @@ class MCPManager @Inject constructor(
 
     // 本地工具调用处理器 (用于本地MCP服务器如Android工具)
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
+
+    // UI 缓存管理器
+    val uiCache = MCPAppsUICache()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -798,19 +802,54 @@ class MCPManager @Inject constructor(
     fun onCleared() {
         scope.cancel()
         disconnectAll()
+        uiCache.onCleared()
     }
 
     /**
-     * Fetch UI resource from MCP server
+     * Fetch UI resource from MCP server（使用缓存，支持多实例）
      *
      * 对于无状态 MCP 服务器，需要在同一请求中完成初始化和资源读取。
      * 使用 JSON-RPC 批量请求或顺序请求。
      *
      * @param serverId MCP server ID
      * @param uri UI resource URI (e.g., ui://server-id/resource-id)
+     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
      * @return UIResource or null if failed
      */
-    suspend fun fetchUIResource(serverId: String, uri: String): UIResource? {
+    suspend fun fetchUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
+        val key = uiCache.generateKey(serverId, uri, instanceId)
+        Log.d(TAG, "fetchUIResource: key=$key, checking cache...")
+        return uiCache.getOrLoad(key) {
+            Log.d(TAG, "fetchUIResource: cache miss, fetching from server...")
+            fetchUIResourceFromServer(serverId, uri)
+        }.also { resource ->
+            Log.d(TAG, "fetchUIResource: result=${if (resource != null) "success, text length=${resource.text?.length ?: 0}" else "null"}")
+        }
+    }
+
+    /**
+     * 强制刷新 UI 资源（跳过缓存，支持多实例）
+     *
+     * @param serverId MCP server ID
+     * @param uri UI resource URI
+     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
+     * @return UIResource or null if failed
+     */
+    suspend fun refreshUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
+        val key = uiCache.generateKey(serverId, uri, instanceId)
+        return uiCache.refresh(key) {
+            fetchUIResourceFromServer(serverId, uri)
+        }
+    }
+
+    /**
+     * 从服务器获取 UI 资源（实际网络请求）
+     *
+     * @param serverId MCP server ID
+     * @param uri UI resource URI
+     * @return UIResource or null if failed
+     */
+    private suspend fun fetchUIResourceFromServer(serverId: String, uri: String): UIResource? {
         val server = _servers.value.find { it.id == serverId }
         if (server == null) {
             Log.e(TAG, "fetchUIResource: Server $serverId not found")
@@ -1013,5 +1052,14 @@ class MCPManager @Inject constructor(
      */
     fun getToolByName(toolName: String): MCPTool? {
         return _servers.value.flatMap { it.tools }.find { it.name == toolName }
+    }
+
+    /**
+     * Get server name by server ID
+     * @param serverId Server ID
+     * @return Server name or null if not found
+     */
+    fun getServerNameById(serverId: String): String? {
+        return _servers.value.find { it.id == serverId }?.name
     }
 }

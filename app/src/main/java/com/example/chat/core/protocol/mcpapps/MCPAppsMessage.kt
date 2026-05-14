@@ -28,6 +28,7 @@ object MCPAppsProtocol {
     const val METHOD_UI_NOTIFICATIONS_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知
     const val METHOD_UI_NOTIFICATIONS_SIZE_CHANGED = "ui/notifications/size-changed"  // 尺寸变化通知
     const val METHOD_UI_NOTIFICATIONS_SANDBOX_READY = "ui/notifications/sandbox-resource-ready"  // 沙箱就绪通知
+    const val METHOD_UI_NOTIFICATIONS_TOOL_RESULT = "ui/notifications/tool-result"  // App 处理 tool-result 后的确认通知
 
     // 兼容旧方法名
     const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互（已废弃，保留兼容）

@@ -154,7 +154,16 @@ class ChatActivity : AppCompatActivity() {
             },
             onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
             audioPlayerController = viewModel.getAudioPlayerController(),
-            mcpAppsRenderer = viewModel.mcpAppsRenderer
+            mcpAppsRenderer = viewModel.mcpAppsRenderer,
+            mcpManager = viewModel.mcpManager,
+            onMCPAppReload = { serverId, uiUri, messageId ->
+                // 重新加载 MCP App UI（跳过缓存，指定实例）
+                viewModel.reloadMCPAppUI(serverId, uiUri, messageId)
+            },
+            onMCPAppTtlRenew = { messageId ->
+                // TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
+                viewModel.renewMCPAppTtl(messageId)
+            }
         )
 
         // Set up LocalToolCenter authorization callback
@@ -293,8 +302,11 @@ class ChatActivity : AppCompatActivity() {
         viewModel.setInForeground(false)
         ChatBackgroundService.showNotification(this)
 
-        // 释放非活跃的 WebView 以节省内存
-        viewModel.mcpAppsRenderer?.releaseInactiveWebViews(emptySet())
+        // 只有在 Activity 正在销毁时才释放 WebView（如跳转到其他应用或退出）
+        // 跳转到内部 Activity（如日志界面）时不释放，以便返回时能恢复
+        if (isFinishing) {
+            viewModel.mcpAppsRenderer?.releaseInactiveWebViews(emptySet())
+        }
     }
 
     override fun onDestroy() {
