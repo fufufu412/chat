@@ -24,7 +24,8 @@ class MCPAppsBridge(
     private val scope: CoroutineScope,
     private val onResponse: (String) -> Unit,
     private val onOpenLink: (String) -> Unit,
-    private val onUIMessage: (String, Map<String, Any?>?) -> Unit
+    private val onUIMessage: (String, Map<String, Any?>?) -> Unit,
+    private val onSizeChanged: ((Int, Int) -> Unit)? = null
 ) {
     companion object {
         private const val TAG = "MCPAppsBridge"
@@ -195,11 +196,22 @@ class MCPAppsBridge(
 
     /**
      * 处理 ui/notifications/size-changed 通知
-     * UI 尺寸变化通知，无需响应
+     * UI 尺寸变化通知，调整 WebView 高度
      */
     private fun handleUINotificationsSizeChanged(request: MCPAppsRequest) {
         Log.d(TAG, "UI notifications/size-changed received: ${request.params}")
-        // 这是一个通知，不需要发送响应
+
+        // 解析尺寸参数
+        val params = request.params ?: return
+        val width = (params["width"] as? Number)?.toInt() ?: return
+        val height = (params["height"] as? Number)?.toInt() ?: return
+
+        Log.d(TAG, "Size changed: width=$width, height=$height")
+
+        // 在主线程回调调整高度
+        mainHandler.post {
+            onSizeChanged?.invoke(width, height)
+        }
     }
 
     /**
@@ -243,16 +255,27 @@ class MCPAppsBridge(
 
         scope.launch {
             try {
-                val result = mcpManager.invokeTool(serverId, toolName, arguments)
+                val invokeResult = mcpManager.invokeTool(serverId, toolName, arguments)
 
                 withContext(Dispatchers.Main) {
-                    val response = MCPAppsResponse(
-                        id = request.id,
-                        result = mapOf(
-                            "success" to result.success,
-                            "result" to result.result
+                    val response = if (invokeResult.success) {
+                        // 直接返回 MCP 原始结果（包含 content 数组）
+                        MCPAppsResponse(
+                            id = request.id,
+                            result = invokeResult.result
                         )
-                    )
+                    } else {
+                        // 返回错误格式
+                        MCPAppsResponse(
+                            id = request.id,
+                            result = mapOf(
+                                "content" to listOf(
+                                    mapOf("type" to "text", "text" to "{\"error\": \"${invokeResult.error}\"}")
+                                ),
+                                "isError" to true
+                            )
+                        )
+                    }
                     sendResponse(response)
                 }
             } catch (e: Exception) {
