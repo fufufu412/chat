@@ -75,9 +75,9 @@ class ToolExecutionHandler @Inject constructor(
 
         // Execute MCP tools
         for (tc in mcpToolCalls) {
-            toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
-
             val serverId = findServerForTool(tc.name)
+            toolExecutionCallback?.onToolStart(tc.name, tc.arguments, serverId)
+
             if (serverId != null) {
                 try {
                     val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
@@ -255,10 +255,12 @@ class ToolExecutionHandler @Inject constructor(
                     val androidToolCenter = LocalToolCenter.getInstance(androidContext)
 
                     for (tc in responseToolCalls) {
-                        // 通知 UI 工具开始执行
-                        toolExecutionCallback?.onToolStart(tc.function.name, tc.function.arguments)
-
                         val isLocalTool = tc.function.name in LocalToolProvider.LOCAL_TOOL_NAMES
+                        val serverId = if (!isLocalTool) findServerForTool(tc.function.name) else null
+
+                        // 通知 UI 工具开始执行
+                        toolExecutionCallback?.onToolStart(tc.function.name, tc.function.arguments, serverId)
+
                         if (isLocalTool) {
                             try {
                                 val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>
@@ -289,7 +291,6 @@ class ToolExecutionHandler @Inject constructor(
                                 toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                             }
                         } else {
-                            val serverId = findServerForTool(tc.function.name)
                             if (serverId != null) {
                                 try {
                                     val args = gson.fromJson(tc.function.arguments, Map::class.java) as Map<String, Any?>

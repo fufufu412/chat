@@ -368,9 +368,9 @@ class McpInvokeStrategy @Inject constructor(
 
         // 执行 MCP 工具
         for (tc in mcpToolCalls) {
-            toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
-
             val serverId = findServerForTool(tc.name)
+            toolExecutionCallback?.onToolStart(tc.name, tc.arguments, serverId)
+
             if (serverId != null) {
                 try {
                     val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
