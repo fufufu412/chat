@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 缓存过期图标 - 时钟样式 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <!-- 背景圆 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M28,28m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+    <!-- 时钟外圈 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,28m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+    <!-- 时钟中心 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M28,28m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    <!-- 时针 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M28,14L30,14L30,28L28,28Z" />
+    <!-- 分针 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M28,28L40,28L40,30L28,30Z" />
+    <!-- 过期标记 X -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M40,16L44,12L46,14L42,18L46,22L44,24L40,20L36,24L34,22L38,18L34,14L36,12L40,16Z" />
+</vector>

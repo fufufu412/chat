@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>加载失败</title>
+    <style>
+        :root {
+            --bg-deep:       #F2F6F3;
+            --bg-mid:        #E8EFEA;
+            --text-primary:  #2C3E32;
+            --text-soft:     #597061;
+            --clay:          #b89080;
+            --glass-bg:      rgba(255,255,255,0.85);
+            --glass-border:  rgba(0,0,0,0.06);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            min-height: 200px;
+            height: 640px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: var(--bg-deep);
+            font-family: 'PingFang SC', 'Noto Serif SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            overflow: hidden;
+        }
+
+        /* ── card ── */
+        .card {
+            width: 100%;
+            max-width: 320px;
+            padding: 32px 24px;
+            text-align: center;
+        }
+
+        /* ── icon ── */
+        .icon-wrap {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 16px;
+            border-radius: 50%;
+            background: rgba(184,144,128,0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .icon {
+            width: 24px;
+            height: 24px;
+        }
+
+        /* ── text ── */
+        .title {
+            color: var(--text-primary);
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+        }
+
+        .message {
+            color: var(--text-soft);
+            font-size: 12px;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+
+        /* ── button ── */
+        .btn-reload {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 10px 24px;
+            background: rgba(44,62,50,0.08);
+            color: var(--text-primary);
+            border: 1px solid rgba(44,62,50,0.15);
+            border-radius: 100px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: inherit;
+        }
+
+        .btn-reload:hover {
+            background: rgba(44,62,50,0.12);
+        }
+
+        .btn-reload:active {
+            background: rgba(44,62,50,0.15);
+        }
+
+        .btn-icon {
+            width: 14px;
+            height: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<!-- card -->
+<div class="card">
+    <div class="icon-wrap">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="9.5" fill="rgba(184,144,128,0.35)" stroke="rgba(184,144,128,0.55)" stroke-width="1"/>
+            <path d="M12 8v4.5" stroke="rgba(60,70,65,0.90)" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="15.8" r="0.9" fill="rgba(60,70,65,0.85)"/>
+        </svg>
+    </div>
+
+    <div class="title">加载失败</div>
+    <div class="message">{{MESSAGE}}</div>
+
+    <button class="btn-reload" onclick="window.location.reload()">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M1 4v6h6M23 20v-6h-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        重新加载
+    </button>
+</div>
+
+</body>
+</html>

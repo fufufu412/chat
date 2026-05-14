@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 加载错误图标 - 警告样式 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <!-- 背景圆 -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M28,28m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+    <!-- 警告三角形 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,14L42,40L14,40Z" />
+    <!-- 感叹号 -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M26,22L30,22L30,32L26,32Z" />
+    <!-- 感叹号圆点 -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M28,34m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+</vector>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 刷新图标 - 大尺寸用于卡片显示 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <!-- 刷新箭头 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M20,6C12.268,6 6,12.268 6,20C6,27.732 12.268,34 20,34C27.732,34 34,27.732 34,20"
+        android:strokeWidth="3"
+        android:strokeColor="#667eea"
+        android:strokeLineCap="round" />
+    <!-- 箭头头部 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M34,10L34,20L24,20Z" />
+    <!-- 另一侧箭头 -->
+    <path
+        android:fillColor="#667eea"
+        android:pathData="M6,30L6,20L16,20Z" />
+</vector>

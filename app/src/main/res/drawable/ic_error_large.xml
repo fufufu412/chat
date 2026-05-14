@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 错误图标 - 大尺寸用于卡片显示 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <!-- 感叹号 -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M20,28m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M18,10L22,10L21,24L19,24Z" />
+</vector>

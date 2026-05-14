@@ -1,0 +1,243 @@
+package com.example.chat.core.protocol.mcpapps
+
+import android.util.Log
+import android.util.LruCache
+import com.example.chat.core.protocol.UIResource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * MCP Apps UI 缓存管理器
+ *
+ * 功能：
+ * - LRU 缓存：按字节数控制内存（8MB 上限）
+ * - Single Flight：防止并发穿透（使用 getOrPut 保证原子性）
+ * - 失效状态管理：支持蒙版提示
+ * - 服务器缓存映射：支持按服务器清理
+ *
+ * 设计原则：
+ * - 缓存生命周期跟随 App（@Singleton）
+ * - 10 分钟自动失效
+ * - ViewHolder 通过 isExpired() 查询状态
+ */
+class MCPAppsUICache {
+
+    companion object {
+        private const val TAG = "MCPAppsUICache"
+        private const val MAX_CACHE_BYTES = 8 * 1024 * 1024L  // 8MB 缓存上限
+        private const val MAX_AGE_MS = 10 * 60 * 1000L  // 10 分钟失效
+    }
+
+    /**
+     * 缓存条目
+     */
+    data class CacheEntry(
+        val resource: UIResource,
+        val timestamp: Long
+    )
+
+    // LRU 缓存，按字节数控制内存（而非条目数）
+    private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_BYTES.toInt()) {
+        override fun sizeOf(key: String, value: CacheEntry): Int {
+            // 按实际字节数计算，更精确的内存控制
+            return value.resource.text?.toByteArray()?.size ?: 0
+        }
+    }
+
+    // Single Flight: 防止并发穿透（使用 getOrPut 保证原子性）
+    private val loadingMap = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<UIResource?>>()
+
+    // 已失效的 key 集合（使用 ConcurrentHashMap.newKeySet，更轻量）
+    private val expiredKeys = ConcurrentHashMap.newKeySet<String>()
+
+    // 服务器 -> key 映射（用于按服务器清理缓存）
+    private val serverKeys = ConcurrentHashMap<String, MutableSet<String>>()
+
+    // 协程作用域
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    /**
+     * 生成缓存 Key（支持多实例）
+     *
+     * @param serverId MCP 服务器 ID
+     * @param uiUri UI 资源 URI
+     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
+     */
+    fun generateKey(serverId: String, uiUri: String, instanceId: String? = null): String {
+        return if (instanceId != null) {
+            "$serverId:$uiUri:$instanceId"
+        } else {
+            "$serverId:$uiUri"
+        }
+    }
+
+    /**
+     * 获取或加载资源（Single Flight 模式）
+     *
+     * 使用 getOrPut() 保证原子性，防止 check -> create -> put 之间的竞态
+     */
+    suspend fun getOrLoad(
+        key: String,
+        loader: suspend () -> UIResource?
+    ): UIResource? {
+        // 1. 检查缓存（带失效检查）
+        synchronized(cache) {
+            cache.get(key)?.let { entry ->
+                if (System.currentTimeMillis() - entry.timestamp < MAX_AGE_MS) {
+                    Log.d(TAG, "Cache hit: $key")
+                    return entry.resource
+                }
+                Log.d(TAG, "Cache expired: $key")
+                cache.remove(key)
+                markExpired(key)
+            }
+        }
+
+        // 2. Single Flight: 使用 getOrPut 保证原子性
+        Log.d(TAG, "Cache miss, loading: $key")
+        return loadingMap.getOrPut(key) {
+            scope.async {
+                try {
+                    Log.d(TAG, "Loading resource: $key")
+                    loader()?.also { resource ->
+                        synchronized(cache) {
+                            cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
+                        }
+                        // 记录服务器 -> key 映射
+                        val serverId = key.substringBefore(":")
+                        serverKeys.getOrPut(serverId) { mutableSetOf() }.add(key)
+                        Log.d(TAG, "Cached: $key, size=${resource.text?.toByteArray()?.size ?: 0} bytes")
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to load: $key", e)
+                    null
+                } finally {
+                    loadingMap.remove(key)
+                }
+            }
+        }.await()
+    }
+
+    /**
+     * 强制刷新（跳过缓存，处理竞态）
+     *
+     * 取消旧的 Deferred，创建新请求
+     */
+    suspend fun refresh(
+        key: String,
+        loader: suspend () -> UIResource?
+    ): UIResource? {
+        Log.d(TAG, "Force refresh: $key")
+
+        // 1. 清除缓存
+        synchronized(cache) {
+            cache.remove(key)
+        }
+
+        // 2. 取消正在进行的请求（处理竞态）
+        loadingMap.remove(key)?.cancel()
+
+        // 3. 清除失效标记
+        clearExpiredState(key)
+
+        // 4. 创建新请求
+        return getOrLoad(key, loader)
+    }
+
+    /**
+     * 检查是否已失效
+     */
+    fun isExpired(key: String): Boolean = expiredKeys.contains(key)
+
+    /**
+     * 标记为失效
+     */
+    fun markExpired(key: String) {
+        expiredKeys.add(key)
+        Log.d(TAG, "Marked expired: $key")
+    }
+
+    /**
+     * 清除失效标记
+     */
+    fun clearExpiredState(key: String) {
+        expiredKeys.remove(key)
+    }
+
+    /**
+     * 删除单个缓存条目
+     */
+    fun remove(key: String) {
+        synchronized(cache) { cache.remove(key) }
+        expiredKeys.remove(key)
+        loadingMap.remove(key)?.cancel()
+        // 从服务器映射中移除
+        val serverId = key.substringBefore(":")
+        serverKeys[serverId]?.remove(key)
+        Log.d(TAG, "Removed cache: $key")
+    }
+
+    /**
+     * 清空所有缓存
+     */
+    fun clear() {
+        synchronized(cache) { cache.evictAll() }
+        loadingMap.clear()
+        expiredKeys.clear()
+        serverKeys.clear()
+        Log.d(TAG, "Cache cleared")
+    }
+
+    /**
+     * 清空指定服务器的缓存（使用 serverKeys 映射，避免 snapshot 竞态）
+     */
+    fun clearForServer(serverId: String) {
+        serverKeys[serverId]?.let { keys ->
+            keys.forEach { key ->
+                synchronized(cache) { cache.remove(key) }
+                expiredKeys.remove(key)
+                loadingMap.remove(key)?.cancel()
+            }
+            keys.clear()
+            Log.d(TAG, "Cleared cache for server: $serverId, count=${keys.size}")
+        }
+    }
+
+    /**
+     * 获取缓存统计（调试用）
+     */
+    fun getStats(): CacheStats {
+        synchronized(cache) {
+            return CacheStats(
+                size = cache.size(),
+                maxSize = cache.maxSize(),
+                byteCount = cache.putCount(),
+                hitCount = cache.hitCount(),
+                missCount = cache.missCount()
+            )
+        }
+    }
+
+    /**
+     * 缓存统计
+     */
+    data class CacheStats(
+        val size: Int,
+        val maxSize: Int,
+        val byteCount: Int,
+        val hitCount: Int,
+        val missCount: Int
+    )
+
+    /**
+     * 清理资源
+     */
+    fun onCleared() {
+        scope.cancel()
+        clear()
+    }
+}
