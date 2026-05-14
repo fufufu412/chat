@@ -128,7 +128,7 @@ ChatMessageAdapter.bind()
 class MCPAppsUICache @Inject constructor() {
 
     companion object {
-        private const val MAX_CACHE_SIZE = 30  // 最多缓存 30 个页面
+        private const val MAX_CACHE_BYTES = 8 * 1024 * 1024L  // 8MB 缓存上限
         private const val MAX_AGE_MS = 10 * 60 * 1000L  // 10 分钟失效
     }
 
@@ -137,17 +137,22 @@ class MCPAppsUICache @Inject constructor() {
         val timestamp: Long
     )
 
-    // LRU 缓存，自动淘汰最久未使用的条目
-    private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_SIZE) {
-        override fun sizeOf(key: String, value: CacheEntry): Int = 1
+    // LRU 缓存，按字节数控制内存（而非条目数）
+    private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_BYTES.toInt()) {
+        override fun sizeOf(key: String, value: CacheEntry): Int {
+            // 按实际字节数计算，更精确的内存控制
+            return value.resource.text?.toByteArray()?.size ?: 0
+        }
     }
 
-    // Single Flight: 防止并发穿透
+    // Single Flight: 防止并发穿透（使用 getOrPut 保证原子性）
     private val loadingMap = ConcurrentHashMap<String, Deferred<UIResource?>>()
 
-    // 已失效的 key 集合（用于 UI 查询）
-    private val _expiredKeys = MutableStateFlow<Set<String>>(emptySet())
-    val expiredKeys: StateFlow<Set<String>> = _expiredKeys.asStateFlow()
+    // 已失效的 key 集合（使用 ConcurrentHashMap.newKeySet，更轻量）
+    private val expiredKeys = ConcurrentHashMap.newKeySet<String>()
+
+    // 服务器 -> key 映射（用于按服务器清理缓存）
+    private val serverKeys = ConcurrentHashMap<String, MutableSet<String>>()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 }
@@ -155,7 +160,9 @@ class MCPAppsUICache @Inject constructor() {
 
 ### 3.2 核心方法
 
-#### 3.2.1 getOrLoad - Single Flight 模式
+#### 3.2.1 getOrLoad - Single Flight 模式（原子操作）
+
+**关键改进**：使用 `ConcurrentHashMap.getOrPut()` 保证原子性，防止竞态穿透
 
 ```kotlin
 suspend fun getOrLoad(
@@ -173,26 +180,24 @@ suspend fun getOrLoad(
         }
     }
 
-    // 2. Single Flight: 检查是否有正在进行的请求
-    loadingMap[key]?.let { deferred ->
-        return deferred.await()
-    }
-
-    // 3. 创建新的请求
-    val deferred = scope.async {
-        try {
-            loader()?.also { resource ->
-                synchronized(cache) {
-                    cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
+    // 2. Single Flight: 使用 getOrPut 保证原子性
+    // 防止 check -> create -> put 之间的竞态
+    return loadingMap.getOrPut(key) {
+        scope.async {
+            try {
+                loader()?.also { resource ->
+                    synchronized(cache) {
+                        cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
+                    }
+                    // 记录服务器 -> key 映射
+                    val serverId = key.substringBefore(":")
+                    serverKeys.getOrPut(serverId) { mutableSetOf() }.add(key)
                 }
+            } finally {
+                loadingMap.remove(key)
             }
-        } finally {
-            loadingMap.remove(key)
         }
-    }
-
-    loadingMap[key] = deferred
-    return deferred.await()
+    }.await()
 }
 ```
 
@@ -219,31 +224,43 @@ suspend fun refresh(
 }
 ```
 
-#### 3.2.3 失效状态管理
+#### 3.2.3 失效状态管理（使用 ConcurrentHashMap.newKeySet）
+
+**改进**：使用 `ConcurrentHashMap.newKeySet()` 替代 `MutableStateFlow<Set<String>>`
+- 更轻量，无需复制整个 Set
+- 直接支持 add/remove/contains 操作
 
 ```kotlin
 fun generateKey(serverId: String, uiUri: String): String = "$serverId:$uiUri"
 
-fun isExpired(key: String): Boolean = _expiredKeys.value.contains(key)
+fun isExpired(key: String): Boolean = expiredKeys.contains(key)
 
 fun markExpired(key: String) {
-    _expiredKeys.value += key
+    expiredKeys.add(key)
 }
 
 fun clearExpiredState(key: String) {
-    _expiredKeys.value -= key
+    expiredKeys.remove(key)
 }
 
 fun clear() {
     synchronized(cache) { cache.evictAll() }
     loadingMap.clear()
-    _expiredKeys.value = emptySet()
+    expiredKeys.clear()
+    serverKeys.clear()
 }
 
+/**
+ * 清空指定服务器的缓存（使用 serverKeys 映射，避免 snapshot 竞态）
+ */
 fun clearForServer(serverId: String) {
-    synchronized(cache) {
-        val keysToRemove = cache.snapshot().keys.filter { it.startsWith("$serverId:") }
-        keysToRemove.forEach { cache.remove(it) }
+    serverKeys[serverId]?.let { keys ->
+        keys.forEach { key ->
+            synchronized(cache) { cache.remove(key) }
+            expiredKeys.remove(key)
+            loadingMap.remove(key)?.cancel()
+        }
+        keys.clear()
     }
 }
 ```
@@ -464,27 +481,29 @@ fun renderUIResource(
 </shape>
 ```
 
-### 6.2 ViewHolder 逻辑（完整版）
+### 6.2 ViewHolder 逻辑（完整版 - 无协程版）
+
+**核心原则**：ViewHolder 只负责 UI 绑定和事件传递，**不启动协程，不持有 scope**
 
 **关键改进**：
-1. **Job 生命周期管理** - 防止滑动复用导致的协程泄漏
-2. **失败状态恢复** - 重新加载失败后恢复蒙版状态
-3. **防抖机制** - 禁用按钮防止多次点击
-4. **渐变动画** - 使用 Alpha 动画切换状态
+1. **移除 scope 参数** - ViewHolder 不持有 CoroutineScope
+2. **纯 callback 模式** - 所有异步操作通过 callback 传递给 Fragment/ViewModel
+3. **失败状态恢复** - 通过 adapter payload 机制更新
+4. **防抖机制** - 禁用按钮防止多次点击
+5. **渐变动画** - 使用 Alpha 动画切换状态，先 cancel 再启动
 
 ```kotlin
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
     private val onDoubleClick: ((String) -> Unit)? = null,
-    private val onReload: ((String, String, Int) -> Unit)? = null,  // callback + position
-    private val scope: CoroutineScope  // 生命周期与 Fragment/Activity 对齐
+    private val onReload: ((String, String) -> Unit)? = null  // 纯 callback，不持有 scope
 ) : RecyclerView.ViewHolder(binding.root) {
 
     private var webView: WebView? = null
     private var lastServerId: String? = null
     private var lastUiUri: String? = null
-    private var reloadJob: Job? = null  // 核心：追踪加载任务
     private var currentKey: String? = null
+    private var isLoading: Boolean = false  // 防抖标记
 
     fun bind(
         message: ChatUiMessage,
@@ -492,15 +511,10 @@ class MCPAppMessageViewHolder(
         botAvatarPath: String?,
         mcpAppsRenderer: MCPAppsRenderer?,
         uiCache: MCPAppsUICache?,
-        mcpManager: MCPManager?,
         resource: UIResource? = null
     ) {
         val serverId = message.mcpAppServerId
         val uiUri = message.mcpAppUri
-
-        // 核心：绑定前先取消旧任务，防止滑动复用导致错乱
-        reloadJob?.cancel()
-        reloadJob = null
 
         // 防止重复 bind（相同数据）
         if (lastServerId == serverId && lastUiUri == uiUri && webView != null) {
@@ -512,6 +526,7 @@ class MCPAppMessageViewHolder(
         lastServerId = serverId
         lastUiUri = uiUri
         currentKey = uiCache?.generateKey(serverId ?: "", uiUri ?: "")
+        isLoading = false  // 重置加载状态
 
         // 检查缓存是否失效
         if (currentKey != null && uiCache?.isExpired(currentKey!!) == true) {
@@ -521,79 +536,49 @@ class MCPAppMessageViewHolder(
             loadWebView(serverId, uiUri, mcpAppsRenderer, resource)
         }
 
-        // 重新加载按钮（带防抖）
+        // 重新加载按钮（纯 callback，防抖）
         binding.btnReload.setOnClickListener {
-            // 核心：防止重复点击
-            if (reloadJob?.isActive == true) return@setOnClickListener
-            onReloadClicked(serverId, uiUri, mcpAppsRenderer, uiCache, mcpManager)
+            if (isLoading) return@setOnClickListener  // 防抖
+            onReload?.invoke(serverId ?: "", uiUri ?: "")
         }
     }
 
     /**
-     * 重新加载点击处理（完整版）
+     * 更新加载状态（由 adapter 调用）
      */
-    private fun onReloadClicked(
-        serverId: String?,
-        uiUri: String?,
+    fun setLoading(loading: Boolean) {
+        isLoading = loading
+        binding.btnReload.isEnabled = !loading
+        if (loading) {
+            showLoadingSkeleton(animate = true)
+        } else {
+            hideLoadingSkeleton(animate = true)
+        }
+    }
+
+    /**
+     * 显示失效蒙版（由 adapter 调用）
+     */
+    fun showExpired() {
+        isLoading = false
+        binding.btnReload.isEnabled = true
+        showExpiredOverlay(animate = true)
+    }
+
+    /**
+     * 渲染资源（由 adapter 调用）
+     */
+    fun renderResource(
+        serverId: String,
+        uiUri: String,
         renderer: MCPAppsRenderer?,
-        cache: MCPAppsUICache?,
-        manager: MCPManager?
+        resource: UIResource?
     ) {
-        if (serverId == null || uiUri == null || renderer == null || cache == null || manager == null) {
-            return
-        }
-
-        val key = cache.generateKey(serverId, uiUri)
-
-        // 1. 禁用按钮，防止多次点击
-        binding.btnReload.isEnabled = false
-
-        // 2. 清除失效标记
-        cache.clearExpiredState(key)
-
-        // 3. 切换 UI（带动画）
+        isLoading = false
+        binding.btnReload.isEnabled = true
         hideExpiredOverlay(animate = true)
-        showLoadingSkeleton(animate = true)
-
-        // 4. 销毁旧 WebView
-        destroyWebView()
-
-        // 5. 开启新协程任务
-        reloadJob = scope.launch {
-            try {
-                // 强制刷新缓存
-                val resource = manager.refreshUIResource(serverId, uiUri)
-
-                // 核心：检查 isActive，防止 ViewHolder 被滑走复用
-                if (!isActive) return@launch
-
-                withContext(Dispatchers.Main) {
-                    hideLoadingSkeleton(animate = true)
-                    if (resource != null) {
-                        loadWebView(serverId, uiUri, renderer, resource)
-                    } else {
-                        // 核心：失败时恢复蒙版状态，让用户可以重试
-                        cache.markExpired(key)
-                        showExpiredOverlay(animate = true)
-                        showErrorToast("重新加载失败，请重试")
-                    }
-                }
-            } catch (e: CancellationException) {
-                // 正常取消，不做处理
-            } catch (e: Exception) {
-                if (!isActive) return@launch
-                withContext(Dispatchers.Main) {
-                    hideLoadingSkeleton(animate = true)
-                    cache.markExpired(key)
-                    showExpiredOverlay(animate = true)
-                    showErrorToast("网络错误: ${e.message}")
-                }
-            } finally {
-                withContext(Dispatchers.Main) {
-                    binding.btnReload.isEnabled = true
-                }
-            }
-        }
+        hideLoadingSkeleton(animate = true)
+        loadWebView(serverId, uiUri, renderer, resource)
     }
 
     private fun loadWebView(
@@ -613,9 +598,10 @@ class MCPAppMessageViewHolder(
         }
     }
 
-    // ===== UI 状态切换（带渐变动画） =====
+    // ===== UI 状态切换（带渐变动画，先 cancel 再启动） =====
 
     private fun showExpiredOverlay(animate: Boolean = false) {
+        binding.sessionExpiredOverlay.animate().cancel()  // 先取消之前的动画
         if (animate) {
             binding.sessionExpiredOverlay.alpha = 0f
             binding.sessionExpiredOverlay.visibility = View.VISIBLE
@@ -625,10 +611,12 @@ class MCPAppMessageViewHolder(
                 .start()
         } else {
             binding.sessionExpiredOverlay.visibility = View.VISIBLE
+            binding.sessionExpiredOverlay.alpha = 1f
         }
     }
 
     private fun hideExpiredOverlay(animate: Boolean = false) {
+        binding.sessionExpiredOverlay.animate().cancel()  // 先取消之前的动画
         if (animate && binding.sessionExpiredOverlay.visibility == View.VISIBLE) {
             binding.sessionExpiredOverlay.animate()
                 .alpha(0f)
@@ -641,6 +629,7 @@ class MCPAppMessageViewHolder(
     }
 
     private fun showLoadingSkeleton(animate: Boolean = false) {
+        binding.loadingSkeleton.animate().cancel()  // 先取消之前的动画
         if (animate) {
             binding.loadingSkeleton.alpha = 0f
             binding.loadingSkeleton.visibility = View.VISIBLE
@@ -650,10 +639,12 @@ class MCPAppMessageViewHolder(
                 .start()
         } else {
             binding.loadingSkeleton.visibility = View.VISIBLE
+            binding.loadingSkeleton.alpha = 1f
         }
     }
 
     private fun hideLoadingSkeleton(animate: Boolean = false) {
+        binding.loadingSkeleton.animate().cancel()  // 先取消之前的动画
         if (animate && binding.loadingSkeleton.visibility == View.VISIBLE) {
             binding.loadingSkeleton.animate()
                 .alpha(0f)
@@ -665,18 +656,15 @@ class MCPAppMessageViewHolder(
         }
     }
 
-    private fun showErrorToast(message: String) {
-        Toast.makeText(binding.root.context, message, Toast.LENGTH_SHORT).show()
-    }
-
     /**
      * 完整销毁 WebView（防止内存泄漏）
+     * 注意：不清除 WebView 缓存，保留 JS/图片缓存以提高性能
      */
     private fun destroyWebView() {
         webView?.apply {
             stopLoading()
             clearHistory()
-            clearCache(false)
+            // 不调用 clearCache()，保留 WebView 内部缓存
             loadUrl("about:blank")
             removeAllViews()
             removeJavascriptInterface("MCPAppsHost")
@@ -686,12 +674,7 @@ class MCPAppMessageViewHolder(
         webView = null
     }
 
-    /**
-     * 核心：ViewHolder 被回收时，必须取消协程并销毁 WebView
-     */
     fun unbind() {
-        reloadJob?.cancel()
-        reloadJob = null
         destroyWebView()
     }
 }
@@ -699,41 +682,60 @@ class MCPAppMessageViewHolder(
 
 ---
 
-## 7. ViewModel/Fragment 处理 reload（更新版）
+## 7. ViewModel/Fragment 处理 reload（完整版）
+
+**关键改进**：
+1. **使用 messageId 而非 position** - 避免列表位置漂移导致更新错项
+2. **Job 生命周期管理** - 取消旧的 reload 任务
+3. **失败状态恢复** - 通过 adapter payload 更新 ViewHolder
 
 ```kotlin
 // 在 Fragment 或 ViewModel 中
-private val reloadJobs = mutableMapOf<String, Job>()  // 追踪每个 key 的 reload 任务
+private val reloadJobs = ConcurrentHashMap<String, Job>()  // messageId -> Job
 
-private fun onReload(serverId: String, uiUri: String, position: Int) {
+private fun onReload(serverId: String, uiUri: String) {
+    val messageId = findMessageIdByServerIdAndUri(serverId, uiUri) ?: return
     val key = "$serverId:$uiUri"
 
     // 取消之前的 reload 任务（防抖）
-    reloadJobs[key]?.cancel()
+    reloadJobs[messageId]?.cancel()
 
-    reloadJobs[key] = viewModelScope.launch {
+    reloadJobs[messageId] = viewModelScope.launch {
         try {
-            // 显示加载状态
-            adapter.showLoadingAt(position)
+            // 通过 adapter payload 更新加载状态
+            adapter.updateMessageState(messageId, MCPAppState.LOADING)
 
             // 强制刷新
             val resource = mcpManager.refreshUIResource(serverId, uiUri)
 
-            // 更新 UI
-            adapter.hideLoadingAt(position)
             if (resource != null) {
-                adapter.updateResourceAt(position, resource)
+                // 成功：更新资源
+                adapter.updateMessageResource(messageId, resource)
             } else {
-                // 失败时恢复蒙版状态
+                // 失败：恢复失效状态
                 uiCache.markExpired(key)
-                adapter.showExpiredAt(position)
+                adapter.updateMessageState(messageId, MCPAppState.EXPIRED)
+                showErrorToast("重新加载失败，请重试")
             }
         } catch (e: CancellationException) {
             // 正常取消
+        } catch (e: Exception) {
+            uiCache.markExpired(key)
+            adapter.updateMessageState(messageId, MCPAppState.EXPIRED)
+            showErrorToast("网络错误: ${e.message}")
         } finally {
-            reloadJobs.remove(key)
+            reloadJobs.remove(messageId)
         }
     }
+}
+
+/**
+ * 通过 serverId + uiUri 查找 messageId（避免 position 漂移）
+ */
+private fun findMessageIdByServerIdAndUri(serverId: String, uiUri: String): String? {
+    return messages.value.find {
+        it.mcpAppServerId == serverId && it.mcpAppUri == uiUri
+    }?.id
 }
 
 // Fragment 销毁时清理
@@ -744,13 +746,64 @@ override fun onDestroyView() {
 }
 ```
 
+### 7.1 Adapter Payload 更新机制
+
+```kotlin
+// Adapter 中的更新方法
+sealed class MCPAppState {
+    object LOADING : MCPAppState()
+    object EXPIRED : MCPAppState()
+    object NORMAL : MCPAppState()
+}
+
+fun updateMessageState(messageId: String, state: MCPAppState) {
+    val index = currentList.indexOfFirst { it.id == messageId }
+    if (index >= 0) {
+        notifyItemChanged(index, state)  // 使用 payload
+    }
+}
+
+fun updateMessageResource(messageId: String, resource: UIResource) {
+    val index = currentList.indexOfFirst { it.id == messageId }
+    if (index >= 0) {
+        notifyItemChanged(index, resource)  // 使用 payload
+    }
+}
+
+// ViewHolder 中处理 payload
+override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+    if (payloads.isEmpty()) {
+        // 无 payload，完整绑定
+        onBindViewHolder(holder, position)
+        return
+    }
+
+    // 处理 payload 更新
+    val viewHolder = holder as? MCPAppMessageViewHolder ?: return
+    when (val payload = payloads.first()) {
+        is MCPAppState.LOADING -> viewHolder.setLoading(true)
+        is MCPAppState.EXPIRED -> viewHolder.showExpired()
+        is MCPAppState.NORMAL -> viewHolder.setLoading(false)
+        is UIResource -> {
+            val message = getItem(position)
+            viewHolder.renderResource(
+                message.mcpAppServerId ?: "",
+                message.mcpAppUri ?: "",
+                mcpAppsRenderer,
+                payload
+            )
+        }
+    }
+}
+```
+
 ---
 
 ## 8. 文件变更清单
 
 | 文件 | 变更类型 | 说明 |
 |------|----------|------|
-| `MCPAppsUICache.kt` | 新增 | 缓存管理器（Single Flight + LRU + 失效状态） |
+| `MCPAppsUICache.kt` | 新增 | 缓存管理器（Single Flight + LRU 按字节 + serverKeys 映射） |
 | `MCPManager.kt` | 修改 | 添加 refreshUIResource()，注入 uiCache |
 | `MCPAppsRenderer.kt` | 修改 | 新增 renderUIResource()，职责拆分 |
 | `item_message_mcp_app.xml` | 修改 | 添加蒙版覆盖层 + 骨架屏 + btnReload |
@@ -758,32 +811,67 @@ override fun onDestroyView() {
 | `bg_pill_button.xml` | 新增 | 胶囊按钮背景 |
 | `bg_skeleton_rect.xml` | 新增 | 骨架屏矩形背景 |
 | `ic_refresh.xml` | 新增 | 刷新图标 |
-| `ChatMessageAdapter.kt` | 修改 | ViewHolder Job 管理 + 防抖 + 渐变动画 |
-| `ChatFragment.kt` | 修改 | 处理 onReload callback |
+| `ChatMessageAdapter.kt` | 修改 | Payload 更新机制 + ViewHolder 纯 callback |
+| `ChatFragment.kt` | 修改 | 处理 onReload callback + Job 管理 |
 
 ---
 
 ## 9. 关键设计决策
 
-### 9.1 为什么用 LruCache 而不是 ConcurrentHashMap？
+### 9.1 为什么用 LruCache 按字节数而非条目数？
 
-- LruCache 自动淘汰最久未使用的条目，防止内存无限增长
-- Android 提供的线程安全实现
-- 30 个页面足够大多数场景
+| 方案 | 问题 |
+|------|------|
+| `sizeOf() = 1` | 1KB 和 700KB 的页面都算 1，内存控制失真 |
+| `sizeOf() = bytes` | 按实际字节数计算，8MB 上限更精确 |
 
-### 9.2 为什么用 Single Flight？
+### 9.2 为什么用 Single Flight + getOrPut？
 
-- 防止 Cache Stampede（缓存击穿）
-- RecyclerView 可能同时渲染多个相同 UI 的消息
-- 100 个并发请求 → 只执行 1 次网络请求
+| 方案 | 问题 |
+|------|------|
+| check → create → put | 非原子操作，高并发下可能穿透 |
+| `getOrPut()` | Kotlin 原子操作，保证只有一个 Deferred 被创建 |
 
 ### 9.3 为什么 ViewHolder 不持有 CoroutineScope？
 
-- RecyclerView ViewHolder 生命周期与 Activity/Fragment 不同
-- ViewHolder 销毁后协程可能仍在运行
-- 容易导致 IllegalStateException 或 NPE
+| 方案 | 问题 |
+|------|------|
+| ViewHolder 持有 scope | 与文档矛盾，ViewHolder 生命周期与 Fragment 不同 |
+| ViewHolder 纯 callback | 职责清晰，协程由 Fragment/ViewModel 管理 |
 
-### 9.4 为什么 WebView 只负责渲染？
+**职责划分**：
+- ViewHolder：UI 绑定、事件传递、动画
+- Fragment/ViewModel：协程管理、网络请求、状态更新
+
+### 9.4 为什么用 ConcurrentHashMap.newKeySet 而非 MutableStateFlow<Set>？
+
+| 方案 | 问题 |
+|------|------|
+| `MutableStateFlow<Set<String>>` | 每次 `+= key` 复制整个 Set，200+ 条目时性能差 |
+| `ConcurrentHashMap.newKeySet()` | 直接 add/remove/contains，更轻量 |
+
+### 9.5 为什么用 messageId 而非 position？
+
+| 方案 | 问题 |
+|------|------|
+| `notifyItemChanged(position)` | 列表滑动后 position 漂移，更新错项 |
+| `indexOfFirst { it.id == messageId }` | 通过 messageId 查找，更可靠 |
+
+### 9.6 为什么销毁 WebView 时不调用 clearCache()？
+
+| 方案 | 问题 |
+|------|------|
+| `clearCache(false)` | 清除 JS/图片/V8 缓存，降低性能 |
+| 只调用 `destroy()` | 保留 WebView 内部缓存，提高下次加载速度 |
+
+### 9.7 为什么动画前要先 cancel？
+
+| 方案 | 问题 |
+|------|------|
+| 直接 `animate()` | 多个 ViewPropertyAnimator 叠加，状态混乱 |
+| 先 `animate().cancel()` | 取消之前的动画，避免冲突 |
+
+### 9.8 为什么 WebView 只负责渲染？
 
 - 职责拆分，避免重复网络请求
 - refreshUIResource() + renderUIResource() 而不是 createEmbeddedWebView()
@@ -800,29 +888,29 @@ override fun onDestroyView() {
 3. **bind 重复执行** - 添加 sameData 检查
 4. **命名清晰** - clearExpiredState 而不是 clearExpired
 
-### 10.2 RecyclerView 复用场景（关键）
+### 10.2 RecyclerView 复用场景
 
-5. **滑动复用导致协程泄漏** - ViewHolder 被滑走复用时，旧的 reloadJob 必须取消
-   - 解决：bind 开始时 `reloadJob?.cancel()`
-   - 解决：unbind 时 `reloadJob?.cancel()`
+5. **ViewHolder 不持有 scope** - 所有协程由 Fragment/ViewModel 管理
+6. **使用 messageId 而非 position** - 避免列表位置漂移导致更新错项
+7. **Adapter Payload 更新** - 局部更新而非完整重新绑定
 
-6. **请求期间 ViewHolder 被复用** - 网络请求回来后可能绑定到新数据
-   - 解决：协程内检查 `isActive`，若已取消则 return
+### 10.3 并发安全
 
-7. **重新加载失败后状态丢失** - 用户失去重试机会
-   - 解决：失败时恢复蒙版状态 `cache.markExpired(key)` + `showExpiredOverlay()`
+8. **Single Flight 竞态** - 使用 `getOrPut()` 保证原子性，而非 check → create → put
+9. **clearForServer 竞态** - 使用 `serverKeys` 映射而非 `cache.snapshot()`
+10. **expiredKeys 性能** - 使用 `ConcurrentHashMap.newKeySet()` 而非 `MutableStateFlow<Set>`
 
-### 10.3 用户体验
+### 10.4 用户体验
 
-8. **频繁点击防抖** - 防止多次触发 reload
-   - 解决：点击后 `btnReload.isEnabled = false`，finally 中恢复
+11. **频繁点击防抖** - ViewHolder 内 `isLoading` 标记 + 按钮禁用
+12. **UI 闪烁** - Alpha 动画渐变切换
+13. **动画冲突** - 动画前先 `animate().cancel()`
+14. **骨架屏替代 ProgressBar** - 更流畅的加载体验
 
-9. **UI 闪烁** - GONE/VISIBLE 瞬间切换导致跳动
-   - 解决：使用 Alpha 动画渐变切换
-   - 解决：父容器添加 `android:animateLayoutChanges="true"`
+### 10.5 WebView 优化
 
-10. **ProgressBar 质感差** - 原生圆形进度条显得简陋
-    - 解决：使用骨架屏 (Skeleton Loading) 替代
+15. **不清除 WebView 缓存** - 保留 JS/图片缓存以提高性能
+16. **职责拆分** - WebView 只负责渲染，网络请求由 MCPManager 处理
 
 ---
 
@@ -853,9 +941,43 @@ override fun onDestroyView() {
 
 ## 12. 后续优化建议
 
+### 12.1 缓存与连接优化
+
 1. **MCP 长连接池** - 避免每次 initialize → initialized
 2. **磁盘缓存** - 支持应用重启后缓存仍可用
 3. **多资源支持** - UI 可能包含多个资源（CSS、JS）
 4. **ETAG/Version** - 更精确的缓存失效机制
+
+### 12.2 WebView 性能优化（重要）
+
+**问题**：WebView 在 RecyclerView 中是 Android 老大难，几十个 MCP App 消息同时存在时，内存和滑动流畅度会成为瓶颈。
+
+**建议方案**：
+
+| 方案 | 说明 |
+|------|------|
+| **WebViewPool** | 预创建 WebView 池，复用而非每次新建 |
+| **ViewStub 占位** | 先显示占位，用户点击或滑动停止时才加载 WebView |
+| **预热机制** | 应用启动时预热 2-3 个 WebView |
+| **延迟加载** | 滑动过程中不创建 WebView，滑动停止后才加载 |
+
+**架构演进方向**：
+
+```
+MCPAppsUICache
+      ↓
+ResourceRepository
+      ↓
+ViewModel
+      ↓
+adapter payload
+      ↓
+ViewHolder (无协程、无网络、无状态)
+      ↓
+WebViewPool → Renderer
+```
+
+### 12.3 UI/UX 优化
+
 5. **高斯模糊** - 使用 RenderScript 或第三方库实现真正的模糊效果
 6. **Lottie 动画** - 替代骨架屏，提供更精致的加载动画
