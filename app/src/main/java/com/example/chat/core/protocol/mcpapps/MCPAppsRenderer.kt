@@ -427,10 +427,23 @@ class MCPAppsRenderer(
 
     /**
      * 发送消息到 WebView
+     * 使用自定义事件 'mcp-apps-host-message' 避免 SDK 的消息循环
      */
     private fun sendToWebView(webView: WebView, json: String) {
-        val escapedJson = json.replace("'", "\\'").replace("\n", "\\n")
-        val js = "window.postMessage($escapedJson, '*');"
+        // 使用 Gson 进行安全的 JSON 字符串转义
+        val safeJsonStr = rendererGson.toJson(json)
+        val js = """
+            (function() {
+                try {
+                    var msg = JSON.parse($safeJsonStr);
+                    // 使用自定义事件，避免触发 SDK 的 message listener 循环
+                    var event = new CustomEvent('mcp-apps-host-message', { detail: msg });
+                    window.dispatchEvent(event);
+                } catch(e) {
+                    console.error('[Host] sendToWebView error:', e);
+                }
+            })();
+        """.trimIndent()
         webView.evaluateJavascript(js, null)
     }
 
