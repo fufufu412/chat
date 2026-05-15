@@ -101,6 +101,7 @@ class StreamableHTTPTransport(
         }
     }
 
+    // T-08: ping 使用有效 UUID 作为 id，符合 JSON-RPC 规范
     override suspend fun ping(): Boolean {
         return try {
             val response = client.post {
@@ -110,7 +111,7 @@ class StreamableHTTPTransport(
                 header("MCP-Protocol-Version", protocolVersion)
                 sessionId?.let { header("Mcp-Session-Id", it) }
                 addAuthHeader(this)
-                setBody("""{"jsonrpc":"2.0","id":null,"method":"ping","params":null}""")
+                setBody("""{"jsonrpc":"2.0","id":"${java.util.UUID.randomUUID()}","method":"ping","params":null}""")
             }
             response.status.value in 200..299 || response.status == HttpStatusCode.NoContent
         } catch (e: Exception) {
@@ -390,6 +391,7 @@ class LegacySSETransport(
         }
     }
 
+    // T-08: ping 使用有效 UUID 作为 id，符合 JSON-RPC 规范
     override suspend fun ping(): Boolean {
         return try {
             val response = client.post {
@@ -398,7 +400,7 @@ class LegacySSETransport(
                 header(HttpHeaders.Accept, "application/json")
                 header("MCP-Protocol-Version", protocolVersion)
                 addAuthHeader(this)
-                setBody("""{"jsonrpc":"2.0","id":null,"method":"ping","params":null}""")
+                setBody("""{"jsonrpc":"2.0","id":"${java.util.UUID.randomUUID()}","method":"ping","params":null}""")
             }
             response.status.value in 200..299 || response.status == HttpStatusCode.NoContent
         } catch (e: Exception) {

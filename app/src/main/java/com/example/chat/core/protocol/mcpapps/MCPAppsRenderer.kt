@@ -119,7 +119,8 @@ class MCPAppsRenderer(
             Log.d(TAG, "WebView created with wrap_content height")
         }
 
-        val bridge = setupWebView(webView, serverId, onPageFinished)
+        // R-08: 传递 webViewId 给 setupWebView
+        val bridge = setupWebView(webView, webViewId, serverId, onPageFinished)
         container.addView(webView)
 
         loadUIResource(webView, serverId, uiUri, effectiveInstanceId)
@@ -155,6 +156,9 @@ class MCPAppsRenderer(
         // 先清理之前的全屏 WebView
         cleanupFullscreen()
 
+        // R-08: 为全屏 WebView 创建唯一 ID
+        val fullscreenWebViewId = UUID.randomUUID().toString()
+
         val webView = WebView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -163,7 +167,8 @@ class MCPAppsRenderer(
         }
 
         // 全屏模式启用缩放支持
-        fullscreenBridge = setupWebView(webView, serverId, enableZoom = true)
+        // R-08: 传递 webViewId 给 setupWebView
+        fullscreenBridge = setupWebView(webView, fullscreenWebViewId, serverId, enableZoom = true)
 
         // 从缓存获取资源并渲染（fetchUIResource 会自动使用缓存）
         scope.launch {
@@ -173,8 +178,9 @@ class MCPAppsRenderer(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource for fullscreen", e)
                 withContext(Dispatchers.Main) {
-                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
-                    loadErrorPage(webView, "加载失败: ${e.message}")
+                    // A-02: 使用通用错误描述，不暴露详细信息
+                    _renderState.value = RenderState.Error("Failed to load UI resource")
+                    loadErrorPage(webView, "加载失败")
                 }
             }
         }
@@ -187,11 +193,13 @@ class MCPAppsRenderer(
 
     /**
      * 配置 WebView
+     * @param webViewId WebView 唯一标识符（用于高度调整防抖）
+     * @param serverId MCP 服务器 ID
      * @param onPageFinished 页面加载完成回调
      * @param enableZoom 是否启用缩放（全屏模式需要）
      * @return 创建的 MCPAppsBridge 实例
      */
-    private fun setupWebView(webView: WebView, serverId: String, onPageFinished: (() -> Unit)? = null, enableZoom: Boolean = false): MCPAppsBridge {
+    private fun setupWebView(webView: WebView, webViewId: String, serverId: String, onPageFinished: (() -> Unit)? = null, enableZoom: Boolean = false): MCPAppsBridge {
         // 应用安全配置
         MCPAppsConfig.configureWebView(webView, enableZoom)
 
@@ -211,7 +219,8 @@ class MCPAppsRenderer(
             },
             onSizeChanged = { contentWidth, contentHeight ->
                 // 根据内容尺寸调整 WebView 高度
-                adjustWebViewHeight(webView, contentWidth, contentHeight)
+                // R-08: 使用 webViewId 而非 hashCode 作为标识符
+                adjustWebViewHeight(webView, webViewId, contentWidth, contentHeight)
             },
             onInitialized = {
                 // WebView 初始化完成，发送缓存的工具结果
@@ -313,7 +322,8 @@ class MCPAppsRenderer(
     private fun loadUIResource(webView: WebView, serverId: String, uiUri: String, instanceId: String) {
         _renderState.value = RenderState.Loading(uiUri)
         val cacheKey = mcpManager.uiCache.generateKey(serverId, uiUri, instanceId)
-        val isCached = mcpManager.uiCache.isExpired(cacheKey) == false
+        // R-07: 使用 contains() 正确判断缓存是否存在，而非依赖 isExpired()
+        val isCached = mcpManager.uiCache.contains(cacheKey)
         Log.d(TAG, "loadUIResource: serverId=$serverId, uiUri=$uiUri, instanceId=$instanceId, cacheKey=$cacheKey, isCached=$isCached")
 
         scope.launch {
@@ -324,8 +334,9 @@ class MCPAppsRenderer(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource", e)
                 withContext(Dispatchers.Main) {
-                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
-                    loadErrorPage(webView, "加载失败: ${e.message}")
+                    // A-02: 使用通用错误描述
+                    _renderState.value = RenderState.Error("Failed to load UI resource")
+                    loadErrorPage(webView, "加载失败")
                 }
             }
         }
@@ -429,9 +440,10 @@ class MCPAppsRenderer(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to render UI resource", e)
                 withContext(Dispatchers.Main) {
-                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
-                    loadErrorPage(webView, "加载失败: ${e.message}")
-                    onError(e.message ?: "Unknown error")
+                    // A-02: 使用通用错误描述
+                    _renderState.value = RenderState.Error("Failed to render UI resource")
+                    loadErrorPage(webView, "加载失败")
+                    onError("加载失败")
                 }
             }
         }
@@ -472,9 +484,10 @@ class MCPAppsRenderer(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to refresh UI resource", e)
                 withContext(Dispatchers.Main) {
-                    _renderState.value = RenderState.Error(e.message ?: "Unknown error")
-                    loadErrorPage(webView, "刷新失败: ${e.message}")
-                    onError(e.message ?: "Unknown error")
+                    // A-02: 使用通用错误描述
+                    _renderState.value = RenderState.Error("Failed to refresh UI resource")
+                    loadErrorPage(webView, "刷新失败")
+                    onError("刷新失败")
                 }
             }
         }
@@ -546,8 +559,9 @@ class MCPAppsRenderer(
 
     /**
      * 调整 WebView 高度以适应内容
+     * R-08: 使用 webViewId 参数作为唯一标识符，而非 hashCode()
      */
-    private fun adjustWebViewHeight(webView: WebView, contentWidth: Int, contentHeight: Int) {
+    private fun adjustWebViewHeight(webView: WebView, webViewId: String, contentWidth: Int, contentHeight: Int) {
         if (contentWidth <= 0 || contentHeight <= 0) return
 
         val viewWidth = webView.width
@@ -572,7 +586,7 @@ class MCPAppsRenderer(
         }
 
         // 防抖：检查是否与上次设置的高度相同
-        val webViewId = webView.hashCode().toString()
+        // R-08: 使用传入的 webViewId，而非 hashCode()
         val lastHeight = lastSetHeights[webViewId]
         if (lastHeight != null && kotlin.math.abs(lastHeight - finalHeight) < tolerance) {
             return

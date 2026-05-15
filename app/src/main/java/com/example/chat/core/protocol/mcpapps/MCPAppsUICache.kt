@@ -157,6 +157,18 @@ class MCPAppsUICache {
     fun isExpired(key: String): Boolean = expiredKeys.contains(key)
 
     /**
+     * R-07: 检查缓存是否存在（且未过期）
+     * 用于正确判断缓存命中，而非依赖 isExpired
+     */
+    fun contains(key: String): Boolean {
+        synchronized(cache) {
+            val entry = cache.get(key) ?: return false
+            // 检查是否过期
+            return System.currentTimeMillis() - entry.timestamp < MAX_AGE_MS
+        }
+    }
+
+    /**
      * 标记为失效
      */
     fun markExpired(key: String) {

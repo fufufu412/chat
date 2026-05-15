@@ -37,6 +37,37 @@ class MCPAppsBridge(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
+     * A-02: 安全化错误信息，移除敏感内容
+     * 生产环境仅返回通用错误描述，详细信息只写入 Log
+     */
+    private fun sanitizeErrorMessage(error: String?): String {
+        if (error == null) return "Unknown error"
+
+        // 记录完整错误到日志
+        Log.e(TAG, "Full error message (internal): $error")
+
+        // 移除敏感信息模式
+        val sanitized = error
+            // 移除 URL（可能包含 token、密钥等）
+            .replace(Regex("https?://[\\w\\-.]+(:\\d+)?(/[\\w\\-.]*)?"), "[URL]")
+            // 移除 token 前缀
+            .replace(Regex("(Bearer|token|key|secret|password)[\\s:=]+[\\w\\-]+", RegexOption.IGNORE_CASE), "[TOKEN]")
+            // 移除 IP 地址
+            .replace(Regex("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"), "[IP]")
+            // 移除 JSON 中的敏感字段
+            .replace(Regex("\"(token|key|secret|password|auth)\"\\s*:\\s*\"[^\"]+\"", RegexOption.IGNORE_CASE), "\"[SENSITIVE]\":\"[REDACTED]\"")
+            // 移除路径信息
+            .replace(Regex("/[\\w/\\-.]+\\.\\w+"), "[PATH]")
+
+        // 如果错误信息过长或过于技术化，返回通用描述
+        return if (sanitized.length > 100 || sanitized.contains("Exception") || sanitized.contains("Error:")) {
+            "Operation failed"
+        } else {
+            sanitized
+        }
+    }
+
+    /**
      * JavaScript 调用的入口方法
      * 从 WebView 接收 JSON-RPC 消息
      */
@@ -296,7 +327,9 @@ class MCPAppsBridge(
                 throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    sendError(request.id, -32603, "Internal error: ${e.message}")
+                    // A-02: 使用安全化的错误信息
+                    val safeError = sanitizeErrorMessage(e.message)
+                    sendError(request.id, -32603, "Internal error: $safeError")
                 }
             }
         }
@@ -352,6 +385,7 @@ class MCPAppsBridge(
 
     /**
      * 处理 notifications/message 请求
+     * B-04: 若 request.id != null，发送确认响应
      */
     private fun handleNotification(request: MCPAppsRequest) {
         val params = request.params ?: return
@@ -360,6 +394,11 @@ class MCPAppsBridge(
         val message = params["message"] as? String ?: "Unknown notification"
 
         Log.d(TAG, "Notification: $message")
+
+        // B-04: 如果请求有 id，发送确认响应
+        request.id?.let {
+            sendResponse(MCPAppsResponse(id = it, result = mapOf("received" to true)))
+        }
     }
 
     /**

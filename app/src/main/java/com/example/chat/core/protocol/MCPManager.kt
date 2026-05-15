@@ -134,20 +134,8 @@ class MCPManager @Inject constructor(
                 }
 
                 // Step 1: Send initialize request
-                val initRequest = MCPRequest(
-                    jsonrpc = "2.0",
-                    id = generateId(),
-                    method = "initialize",
-                    params = JsonObject().apply {
-                        addProperty("protocolVersion", protocolVersion)
-                        add("clientInfo", JsonObject().apply {
-                            addProperty("name", "ai-chat-android")
-                            addProperty("version", "1.0.0")
-                        })
-                        // 客户端能力声明（必需）
-                        add("capabilities", JsonObject())
-                    }
-                )
+                // M-07: 使用公共方法构建请求
+                val initRequest = buildInitRequest(protocolVersion)
 
                 val initResponse = sendRequest(transport, initRequest)
 
@@ -670,20 +658,8 @@ class MCPManager @Inject constructor(
                 }
 
                 // Send initialize request only
-                val initRequest = MCPRequest(
-                    jsonrpc = "2.0",
-                    id = generateId(),
-                    method = "initialize",
-                    params = JsonObject().apply {
-                        addProperty("protocolVersion", protocolVersion)
-                        add("clientInfo", JsonObject().apply {
-                            addProperty("name", "ai-chat-android")
-                            addProperty("version", "1.0.0")
-                        })
-                        // 客户端能力声明（必需）
-                        add("capabilities", JsonObject())
-                    }
-                )
+                // M-07: 使用公共方法构建请求
+                val initRequest = buildInitRequest(protocolVersion)
 
                 val response = sendRequest(transport, initRequest)
 
@@ -737,20 +713,8 @@ class MCPManager @Inject constructor(
                 }
 
                 // Step 1: Send initialize request
-                val initRequest = MCPRequest(
-                    jsonrpc = "2.0",
-                    id = generateId(),
-                    method = "initialize",
-                    params = JsonObject().apply {
-                        addProperty("protocolVersion", protocolVersion)
-                        add("clientInfo", JsonObject().apply {
-                            addProperty("name", "ai-chat-android")
-                            addProperty("version", "1.0.0")
-                        })
-                        // 客户端能力声明（必需）
-                        add("capabilities", JsonObject())
-                    }
-                )
+                // M-07: 使用公共方法构建请求
+                val initRequest = buildInitRequest(protocolVersion)
 
                 val initResponse = sendRequest(transport, initRequest)
 
@@ -819,6 +783,22 @@ class MCPManager @Inject constructor(
 
     private fun generateId(): String = UUID.randomUUID().toString()
 
+    // M-07: 提取公共方法，避免 initialize 请求四处重复
+    private fun buildInitRequest(protocolVersion: String): MCPRequest = MCPRequest(
+        jsonrpc = "2.0",
+        id = generateId(),
+        method = "initialize",
+        params = JsonObject().apply {
+            addProperty("protocolVersion", protocolVersion)
+            add("clientInfo", JsonObject().apply {
+                addProperty("name", "ai-chat-android")
+                addProperty("version", "1.0.0")
+            })
+            // 客户端能力声明（必需）
+            add("capabilities", JsonObject())
+        }
+    )
+
     fun onCleared() {
         scope.cancel()
         disconnectAll()
@@ -864,6 +844,7 @@ class MCPManager @Inject constructor(
 
     /**
      * 从服务器获取 UI 资源（实际网络请求）
+     * M-08: 优先复用已有连接，避免重复握手
      *
      * @param serverId MCP server ID
      * @param uri UI resource URI
@@ -874,6 +855,13 @@ class MCPManager @Inject constructor(
         if (server == null) {
             Log.e(TAG, "fetchUIResource: Server $serverId not found")
             return null
+        }
+
+        // M-08: 优先复用已有 Transport
+        val existingTransport = transports[serverId]
+        if (existingTransport != null) {
+            Log.d(TAG, "fetchUIResource: Reusing existing transport for $serverId")
+            return fetchUIResourceWithTransport(existingTransport, server, uri)
         }
 
         // 创建临时传输进行请求（无状态模式需要每次都初始化）
@@ -903,21 +891,35 @@ class MCPManager @Inject constructor(
                     }
                 }
 
+                fetchUIResourceWithTransport(transport, server, uri, protocolVersion)
+            } catch (e: Exception) {
+                Log.e(TAG, "fetchUIResource: Exception", e)
+                null
+            } finally {
+                // 只有临时创建的 transport 才需要关闭
+                transport?.close()
+            }
+        }
+    }
+
+    /**
+     * 使用指定 Transport 获取 UI 资源
+     * M-08: 提取公共逻辑，支持复用已有连接
+     */
+    private suspend fun fetchUIResourceWithTransport(
+        transport: MCPTransport,
+        server: MCPServerConfig,
+        uri: String,
+        protocolVersion: String = when (server.transportType) {
+            TransportType.HTTP_STREAMABLE -> "2025-03-26"
+            TransportType.HTTP_SSE -> "2024-11-05"
+            TransportType.STDIO -> "2025-03-26"
+        }
+    ): UIResource? {
+        return withContext(Dispatchers.IO) {
+            try {
                 // Step 1: 发送初始化请求
-                val initRequest = MCPRequest(
-                    jsonrpc = "2.0",
-                    id = generateId(),
-                    method = "initialize",
-                    params = JsonObject().apply {
-                        addProperty("protocolVersion", protocolVersion)
-                        add("clientInfo", JsonObject().apply {
-                            addProperty("name", "ai-chat-android")
-                            addProperty("version", "1.0.0")
-                        })
-                        // 客户端能力声明（必需）
-                        add("capabilities", JsonObject())
-                    }
-                )
+                val initRequest = buildInitRequest(protocolVersion)
 
                 Log.d(TAG, "fetchUIResource: Sending init request to ${server.url}")
                 Log.d(TAG, "fetchUIResource: Init request body: ${gson.toJson(initRequest)}")
@@ -992,8 +994,6 @@ class MCPManager @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "fetchUIResource failed", e)
                 null
-            } finally {
-                transport?.close()
             }
         }
     }
