@@ -328,60 +328,23 @@ class LegacySSETransport(
         return true
     }
 
-    private fun parseSSEData(data: String, handler: (String) -> Unit) {
-        // Parse SSE data which may contain multiple events separated by \n\n
-        // Each event has format: event: type\ndata: content\n\n
-        val events = data.split("\n\n")
-        for (event in events) {
-            if (event.isBlank()) continue
-
-            var eventName = ""
-            var eventData = StringBuilder()
-
-            // Split by single newlines within each event
-            val lines = event.split("\n")
-            for (line in lines) {
-                when {
-                    line.startsWith("event:") -> {
-                        eventName = line.substringAfter("event:").trim()
-                    }
-                    line.startsWith("data:") -> {
-                        val dataContent = line.substringAfter("data:").trim()
-                        eventData.append(dataContent)
-                    }
-                }
-            }
-
-            if (eventData.isNotEmpty()) {
-                val dataStr = eventData.toString()
-                when (eventName) {
-                    "endpoint" -> {
-                        messageEndpoint = dataStr.trim()
-                        // Extract sessionId from endpoint (format: /mcp/message?sessionId=xxx)
-                        dataStr.substringAfter("sessionId=").takeIf { it != dataStr }?.let {
-                            sessionId = it
-                        }
-                    }
-                    else -> {
-                        if (eventName.isNotEmpty() || dataStr.isNotEmpty()) {
-                            handler(dataStr)
-                            _serverMessages.tryEmit(dataStr)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // T-05: 已删除 parseSSEData 死代码，startSSEStream 只使用 parseSSELine
 
     /**
      * Parse a single SSE event (already separated by newlines)
+     * T-07: 使用 Uri.parse 正确提取 sessionId
      */
     private fun parseSSELine(eventName: String, data: String, handler: (String) -> Unit) {
         when (eventName) {
             "endpoint" -> {
                 messageEndpoint = data.trim()
-                data.substringAfter("sessionId=").takeIf { it != data }?.let {
-                    sessionId = it
+                // T-07: 使用 Uri.parse 正确提取 sessionId，处理多参数 URL
+                sessionId = try {
+                    val uri = android.net.Uri.parse("https://placeholder$data")
+                    uri.getQueryParameter("sessionId")
+                } catch (e: Exception) {
+                    // Fallback: 使用字符串截取
+                    data.substringAfter("sessionId=").takeIf { it != data }?.substringBefore("&")
                 }
             }
             else -> {

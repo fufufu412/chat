@@ -414,13 +414,16 @@ class MCPManager @Inject constructor(
         updateAvailableTools()
     }
 
+    // M-06: 使用并发连接多个服务器，减少启动等待时间
     suspend fun connectAllEnabled() {
         val enabledServers = _servers.value.filter { it.enabled }
-        enabledServers.forEach { server ->
-            if (_connectionStates.value[server.id] !is ConnectionState.Connected) {
-                connectServer(server.id)
+        enabledServers.map { server ->
+            scope.async {
+                if (_connectionStates.value[server.id] !is ConnectionState.Connected) {
+                    connectServer(server.id)
+                }
             }
-        }
+        }.awaitAll()
     }
 
     fun toggleTool(toolName: String) {

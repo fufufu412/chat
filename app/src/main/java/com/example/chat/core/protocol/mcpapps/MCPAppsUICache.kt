@@ -126,7 +126,8 @@ class MCPAppsUICache {
     /**
      * 强制刷新（跳过缓存，处理竞态）
      *
-     * 取消旧的 Deferred，创建新请求
+     * C-03: 不取消旧 Deferred，避免影响其他等待协程
+     * 直接发起新请求，让新 Deferred 替换旧的
      */
     suspend fun refresh(
         key: String,
@@ -139,11 +140,12 @@ class MCPAppsUICache {
             cache.remove(key)
         }
 
-        // 2. 取消正在进行的请求（处理竞态）
-        loadingMap.remove(key)?.cancel()
-
-        // 3. 清除失效标记
+        // 2. 清除失效标记
         clearExpiredState(key)
+
+        // 3. 移除旧的 loading 条目（不取消，让等待者继续等待旧结果或超时）
+        // 新请求会创建新的 Deferred
+        loadingMap.remove(key)
 
         // 4. 创建新请求
         return getOrLoad(key, loader)

@@ -44,8 +44,8 @@ class MCPAppsRenderer(
         private const val MAX_ACTIVE_WEBVIEWS = 2  // 最多同时存在 2 个 WebView
     }
 
-    // 活跃的 WebView 列表（按创建顺序）
-    private val activeWebViews = mutableListOf<WebViewInfo>()
+    // R-03: 使用线程安全集合，确保多协程访问安全
+    private val activeWebViews = java.util.Collections.synchronizedList(mutableListOf<WebViewInfo>())
 
     // 全屏 WebView（单独管理，不参与池化）
     private var fullscreenWebView: WebView? = null
@@ -603,28 +603,48 @@ class MCPAppsRenderer(
 
     /**
      * 销毁单个 WebView
+     * R-06: 先执行 teardown 脚本，等待完成后再清空页面和销毁
      */
     private fun destroyWebView(info: WebViewInfo) {
-        info.bridge.notifyResourceTeardown()
-        info.webView.apply {
-            removeJavascriptInterface("MCPAppsHost")
-            loadUrl("about:blank")
-            // 从父容器移除
-            (parent as? FrameLayout)?.removeView(this)
-            destroy()
-        }
+        // R-06: 先发送 teardown 通知，使用 evaluateJavascript 确保脚本执行
+        info.webView.evaluateJavascript(
+            "(function() { window.dispatchEvent(new CustomEvent('mcp-apps-host-message', {detail: JSON.stringify({jsonrpc:'2.0',method:'ui/resource-teardown'})})); })();",
+            null
+        )
+
+        // R-06: 延迟执行清空和销毁，给 teardown 脚本执行时间
+        mainHandler.postDelayed({
+            info.webView.apply {
+                removeJavascriptInterface("MCPAppsHost")
+                loadUrl("about:blank")
+                // 从父容器移除
+                (parent as? FrameLayout)?.removeView(this)
+                destroy()
+            }
+        }, 100)  // 100ms 延迟，足够让 teardown 脚本执行
     }
 
     /**
      * 清理全屏 WebView（销毁 WebView，避免内存泄漏）
+     * R-06: 先执行 teardown 脚本，等待完成后再清空页面和销毁
      */
     fun cleanupFullscreen() {
-        fullscreenBridge?.notifyResourceTeardown()
-        fullscreenWebView?.apply {
-            removeJavascriptInterface("MCPAppsHost")
-            loadUrl("about:blank")
-            (parent as? FrameLayout)?.removeView(this)
-            destroy()
+        fullscreenWebView?.let { webView ->
+            // R-06: 先发送 teardown 通知
+            webView.evaluateJavascript(
+                "(function() { window.dispatchEvent(new CustomEvent('mcp-apps-host-message', {detail: JSON.stringify({jsonrpc:'2.0',method:'ui/resource-teardown'})})); })();",
+                null
+            )
+
+            // R-06: 延迟执行清空和销毁
+            mainHandler.postDelayed({
+                webView.apply {
+                    removeJavascriptInterface("MCPAppsHost")
+                    loadUrl("about:blank")
+                    (parent as? FrameLayout)?.removeView(this)
+                    destroy()
+                }
+            }, 100)
         }
         fullscreenWebView = null
         fullscreenBridge = null
@@ -849,9 +869,8 @@ class MCPAppsRenderer(
 
     private val rendererGson = Gson()
 
-    // 缓存待发送的工具结果（按 serverId 缓存）
-    // 当 WebView 还未创建时，缓存结果；WebView 初始化后发送
-    private val pendingToolResults = mutableMapOf<String, Map<String, Any?>>()
+    // R-04: 使用 MutableList 存储多个工具结果，避免覆盖丢失
+    private val pendingToolResults = mutableMapOf<String, MutableList<Map<String, Any?>>>()
 
     // 主线程 Handler
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -908,7 +927,8 @@ class MCPAppsRenderer(
         if (matchingViews.isEmpty()) {
             // WebView 还未创建，缓存结果
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            pendingToolResults[serverId] = callToolResult
+            // R-04: 使用 getOrPut 添加到列表，避免覆盖之前的结果
+            pendingToolResults.getOrPut(serverId) { mutableListOf() }.add(callToolResult)
         } else {
             // 确保在主线程调用 WebView 方法
             mainHandler.post {
@@ -921,16 +941,20 @@ class MCPAppsRenderer(
 
     /**
      * 发送缓存的工具结果到 WebView（在 WebView 初始化后调用）
+     * R-04: 发送所有缓存的结果，而非只发送一个
      * @param serverId MCP 服务器 ID
      */
     fun sendPendingToolResult(serverId: String) {
         val pending = pendingToolResults.remove(serverId)
         if (pending != null) {
-            Log.d(TAG, "sendPendingToolResult: sending cached result for serverId=$serverId")
+            Log.d(TAG, "sendPendingToolResult: sending ${pending.size} cached results for serverId=$serverId")
             // 确保在主线程调用 WebView 方法
             mainHandler.post {
                 activeWebViews.filter { it.serverId == serverId }.forEach { info ->
-                    info.bridge.notifyToolResult(pending)
+                    // R-04: 发送所有缓存的结果
+                    pending.forEach { result ->
+                        info.bridge.notifyToolResult(result)
+                    }
                 }
             }
         }

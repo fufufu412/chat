@@ -7,6 +7,7 @@ import com.example.chat.core.protocol.MCPManager
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -99,6 +100,8 @@ class MCPAppsBridge(
     /**
      * 处理 ui/initialize 请求
      * SDK 初始化 UI，返回 Host 能力
+     *
+     * B-01: 将响应和通知合并到同一个 mainHandler.post 块中，确保顺序
      */
     private fun handleUIInitialize(request: MCPAppsRequest) {
         Log.d(TAG, "UI initialize request received")
@@ -127,10 +130,13 @@ class MCPAppsBridge(
                 )
             )
         )
-        sendResponse(response)
 
-        // 发送初始化完成通知（通过 mainHandler 确保在主线程执行）
+        // B-01: 合并响应和通知到同一个 mainHandler.post 块，确保发送顺序
         mainHandler.post {
+            // 先发送响应
+            onResponse(response.toJson(gson))
+
+            // 再发送初始化完成通知
             val notification = mapOf(
                 "jsonrpc" to "2.0",
                 "method" to MCPAppsProtocol.METHOD_UI_INITIALIZED,
@@ -251,6 +257,7 @@ class MCPAppsBridge(
 
     /**
      * 处理 tools/call 请求
+     * B-03: 正确处理 CancellationException
      */
     private fun handleToolsCall(request: MCPAppsRequest) {
         val params = request.params ?: run {
@@ -291,6 +298,9 @@ class MCPAppsBridge(
                     }
                     sendResponse(response)
                 }
+            } catch (e: CancellationException) {
+                // B-03: 重新抛出 CancellationException，不处理取消
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     sendError(request.id, -32603, "Internal error: ${e.message}")

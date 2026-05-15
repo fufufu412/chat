@@ -1,6 +1,11 @@
 package com.example.chat
 
 import android.app.Application
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.notification.NotificationHelper
@@ -26,6 +31,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
 
     @Inject
     lateinit var _roleManager: RoleManager
+
+    // A-01: 注入 MCPManager，使用 ProcessLifecycleOwner 监听生命周期
+    @Inject
+    lateinit var mcpManager: MCPManager
 
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
@@ -86,6 +95,19 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         if (aiDailyItineraryEnabled) {
             DailyItineraryScheduler.schedule(this)
         }
+
+        // A-01: 监听应用生命周期，在应用进入后台时清理 MCPManager 资源
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : LifecycleEventObserver {
+            override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        // 应用进入后台，清理 MCP 连接和缓存
+                        mcpManager.onCleared()
+                    }
+                    else -> {}
+                }
+            }
+        })
     }
 
     override fun onLowMemory() {
