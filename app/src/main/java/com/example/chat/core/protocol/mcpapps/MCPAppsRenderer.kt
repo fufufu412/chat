@@ -239,6 +239,61 @@ class MCPAppsRenderer(
                 Log.e(TAG, "WebView error: $description")
                 _renderState.value = RenderState.Error(description ?: "Unknown error")
             }
+
+            /**
+             * 拦截链接点击
+             * - 外部链接（http/https）：通过系统浏览器打开
+             * - 内部链接（mcp-apps.local）：在 WebView 内导航
+             */
+            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                Log.d(TAG, "shouldOverrideUrlLoading: $url")
+
+                return when {
+                    // 外部 http/https 链接：通过系统浏览器打开
+                    url.startsWith("http://") || url.startsWith("https://") -> {
+                        // 排除内部基础 URL
+                        if (url.startsWith("https://mcp-apps.local/")) {
+                            // 内部链接，允许 WebView 加载
+                            Log.d(TAG, "Internal link, loading in WebView: $url")
+                            return false
+                        }
+                        // 外部链接，打开系统浏览器
+                        Log.d(TAG, "External link, opening in browser: $url")
+                        openExternalLink(url)
+                        true  // 拦截，不让 WebView 处理
+                    }
+                    // mailto: 链接：打开邮件应用
+                    url.startsWith("mailto:") -> {
+                        try {
+                            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to open mailto link: $url", e)
+                        }
+                        true
+                    }
+                    // tel: 链接：打开电话应用
+                    url.startsWith("tel:") -> {
+                        try {
+                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to open tel link: $url", e)
+                        }
+                        true
+                    }
+                    // 其他链接：在 WebView 内加载
+                    else -> {
+                        Log.d(TAG, "Unknown scheme, loading in WebView: $url")
+                        false
+                    }
+                }
+            }
         }
 
         // 设置 WebChromeClient（用于处理 console.log 等）
@@ -469,7 +524,9 @@ class MCPAppsRenderer(
      */
     private fun openExternalLink(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open link: $url", e)
