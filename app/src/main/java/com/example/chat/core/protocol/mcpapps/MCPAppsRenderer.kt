@@ -908,6 +908,7 @@ class MCPAppsRenderer(
 
     /**
      * 通知 WebView 工具执行结果
+     * 只发送成功的结果，失败结果不发送（等待重试或最终失败时不渲染）
      * @param serverId MCP 服务器 ID
      * @param invokeResult MCP 工具执行结果
      */
@@ -941,35 +942,46 @@ class MCPAppsRenderer(
         if (matchingViews.isEmpty()) {
             // WebView 还未创建，缓存结果
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            // R-04: 使用 getOrPut 添加到列表，避免覆盖之前的结果
-            pendingToolResults.getOrPut(serverId) { mutableListOf() }.add(callToolResult)
+            // 只保留最后一个结果（覆盖之前的），避免重试时显示多个结果
+            pendingToolResults[serverId] = mutableListOf(callToolResult)
         } else {
-            // 确保在主线程调用 WebView 方法
-            mainHandler.post {
-                matchingViews.forEach { info ->
-                    info.bridge.notifyToolResult(callToolResult)
+            // WebView 已存在，只发送成功的结果
+            val isError = callToolResult["isError"] as? Boolean ?: false
+            if (!isError) {
+                // 确保在主线程调用 WebView 方法
+                mainHandler.post {
+                    matchingViews.forEach { info ->
+                        info.bridge.notifyToolResult(callToolResult)
+                    }
                 }
+            } else {
+                Log.d(TAG, "notifyToolResult: error result, not sending to WebView (waiting for retry)")
             }
         }
     }
 
     /**
      * 发送缓存的工具结果到 WebView（在 WebView 初始化后调用）
-     * R-04: 发送所有缓存的结果，而非只发送一个
+     * 只发送最后一个成功的结果，失败的结果不渲染
      * @param serverId MCP 服务器 ID
      */
     fun sendPendingToolResult(serverId: String) {
         val pending = pendingToolResults.remove(serverId)
-        if (pending != null) {
-            Log.d(TAG, "sendPendingToolResult: sending ${pending.size} cached results for serverId=$serverId")
-            // 确保在主线程调用 WebView 方法
-            mainHandler.post {
-                activeWebViews.filter { it.serverId == serverId }.forEach { info ->
-                    // R-04: 发送所有缓存的结果
-                    pending.forEach { result ->
-                        info.bridge.notifyToolResult(result)
+        if (pending != null && pending.isNotEmpty()) {
+            // 只取最后一个结果
+            val lastResult = pending.last()
+            val isError = lastResult["isError"] as? Boolean ?: false
+
+            if (!isError) {
+                Log.d(TAG, "sendPendingToolResult: sending last successful result for serverId=$serverId")
+                // 确保在主线程调用 WebView 方法
+                mainHandler.post {
+                    activeWebViews.filter { it.serverId == serverId }.forEach { info ->
+                        info.bridge.notifyToolResult(lastResult)
                     }
                 }
+            } else {
+                Log.d(TAG, "sendPendingToolResult: last result is error, not sending for serverId=$serverId")
             }
         }
     }
