@@ -9,6 +9,7 @@ import io.ktor.http.*
 import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import androidx.core.net.toUri
 
 /**
  * MCP Transport interface
@@ -340,7 +341,7 @@ class LegacySSETransport(
                 messageEndpoint = data.trim()
                 // T-07: 使用 Uri.parse 正确提取 sessionId，处理多参数 URL
                 sessionId = try {
-                    val uri = android.net.Uri.parse("https://placeholder$data")
+                    val uri = "https://placeholder$data".toUri()
                     uri.getQueryParameter("sessionId")
                 } catch (e: Exception) {
                     // Fallback: 使用字符串截取

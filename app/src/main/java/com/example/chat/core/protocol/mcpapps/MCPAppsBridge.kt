@@ -46,13 +46,6 @@ class MCPAppsBridge(
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
             Log.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
-
-            // 检查 method 是否为 null
-            if (request.method == null) {
-                Log.w(TAG, "Request method is null, skipping")
-                return
-            }
-
             handleRequest(request)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse request", e)
@@ -392,7 +385,7 @@ class MCPAppsBridge(
 
     /**
      * 发送工具输入通知到 WebView
-     * SDK 期望格式: { method: "ui/notifications/tool-input", params: { arguments: {...} } }
+     * SDK 期望格式: { method: "ui/notifications/tool-input", params: { arguments: {...}  }
      */
     fun notifyToolInput(arguments: Map<String, Any?>) {
         val notification = mapOf(
