@@ -55,14 +55,15 @@ object MCPAppsConfig {
 
     /**
      * 生成 CSP 内容（不含 meta 标签）
+     * CF-02: 允许外部字体加载，支持 MCP App 使用 Google Fonts 等 CDN
      */
     private fun generateCSPContent(): String {
         return """
             default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:;
             img-src 'self' data: blob: https: http:;
             connect-src 'self' https: http: wss: ws:;
-            font-src 'self' data:;
-            style-src 'self' 'unsafe-inline';
+            font-src 'self' data: https://fonts.googleapis.com https://fonts.gstatic.com https:;
+            style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https:;
             script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:;
         """.trimIndent().replace("\n", " ").replace("\\s+".toRegex(), " ")
     }
