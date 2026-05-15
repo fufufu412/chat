@@ -506,16 +506,24 @@ class MCPAppsRenderer(
      * 加载错误页面（从 assets 加载模板）
      */
     private fun loadErrorPage(webView: WebView, message: String) {
+        // HTML 转义，防止 XSS
+        val safeMessage = message
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;")
+
         try {
             // 从 assets 加载 HTML 模板
             val htmlTemplate = context.assets.open("mcp-apps/error_page.html").bufferedReader().use { it.readText() }
             // 替换占位符
-            val errorHtml = htmlTemplate.replace("{{MESSAGE}}", message)
+            val errorHtml = htmlTemplate.replace("{{MESSAGE}}", safeMessage)
             webView.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load error page template", e)
-            // 降级处理：使用简单的错误信息
-            webView.loadDataWithBaseURL(null, "<html><body style='display:flex;justify-content:center;align-items:center;height:100vh;background:#667eea;'><div style='color:white;text-align:center;'><h2>加载失败</h2><p>$message</p></div></body></html>", "text/html", "UTF-8", null)
+            // 降级处理：使用简单的错误信息（已转义）
+            webView.loadDataWithBaseURL(null, "<html><body style='display:flex;justify-content:center;align-items:center;height:100vh;background:#667eea;'><div style='color:white;text-align:center;'><h2>加载失败</h2><p>$safeMessage</p></div></body></html>", "text/html", "UTF-8", null)
         }
     }
 
@@ -608,9 +616,16 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 清理全屏 WebView（不销毁，仅移除引用）
+     * 清理全屏 WebView（销毁 WebView，避免内存泄漏）
      */
     fun cleanupFullscreen() {
+        fullscreenBridge?.notifyResourceTeardown()
+        fullscreenWebView?.apply {
+            removeJavascriptInterface("MCPAppsHost")
+            loadUrl("about:blank")
+            (parent as? FrameLayout)?.removeView(this)
+            destroy()
+        }
         fullscreenWebView = null
         fullscreenBridge = null
     }

@@ -36,6 +36,7 @@ object MCPAppsProtocol {
     // ============ Host -> Guest 方法 ============
 
     const val METHOD_UI_TOOL_INPUT = "ui/notifications/tool-input"
+    // Host 推送工具结果给 Guest（SDK 期望的方法名）
     const val METHOD_UI_TOOL_RESULT = "ui/notifications/tool-result"
     const val METHOD_UI_RESOURCE_TEARDOWN = "ui/resource-teardown"
     const val METHOD_UI_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知

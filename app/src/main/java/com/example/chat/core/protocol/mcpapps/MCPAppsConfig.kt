@@ -78,6 +78,20 @@ object MCPAppsConfig {
 
                 console.log('[MCP Apps] Runtime loading...');
 
+                // Host -> Guest 消息桥接
+                // sendToWebView 使用 CustomEvent('mcp-apps-host-message')，需要转发到标准 message 事件
+                window.addEventListener('mcp-apps-host-message', function(event) {
+                    if (event.detail && typeof event.detail === 'object' && event.detail.jsonrpc === '2.0') {
+                        console.log('[MCP Apps] Bridging host message to SDK:', JSON.stringify(event.detail));
+                        var syntheticEvent = new MessageEvent('message', {
+                            data: event.detail,
+                            origin: 'https://mcp-apps.local',
+                            source: window  // SDK 需要 source === window 才会接受消息
+                        });
+                        window.dispatchEvent(syntheticEvent);
+                    }
+                });
+
                 // 消息转发：拦截 window.postMessage 并转发到 MCPAppsHost
                 // SDK 使用 window.postMessage 发送消息，我们需要转发到原生 Bridge
                 var originalPostMessage = window.postMessage;

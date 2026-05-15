@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -97,9 +98,9 @@ class MCPAppsUICache {
             }
         }
 
-        // 2. Single Flight: 使用 getOrPut 保证原子性
+        // 2. Single Flight: 使用 computeIfAbsent 保证原子性（Java 原子操作）
         Log.d(TAG, "Cache miss, loading: $key")
-        return loadingMap.getOrPut(key) {
+        return loadingMap.computeIfAbsent(key) {
             scope.async {
                 try {
                     Log.d(TAG, "Loading resource: $key")
@@ -107,9 +108,9 @@ class MCPAppsUICache {
                         synchronized(cache) {
                             cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
                         }
-                        // 记录服务器 -> key 映射
+                        // 记录服务器 -> key 映射（使用 computeIfAbsent 保证原子性）
                         val serverId = key.substringBefore(":")
-                        serverKeys.getOrPut(serverId) { mutableSetOf() }.add(key)
+                        serverKeys.computeIfAbsent(serverId) { Collections.newSetFromMap(ConcurrentHashMap()) }.add(key)
                         Log.d(TAG, "Cached: $key, size=${resource.text?.toByteArray()?.size ?: 0} bytes")
                     }
                 } catch (e: Exception) {
@@ -197,13 +198,14 @@ class MCPAppsUICache {
      */
     fun clearForServer(serverId: String) {
         serverKeys[serverId]?.let { keys ->
+            val count = keys.size  // 先获取数量，再清空
             keys.forEach { key ->
                 synchronized(cache) { cache.remove(key) }
                 expiredKeys.remove(key)
                 loadingMap.remove(key)?.cancel()
             }
             keys.clear()
-            Log.d(TAG, "Cleared cache for server: $serverId, count=${keys.size}")
+            Log.d(TAG, "Cleared cache for server: $serverId, count=$count")
         }
     }
 
@@ -215,7 +217,7 @@ class MCPAppsUICache {
             return CacheStats(
                 size = cache.size(),
                 maxSize = cache.maxSize(),
-                byteCount = cache.putCount(),
+                byteCount = cache.size(),  // 当前缓存占用的字节数
                 hitCount = cache.hitCount(),
                 missCount = cache.missCount()
             )

@@ -192,23 +192,21 @@ class MCPManager @Inject constructor(
 
                 // Step 3: Update session ID for Streamable HTTP
                 // Session ID can be in response header OR in response body
+                // 只读取一次 body，避免流式响应无法重复读取
+                val initBody = initResponse.bodyAsText()
                 if (transport is StreamableHTTPTransport) {
                     // Try header first
                     initResponse.headers["Mcp-Session-Id"]?.let { sessionId ->
                         transport.updateSessionId(sessionId)
                     }
                     // Also check response body for sessionId
-                    if (transport.getSessionId() == null) {
-                        val body = initResponse.bodyAsText()
-                        if (body.isNotBlank()) {
-                            val sessionIdFromBody = extractSessionIdFromJSON(body)
-                            sessionIdFromBody?.let { transport.updateSessionId(it) }
-                        }
+                    if (transport.getSessionId() == null && initBody.isNotBlank()) {
+                        val sessionIdFromBody = extractSessionIdFromJSON(initBody)
+                        sessionIdFromBody?.let { transport.updateSessionId(it) }
                     }
                 }
 
                 // Step 3.5: Parse server capabilities from init response
-                val initBody = initResponse.bodyAsText()
                 if (initBody.isNotBlank()) {
                     val capabilities = parseServerCapabilities(initBody)
                     if (capabilities != null) {
@@ -770,7 +768,8 @@ class MCPManager @Inject constructor(
                 // Step 6: Disconnect (cleanup)
                 disconnectServer(serverId)
 
-                updateConnectionState(serverId, ConnectionState.Connected)
+                // 注意：不设置 Connected 状态，因为已经 disconnect
+                // disconnectServer 已经清除了状态，保持 Disconnected（无状态）
                 ToolFetchResult(true, "Tools fetched successfully", tools.size)
             } catch (e: Exception) {
                 updateConnectionState(serverId, ConnectionState.Error(e.message ?: "Unknown error"))

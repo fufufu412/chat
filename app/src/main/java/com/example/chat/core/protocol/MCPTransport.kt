@@ -244,6 +244,7 @@ class LegacySSETransport(
                     url(baseUrl)
                     header(HttpHeaders.Accept, ContentType.Text.EventStream.toString())
                     header("MCP-Protocol-Version", protocolVersion)
+                    addAuthHeader(this)  // SSE 长连接也需要鉴权
                 }
 
                 response.bodyAsChannel().let { channel ->
@@ -308,7 +309,7 @@ class LegacySSETransport(
         }
     }
 
-    suspend fun waitForEndpoint(timeoutMs: Long = 10_0000): Boolean {
+    suspend fun waitForEndpoint(timeoutMs: Long = 10_000): Boolean {
         val start = System.currentTimeMillis()
         while (messageEndpoint == null) {
             if (System.currentTimeMillis() - start > timeoutMs) {
