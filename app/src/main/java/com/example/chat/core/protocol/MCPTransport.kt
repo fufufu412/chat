@@ -56,6 +56,9 @@ class StreamableHTTPTransport(
     private var sessionId: String? = null
     private var sseJob: Job? = null
 
+    // T-03: 使用受控的 CoroutineScope，在 close() 中取消
+    private val transportScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     private val _serverMessages = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
     override val serverMessages: SharedFlow<String> = _serverMessages.asSharedFlow()
 
@@ -118,7 +121,8 @@ class StreamableHTTPTransport(
         if (sessionId == null) return
 
         stopSSEStream()
-        sseJob = CoroutineScope(Dispatchers.IO).launch {
+        // T-03: 使用受控的 transportScope
+        sseJob = transportScope.launch {
             try {
                 val response = client.get {
                     url(baseUrl)
@@ -175,6 +179,7 @@ class StreamableHTTPTransport(
 
     override fun close() {
         stopSSEStream()
+        transportScope.cancel()  // T-03: 取消 scope
         sessionId = null
         client.close()
     }
@@ -193,6 +198,11 @@ class LegacySSETransport(
     private val authToken: String? = null
 ) : MCPTransport {
 
+    companion object {
+        private const val TAG = "LegacySSETransport"
+        private const val READ_TIMEOUT_MS = 30_000L  // 30s read timeout
+    }
+
     private val client = HttpClient(OkHttp) {
         install(HttpTimeout) {
             requestTimeoutMillis = 60_000
@@ -210,6 +220,9 @@ class LegacySSETransport(
     private var sessionId: String? = null
 
     private var sseJob: Job? = null
+
+    // T-03: 使用受控的 CoroutineScope
+    private val transportScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _serverMessages = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
     override val serverMessages: SharedFlow<String> = _serverMessages.asSharedFlow()
@@ -235,10 +248,8 @@ class LegacySSETransport(
      */
     override fun startSSEStream(handler: (String) -> Unit) {
         stopSSEStream()
-        sseJob = CoroutineScope(Dispatchers.IO).launch {
-            var lastReadTime = System.currentTimeMillis()
-            val readTimeout = 30_000L // 30s timeout for reading
-
+        // T-03: 使用受控的 transportScope
+        sseJob = transportScope.launch {
             try {
                 val response = client.get {
                     url(baseUrl)
@@ -253,13 +264,12 @@ class LegacySSETransport(
                     var inEvent = false
 
                     while (!channel.isClosedForRead) {
-                        // Check for read timeout
-                        if (System.currentTimeMillis() - lastReadTime > readTimeout) {
-                            break
-                        }
-
+                        // T-04: 使用 withTimeout 包装阻塞读取，确保超时能触发
                         val line = try {
-                            channel.readUTF8Line()
+                            withTimeout(READ_TIMEOUT_MS) { channel.readUTF8Line() }
+                        } catch (e: TimeoutCancellationException) {
+                            // 读超时，退出循环
+                            break
                         } catch (e: Exception) {
                             null
                         }
@@ -268,8 +278,6 @@ class LegacySSETransport(
                             delay(50)
                             continue
                         }
-
-                        lastReadTime = System.currentTimeMillis()
 
                         when {
                             line.startsWith("event:") -> {
@@ -441,6 +449,7 @@ class LegacySSETransport(
 
     override fun close() {
         stopSSEStream()
+        transportScope.cancel()  // T-03: 取消 scope
         messageEndpoint = null
         sessionId = null
         client.close()

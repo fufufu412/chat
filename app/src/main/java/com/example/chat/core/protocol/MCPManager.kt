@@ -245,6 +245,13 @@ class MCPManager @Inject constructor(
 
                 ConnectionResult(true, "Connected successfully")
             } catch (e: Exception) {
+                // M-03: 连接失败时更新 lastConnectSuccess 为 false
+                _servers.value = _servers.value.map { s ->
+                    if (s.id == serverId) s.copy(
+                        lastConnectSuccess = false,
+                        lastConnectTime = System.currentTimeMillis()
+                    ) else s
+                }
                 updateConnectionState(serverId, ConnectionState.Error(e.message ?: "Connection failed"))
                 transports.remove(serverId)
                 serverMessageFlows.remove(serverId)
@@ -349,6 +356,7 @@ class MCPManager @Inject constructor(
                     toolsArray?.forEach { element ->
                         try {
                             val obj = element.asJsonObject
+                            val toolName = obj.get("name")?.asString ?: generateId()
                             // 解析 _meta 字段中的 UI 引用
                             val metaObj = obj.get("_meta")?.takeIf { it.isJsonObject }?.asJsonObject
                             val uiRef = metaObj?.get("ui")?.takeIf { it.isJsonObject }?.asJsonObject
@@ -360,8 +368,8 @@ class MCPManager @Inject constructor(
                             }
 
                             allTools.add(MCPTool(
-                                id = obj.get("name")?.asString ?: generateId(),
-                                name = obj.get("name")?.asString ?: "",
+                                id = toolName,  // ID 使用工具名，后续在 updateAvailableTools 中会加上 serverId 前缀
+                                name = toolName,
                                 description = obj.get("description")?.asString ?: "",
                                 inputSchema = obj.getAsJsonObject("inputSchema") ?: JsonObject(),
                                 outputSchema = obj.getAsJsonObject("outputSchema") ?: JsonObject(),
@@ -602,11 +610,21 @@ class MCPManager @Inject constructor(
             server.lastConnectSuccess  // 只注入连接成功的服务器工具
         }.forEach { server ->
             server.tools.forEach { tool ->
-                val existingIndex = tools.indexOfFirst { it.tool.name == tool.name }
+                // M-04: 使用 serverId:toolName 作为唯一标识符，避免跨服务器同名工具冲突
+                val uniqueId = "${server.id}:${tool.name}"
+                val existingIndex = tools.indexOfFirst { it.tool.id == uniqueId }
                 if (existingIndex >= 0) {
-                    tools[existingIndex] = MCPToolWithEnabled(tool, tools[existingIndex].enabled)
+                    // 已存在相同唯一 ID 的工具，更新它
+                    tools[existingIndex] = MCPToolWithEnabled(tool.copy(id = uniqueId), tools[existingIndex].enabled)
                 } else {
-                    tools.add(MCPToolWithEnabled(tool, true))
+                    // 检查是否有同名工具来自不同服务器
+                    val sameNameIndex = tools.indexOfFirst { it.tool.name == tool.name }
+                    if (sameNameIndex >= 0) {
+                        // M-04: 记录冲突警告，保留两个工具（使用唯一 ID 区分）
+                        Log.w(TAG, "Tool name conflict: '${tool.name}' exists in multiple servers. Using unique IDs to distinguish.")
+                    }
+                    // 添加新工具，使用唯一 ID
+                    tools.add(MCPToolWithEnabled(tool.copy(id = uniqueId), true))
                 }
             }
         }
