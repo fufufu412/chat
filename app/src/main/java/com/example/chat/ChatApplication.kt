@@ -96,13 +96,15 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
             DailyItineraryScheduler.schedule(this)
         }
 
-        // A-01: 监听应用生命周期，在应用进入后台时清理 MCPManager 资源
+        // A-01: 监听应用生命周期
+        // 注意：ON_STOP 时只断开连接，不取消 scope，否则切回应用后无法重连
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : LifecycleEventObserver {
             override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
-                        // 应用进入后台，清理 MCP 连接和缓存
-                        mcpManager.onCleared()
+                        // 应用进入后台，断开 MCP 连接释放资源，但不取消 scope
+                        // 这样切回应用后可以正常重连
+                        mcpManager.disconnectAll()
                     }
                     else -> {}
                 }
