@@ -798,15 +798,9 @@ class MCPAppMessageViewHolder(
      */
     fun onWebViewRestored(restoredWebView: WebView) {
         webView = restoredWebView
-        // 隐藏悬浮化蒙版
+        // 立即隐藏悬浮化蒙版（骨架屏会接管过渡）
         binding.floatingOverlay.animate().cancel()
-        binding.floatingOverlay.animate()
-            .alpha(0f)
-            .setDuration(200)
-            .withEndAction {
-                binding.floatingOverlay.visibility = View.GONE
-            }
-            .start()
+        binding.floatingOverlay.visibility = View.GONE
         // 显示骨架屏过渡动画（盖住 WebView）
         binding.skeletonContainer.visibility = View.VISIBLE
         binding.skeletonContainer.alpha = 1f
