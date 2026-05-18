@@ -14,6 +14,7 @@ import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.components.MCPAppFullscreenDialog
+import com.example.chat.ui.components.MCPAppFloatingManager
 import java.io.File
 
 /**
@@ -181,6 +182,40 @@ class MCPAppMessageViewHolder(
         // 隐藏已关闭蒙版（如果之前显示过）
         binding.closedOverlay.visibility = View.GONE
 
+        // 检查是否处于悬浮状态
+        if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
+            // WebView 在悬浮窗中，显示悬浮化蒙版
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+            binding.floatingOverlay.visibility = View.VISIBLE
+            binding.floatingOverlay.alpha = 1f
+            // 更新 ViewHolder 引用（用于还原回调）
+            MCPAppFloatingManager.getInstance().updateViewHolder(message.id, this)
+            // 设置按钮事件
+            binding.btnRestoreFromFloat.setOnClickListener {
+                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            }
+            binding.btnFullscreen.setOnClickListener {
+                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+                MCPAppFullscreenDialog.show(
+                    context = binding.root.context,
+                    appName = appName,
+                    serverId = serverId,
+                    uiUri = uiUri,
+                    instanceId = message.id,
+                    mcpAppsRenderer = mcpAppsRenderer,
+                    originalContainer = binding.webViewContainer,
+                    activity = binding.root.context.findActivity()
+                )
+            }
+            return
+        }
+
+        // 隐藏悬浮化蒙版（如果之前显示过）
+        binding.floatingOverlay.visibility = View.GONE
+
         // 全屏按钮 - 在所有情况下都设置（包括 TTL 过期）
         binding.btnFullscreen.setOnClickListener {
             // 打开全屏对话框，传递 WebView 容器以复用
@@ -201,6 +236,10 @@ class MCPAppMessageViewHolder(
         // 点击后停止 WebView 加载、销毁 WebView、显示已关闭蒙版
         binding.btnClose.setOnClickListener {
             android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: ${message.id}")
+            // 如果当前处于悬浮状态，先还原再关闭
+            if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
+                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            }
             // 标记为已关闭
             setMessageClosed(message.id, true)
             // 停止 WebView 加载
@@ -223,6 +262,36 @@ class MCPAppMessageViewHolder(
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
+            binding.floatingOverlay.visibility = View.GONE
+        }
+
+        // 悬浮窗按钮
+        binding.btnFloat.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Float button clicked for message: ${message.id}")
+            val wv = webView ?: return@setOnClickListener
+            // 将 WebView 悬浮化
+            MCPAppFloatingManager.getInstance().makeFloating(
+                messageId = message.id,
+                webView = wv,
+                appName = appName,
+                viewHolder = this
+            )
+            webView = null
+            // 隐藏 WebView 容器，显示悬浮化蒙版
+            binding.webViewContainer.visibility = View.GONE
+            binding.skeletonContainer.visibility = View.GONE
+            binding.floatingOverlay.visibility = View.VISIBLE
+            binding.floatingOverlay.alpha = 0f
+            binding.floatingOverlay.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
+
+        // 悬浮化蒙版还原按钮
+        binding.btnRestoreFromFloat.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Restore from float button clicked for message: ${message.id}")
+            MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
         }
 
         // 检查 TTL 是否过期（类似 Redis TTL 机制）
@@ -721,6 +790,36 @@ class MCPAppMessageViewHolder(
         currentUiUri = null
         currentMessageId = null
         currentRenderer = null
+    }
+
+    /**
+     * WebView 从悬浮窗还原回调
+     * 由 MCPAppFloatingManager 调用
+     */
+    fun onWebViewRestored(restoredWebView: WebView) {
+        webView = restoredWebView
+        // 隐藏悬浮化蒙版
+        binding.floatingOverlay.animate().cancel()
+        binding.floatingOverlay.animate()
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction {
+                binding.floatingOverlay.visibility = View.GONE
+            }
+            .start()
+        // 将 WebView 添加回容器
+        binding.webViewContainer.removeAllViews()
+        binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ))
+        binding.webViewContainer.alpha = 0f
+        binding.webViewContainer.visibility = View.VISIBLE
+        binding.webViewContainer.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+        android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window")
     }
 
     /**

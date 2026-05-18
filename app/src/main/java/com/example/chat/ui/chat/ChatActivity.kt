@@ -52,6 +52,7 @@ import com.example.chat.ui.components.slideUp
 import com.example.chat.ui.components.slideDown
 import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
+import com.example.chat.ui.components.MCPAppFloatingManager
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
@@ -147,6 +148,9 @@ class ChatActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 初始化悬浮窗管理器
+        MCPAppFloatingManager.getInstance().attachToRoot(this)
 
         // Initialize camera manager
         cameraManager = CameraManager(
@@ -338,6 +342,8 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 还原所有悬浮窗
+        MCPAppFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
         viewModel.mcpAppsRenderer?.cleanup()
     }

@@ -115,6 +115,28 @@
                     android:textSize="12sp"
                     tools:text="Tetris" />
 
+                <!-- 悬浮窗按钮 -->
+                <ImageButton
+                    android:id="@+id/btnFloat"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="悬浮窗"
+                    android:src="@drawable/ic_float_window"
+                    android:padding="4dp"
+                    app:tint="#4A5C50" />
+
+                <!-- 放大按钮 -->
+                <ImageButton
+                    android:id="@+id/btnFullscreen"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/fullscreen"
+                    android:src="@drawable/ic_fullscreen"
+                    android:padding="4dp"
+                    app:tint="#4A5C50" />
+
                 <!-- 关闭按钮（X图标） -->
                 <ImageButton
                     android:id="@+id/btnClose"
@@ -123,16 +145,6 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/app_closed_title"
                     android:src="@drawable/ic_close"
-                    android:padding="4dp"
-                    app:tint="#4A5C50" />
-
-                <ImageButton
-                    android:id="@+id/btnFullscreen"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/fullscreen"
-                    android:src="@drawable/ic_fullscreen"
                     android:padding="4dp"
                     app:tint="#4A5C50" />
             </LinearLayout>
@@ -190,6 +202,70 @@
                     android:layout_height="wrap_content"
                     android:visibility="gone"
                     tools:visibility="visible" />
+
+                <!-- 悬浮化蒙版（覆盖层） -->
+                <FrameLayout
+                    android:id="@+id/floatingOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minHeight="200dp"
+                    android:background="#E6F2F6F3"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="32dp"
+                        android:paddingVertical="40dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.05"
+                            android:text="已悬浮"
+                            android:textColor="#2C3E32"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <View
+                            android:layout_width="24dp"
+                            android:layout_height="1.5dp"
+                            android:layout_marginTop="12dp"
+                            android:background="#262C3E32" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:lineSpacingExtra="4dp"
+                            android:text="内容已悬浮显示，点击还原回到消息中"
+                            android:textColor="#597061"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRestoreFromFloat"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="28dp"
+                            android:paddingHorizontal="24dp"
+                            android:paddingVertical="10dp"
+                            android:text="还原"
+                            android:textColor="#2C3E32"
+                            android:textSize="13.5sp"
+                            android:letterSpacing="0.02"
+                            app:backgroundTint="#0F627D6A"
+                            app:cornerRadius="100dp"
+                            app:icon="@drawable/ic_minimize"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconTint="#2C3E32"
+                            app:strokeColor="#4D627D6A"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <!-- 缓存过期蒙版（覆盖层） -->
                 <FrameLayout
