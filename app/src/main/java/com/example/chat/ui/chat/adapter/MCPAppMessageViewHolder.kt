@@ -807,14 +807,14 @@ class MCPAppMessageViewHolder(
                 binding.floatingOverlay.visibility = View.GONE
             }
             .start()
-        // 显示骨架屏过渡动画
+        // 显示骨架屏过渡动画（盖住 WebView）
         binding.skeletonContainer.visibility = View.VISIBLE
         binding.skeletonContainer.alpha = 1f
+        binding.skeletonContainer.bringToFront()
         startSkeletonAnimation()
-        // WebView 先隐藏，等布局稳定后再淡入
-        binding.webViewContainer.alpha = 0f
+        // WebView 容器先完全隐藏，避免内容从骨架屏下方露出
+        binding.webViewContainer.visibility = View.GONE
         // 将 WebView 添加回容器
-        // 先用固定高度避免 WRAP_CONTENT 高度突变导致 RecyclerView 抖动
         val containerHeight = binding.webViewContainer.height
         binding.webViewContainer.removeAllViews()
         val stableHeight = if (containerHeight > 0) containerHeight else (250 * binding.root.resources.displayMetrics.density).toInt()
@@ -822,7 +822,6 @@ class MCPAppMessageViewHolder(
             FrameLayout.LayoutParams.MATCH_PARENT,
             stableHeight
         ))
-        binding.webViewContainer.visibility = View.VISIBLE
         // WebView 布局稳定后：骨架屏淡出 + WebView 淡入 + 恢复 WRAP_CONTENT
         restoredWebView.post {
             restoredWebView.layoutParams = FrameLayout.LayoutParams(
