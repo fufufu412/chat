@@ -807,6 +807,12 @@ class MCPAppMessageViewHolder(
                 binding.floatingOverlay.visibility = View.GONE
             }
             .start()
+        // 显示骨架屏过渡动画
+        binding.skeletonContainer.visibility = View.VISIBLE
+        binding.skeletonContainer.alpha = 1f
+        startSkeletonAnimation()
+        // WebView 先隐藏，等布局稳定后再淡入
+        binding.webViewContainer.alpha = 0f
         // 将 WebView 添加回容器
         // 先用固定高度避免 WRAP_CONTENT 高度突变导致 RecyclerView 抖动
         val containerHeight = binding.webViewContainer.height
@@ -816,18 +822,18 @@ class MCPAppMessageViewHolder(
             FrameLayout.LayoutParams.MATCH_PARENT,
             stableHeight
         ))
-        binding.webViewContainer.alpha = 0f
         binding.webViewContainer.visibility = View.VISIBLE
-        binding.webViewContainer.animate()
-            .alpha(1f)
-            .setDuration(200)
-            .start()
-        // WebView 布局稳定后恢复 WRAP_CONTENT，让内容自适应高度
+        // WebView 布局稳定后：骨架屏淡出 + WebView 淡入 + 恢复 WRAP_CONTENT
         restoredWebView.post {
             restoredWebView.layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
             )
+            // 等 WRAP_CONTENT 布局完成后再做交叉淡入淡出
+            restoredWebView.post {
+                stopSkeletonAnimation()
+                crossfadeToWebView()
+            }
         }
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window")
     }
