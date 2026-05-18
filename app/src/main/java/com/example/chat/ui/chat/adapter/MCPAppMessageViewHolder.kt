@@ -808,10 +808,13 @@ class MCPAppMessageViewHolder(
             }
             .start()
         // 将 WebView 添加回容器
+        // 先用固定高度避免 WRAP_CONTENT 高度突变导致 RecyclerView 抖动
+        val containerHeight = binding.webViewContainer.height
         binding.webViewContainer.removeAllViews()
+        val stableHeight = if (containerHeight > 0) containerHeight else (250 * binding.root.resources.displayMetrics.density).toInt()
         binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
+            stableHeight
         ))
         binding.webViewContainer.alpha = 0f
         binding.webViewContainer.visibility = View.VISIBLE
@@ -819,6 +822,13 @@ class MCPAppMessageViewHolder(
             .alpha(1f)
             .setDuration(200)
             .start()
+        // WebView 布局稳定后恢复 WRAP_CONTENT，让内容自适应高度
+        restoredWebView.post {
+            restoredWebView.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window")
     }
 

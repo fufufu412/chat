@@ -190,6 +190,8 @@ class MCPAppFloatingView(
                 setSupportZoom(false)
                 builtInZoomControls = false
             }
+            // 重置缩放比例到 100%，避免还原后高度计算异常
+            wv.setInitialScale(100)
             webViewContainer.removeView(wv)
             currentWebView = null
             Log.d(TAG, "WebView detached from floating window, messageId=$messageId")
