@@ -336,6 +336,14 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     private val gson = com.google.gson.Gson()
     private val tag = "DoubaoProvider"
 
+    // 共享 OkHttpClient：复用连接池 + 自动重试
+    private val sharedClient = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)  // 增大 writeTimeout，15MB 请求体需要更长时间
+        .retryOnConnectionFailure(true)  // 自动重试连接失败（包括 Software caused connection abort）
+        .build()
+
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
@@ -355,13 +363,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     .addHeader("Content-Type", "application/json")
                     .build()
 
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
-                    .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-
-                val response = client.newCall(httpRequest).execute()
+                val response = sharedClient.newCall(httpRequest).execute()
 
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string() ?: "Empty response"
@@ -407,13 +409,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     .addHeader("Accept", "text/event-stream")
                     .build()
 
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
-                    .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-
-                client.newCall(httpRequest).execute().use { response ->
+                sharedClient.newCall(httpRequest).execute().use { response ->
                     if (!response.isSuccessful) {
                         return@withContext Result.failure(
                             Exception("HTTP ${response.code}: ${response.message}")
@@ -775,13 +771,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     .addHeader("Content-Type", "application/json")
                     .build()
 
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
-                    .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-
-                val response = client.newCall(httpRequest).execute()
+                val response = sharedClient.newCall(httpRequest).execute()
 
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string() ?: "Empty response"

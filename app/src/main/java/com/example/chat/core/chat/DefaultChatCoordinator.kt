@@ -198,7 +198,8 @@ class DefaultChatCoordinator @Inject constructor(
                 behaviorParams = behaviorParams,
                 botEmotionHistory = processedContext.botEmotionHistory,
                 messageId = botMessageId,
-                locationInfo = locationInfo
+                locationInfo = locationInfo,
+                serverSessionContext = mcpManager.getServerSessionContext()
             )
 
             // 12. 生成响应
@@ -575,7 +576,9 @@ class DefaultChatCoordinator @Inject constructor(
 
     /**
      * 处理 MCP App 工具调用
-     * 检查工具是否有 UI 引用，如果有则创建 MCP_APP 消息
+     * 只渲染最后一次成功的工具调用
+     * - 过滤掉失败的工具调用（result 包含 "错误"）
+     * - 对于同一个工具名，只保留最后一次成功调用
      * @param toolCalls 工具调用列表
      * @param messageId 消息ID用于日志关联
      * @param baseTimestamp 基准时间戳，用于确保消息顺序正确
@@ -587,9 +590,29 @@ class DefaultChatCoordinator @Inject constructor(
     ): List<ChatUiMessage> {
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
+        // 过滤并只保留最后一次成功的工具调用
+        // 1. 过滤掉失败的调用（result 包含 "错误"）
+        val successfulCalls = toolCalls.filter { tc ->
+            tc.result != null && !tc.result.contains("错误")
+        }
+
+        if (successfulCalls.isEmpty()) {
+            Log.d(TAG, "No successful MCP App tool calls, skip rendering")
+            return emptyList()
+        }
+
+        // 2. 对于同一个工具名，只保留最后一次成功调用
+        // 使用 map 按工具名去重，保留最后出现的（最新的）
+        val lastSuccessfulCalls = successfulCalls
+            .reversed()  // 反转列表，使最新的在前
+            .distinctBy { it.name }  // 按名称去重，保留第一个（即最新的）
+            .reversed()  // 恢复原始顺序
+
+        Log.d(TAG, "Filtered MCP App tool calls: ${toolCalls.size} -> ${lastSuccessfulCalls.size}")
+
         val mcpAppMessages = mutableListOf<ChatUiMessage>()
 
-        toolCalls.forEachIndexed { index, toolCall ->
+        lastSuccessfulCalls.forEachIndexed { index, toolCall ->
             // 查找工具定义
             val tool = mcpManager.getToolByName(toolCall.name)
 

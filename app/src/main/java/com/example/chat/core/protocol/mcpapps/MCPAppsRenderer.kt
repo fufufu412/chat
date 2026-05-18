@@ -1,5 +1,6 @@
 package com.example.chat.core.protocol.mcpapps
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,11 +13,11 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.UIResource
 import com.example.chat.core.protocol.InvokeResult
 import com.google.gson.Gson
-import com.google.gson.JsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.*
 import java.util.UUID
 import androidx.core.net.toUri
 
@@ -41,15 +42,64 @@ class MCPAppsRenderer(
 ) {
     companion object {
         private const val TAG = "MCPAppsRenderer"
-        private const val MAX_ACTIVE_WEBVIEWS = 2  // 最多同时存在 2 个 WebView
+        private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
     }
 
-    // R-03: 使用线程安全集合，确保多协程访问安全
-    private val activeWebViews = java.util.Collections.synchronizedList(mutableListOf<WebViewInfo>())
+    // R-03: 使用 StateFlow 保证线程安全与可观察性
+    private val _activeWebViews = MutableStateFlow<List<WebViewInfo>>(emptyList())
+    val activeWebViews: StateFlow<List<WebViewInfo>> = _activeWebViews.asStateFlow()
 
-    // 全屏 WebView（单独管理，不参与池化）
-    private var fullscreenWebView: WebView? = null
-    private var fullscreenBridge: MCPAppsBridge? = null
+    /**
+     * 实例 ID 计数器（按 serverId 分别计数）
+     * 用于自动分配自增的实例 ID，格式：{serverId}-{N}
+     */
+    private val instanceCounters = mutableMapOf<String, Int>()
+
+    /**
+     * 分配自增实例 ID
+     * 同一 server 的实例 ID 格式：{serverId}-1, {serverId}-2, ...
+     */
+    private fun allocateInstanceId(serverId: String): String {
+        val count = instanceCounters.getOrDefault(serverId, 0) + 1
+        instanceCounters[serverId] = count
+        return "$serverId-$count"
+    }
+
+    /**
+     * 全屏状态封装
+     * 区分两种全屏来源，统一生命周期管理
+     */
+    private sealed class FullscreenState {
+        /** 路径A：独立创建的全屏 WebView，生命周期独立 */
+        data class Standalone(val info: WebViewInfo) : FullscreenState()
+
+        /** 路径B：从 activeWebViews 移过来的，不能被独立销毁 */
+        data class MovedFromActive(
+            val info: WebViewInfo,
+            val originalContainer: FrameLayout,
+            val embeddedWidth: Int = 0,    // 嵌入状态的宽度
+            val embeddedHeight: Int = 0,   // 嵌入状态的高度
+            val embeddedScrollX: Int = 0,  // 嵌入状态的滚动位置
+            val embeddedScrollY: Int = 0
+        ) : FullscreenState()
+    }
+
+    private var fullscreenState: FullscreenState? = null
+
+    // 兼容旧代码的访问接口
+    private val fullscreenWebView: WebView?
+        get() = when (val s = fullscreenState) {
+            is FullscreenState.Standalone -> s.info.webView
+            is FullscreenState.MovedFromActive -> s.info.webView
+            null -> null
+        }
+
+    private val fullscreenBridge: MCPAppsBridge?
+        get() = when (val s = fullscreenState) {
+            is FullscreenState.Standalone -> s.info.bridge
+            is FullscreenState.MovedFromActive -> s.info.bridge
+            null -> null
+        }
 
     /**
      * WebView 信息封装（支持多实例）
@@ -60,7 +110,9 @@ class MCPAppsRenderer(
         val bridge: MCPAppsBridge,
         val serverId: String,
         val uiUri: String,
-        val instanceId: String  // 实例 ID，用于区分同一 App 的多个实例
+        val instanceId: String,  // 实例 ID，用于区分同一 App 的多个实例
+        var onPageFinished: (() -> Unit)? = null,  // 页面加载完成回调，可更新（复用 WebView 时需要替换）
+        var isPageLoaded: Boolean = false  // 页面是否已加载完成（onPageFinished 已触发）
     )
 
     /**
@@ -93,25 +145,29 @@ class MCPAppsRenderer(
         height: Int = FrameLayout.LayoutParams.WRAP_CONTENT,
         onPageFinished: (() -> Unit)? = null,
         instanceId: String? = null
-    ): WebView {
-        val effectiveInstanceId = instanceId ?: UUID.randomUUID().toString()
+    ): WebViewInfo {
+        val effectiveInstanceId = instanceId ?: allocateInstanceId(serverId)
 
-        // 1. 先销毁相同 instanceId 的旧 WebView（重新加载场景）
-        findWebViewByInstance(effectiveInstanceId)?.let { existing ->
-            activeWebViews.remove(existing)
-            destroyWebView(existing)
-            Log.d(TAG, "Destroyed existing WebView for instanceId=$effectiveInstanceId, remaining: ${activeWebViews.size}")
-        }
+        // 不再销毁同 instanceId 的旧 WebView。
+        // 每个 ViewHolder 自己拥有 WebView，不跨 ViewHolder 共享。
+        // 只有 destroyWebViewByInstance() 被显式调用时才销毁（如关闭按钮）。
 
-        // 2. 内存优化：超过限制时销毁最旧的 WebView（其他实例）
-        while (activeWebViews.size >= MAX_ACTIVE_WEBVIEWS) {
-            val oldest = activeWebViews.removeAt(0)
-            destroyWebView(oldest)
-            Log.d(TAG, "Destroyed oldest WebView to limit memory, remaining: ${activeWebViews.size}")
+        // 内存优化：超过限制时只销毁没有父容器的 WebView（已被 ViewHolder destroy 的残留）
+        // 不销毁有父容器的 WebView，因为它们正在被其他 ViewHolder 显示
+        val orphanedToDestroy = mutableListOf<WebViewInfo>()
+        _activeWebViews.update { current ->
+            val mutable = current.toMutableList()
+            // 先清理无父容器的 WebView
+            val orphaned = mutable.filter { it.webView.parent == null }
+            orphanedToDestroy.addAll(orphaned)
+            mutable.removeAll(orphaned)
+            // 如果仍超限，销毁最旧的无父容器 WebView（安全降级）
+            // 注意：有父容器的 WebView 不会被强制销毁
+            mutable
         }
+        orphanedToDestroy.forEach { destroyWebView(it) }
 
         val webViewId = UUID.randomUUID().toString()
-        val density = context.resources.displayMetrics.density
 
         val webView = WebView(context).apply {
             // 设置初始高度为 wrap_content，让 WebView 根据内容自适应
@@ -123,6 +179,13 @@ class MCPAppsRenderer(
         val bridge = setupWebView(webView, webViewId, serverId, onPageFinished)
         container.addView(webView)
 
+        // 关键：在 attach 到 Window 后再确认硬件层设置生效
+        // WebView 的硬件层需要在 View 树中才能真正激活
+        webView.post {
+            webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+            Log.d(TAG, "Hardware layer activated after attach to window")
+        }
+
         loadUIResource(webView, serverId, uiUri, effectiveInstanceId)
 
         val info = WebViewInfo(
@@ -131,12 +194,13 @@ class MCPAppsRenderer(
             bridge = bridge,
             serverId = serverId,
             uiUri = uiUri,
-            instanceId = effectiveInstanceId
+            instanceId = effectiveInstanceId,
+            onPageFinished = onPageFinished
         )
-        activeWebViews.add(info)
+        _activeWebViews.update { it + info }
 
-        Log.d(TAG, "Created WebView $webViewId, total active: ${activeWebViews.size}")
-        return webView
+        Log.d(TAG, "Created WebView $webViewId, instanceId=$effectiveInstanceId, total active: ${_activeWebViews.value.size}")
+        return info
     }
 
     /**
@@ -144,20 +208,39 @@ class MCPAppsRenderer(
      * 用于显示完整的交互式 UI
      * 复用缓存的 HTML 内容，避免重新加载
      *
+     * 修复：将 WebView 加入 activeWebViews，确保工具通知、pause/resume 都能覆盖到
+     *
      * @param serverId MCP 服务器 ID
      * @param uiUri UI 资源 URI
      * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
+     * @param onPageFinished 页面加载完成回调（用于隐藏骨架屏）
      */
     fun createFullscreenWebView(
         serverId: String,
         uiUri: String,
-        instanceId: String? = null
-    ): WebView {
-        // 先清理之前的全屏 WebView
-        cleanupFullscreen()
+        instanceId: String? = null,
+        onPageFinished: (() -> Unit)? = null
+    ): WebViewInfo {
+        // 修复：根据当前全屏状态类型决定清理方式
+        when (val current = fullscreenState) {
+            is FullscreenState.Standalone -> {
+                // 独立创建的，从 activeWebViews 移除并销毁
+                _activeWebViews.update { it - current.info }
+                destroyWebView(current.info)
+                Log.d(TAG, "Destroyed standalone fullscreen WebView")
+            }
+            is FullscreenState.MovedFromActive -> {
+                // 移动过来的，归还给原容器，不销毁
+                Log.w(TAG, "createFullscreenWebView: moving active WebView back before creating standalone")
+                moveWebViewBackInternal(current.info, current.originalContainer, current.embeddedWidth, current.embeddedHeight, current.embeddedScrollX, current.embeddedScrollY)
+            }
+            null -> { /* no-op */ }
+        }
+        fullscreenState = null
 
         // R-08: 为全屏 WebView 创建唯一 ID
         val fullscreenWebViewId = UUID.randomUUID().toString()
+        val effectiveInstanceId = instanceId ?: allocateInstanceId(serverId)
 
         val webView = WebView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -167,14 +250,28 @@ class MCPAppsRenderer(
         }
 
         // 全屏模式启用缩放支持
-        // R-08: 传递 webViewId 给 setupWebView
-        fullscreenBridge = setupWebView(webView, fullscreenWebViewId, serverId, enableZoom = true)
+        val bridge = setupWebView(webView, fullscreenWebViewId, serverId, enableZoom = true, onPageFinished = onPageFinished)
+
+        // 修复：创建 WebViewInfo 并加入 activeWebViews
+        val info = WebViewInfo(
+            id = fullscreenWebViewId,
+            webView = webView,
+            bridge = bridge,
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = effectiveInstanceId,
+            onPageFinished = onPageFinished
+        )
+        _activeWebViews.update { it + info }
+
+        // 标记为独立全屏状态
+        fullscreenState = FullscreenState.Standalone(info)
 
         // 从缓存获取资源并渲染（fetchUIResource 会自动使用缓存）
         scope.launch {
             try {
                 val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
-                renderResourceToWebView(webView, resource, enableZoom = true)
+                renderResourceToWebView(webView, resource, enableZoom = true, instanceId = effectiveInstanceId)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource for fullscreen", e)
                 withContext(Dispatchers.Main) {
@@ -185,10 +282,8 @@ class MCPAppsRenderer(
             }
         }
 
-        fullscreenWebView = webView
-
-        Log.d(TAG, "Created fullscreen WebView (using cache)")
-        return webView
+        Log.d(TAG, "Created fullscreen WebView $fullscreenWebViewId, total active: ${_activeWebViews.value.size}")
+        return info
     }
 
     /**
@@ -223,8 +318,8 @@ class MCPAppsRenderer(
                 adjustWebViewHeight(webView, webViewId, contentWidth, contentHeight)
             },
             onInitialized = {
-                // WebView 初始化完成，发送缓存的工具结果
-                sendPendingToolResult(serverId)
+                // WebView SDK 初始化完成，检查是否可以补发 tool result
+                markSdkInitialized(webViewId, serverId)
             }
         )
 
@@ -238,8 +333,22 @@ class MCPAppsRenderer(
                 Log.d(TAG, "Page finished loading: $url")
                 _renderState.value = RenderState.Loaded(url ?: "")
 
+                // 等待首帧绘制完成后再标记 UI 可视化
+                // postVisualStateCallback 在内容真正上屏后回调
+                webView.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        Log.d(TAG, "Visual state ready: webViewId=$webViewId, requestId=$requestId")
+                        markPageVisible(webViewId, serverId)
+                    }
+                })
+
                 // 通知页面加载完成
-                onPageFinished?.invoke()
+                // 动态查找 WebViewInfo 中的回调，支持 WebView 复用后回调更新
+                val currentInfo = _activeWebViews.value.find { it.id == webViewId }
+                if (currentInfo != null) {
+                    currentInfo.isPageLoaded = true
+                    currentInfo.onPageFinished?.invoke()
+                }
                 // 高度调整由 size-changed 通知处理
             }
 
@@ -330,7 +439,7 @@ class MCPAppsRenderer(
             try {
                 val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
                 Log.d(TAG, "loadUIResource: resource fetched, text length=${resource?.text?.length ?: 0}")
-                renderResourceToWebView(webView, resource)
+                renderResourceToWebView(webView, resource, instanceId = instanceId)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource", e)
                 withContext(Dispatchers.Main) {
@@ -349,7 +458,7 @@ class MCPAppsRenderer(
      * @param resource UI 资源（可能为 null 表示加载失败）
      * @param enableZoom 是否启用缩放（全屏模式需要）
      */
-    private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false) {
+    private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false, instanceId: String? = null) {
         if (resource == null) {
             withContext(Dispatchers.Main) {
                 _renderState.value = RenderState.Error("Failed to fetch UI resource")
@@ -391,17 +500,25 @@ class MCPAppsRenderer(
             return
         }
 
-        // 包装 HTML 内容
-        val wrappedHtml = MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom)
+        // 包装 HTML 内容（注入 runtime 脚本，使用唯一 origin 隔离 localStorage）
+        // CPU 密集型操作（Jsoup.parse + outerHtml 序列化），移到 Default 线程避免阻塞主线程
+        val wrappedHtml = withContext(Dispatchers.Default) {
+            MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom, instanceId = instanceId)
+        }
+        val baseUrl = if (instanceId != null) MCPAppsConfig.originForInstance(instanceId) else "https://mcp-apps.local/"
 
         withContext(Dispatchers.Main) {
-            webView.loadDataWithBaseURL(
-                "https://mcp-apps.local/",  // 基础 URL
-                wrappedHtml,
-                "text/html",
-                "UTF-8",
-                null
-            )
+            // 延迟一帧执行 loadDataWithBaseURL，让 RecyclerView 布局先完成
+            // 骨架框已在 bind() 时显示，延迟一帧不会造成视觉问题
+            webView.post {
+                webView.loadDataWithBaseURL(
+                    baseUrl,  // 根据 instanceId 生成的唯一 origin
+                    wrappedHtml,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
         }
     }
 
@@ -423,6 +540,14 @@ class MCPAppsRenderer(
     ) {
         _renderState.value = RenderState.Loading(uiUri)
 
+        // 页面即将重新加载，重置该 WebView 的就绪状态
+        _activeWebViews.value.find { it.webView === webView }?.let {
+            webViewReadyStates.remove(it.id)
+        }
+
+        // 从 activeWebViews 中获取该 WebView 的 instanceId（用于 origin 隔离）
+        val instanceId = _activeWebViews.value.find { it.webView === webView }?.instanceId
+
         scope.launch {
             try {
                 val resource = mcpManager.fetchUIResource(serverId, uiUri)
@@ -435,7 +560,7 @@ class MCPAppsRenderer(
                     return@launch
                 }
 
-                renderResourceToWebView(webView, resource)
+                renderResourceToWebView(webView, resource, instanceId = instanceId)
                 withContext(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to render UI resource", e)
@@ -467,6 +592,14 @@ class MCPAppsRenderer(
     ) {
         _renderState.value = RenderState.Loading(uiUri)
 
+        // 页面即将重新加载，重置该 WebView 的就绪状态
+        _activeWebViews.value.find { it.webView === webView }?.let {
+            webViewReadyStates.remove(it.id)
+        }
+
+        // 从 activeWebViews 中获取该 WebView 的 instanceId（用于 origin 隔离）
+        val instanceId = _activeWebViews.value.find { it.webView === webView }?.instanceId
+
         scope.launch {
             try {
                 val resource = mcpManager.refreshUIResource(serverId, uiUri)
@@ -479,7 +612,7 @@ class MCPAppsRenderer(
                     return@launch
                 }
 
-                renderResourceToWebView(webView, resource)
+                renderResourceToWebView(webView, resource, instanceId = instanceId)
                 withContext(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to refresh UI resource", e)
@@ -560,51 +693,66 @@ class MCPAppsRenderer(
     /**
      * 调整 WebView 高度以适应内容
      * R-08: 使用 webViewId 参数作为唯一标识符，而非 hashCode()
+     *
+     * 修复：全屏模式不调整高度，防止内容尺寸变化破坏全屏布局
+     *
+     * SDK 上报的 contentHeight 是物理像素（通过 ResizeObserver 监听 document.documentElement），
+     * 直接使用，不需要 DPR 转换。
      */
     private fun adjustWebViewHeight(webView: WebView, webViewId: String, contentWidth: Int, contentHeight: Int) {
-        if (contentWidth <= 0 || contentHeight <= 0) return
+        if (contentHeight <= 0) return
 
-        val viewWidth = webView.width
-        if (viewWidth <= 0) return
-
-        // 根据宽度比例计算高度
-        val scale = viewWidth.toFloat() / contentWidth.toFloat()
-        val finalHeight = (contentHeight.toFloat() * scale).toInt()
-
-        // 检查是否需要调整（避免不必要的布局更新和无限循环）
-        val currentHeight = webView.layoutParams.height
-
-        // 使用百分比容差：高度变化超过 10% 才调整
-        val tolerance = if (currentHeight > 0) {
-            (currentHeight * 0.1).toInt().coerceAtLeast(80)  // 至少 80 像素容差
-        } else {
-            80
+        // 修复：全屏模式不调整高度
+        val isFullscreen = when (val s = fullscreenState) {
+            is FullscreenState.Standalone -> s.info.webView === webView
+            is FullscreenState.MovedFromActive -> s.info.webView === webView
+            null -> false
         }
-
-        if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < tolerance) {
+        if (isFullscreen) {
+            Log.d(TAG, "adjustWebViewHeight: skipped for fullscreen WebView $webViewId")
             return
         }
 
-        // 防抖：检查是否与上次设置的高度相同
-        // R-08: 使用传入的 webViewId，而非 hashCode()
-        val lastHeight = lastSetHeights[webViewId]
-        if (lastHeight != null && kotlin.math.abs(lastHeight - finalHeight) < tolerance) {
-            return
-        }
+        fun doAdjust() {
+            val viewWidth = webView.width
+            if (viewWidth <= 0) {
+                // 布局还没完成，等下一帧再试
+                webView.post { doAdjust() }
+                return
+            }
 
-        webView.post {
-            // 再次检查（可能在 post 期间已变化）
-            val currentHeightInPost = webView.layoutParams.height
-            if (currentHeightInPost > 0 && kotlin.math.abs(currentHeightInPost - finalHeight) < tolerance) {
-                return@post
+            // SDK 上报的是物理像素，直接使用
+            val finalHeight = contentHeight
+
+            // 检查是否需要调整（避免不必要的布局更新和无限循环）
+            val currentHeight = webView.layoutParams.height
+
+            // 使用百分比容差：高度变化超过 10% 才调整
+            val tolerance = if (currentHeight > 0) {
+                (currentHeight * 0.1).toInt().coerceAtLeast(80)  // 至少 80 像素容差
+            } else {
+                80
+            }
+
+            if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < tolerance) {
+                return
+            }
+
+            // 防抖：检查是否与上次设置的高度相同
+            // R-08: 使用传入的 webViewId，而非 hashCode()
+            val lastHeight = lastSetHeights[webViewId]
+            if (lastHeight != null && kotlin.math.abs(lastHeight - finalHeight) < tolerance) {
+                return
             }
 
             webView.layoutParams = webView.layoutParams.apply {
                 this.height = finalHeight
             }
             lastSetHeights[webViewId] = finalHeight
-            Log.d(TAG, "Adjusted WebView height: content=${contentWidth}x${contentHeight}, view=$viewWidth, final height=$finalHeight")
+            Log.d(TAG, "Adjusted WebView height: contentH=$contentHeight, finalH=$finalHeight")
         }
+
+        webView.post { doAdjust() }
     }
 
     /**
@@ -617,58 +765,129 @@ class MCPAppsRenderer(
 
     /**
      * 销毁单个 WebView
-     * R-06: 先执行 teardown 脚本，等待完成后再清空页面和销毁
+     * 简化流程：省略 evaluateJavascript teardown（WebView.destroy() 本身会清理 JS 环境），
+     * 直接同步销毁，消除 100ms 延迟，从 ~110ms 降到 ~5ms
      */
     private fun destroyWebView(info: WebViewInfo) {
-        // R-06: 先发送 teardown 通知，使用 evaluateJavascript 确保脚本执行
-        info.webView.evaluateJavascript(
-            "(function() { window.dispatchEvent(new CustomEvent('mcp-apps-host-message', {detail: JSON.stringify({jsonrpc:'2.0',method:'ui/resource-teardown'})})); })();",
-            null
-        )
+        // 清理就绪状态，避免内存泄漏
+        webViewReadyStates.remove(info.id)
+        // 清理高度防抖记录
+        lastSetHeights.remove(info.id)
 
-        // R-06: 延迟执行清空和销毁，给 teardown 脚本执行时间
-        mainHandler.postDelayed({
+        try {
             info.webView.apply {
+                stopLoading()
                 removeJavascriptInterface("MCPAppsHost")
                 loadUrl("about:blank")
                 // 从父容器移除
                 (parent as? FrameLayout)?.removeView(this)
                 destroy()
             }
-        }, 100)  // 100ms 延迟，足够让 teardown 脚本执行
+        } catch (e: Exception) {
+            Log.w(TAG, "Error destroying WebView: ${info.id}", e)
+        }
     }
 
     /**
      * 清理全屏 WebView（销毁 WebView，避免内存泄漏）
-     * R-06: 先执行 teardown 脚本，等待完成后再清空页面和销毁
+     *
+     * 修复：根据来源类型决定销毁还是归还
+     * @param activity Activity 用于恢复屏幕方向（可选）
      */
-    fun cleanupFullscreen() {
-        fullscreenWebView?.let { webView ->
-            // R-06: 先发送 teardown 通知
-            webView.evaluateJavascript(
-                "(function() { window.dispatchEvent(new CustomEvent('mcp-apps-host-message', {detail: JSON.stringify({jsonrpc:'2.0',method:'ui/resource-teardown'})})); })();",
-                null
-            )
-
-            // R-06: 延迟执行清空和销毁
-            mainHandler.postDelayed({
-                webView.apply {
-                    removeJavascriptInterface("MCPAppsHost")
-                    loadUrl("about:blank")
-                    (parent as? FrameLayout)?.removeView(this)
-                    destroy()
-                }
-            }, 100)
+    fun cleanupFullscreen(activity: Activity? = null) {
+        when (val current = fullscreenState) {
+            is FullscreenState.Standalone -> {
+                // 独立创建的，从 activeWebViews 移除并销毁
+                _activeWebViews.update { it - current.info }
+                destroyWebView(current.info)
+                Log.d(TAG, "Cleaned up standalone fullscreen WebView")
+            }
+            is FullscreenState.MovedFromActive -> {
+                // 移回原容器，不销毁
+                moveWebViewBackInternal(current.info, current.originalContainer, current.embeddedWidth, current.embeddedHeight, current.embeddedScrollX, current.embeddedScrollY)
+                Log.d(TAG, "Moved fullscreen WebView back to original container with size and scroll restored")
+            }
+            null -> { /* no-op */ }
         }
-        fullscreenWebView = null
-        fullscreenBridge = null
+
+        fullscreenState = null
+    }
+
+    /**
+     * 内部方法：将 WebView 移回原容器（无动画）
+     * 用于 cleanupFullscreen 等内部调用
+     * @param width 嵌入状态的宽度
+     * @param height 嵌入状态的高度
+     * @param scrollX 嵌入状态的滚动位置 X
+     * @param scrollY 嵌入状态的滚动位置 Y
+     */
+    private fun moveWebViewBackInternal(info: WebViewInfo, originalContainer: FrameLayout, width: Int = 0, height: Int = 0, scrollX: Int = 0, scrollY: Int = 0) {
+        val webView = info.webView
+        val currentContainer = webView.parent as? FrameLayout ?: return
+
+        // 从当前容器移除
+        currentContainer.removeView(webView)
+
+        // 恢复布局参数：宽度 MATCH_PARENT，高度使用保存的嵌入高度或 WRAP_CONTENT
+        webView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            if (height > 0) height else FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        // 禁用缩放（恢复嵌入模式）
+        webView.settings.apply {
+            setSupportZoom(false)
+            builtInZoomControls = false
+        }
+
+        // 关键：先设置透明度为 0，隐藏中间布局状态
+        webView.alpha = 0f
+
+        // 添加回原容器
+        originalContainer.addView(webView)
+
+        // 先执行 JavaScript 恢复嵌入布局
+        webView.evaluateJavascript("""
+            (function() {
+                // 恢复正常布局
+                document.documentElement.style.overflow = 'auto';
+                document.body.style.overflow = 'auto';
+                document.body.style.margin = '';
+                document.body.style.padding = '';
+                document.body.style.width = '';
+                document.body.style.height = '';
+                document.body.style.backgroundColor = '';
+                document.documentElement.style.backgroundColor = '';
+                window.scrollTo($scrollX, $scrollY);
+            })();
+        """.trimIndent(), null)
+
+        // 延迟一帧后再淡入，确保 JavaScript 执行完成
+        android.view.Choreographer.getInstance().postFrameCallback {
+            webView.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
     }
 
     /**
      * 根据 instanceId 查找已存在的 WebView（支持多实例）
      */
     fun findWebViewByInstance(instanceId: String): WebViewInfo? {
-        return activeWebViews.find { it.instanceId == instanceId }
+        return _activeWebViews.value.find { it.instanceId == instanceId }
+    }
+
+    /**
+     * 更新 WebView 的 onPageFinished 回调
+     * 用于复用 WebView 时替换回调，使其指向当前 ViewHolder
+     */
+    fun updateOnPageFinished(instanceId: String, onPageFinished: (() -> Unit)? = null) {
+        _activeWebViews.update { current ->
+            current.map { info ->
+                if (info.instanceId == instanceId) info.copy(onPageFinished = onPageFinished) else info
+            }
+        }
     }
 
     /**
@@ -678,9 +897,22 @@ class MCPAppsRenderer(
      */
     fun destroyWebViewByInstance(instanceId: String): Boolean {
         val info = findWebViewByInstance(instanceId) ?: return false
-        activeWebViews.remove(info)
+        _activeWebViews.update { it - info }
         destroyWebView(info)
-        Log.d(TAG, "Destroyed WebView for instanceId=$instanceId, remaining: ${activeWebViews.size}")
+        Log.d(TAG, "Destroyed WebView for instanceId=$instanceId, remaining: ${_activeWebViews.value.size}")
+        return true
+    }
+
+    /**
+     * 根据 WebView 引用精确销毁（避免同 instanceId 误删其他 WebView）
+     * @param webView 要销毁的 WebView 实例
+     * @return 是否成功销毁
+     */
+    fun destroyWebViewByReference(webView: WebView): Boolean {
+        val info = _activeWebViews.value.find { it.webView === webView } ?: return false
+        _activeWebViews.update { it - info }
+        destroyWebView(info)
+        Log.d(TAG, "Destroyed WebView by reference, instanceId=${info.instanceId}, remaining: ${_activeWebViews.value.size}")
         return true
     }
 
@@ -689,145 +921,200 @@ class MCPAppsRenderer(
      * 注意：如果有多个实例，返回第一个匹配的
      */
     fun findWebView(serverId: String, uiUri: String): WebViewInfo? {
-        return activeWebViews.find { it.serverId == serverId && it.uiUri == uiUri }
+        return _activeWebViews.value.find { it.serverId == serverId && it.uiUri == uiUri }
     }
 
     /**
      * 将 WebView 从原容器移动到新容器（支持多实例）
+     *
+     * 使用淡入淡出过渡动画，避免显示中间布局状态
+     *
      * @param instanceId 实例 ID，用于查找特定的 WebView
-     * @return 返回原容器，用于关闭全屏时移回
+     * @param activity Activity 用于强制横屏（可选）
+     * @param onPageFinished 页面加载完成回调（用于隐藏骨架屏）
+     * @return 返回原容器，用于兼容旧调用方
      */
     fun moveWebViewToContainer(
         serverId: String,
         uiUri: String,
         instanceId: String,
-        newContainer: FrameLayout
+        newContainer: FrameLayout,
+        activity: Activity? = null,
+        onPageFinished: (() -> Unit)? = null
     ): FrameLayout? {
         val info = findWebViewByInstance(instanceId) ?: return null
         val webView = info.webView
         val oldContainer = webView.parent as? FrameLayout ?: return null
 
+        // 关键：在 removeView 之前读取嵌入时的宽高和滚动位置
+        val embeddedWidth = webView.width
+        // 使用实际高度而不是 layoutParams.height（可能是 WRAP_CONTENT = -2）
+        val embeddedHeight = if (webView.height > 0) webView.height else webView.layoutParams.height
+        val embeddedScrollX = webView.scrollX
+        val embeddedScrollY = webView.scrollY
+
         // 从原容器移除
         oldContainer.removeView(webView)
 
-        // 更新布局参数为全屏
+        // 容器撑满屏幕
         webView.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         )
 
-        // 启用全屏模式的缩放支持
+        // 关键：先设置透明度为 0，隐藏中间布局状态
+        webView.alpha = 0f
+
+        newContainer.addView(webView)
+
+        // 启用全屏缩放支持
         webView.settings.apply {
             setSupportZoom(true)
             builtInZoomControls = true
-            displayZoomControls = false
+            displayZoomControls = false  // 隐藏缩放按钮，只保留手势
         }
 
-        // 通过 JavaScript 动态修改 viewport，允许用户缩放
-        webView.evaluateJavascript(
-            """
-            (function() {
-                var viewport = document.querySelector('meta[name="viewport"]');
-                if (viewport) {
-                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes');
-                } else {
-                    viewport = document.createElement('meta');
-                    viewport.name = 'viewport';
-                    viewport.content = 'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes';
-                    document.head.appendChild(viewport);
-                }
-            })();
-            """.trimIndent(),
-            null
+        // 等容器 layout 完成，拿到真实屏幕尺寸再应用布局
+        newContainer.post {
+            applyFullscreenLayoutWithAnimation(webView, newContainer, onPageFinished)
+        }
+
+        // 修复：原容器、宽高和滚动位置记录在 FullscreenState 里
+        fullscreenState = FullscreenState.MovedFromActive(
+            info, oldContainer, embeddedWidth, embeddedHeight, embeddedScrollX, embeddedScrollY
         )
 
-        // 添加到新容器
-        newContainer.addView(webView)
-
-        // 标记为全屏模式
-        fullscreenWebView = webView
-        fullscreenBridge = info.bridge
-
-        Log.d(TAG, "Moved WebView to fullscreen container with zoom enabled, instanceId=$instanceId")
+        Log.d(TAG, "Moved WebView to fullscreen container with zoom support, instanceId=$instanceId, saved size=${embeddedWidth}x${embeddedHeight}, scroll=($embeddedScrollX, $embeddedScrollY)")
         return oldContainer
     }
 
     /**
+     * 应用全屏布局（带淡入动画）
+     * 只设置全屏基础样式，不做 scale 放大，让 WebView 自然填满屏幕
+     * @param onPageFinished 页面加载完成回调（用于隐藏骨架屏）
+     */
+    private fun applyFullscreenLayoutWithAnimation(webView: WebView, container: FrameLayout, onPageFinished: (() -> Unit)? = null) {
+        // 设置全屏基础样式
+        webView.evaluateJavascript("""
+            (function() {
+                // 全屏基础样式：让内容自然填满屏幕
+                document.documentElement.style.overflow = 'auto';
+                document.documentElement.style.backgroundColor = '#f0f0f0';
+                document.body.style.overflow = 'auto';
+                document.body.style.margin = '0';
+                document.body.style.padding = '0';
+                document.body.style.width = '100%';
+                document.body.style.height = 'auto';
+                document.body.style.backgroundColor = '#ffffff';
+            })();
+        """.trimIndent(), null)
+
+        // 延迟一帧后再淡入，确保 JavaScript 执行完成
+        android.view.Choreographer.getInstance().postFrameCallback {
+            webView.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .withEndAction {
+                    // 淡入完成后调用回调（隐藏骨架屏）
+                    onPageFinished?.invoke()
+                }
+                .start()
+        }
+
+        Log.d(TAG, "Fullscreen layout applied with animation")
+    }
+
+    /**
      * 将 WebView 从全屏容器移回原容器（支持多实例）
-     * 使用淡入动画平滑过渡
+     * 使用淡入动画平滑过渡，先调整布局再显示
      * @param instanceId 实例 ID，用于查找特定的 WebView
+     * @param activity Activity 用于恢复屏幕方向（可选）
      */
     fun moveWebViewBack(
         serverId: String,
         uiUri: String,
         instanceId: String,
-        originalContainer: FrameLayout
+        originalContainer: FrameLayout,
+        activity: Activity? = null
     ) {
         val info = findWebViewByInstance(instanceId) ?: return
         val webView = info.webView
         val currentContainer = webView.parent as? FrameLayout ?: return
 
+        // 从 fullscreenState 获取保存的嵌入状态
+        val state = fullscreenState as? FullscreenState.MovedFromActive
+        val savedWidth = state?.embeddedWidth ?: 0
+        val savedHeight = state?.embeddedHeight ?: 0
+        val savedScrollX = state?.embeddedScrollX ?: 0
+        val savedScrollY = state?.embeddedScrollY ?: 0
+
         // 从当前容器移除
         currentContainer.removeView(webView)
 
-        // 恢复布局参数为 wrap_content
+        // 恢复布局参数：宽度 MATCH_PARENT，高度使用保存的嵌入高度或 WRAP_CONTENT
         webView.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
+            if (savedHeight > 0) savedHeight else FrameLayout.LayoutParams.WRAP_CONTENT
         )
 
-        // 禁用缩放（恢复内嵌模式）
-        webView.settings.apply {
-            setSupportZoom(false)
-            builtInZoomControls = false
-        }
-
-        // 通过 JavaScript 恢复 viewport，禁止用户缩放
-        webView.evaluateJavascript(
-            """
-            (function() {
-                var viewport = document.querySelector('meta[name="viewport"]');
-                if (viewport) {
-                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
-                }
-            })();
-            """.trimIndent(),
-            null
-        )
-
-        // 设置初始透明度为 0，准备淡入动画
+        // 设置初始透明度为 0，隐藏中间布局状态
         webView.alpha = 0f
 
         // 添加回原容器
         originalContainer.addView(webView)
 
-        // 淡入动画
-        webView.animate()
-            .alpha(1f)
-            .setDuration(200)
-            .start()
+        // 清除全屏状态
+        fullscreenState = null
 
-        // 清除全屏标记
-        if (fullscreenWebView == webView) {
-            fullscreenWebView = null
-            fullscreenBridge = null
+        // 先执行 JavaScript 恢复嵌入布局
+        webView.evaluateJavascript(
+            """
+            (function() {
+                // 恢复正常布局
+                document.documentElement.style.overflow = 'auto';
+                document.body.style.overflow = 'auto';
+                document.body.style.margin = '';
+                document.body.style.padding = '';
+                document.body.style.width = '';
+                document.body.style.height = '';
+                document.body.style.backgroundColor = '';
+                document.documentElement.style.backgroundColor = '';
+                // 恢复嵌入时的滚动位置
+                window.scrollTo($savedScrollX, $savedScrollY);
+            })();
+            """.trimIndent(),
+            null
+        )
+
+        // 延迟一帧后再淡入，确保 JavaScript 执行完成
+        android.view.Choreographer.getInstance().postFrameCallback {
+            webView.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .start()
         }
 
-        Log.d(TAG, "Moved WebView back to original container with fade-in, instanceId=$instanceId")
+        Log.d(TAG, "Moved WebView back with size=${savedWidth}x${savedHeight}, scroll=($savedScrollX, $savedScrollY), instanceId=$instanceId")
     }
 
     /**
      * 清理所有资源
+     *
+     * 修复：activeWebViews 已包含所有 WebView，只需一次清理
      */
     fun cleanup() {
-        // 清理所有活跃的 WebView
-        activeWebViews.forEach { info ->
+        // 清除全屏状态标记，防止 destroyWebView 的全屏保护干扰
+        fullscreenState = null
+
+        // 清理就绪状态
+        webViewReadyStates.clear()
+
+        // 清理所有活跃的 WebView（已包含全屏 WebView）
+        val toDestroy = _activeWebViews.value
+        _activeWebViews.value = emptyList()
+        toDestroy.forEach { info ->
             destroyWebView(info)
         }
-        activeWebViews.clear()
-
-        // 清理全屏 WebView
-        cleanupFullscreen()
 
         _renderState.value = RenderState.Idle
         Log.d(TAG, "All WebViews cleaned up")
@@ -838,53 +1125,69 @@ class MCPAppsRenderer(
      * @param visibleWebViewIds 当前可见的 WebView ID 列表
      */
     fun releaseInactiveWebViews(visibleWebViewIds: Set<String>) {
-        val toRemove = activeWebViews.filter { it.id !in visibleWebViewIds }
-        toRemove.forEach { info ->
-            destroyWebView(info)
-            activeWebViews.remove(info)
+        val toRemove = mutableListOf<WebViewInfo>()
+        _activeWebViews.update { current ->
+            toRemove.addAll(current.filter { it.id !in visibleWebViewIds })
+            current.filter { it.id in visibleWebViewIds }
         }
-        Log.d(TAG, "Released ${toRemove.size} inactive WebViews, remaining: ${activeWebViews.size}")
+        toRemove.forEach { info -> destroyWebView(info) }
+        Log.d(TAG, "Released ${toRemove.size} inactive WebViews, remaining: ${_activeWebViews.value.size}")
     }
 
     /**
      * 获取当前活跃 WebView 数量
      */
-    fun getActiveWebViewCount(): Int = activeWebViews.size
+    fun getActiveWebViewCount(): Int = _activeWebViews.value.size
 
     /**
      * 获取当前活跃 WebView ID 列表
      */
-    fun getActiveWebViewIds(): Set<String> = activeWebViews.map { it.id }.toSet()
+    fun getActiveWebViewIds(): Set<String> = _activeWebViews.value.map { it.id }.toSet()
 
     /**
      * 根据 ID 获取 WebView
      */
     fun getWebViewById(id: String): WebView? {
-        return activeWebViews.find { it.id == id }?.webView
+        return _activeWebViews.value.find { it.id == id }?.webView
     }
 
     /**
      * 暂停所有 WebView（Activity onPause 时调用）
+     *
+     * 修复：activeWebViews 已包含所有 WebView，不需要单独处理全屏
      */
     fun onPause() {
-        activeWebViews.forEach { it.webView.onPause() }
-        fullscreenWebView?.onPause()
+        _activeWebViews.value.forEach { it.webView.onPause() }
     }
 
     /**
      * 恢复所有 WebView（Activity onResume 时调用）
+     *
+     * 修复：activeWebViews 已包含所有 WebView，不需要单独处理全屏
      */
     fun onResume() {
-        activeWebViews.forEach { it.webView.onResume() }
-        fullscreenWebView?.onResume()
+        _activeWebViews.value.forEach { it.webView.onResume() }
     }
 
     // ============ MCP Apps 工具通知方法 ============
 
     private val rendererGson = Gson()
 
-    // R-04: 使用 MutableList 存储多个工具结果，避免覆盖丢失
-    private val pendingToolResults = mutableMapOf<String, MutableList<Map<String, Any?>>>()
+    // R-04: 使用 ConcurrentHashMap 保证线程安全（多协程/多线程访问）
+    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, MutableList<Map<String, Any?>>>()
+
+    /**
+     * WebView 就绪状态：首帧绘制完成 + SDK 初始化完成
+     */
+    private data class WebViewReadyState(
+        var pageVisible: Boolean = false,
+        var sdkInitialized: Boolean = false
+    )
+
+    /**
+     * 每个 WebView 的就绪状态（线程安全）
+     */
+    private val webViewReadyStates = java.util.concurrent.ConcurrentHashMap<String, WebViewReadyState>()
 
     // 主线程 Handler
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -895,13 +1198,18 @@ class MCPAppsRenderer(
      * @param arguments 工具调用参数
      */
     fun notifyToolInput(serverId: String, arguments: Map<String, Any?>) {
-        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${activeWebViews.size}")
-        val matchingViews = activeWebViews.filter { it.serverId == serverId }
-        Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
-        // 确保在主线程调用 WebView 方法
+        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
+
+        // 先切到主线程再使用 Choreographer（onToolStart 可能在后台线程回调）
         mainHandler.post {
-            matchingViews.forEach { info ->
-                info.bridge.notifyToolInput(arguments)
+            android.view.Choreographer.getInstance().postFrameCallback {
+                android.view.Choreographer.getInstance().postFrameCallback {
+                    val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
+                    Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
+                    matchingViews.forEach { info ->
+                        info.bridge.notifyToolInput(arguments)
+                    }
+                }
             }
         }
     }
@@ -909,11 +1217,12 @@ class MCPAppsRenderer(
     /**
      * 通知 WebView 工具执行结果
      * 只发送成功的结果，失败结果不发送（等待重试或最终失败时不渲染）
+     * 按 serverId 广播到所有对应 WebView
      * @param serverId MCP 服务器 ID
      * @param invokeResult MCP 工具执行结果
      */
     fun notifyToolResult(serverId: String, invokeResult: InvokeResult) {
-        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}, activeWebViews=${activeWebViews.size}")
+        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}, activeWebViews=${_activeWebViews.value.size}")
 
         // 构建 CallToolResult 格式
         val callToolResult: Map<String, Any?> = if (invokeResult.success) {
@@ -922,10 +1231,20 @@ class MCPAppsRenderer(
                 rendererGson.fromJson(element, Map::class.java)
             } ?: emptyList<Any>()
 
-            mapOf(
-                "content" to contentArray,
-                "isError" to false
-            )
+            // 同时提取 structuredContent（如果存在）
+            val structuredContent = invokeResult.result?.get("structuredContent")?.let {
+                if (!it.isJsonNull) rendererGson.fromJson(it, Map::class.java) else null
+            }
+
+            // 构建结果，包含 structuredContent（如果存在）
+            buildMap {
+                put("content", contentArray)
+                put("isError", false)
+                if (structuredContent != null) {
+                    put("structuredContent", structuredContent)
+                    Log.d(TAG, "notifyToolResult: structuredContent included, keys=${(structuredContent as? Map<*, *>)?.keys}")
+                }
+            }
         } else {
             // 失败时，构建错误 content
             mapOf(
@@ -936,22 +1255,27 @@ class MCPAppsRenderer(
             )
         }
 
-        val matchingViews = activeWebViews.filter { it.serverId == serverId }
+        // 按 serverId 查找所有匹配的 WebView
+        val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
         Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
 
         if (matchingViews.isEmpty()) {
-            // WebView 还未创建，缓存结果
+            // WebView 还未创建，按 serverId 缓存（不包含 instanceId）
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            // 只保留最后一个结果（覆盖之前的），避免重试时显示多个结果
             pendingToolResults[serverId] = mutableListOf(callToolResult)
         } else {
             // WebView 已存在，只发送成功的结果
             val isError = callToolResult["isError"] as? Boolean ?: false
             if (!isError) {
-                // 确保在主线程调用 WebView 方法
+                // 使用 Choreographer 帧回调调度，确保在动画帧之后执行
+                // 先切到主线程再使用 Choreographer（onToolResult 可能在后台线程回调）
                 mainHandler.post {
-                    matchingViews.forEach { info ->
-                        info.bridge.notifyToolResult(callToolResult)
+                    android.view.Choreographer.getInstance().postFrameCallback {
+                        android.view.Choreographer.getInstance().postFrameCallback {
+                            matchingViews.forEach { info ->
+                                info.bridge.notifyToolResult(callToolResult)
+                            }
+                        }
                     }
                 }
             } else {
@@ -961,28 +1285,63 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 发送缓存的工具结果到 WebView（在 WebView 初始化后调用）
-     * 只发送最后一个成功的结果，失败的结果不渲染
-     * @param serverId MCP 服务器 ID
+     * 标记 WebView 页面加载完成
+     * 若 SDK 也已初始化，则触发补发 tool result
      */
-    fun sendPendingToolResult(serverId: String) {
-        val pending = pendingToolResults.remove(serverId)
-        if (pending != null && pending.isNotEmpty()) {
-            // 只取最后一个结果
-            val lastResult = pending.last()
-            val isError = lastResult["isError"] as? Boolean ?: false
-
-            if (!isError) {
-                Log.d(TAG, "sendPendingToolResult: sending last successful result for serverId=$serverId")
-                // 确保在主线程调用 WebView 方法
-                mainHandler.post {
-                    activeWebViews.filter { it.serverId == serverId }.forEach { info ->
-                        info.bridge.notifyToolResult(lastResult)
-                    }
-                }
-            } else {
-                Log.d(TAG, "sendPendingToolResult: last result is error, not sending for serverId=$serverId")
-            }
+    /**
+     * 标记 WebView 首帧绘制完成（UI 已可视化）
+     * 若 SDK 也已初始化，则触发补发 tool result
+     */
+    private fun markPageVisible(webViewId: String, serverId: String) {
+        val state = webViewReadyStates.getOrPut(webViewId) { WebViewReadyState() }
+        if (state.pageVisible) return
+        state.pageVisible = true
+        Log.d(TAG, "markPageVisible: webViewId=$webViewId, sdkInitialized=${state.sdkInitialized}")
+        if (state.sdkInitialized) {
+            sendPendingToolResultIfReady(webViewId)
         }
+    }
+
+    /**
+     * 标记 WebView SDK 初始化完成
+     * 若首帧也已绘制完成，则触发补发 tool result
+     */
+    private fun markSdkInitialized(webViewId: String, serverId: String) {
+        val state = webViewReadyStates.getOrPut(webViewId) { WebViewReadyState() }
+        if (state.sdkInitialized) return
+        state.sdkInitialized = true
+        Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, pageVisible=${state.pageVisible}")
+        if (state.pageVisible) {
+            sendPendingToolResultIfReady(webViewId)
+        }
+    }
+
+    /**
+     * 双重条件满足后发送缓存的 tool result
+     * 只发送最后一个成功的结果，失败的结果不渲染
+     *
+     * 注意：此处直接发送，不再使用 Choreographer 延迟。
+     * 因为 postVisualStateCallback 已经确保首帧上屏，
+     * 且补发场景没有灵动岛动画需要避让，再延迟会增加前端动画时间差。
+     *
+     * @param webViewId WebView ID，用于查找对应的 instanceId
+     */
+    private fun sendPendingToolResultIfReady(webViewId: String) {
+        // 通过 webViewId 查找对应的 serverId
+        val info = _activeWebViews.value.find { it.id == webViewId } ?: return
+        // 按 serverId 查找缓存（不包含 instanceId，因为缓存时的 instanceId 可能与 WebView 的 instanceId 不同）
+        val pending = pendingToolResults[info.serverId]
+        if (pending.isNullOrEmpty()) return
+
+        val lastResult = pending.last()
+        val isError = lastResult["isError"] as? Boolean ?: false
+
+        if (isError) {
+            Log.d(TAG, "sendPendingToolResultIfReady: last result is error, not sending for serverId=${info.serverId}")
+            return
+        }
+
+        Log.d(TAG, "sendPendingToolResultIfReady: sending last successful result for serverId=${info.serverId}")
+        info.bridge.notifyToolResult(lastResult)
     }
 }

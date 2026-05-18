@@ -62,18 +62,19 @@ class MCPAppsUICache {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /**
-     * 生成缓存 Key（支持多实例）
+     * 生成缓存 Key
+     *
+     * 缓存 key 只包含 serverId + uiUri，不含 instanceId。
+     * 因为 HTML 内容由 serverId + uiUri 唯一决定，instanceId 只用于
+     * localStorage 隔离（loadDataWithBaseURL 的 origin），不影响 HTML 内容。
+     * 这样同一 App 的 HTML 可以跨消息实例共享缓存，避免重复请求服务器。
      *
      * @param serverId MCP 服务器 ID
      * @param uiUri UI 资源 URI
-     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
+     * @param instanceId 实例 ID（已忽略，保留参数兼容性）
      */
-    fun generateKey(serverId: String, uiUri: String, instanceId: String? = null): String {
-        return if (instanceId != null) {
-            "$serverId:$uiUri:$instanceId"
-        } else {
-            "$serverId:$uiUri"
-        }
+    fun generateKey(serverId: String, uiUri: String, @Suppress("UNUSED_PARAMETER") instanceId: String? = null): String {
+        return "$serverId:$uiUri"
     }
 
     /**

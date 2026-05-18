@@ -295,6 +295,7 @@ object ModernDialogHelper {
         value: String = "",
         showHint: Boolean = false,
         hintText: String = "",
+        isPassword: Boolean = true,
         onSave: (value: String) -> Unit
     ) {
         val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
@@ -326,6 +327,7 @@ object ModernDialogHelper {
 
             // 输入框
             val editInput = view.findViewById<TextInputEditText>(R.id.editInput)
+            val inputLayout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.inputLayout)
             editInput.hint = hint
             editInput.setText(value)
 

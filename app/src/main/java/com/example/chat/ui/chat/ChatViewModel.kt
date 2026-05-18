@@ -311,7 +311,6 @@ class ChatViewModel @Inject constructor(
             )
         }
 
-        // 创建工具执行回调
         val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
             override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
                 Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
@@ -750,11 +749,21 @@ class ChatViewModel @Inject constructor(
      * 更新消息的 mcpAppTtlExpiresAt 字段，延长 30 分钟
      * 同时持久化到数据库
      *
-     * 注意：不更新 _uiState，避免触发 RecyclerView 滚动
+     * 同时更新 _uiState，确保 ViewHolder 重新绑定时能读取到新的 TTL，
+     * 避免滚动后因旧 TTL 值再次触发过期蒙版覆盖已加载的 WebView。
      */
     fun renewMCPAppTtl(messageId: String) {
         val newExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L  // 续期 30 分钟
         Log.d(TAG, "renewMCPAppTtl: messageId=$messageId, newExpiresAt=$newExpiresAt")
+
+        // 立即更新 _uiState，确保内存中的消息 TTL 与续期操作同步
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId) msg.copy(mcpAppTtlExpiresAt = newExpiresAt) else msg
+                }
+            )
+        }
 
         // 持久化到数据库（异步，不阻塞 UI）
         viewModelScope.launch {

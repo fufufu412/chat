@@ -64,6 +64,7 @@
         android:paddingTop="18dp">
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/inputLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:boxBackgroundColor="@color/surface"

@@ -8,6 +8,7 @@
 - 📞 **实时语音通话**: 类似豆包的打电话功能，支持实时语音对话
 - 💭 **情感智能**: 28种细粒度情感分类，共情响应生成，行为状态机
 - 🔧 **MCP 协议**: 支持 MCP Server 工具调用（含本地工具与远程服务器）
+- 🧩 **MCP Apps**: WebView 内嵌交互式 HTML UI，类"小程序"体验，快捷方式网格，全屏模式
 - 🧠 **智能记忆**: 滑动窗口短期记忆 + 知识图谱长期记忆
 - 📅 **智能调度**: 时间/位置触发任务，AI 自动生成每日行程
 - 🛠️ **设备控制**: 应用管理、系统工具、网络工具、定时提醒等
@@ -146,7 +147,13 @@ com.example.chat/
 │   │   ├── MCPTransport             # MCP传输层
 │   │   ├── MCPUtils                  # MCP工具类
 │   │   ├── ChatCompletionRequest    # 聊天完成请求
-│   │   └── ToolDefinition           # 工具定义
+│   │   ├── ToolDefinition           # 工具定义
+│   │   └── mcpapps/                # MCP Apps 子系统
+│   │       ├── MCPAppsBridge         # JavaScript Bridge（JSON-RPC 2.0）
+│   │       ├── MCPAppsConfig         # WebView 安全配置 + JS Runtime 注入
+│   │       ├── MCPAppsMessage        # JSON-RPC 消息数据模型
+│   │       ├── MCPAppsRenderer       # WebView 渲染管理器（内嵌/全屏）
+│   │       └── MCPAppsUICache        # LRU UI 资源缓存 (8MB, 10min TTL)
 │   │
 │   ├── response/                # 响应生成模块
 │   │   ├── ResponseGenerator        # 响应生成器接口
@@ -379,6 +386,7 @@ com.example.chat/
     │
     ├── components/              # 通用UI组件
     │   ├── ModernDialogHelper     # 现代化弹窗工具类
+    │   ├── MCPAppFullscreenDialog # MCP App 全屏对话框（骨架屏+WebView）
     │   ├── RoleSelectorDialog    # 角色选择器弹窗
     │   ├── AuthDialogHelper       # 授权对话框助手
     │   ├── CameraManager          # 相机管理器
@@ -482,7 +490,12 @@ com.example.chat/
     │       ├── ContactsFragment   # 联系人Tab
     │       ├── MeFragment         # "我" Tab
     │       ├── MessageFragment    # 消息Tab
-    │       └── MomentsFragment    # 朋友圈Tab
+    │       ├── MessageListFragment # 消息列表Fragment
+    │       ├── MomentsFragment    # 朋友圈Tab
+    │       ├── MCPAppLauncherFragment # MCP小程序快捷方式Tab
+    │       ├── MCPAppShortcut      # 小程序快捷方式数据模型
+    │       ├── MCPAppShortcutAdapter # 小程序快捷方式适配器
+    │       └── MCPAppShortcutRepo  # 小程序快捷方式持久化
     │
     ├── settings/                # 设置页面（按功能分组）
     │   ├── SettingsActivity       # 设置主界面
@@ -709,12 +722,265 @@ BehaviorParams（连续参数）
 - **行为状态机**：非对称阻尼机制，动态计算行为参数
 
 ### MCP 协议支持
-- MCP Server 配置与管理（HTTP Streamable / HTTP SSE）
+
+- MCP Server 配置与管理（HTTP Streamable / HTTP SSE / STDIO）
 - 本地工具注册（LocalToolCenter）
 - 远程服务器连接与工具调用
 - 工具启用/禁用管理
 - 分页工具列表获取
-- 自动重连机制
+- 自动重连机制（5s 延迟，最多 3 次）
+
+#### 传输协议
+
+应用支持两种 MCP 传输协议，自动根据服务端能力协商：
+
+| 传输类型 | 规范版本 | 说明 |
+|---------|---------|------|
+| HTTP Streamable | 2025-03-26 | 单一端点，`Mcp-Session-Id` header，POST 请求 + 可选 SSE 流 |
+| HTTP SSE | 2024-11-05 | GET SSE 端点发现 + POST 到发现端点 |
+| STDIO | — | 标准输入输出（本地子进程） |
+
+#### MCP 工具执行流程
+
+```
+用户消息 → 意图识别 → LLM 返回 Tool Calls
+                        │
+                        ▼
+              执行工具 (并行/串行)
+                        │
+          ┌─────────────┼─────────────┐
+          ▼             ▼             ▼
+    Remote MCP     Local Tool     MCP App
+    (HTTP调用)     (反射调用)      (WebView)
+          │             │             │
+          └─────────────┼─────────────┘
+                        ▼
+              工具结果 → LLM (递归，最大 5 轮)
+                        │
+          ┌─────────────┴─────────────┐
+          ▼                           ▼
+    更多 Tool Calls              最终文本响应
+    (递归执行)
+```
+
+### MCP Apps 子系统 (WebView 内嵌 UI)
+
+MCP Apps 是本应用的核心创新功能之一，允许 MCP 服务端返回交互式 HTML UI，在 Android 端通过 WebView 内嵌渲染，实现类似"小程序"的用户体验。
+
+#### 架构总览
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│                        MCP Apps 子系统架构                            │
+├──────────────────────────────────────────────────────────────────────┤
+│                                                                      │
+│  ┌──────────────────┐        ┌──────────────────────────────────┐   │
+│  │  ChatActivity    │        │  MCPAppFullscreenDialog          │   │
+│  │  (内嵌气泡显示)   │ ────→ │  (全屏独立显示)                   │   │
+│  └────────┬─────────┘        └────────────────┬─────────────────┘   │
+│           │                                    │                     │
+│           ▼                                    ▼                     │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │                    MCPAppsRenderer (渲染管理器)                 │  │
+│  │  - WebView 生命周期管理 (最多 MAX_ACTIVE_WEBVIEWS=2)           │  │
+│  │  - 内嵌/全屏 两种渲染模式                                       │  │
+│  │  - 多实例支持 (按 instanceId 隔离)                              │  │
+│  │  - 工具结果通知转发 (tool-input / tool-result)                  │  │
+│  │  - 内存压力管理 (释放不活跃 WebView)                            │  │
+│  └────────────┬───────────────────────────────────────────────────┘  │
+│               │                                                      │
+│     ┌─────────┼─────────┐                                           │
+│     ▼         ▼         ▼                                           │
+│  ┌──────┐ ┌──────┐ ┌──────────┐                                     │
+│  │Bridge│ │Config│ │UICache   │                                     │
+│  │JSON- │ │CSP   │ │LRU 8MB  │                                     │
+│  │RPC   │ │安全  │ │10min TTL│                                     │
+│  └──┬───┘ └──────┘ └──────────┘                                     │
+│     │                                                               │
+│     ▼                                                               │
+│  ┌──────────────────────────────────────────────┐                   │
+│  │           MCPManager (协议层)                 │                   │
+│  │  - connectServer / invokeTool                 │                   │
+│  │  - fetchUIResource / refreshUIResource        │                   │
+│  │  - 连接状态管理 / 自动重连                     │                   │
+│  └──────────────────────────────────────────────┘                   │
+│                                                                      │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+#### 通信协议 (JSON-RPC 2.0)
+
+WebView 内的 JavaScript 应用通过 JSON-RPC 2.0 协议与 Kotlin 原生层通信，`MCPAppsBridge` 作为桥接层处理所有请求。
+
+**Guest → Host (App 调用 Kotlin)**
+
+| 方法 | 说明 |
+|------|------|
+| `ui/initialize` | SDK 初始化，Host 返回能力声明和上下文信息 |
+| `tools/call` | App 内调用 MCP 工具 |
+| `ui/message` | App 发送自定义消息 |
+| `ui/open-link` | 请求打开外部链接（通过系统浏览器） |
+| `ui/request-display-mode` | 请求显示模式（inline / app） |
+| `ui/download-file` | 请求下载文件（暂不支持） |
+| `ui/update-model-context` | 更新 LLM 模型上下文 |
+| `notifications/message` | 发送通知消息 |
+| `ui/notifications/initialized` | UI 初始化完成通知（无响应） |
+| `ui/notifications/size-changed` | UI 尺寸变化通知（无响应，用于动态调整 WebView 高度） |
+| `ui/notifications/sandbox-resource-ready` | 沙箱资源就绪通知（无响应） |
+| `ui/notifications/tool-result` | App 确认已处理 tool-result（无响应） |
+
+**Host → Guest (Kotlin 推送给 App)**
+
+| 方法 | 说明 |
+|------|------|
+| `ui/notifications/tool-input` | 工具调用开始，推送参数给 App |
+| `ui/notifications/tool-result` | 工具执行结果（成功时推送，失败时不推送） |
+| `ui/resource-teardown` | 资源销毁通知（WebView 销毁前发送） |
+| `ui/notifications/initialized` | UI 初始化完成通知 |
+| `ui/notifications/host-context-changed` | Host 上下文变化通知 |
+
+#### 内嵌渲染 (Embedded Rendering)
+
+MCP App 的 UI 可以作为聊天消息的一部分，在 RecyclerView 气泡中内嵌显示。
+
+**消息触发流程**：
+1. LLM 返回 Tool Call，工具元数据中包含 `_meta.ui.resourceUri`（格式：`ui://server-id/resource-path`）
+2. `DefaultChatCoordinator.handleMCPAppToolCalls()` 检测 MCP App 工具调用，过滤失败调用，只保留每个工具名**最后一次成功**的结果
+3. 创建 `ChatUiMessage(type="MCP_APP", mcpAppUri=..., instanceId=messageId)` 插入聊天列表
+4. `MCPAppMessageViewHolder` 渲染气泡：
+   - 显示骨架屏闪烁动画（shimmer）
+   - 调用 `MCPAppsRenderer.createEmbeddedWebView()` 加载 WebView
+   - 加载完成后骨架屏淡出，WebView 淡入
+   - 30 分钟 TTL 过期蒙版
+   - 服务器断连时显示关闭状态蒙版
+
+**内存优化**：
+- 最多同时维护 2 个活跃 WebView（MAX_ACTIVE_WEBVIEWS=2）
+- 超出限制时自动销毁最旧的 WebView
+- 支持 `releaseInactiveWebViews()` 释放不在可见区域的 WebView
+- 使用 `LAYER_TYPE_HARDWARE` 确保 GPU 合成，避免主线程阻塞影响渲染
+
+#### 全屏渲染 (Fullscreen Rendering)
+
+用户点击内嵌气泡的"全屏"按钮，或从快捷方式启动时，进入全屏模式。
+
+**两种全屏路径**：
+
+| 路径 | 说明 | 生命周期 |
+|------|------|---------|
+| 路径 A: Standalone | 从快捷方式或首次全屏，创建新的独立 WebView | 独立生命周期，关闭时销毁 |
+| 路径 B: MovedFromActive | 从内嵌气泡点击全屏，移动已有 WebView 到 Dialog | 关闭时移回原气泡容器，保存嵌入尺寸和滚动位置 |
+
+**平滑过渡动画**：
+- 移入全屏：先设 alpha=0，移动容器，执行 JS 布局调整，等待下一帧后淡入（200ms）
+- 退出全屏：先移回原容器，恢复嵌入尺寸和滚动位置，Dialog 内淡出（200ms），气泡内淡入
+- 全屏模式支持缩放（双指手势，隐藏缩放控件）
+
+#### 注入式 JavaScript Runtime
+
+通过 `MCPAppsConfig.wrapHTMLContent()` 使用 **Jsoup** 安全地解析和注入 HTML：
+
+**安全策略注入**：
+```
+- Content-Security-Policy meta 标签（default-src 'self'）
+- 禁止文件访问（allowFileAccess=false）
+- 禁止混合内容（MIXED_CONTENT_NEVER_ALLOW）
+- 自定义 User-Agent: MCP-Apps-Android/1.0
+- 独立 origin 隔离 localStorage（基于 instanceId hex 编码）
+```
+
+**Runtime API 注入**（在 `<head>` 中注入 `<script>`）：
+- `MCPApps.callTool(toolName, args)` — 异步调用 MCP 工具（含 30s 超时）
+- `MCPApps.sendMessage(type, data)` — 发送消息给 Host
+- `MCPApps.openLink(url)` — 打开外部链接
+- `MCPApps.log(message)` — 日志输出
+- `window.postMessage` 拦截转发 — 将 SDK 的 postMessage 调用转发到原生 Bridge
+- `mcp-apps-host-message` 自定义事件 — Host → Guest 消息桥接（避免 SDK 消息循环）
+
+**Layout 优化**：
+- 所有元素注入 `will-change: transform, opacity; transform: translateZ(0)` 触发 GPU 合成层
+- 内嵌模式 `viewport: user-scalable=no`，全屏模式 `user-scalable=yes`
+- `overflow: hidden` 禁用滚动（由 message 通知 Host 调整容器高度）
+
+#### UI 资源缓存
+
+`MCPAppsUICache` 提供 LRU 缓存机制：
+
+| 特性 | 配置 |
+|------|------|
+| 缓存上限 | 8MB（按实际字节数计算） |
+| 失效时间 | 10 分钟 |
+| 并发控制 | Single Flight（`ConcurrentHashMap.getOrPut` 防穿透） |
+| 按服务器清理 | `serverKeys` 映射，按 serverId 批量清除 |
+| 刷新策略 | 跳过缓存直接重新加载，不取消旧 Deferred |
+
+**缓存穿透控制**：使用 `ConcurrentHashMap.computeIfAbsent()` 保证同一 key 的并发请求只有一个真正执行网络请求，其他协程等待已有结果。
+
+#### 工具执行通知机制
+
+LLM 调用工具后，结果通过通知机制推送给 MCP App：
+
+```
+LLM Tool Call
+     │
+     ▼
+DefaultChatCoordinator.ToolExecutionCallback
+     ├─ onToolStart → MCPAppsRenderer.notifyToolInput()
+     │   └─ 推送到所有同 serverId 的 WebView (ui/notifications/tool-input)
+     │
+     └─ onToolResult → MCPAppsRenderer.notifyToolResult()
+         ├─ 成功 → 推送到同 serverId 的 WebView (ui/notifications/tool-result)
+         ├─ 失败 → 不推送（等待重试或最终失败）
+         └─ WebView 未创建 → 缓存到 pendingToolResults
+```
+
+**延迟补发机制**：如果工具结果到达时 WebView 尚未就绪，缓存结果，等待两个条件同时满足后补发：
+1. **首帧绘制完成**（`postVisualStateCallback` 回调）
+2. **SDK 初始化完成**（`ui/notifications/initialized` 通知）
+
+通过 `webViewReadyStates` 追踪每个 WebView 的就绪状态，双重条件都满足后只发送最后一个成功的结果。
+
+#### 小程序快捷方式系统
+
+支持将 MCP App 工具添加到"小程序"快捷方式网格：
+
+- **MCPAppLauncherFragment**：4 列网格布局，莫兰迪色系 UI
+- **MCPAppShortcut**：数据模型（id, name, serverId, toolName, iconColor, iconUri）
+- **MCPAppShortcutAdapter**：支持自定义图标（Glide 加载）和默认彩色圆形+首字母
+- **MCPAppShortcutRepo**：通过 SharedPreferences + Gson 持久化
+- **功能**：添加快捷方式、删除、修改名称、更换图标、长按编辑
+- **启动流程**：调用 MCP 工具 → 获取 UI 资源 → 全屏 Dialog 显示
+- **入场动画**：图标从底部交错滑入（各 50ms 延迟 + DecelerateInterpolator）
+
+#### 安全设计
+
+| 措施 | 说明 |
+|------|------|
+| CSP | Content-Security-Policy 限制脚本、样式、连接来源 |
+| 文件访问 | 禁用 `allowFileAccess` 等所有文件 URL 访问 |
+| 混合内容 | `MIXED_CONTENT_NEVER_ALLOW` 禁止 HTTP 混合 |
+| 错误脱敏 | `sanitizeErrorMessage()` 移除 URL、token、IP、路径等敏感信息 |
+| URL 验证 | `ui/open-link` 严格校验 `http://` 或 `https://` 前缀 |
+| XSS 防护 | 错误页面使用 HTML 实体转义 |
+| Origin 隔离 | 每个实例使用唯一 origin（`https://mcpapp-<hex>.internal/`），隔离 localStorage |
+
+#### 依赖关系
+
+```
+ChatViewModel
+    ├── MCPAppsRenderer (懒加载初始化)
+    │   ├── MCPAppsBridge (JavaScript <-> Kotlin)
+    │   ├── MCPAppsConfig (安全配置 + JS Runtime 注入)
+    │   └── WebView (内嵌/全屏)
+    │
+    ├── MCPManager (@Singleton)
+    │   ├── MCPTransport (HTTP Streamable / SSE)
+    │   ├── MCPAppsUICache (LRU 缓存)
+    │   └── Connect / Invoke / fetchUIResource
+    │
+    └── MCPAppFullscreenDialog
+        └── 复用或创建 WebView
+```
 
 ### 意图识别
 - 基于规则 + LLM 的混合意图识别
@@ -1188,6 +1454,56 @@ backgroundTaskExecutor.executeInBackground("sync-data") {
 **生命周期管理**：
 - `@Singleton` 单例，应用级生命周期
 - 在 `ChatApplication.onTerminate()` 或合适时机调用 `cleanup()` 清理资源
+
+### MCPAppsRenderer（MCP Apps 渲染管理器）
+
+MCP Apps 的 WebView 生命周期管理中心：
+
+- **双模式渲染**：内嵌气泡（WRAP_CONTENT 高度自适应）和全屏 Dialog（MATCH_PARENT 撑满）
+- **多实例支持**：按 `instanceId` 区分同一 App 的多个实例，支持同一 MCP 服务器的多个并发 WebView
+- **内存优化**：最多 `MAX_ACTIVE_WEBVIEWS=2` 个活跃 WebView，超出时销毁最旧的，`releaseInactiveWebViews()` 释放不可见 WebView
+- **平滑过渡**：内嵌↔全屏切换使用 alpha 动画（200ms），隐藏中间布局状态
+- **延迟结果补发**：双重条件（首帧绘制 + SDK 初始化）满足后补发缓存的工具结果
+- **全屏旋转**：支持 `RotationAngle(0/90/180/270)`，通过 JS 对 body 进行 CSS transform 旋转
+- **GPU 合成**：所有 WebView 使用 `LAYER_TYPE_HARDWARE`，避免主线程阻塞影响渲染
+
+### MCPAppsBridge（JavaScript 桥接）
+
+WebView JavaScript 与 Kotlin 原生层的 JSON-RPC 2.0 通信桥接：
+
+- **工具调用**：App 调用 `tools/call` → launcher 协程调用 `MCPManager.invokeTool()` → 返回结果
+- **安全防护**：错误信息脱敏（移除 URL、token、IP、路径）、URL scheme 校验
+- **并发控制**：正确传播 `CancellationException`，不捕获取消
+- **双向推送**：Host→Guest 推送 tool-input/tool-result 通知，Guest→Host 推送 size-changed/initialized 通知
+
+### MCPAppsConfig（WebView 安全配置）
+
+使用 Jsoup 进行安全的 HTML DOM 操作与注入：
+
+- **CSP 注入**：`default-src 'self'`，允许外部字体（Google Fonts），限制脚本和连接来源
+- **安全配置**：禁用文件访问、混合内容、自动弹窗
+- **Runtime 注入**：`MCPApps.callTool` / `sendMessage` / `openLink` 等 JS API
+- **Origin 隔离**：基于 instanceId 生成唯一 origin（`https://mcpapp-<hex>.internal/`），隔离 localStorage
+- **GPU 合成层优化**：注入 CSS 的 `will-change` 和 `translateZ(0)` 提示浏览器提前创建合成层
+
+### MCPAppsUICache（UI 资源缓存）
+
+LRU 内存缓存管理器：
+
+- **按字节控制**：8MB 上限，基于实际 `text.toByteArray().size` 计算
+- **TTL 过期**：10 分钟自动失效，ViewHolder 通过 `isExpired()` 查询状态并显示蒙版
+- **Single Flight**：`ConcurrentHashMap.computeIfAbsent()` 保证同一 key 的并发请求不穿透
+- **按服务器清理**：`serverKeys` 映射维护 serverId → key 关系，支持按服务器批量失效
+
+### MCPAppLauncherFragment + 快捷方式系统
+
+小程序启动器与快捷方式管理：
+
+- **MCPAppLauncherFragment**：4 列网格布局，莫兰迪色系主题，支持入场交错滑入动画
+- **MCPAppShortcut**：数据模型（id, name, serverId, toolName, iconColor, iconUri）
+- **MCPAppShortcutAdapter**：支持自定义图标（Glide 圆形裁剪）和默认彩色圆形+首字母显示
+- **MCPAppShortcutRepo**：通过 SharedPreferences + Gson 持久化到 `mcp_app_shortcuts`
+- **启动流程**：`invokeTool()` → 获取 `_meta.ui.resourceUri` → `fetchUIResource()` → `MCPAppFullscreenDialog.show()`
 
 ## 许可证
 

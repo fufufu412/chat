@@ -31,7 +31,8 @@ data class GenerationRequest(
     val behaviorParams: BehaviorParams? = null,  // Behavior params (continuous values)
     val botEmotionHistory: BotEmotionHistory? = null,  // Bot emotion history for remembering why angry/sad
     val messageId: String? = null,  // Message ID for logging purposes
-    val locationInfo: LocationInfo? = null  // 用户当前位置信息
+    val locationInfo: LocationInfo? = null,  // 用户当前位置信息
+    val serverSessionContext: String = ""  // MCP 服务会话上下文（服务名称 + sessionId）
 )
 
 /**

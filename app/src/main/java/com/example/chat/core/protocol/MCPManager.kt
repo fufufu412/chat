@@ -41,6 +41,10 @@ class MCPManager @Inject constructor(
     // 本地工具调用处理器 (用于本地MCP服务器如Android工具)
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
 
+    // 游戏级 sessionId 缓存（从工具结果 structuredContent._sessionId 中提取）
+    // 用于自动注入到同一服务器的后续工具调用
+    private val gameSessions = ConcurrentHashMap<String, String>()
+
     // UI 缓存管理器
     val uiCache = MCPAppsUICache()
 
@@ -429,7 +433,61 @@ class MCPManager @Inject constructor(
     fun getEnabledToolDefinitions(): List<ToolDefinition> {
         return _availableTools.value
             .filter { it.enabled && _enabledTools.value.contains(it.tool.name) }
-            .map { it.tool.toToolDefinition() }
+            .map { at ->
+                // tool.id 格式为 "serverId:toolName"
+                val serverId = at.tool.id.substringBefore(':')
+                val serverName = _servers.value.find { it.id == serverId }?.name
+                val enrichedDesc = if (serverName != null && at.tool.description.isNotBlank()) {
+                    "[服务: ${serverName}] ${at.tool.description}"
+                } else {
+                    at.tool.description
+                }
+                val fd = at.tool.toFunctionDefinition()
+                // 剥离 sessionId 参数：不让 LLM 感知这个内部实现细节
+                // sessionId 由代码层自动追踪和注入，LLM 无需知道
+                val cleanedParams = stripSessionId(fd.parameters)
+                val cleanedFd = fd.copy(description = enrichedDesc, parameters = cleanedParams)
+                ToolDefinition(type = "function", function = cleanedFd)
+            }
+    }
+
+    /**
+     * 从工具参数中剥离 sessionId（内部参数，不让 LLM 感知）
+     */
+    private fun stripSessionId(params: Map<String, Any>): Map<String, Any> {
+        // 快速判断：如果参数中没有 sessionId，直接返回原始参数
+        if (!containsSessionId(params)) return params
+
+        val result = params.toMutableMap()
+
+        @Suppress("UNCHECKED_CAST")
+        val properties = result["properties"] as? Map<String, Any>
+        if (properties?.containsKey("sessionId") == true) {
+            val cleanedProps = properties.toMutableMap()
+            cleanedProps.remove("sessionId")
+            result["properties"] = cleanedProps.toMap()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val required = result["required"] as? List<String>
+        if (required?.any { it == "sessionId" } == true) {
+            result["required"] = required.filter { it != "sessionId" }
+        }
+
+        return result
+    }
+
+    /**
+     * 检查工具参数中是否存在 sessionId
+     */
+    private fun containsSessionId(params: Map<String, Any>): Boolean {
+        @Suppress("UNCHECKED_CAST")
+        val properties = params["properties"] as? Map<String, Any>
+        if (properties?.containsKey("sessionId") == true) return true
+
+        @Suppress("UNCHECKED_CAST")
+        val required = params["required"] as? List<String>
+        return required?.any { it == "sessionId" } == true
     }
 
     suspend fun invokeTool(serverId: String, toolName: String, arguments: Map<String, Any?>): InvokeResult {
@@ -453,6 +511,18 @@ class MCPManager @Inject constructor(
             }
         }
 
+        // 优先使用存储的游戏级 sessionId（从上次工具结果 structuredContent._sessionId 中提取）
+        // 这能覆盖 LLM 瞎编的 sessionId（如 "current_tetris_session"）
+        val gameSessionId = gameSessions[serverId]
+        val enrichedArguments = if (gameSessionId != null) {
+            Log.d(TAG, "Injecting stored game sessionId for $serverId: $gameSessionId")
+            arguments + ("sessionId" to gameSessionId)
+        } else if (arguments.containsKey("sessionId")) {
+            arguments
+        } else {
+            transport.getSessionId()?.let { arguments + ("sessionId" to it) } ?: arguments
+        }
+
         return withContext(Dispatchers.IO) {
             try {
                 val request = MCPRequest(
@@ -461,7 +531,7 @@ class MCPManager @Inject constructor(
                     method = "tools/call",
                     params = JsonObject().apply {
                         addProperty("name", toolName)
-                        add("arguments", gson.toJsonTree(arguments))
+                        add("arguments", gson.toJsonTree(enrichedArguments))
                     }
                 )
 
@@ -484,6 +554,11 @@ class MCPManager @Inject constructor(
                 }
             } catch (e: Exception) {
                 InvokeResult(false, null, e.message)
+            }
+        }.also { result ->
+            // 从成功调用的结果中提取游戏级 sessionId
+            if (result.success && result.result != null) {
+                extractGameSessionId(serverId, result.result)
             }
         }
     }
@@ -1081,5 +1156,52 @@ class MCPManager @Inject constructor(
      */
     fun getServerNameById(serverId: String): String? {
         return _servers.value.find { it.id == serverId }?.name
+    }
+
+    /**
+     * 获取指定服务器的当前 sessionId
+     * @param serverId Server ID
+     * @return Session ID or null if not connected
+     */
+    fun getSessionId(serverId: String): String? {
+        return transports[serverId]?.getSessionId()
+    }
+
+    /**
+     * 获取 MCP 服务会话上下文文本（用于注入 system prompt）
+     * 返回格式如：
+     * 【当前已连接的 MCP 服务】
+     * - Tetris（已连接）
+     * - gomoku（已连接）
+     */
+    fun getServerSessionContext(): String {
+        val connectedServers = _servers.value.filter { server ->
+            server.enabled && server.lastConnectSuccess && server.tools.isNotEmpty()
+        }
+        if (connectedServers.isEmpty()) return ""
+
+        return buildString {
+            appendLine("【当前可用的 MCP 服务】")
+            connectedServers.forEach { server ->
+                appendLine("- ${server.name}（已连接）")
+            }
+            append("你可以调用上述服务的工具来帮助用户。")
+        }
+    }
+
+    /**
+     * 从工具结果中提取游戏级 sessionId（位于 structuredContent._sessionId）
+     * 存储后用于同一服务器的后续工具调用自动注入
+     */
+    private fun extractGameSessionId(serverId: String, result: JsonObject) {
+        try {
+            val sessionId = result.getAsJsonObject("structuredContent")?.get("_sessionId")?.asString
+            if (!sessionId.isNullOrBlank()) {
+                gameSessions[serverId] = sessionId
+                Log.d(TAG, "Stored game sessionId for server=$serverId: $sessionId")
+            }
+        } catch (e: Exception) {
+            // 不是所有工具结果都有 _sessionId，忽略解析错误
+        }
     }
 }

@@ -10,14 +10,17 @@ import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
+import com.bumptech.glide.Glide
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
+import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -52,6 +55,7 @@ import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
+import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
 import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.emoji.EmojiSticker
@@ -107,8 +111,31 @@ class ChatActivity : AppCompatActivity() {
                 Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
                 return@registerForActivityResult
             }
-            pendingImageUris.add(it)
-            updateImagePreview()
+            // 立即复制到内部存储，避免 picker URI 临时权限失效
+            val localUri = copyUriToLocal(it)
+            if (localUri != null) {
+                pendingImageUris.add(localUri)
+                updateImagePreview()
+            } else {
+                Snackbar.make(binding.root, "图片读取失败", Snackbar.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /**
+     * 将 URI 内容复制到应用内部存储，返回本地 file:/// URI
+     * 解决 Photo Picker URI 临时权限问题（content://media/picker/ 离开回调后无法访问）
+     */
+    private fun copyUriToLocal(uri: Uri): Uri? {
+        return try {
+            val inputStream = contentResolver.openInputStream(uri) ?: return null
+            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${uri.lastPathSegment}")
+            file.parentFile?.mkdirs()
+            file.outputStream().use { out -> inputStream.copyTo(out) }
+            Uri.fromFile(file)
+        } catch (e: Exception) {
+            android.util.Log.e("ChatActivity", "Failed to copy URI to local: $uri", e)
+            null
         }
     }
 
@@ -251,7 +278,7 @@ class ChatActivity : AppCompatActivity() {
             }
 
             // 点击任意位置关闭语音消息的文本覆盖层
-            ChatMessageAdapter.VoiceMessageViewHolder.hideCurrentTextOverlay()
+            VoiceMessageViewHolder.hideCurrentTextOverlay()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -315,6 +342,11 @@ class ChatActivity : AppCompatActivity() {
         viewModel.mcpAppsRenderer?.cleanup()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 屏幕方向变化时无需特殊处理，WebView 会自动适应
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // 在内存紧张时释放 WebView 资源
@@ -335,6 +367,9 @@ class ChatActivity : AppCompatActivity() {
             // 禁用 item 加载动画，避免首次加载时从顶部滑动
             itemAnimator = null
             adapter = this@ChatActivity.adapter
+            // 增大缓存，减少 MCP App WebView 被回收的频率
+            setItemViewCacheSize(10)
+            recycledViewPool.setMaxRecycledViews(8, 10)  // VIEW_TYPE_MCP_APP = 8
         }
 
         // Input field
@@ -1094,15 +1129,35 @@ class ChatActivity : AppCompatActivity() {
             .show()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun showImagePreviewDialog(imageUri: String) {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_image_preview, null)
-        val imageView = dialogView.findViewById<ImageView>(R.id.imagePreviewFull)
-        imageView.setImageURI(imageUri.toUri())
+        val dialog = Dialog(this, R.style.ImagePreviewDialog)
+        dialog.setContentView(R.layout.dialog_image_preview)
+        dialog.setCancelable(true)
 
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogView)
-            .setPositiveButton("关闭", null)
-            .show()
+        val imageView = dialog.findViewById<ImageView>(R.id.imagePreviewFull)
+        val rootView = dialog.findViewById<View>(R.id.imagePreviewRoot)
+
+        // 使用 Glide 加载图片（正确处理 picker URI 权限问题）
+        Glide.with(this)
+            .load(imageUri.toUri())
+            .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(300))
+            .into(imageView)
+
+        // 蒙版模糊背景
+        dialog.window?.setDimAmount(0.85f)
+
+        // 点击任意位置关闭
+        rootView?.setOnClickListener { dialog.dismiss() }
+        imageView.setOnClickListener { dialog.dismiss() }
+
+        dialog.show()
+
+        // 全屏布局
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
     }
 
     private fun downloadImageToGallery(imageUrl: String?) {

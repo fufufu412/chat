@@ -21,6 +21,7 @@ interface MCPTransport {
     suspend fun ping(): Boolean
     fun startSSEStream(handler: (String) -> Unit)
     fun stopSSEStream()
+    fun getSessionId(): String?
     fun close()
 }
 
@@ -177,8 +178,7 @@ class StreamableHTTPTransport(
         sessionId = id
     }
 
-    fun getSessionId(): String? = sessionId
-
+    override fun getSessionId(): String? = sessionId
     override fun close() {
         stopSSEStream()
         transportScope.cancel()  // T-03: 取消 scope
@@ -412,6 +412,8 @@ class LegacySSETransport(
         sseJob?.cancel()
         sseJob = null
     }
+
+    override fun getSessionId(): String? = sessionId
 
     override fun close() {
         stopSSEStream()

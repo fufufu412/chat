@@ -53,6 +53,9 @@ class RoleConfigActivity : AppCompatActivity() {
     private var momentsFragment: MomentsFragment? = null
     private var meFragment: MeFragment? = null
 
+    // 标记是否在 Tab.MESSAGE 的 launcher 页面
+    private var isOnLauncherPage = false
+
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,7 +69,11 @@ class RoleConfigActivity : AppCompatActivity() {
 
     private fun setupUI() {
         binding.btnAdd.setOnClickListener {
-            createNewRole()
+            if (currentTab == Tab.MESSAGE && isOnLauncherPage) {
+                messageFragment?.handleAddClick()
+            } else {
+                createNewRole()
+            }
         }
 
         // 相机按钮 - 发布朋友圈
@@ -125,10 +132,20 @@ class RoleConfigActivity : AppCompatActivity() {
 
         when (tab) {
             Tab.MESSAGE -> {
-                binding.textTitle.text = "信息"
                 binding.btnAdd.visibility = View.VISIBLE
                 binding.iconCamera.visibility = View.GONE
-                showFragment(getOrCreateMessageFragment())
+
+                val fragment = getOrCreateMessageFragment()
+                // 设置页面切换监听，更新标题和按钮行为
+                fragment.setOnPageChangeListener { position ->
+                    updateMessagePageState(position)
+                }
+                showFragment(fragment)
+                // 根据当前 ViewPager 页面同步标题，避免覆盖小程序页面的标题
+                // 注意：fragment.view 可能还未初始化（commitAllowingStateLoss 异步），需要判空
+                if (fragment.view != null) {
+                    updateMessagePageState(fragment.getCurrentPage())
+                }
             }
             Tab.CONTACTS -> {
                 binding.textTitle.text = "通讯录"
@@ -147,6 +164,27 @@ class RoleConfigActivity : AppCompatActivity() {
                 binding.btnAdd.visibility = View.GONE
                 binding.iconCamera.visibility = View.GONE
                 showFragment(getOrCreateMeFragment())
+            }
+        }
+    }
+
+    /**
+     * 更新信息页的标题和按钮状态（根据 ViewPager2 页面位置）
+     * Page 0: 小程序桌面, Page 1: 消息列表
+     */
+    private fun updateMessagePageState(page: Int) {
+        when (page) {
+            0 -> {
+                binding.textTitle.text = "小程序"
+                binding.btnAdd.visibility = View.VISIBLE
+                binding.iconCamera.visibility = View.GONE
+                isOnLauncherPage = true
+            }
+            1 -> {
+                binding.textTitle.text = "信息"
+                binding.btnAdd.visibility = View.VISIBLE
+                binding.iconCamera.visibility = View.GONE
+                isOnLauncherPage = false
             }
         }
     }
@@ -193,10 +231,11 @@ class RoleConfigActivity : AppCompatActivity() {
 
         // 刷新当前 Fragment
         when (currentTab) {
-            Tab.MESSAGE -> messageFragment?.refresh()
             Tab.CONTACTS -> contactsFragment?.refresh()
             Tab.MOMENTS -> momentsFragment?.refresh()
             Tab.ME -> meFragment?.refresh()
+            // Tab.MESSAGE 由 MessageFragment 内部自动刷新
+            else -> {}
         }
 
         // 重置标志

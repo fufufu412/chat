@@ -1,5 +1,6 @@
 package com.example.chat.core.protocol.mcpapps
 
+import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
 import org.jsoup.Jsoup
@@ -11,6 +12,29 @@ import org.jsoup.nodes.Document
  * 使用 Jsoup 进行安全的 HTML DOM 操作，避免字符串拼接导致的问题
  */
 object MCPAppsConfig {
+
+    /**
+     * 默认 origin（无 instanceId 时使用）
+     */
+    private const val DEFAULT_ORIGIN = "https://mcp-apps.local"
+
+    /**
+     * 将 instanceId 编码为 RFC 1123 兼容的 hostname
+     * 使用 hex 编码，保证不含非法字符（下划线、特殊符号等）
+     */
+    private fun toOriginHostname(instanceId: String): String {
+        val hex = instanceId.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
+        return "mcpapp-$hex.internal"
+    }
+
+    /**
+     * 根据 instanceId 生成唯一 origin
+     * @param instanceId 实例 ID，用于隔离 localStorage
+     * @return 唯一 origin URL（如 "https://mcpapp-<hex>.internal/"）
+     */
+    fun originForInstance(instanceId: String): String {
+        return "https://${toOriginHostname(instanceId)}/"
+    }
 
     /**
      * 配置 WebView 安全设置
@@ -48,7 +72,19 @@ object MCPAppsConfig {
                 builtInZoomControls = true
                 displayZoomControls = false  // 隐藏缩放按钮，只保留手势
             }
+
+            // 提升渲染优先级
+            setRenderPriority(WebSettings.RenderPriority.HIGH)
         }
+
+        // 关键：启用硬件加速层，将 WebView 合成交给 GPU RenderThread
+        // 这样即使主线程被其他操作阻塞，WebView 渲染也不会丢帧
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+        // 禁用 WebView 滚动
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
 
         webView.setInitialScale(100)
     }
@@ -86,7 +122,7 @@ object MCPAppsConfig {
                         console.log('[MCP Apps] Bridging host message to SDK:', JSON.stringify(event.detail));
                         var syntheticEvent = new MessageEvent('message', {
                             data: event.detail,
-                            origin: 'https://mcp-apps.local',
+                            origin: '__MCP_APPS_ORIGIN__',
                             source: window  // SDK 需要 source === window 才会接受消息
                         });
                         window.dispatchEvent(syntheticEvent);
@@ -207,12 +243,13 @@ object MCPAppsConfig {
      * 确保：
      * 1. 完整的 HTML 文档结构
      * 2. CSP meta 标签正确插入到 <head> 内
-     * 3. Runtime 脚本正确注入
+     * 3. Runtime 脚本正确注入（含唯一 origin，用于隔离 localStorage）
      * 4. 基础样式注入
      *
      * @param enableZoom 是否启用缩放（全屏模式需要）
+     * @param instanceId 实例 ID，为 null 时使用默认 origin（兼容旧行为）
      */
-    fun wrapHTMLContent(html: String, baseUrl: String = "about:blank", enableZoom: Boolean = false): String {
+    fun wrapHTMLContent(html: String, baseUrl: String = "about:blank", enableZoom: Boolean = false, instanceId: String? = null): String {
         // 使用 Jsoup 解析 HTML
         val doc: Document = try {
             Jsoup.parse(html, baseUrl)
@@ -254,18 +291,39 @@ object MCPAppsConfig {
         }
 
         // 4. 注入基础样式
+        // 注意：不设置 overflow:hidden，否则会裁剪下拉菜单、弹窗等溢出内容
+        // 不设置 * { transform: translateZ(0) }，否则每个元素创建独立层叠上下文，破坏 z-index 体系
         head.appendElement("style").text("""
             * { box-sizing: border-box; }
-            body {
+            html, body {
                 margin: 0;
                 padding: 0;
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                 -webkit-font-smoothing: antialiased;
+                width: 100%;
+                /* 允许内容溢出，确保弹窗/下拉菜单可见 */
+                overflow: auto;
+            }
+
+            /* GPU 合成层优化：仅对明确需要动画的元素设置 */
+            .loading, .spinner, .animate {
+                will-change: transform, opacity;
+            }
+
+            /* 确保 fixed/absolute 定位的弹窗不受父级 transform 影响 */
+            [role="dialog"],
+            [role="alertdialog"],
+            .modal, .dialog, .popup, .dropdown-menu, .popover {
+                transform: none !important;
+                will-change: auto;
             }
         """.trimIndent())
 
-        // 5. 注入 Runtime 脚本
-        head.appendElement("script").text(generateRuntimeScript())
+        // 5. 注入 Runtime 脚本（替换 origin 占位符为实际 origin）
+        val origin = if (instanceId != null) "https://${toOriginHostname(instanceId)}" else DEFAULT_ORIGIN
+        head.appendElement("script").text(
+            generateRuntimeScript().replace("__MCP_APPS_ORIGIN__", origin)
+        )
 
         // 确保 <body> 存在
         if (doc.body() == null) {

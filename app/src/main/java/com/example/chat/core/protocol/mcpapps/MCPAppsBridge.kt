@@ -225,7 +225,10 @@ class MCPAppsBridge(
         Log.d(TAG, "UI notifications/initialized received: ${request.params}")
         // 这是一个通知，不需要发送响应
         // 通知 Host WebView 初始化完成，可以发送缓存的工具结果
-        onInitialized?.invoke()
+        // 切到主线程再调用，避免竞态条件
+        mainHandler.post {
+            onInitialized?.invoke()
+        }
     }
 
     /**
@@ -239,6 +242,12 @@ class MCPAppsBridge(
         val params = request.params ?: return
         val width = (params["width"] as? Number)?.toInt() ?: return
         val height = (params["height"] as? Number)?.toInt() ?: return
+
+        // 跳过无效的高度值（可能由 CSS transform 导致）
+        if (height <= 0) {
+            Log.d(TAG, "Size changed: skipped invalid height=0 (likely from CSS transform)")
+            return
+        }
 
         Log.d(TAG, "Size changed: width=$width, height=$height")
 

@@ -173,6 +173,12 @@
         <item name="android:windowExitAnimation">@anim/slide_out_bottom</item>
     </style>
 
+    <!-- 图片预览 Dialog 动画 - 淡入淡出 -->
+    <style name="ImagePreviewDialogAnimation" parent="android:Animation">
+        <item name="android:windowEnterAnimation">@anim/fade_in</item>
+        <item name="android:windowExitAnimation">@anim/fade_out</item>
+    </style>
+
     <!-- NumberPicker 样式 -->
     <style name="NumberPickerStyle">
         <item name="android:textColorPrimary">@color/text_primary</item>

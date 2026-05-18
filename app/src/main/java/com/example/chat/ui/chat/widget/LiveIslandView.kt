@@ -273,6 +273,7 @@ class LiveIslandView @JvmOverloads constructor(
 
     /**
      * 入场动画
+     * 使用硬件加速层将动画合成交给 GPU RenderThread，避免主线程竞争
      */
     private fun startAppearAnimation(animate: Boolean) {
         android.util.Log.d("LiveIslandView", "startAppearAnimation: animate=$animate, visibility=$visibility")
@@ -282,6 +283,10 @@ class LiveIslandView @JvmOverloads constructor(
             android.util.Log.d("LiveIslandView", "startAppearAnimation: set visibility to VISIBLE")
 
             if (animate) {
+                // 启用硬件加速层，将合成工作交给 GPU RenderThread
+                // 这样即使主线程被 WebView 操作阻塞，动画帧也不会丢失
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
                 alpha = 0f
                 scaleX = 0.8f
                 scaleY = 0.8f
@@ -294,9 +299,15 @@ class LiveIslandView @JvmOverloads constructor(
                 )
                 set.duration = 350
                 set.interpolator = OvershootInterpolator(1.5f)
+                set.addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        // 动画结束后释放硬件层，避免内存占用
+                        setLayerType(View.LAYER_TYPE_NONE, null)
+                    }
+                })
                 currentAnimator = set
                 set.start()
-                android.util.Log.d("LiveIslandView", "startAppearAnimation: animation started")
+                android.util.Log.d("LiveIslandView", "startAppearAnimation: animation started with hardware layer")
             } else {
                 alpha = 1f
                 scaleX = 1f
@@ -310,9 +321,13 @@ class LiveIslandView @JvmOverloads constructor(
 
     /**
      * 出场动画
+     * 使用硬件加速层确保动画流畅
      */
     private fun animateOut() {
         stopBreathingAnimation()
+
+        // 启用硬件加速层
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val set = AnimatorSet()
         set.playTogether(
@@ -324,6 +339,8 @@ class LiveIslandView @JvmOverloads constructor(
         set.interpolator = AccelerateDecelerateInterpolator()
         set.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
+                // 释放硬件层
+                setLayerType(View.LAYER_TYPE_NONE, null)
                 visibility = View.GONE
             }
         })
@@ -400,10 +417,14 @@ class LiveIslandView @JvmOverloads constructor(
 
     /**
      * 成功动画 - 弹跳效果
+     * 使用硬件加速层确保动画流畅
      */
     private fun startSuccessAnimation() {
         // 停止呼吸动画
         stopBreathingAnimation()
+
+        // 启用硬件加速层
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         // 弹跳缩放
         val bounceX = ObjectAnimator.ofFloat(this, "scaleX", 1f, 1.15f, 0.95f, 1.02f, 1f).apply {
@@ -427,16 +448,26 @@ class LiveIslandView @JvmOverloads constructor(
 
         val set = AnimatorSet()
         set.playTogether(bounceX, bounceY, iconBounce, iconBounceY)
+        set.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                // 释放硬件层
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = set
         set.start()
     }
 
     /**
      * 错误动画 - 抖动效果
+     * 使用硬件加速层确保动画流畅
      */
     private fun startErrorAnimation() {
         // 停止呼吸动画
         stopBreathingAnimation()
+
+        // 启用硬件加速层
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         // 抖动
         val shake = ValueAnimator.ofFloat(0f, 10f, -10f, 8f, -8f, 5f, -5f, 3f, -3f, 0f).apply {
@@ -458,6 +489,12 @@ class LiveIslandView @JvmOverloads constructor(
 
         val set = AnimatorSet()
         set.playTogether(shake, shakeY)
+        set.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                // 释放硬件层
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = set
         set.start()
     }

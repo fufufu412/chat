@@ -1,46 +1,55 @@
 package com.example.chat.ui.components
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.AnimationUtils
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.toColorInt
+import androidx.core.view.WindowCompat
 import com.example.chat.R
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
-import com.google.android.material.card.MaterialCardView
 
 /**
  * MCP App 全屏对话框
- * 用于全屏显示 MCP App UI
- * 支持 WebView 移动复用，避免重新渲染
- * 支持缩放过渡动画
+ *
+ * 关键设计：
+ * 1. 使用 LinearLayout 实现自适应布局
+ * 2. WebView 容器使用 weight=1 自动填满剩余空间
+ * 3. 屏幕方向变化时自动适应新尺寸
+ * 4. 使用骨架屏过渡动画，避免显示中间布局状态
  */
 class MCPAppFullscreenDialog(
     context: Context,
     private val appName: String,
     private val serverId: String,
     private val uiUri: String,
-    private val instanceId: String,  // 实例 ID，用于区分同一 App 的多个实例
+    private val instanceId: String,
     private val mcpAppsRenderer: MCPAppsRenderer,
-    private val originalContainer: FrameLayout? = null
+    private val originalContainer: FrameLayout? = null,
+    private val activity: Activity? = null,
+    private val onShowAnimationEnd: (() -> Unit)? = null
 ) : Dialog(context, android.R.style.Theme_Material_Light_NoActionBar) {
 
     private var webViewContainer: FrameLayout? = null
-    private var movedFromContainer: FrameLayout? = null
+    private var skeletonContainer: View? = null
     private var contentView: View? = null
-    private var cardContainer: MaterialCardView? = null
+    private var headerView: View? = null
     private var isDismissing = false
 
     init {
-        // 先设置内容视图，再设置窗口属性
+        // 创建内容视图
         contentView = createContentView()
         setContentView(contentView!!)
         setupWindow()
@@ -48,35 +57,101 @@ class MCPAppFullscreenDialog(
 
     override fun show() {
         super.show()
-        // 入场动画：淡入 + 轻微放大
+
+        // 重置 alpha，防止上次 dismiss 动画后残留状态影响本次
+        contentView?.alpha = 1f
+
+        // 关键：在 window attach 后计算尺寸，避免返回 0
+        window?.decorView?.post {
+            calculateHeaderHeight()
+
+            Log.d(TAG, "Dialog shown")
+
+            // 显示骨架屏（在尺寸计算完成后）
+            showSkeleton()
+
+            // 设置 WebView（必须在容器尺寸计算完成后）
+            setupWebView()
+        }
+
+        // 入场动画：淡入
         contentView?.alpha = 0f
-        contentView?.scaleX = 0.95f
-        contentView?.scaleY = 0.95f
         contentView?.animate()
             ?.alpha(1f)
-            ?.scaleX(1f)
-            ?.scaleY(1f)
             ?.setDuration(250)
             ?.setInterpolator(DecelerateInterpolator())
+            ?.withEndAction { onShowAnimationEnd?.invoke() }
+            ?.start()
+    }
+
+    /**
+     * 显示骨架屏加载动画
+     */
+    private fun showSkeleton() {
+        skeletonContainer?.visibility = View.VISIBLE
+        skeletonContainer?.alpha = 1f
+        skeletonContainer?.bringToFront()  // 确保骨架屏在最上层
+
+        // 为骨架屏中的每个子 View 启动闪烁动画
+        val shimmerAnim = AnimationUtils.loadAnimation(context, R.anim.skeleton_shimmer)
+        if (skeletonContainer is ViewGroup) {
+            val container = skeletonContainer as ViewGroup
+            for (i in 0 until container.childCount) {
+                container.getChildAt(i)?.let { child ->
+                    child.clearAnimation()
+                    child.startAnimation(shimmerAnim)
+                }
+            }
+        }
+        Log.d(TAG, "Skeleton shown")
+    }
+
+    /**
+     * 隐藏骨架屏（WebView 加载完成后调用）
+     */
+    fun hideSkeleton() {
+        Log.d(TAG, "Hiding skeleton")
+        // 停止所有子 View 的动画
+        if (skeletonContainer is ViewGroup) {
+            val container = skeletonContainer as ViewGroup
+            for (i in 0 until container.childCount) {
+                container.getChildAt(i)?.clearAnimation()
+            }
+        }
+        // 恢复 WebView 容器可见性（show() 中设为 alpha=0f 隐藏了中间状态）
+        webViewContainer?.animate()
+            ?.alpha(1f)
+            ?.setDuration(200)
+            ?.start()
+        // 淡出骨架屏
+        skeletonContainer?.animate()
+            ?.alpha(0f)
+            ?.setDuration(200)
+            ?.withEndAction {
+                skeletonContainer?.visibility = View.GONE
+            }
             ?.start()
     }
 
     private fun setupWindow() {
         window?.apply {
-            // 全屏显示（但保留状态栏和导航栏）
+            // 让内容绘制在系统栏区域
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+
+            // 全屏尺寸
             setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT
             )
 
-            // 设置透明背景，以便动画效果更好
+            // 透明背景
             setBackgroundDrawableResource(android.R.color.transparent)
 
-            // 设置状态栏和导航栏颜色
+            // 状态栏和导航栏颜色
             statusBarColor = Color.TRANSPARENT
-            navigationBarColor = Color.parseColor("#F5F5F5")
+            navigationBarColor = "#F5F5F5".toColorInt()
 
-            // 设置状态栏图标为深色（浅色背景）
+            // 状态栏图标为深色
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 decorView.windowInsetsController?.setSystemBarsAppearance(
                     android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
@@ -96,65 +171,159 @@ class MCPAppFullscreenDialog(
         }
     }
 
-    private fun createContentView(): View {
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F5F5F5"))
+    /**
+     * 计算 Header 高度（状态栏 + 内容区）
+     */
+    private fun calculateHeaderHeight() {
+        val density = context.resources.displayMetrics.density
 
-            // 禁止裁剪超出边界的内容（缩放时内容可能超出边界）
-            clipChildren = false
-            clipToPadding = false
-
-            // Chrome 风格标题栏
-            addView(createHeader())
-
-            // WebView 容器（带圆角和阴影）
-            addView(createWebViewContainer(), LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            ).apply {
-                // 与卡片样式一致的边距
-                val density = context.resources.displayMetrics.density
-                setMargins((8 * density).toInt(), 0, (8 * density).toInt(), (8 * density).toInt())
-            })
-        }
-    }
-
-    private fun createHeader(): View {
-        // 获取状态栏高度并添加 padding
         val statusBarHeight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windowMetrics = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
-            val insets = windowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
-            insets.top
+            val wm = context.getSystemService(WindowManager::class.java)
+            wm.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())
+                .top
         } else {
             @Suppress("DEPRECATION")
             val resourceId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
             if (resourceId > 0) context.resources.getDimensionPixelSize(resourceId) else 0
         }
 
-        // 标题栏高度 36dp + 状态栏高度
+        // 更新 Header 的 topPadding，让内容在状态栏下方显示
+        updateHeaderPosition(statusBarHeight, density)
+    }
+
+    /**
+     * 更新 Header 位置，让内容在状态栏下方显示
+     */
+    private fun updateHeaderPosition(statusBarHeight: Int, density: Float) {
+        headerView?.apply {
+            // topPadding = statusBarHeight + 原始 padding (8dp)
+            setPadding(
+                (12 * density).toInt(),
+                statusBarHeight + (8 * density).toInt(),
+                (8 * density).toInt(),
+                (8 * density).toInt()
+            )
+        }
+    }
+
+    /**
+     * 创建内容视图
+     * 使用 LinearLayout 实现垂直排列：Header + 内容区域
+     * 内容区域使用 FrameLayout 层叠：骨架屏 + WebView 容器
+     */
+    private fun createContentView(): View {
         val density = context.resources.displayMetrics.density
-        val headerHeight = (36 * density).toInt() + statusBarHeight
 
         return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#F5F5F5"))
-            layoutParams = LinearLayout.LayoutParams(
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor("#F5F5F5".toColorInt())
+            clipChildren = false
+            clipToPadding = false
+
+            // Header（尺寸在 show() 后根据 statusBarHeight 更新）
+            headerView = createHeader(density)
+            addView(headerView!!, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                headerHeight
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+
+            // 内容区域：使用 FrameLayout 层叠骨架屏和 WebView
+            val contentArea = FrameLayout(context).apply {
+                // 骨架屏容器（覆盖在 WebView 上方）
+                skeletonContainer = createSkeletonView(density)
+                addView(skeletonContainer, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+
+                // WebView 容器（使用 weight=1 填满剩余空间）
+                webViewContainer = FrameLayout(context).apply {
+                    id = R.id.fullscreen_webview_container
+                    clipChildren = false
+                    clipToPadding = false
+                    setBackgroundColor(Color.WHITE)
+                }
+                addView(webViewContainer!!, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+            }
+            addView(contentArea, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,  // height=0，由 weight 控制
+                1f   // weight=1，填满剩余空间
+            ))
+        }
+    }
+
+    /**
+     * 创建骨架屏视图
+     */
+    private fun createSkeletonView(density: Float): View {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding((16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
+
+            // 标题骨架
+            addView(View(context).apply {
+                setBackgroundColor("#E0E0E0".toColorInt())
+            }, LinearLayout.LayoutParams(
+                (200 * density).toInt(),
+                (24 * density).toInt()
+            ).apply {
+                bottomMargin = (16 * density).toInt()
+            })
+
+            // 内容骨架行
+            for (i in 0 until 3) {
+                addView(View(context).apply {
+                    setBackgroundColor("#E0E0E0".toColorInt())
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (16 * density).toInt()
+                ).apply {
+                    bottomMargin = (12 * density).toInt()
+                })
+            }
+
+            // 按钮骨架
+            addView(View(context).apply {
+                setBackgroundColor("#E0E0E0".toColorInt())
+            }, LinearLayout.LayoutParams(
+                (120 * density).toInt(),
+                (40 * density).toInt()
+            ).apply {
+                topMargin = (16 * density).toInt()
+            })
+        }
+    }
+
+    /**
+     * 创建 Header
+     */
+    private fun createHeader(density: Float): View {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor("#F5F5F5".toColorInt())
+            // 初始 padding，topPadding 在 show() 后根据 statusBarHeight 更新
+            setPadding(
+                (12 * density).toInt(),
+                (8 * density).toInt(),  // 临时值，show() 后更新
+                (8 * density).toInt(),
+                (8 * density).toInt()
             )
-            setPadding((12 * density).toInt(), statusBarHeight + (9 * density).toInt(), (8 * density).toInt(), 0)
             gravity = android.view.Gravity.CENTER_VERTICAL
 
-            // Chrome 风格窗口控制按钮
-            addView(createWindowButtons())
+            // Chrome 风格窗口按钮
+            addView(createWindowButtons(density))
 
-            // 应用名称 - 与卡片样式一致
+            // 应用名称
             addView(TextView(context).apply {
                 text = appName
                 textSize = 12f
-                setTextColor(Color.parseColor("#5F6368"))
+                setTextColor("#5F6368".toColorInt())
                 setPadding((12 * density).toInt(), 0, 0, 0)
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }, LinearLayout.LayoutParams(
@@ -163,7 +332,8 @@ class MCPAppFullscreenDialog(
                 1f
             ))
 
-            // 最小化按钮 - 与卡片全屏按钮样式一致
+
+            // 最小化按钮
             addView(ImageButton(context).apply {
                 setImageResource(R.drawable.ic_minimize)
                 val outValue = android.util.TypedValue()
@@ -171,100 +341,78 @@ class MCPAppFullscreenDialog(
                 setBackgroundResource(outValue.resourceId)
                 layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt())
                 setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-                setColorFilter(Color.parseColor("#5F6368"))
-                setOnClickListener {
-                    dismiss()
-                }
+                setColorFilter("#5F6368".toColorInt())
+                setOnClickListener { dismiss() }
             })
         }
     }
 
-    private fun createWindowButtons(): View {
-        val density = context.resources.displayMetrics.density
+    private fun createWindowButtons(density: Float): View {
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
 
-            // 关闭按钮（红色）- 10dp x 10dp
             addView(View(context).apply {
                 setBackgroundResource(R.drawable.circle_red)
             }, LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt()).apply {
                 marginEnd = (6 * density).toInt()
             })
 
-            // 最小化按钮（黄色）- 10dp x 10dp
             addView(View(context).apply {
                 setBackgroundResource(R.drawable.circle_yellow)
             }, LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt()).apply {
                 marginEnd = (6 * density).toInt()
             })
 
-            // 最大化按钮（绿色）- 10dp x 10dp
             addView(View(context).apply {
                 setBackgroundResource(R.drawable.circle_green)
             }, LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt()))
         }
     }
 
-    private fun createWebViewContainer(): View {
-        val density = context.resources.displayMetrics.density
-        return MaterialCardView(context).apply {
-            // 全屏模式：移除边框和圆角，让内容完全填充
-            radius = 0f
-            cardElevation = 0f
-            setCardBackgroundColor(Color.WHITE)
-            strokeColor = Color.TRANSPARENT
-            strokeWidth = 0
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-            )
-
-            // 禁止裁剪超出边界的内容（缩放时内容可能超出卡片边界）
-            clipChildren = false
-            clipToPadding = false
-            // 禁止按轮廓裁剪（圆角裁剪）
-            clipToOutline = false
-
-            // 保存卡片容器引用
-            cardContainer = this
-
-            // WebView 容器
-            webViewContainer = FrameLayout(context).apply {
-                id = R.id.fullscreen_webview_container
-                // 禁止裁剪
-                clipChildren = false
-                clipToPadding = false
-            }
-            addView(webViewContainer)
-
-            // 尝试移动已存在的 WebView（通过 instanceId 查找）
-            if (originalContainer != null) {
-                movedFromContainer = mcpAppsRenderer.moveWebViewToContainer(
-                    serverId = serverId,
-                    uiUri = uiUri,
-                    instanceId = instanceId,
-                    newContainer = webViewContainer!!
-                )
-                if (movedFromContainer != null) {
-                    Log.d("MCPAppFullscreen", "WebView moved from card to fullscreen (reuse), instanceId=$instanceId")
-                } else {
-                    // 没有找到可移动的 WebView，创建新的
-                    Log.d("MCPAppFullscreen", "No WebView found, creating new one, instanceId=$instanceId")
-                    val webView = mcpAppsRenderer.createFullscreenWebView(serverId, uiUri, instanceId)
-                    webViewContainer?.addView(webView, FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    ))
+    /**
+     * 设置 WebView
+     */
+    private fun setupWebView() {
+        if (originalContainer != null) {
+            val moved = mcpAppsRenderer.moveWebViewToContainer(
+                serverId = serverId,
+                uiUri = uiUri,
+                instanceId = instanceId,
+                newContainer = webViewContainer!!,
+                activity = activity,
+                onPageFinished = {
+                    // WebView 加载完成，隐藏骨架屏
+                    hideSkeleton()
                 }
+            )
+            if (moved != null) {
+                Log.d(TAG, "WebView moved from card to fullscreen, instanceId=$instanceId")
             } else {
-                // 没有提供原容器，创建新的 WebView
-                Log.d("MCPAppFullscreen", "No original container, creating new WebView")
-                val webView = mcpAppsRenderer.createFullscreenWebView(serverId, uiUri, instanceId)
-                webViewContainer?.addView(webView, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                ))
+                createNewWebView()
             }
+        } else {
+            createNewWebView()
+        }
+    }
+
+    private fun createNewWebView() {
+        Log.d(TAG, "Creating new WebView, instanceId=$instanceId")
+        val info = mcpAppsRenderer.createFullscreenWebView(
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = instanceId,
+            onPageFinished = {
+                // WebView 加载完成，隐藏骨架屏
+                hideSkeleton()
+            }
+        )
+        webViewContainer?.addView(info.webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        info.webView.post {
+            info.webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            Log.d(TAG, "Hardware layer activated")
         }
     }
 
@@ -272,44 +420,42 @@ class MCPAppFullscreenDialog(
         if (isDismissing) return
         isDismissing = true
 
-        // 退出动画：淡出 + 缩小
-        contentView?.animate()
-            ?.alpha(0f)
-            ?.scaleX(0.9f)
-            ?.scaleY(0.9f)
-            ?.setDuration(200)
-            ?.setInterpolator(DecelerateInterpolator())
-            ?.withEndAction {
-                // 如果 WebView 是移动过来的，移回原容器
-                if (movedFromContainer != null) {
-                    mcpAppsRenderer.moveWebViewBack(
-                        serverId = serverId,
-                        uiUri = uiUri,
-                        instanceId = instanceId,
-                        originalContainer = movedFromContainer!!
-                    )
-                    Log.d("MCPAppFullscreen", "WebView moved back to card, instanceId=$instanceId")
-                } else {
-                    // 清理新创建的 WebView
-                    mcpAppsRenderer.cleanupFullscreen()
-                }
-                webViewContainer = null
-                movedFromContainer = null
-                contentView = null
-                cardContainer = null
-                super.dismiss()
+        Log.d(TAG, "Dismissing fullscreen dialog, instanceId=$instanceId")
+
+        // 1. 立即将 WebView 移回嵌入容器，在 Dialog 遮挡下完成布局恢复和淡入准备
+        //    这样用户看不到中间状态（尺寸突变、JS 重排等）
+        mcpAppsRenderer.cleanupFullscreen(activity)
+
+        val targetView = contentView
+        if (targetView != null) {
+            // 2. 淡出动画
+            targetView.post {
+                targetView.animate()
+                    .alpha(0f)
+                    .setDuration(200)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        webViewContainer = null
+                        skeletonContainer = null
+                        contentView = null
+                        headerView = null
+                        super.dismiss()
+                    }
+                    .start()
             }
-            ?.start()
+        } else {
+            // 兜底：无 contentView 时直接清理关闭
+            webViewContainer = null
+            skeletonContainer = null
+            contentView = null
+            headerView = null
+            super.dismiss()
+        }
     }
 
     companion object {
         private const val TAG = "MCPAppFullscreenDialog"
 
-        /**
-         * 显示全屏 MCP App 对话框（复用 WebView，支持多实例）
-         * @param originalContainer 卡片中的 WebView 容器，用于移动复用
-         * @param instanceId 实例 ID，用于区分同一 App 的多个实例
-         */
         fun show(
             context: Context,
             appName: String,
@@ -317,7 +463,9 @@ class MCPAppFullscreenDialog(
             uiUri: String,
             instanceId: String,
             mcpAppsRenderer: MCPAppsRenderer,
-            originalContainer: FrameLayout? = null
+            originalContainer: FrameLayout? = null,
+            activity: Activity? = null,
+            onShowAnimationEnd: (() -> Unit)? = null
         ): MCPAppFullscreenDialog {
             return MCPAppFullscreenDialog(
                 context = context,
@@ -326,10 +474,10 @@ class MCPAppFullscreenDialog(
                 uiUri = uiUri,
                 instanceId = instanceId,
                 mcpAppsRenderer = mcpAppsRenderer,
-                originalContainer = originalContainer
-            ).apply {
-                show()
-            }
+                originalContainer = originalContainer,
+                activity = activity,
+                onShowAnimationEnd = onShowAnimationEnd
+            ).apply { show() }
         }
     }
 }

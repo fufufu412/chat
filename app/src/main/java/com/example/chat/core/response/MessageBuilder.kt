@@ -39,8 +39,15 @@ class MessageBuilder @Inject constructor(
             personalityPromptBuilder.buildPersonalityPrompt(request)
         }
 
-        if (systemPrompt.isNotBlank()) {
-            messages.add(APIMessage(role = "system", content = systemPrompt))
+        // 追加 MCP 服务会话上下文到 system prompt
+        val finalSystemPrompt = if (request.serverSessionContext.isNotBlank()) {
+            "$systemPrompt\n\n${request.serverSessionContext}"
+        } else {
+            systemPrompt
+        }
+
+        if (finalSystemPrompt.isNotBlank()) {
+            messages.add(APIMessage(role = "system", content = finalSystemPrompt))
         }
 
         // Log context messages count
