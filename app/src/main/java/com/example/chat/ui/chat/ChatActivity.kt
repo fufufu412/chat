@@ -219,6 +219,8 @@ class ChatActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 startActivity(Intent(this@ChatActivity, com.example.chat.ui.role.RoleConfigActivity::class.java))
                 finish()
+                overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
+                overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
             }
         })
     }
