@@ -323,7 +323,7 @@ class MCPAppsBridge(
                             id = request.id,
                             result = mapOf(
                                 "content" to listOf(
-                                    mapOf("type" to "text", "text" to "{\"error\": \"${invokeResult.error}\"}")
+                                    mapOf("type" to "text", "text" to gson.toJson(mapOf("error" to (invokeResult.error ?: "Unknown error"))))
                                 ),
                                 "isError" to true
                             )

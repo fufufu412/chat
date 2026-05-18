@@ -52,16 +52,18 @@ class MCPAppsRenderer(
     /**
      * 实例 ID 计数器（按 serverId 分别计数）
      * 用于自动分配自增的实例 ID，格式：{serverId}-{N}
+     * 使用 ConcurrentHashMap 保证线程安全
      */
-    private val instanceCounters = mutableMapOf<String, Int>()
+    private val instanceCounters = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
 
     /**
      * 分配自增实例 ID
      * 同一 server 的实例 ID 格式：{serverId}-1, {serverId}-2, ...
+     * 使用 AtomicInteger 保证原子性自增
      */
     private fun allocateInstanceId(serverId: String): String {
-        val count = instanceCounters.getOrDefault(serverId, 0) + 1
-        instanceCounters[serverId] = count
+        val counter = instanceCounters.computeIfAbsent(serverId) { java.util.concurrent.atomic.AtomicInteger(0) }
+        val count = counter.incrementAndGet()
         return "$serverId-$count"
     }
 
@@ -125,8 +127,13 @@ class MCPAppsRenderer(
         data class Error(val message: String) : RenderState()
     }
 
+    /**
+     * 渲染状态（已废弃：全局单例状态在多 WebView 场景下会互相覆盖）
+     * 保留属性以保持 API 兼容性，但不再更新
+     * 每个 WebView 的加载状态由 ViewHolder 的骨架屏独立管理
+     */
     private val _renderState = kotlinx.coroutines.flow.MutableStateFlow<RenderState>(RenderState.Idle)
-    val renderState: kotlinx.coroutines.flow.StateFlow<RenderState> = _renderState
+    val renderState: kotlinx.coroutines.flow.StateFlow<RenderState> = _renderState.asStateFlow()
 
     /**
      * 创建内嵌 WebView
@@ -276,7 +283,6 @@ class MCPAppsRenderer(
                 Log.e(TAG, "Failed to load UI resource for fullscreen", e)
                 withContext(Dispatchers.Main) {
                     // A-02: 使用通用错误描述，不暴露详细信息
-                    _renderState.value = RenderState.Error("Failed to load UI resource")
                     loadErrorPage(webView, "加载失败")
                 }
             }
@@ -331,7 +337,6 @@ class MCPAppsRenderer(
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "Page finished loading: $url")
-                _renderState.value = RenderState.Loaded(url ?: "")
 
                 // 等待首帧绘制完成后再标记 UI 可视化
                 // postVisualStateCallback 在内容真正上屏后回调
@@ -355,7 +360,6 @@ class MCPAppsRenderer(
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
                 super.onReceivedError(view, errorCode, description, failingUrl)
                 Log.e(TAG, "WebView error: $description")
-                _renderState.value = RenderState.Error(description ?: "Unknown error")
             }
 
             /**
@@ -429,7 +433,6 @@ class MCPAppsRenderer(
      * 加载 UI 资源
      */
     private fun loadUIResource(webView: WebView, serverId: String, uiUri: String, instanceId: String) {
-        _renderState.value = RenderState.Loading(uiUri)
         val cacheKey = mcpManager.uiCache.generateKey(serverId, uiUri, instanceId)
         // R-07: 使用 contains() 正确判断缓存是否存在，而非依赖 isExpired()
         val isCached = mcpManager.uiCache.contains(cacheKey)
@@ -444,7 +447,6 @@ class MCPAppsRenderer(
                 Log.e(TAG, "Failed to load UI resource", e)
                 withContext(Dispatchers.Main) {
                     // A-02: 使用通用错误描述
-                    _renderState.value = RenderState.Error("Failed to load UI resource")
                     loadErrorPage(webView, "加载失败")
                 }
             }
@@ -461,7 +463,6 @@ class MCPAppsRenderer(
     private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false, instanceId: String? = null) {
         if (resource == null) {
             withContext(Dispatchers.Main) {
-                _renderState.value = RenderState.Error("Failed to fetch UI resource")
                 loadErrorPage(webView, "无法加载 UI 资源")
             }
             return
@@ -470,7 +471,6 @@ class MCPAppsRenderer(
         // 检查 MIME 类型
         if (!resource.mimeType.contains("text/html", ignoreCase = true)) {
             withContext(Dispatchers.Main) {
-                _renderState.value = RenderState.Error("Invalid MIME type: ${resource.mimeType}")
                 loadErrorPage(webView, "不支持的资源类型")
             }
             return
@@ -538,8 +538,6 @@ class MCPAppsRenderer(
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
-        _renderState.value = RenderState.Loading(uiUri)
-
         // 页面即将重新加载，重置该 WebView 的就绪状态
         _activeWebViews.value.find { it.webView === webView }?.let {
             webViewReadyStates.remove(it.id)
@@ -590,8 +588,6 @@ class MCPAppsRenderer(
         onSuccess: () -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
-        _renderState.value = RenderState.Loading(uiUri)
-
         // 页面即将重新加载，重置该 WebView 的就绪状态
         _activeWebViews.value.find { it.webView === webView }?.let {
             webViewReadyStates.remove(it.id)
@@ -1174,7 +1170,7 @@ class MCPAppsRenderer(
     private val rendererGson = Gson()
 
     // R-04: 使用 ConcurrentHashMap 保证线程安全（多协程/多线程访问）
-    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, MutableList<Map<String, Any?>>>()
+    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
 
     /**
      * WebView 就绪状态：首帧绘制完成 + SDK 初始化完成
@@ -1260,9 +1256,9 @@ class MCPAppsRenderer(
         Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
 
         if (matchingViews.isEmpty()) {
-            // WebView 还未创建，按 serverId 缓存（不包含 instanceId）
+            // WebView 还未创建，按 serverId 缓存（追加到列表，不替换）
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            pendingToolResults[serverId] = mutableListOf(callToolResult)
+            pendingToolResults.computeIfAbsent(serverId) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
         } else {
             // WebView 已存在，只发送成功的结果
             val isError = callToolResult["isError"] as? Boolean ?: false
@@ -1343,5 +1339,8 @@ class MCPAppsRenderer(
 
         Log.d(TAG, "sendPendingToolResultIfReady: sending last successful result for serverId=${info.serverId}")
         info.bridge.notifyToolResult(lastResult)
+
+        // 发送后清空缓存，避免下一个同 serverId 的 WebView 收到旧数据
+        pendingToolResults.remove(info.serverId)
     }
 }
