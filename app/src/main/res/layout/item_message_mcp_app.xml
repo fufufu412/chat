@@ -160,6 +160,7 @@
                     android:id="@+id/skeletonContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
                     android:minHeight="200dp"
                     android:orientation="vertical"
                     android:padding="16dp"
@@ -200,6 +201,7 @@
                     android:id="@+id/webViewContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
                     android:visibility="gone"
                     tools:visibility="visible" />
 
