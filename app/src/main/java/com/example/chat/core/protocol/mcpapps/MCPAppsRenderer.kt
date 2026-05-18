@@ -86,6 +86,7 @@ class MCPAppsRenderer(
         ) : FullscreenState()
     }
 
+    @Volatile
     private var fullscreenState: FullscreenState? = null
 
     // 兼容旧代码的访问接口
@@ -683,8 +684,24 @@ class MCPAppsRenderer(
         }
     }
 
-    // 记录上次设置的高度，用于防抖
-    private val lastSetHeights = mutableMapOf<String, Int>()
+    /**
+     * 高度调整状态（含振荡检测）
+     *
+     * 振荡场景：WebView 在两个高度值之间来回切换（如 1057→620→1057→620...）
+     * 原因：WebView 内容高度依赖于容器高度——设为大值后内容收缩上报小值，
+     *       设为小值后内容展开上报大值，形成反馈循环。
+     *
+     * 检测方法：记录最近两次上报值，如果出现 A→B→A 模式（当前值等于上上次值，
+     *           且与上次值不同），判定为振荡，锁定到 max(A,B)。
+     */
+    private data class HeightState(
+        val prevReport: Int? = null,       // 上上次上报值
+        val lastReport: Int? = null,       // 上次上报值
+        val lockedHeight: Int? = null      // 振荡锁定高度（null=未锁定）
+    )
+
+    // 每个 WebView 的高度调整状态（只在主线程访问，无需同步）
+    private val heightStates = mutableMapOf<String, HeightState>()
 
     /**
      * 调整 WebView 高度以适应内容
@@ -717,34 +734,59 @@ class MCPAppsRenderer(
                 return
             }
 
-            // SDK 上报的是物理像素，直接使用
             val finalHeight = contentHeight
-
-            // 检查是否需要调整（避免不必要的布局更新和无限循环）
             val currentHeight = webView.layoutParams.height
 
             // 使用百分比容差：高度变化超过 10% 才调整
             val tolerance = if (currentHeight > 0) {
-                (currentHeight * 0.1).toInt().coerceAtLeast(80)  // 至少 80 像素容差
+                (currentHeight * 0.1).toInt().coerceAtLeast(80)
             } else {
                 80
             }
 
+            // 与当前高度接近，无需调整
             if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < tolerance) {
                 return
             }
 
-            // 防抖：检查是否与上次设置的高度相同
-            // R-08: 使用传入的 webViewId，而非 hashCode()
-            val lastHeight = lastSetHeights[webViewId]
-            if (lastHeight != null && kotlin.math.abs(lastHeight - finalHeight) < tolerance) {
-                return
+            // 获取高度状态
+            val state = heightStates[webViewId] ?: HeightState()
+
+            // 检查是否已锁定（之前检测到振荡）
+            val locked = state.lockedHeight
+            if (locked != null) {
+                // 已锁定：只允许接近锁定值的小幅调整
+                if (kotlin.math.abs(finalHeight - locked) < tolerance) {
+                    return  // 与锁定值接近，无需调整
+                }
+                // 上报值与锁定值差异大，可能是内容真正变化（如刷新后），解锁
+                Log.d(TAG, "adjustWebViewHeight: unlocking from $locked, new report=$finalHeight (significant change)")
+                heightStates[webViewId] = HeightState(lastReport = finalHeight)
+                // 继续执行正常调整
+            } else {
+                // 振荡检测：检查 A→B→A 模式
+                val prev = state.prevReport
+                val last = state.lastReport
+                if (prev != null && last != null && prev != last && finalHeight == prev) {
+                    // 检测到振荡！锁定到较大值
+                    val maxHeight = maxOf(prev, last)
+                    Log.d(TAG, "adjustWebViewHeight: oscillation detected! $prev→$last→$finalHeight, locking to $maxHeight")
+                    heightStates[webViewId] = state.copy(lockedHeight = maxHeight)
+
+                    // 设定锁定高度
+                    if (currentHeight != maxHeight) {
+                        webView.layoutParams = webView.layoutParams.apply { this.height = maxHeight }
+                    }
+                    return
+                }
+
+                // 更新上报历史
+                heightStates[webViewId] = state.copy(prevReport = last, lastReport = finalHeight)
             }
 
             webView.layoutParams = webView.layoutParams.apply {
                 this.height = finalHeight
             }
-            lastSetHeights[webViewId] = finalHeight
             Log.d(TAG, "Adjusted WebView height: contentH=$contentHeight, finalH=$finalHeight")
         }
 
@@ -767,8 +809,8 @@ class MCPAppsRenderer(
     private fun destroyWebView(info: WebViewInfo) {
         // 清理就绪状态，避免内存泄漏
         webViewReadyStates.remove(info.id)
-        // 清理高度防抖记录
-        lastSetHeights.remove(info.id)
+        // 清理高度调整状态
+        heightStates.remove(info.id)
 
         try {
             info.webView.apply {
@@ -1176,8 +1218,8 @@ class MCPAppsRenderer(
      * WebView 就绪状态：首帧绘制完成 + SDK 初始化完成
      */
     private data class WebViewReadyState(
-        var pageVisible: Boolean = false,
-        var sdkInitialized: Boolean = false
+        val pageVisible: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
+        val sdkInitialized: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
     )
 
     /**
@@ -1289,11 +1331,10 @@ class MCPAppsRenderer(
      * 若 SDK 也已初始化，则触发补发 tool result
      */
     private fun markPageVisible(webViewId: String, serverId: String) {
-        val state = webViewReadyStates.getOrPut(webViewId) { WebViewReadyState() }
-        if (state.pageVisible) return
-        state.pageVisible = true
-        Log.d(TAG, "markPageVisible: webViewId=$webViewId, sdkInitialized=${state.sdkInitialized}")
-        if (state.sdkInitialized) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        if (!state.pageVisible.compareAndSet(false, true)) return
+        Log.d(TAG, "markPageVisible: webViewId=$webViewId, sdkInitialized=${state.sdkInitialized.get()}")
+        if (state.sdkInitialized.get()) {
             sendPendingToolResultIfReady(webViewId)
         }
     }
@@ -1303,11 +1344,10 @@ class MCPAppsRenderer(
      * 若首帧也已绘制完成，则触发补发 tool result
      */
     private fun markSdkInitialized(webViewId: String, serverId: String) {
-        val state = webViewReadyStates.getOrPut(webViewId) { WebViewReadyState() }
-        if (state.sdkInitialized) return
-        state.sdkInitialized = true
-        Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, pageVisible=${state.pageVisible}")
-        if (state.pageVisible) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        if (!state.sdkInitialized.compareAndSet(false, true)) return
+        Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, pageVisible=${state.pageVisible.get()}")
+        if (state.pageVisible.get()) {
             sendPendingToolResultIfReady(webViewId)
         }
     }
