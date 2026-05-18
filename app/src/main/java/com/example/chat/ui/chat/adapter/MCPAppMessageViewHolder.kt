@@ -1,0 +1,736 @@
+package com.example.chat.ui.chat.adapter
+
+import android.os.Handler
+import android.view.View
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import coil.transform.CircleCropTransformation
+import com.example.chat.R
+import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
+import com.example.chat.databinding.ItemMessageMcpAppBinding
+import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.components.MCPAppFullscreenDialog
+import java.io.File
+
+/**
+ * MCP App 消息 ViewHolder
+ */
+class MCPAppMessageViewHolder(
+    private val binding: ItemMessageMcpAppBinding,
+    private val onDoubleClick: ((String) -> Unit)? = null
+) : RecyclerView.ViewHolder(binding.root) {
+
+    companion object {
+        private const val DEFAULT_TTL_MS = 30 * 60 * 1000L  // 默认 TTL 30 分钟
+
+        // 全局关闭状态跟踪：记录已关闭的 messageId
+        private val closedMessageIds = mutableSetOf<String>()
+
+        /**
+         * 检查消息是否已关闭
+         */
+        fun isMessageClosed(messageId: String): Boolean = closedMessageIds.contains(messageId)
+
+        /**
+         * 设置消息关闭状态
+         */
+        fun setMessageClosed(messageId: String, closed: Boolean) {
+            if (closed) {
+                closedMessageIds.add(messageId)
+            } else {
+                closedMessageIds.remove(messageId)
+            }
+        }
+    }
+
+    private var webView: WebView? = null
+    private var lastClickTime = 0L
+    private val doubleClickThreshold = 300L
+    private var currentServerId: String? = null
+    private var currentUiUri: String? = null
+    private var currentMessageId: String? = null
+    private var currentRenderer: MCPAppsRenderer? = null
+    private var isBound = false  // 防止回收后脏回调修改视图状态
+    private var isCreatingWebView = false  // 防止并发创建 WebView
+    private var skeletonTimeoutRunnable: Handler? = null  // 骨架框超时机制
+
+    fun bind(
+        message: ChatUiMessage,
+        showTimestamp: Boolean,
+        botAvatarPath: String?,
+        mcpAppsRenderer: MCPAppsRenderer?,
+        mcpManager: MCPManager?,
+        onReload: ((String, String, String) -> Unit)?,
+        onTtlRenew: ((String) -> Unit)?
+    ) {
+        isBound = true  // 标记已绑定，允许 crossfadeToWebView 执行
+
+        // 快速路径：同一个消息重新 bind，WebView 已在容器中
+        if (currentMessageId == message.id && webView != null && binding.webViewContainer.childCount > 0) {
+            // 骨架框可见 = WebView 还在加载中，保持骨架框
+            val isLoaded = binding.skeletonContainer.visibility != View.VISIBLE
+            if (isLoaded) {
+                android.util.Log.d("MCPAppMessageViewHolder", "bind: same message, WebView already loaded, instanceId=${message.id}")
+                stopSkeletonAnimation()
+                binding.skeletonContainer.visibility = View.GONE
+                binding.webViewContainer.alpha = 1f
+                binding.webViewContainer.visibility = View.VISIBLE
+            } else {
+                android.util.Log.d("MCPAppMessageViewHolder", "bind: same message, WebView still loading, keep skeleton, instanceId=${message.id}")
+                // 骨架框已经在显示了，不需要重新启动动画和超时
+                // 但确保超时计时器还在运行
+                scheduleSkeletonTimeout()
+                binding.webViewContainer.visibility = View.VISIBLE
+            }
+            binding.errorContainer.visibility = View.GONE
+            binding.closedOverlay.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+            // 重新设置全屏按钮（因为 bind 可能被重新调用）
+            val uiUri = message.mcpAppUri
+            val serverId = message.mcpAppServerId
+            if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
+                binding.btnFullscreen.setOnClickListener {
+                    val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+                    MCPAppFullscreenDialog.show(
+                        context = binding.root.context,
+                        appName = appName,
+                        serverId = serverId,
+                        uiUri = uiUri,
+                        instanceId = message.id,
+                        mcpAppsRenderer = mcpAppsRenderer,
+                        originalContainer = binding.webViewContainer,
+                        activity = binding.root.context.findActivity()
+                    )
+                }
+            }
+            return
+        }
+
+        // 不同消息复用此 ViewHolder：先销毁旧 WebView
+        if (currentMessageId != null && currentMessageId != message.id) {
+            android.util.Log.d("MCPAppMessageViewHolder", "bind: different message, destroying old WebView instanceId=$currentMessageId")
+            destroyWebView()
+        }
+
+        // 时间戳
+        binding.textTime.isVisible = showTimestamp
+        if (showTimestamp) {
+            binding.textTime.text = formatTimestampStatic(message.timestamp)
+        }
+
+        // Bot 头像
+        if (botAvatarPath != null) {
+            val avatarFile = File(botAvatarPath)
+            if (avatarFile.exists()) {
+                binding.imageAvatar.load(avatarFile) {
+                    transformations(CircleCropTransformation())
+                }
+            }
+        }
+
+        // 应用名称：优先使用服务器名称（mcpAppToolName），否则使用 content
+        val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+        binding.textAppName.text = appName
+        binding.headerContainer.visibility = View.VISIBLE
+
+        // 获取 UI URI 和 Server ID
+        val uiUri = message.mcpAppUri
+        val serverId = message.mcpAppServerId
+        currentServerId = serverId
+        currentUiUri = uiUri
+        currentMessageId = message.id
+        currentRenderer = mcpAppsRenderer
+
+        android.util.Log.d("MCPAppMessageViewHolder", "bind: uiUri=$uiUri, serverId=$serverId, mcpAppsRenderer=$mcpAppsRenderer")
+
+        if (uiUri.isNullOrBlank() || serverId.isNullOrBlank() || mcpAppsRenderer == null) {
+            showError("无效的 MCP App 配置: uiUri=${uiUri ?: "null"}, serverId=${serverId ?: "null"}, renderer=${if (mcpAppsRenderer == null) "null" else "ok"}")
+            return
+        }
+
+        // 检查是否已关闭
+        if (isMessageClosed(message.id)) {
+            // 显示已关闭蒙版
+            showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+            // 隐藏其他容器
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+            // 仍然设置全屏按钮点击事件（用户可能想重新打开）
+            binding.btnFullscreen.setOnClickListener {
+                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+                MCPAppFullscreenDialog.show(
+                    context = binding.root.context,
+                    appName = appName,
+                    serverId = serverId,
+                    uiUri = uiUri,
+                    instanceId = message.id,
+                    mcpAppsRenderer = mcpAppsRenderer,
+                    originalContainer = binding.webViewContainer,
+                    activity = binding.root.context.findActivity()
+                )
+            }
+            return
+        }
+
+        // 隐藏已关闭蒙版（如果之前显示过）
+        binding.closedOverlay.visibility = View.GONE
+
+        // 全屏按钮 - 在所有情况下都设置（包括 TTL 过期）
+        binding.btnFullscreen.setOnClickListener {
+            // 打开全屏对话框，传递 WebView 容器以复用
+            val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+            MCPAppFullscreenDialog.show(
+                context = binding.root.context,
+                appName = appName,
+                serverId = serverId,
+                uiUri = uiUri,
+                instanceId = message.id,
+                mcpAppsRenderer = mcpAppsRenderer,
+                originalContainer = binding.webViewContainer,
+                activity = binding.root.context.findActivity()
+            )
+        }
+
+        // 关闭按钮 - 在所有情况下都设置（包括 TTL 过期）
+        // 点击后停止 WebView 加载、销毁 WebView、显示已关闭蒙版
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: ${message.id}")
+            // 标记为已关闭
+            setMessageClosed(message.id, true)
+            // 停止 WebView 加载
+            webView?.stopLoading()
+            // 销毁 WebView（从内存中移除，使用引用销毁避免误删其他 WebView）
+            webView?.let { wv ->
+                mcpAppsRenderer?.destroyWebViewByReference(wv)
+            }
+            webView = null
+            // 删除缓存
+            val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, message.id)
+            if (cacheKey != null) {
+                mcpManager.uiCache.remove(cacheKey)
+                android.util.Log.d("MCPAppMessageViewHolder", "Cache removed: $cacheKey")
+            }
+            // 显示已关闭蒙版
+            showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+            // 隐藏其他容器
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+        }
+
+        // 检查 TTL 是否过期（类似 Redis TTL 机制）
+        val ttlExpiresAt = if (message.mcpAppTtlExpiresAt > 0) message.mcpAppTtlExpiresAt else (message.timestamp + DEFAULT_TTL_MS)
+        val isTtlExpired = System.currentTimeMillis() > ttlExpiresAt
+
+        android.util.Log.d("MCPAppMessageViewHolder", "ttlExpiresAt=${ttlExpiresAt}, now=${System.currentTimeMillis()}, isTtlExpired=$isTtlExpired")
+
+        if (isTtlExpired) {
+            // TTL 已过期，显示失效蒙版
+            android.util.Log.d("MCPAppMessageViewHolder", "TTL expired, showing expired overlay")
+            showExpiredOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+            // 隐藏骨架屏和 WebView 容器
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            return
+        }
+
+        // TTL 未过期，检查缓存失效状态
+        val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, message.id)
+        val isCacheExpired = cacheKey != null && mcpManager.uiCache.isExpired(cacheKey)
+
+        if (isCacheExpired) {
+            // 显示失效蒙版
+            showExpiredOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+        } else {
+            // 正常加载，使用 message.id 作为 instanceId
+            hideExpiredOverlay()
+            loadWebView(mcpAppsRenderer, serverId, uiUri, message.id)
+        }
+
+        // 重试按钮（错误状态）
+        binding.btnRetry.setOnClickListener {
+            // 重新加载
+            mcpAppsRenderer.cleanup()
+            hideExpiredOverlay()
+            loadWebView(mcpAppsRenderer, serverId, uiUri, message.id)
+        }
+
+        // 双击头像显示日志
+        binding.imageAvatar.setOnClickListener {
+            val now = System.currentTimeMillis()
+            if (now - lastClickTime < doubleClickThreshold) {
+                onDoubleClick?.invoke(message.id)
+            }
+            lastClickTime = now
+        }
+    }
+
+    /**
+     * 加载 WebView（支持多实例）
+     */
+    private fun loadWebView(
+        mcpAppsRenderer: MCPAppsRenderer,
+        serverId: String,
+        uiUri: String,
+        instanceId: String
+    ) {
+        // 每个 ViewHolder 自己拥有 WebView，不跨 ViewHolder 共享。
+        // 只检查自己的容器中是否已有 WebView。
+
+        // 1. 容器中已有 WebView（同一消息重新 bind，或从全屏移回）
+        if (binding.webViewContainer.childCount > 0) {
+            val childWebView = binding.webViewContainer.getChildAt(0) as? WebView
+            if (childWebView != null) {
+                webView = childWebView
+                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
+                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
+                if (isLoaded) {
+                    // 已加载完成，直接显示
+                    android.util.Log.d("MCPAppMessageViewHolder", "WebView already loaded in container, skip reload, instanceId=$instanceId")
+                    stopSkeletonAnimation()
+                    binding.skeletonContainer.visibility = View.GONE
+                    binding.webViewContainer.alpha = 1f
+                    binding.webViewContainer.visibility = View.VISIBLE
+                    return
+                }
+                // WebView 还在加载中，保持骨架框可见
+                android.util.Log.d("MCPAppMessageViewHolder", "WebView in container but still loading, keeping skeleton, instanceId=$instanceId")
+                scheduleSkeletonTimeout()
+                binding.webViewContainer.visibility = View.VISIBLE
+                return
+            }
+        }
+
+        // 2. ViewHolder 持有 WebView 引用但不在容器中（unbind 后又 bind 同一消息）
+        webView?.let { wv ->
+            if (wv.parent == null) {
+                android.util.Log.d("MCPAppMessageViewHolder", "Reattaching own WebView to container, instanceId=$instanceId")
+                binding.webViewContainer.removeAllViews()
+                binding.webViewContainer.addView(wv)
+                wv.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+                // 更新 onPageFinished 回调
+                mcpAppsRenderer.updateOnPageFinished(instanceId) {
+                    cancelSkeletonTimeout()
+                    crossfadeToWebView()
+                }
+                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
+                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
+                if (isLoaded) {
+                    stopSkeletonAnimation()
+                    binding.skeletonContainer.visibility = View.GONE
+                    binding.webViewContainer.alpha = 1f
+                    binding.webViewContainer.visibility = View.VISIBLE
+                } else {
+                    // WebView 还在加载中，显示骨架框
+                    binding.skeletonContainer.visibility = View.VISIBLE
+                    startSkeletonAnimation()
+                    scheduleSkeletonTimeout()
+                    binding.webViewContainer.alpha = 0f
+                    binding.webViewContainer.visibility = View.VISIBLE
+                }
+                return
+            }
+        }
+
+        // 3. 需要创建新 WebView
+        // 守卫：防止并发创建（RecyclerView 可能在同一帧内多次 bind 同一消息）
+        if (isCreatingWebView) {
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: already creating WebView, skip, instanceId=$instanceId")
+            return
+        }
+
+        // 守卫：如果 Renderer 中已有同 instanceId 的 WebView，复用而非新建
+        // 两种情况：1) WebView 在另一个容器中（parent != null）2) WebView 已从容器移除但未销毁（parent == null）
+        mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { existingInfo ->
+            val existingWv = existingInfo.webView
+            val isInAnotherContainer = existingWv.parent != null
+            if (isInAnotherContainer) {
+                val oldParent = existingWv.parent as FrameLayout
+                oldParent.removeView(existingWv)
+            }
+            // 复用 WebView
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reusing existing WebView (inAnotherContainer=$isInAnotherContainer), instanceId=$instanceId")
+            binding.webViewContainer.removeAllViews()
+            binding.webViewContainer.addView(existingWv)
+            existingWv.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+            webView = existingWv
+            // 更新 onPageFinished 回调，使其指向当前 ViewHolder
+            mcpAppsRenderer.updateOnPageFinished(instanceId) {
+                cancelSkeletonTimeout()
+                crossfadeToWebView()
+            }
+            // 判断 WebView 是否已加载完成（使用 WebViewInfo 的 isPageLoaded 标记）
+            if (existingInfo.isPageLoaded) {
+                stopSkeletonAnimation()
+                binding.skeletonContainer.visibility = View.GONE
+                binding.webViewContainer.alpha = 1f
+                binding.webViewContainer.visibility = View.VISIBLE
+            } else {
+                // WebView 还在加载中，显示骨架框直到 onPageFinished 回调
+                binding.skeletonContainer.visibility = View.VISIBLE
+                startSkeletonAnimation()
+                scheduleSkeletonTimeout()
+                binding.webViewContainer.alpha = 0f
+                binding.webViewContainer.visibility = View.VISIBLE
+            }
+            return
+        }
+
+        isCreatingWebView = true
+        binding.skeletonContainer.visibility = View.VISIBLE
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.webViewContainer.visibility = View.GONE
+        binding.errorContainer.visibility = View.GONE
+        binding.expiredOverlay.visibility = View.GONE
+
+        binding.webViewContainer.removeAllViews()
+        val info = mcpAppsRenderer.createEmbeddedWebView(
+            container = binding.webViewContainer,
+            serverId = serverId,
+            uiUri = uiUri,
+            onPageFinished = {
+                cancelSkeletonTimeout()
+                crossfadeToWebView()
+            },
+            instanceId = instanceId
+        )
+        webView = info.webView
+        isCreatingWebView = false
+    }
+
+    /**
+     * 点击重新加载后加载 WebView（骨架屏已显示，跳过设置，支持多实例）
+     */
+    private fun loadWebViewAfterClick(
+        mcpAppsRenderer: MCPAppsRenderer,
+        serverId: String,
+        uiUri: String,
+        instanceId: String
+    ) {
+        // 先销毁当前 WebView（重试场景）
+        destroyWebView()
+        webView = null
+
+        // 确保骨架屏可见并启动动画
+        binding.skeletonContainer.visibility = View.VISIBLE
+        binding.skeletonContainer.alpha = 1f
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.errorContainer.visibility = View.GONE
+
+        // 创建 WebView，传入页面加载完成回调和 instanceId
+        binding.webViewContainer.removeAllViews()
+        val info = mcpAppsRenderer.createEmbeddedWebView(
+            container = binding.webViewContainer,
+            serverId = serverId,
+            uiUri = uiUri,
+            onPageFinished = {
+                cancelSkeletonTimeout()
+                crossfadeToWebView()
+            },
+            instanceId = instanceId
+        )
+        webView = info.webView
+    }
+
+    /**
+     * 淡入淡出过渡动画：骨架屏淡出，WebView 淡入
+     */
+    private fun crossfadeToWebView() {
+        // 防止 ViewHolder 已回收后脏回调修改视图状态
+        if (!isBound) {
+            android.util.Log.d("MCPAppMessageViewHolder", "crossfadeToWebView skipped: ViewHolder not bound (stale callback)")
+            return
+        }
+
+        // 停止骨架屏动画
+        stopSkeletonAnimation()
+
+        // 骨架屏淡出
+        binding.skeletonContainer.animate()
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction {
+                binding.skeletonContainer.visibility = View.GONE
+                binding.skeletonContainer.alpha = 1f
+            }
+            .start()
+
+        // WebView 淡入
+        binding.webViewContainer.alpha = 0f
+        binding.webViewContainer.visibility = View.VISIBLE
+        binding.webViewContainer.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+    }
+
+    /**
+     * 启动骨架屏闪烁动画
+     */
+    private fun startSkeletonAnimation() {
+        // 重置骨架屏透明度
+        binding.skeletonContainer.alpha = 1f
+
+        val shimmerAnim = android.view.animation.AnimationUtils.loadAnimation(
+            binding.root.context,
+            R.anim.skeleton_shimmer
+        )
+        // 为骨架屏中的每个子 View 启动动画
+        for (i in 0 until binding.skeletonContainer.childCount) {
+            val child = binding.skeletonContainer.getChildAt(i)
+            child?.clearAnimation()
+            child?.startAnimation(shimmerAnim)
+        }
+        android.util.Log.d("MCPAppMessageViewHolder", "Skeleton animation started, childCount=${binding.skeletonContainer.childCount}")
+    }
+
+    /**
+     * 停止骨架屏闪烁动画
+     */
+    private fun stopSkeletonAnimation() {
+        for (i in 0 until binding.skeletonContainer.childCount) {
+            binding.skeletonContainer.getChildAt(i)?.clearAnimation()
+        }
+    }
+
+    /**
+     * 启动骨架框超时机制：30s 后强制隐藏骨架框，直接显示 WebView
+     */
+    private fun scheduleSkeletonTimeout() {
+        cancelSkeletonTimeout()
+        skeletonTimeoutRunnable = Handler(android.os.Looper.getMainLooper()).apply {
+            postDelayed({
+                android.util.Log.d("MCPAppMessageViewHolder", "Skeleton timeout (30s), forcing WebView visible")
+                // 超时后强制隐藏骨架框，直接显示 WebView
+                stopSkeletonAnimation()
+                binding.skeletonContainer.visibility = View.GONE
+                binding.webViewContainer.alpha = 1f
+                binding.webViewContainer.visibility = View.VISIBLE
+                skeletonTimeoutRunnable = null
+            }, 30_000L)
+        }
+    }
+
+    /**
+     * 取消骨架框超时
+     */
+    private fun cancelSkeletonTimeout() {
+        skeletonTimeoutRunnable?.removeCallbacksAndMessages(null)
+        skeletonTimeoutRunnable = null
+    }
+
+    /**
+     * 显示失效蒙版
+     */
+    private fun showExpiredOverlay(
+        serverId: String,
+        uiUri: String,
+        messageId: String,
+        mcpAppsRenderer: MCPAppsRenderer?,
+        mcpManager: MCPManager?,
+        onReload: ((String, String, String) -> Unit)?,
+        onTtlRenew: ((String) -> Unit)?
+    ) {
+        binding.expiredOverlay.visibility = View.VISIBLE
+        // 取消之前的动画
+        binding.expiredOverlay.animate().cancel()
+        // 淡入动画
+        binding.expiredOverlay.alpha = 0f
+        binding.expiredOverlay.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+
+        // 重新加载按钮：TTL 续期 + 加载 WebView
+        binding.btnReload.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reload button clicked, renewing TTL and loading WebView")
+
+            // 1. 立即隐藏蒙版（不使用动画，避免白屏）
+            binding.expiredOverlay.animate().cancel()
+            binding.expiredOverlay.visibility = View.GONE
+
+            // 2. 立即显示骨架屏（避免白屏）
+            binding.skeletonContainer.visibility = View.VISIBLE
+            startSkeletonAnimation()
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+
+            // 3. 清除缓存失效状态（使用 instanceId）
+            val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId)
+            if (cacheKey != null) {
+                mcpManager.uiCache.clearExpiredState(cacheKey)
+            }
+
+            // 4. TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
+            onTtlRenew?.invoke(messageId)
+
+            // 5. 触发重新加载回调（刷新缓存，指定实例）
+            onReload?.invoke(serverId, uiUri, messageId)
+
+            // 6. 加载 WebView（使用 instanceId）
+            if (mcpAppsRenderer != null) {
+                loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
+            }
+        }
+    }
+
+    /**
+     * 隐藏失效蒙版
+     */
+    fun hideExpiredOverlay() {
+        binding.expiredOverlay.animate().cancel()
+        binding.expiredOverlay.animate()
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction {
+                binding.expiredOverlay.visibility = View.GONE
+            }
+            .start()
+    }
+
+    /**
+     * 显示已关闭蒙版
+     */
+    private fun showClosedOverlay(
+        serverId: String,
+        uiUri: String,
+        messageId: String,
+        mcpAppsRenderer: MCPAppsRenderer?,
+        mcpManager: MCPManager?,
+        onReload: ((String, String, String) -> Unit)?,
+        onTtlRenew: ((String) -> Unit)?
+    ) {
+        binding.closedOverlay.visibility = View.VISIBLE
+        // 取消之前的动画
+        binding.closedOverlay.animate().cancel()
+        // 淡入动画
+        binding.closedOverlay.alpha = 0f
+        binding.closedOverlay.animate()
+            .alpha(1f)
+            .setDuration(200)
+            .start()
+
+        // 重新连接按钮：清除关闭状态 + 重新加载
+        binding.btnReconnect.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reconnect button clicked, clearing closed state")
+
+            // 1. 清除关闭状态
+            setMessageClosed(messageId, false)
+
+            // 2. 立即隐藏关闭蒙版
+            binding.closedOverlay.animate().cancel()
+            binding.closedOverlay.visibility = View.GONE
+
+            // 3. 立即显示骨架屏
+            binding.skeletonContainer.visibility = View.VISIBLE
+            binding.skeletonContainer.alpha = 1f
+            startSkeletonAnimation()
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+
+            // 4. 清除缓存失效状态
+            val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId)
+            if (cacheKey != null) {
+                mcpManager.uiCache.clearExpiredState(cacheKey)
+            }
+
+            // 5. TTL 续期
+            onTtlRenew?.invoke(messageId)
+
+            // 6. 触发重新加载回调
+            onReload?.invoke(serverId, uiUri, messageId)
+
+            // 7. 创建 WebView（使用 loadWebViewAfterClick，它会处理骨架屏状态）
+            if (mcpAppsRenderer != null) {
+                // 关闭时 WebView 已被销毁，直接创建新的
+                loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
+            }
+        }
+    }
+
+    /**
+     * 更新失效状态（Payload 更新）
+     * 仅显示蒙版，不处理点击事件（因为 Payload 更新时没有 renderer 参数）
+     */
+    fun updateExpiredState(message: ChatUiMessage, mcpManager: MCPManager?) {
+        val uiUri = message.mcpAppUri
+        val serverId = message.mcpAppServerId
+
+        if (uiUri.isNullOrBlank() || serverId.isNullOrBlank() || mcpManager == null) {
+            return
+        }
+
+        val cacheKey = mcpManager.uiCache.generateKey(serverId, uiUri, message.id)
+        if (mcpManager.uiCache.isExpired(cacheKey)) {
+            // 直接显示蒙版，不处理点击事件
+            binding.expiredOverlay.visibility = View.VISIBLE
+            binding.expiredOverlay.alpha = 1f
+        }
+    }
+
+    private fun showError(message: String) {
+        stopSkeletonAnimation()
+        binding.skeletonContainer.visibility = View.GONE
+        binding.webViewContainer.visibility = View.GONE
+        binding.errorContainer.visibility = View.VISIBLE
+        binding.textError.text = message
+    }
+
+    fun unbind() {
+        isBound = false  // 标记已解绑，阻止脏回调修改视图
+        stopSkeletonAnimation()
+        cancelSkeletonTimeout()
+        // 不移除 WebView，保留在容器中以便缓存期间滑回时直接显示
+        // 不清空 currentMessageId 等引用，bind 时用于判断是否同一消息
+    }
+
+    /**
+     * 真正销毁 WebView（ViewHolder 被回收时调用）
+     */
+    /**
+     * ViewHolder 被回收时调用（轻量级回收）
+     * 只从容器移除 WebView，不销毁它，保留在 Renderer 活跃列表中以便复用
+     * 这样滑出再滑回时不需要重新创建 WebView 和加载 HTML
+     */
+    fun destroy() {
+        isBound = false
+        isCreatingWebView = false
+        stopSkeletonAnimation()
+        cancelSkeletonTimeout()
+        // 只从容器移除，不销毁 WebView
+        binding.webViewContainer.removeAllViews()
+        webView = null
+        currentServerId = null
+        currentUiUri = null
+        currentMessageId = null
+        currentRenderer = null
+    }
+
+    /**
+     * 销毁当前 WebView（从容器移除 + 从 Renderer 全局池按引用移除）
+     * 使用引用销毁而非 instanceId，避免误删同 instanceId 的其他 WebView
+     */
+    private fun destroyWebView() {
+        webView?.let { wv ->
+            currentRenderer?.destroyWebViewByReference(wv)
+        }
+        binding.webViewContainer.removeAllViews()
+    }
+}

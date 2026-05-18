@@ -1,0 +1,246 @@
+package com.example.chat.ui.chat.adapter
+
+import android.os.Handler
+import android.os.Looper
+import android.text.method.LinkMovementMethod
+import android.util.Log
+import android.view.View
+import android.widget.ImageView
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import coil.transform.CircleCropTransformation
+import com.bumptech.glide.Glide
+import com.example.chat.R
+import com.example.chat.core.emotion.sticker.StickerEmotionMapping
+import com.example.chat.databinding.ItemMessageBotBinding
+import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.QuotedMessage
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+class BotMessageViewHolder(
+    private val binding: ItemMessageBotBinding,
+    private val onBotImageClick: ((String) -> Unit)?,
+    private val onBotMessageDoubleClick: ((String) -> Unit)?,
+    private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+    private val onQuoteClick: ((QuotedMessage) -> Unit)?
+) : RecyclerView.ViewHolder(binding.root) {
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    // 双击检测相关（实例级别）
+    private var lastClickTime = 0L
+    private var lastClickedMessageId: String? = null
+    private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
+
+    fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+        // 调试日志：检查 logMessageId
+        Log.d("ChatMessageAdapter", "========== bind BotMessage ==========")
+        Log.d("ChatMessageAdapter", "message.id: ${message.id}")
+        Log.d("ChatMessageAdapter", "message.logMessageId: ${message.logMessageId}")
+        Log.d("ChatMessageAdapter", "message.type: ${message.type}")
+
+        // For IMAGE type messages, hide the text bubble and show only image
+        val isImageMessage = message.type == "IMAGE"
+        val isEmojiMessage = message.type == "EMOJI"
+        Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
+        binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
+        binding.textMessage.text = message.content
+        // Enable URL clicking but allow touch events to pass through to parent for long press
+        binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
+        binding.textMessage.setOnTouchListener { v, event ->
+            // Allow long press to bubble up to parent (bubble)
+            false
+        }
+
+        // 确保 bubble 可点击且可聚焦
+        binding.bubble.isClickable = true
+        binding.bubble.isFocusable = true
+
+        // 显示引用预览（在气泡上方）
+        val quotedMsg = message.quotedMessage
+        if (quotedMsg != null) {
+            binding.quotePreviewContainer.visibility = View.VISIBLE
+            binding.textQuoteSender.text = quotedMsg.sender
+            binding.textQuoteContent.text = quotedMsg.content
+            // 点击引用预览查看完整内容
+            binding.quotePreviewContainer.setOnClickListener {
+                onQuoteClick?.invoke(quotedMsg)
+            }
+            // 动态调整气泡约束：有引用时约束到引用预览下方
+            val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+            bubbleParams.topToBottom = binding.quotePreviewContainer.id
+            binding.bubble.layoutParams = bubbleParams
+        } else {
+            binding.quotePreviewContainer.visibility = View.GONE
+            // 动态调整气泡约束：无引用时约束到 textTime 下方
+            val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+            bubbleParams.topToBottom = binding.textTime.id
+            binding.bubble.layoutParams = bubbleParams
+        }
+
+        // 双击头像显示日志
+        binding.avatar.setOnClickListener {
+            val currentTime = System.currentTimeMillis()
+            val isDoubleClick = lastClickedMessageId == message.id &&
+                (currentTime - lastClickTime) < doubleClickThreshold
+
+            if (isDoubleClick) {
+                // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
+                val logId = message.logMessageId ?: message.id
+                Log.d("ChatMessageAdapter", "Avatar double click triggered for message: ${message.id}, using logId: $logId")
+                onBotMessageDoubleClick?.invoke(logId)
+                lastClickedMessageId = null
+                lastClickTime = 0L
+            } else {
+                lastClickedMessageId = message.id
+                lastClickTime = currentTime
+            }
+        }
+
+        // 长按头像引用消息
+        binding.avatar.setOnLongClickListener {
+            onQuoteMessage?.invoke(message)
+            true
+        }
+
+        // For EMOJI type messages, load and display the GIF sticker
+        if (isEmojiMessage) {
+            binding.imageEmojiSticker.visibility = View.VISIBLE
+            val emojiUri = when {
+                message.localImageUri != null -> message.localImageUri
+                message.imageUrl != null -> message.imageUrl
+                else -> null
+            }
+
+            if (emojiUri != null) {
+                Log.d("ChatMessageAdapter", "Loading emoji from: $emojiUri")
+                Glide.with(binding.imageEmojiSticker.context)
+                    .asGif()
+                    .load(emojiUri)
+                    .dontTransform()
+                    .into(binding.imageEmojiSticker)
+            } else if (!message.emojis.isNullOrEmpty()) {
+                // Fallback: load from assets using sticker name
+                val stickerName = message.emojis.first()
+                val fileName = StickerEmotionMapping.getFileName(stickerName)
+                if (fileName != null) {
+                    val assetUri = "file:///android_asset/emoji/$fileName"
+                    Log.d("ChatMessageAdapter", "Loading emoji from assets: $assetUri")
+                    Glide.with(binding.imageEmojiSticker.context)
+                        .asGif()
+                        .load(assetUri)
+                        .dontTransform()
+                        .into(binding.imageEmojiSticker)
+                }
+            } else {
+                binding.imageEmojiSticker.visibility = View.GONE
+            }
+        } else {
+            binding.imageEmojiSticker.visibility = View.GONE
+        }
+
+        // Bot avatar - circular crop
+        if (botAvatarPath != null) {
+            val avatarFile = File(botAvatarPath)
+            if (avatarFile.exists()) {
+                binding.avatar.load(avatarFile) {
+                    crossfade(true)
+                    transformations(CircleCropTransformation())
+                    placeholder(R.drawable.icon)
+                    error(R.drawable.icon)
+                }
+            }
+        }
+
+        // WeChat style centered timestamp
+        binding.textTime.isVisible = showTimestamp
+        if (showTimestamp) {
+            binding.textTime.text = formatTimestampStatic(message.timestamp)
+        }
+
+        // Image - download first then load
+        val hasImageUrl = message.imageUrl != null
+        Log.d("ChatMessageAdapter", "imageContent visibility: $hasImageUrl, url=$hasImageUrl")
+        binding.imageContent.visibility = if (hasImageUrl) View.VISIBLE else View.GONE
+
+        // 动态修改约束：图片消息时约束到 textTime，否则约束到 bubble
+        val imageParams = binding.imageContent.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        if (isImageMessage) {
+            imageParams.topToBottom = binding.textTime.id
+            // 与文本气泡保持一致的间隔 (8dp)
+            imageParams.topMargin = (8 * binding.imageContent.resources.displayMetrics.density).toInt()
+        } else {
+            imageParams.topToBottom = binding.bubble.id
+            // 图片在气泡下方时使用较小的间隔 (4dp)
+            imageParams.topMargin = (4 * binding.imageContent.resources.displayMetrics.density).toInt()
+        }
+        binding.imageContent.layoutParams = imageParams
+
+        message.imageUrl?.let { url ->
+            // Download image to cache
+            downloadAndLoadImage(url, binding.imageContent) { localPath ->
+                Log.d("ChatMessageAdapter", "Image loaded from: $localPath")
+                // 与用户消息图片保持相同的大小限制
+                val maxSize = (240 * binding.imageContent.resources.displayMetrics.density).toInt()
+                // 直接使用 File 加载本地文件（更可靠）
+                binding.imageContent.load(File(localPath)) {
+                    crossfade(true)
+                    size(maxSize, maxSize)
+                }
+            }
+            binding.imageContent.setOnClickListener {
+                onBotImageClick?.invoke(url)
+            }
+        }
+
+        // Emojis
+        binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
+        binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
+
+        // 长按引用消息
+        binding.root.setOnLongClickListener {
+            onQuoteMessage?.invoke(message)
+            true
+        }
+    }
+
+    private fun downloadAndLoadImage(url: String, imageView: ImageView, onLoaded: (String) -> Unit) {
+        val context = imageView.context
+        Thread {
+            try {
+                // 判断是否为本地文件路径
+                if (url.startsWith("/data/") || url.startsWith("file://")) {
+                    Handler(Looper.getMainLooper()).post {
+                        onLoaded(url)
+                    }
+                    return@Thread
+                }
+                val request = Request.Builder().url(url).build()
+                val response = httpClient.newCall(request).execute()
+                if (response.isSuccessful) {
+                    val inputStream = response.body?.byteStream()
+                    val tempFile = File(context.cacheDir, "img_${System.currentTimeMillis()}.jpg")
+                    FileOutputStream(tempFile).use { fos ->
+                        inputStream?.copyTo(fos)
+                    }
+                    Handler(Looper.getMainLooper()).post {
+                        Log.d("ChatMessageAdapter", "Image downloaded to: ${tempFile.absolutePath}")
+                        onLoaded(tempFile.absolutePath)
+                    }
+                } else {
+                    Log.e("ChatMessageAdapter", "Download failed: ${response.code}")
+                }
+            } catch (e: Exception) {
+                Log.e("ChatMessageAdapter", "Download error: ${e.message}")
+            }
+        }.start()
+    }
+}
