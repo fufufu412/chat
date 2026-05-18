@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 四向箭头移动图标 -->
+    <!-- 上 -->
+    <path android:fillColor="#5F6368" android:pathData="M12,2l3,3h-2v4h-2V5h-2z" />
+    <!-- 下 -->
+    <path android:fillColor="#5F6368" android:pathData="M12,22l3,-3h-2v-4h-2v4h-2z" />
+    <!-- 左 -->
+    <path android:fillColor="#5F6368" android:pathData="M2,12l3,3v-2h4v-2H5v-2z" />
+    <!-- 右 -->
+    <path android:fillColor="#5F6368" android:pathData="M22,12l-3,3v-2h-4v-2h4v-2z" />
+</vector>

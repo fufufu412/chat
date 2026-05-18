@@ -29,8 +29,8 @@ class MCPAppFloatingView(
 ) : FrameLayout(context) {
 
     private val webViewContainer: FrameLayout
-    private val dragHandle: View
-    private val resizeHandle: View
+    private val dragHandle: ImageButton
+    private val resizeHandle: ImageButton
 
     /** WebView 移入/移出回调 */
     var onRestore: ((messageId: String) -> Unit)? = null
@@ -66,15 +66,23 @@ class MCPAppFloatingView(
         }
         addView(webViewContainer)
 
-        val handleSize = (18 * density).toInt()
-        val handleColor = "#1A000000".toColorInt()
+        val handleSize = (28 * density).toInt()
+        val handleColor = "#804A5C50".toColorInt()
 
-        // 左上角拖拽手柄
-        dragHandle = View(context).apply {
+        // 左上角拖拽手柄（移动图标）
+        dragHandle = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_drag_move)
+            val outValue = android.util.TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+            setBackgroundResource(outValue.resourceId)
             layoutParams = LayoutParams(handleSize, handleSize).apply {
                 gravity = Gravity.START or Gravity.TOP
+                topMargin = (4 * density).toInt()
+                marginStart = (4 * density).toInt()
             }
-            setBackgroundColor(handleColor)
+            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+            setColorFilter(handleColor)
+            contentDescription = "拖拽移动"
             setOnTouchListener(DragTouchListener())
         }
         addView(dragHandle)
@@ -95,15 +103,24 @@ class MCPAppFloatingView(
             setColorFilter("#804A5C50".toColorInt())
             setBackgroundColor("#30FFFFFF".toColorInt())
             setOnClickListener { onRestore?.invoke(messageId) }
+            contentDescription = "还原到消息"
         }
         addView(restoreBtn)
 
-        // 右下角调整大小手柄
-        resizeHandle = View(context).apply {
+        // 右下角调整大小手柄（缩放图标）
+        resizeHandle = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_resize_handle)
+            val outValue = android.util.TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+            setBackgroundResource(outValue.resourceId)
             layoutParams = LayoutParams(handleSize, handleSize).apply {
                 gravity = Gravity.END or Gravity.BOTTOM
+                bottomMargin = (4 * density).toInt()
+                marginEnd = (4 * density).toInt()
             }
-            setBackgroundColor(handleColor)
+            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+            setColorFilter(handleColor)
+            contentDescription = "调整大小"
             setOnTouchListener(ResizeTouchListener())
         }
         addView(resizeHandle)
