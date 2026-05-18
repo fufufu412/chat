@@ -31,6 +31,11 @@ class MCPAppFloatingView(
     private val webViewContainer: FrameLayout
     private val dragHandle: ImageButton
     private val resizeHandle: ImageButton
+    private val pinBtn: ImageButton
+
+    /** 是否固定位置（固定后不可拖拽） */
+    var isPinned = false
+        private set
 
     /** WebView 移入/移出回调 */
     var onRestore: ((messageId: String) -> Unit)? = null
@@ -107,6 +112,25 @@ class MCPAppFloatingView(
         }
         addView(restoreBtn)
 
+        // 左下角固定按钮
+        pinBtn = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_pin)
+            val outValue = android.util.TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+            setBackgroundResource(outValue.resourceId)
+            val size = (32 * density).toInt()
+            layoutParams = LayoutParams(size, size).apply {
+                gravity = Gravity.START or Gravity.BOTTOM
+                bottomMargin = (4 * density).toInt()
+                marginStart = (4 * density).toInt()
+            }
+            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            setColorFilter(handleColor)
+            contentDescription = "固定位置"
+            setOnClickListener { togglePin() }
+        }
+        addView(pinBtn)
+
         // 右下角调整大小手柄（缩放图标）
         resizeHandle = ImageButton(context).apply {
             setImageResource(R.drawable.ic_resize_handle)
@@ -175,6 +199,27 @@ class MCPAppFloatingView(
     }
 
     /**
+     * 切换固定状态
+     * 固定后禁止拖拽移动，图标变为实心图钉
+     */
+    private fun togglePin() {
+        isPinned = !isPinned
+        if (isPinned) {
+            pinBtn.setImageResource(R.drawable.ic_pin_off)
+            pinBtn.contentDescription = "取消固定"
+            dragHandle.isEnabled = false
+            dragHandle.alpha = 0.3f
+            Log.d(TAG, "Floating window pinned, messageId=$messageId")
+        } else {
+            pinBtn.setImageResource(R.drawable.ic_pin)
+            pinBtn.contentDescription = "固定位置"
+            dragHandle.isEnabled = true
+            dragHandle.alpha = 1f
+            Log.d(TAG, "Floating window unpinned, messageId=$messageId")
+        }
+    }
+
+    /**
      * 左上角拖拽监听器
      */
     private inner class DragTouchListener : OnTouchListener {
@@ -183,6 +228,7 @@ class MCPAppFloatingView(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, event: MotionEvent): Boolean {
+            if (isPinned) return false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     lastX = event.rawX
