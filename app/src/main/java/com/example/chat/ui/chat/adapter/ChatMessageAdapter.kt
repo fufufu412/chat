@@ -32,8 +32,7 @@ class ChatMessageAdapter(
     private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,  // MCP Apps 渲染器
     private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,  // MCP Manager（用于缓存状态检查）
     private val onMCPAppReload: ((String, String, String) -> Unit)? = null,  // MCP App 重新加载回调 (serverId, uiUri, messageId)
-    private val onMCPAppTtlRenew: ((String) -> Unit)? = null,  // MCP App TTL 续期回调 (messageId)
-    private val onWebViewHeightChanged: (() -> Unit)? = null  // WebView 高度变化回调（通知 Activity 重新滚动）
+    private val onMCPAppTtlRenew: ((String) -> Unit)? = null  // MCP App TTL 续期回调 (messageId)
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -200,7 +199,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                MCPAppMessageViewHolder(binding, onBotMessageDoubleClick, onWebViewHeightChanged)
+                MCPAppMessageViewHolder(binding, onBotMessageDoubleClick)
             }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(

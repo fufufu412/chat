@@ -22,8 +22,7 @@ import java.io.File
  */
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
-    private val onDoubleClick: ((String) -> Unit)? = null,
-    private val onWebViewHeightChanged: (() -> Unit)? = null
+    private val onDoubleClick: ((String) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
 
     companion object {
@@ -387,7 +386,7 @@ class MCPAppMessageViewHolder(
                 binding.webViewContainer.addView(wv)
                 wv.layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT
+                    FrameLayout.LayoutParams.MATCH_PARENT
                 )
                 // 更新 onPageFinished 回调
                 mcpAppsRenderer.updateOnPageFinished(instanceId) {
@@ -435,7 +434,7 @@ class MCPAppMessageViewHolder(
             binding.webViewContainer.addView(existingWv)
             existingWv.layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
             webView = existingWv
             // 更新 onPageFinished 回调，使其指向当前 ViewHolder
@@ -547,10 +546,6 @@ class MCPAppMessageViewHolder(
         binding.webViewContainer.animate()
             .alpha(1f)
             .setDuration(200)
-            .withEndAction {
-                // WebView 高度变化可能导致最新消息被顶出视口，通知重新滚动
-                onWebViewHeightChanged?.invoke()
-            }
             .start()
     }
 
@@ -813,25 +808,16 @@ class MCPAppMessageViewHolder(
         startSkeletonAnimation()
         // WebView 容器先完全隐藏，避免内容从骨架屏下方露出
         binding.webViewContainer.visibility = View.GONE
-        // 将 WebView 添加回容器
-        val containerHeight = binding.webViewContainer.height
+        // 将 WebView 添加回容器（容器高度固定 300dp，无需两步布局）
         binding.webViewContainer.removeAllViews()
-        val stableHeight = if (containerHeight > 0) containerHeight else (250 * binding.root.resources.displayMetrics.density).toInt()
         binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
-            stableHeight
+            FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        // WebView 布局稳定后：骨架屏淡出 + WebView 淡入 + 恢复 WRAP_CONTENT
+        // WebView 布局完成后：骨架屏淡出 + WebView 淡入
         restoredWebView.post {
-            restoredWebView.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            )
-            // 等 WRAP_CONTENT 布局完成后再做交叉淡入淡出
-            restoredWebView.post {
-                stopSkeletonAnimation()
-                crossfadeToWebView()
-            }
+            stopSkeletonAnimation()
+            crossfadeToWebView()
         }
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window")
     }
