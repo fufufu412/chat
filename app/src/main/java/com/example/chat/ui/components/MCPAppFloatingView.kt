@@ -7,7 +7,6 @@ import android.graphics.Outline
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -21,7 +20,7 @@ import com.example.chat.R
  * MCP App 悬浮窗 View
  *
  * 设计：无边框，右上角恢复按钮，左上角拖拽手柄，右下角调整大小手柄
- * 支持双指缩放（UI 组件级别）和 WebView 内容缩放
+ * 支持双指缩放（WebView 内容级缩放，与全屏模式一致）
  */
 class MCPAppFloatingView(
     context: Context,
@@ -48,9 +47,6 @@ class MCPAppFloatingView(
     // 最小/最大尺寸（dp 转 px）
     private val minW = (200 * density).toInt()
     private val minH = (250 * density).toInt()
-
-    // 双指缩放
-    private val scaleDetector: ScaleGestureDetector
 
     init {
         // 无边框：圆角 + 阴影
@@ -112,22 +108,6 @@ class MCPAppFloatingView(
         }
         addView(resizeHandle)
 
-        // 双指缩放检测器
-        scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val scaleFactor = detector.scaleFactor
-                val lp = layoutParams
-                if (lp is MarginLayoutParams) {
-                    val newW = (lp.width * scaleFactor).toInt().coerceIn(minW, screenWidth - (32 * density).toInt())
-                    val newH = (lp.height * scaleFactor).toInt().coerceIn(minH, screenHeight - (32 * density).toInt())
-                    lp.width = newW
-                    lp.height = newH
-                    requestLayout()
-                }
-                return true
-            }
-        })
-
         // 默认尺寸和位置（在顶部栏下方）
         val defaultW = (screenWidth * 0.6).toInt()
         val defaultH = (screenHeight * 0.5).toInt()
@@ -135,20 +115,6 @@ class MCPAppFloatingView(
             leftMargin = (16 * density).toInt()
             topMargin = (88 * density).toInt()
         }
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        // 双指缩放交给 ScaleGestureDetector 处理
-        scaleDetector.onTouchEvent(event)
-        if (scaleDetector.isInProgress) return true
-        return super.onTouchEvent(event)
-    }
-
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        // 双指时拦截事件交给缩放处理
-        if (ev.pointerCount >= 2) return true
-        return super.onInterceptTouchEvent(ev)
     }
 
     /**
