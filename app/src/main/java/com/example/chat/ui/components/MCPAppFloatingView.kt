@@ -105,8 +105,7 @@ class MCPAppFloatingView(
                 marginEnd = (4 * density).toInt()
             }
             setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
-            setColorFilter("#804A5C50".toColorInt())
-            setBackgroundColor("#30FFFFFF".toColorInt())
+            setColorFilter(handleColor)
             setOnClickListener { onRestore?.invoke(messageId) }
             contentDescription = "还原到消息"
         }
