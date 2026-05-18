@@ -22,7 +22,8 @@ import java.io.File
  */
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
-    private val onDoubleClick: ((String) -> Unit)? = null
+    private val onDoubleClick: ((String) -> Unit)? = null,
+    private val onWebViewHeightChanged: (() -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
 
     companion object {
@@ -546,6 +547,10 @@ class MCPAppMessageViewHolder(
         binding.webViewContainer.animate()
             .alpha(1f)
             .setDuration(200)
+            .withEndAction {
+                // WebView 高度变化可能导致最新消息被顶出视口，通知重新滚动
+                onWebViewHeightChanged?.invoke()
+            }
             .start()
     }
 

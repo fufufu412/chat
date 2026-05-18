@@ -194,6 +194,10 @@ class ChatActivity : AppCompatActivity() {
             onMCPAppTtlRenew = { messageId ->
                 // TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
                 viewModel.renewMCPAppTtl(messageId)
+            },
+            onWebViewHeightChanged = {
+                // WebView 高度变化后重新滚动到底部，避免最新消息被顶出视口
+                scrollToBottomWithImageSupport()
             }
         )
 
