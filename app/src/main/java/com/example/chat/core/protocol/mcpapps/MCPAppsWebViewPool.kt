@@ -71,6 +71,8 @@ object MCPAppsWebViewPool {
             if (pool.isNotEmpty()) pool.removeFirst() else null
         }
         return pooledWebView?.also {
+            // 从父容器移除（如果有的话）
+            (it.parent as? android.widget.FrameLayout)?.removeView(it)
             Log.d(TAG, "acquire: got WebView from pool, remaining=${synchronized(lock) { pool.size }}")
         } ?: createWebView(context).also {
             Log.d(TAG, "acquire: pool empty, created new WebView")
