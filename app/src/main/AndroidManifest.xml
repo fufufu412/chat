@@ -40,6 +40,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!--健身运动权限（荣耀/华为手机运动数据） -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+    <!--运动健康前台服务权限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH"/>
 
     <!-- 包可见性：允许查询和启动其他应用 -->
     <queries>
@@ -183,6 +185,13 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Fitness Notification Service (运动健康通知服务) -->
+        <service
+            android:name=".infra.service.FitnessNotificationService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="health" />
 
         <!-- User Profile Activity -->
         <activity

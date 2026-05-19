@@ -87,4 +87,27 @@ class ServiceManager @Inject constructor(
         // Optionally start the background service as well
         startService()
     }
+
+    /**
+     * Start the fitness notification service
+     */
+    fun startFitnessService() {
+        Log.d(TAG, "Starting fitness notification service")
+        FitnessNotificationService.start(context)
+    }
+
+    /**
+     * Stop the fitness notification service
+     */
+    fun stopFitnessService() {
+        Log.d(TAG, "Stopping fitness notification service")
+        FitnessNotificationService.stop(context)
+    }
+
+    /**
+     * Update fitness notification data
+     */
+    fun updateFitnessNotification() {
+        FitnessNotificationService.updateNotification(context)
+    }
 }

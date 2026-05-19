@@ -16,6 +16,7 @@ import com.example.chat.R
 import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.localtool.core.ToolResult
 import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.service.FitnessNotificationService
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
@@ -229,6 +230,8 @@ class FitnessAccountChatActivity : FragmentActivity() {
 
             todayResult.onSuccess { data ->
                 fitnessData = data
+                // 启动运动通知服务
+                FitnessNotificationService.start(this@FitnessAccountChatActivity)
                 weeklyResult.onSuccess { stats ->
                     weeklyStats = stats
                 }

@@ -9,6 +9,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.chat.infra.service.FitnessNotificationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -81,6 +82,16 @@ class FitnessService @Inject constructor(
                 activeMinutes = activeMinutes,
                 stepGoal = STEPS_GOAL,
                 lastUpdateTime = System.currentTimeMillis()
+            )
+
+            // 同步更新通知服务
+            FitnessNotificationService.updateFitnessData(
+                context = context,
+                steps = steps,
+                stepGoal = STEPS_GOAL,
+                calories = calories,
+                activeMinutes = activeMinutes,
+                distance = distance
             )
 
             Result.success(fitnessData)
