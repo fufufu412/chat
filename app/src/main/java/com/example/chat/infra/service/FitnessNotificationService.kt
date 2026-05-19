@@ -184,11 +184,6 @@ class FitnessNotificationService : Service() {
         // 加载当前数据
         loadFitnessData()
 
-        // 计算进度百分比
-        val progressPercent = if (currentStepGoal > 0) {
-            ((currentSteps.toFloat() / currentStepGoal) * 100).toInt().coerceIn(0, 100)
-        } else 0
-
         // 格式化时间
         val hours = currentActiveMinutes / 60
         val minutes = currentActiveMinutes % 60
@@ -202,14 +197,13 @@ class FitnessNotificationService : Service() {
         val contentText = "步数: $currentSteps/$currentStepGoal | 时间: $timeStr | 卡路里: ${currentCalories}kcal"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("🏃 运动中 $progressPercent%")
+            .setContentTitle("运动数据")
             .setContentText(contentText)
-            .setSmallIcon(R.drawable.ic_fitness_notification)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setProgress(100, progressPercent, false)
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText("步数: $currentSteps/$currentStepGoal\n锻炼时间: $timeStr\n消耗卡路里: ${currentCalories}kcal\n距离: ${String.format("%.1f", currentDistance / 1000)}km"))
             .build()
