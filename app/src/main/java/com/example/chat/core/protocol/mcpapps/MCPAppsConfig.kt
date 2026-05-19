@@ -368,6 +368,7 @@ object MCPAppsConfig {
         // 4. 注入基础样式
         // 注意：不设置 overflow:hidden，否则会裁剪下拉菜单、弹窗等溢出内容
         // 不设置 * { transform: translateZ(0) }，否则每个元素创建独立层叠上下文，破坏 z-index 体系
+        // 不强制设置 background-color，让 HTML 页面的原始背景色生效
         head.appendElement("style").text("""
             * { box-sizing: border-box; }
             html, body {
@@ -377,8 +378,6 @@ object MCPAppsConfig {
                 -webkit-font-smoothing: antialiased;
                 width: 100%;
                 height: 100%;
-                /* 背景色填充整个 WebView 区域 */
-                background-color: #ffffff;
                 /* 允许内容溢出，确保弹窗/下拉菜单可见 */
                 overflow: auto;
             }

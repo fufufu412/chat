@@ -158,7 +158,7 @@ class MCPAppFloatingView(
     }
 
     /**
-     * 将 WebView 积入悬浮窗
+     * 将 WebView 移入悬浮窗
      */
     fun attachWebView(webView: WebView) {
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -176,7 +176,108 @@ class MCPAppFloatingView(
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
         currentWebView = webView
+
+        // 提取 WebView 内容的背景色并应用到悬浮窗
+        syncBackgroundColorFromWebView()
+
         Log.d(TAG, "WebView attached to floating window with zoom, messageId=$messageId")
+    }
+
+    /**
+     * 从 WebView 中提取 HTML 页面背景色并同步到悬浮窗容器
+     *
+     * 直接获取 HTML 页面实际显示的背景色
+     */
+    private fun syncBackgroundColorFromWebView() {
+        val webView = currentWebView ?: return
+
+        // 延迟执行，确保 WebView 页面已完全渲染
+        webView.postDelayed({
+            doSyncBackgroundColor(webView)
+        }, 500)  // 等待 500ms 让页面渲染完成
+    }
+
+    private fun doSyncBackgroundColor(webView: WebView) {
+        // 使用 JavaScript 提取 HTML 页面背景色
+        webView.evaluateJavascript("""
+            (function() {
+                try {
+                    // 直接获取 body 的背景色
+                    var bodyBg = window.getComputedStyle(document.body).backgroundColor;
+                    console.log('[BG] body background: ' + bodyBg);
+
+                    // 如果 body 有有效背景色，直接返回
+                    if (bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)' && bodyBg !== 'transparent') {
+                        return bodyBg;
+                    }
+
+                    // 否则获取 html 的背景色
+                    var htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
+                    console.log('[BG] html background: ' + htmlBg);
+
+                    if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
+                        return htmlBg;
+                    }
+
+                    // 回退到白色
+                    return '#ffffff';
+                } catch(e) {
+                    console.error('[BG] Error:', e);
+                    return '#ffffff';
+                }
+            })();
+        """.trimIndent()) { result ->
+            Log.d(TAG, "HTML background color result: $result")
+
+            // 解析返回的颜色值
+            val color = parseCssColor(result)
+            if (color != null) {
+                // 在主线程更新背景色
+                post {
+                    setBackgroundColor(color)
+                    webViewContainer.setBackgroundColor(color)
+                    Log.d(TAG, "Synced background color: ${Integer.toHexString(color)}")
+                }
+            } else {
+                Log.w(TAG, "Failed to parse color: $result")
+            }
+        }
+    }
+
+    /**
+     * 解析 CSS 颜色值为 Android Color Int
+     * 支持格式：rgb(r, g, b), rgba(r, g, b, a), #rrggbb, #rgb
+     */
+    private fun parseCssColor(cssColor: String): Int? {
+        val trimmed = cssColor.trim().removeSurrounding("\"")
+
+        return when {
+            // rgb(r, g, b) 或 rgba(r, g, b, a)
+            trimmed.startsWith("rgb") -> {
+                val values = trimmed
+                    .removePrefix("rgba(").removePrefix("rgb(")
+                    .removeSuffix(")")
+                    .split(",")
+                    .map { it.trim().toFloatOrNull() ?: 0f }
+
+                if (values.size >= 3) {
+                    val r = values[0].toInt().coerceIn(0, 255)
+                    val g = values[1].toInt().coerceIn(0, 255)
+                    val b = values[2].toInt().coerceIn(0, 255)
+                    val a = if (values.size >= 4) values[3].coerceIn(0f, 1f) else 1f
+                    Color.argb((a * 255).toInt(), r, g, b)
+                } else null
+            }
+            // #rrggbb 或 #rgb
+            trimmed.startsWith("#") -> {
+                try {
+                    trimmed.toColorInt()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            else -> null
+        }
     }
 
     /**

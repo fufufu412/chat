@@ -904,6 +904,8 @@ class MCPAppsRenderer(
         cancelVisualReadyTimeout(info.id)
         // 清理高度调整状态
         heightStates.remove(info.id)
+        // 清理已发送追踪状态
+        sentToolResults[info.serverId]?.remove(info.id)
 
         try {
             info.webView.apply {
@@ -1327,6 +1329,9 @@ class MCPAppsRenderer(
         webViewTimeoutJobs.values.forEach { it.cancel() }
         webViewTimeoutJobs.clear()
 
+        // 清理已发送追踪状态
+        sentToolResults.clear()
+
         // 清理所有活跃的 WebView（已包含全屏 WebView）
         val toDestroy = _activeWebViews.value
         _activeWebViews.value = emptyList()
@@ -1399,6 +1404,12 @@ class MCPAppsRenderer(
      * WebView 不存在时 toolInput 会丢失，需要在 WebView 就绪后补发
      */
     private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+
+    /**
+     * 追踪已发送 tool result 的 WebView（serverId -> Set<webViewId>）
+     * 用于多 WebView 场景：同一个 serverId 的缓存结果需要发送给所有 WebView，而不是只发一次就清空
+     */
+    private val sentToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, Boolean>>()
 
     /**
      * WebView 就绪状态：Layer1 + Layer2 + SDK 初始化完成 + 骨架屏淡出完成
@@ -1498,12 +1509,17 @@ class MCPAppsRenderer(
             )
         }
 
+        // 新的 tool result 到来，清除旧的缓存和追踪状态
+        // 这样新结果可以发送给所有 WebView（包括之前已经收到过旧结果的）
+        pendingToolResults.remove(serverId)
+        sentToolResults.remove(serverId)
+
         // 按 serverId 查找所有匹配的 WebView
         val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
         Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
 
         if (matchingViews.isEmpty()) {
-            // WebView 还未创建，按 serverId 缓存（追加到列表，不替换）
+            // WebView 还未创建，按 serverId 缓存
             Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
             pendingToolResults.computeIfAbsent(serverId) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
         } else {
@@ -1657,12 +1673,22 @@ class MCPAppsRenderer(
      * 关键：先补发 toolInput，紧接着补发 toolResult，两者间隔最小化。
      * 这样前端在开始游戏的同时就收到初始状态，没有时间产生状态漂移。
      *
+     * 多 WebView 场景：同一个 serverId 的缓存结果需要发送给所有 WebView，
+     * 使用 sentToolResults 追踪已发送的 WebView，而不是发送一次就清空缓存。
+     *
      * @param webViewId WebView ID，用于查找对应的 instanceId
      */
     private fun sendPendingNotificationsIfReady(webViewId: String) {
         // 通过 webViewId 查找对应的 serverId
         val info = _activeWebViews.value.find { it.id == webViewId } ?: return
         val serverId = info.serverId
+
+        // 检查是否已经发送过给这个 WebView
+        val sentSet = sentToolResults.computeIfAbsent(serverId) { java.util.concurrent.ConcurrentHashMap() }
+        if (sentSet.containsKey(webViewId)) {
+            Log.d(TAG, "sendPendingNotificationsIfReady: already sent to webViewId=$webViewId, skipping")
+            return
+        }
 
         // 先检查是否有缓存的 toolInput
         val cachedInput = pendingToolInputs[serverId]
@@ -1674,12 +1700,13 @@ class MCPAppsRenderer(
             return
         }
 
-        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for serverId=$serverId")
+        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for serverId=$serverId, webViewId=$webViewId")
 
         // 1. 先发送缓存的 toolInput（如果有）
         // 这样前端在收到初始状态前先有 start 信号，可以准备好游戏状态
         if (cachedInput != null) {
             info.bridge.notifyToolInput(cachedInput)
+            // toolInput 只需要发一次，发送后清除（所有 WebView 共享同一个 toolInput）
             pendingToolInputs.remove(serverId)
             Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for serverId=$serverId")
         }
@@ -1690,12 +1717,13 @@ class MCPAppsRenderer(
             val isError = lastResult["isError"] as? Boolean ?: false
             if (!isError) {
                 info.bridge.notifyToolResult(lastResult)
-                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for serverId=$serverId")
+                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for serverId=$serverId to webViewId=$webViewId")
+                // 标记已发送给这个 WebView
+                sentSet[webViewId] = true
             } else {
                 Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for serverId=$serverId")
             }
-            // 发送后清空缓存，避免下一个同 serverId 的 WebView 收到旧数据
-            pendingToolResults.remove(serverId)
+            // 注意：不再清空 pendingToolResults，让其他 WebView 也能收到
         }
     }
 }

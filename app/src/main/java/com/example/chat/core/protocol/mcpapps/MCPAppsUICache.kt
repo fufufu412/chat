@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * MCP Apps UI 缓存管理器
  *
  * 功能：
- * - LRU 缓存：按字节数控制内存（8MB 上限）
+ * - LRU 缓存：按字节数控制内存（10MB 上限）
  * - Single Flight：防止并发穿透（使用 computeIfAbsent 保证原子性）
  * - 失效状态管理：支持蒙版提示
  * - 服务器缓存映射：支持按服务器清理
@@ -34,7 +34,7 @@ class MCPAppsUICache {
 
     companion object {
         private const val TAG = "MCPAppsUICache"
-        private const val MAX_CACHE_BYTES = 8 * 1024 * 1024L  // 8MB 缓存上限
+        private const val MAX_CACHE_BYTES = 10 * 1024 * 1024L  // 10MB 缓存上限
         private const val MAX_AGE_MS = 10 * 60 * 1000L  // 10 分钟失效
     }
 

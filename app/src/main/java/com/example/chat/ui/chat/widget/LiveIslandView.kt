@@ -166,8 +166,13 @@ class LiveIslandView @JvmOverloads constructor(
 
     private fun cancelAllAnimations() {
         currentAnimator?.cancel()
+        currentAnimator = null
         breathingAnimator?.cancel()
+        breathingAnimator = null
         rippleAnimator?.cancel()
+        rippleAnimator = null
+        // 取消动画后确保释放硬件层，避免颜色混合问题
+        setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
     private fun cancelHideRunnable() {
@@ -315,7 +320,11 @@ class LiveIslandView @JvmOverloads constructor(
                 android.util.Log.d("LiveIslandView", "startAppearAnimation: set final state without animation")
             }
         } else {
-            android.util.Log.d("LiveIslandView", "startAppearAnimation: already visible")
+            // 视图已可见时，确保状态正确（可能被呼吸动画修改）
+            android.util.Log.d("LiveIslandView", "startAppearAnimation: already visible, ensuring correct state")
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
         }
     }
 

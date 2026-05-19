@@ -530,6 +530,12 @@ class MCPAppMessageViewHolder(
         scheduleSkeletonTimeout()
         binding.errorContainer.visibility = View.GONE
 
+        // 关键：用 VISIBLE + alpha=0 而非 GONE
+        // GONE 不参与布局，MATCH_PARENT 高度无法正确计算
+        // VISIBLE + alpha=0 让容器参与布局但视觉上不可见
+        binding.webViewContainer.visibility = View.VISIBLE
+        binding.webViewContainer.alpha = 0f
+
         // 创建 WebView，传入页面加载完成回调和 instanceId
         binding.webViewContainer.removeAllViews()
         val info = mcpAppsRenderer.createEmbeddedWebView(
