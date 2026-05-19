@@ -43,6 +43,7 @@ class MCPAppsRenderer(
     companion object {
         private const val TAG = "MCPAppsRenderer"
         private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
+        private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
     }
 
     // R-03: 使用 StateFlow 保证线程安全与可观察性
@@ -178,9 +179,12 @@ class MCPAppsRenderer(
         val webViewId = UUID.randomUUID().toString()
 
         val webView = WebView(context).apply {
-            // 设置初始高度为 wrap_content，让 WebView 根据内容自适应
-            layoutParams = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT)
-            Log.d(TAG, "WebView created with wrap_content height")
+            // 设置高度为 MATCH_PARENT，让 WebView 填满容器（300dp）
+            // 这样 HTML 背景色能覆盖整个区域，避免内容不足时出现上下白边框
+            layoutParams = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT)
+            // 设置 WebView 背景色为白色，填充空白区域
+            setBackgroundColor(android.graphics.Color.WHITE)
+            Log.d(TAG, "WebView created with MATCH_PARENT height to fill container")
         }
 
         // R-08: 传递 webViewId 给 setupWebView
@@ -327,34 +331,57 @@ class MCPAppsRenderer(
             onInitialized = {
                 // WebView SDK 初始化完成，检查是否可以补发 tool result
                 markSdkInitialized(webViewId, serverId)
+            },
+            onJsRafReady = { jsSource ->
+                // Layer2: JS Runtime 首帧绘制完成
+                markJsRafReady(webViewId, serverId, jsSource)
             }
         )
 
         // 注入 JavaScript Interface
         webView.addJavascriptInterface(bridge, "MCPAppsHost")
 
+        // 启动超时计时器（Layer1/Layer2 未按时就绪时强制触发）
+        startVisualReadyTimeout(webViewId, serverId)
+
         // 设置 WebViewClient
         webView.webViewClient = object : WebViewClient() {
+
+            /**
+             * Layer1：WebView 原生首帧绘制完成
+             * 比 onPageFinished 更精确，代表第一批像素已绘制到屏幕
+             * Android 6.0+ (API 23) 支持
+             */
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                Log.d(TAG, "onPageCommitVisible: webViewId=$webViewId, url=$url")
+                // 标记 Layer1 就绪（原生首帧已绘制）
+                markPageCommitVisible(webViewId, serverId)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "Page finished loading: $url")
 
-                // 等待首帧绘制完成后再标记 UI 可视化
+                // 标记页面加载完成（用于复用判断）
+                val currentInfo = _activeWebViews.value.find { it.id == webViewId }
+                if (currentInfo != null) {
+                    currentInfo.isPageLoaded = true
+                }
+
+                // 等待首帧绘制完成后再标记 UI 可视化并触发动画
                 // postVisualStateCallback 在内容真正上屏后回调
                 webView.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         Log.d(TAG, "Visual state ready: webViewId=$webViewId, requestId=$requestId")
+                        // postVisualStateCallback 作为 Layer1 的补充信号
+                        // 如果 onPageCommitVisible 已经触发，这里不会重复标记
                         markPageVisible(webViewId, serverId)
+                        // 首帧绘制完成后，触发 ViewHolder 的动画回调
+                        // 这样 markSkeletonFadedOut 在 markPageVisible 之后调用，三重条件检查正确
+                        currentInfo?.onPageFinished?.invoke()
                     }
                 })
-
-                // 通知页面加载完成
-                // 动态查找 WebViewInfo 中的回调，支持 WebView 复用后回调更新
-                val currentInfo = _activeWebViews.value.find { it.id == webViewId }
-                if (currentInfo != null) {
-                    currentInfo.isPageLoaded = true
-                    currentInfo.onPageFinished?.invoke()
-                }
                 // 高度调整由 size-changed 通知处理
             }
 
@@ -542,6 +569,7 @@ class MCPAppsRenderer(
         // 页面即将重新加载，重置该 WebView 的就绪状态
         _activeWebViews.value.find { it.webView === webView }?.let {
             webViewReadyStates.remove(it.id)
+            cancelVisualReadyTimeout(it.id)
         }
 
         // 从 activeWebViews 中获取该 WebView 的 instanceId（用于 origin 隔离）
@@ -592,6 +620,7 @@ class MCPAppsRenderer(
         // 页面即将重新加载，重置该 WebView 的就绪状态
         _activeWebViews.value.find { it.webView === webView }?.let {
             webViewReadyStates.remove(it.id)
+            cancelVisualReadyTimeout(it.id)
         }
 
         // 从 activeWebViews 中获取该 WebView 的 instanceId（用于 origin 隔离）
@@ -704,6 +733,13 @@ class MCPAppsRenderer(
     private val heightStates = mutableMapOf<String, HeightState>()
 
     /**
+     * 暂停高度调整的 WebView 集合
+     * 用于还原场景：稳定检测期间不允许 adjustWebViewHeight 修改 layoutParams，
+     * 否则布局变化会导致 center_vertical gravity 重新计算 Y，稳定检测永远无法通过
+     */
+    private val heightAdjustPausedWebViews = mutableSetOf<WebView>()
+
+    /**
      * 调整 WebView 高度以适应内容
      * R-08: 使用 webViewId 参数作为唯一标识符，而非 hashCode()
      *
@@ -714,6 +750,13 @@ class MCPAppsRenderer(
      */
     private fun adjustWebViewHeight(webView: WebView, webViewId: String, contentWidth: Int, contentHeight: Int) {
         if (contentHeight <= 0) return
+
+        // 还原场景稳定检测期间，暂停高度调整
+        // 否则 layoutParams 变化会导致 center_vertical gravity 重新计算 Y，稳定检测永远无法通过
+        if (heightAdjustPausedWebViews.contains(webView)) {
+            Log.d(TAG, "adjustWebViewHeight: paused for restore stability check, webViewId=$webViewId")
+            return
+        }
 
         // 修复：全屏模式不调整高度
         val isFullscreen = when (val s = fullscreenState) {
@@ -746,6 +789,23 @@ class MCPAppsRenderer(
 
             // 与当前高度接近，无需调整
             if (currentHeight > 0 && kotlin.math.abs(currentHeight - finalHeight) < tolerance) {
+                return
+            }
+
+            // 关键：只扩展，不收缩
+            // 当内容高度小于容器高度时，保持 MATCH_PARENT 填满容器
+            // 这样 HTML 背景色能覆盖整个区域，避免上下白边框
+            if (currentHeight == FrameLayout.LayoutParams.MATCH_PARENT) {
+                // MATCH_PARENT = -1，转换为实际像素值
+                val containerHeight = (webView.parent as? FrameLayout)?.height ?: 0
+                if (containerHeight > 0 && finalHeight < containerHeight) {
+                    // 内容小于容器，不收缩，保持填满
+                    Log.d(TAG, "adjustWebViewHeight: content ($finalHeight) smaller than container ($containerHeight), keeping MATCH_PARENT")
+                    return
+                }
+            } else if (currentHeight > 0 && finalHeight < currentHeight) {
+                // 内容小于当前高度，不收缩
+                Log.d(TAG, "adjustWebViewHeight: content ($finalHeight) smaller than current ($currentHeight), not shrinking")
                 return
             }
 
@@ -802,6 +862,35 @@ class MCPAppsRenderer(
     }
 
     /**
+     * 重置指定 WebView 的高度调整状态
+     * 用于悬浮窗还原等场景：WebView 从不同尺寸的容器移回时，
+     * 之前的高度上报历史（含振荡锁定值）已失效，需要清空让振荡检测器重新学习
+     * @param webView 要重置状态的 WebView 实例
+     */
+    fun resetHeightState(webView: WebView) {
+        val info = _activeWebViews.value.find { it.webView === webView } ?: return
+        heightStates.remove(info.id)
+        Log.d(TAG, "Height state reset for WebView ${info.id}")
+    }
+
+    /**
+     * 暂停指定 WebView 的高度调整
+     * 用于还原场景：稳定检测期间不允许 adjustWebViewHeight 修改 layoutParams
+     */
+    fun pauseHeightAdjust(webView: WebView) {
+        heightAdjustPausedWebViews.add(webView)
+    }
+
+    /**
+     * 恢复指定 WebView 的高度调整
+     * 稳定检测完成后调用，同时重置高度状态让振荡检测器重新学习
+     */
+    fun resumeHeightAdjust(webView: WebView) {
+        heightAdjustPausedWebViews.remove(webView)
+        resetHeightState(webView)
+    }
+
+    /**
      * 销毁单个 WebView
      * 简化流程：省略 evaluateJavascript teardown（WebView.destroy() 本身会清理 JS 环境），
      * 直接同步销毁，消除 100ms 延迟，从 ~110ms 降到 ~5ms
@@ -809,6 +898,8 @@ class MCPAppsRenderer(
     private fun destroyWebView(info: WebViewInfo) {
         // 清理就绪状态，避免内存泄漏
         webViewReadyStates.remove(info.id)
+        // 清理超时计时器
+        cancelVisualReadyTimeout(info.id)
         // 清理高度调整状态
         heightStates.remove(info.id)
 
@@ -849,6 +940,54 @@ class MCPAppsRenderer(
         }
 
         fullscreenState = null
+    }
+
+    /**
+     * 从全屏容器中分离 WebView（仅移出 + 重置缩放设置）
+     * 不做 JS 重置、不移回原容器、不做淡入——这些交给 onWebViewRestored 处理
+     *
+     * 用于全屏退出时走和悬浮窗还原一样的完整流程：
+     * 骨架屏过渡 → JS 重置 → 稳定性检测 → 先骨架屏淡出再 WebView 淡入
+     *
+     * @return 分离出来的 WebView，null 表示没有全屏 WebView 或是独立创建的（应销毁）
+     */
+    fun detachFullscreenWebView(): WebView? {
+        val current = fullscreenState
+        fullscreenState = null
+
+        when (current) {
+            is FullscreenState.Standalone -> {
+                // 独立创建的，销毁
+                _activeWebViews.update { it - current.info }
+                destroyWebView(current.info)
+                Log.d(TAG, "Detached and destroyed standalone fullscreen WebView")
+                return null
+            }
+            is FullscreenState.MovedFromActive -> {
+                val webView = current.info.webView
+                val currentContainer = webView.parent as? FrameLayout
+
+                // 从全屏容器移出
+                currentContainer?.removeView(webView)
+
+                // 重置缩放设置（与 MCPAppFloatingView.detachWebView 一致）
+                webView.settings.apply {
+                    setSupportZoom(false)
+                    builtInZoomControls = false
+                }
+                webView.setInitialScale(100)
+
+                // 重置高度调整状态（全屏期间的尺寸上报历史已失效）
+                heightStates.remove(current.info.id)
+
+                Log.d(TAG, "Detached fullscreen WebView for restore, instanceId=${current.info.instanceId}")
+                return webView
+            }
+            null -> {
+                Log.d(TAG, "No fullscreen WebView to detach")
+                return null
+            }
+        }
     }
 
     /**
@@ -980,9 +1119,17 @@ class MCPAppsRenderer(
         activity: Activity? = null,
         onPageFinished: (() -> Unit)? = null
     ): FrameLayout? {
-        val info = findWebViewByInstance(instanceId) ?: return null
+        val info = findWebViewByInstance(instanceId)
+        if (info == null) {
+            Log.w(TAG, "moveWebViewToContainer: WebView not found for instanceId=$instanceId, activeInstances=${_activeWebViews.value.map { it.instanceId }}")
+            return null
+        }
         val webView = info.webView
-        val oldContainer = webView.parent as? FrameLayout ?: return null
+        val oldContainer = webView.parent as? FrameLayout
+        if (oldContainer == null) {
+            Log.w(TAG, "moveWebViewToContainer: WebView parent is not FrameLayout, parent=${webView.parent}, instanceId=$instanceId")
+            return null
+        }
 
         // 关键：在 removeView 之前读取嵌入时的宽高和滚动位置
         val embeddedWidth = webView.width
@@ -1060,6 +1207,33 @@ class MCPAppsRenderer(
         }
 
         Log.d(TAG, "Fullscreen layout applied with animation")
+    }
+
+    /**
+     * 标记 WebView 已从嵌入容器移到全屏容器（由 MCPAppFullscreenDialog 手动移动时调用）
+     * 确保 fullscreenState 为 MovedFromActive，退出全屏时走还原流程而非销毁
+     */
+    fun markWebViewMovedToFullscreen(instanceId: String, originalContainer: FrameLayout) {
+        val info = findWebViewByInstance(instanceId)
+        if (info == null) {
+            Log.w(TAG, "markWebViewMovedToFullscreen: WebView not found for instanceId=$instanceId")
+            return
+        }
+        // 读取当前 WebView 的嵌入状态信息
+        val webView = info.webView
+        val embeddedWidth = if (webView.width > 0) webView.width else 0
+        val embeddedHeight = if (webView.height > 0) webView.height else webView.layoutParams.height
+        fullscreenState = FullscreenState.MovedFromActive(
+            info, originalContainer, embeddedWidth, embeddedHeight, 0, 0
+        )
+        Log.d(TAG, "Marked WebView as MovedFromActive for fullscreen, instanceId=$instanceId")
+    }
+
+    /**
+     * 公开的全屏布局动画方法（供 MCPAppFullscreenDialog 手动移动 WebView 后调用）
+     */
+    fun applyFullscreenLayoutWithAnimationPublic(webView: WebView, container: FrameLayout, onPageFinished: (() -> Unit)? = null) {
+        applyFullscreenLayoutWithAnimation(webView, container, onPageFinished)
     }
 
     /**
@@ -1147,6 +1321,10 @@ class MCPAppsRenderer(
         // 清理就绪状态
         webViewReadyStates.clear()
 
+        // 清理超时计时器
+        webViewTimeoutJobs.values.forEach { it.cancel() }
+        webViewTimeoutJobs.clear()
+
         // 清理所有活跃的 WebView（已包含全屏 WebView）
         val toDestroy = _activeWebViews.value
         _activeWebViews.value = emptyList()
@@ -1215,12 +1393,31 @@ class MCPAppsRenderer(
     private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
 
     /**
-     * WebView 就绪状态：首帧绘制完成 + SDK 初始化完成
+     * 缓存最后一次 toolInput（按 serverId）
+     * WebView 不存在时 toolInput 会丢失，需要在 WebView 就绪后补发
+     */
+    private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+
+    /**
+     * WebView 就绪状态：Layer1 + Layer2 + SDK 初始化完成 + 骨架屏淡出完成
+     *
+     * Layer1: WebView 原生首帧绘制（onPageCommitVisible 或 postVisualStateCallback）
+     * Layer2: JS Runtime 首帧绘制（sandbox-resource-ready via rAF）
+     *
+     * 只有 Layer1 + Layer2 都就绪，才算真正"可视化就绪"
      */
     private data class WebViewReadyState(
-        val pageVisible: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
-        val sdkInitialized: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
+        val layer1PageCommit: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
+        val layer2JsRaf: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
+        val sdkInitialized: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
+        val skeletonFadedOut: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
     )
+
+    /**
+     * WebView 超时计时器（按 webViewId 存储）
+     * 用于在 Layer1/Layer2 未按时就绪时强制触发
+     */
+    private val webViewTimeoutJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     /**
      * 每个 WebView 的就绪状态（线程安全）
@@ -1244,8 +1441,14 @@ class MCPAppsRenderer(
                 android.view.Choreographer.getInstance().postFrameCallback {
                     val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
                     Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
-                    matchingViews.forEach { info ->
-                        info.bridge.notifyToolInput(arguments)
+                    if (matchingViews.isEmpty()) {
+                        // WebView 还未创建，按 serverId 缓存 toolInput（覆盖之前的，只保留最后一次）
+                        Log.d(TAG, "notifyToolInput: no active WebView, caching input for serverId=$serverId")
+                        pendingToolInputs[serverId] = arguments
+                    } else {
+                        matchingViews.forEach { info ->
+                            info.bridge.notifyToolInput(arguments)
+                        }
                     }
                 }
             }
@@ -1323,64 +1526,174 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 标记 WebView 页面加载完成
-     * 若 SDK 也已初始化，则触发补发 tool result
+     * Layer1：标记 WebView 原生首帧绘制完成（onPageCommitVisible）
+     * 若 Layer2 + SDK 已初始化且骨架屏已淡出，则触发补发 tool result
      */
+    private fun markPageCommitVisible(webViewId: String, serverId: String) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        if (!state.layer1PageCommit.compareAndSet(false, true)) return
+        Log.d(TAG, "markPageCommitVisible: webViewId=$webViewId, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
+        checkAllLayersReady(webViewId, serverId)
+    }
+
     /**
-     * 标记 WebView 首帧绘制完成（UI 已可视化）
-     * 若 SDK 也已初始化，则触发补发 tool result
+     * Layer1 补充：postVisualStateCallback 回调
+     * 如果 onPageCommitVisible 已经触发，这里不会重复标记
      */
     private fun markPageVisible(webViewId: String, serverId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
-        if (!state.pageVisible.compareAndSet(false, true)) return
-        Log.d(TAG, "markPageVisible: webViewId=$webViewId, sdkInitialized=${state.sdkInitialized.get()}")
-        if (state.sdkInitialized.get()) {
-            sendPendingToolResultIfReady(webViewId)
+        if (!state.layer1PageCommit.compareAndSet(false, true)) return
+        Log.d(TAG, "markPageVisible (postVisualStateCallback): webViewId=$webViewId, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
+        checkAllLayersReady(webViewId, serverId)
+    }
+
+    /**
+     * Layer2：标记 JS Runtime 首帧绘制完成（sandbox-resource-ready via rAF）
+     * 若 Layer1 + SDK 已初始化且骨架屏已淡出，则触发补发 tool result
+     */
+    fun markJsRafReady(webViewId: String, serverId: String, jsSource: String) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        if (!state.layer2JsRaf.compareAndSet(false, true)) return
+        Log.d(TAG, "markJsRafReady: webViewId=$webViewId, source=$jsSource, layer1=${state.layer1PageCommit.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
+        checkAllLayersReady(webViewId, serverId)
+    }
+
+    /**
+     * 检查 Layer1 + Layer2 是否都就绪
+     * 如果都就绪，再检查 SDK 初始化和骨架屏状态
+     */
+    private fun checkAllLayersReady(webViewId: String, serverId: String) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        val layer1Ready = state.layer1PageCommit.get()
+        val layer2Ready = state.layer2JsRaf.get()
+
+        Log.d(TAG, "checkAllLayersReady: webViewId=$webViewId, layer1=$layer1Ready, layer2=$layer2Ready")
+
+        if (layer1Ready && layer2Ready) {
+            // Layer1 + Layer2 都就绪，取消超时计时器
+            cancelVisualReadyTimeout(webViewId)
+            // 检查是否可以发送缓存的通知
+            if (state.sdkInitialized.get() && state.skeletonFadedOut.get()) {
+                sendPendingNotificationsIfReady(webViewId)
+            }
         }
+    }
+
+    /**
+     * 启动可视化就绪超时计时器
+     * 如果 Layer1/Layer2 在超时时间内未就绪，强制标记为就绪
+     */
+    private fun startVisualReadyTimeout(webViewId: String, serverId: String) {
+        val job = scope.launch {
+            kotlinx.coroutines.delay(VISUAL_READY_TIMEOUT_MS)
+            val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+            val layer1Ready = state.layer1PageCommit.get()
+            val layer2Ready = state.layer2JsRaf.get()
+
+            if (!layer1Ready || !layer2Ready) {
+                Log.w(TAG, "startVisualReadyTimeout: timeout after ${VISUAL_READY_TIMEOUT_MS}ms, " +
+                        "layer1=$layer1Ready, layer2=$layer2Ready, forcing ready")
+
+                // 强制标记未就绪的层
+                if (!layer1Ready) {
+                    state.layer1PageCommit.set(true)
+                }
+                if (!layer2Ready) {
+                    state.layer2JsRaf.set(true)
+                }
+
+                // 检查是否可以发送缓存的通知
+                if (state.sdkInitialized.get() && state.skeletonFadedOut.get()) {
+                    sendPendingNotificationsIfReady(webViewId)
+                }
+            }
+        }
+        webViewTimeoutJobs[webViewId] = job
+    }
+
+    /**
+     * 取消可视化就绪超时计时器
+     */
+    private fun cancelVisualReadyTimeout(webViewId: String) {
+        webViewTimeoutJobs.remove(webViewId)?.cancel()
     }
 
     /**
      * 标记 WebView SDK 初始化完成
-     * 若首帧也已绘制完成，则触发补发 tool result
+     * 若 Layer1 + Layer2 已就绪且骨架屏已淡出，则触发补发 tool result
      */
     private fun markSdkInitialized(webViewId: String, serverId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.sdkInitialized.compareAndSet(false, true)) return
-        Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, pageVisible=${state.pageVisible.get()}")
-        if (state.pageVisible.get()) {
-            sendPendingToolResultIfReady(webViewId)
+        Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, layer1=${state.layer1PageCommit.get()}, layer2=${state.layer2JsRaf.get()}, skeleton=${state.skeletonFadedOut.get()}")
+        val layer1Ready = state.layer1PageCommit.get()
+        val layer2Ready = state.layer2JsRaf.get()
+        if (layer1Ready && layer2Ready && state.skeletonFadedOut.get()) {
+            sendPendingNotificationsIfReady(webViewId)
         }
     }
 
     /**
-     * 双重条件满足后发送缓存的 tool result
+     * 标记骨架屏淡出完成
+     * 若 Layer1 + Layer2 已就绪且 SDK 已初始化，则触发补发 tool result
+     */
+    fun markSkeletonFadedOut(webViewId: String) {
+        val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
+        if (!state.skeletonFadedOut.compareAndSet(false, true)) return
+        Log.d(TAG, "markSkeletonFadedOut: webViewId=$webViewId, layer1=${state.layer1PageCommit.get()}, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}")
+        val layer1Ready = state.layer1PageCommit.get()
+        val layer2Ready = state.layer2JsRaf.get()
+        if (layer1Ready && layer2Ready && state.sdkInitialized.get()) {
+            sendPendingNotificationsIfReady(webViewId)
+        }
+    }
+
+    /**
+     * 三重条件满足后发送缓存的通知（toolInput + toolResult）
      * 只发送最后一个成功的结果，失败的结果不渲染
      *
-     * 注意：此处直接发送，不再使用 Choreographer 延迟。
-     * 因为 postVisualStateCallback 已经确保首帧上屏，
-     * 且补发场景没有灵动岛动画需要避让，再延迟会增加前端动画时间差。
+     * 关键：先补发 toolInput，紧接着补发 toolResult，两者间隔最小化。
+     * 这样前端在开始游戏的同时就收到初始状态，没有时间产生状态漂移。
      *
      * @param webViewId WebView ID，用于查找对应的 instanceId
      */
-    private fun sendPendingToolResultIfReady(webViewId: String) {
+    private fun sendPendingNotificationsIfReady(webViewId: String) {
         // 通过 webViewId 查找对应的 serverId
         val info = _activeWebViews.value.find { it.id == webViewId } ?: return
-        // 按 serverId 查找缓存（不包含 instanceId，因为缓存时的 instanceId 可能与 WebView 的 instanceId 不同）
-        val pending = pendingToolResults[info.serverId]
-        if (pending.isNullOrEmpty()) return
+        val serverId = info.serverId
 
-        val lastResult = pending.last()
-        val isError = lastResult["isError"] as? Boolean ?: false
+        // 先检查是否有缓存的 toolInput
+        val cachedInput = pendingToolInputs[serverId]
+        // 再检查是否有缓存的 toolResult
+        val pending = pendingToolResults[serverId]
 
-        if (isError) {
-            Log.d(TAG, "sendPendingToolResultIfReady: last result is error, not sending for serverId=${info.serverId}")
+        if (cachedInput == null && pending.isNullOrEmpty()) {
+            // 没有任何缓存需要补发
             return
         }
 
-        Log.d(TAG, "sendPendingToolResultIfReady: sending last successful result for serverId=${info.serverId}")
-        info.bridge.notifyToolResult(lastResult)
+        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for serverId=$serverId")
 
-        // 发送后清空缓存，避免下一个同 serverId 的 WebView 收到旧数据
-        pendingToolResults.remove(info.serverId)
+        // 1. 先发送缓存的 toolInput（如果有）
+        // 这样前端在收到初始状态前先有 start 信号，可以准备好游戏状态
+        if (cachedInput != null) {
+            info.bridge.notifyToolInput(cachedInput)
+            pendingToolInputs.remove(serverId)
+            Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for serverId=$serverId")
+        }
+
+        // 2. 紧接着发送缓存的 toolResult（如果有）
+        if (!pending.isNullOrEmpty()) {
+            val lastResult = pending.last()
+            val isError = lastResult["isError"] as? Boolean ?: false
+            if (!isError) {
+                info.bridge.notifyToolResult(lastResult)
+                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for serverId=$serverId")
+            } else {
+                Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for serverId=$serverId")
+            }
+            // 发送后清空缓存，避免下一个同 serverId 的 WebView 收到旧数据
+            pendingToolResults.remove(serverId)
+        }
     }
 }

@@ -4,6 +4,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.ShortTermMemoryStorage
 import com.example.chat.infra.storage.ChatDatabase
@@ -27,7 +28,8 @@ class DataManagementHelper(
     private val roleManager: RoleManager,
     private val ttsAudioRecorder: TTSAudioRecorder? = null,
     private val shortTermMemoryStorage: ShortTermMemoryStorage? = null,
-    private val slidingWindowMemory: SlidingWindowMemory? = null
+    private val slidingWindowMemory: SlidingWindowMemory? = null,
+    private val mcpManager: MCPManager? = null
 ) {
     /**
      * 显示清除聊天记录弹窗
@@ -163,10 +165,13 @@ class DataManagementHelper(
             confirmText = "清除"
         ) {
             activity.lifecycleScope.launch(Dispatchers.Main) {
+                val sessionId = item.session.id
                 // 删除数据库中的消息
-                messageDao.deleteMessagesBySession(item.session.id)
+                messageDao.deleteMessagesBySession(sessionId)
                 // 删除短期记忆文件
-                shortTermMemoryStorage?.deleteSessionFile(item.session.id)
+                shortTermMemoryStorage?.deleteSessionFile(sessionId)
+                // 清除 MCP Apps UI 缓存（清空所有缓存，防止缓存滞留）
+                mcpManager?.uiCache?.clear()
                 showToast("已清除与「${item.roleName}」的聊天记录")
             }
         }

@@ -233,6 +233,78 @@ object MCPAppsConfig {
                 window.__MCP_APPS_RUNTIME__ = true;
 
                 console.log('[MCP Apps] Runtime loaded');
+
+                // ===== 视觉就绪检测 =====
+                // 策略：DOMContentLoaded 后，等待两个 rAF（确保浏览器真正绘制了一帧）
+                // 第一个 rAF：浏览器计算布局
+                // 第二个 rAF：浏览器真正绘制到屏幕
+                function notifyVisuallyReady(source) {
+                    if (window.__MCP_APPS_VISUAL_READY__) return;
+                    window.__MCP_APPS_VISUAL_READY__ = true;
+
+                    var payload = JSON.stringify({
+                        jsonrpc: '2.0',
+                        method: 'ui/notifications/sandbox-resource-ready',
+                        params: {
+                            source: source,
+                            timestamp: Date.now(),
+                            documentHeight: document.documentElement.scrollHeight,
+                            documentWidth: document.documentElement.scrollWidth
+                        }
+                    });
+
+                    if (window.MCPAppsHost && window.MCPAppsHost.postMessage) {
+                        window.MCPAppsHost.postMessage(payload);
+                    }
+                    console.log('[MCP Apps] Visually ready, source=' + source);
+                }
+
+                function waitForFirstPaint(source) {
+                    // 双重 rAF 确保真正绘制
+                    requestAnimationFrame(function() {
+                        requestAnimationFrame(function() {
+                            notifyVisuallyReady(source);
+                        });
+                    });
+                }
+
+                // 1. 如果 DOM 已经加载完毕（脚本在 body 底部时）
+                if (document.readyState === 'complete' || document.readyState === 'interactive') {
+                    waitForFirstPaint('immediate');
+                } else {
+                    // 2. 等待 DOMContentLoaded
+                    document.addEventListener('DOMContentLoaded', function() {
+                        waitForFirstPaint('DOMContentLoaded');
+                    });
+                }
+
+                // 3. 监测动态内容变化（React/Vue 等 CSR 框架在 DOMContentLoaded 之后才渲染）
+                // 使用 MutationObserver 检测 body 下的第一次有效 DOM 变化
+                var mutationReady = false;
+                var observer = new MutationObserver(function(mutations) {
+                    if (mutationReady) return;
+                    var hasContent = mutations.some(function(m) {
+                        return m.addedNodes.length > 0 &&
+                               Array.from(m.addedNodes).some(function(n) {
+                                   // 忽略脚本/样式注入，只关心可见内容
+                                   return n.nodeType === 1 &&
+                                          !['SCRIPT','STYLE','META','LINK'].includes(n.tagName);
+                               });
+                    });
+                    if (hasContent) {
+                        mutationReady = true;
+                        observer.disconnect();
+                        waitForFirstPaint('mutation');
+                    }
+                });
+                observer.observe(document.body || document.documentElement, {
+                    childList: true, subtree: true
+                });
+
+                // 4. 兜底：5 秒超时强制上报（防止 App 永远不触发 mutation）
+                setTimeout(function() {
+                    notifyVisuallyReady('timeout-fallback');
+                }, 5000);
             })();
         """
     }
@@ -301,6 +373,9 @@ object MCPAppsConfig {
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                 -webkit-font-smoothing: antialiased;
                 width: 100%;
+                height: 100%;
+                /* 背景色填充整个 WebView 区域 */
+                background-color: #ffffff;
                 /* 允许内容溢出，确保弹窗/下拉菜单可见 */
                 overflow: auto;
             }

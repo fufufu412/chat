@@ -181,6 +181,10 @@ class MCPAppFloatingView(
 
     /**
      * 将 WebView 移出悬浮窗（还原给调用方）
+     *
+     * 重置悬浮期间的缩放状态变更：
+     * 1. 禁用缩放 + 重置缩放比例
+     * 2. CSS/viewport 的 JS 重置由 onWebViewRestored 统一执行（可配合骨架屏时机控制）
      */
     fun detachWebView(): WebView? {
         val wv = currentWebView

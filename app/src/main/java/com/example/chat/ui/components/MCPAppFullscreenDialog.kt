@@ -12,6 +12,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import android.view.animation.DecelerateInterpolator
+import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -39,7 +40,8 @@ class MCPAppFullscreenDialog(
     private val mcpAppsRenderer: MCPAppsRenderer,
     private val originalContainer: FrameLayout? = null,
     private val activity: Activity? = null,
-    private val onShowAnimationEnd: (() -> Unit)? = null
+    private val onShowAnimationEnd: (() -> Unit)? = null,
+    private val onWebViewDetached: ((WebView) -> Unit)? = null
 ) : Dialog(context, android.R.style.Theme_Material_Light_NoActionBar) {
 
     private var webViewContainer: FrameLayout? = null
@@ -374,6 +376,7 @@ class MCPAppFullscreenDialog(
      */
     private fun setupWebView() {
         if (originalContainer != null) {
+            // 优先尝试通过 Renderer 移动 WebView（标准路径）
             val moved = mcpAppsRenderer.moveWebViewToContainer(
                 serverId = serverId,
                 uiUri = uiUri,
@@ -381,15 +384,49 @@ class MCPAppFullscreenDialog(
                 newContainer = webViewContainer!!,
                 activity = activity,
                 onPageFinished = {
-                    // WebView 加载完成，隐藏骨架屏
                     hideSkeleton()
                 }
             )
             if (moved != null) {
                 Log.d(TAG, "WebView moved from card to fullscreen, instanceId=$instanceId")
-            } else {
-                createNewWebView()
+                return
             }
+
+            // moveWebViewToContainer 失败（WebView 可能 parent==null 或不在 activeWebViews）
+            // 尝试从 originalContainer 中直接取出 WebView 移到全屏容器
+            val existingWv = (0 until originalContainer!!.childCount)
+                .mapNotNull { originalContainer.getChildAt(it) as? WebView }
+                .firstOrNull()
+            if (existingWv != null) {
+                Log.d(TAG, "Moving WebView from originalContainer directly, instanceId=$instanceId")
+                originalContainer.removeView(existingWv)
+                existingWv.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                existingWv.alpha = 0f
+                webViewContainer!!.addView(existingWv)
+                existingWv.settings.apply {
+                    setSupportZoom(true)
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                }
+                // 记录为 MovedFromActive，确保退出时走还原流程
+                mcpAppsRenderer.markWebViewMovedToFullscreen(
+                    instanceId = instanceId,
+                    originalContainer = originalContainer
+                )
+                webViewContainer!!.post {
+                    mcpAppsRenderer.applyFullscreenLayoutWithAnimationPublic(existingWv, webViewContainer!!) {
+                        hideSkeleton()
+                    }
+                }
+                return
+            }
+
+            // originalContainer 中也没有 WebView，创建新的
+            Log.w(TAG, "No WebView found in originalContainer, creating new, instanceId=$instanceId")
+            createNewWebView()
         } else {
             createNewWebView()
         }
@@ -422,13 +459,13 @@ class MCPAppFullscreenDialog(
 
         Log.d(TAG, "Dismissing fullscreen dialog, instanceId=$instanceId")
 
-        // 1. 立即将 WebView 移回嵌入容器，在 Dialog 遮挡下完成布局恢复和淡入准备
-        //    这样用户看不到中间状态（尺寸突变、JS 重排等）
-        mcpAppsRenderer.cleanupFullscreen(activity)
+        // 从全屏容器分离 WebView（仅移出 + 重置缩放，不做 JS 重置/淡入）
+        // JS 重置和骨架屏过渡由 ViewHolder.onWebViewRestored 处理
+        val detachedWebView = mcpAppsRenderer.detachFullscreenWebView()
 
         val targetView = contentView
         if (targetView != null) {
-            // 2. 淡出动画
+            // 淡出动画
             targetView.post {
                 targetView.animate()
                     .alpha(0f)
@@ -440,6 +477,12 @@ class MCPAppFullscreenDialog(
                         contentView = null
                         headerView = null
                         super.dismiss()
+
+                        // Dialog 关闭后，通知 ViewHolder 还原 WebView
+                        // 走和悬浮窗还原一样的完整流程：骨架屏 → JS 重置 → 稳定检测 → 淡入
+                        if (detachedWebView != null) {
+                            onWebViewDetached?.invoke(detachedWebView)
+                        }
                     }
                     .start()
             }
@@ -450,6 +493,10 @@ class MCPAppFullscreenDialog(
             contentView = null
             headerView = null
             super.dismiss()
+
+            if (detachedWebView != null) {
+                onWebViewDetached?.invoke(detachedWebView)
+            }
         }
     }
 
@@ -465,7 +512,8 @@ class MCPAppFullscreenDialog(
             mcpAppsRenderer: MCPAppsRenderer,
             originalContainer: FrameLayout? = null,
             activity: Activity? = null,
-            onShowAnimationEnd: (() -> Unit)? = null
+            onShowAnimationEnd: (() -> Unit)? = null,
+            onWebViewDetached: ((WebView) -> Unit)? = null
         ): MCPAppFullscreenDialog {
             return MCPAppFullscreenDialog(
                 context = context,
@@ -476,7 +524,8 @@ class MCPAppFullscreenDialog(
                 mcpAppsRenderer = mcpAppsRenderer,
                 originalContainer = originalContainer,
                 activity = activity,
-                onShowAnimationEnd = onShowAnimationEnd
+                onShowAnimationEnd = onShowAnimationEnd,
+                onWebViewDetached = onWebViewDetached
             ).apply { show() }
         }
     }

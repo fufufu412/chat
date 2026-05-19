@@ -18,6 +18,7 @@ import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.infra.cache.ShortTermMemoryStorage
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.example.chat.ui.speaker.SpeakerRegistrationActivity
@@ -66,6 +67,9 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var slidingWindowMemory: SlidingWindowMemory
 
+    @Inject
+    lateinit var mcpManager: MCPManager
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
@@ -94,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun initHelpers() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
-        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder, shortTermMemoryStorage, slidingWindowMemory)
+        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder, shortTermMemoryStorage, slidingWindowMemory, mcpManager)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
     }
 

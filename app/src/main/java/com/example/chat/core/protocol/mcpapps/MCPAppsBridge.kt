@@ -27,7 +27,8 @@ class MCPAppsBridge(
     private val onOpenLink: (String) -> Unit,
     private val onUIMessage: (String, Map<String, Any?>?) -> Unit,
     private val onSizeChanged: ((Int, Int) -> Unit)? = null,
-    private val onInitialized: (() -> Unit)? = null
+    private val onInitialized: (() -> Unit)? = null,
+    private val onJsRafReady: ((String) -> Unit)? = null  // Layer2: JS Runtime 首帧就绪
 ) {
     companion object {
         private const val TAG = "MCPAppsBridge"
@@ -259,11 +260,21 @@ class MCPAppsBridge(
 
     /**
      * 处理 ui/notifications/sandbox-resource-ready 通知
-     * 沙箱资源就绪通知，无需响应
+     * Layer2：JS Runtime 首帧绘制完成通知
+     * SDK 发送的沙箱资源就绪通知，无需响应
      */
     private fun handleUINotificationsSandboxReady(request: MCPAppsRequest) {
-        Log.d(TAG, "UI notifications/sandbox-resource-ready received: ${request.params}")
-        // 这是一个通知，不需要发送响应
+        val params = request.params
+        val source = params?.get("source") as? String ?: "unknown"
+        val height = (params?.get("documentHeight") as? Number)?.toInt() ?: 0
+        val width = (params?.get("documentWidth") as? Number)?.toInt() ?: 0
+
+        Log.d(TAG, "UI notifications/sandbox-resource-ready received: source=$source, size=${width}x${height}")
+
+        // 通知 Layer2 就绪（JS Runtime 首帧已绘制）
+        mainHandler.post {
+            onJsRafReady?.invoke(source)
+        }
     }
 
     /**

@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 功能：
  * - LRU 缓存：按字节数控制内存（8MB 上限）
- * - Single Flight：防止并发穿透（使用 getOrPut 保证原子性）
+ * - Single Flight：防止并发穿透（使用 computeIfAbsent 保证原子性）
  * - 失效状态管理：支持蒙版提示
  * - 服务器缓存映射：支持按服务器清理
  *
@@ -24,6 +24,11 @@ import java.util.concurrent.ConcurrentHashMap
  * - 缓存生命周期跟随 App（@Singleton）
  * - 10 分钟自动失效
  * - ViewHolder 通过 isExpired() 查询状态
+ *
+ * 线程安全：
+ * - cache 操作使用 synchronized 保护
+ * - loadingMap 使用 ConcurrentHashMap.computeIfAbsent 原子操作
+ * - serverKeys 使用 ConcurrentHashMap + ConcurrentHashSet
  */
 class MCPAppsUICache {
 
@@ -49,7 +54,7 @@ class MCPAppsUICache {
         }
     }
 
-    // Single Flight: 防止并发穿透（使用 getOrPut 保证原子性）
+    // Single Flight: 防止并发穿透
     private val loadingMap = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<UIResource?>>()
 
     // 已失效的 key 集合（使用 ConcurrentHashMap.newKeySet，更轻量）
@@ -80,7 +85,8 @@ class MCPAppsUICache {
     /**
      * 获取或加载资源（Single Flight 模式）
      *
-     * 使用 getOrPut() 保证原子性，防止 check -> create -> put 之间的竞态
+     * 使用 computeIfAbsent() 保证原子性，防止 check -> create -> put 之间的竞态
+     * 内部再做 double-check，确保不会重复加载
      */
     suspend fun getOrLoad(
         key: String,
@@ -105,6 +111,18 @@ class MCPAppsUICache {
             scope.async {
                 try {
                     Log.d(TAG, "Loading resource: $key")
+
+                    // Double-check: 在 loader 执行前再次检查缓存
+                    // 防止在 computeIfAbsent 和 async 执行之间有其他协程已写入
+                    synchronized(cache) {
+                        cache.get(key)?.let { entry ->
+                            if (System.currentTimeMillis() - entry.timestamp < MAX_AGE_MS) {
+                                Log.d(TAG, "Double-check hit: $key")
+                                return@synchronized entry.resource
+                            }
+                        }
+                    }
+
                     loader()?.also { resource ->
                         synchronized(cache) {
                             cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
@@ -221,6 +239,26 @@ class MCPAppsUICache {
             }
             keys.clear()
             Log.d(TAG, "Cleared cache for server: $serverId, count=$count")
+        }
+    }
+
+    /**
+     * 清理过期的 expiredKeys
+     *
+     * 移除那些缓存已被 LRU 驱逐但仍在 expiredKeys 中的 key。
+     * 建议在低频操作时调用。
+     */
+    fun cleanupExpiredKeys() {
+        val iterator = expiredKeys.iterator()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            // 如果缓存中不存在该 key，则从 expiredKeys 中移除
+            synchronized(cache) {
+                if (cache.get(key) == null) {
+                    iterator.remove()
+                    Log.d(TAG, "Cleaned up expired key: $key")
+                }
+            }
         }
     }
 

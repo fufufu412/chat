@@ -55,6 +55,7 @@ class MCPAppMessageViewHolder(
     private var currentUiUri: String? = null
     private var currentMessageId: String? = null
     private var currentRenderer: MCPAppsRenderer? = null
+    private var currentWebViewId: String? = null  // 用于骨架屏淡出后通知 Renderer 补发 tool 通知
     private var isBound = false  // 防止回收后脏回调修改视图状态
     private var isCreatingWebView = false  // 防止并发创建 WebView
     private var skeletonTimeoutRunnable: Handler? = null  // 骨架框超时机制
@@ -80,6 +81,10 @@ class MCPAppMessageViewHolder(
                 binding.skeletonContainer.visibility = View.GONE
                 binding.webViewContainer.alpha = 1f
                 binding.webViewContainer.visibility = View.VISIBLE
+                // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
+                currentRenderer?.let { renderer ->
+                    currentWebViewId?.let { renderer.markSkeletonFadedOut(it) }
+                }
             } else {
                 android.util.Log.d("MCPAppMessageViewHolder", "bind: same message, WebView still loading, keep skeleton, instanceId=${message.id}")
                 // 骨架框已经在显示了，不需要重新启动动画和超时
@@ -104,7 +109,8 @@ class MCPAppMessageViewHolder(
                         instanceId = message.id,
                         mcpAppsRenderer = mcpAppsRenderer,
                         originalContainer = binding.webViewContainer,
-                        activity = binding.root.context.findActivity()
+                        activity = binding.root.context.findActivity(),
+                        onWebViewDetached = { wv -> onWebViewRestored(wv) }
                     )
                 }
             }
@@ -173,7 +179,8 @@ class MCPAppMessageViewHolder(
                     instanceId = message.id,
                     mcpAppsRenderer = mcpAppsRenderer,
                     originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity()
+                    activity = binding.root.context.findActivity(),
+                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
                 )
             }
             return
@@ -207,7 +214,8 @@ class MCPAppMessageViewHolder(
                     instanceId = message.id,
                     mcpAppsRenderer = mcpAppsRenderer,
                     originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity()
+                    activity = binding.root.context.findActivity(),
+                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
                 )
             }
             return
@@ -228,7 +236,8 @@ class MCPAppMessageViewHolder(
                 instanceId = message.id,
                 mcpAppsRenderer = mcpAppsRenderer,
                 originalContainer = binding.webViewContainer,
-                activity = binding.root.context.findActivity()
+                activity = binding.root.context.findActivity(),
+                onWebViewDetached = { wv -> onWebViewRestored(wv) }
             )
         }
 
@@ -368,6 +377,11 @@ class MCPAppMessageViewHolder(
                     binding.skeletonContainer.visibility = View.GONE
                     binding.webViewContainer.alpha = 1f
                     binding.webViewContainer.visibility = View.VISIBLE
+                    // 同步 WebView ID 并通知 Renderer 可以补发
+                    mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { info ->
+                        currentWebViewId = info.id
+                        mcpAppsRenderer.markSkeletonFadedOut(info.id)
+                    }
                     return
                 }
                 // WebView 还在加载中，保持骨架框可见
@@ -388,6 +402,10 @@ class MCPAppMessageViewHolder(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
+                // 同步 WebView ID
+                mcpAppsRenderer.findWebViewByInstance(instanceId)?.let {
+                    currentWebViewId = it.id
+                }
                 // 更新 onPageFinished 回调
                 mcpAppsRenderer.updateOnPageFinished(instanceId) {
                     cancelSkeletonTimeout()
@@ -400,6 +418,8 @@ class MCPAppMessageViewHolder(
                     binding.skeletonContainer.visibility = View.GONE
                     binding.webViewContainer.alpha = 1f
                     binding.webViewContainer.visibility = View.VISIBLE
+                    // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
+                    currentWebViewId?.let { mcpAppsRenderer.markSkeletonFadedOut(it) }
                 } else {
                     // WebView 还在加载中，显示骨架框
                     binding.skeletonContainer.visibility = View.VISIBLE
@@ -437,6 +457,7 @@ class MCPAppMessageViewHolder(
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             webView = existingWv
+            currentWebViewId = existingInfo.id
             // 更新 onPageFinished 回调，使其指向当前 ViewHolder
             mcpAppsRenderer.updateOnPageFinished(instanceId) {
                 cancelSkeletonTimeout()
@@ -448,6 +469,8 @@ class MCPAppMessageViewHolder(
                 binding.skeletonContainer.visibility = View.GONE
                 binding.webViewContainer.alpha = 1f
                 binding.webViewContainer.visibility = View.VISIBLE
+                // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
+                mcpAppsRenderer.markSkeletonFadedOut(existingInfo.id)
             } else {
                 // WebView 还在加载中，显示骨架框直到 onPageFinished 回调
                 binding.skeletonContainer.visibility = View.VISIBLE
@@ -463,7 +486,11 @@ class MCPAppMessageViewHolder(
         binding.skeletonContainer.visibility = View.VISIBLE
         startSkeletonAnimation()
         scheduleSkeletonTimeout()
-        binding.webViewContainer.visibility = View.GONE
+        // 关键：用 VISIBLE + alpha=0 而非 GONE
+        // GONE 不参与布局，MATCH_PARENT 高度无法正确计算
+        // VISIBLE + alpha=0 让容器参与布局但视觉上不可见
+        binding.webViewContainer.visibility = View.VISIBLE
+        binding.webViewContainer.alpha = 0f
         binding.errorContainer.visibility = View.GONE
         binding.expiredOverlay.visibility = View.GONE
 
@@ -479,6 +506,7 @@ class MCPAppMessageViewHolder(
             instanceId = instanceId
         )
         webView = info.webView
+        currentWebViewId = info.id
         isCreatingWebView = false
     }
 
@@ -515,12 +543,14 @@ class MCPAppMessageViewHolder(
             instanceId = instanceId
         )
         webView = info.webView
+        currentWebViewId = info.id
     }
 
     /**
      * 淡入淡出过渡动画：骨架屏淡出，WebView 淡入
+     * @param fadeInAfterSkeleton 骨架屏完全消失后再开始 WebView 淡入（还原场景需要）
      */
-    private fun crossfadeToWebView() {
+    private fun crossfadeToWebView(fadeInAfterSkeleton: Boolean = false) {
         // 防止 ViewHolder 已回收后脏回调修改视图状态
         if (!isBound) {
             android.util.Log.d("MCPAppMessageViewHolder", "crossfadeToWebView skipped: ViewHolder not bound (stale callback)")
@@ -530,6 +560,12 @@ class MCPAppMessageViewHolder(
         // 停止骨架屏动画
         stopSkeletonAnimation()
 
+        // 关键：在 WebView 开始可见时立即通知 Renderer 补发 tool 通知
+        // 这样前端在用户看到 UI 的同时收到初始状态，没有时间差
+        currentRenderer?.let { renderer ->
+            currentWebViewId?.let { renderer.markSkeletonFadedOut(it) }
+        }
+
         // 骨架屏淡出
         binding.skeletonContainer.animate()
             .alpha(0f)
@@ -537,16 +573,29 @@ class MCPAppMessageViewHolder(
             .withEndAction {
                 binding.skeletonContainer.visibility = View.GONE
                 binding.skeletonContainer.alpha = 1f
+                // 骨架屏消失后，开始 WebView 淡入
+                if (fadeInAfterSkeleton) {
+                    binding.webViewContainer.animate()
+                        .alpha(1f)
+                        .setDuration(300)
+                        .start()
+                }
             }
             .start()
 
         // WebView 淡入
-        binding.webViewContainer.alpha = 0f
-        binding.webViewContainer.visibility = View.VISIBLE
-        binding.webViewContainer.animate()
-            .alpha(1f)
-            .setDuration(200)
-            .start()
+        if (fadeInAfterSkeleton) {
+            // 还原场景：骨架屏先消失，WebView 再淡入
+            // 容器已经是 VISIBLE + alpha=0，不需要再设置
+        } else {
+            // 正常加载场景：骨架屏和 WebView 同时过渡
+            binding.webViewContainer.alpha = 0f
+            binding.webViewContainer.visibility = View.VISIBLE
+            binding.webViewContainer.animate()
+                .alpha(1f)
+                .setDuration(200)
+                .start()
+        }
     }
 
     /**
@@ -786,6 +835,7 @@ class MCPAppMessageViewHolder(
         // 只从容器移除，不销毁 WebView
         binding.webViewContainer.removeAllViews()
         webView = null
+        currentWebViewId = null
         currentServerId = null
         currentUiUri = null
         currentMessageId = null
@@ -798,6 +848,9 @@ class MCPAppMessageViewHolder(
      */
     fun onWebViewRestored(restoredWebView: WebView) {
         webView = restoredWebView
+        // 暂停 Renderer 的高度调整，防止稳定检测期间 layoutParams 变化导致 Y 坐标抖动
+        // 稳定检测完成后会 resumeHeightAdjust 恢复
+        currentRenderer?.pauseHeightAdjust(restoredWebView)
         // 立即隐藏悬浮化蒙版（骨架屏会接管过渡）
         binding.floatingOverlay.animate().cancel()
         binding.floatingOverlay.visibility = View.GONE
@@ -806,20 +859,67 @@ class MCPAppMessageViewHolder(
         binding.skeletonContainer.alpha = 1f
         binding.skeletonContainer.bringToFront()
         startSkeletonAnimation()
-        // WebView 容器先完全隐藏，避免内容从骨架屏下方露出
-        binding.webViewContainer.visibility = View.GONE
-        // 将 WebView 添加回容器（容器高度固定 300dp，无需两步布局）
+        // 关键：用 VISIBLE + alpha=0 而非 GONE
+        // GONE 不参与布局，center_vertical gravity 不会计算真实位置
+        // VISIBLE + alpha=0 让容器参与布局但视觉上不可见，gravity 和高度计算都是真实的
+        binding.webViewContainer.visibility = View.VISIBLE
+        binding.webViewContainer.alpha = 0f
+        // 将 WebView 添加回容器
         binding.webViewContainer.removeAllViews()
         binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
-        // WebView 布局完成后：骨架屏淡出 + WebView 淡入
-        restoredWebView.post {
-            stopSkeletonAnimation()
-            crossfadeToWebView()
+        // 关键：在 WebView 已添加到容器后重置缩放
+        // detachFullscreenWebView 中的 setInitialScale(100) 在 WebView 脱离容器时调用可能不生效
+        // 这里再次确保缩放重置，并强制触发布局重算
+        restoredWebView.setInitialScale(100)
+        restoredWebView.scaleX = 1f
+        restoredWebView.scaleY = 1f
+        restoredWebView.requestLayout()
+        // 统一执行 JS 重置（CSS + viewport + 强制重排）
+        restoredWebView.evaluateJavascript("""
+            (function() {
+                document.documentElement.style.cssText = '';
+                document.body.style.cssText = '';
+                window.scrollTo(0, 0);
+                var viewport = document.querySelector('meta[name=viewport]');
+                if (viewport) {
+                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                }
+                // 强制重排，让 WebView 按嵌入容器尺寸重新计算布局
+                void document.body.offsetHeight;
+            })();
+        """.trimIndent(), null)
+        // 等布局真正稳定后再淡出骨架屏
+        // 稳定条件：WebView 高度 + 容器 Y 坐标（center_vertical gravity 下高度变化会导致 Y 变化）
+        // 连续 3 次检测（间隔 50ms）都相同才认为稳定
+        val stableChecker = object : Runnable {
+            var lastWebViewHeight = -1
+            var lastContainerY = Int.MIN_VALUE
+            var stableCount = 0
+            override fun run() {
+                val h = restoredWebView.height
+                val y = binding.webViewContainer.y.toInt()
+                if (h == lastWebViewHeight && y == lastContainerY && h > 0) {
+                    stableCount++
+                    if (stableCount >= 3) {
+                        // 稳定检测完成，恢复高度调整（同时重置高度状态）
+                        currentRenderer?.resumeHeightAdjust(restoredWebView)
+                        crossfadeToWebView(fadeInAfterSkeleton = true)
+                        return
+                    }
+                } else {
+                    lastWebViewHeight = h
+                    lastContainerY = y
+                    stableCount = 0
+                }
+                restoredWebView.postDelayed(this, 50)
+            }
         }
-        android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window")
+        // 延迟 150ms 后开始检测，让 JS 重置 + 首次布局重排有时间执行
+        restoredWebView.postDelayed(stableChecker, 150)
+        android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window, waiting for layout stability")
     }
 
     /**
