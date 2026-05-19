@@ -58,7 +58,10 @@ object MCPAppsConfig {
             setSupportMultipleWindows(false)
 
             // 缓存设置
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            // 使用 LOAD_DEFAULT 允许 WebView 使用 HTTP 缓存
+            // 内嵌资源通过 loadDataWithBaseURL 加载，不受 HTTP 缓存影响
+            // 外部 CDN 资源（如 React、Tailwind）可以缓存，减少网络请求
+            cacheMode = WebSettings.LOAD_DEFAULT
 
             // 混合内容模式
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW

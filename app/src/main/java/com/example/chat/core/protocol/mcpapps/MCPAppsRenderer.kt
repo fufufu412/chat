@@ -178,13 +178,14 @@ class MCPAppsRenderer(
 
         val webViewId = UUID.randomUUID().toString()
 
-        val webView = WebView(context).apply {
+        // 从预热池获取 WebView（跳过 V8 初始化延迟）
+        val webView = MCPAppsWebViewPool.acquire(context).apply {
             // 设置高度为 MATCH_PARENT，让 WebView 填满容器（300dp）
             // 这样 HTML 背景色能覆盖整个区域，避免内容不足时出现上下白边框
             layoutParams = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT)
             // 设置 WebView 背景色为白色，填充空白区域
             setBackgroundColor(android.graphics.Color.WHITE)
-            Log.d(TAG, "WebView created with MATCH_PARENT height to fill container")
+            Log.d(TAG, "WebView acquired from pool with MATCH_PARENT height to fill container")
         }
 
         // R-08: 传递 webViewId 给 setupWebView
@@ -254,7 +255,8 @@ class MCPAppsRenderer(
         val fullscreenWebViewId = UUID.randomUUID().toString()
         val effectiveInstanceId = instanceId ?: allocateInstanceId(serverId)
 
-        val webView = WebView(context).apply {
+        // 从预热池获取 WebView（跳过 V8 初始化延迟）
+        val webView = MCPAppsWebViewPool.acquire(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -893,7 +895,7 @@ class MCPAppsRenderer(
     /**
      * 销毁单个 WebView
      * 简化流程：省略 evaluateJavascript teardown（WebView.destroy() 本身会清理 JS 环境），
-     * 直接同步销毁，消除 100ms 延迟，从 ~110ms 降到 ~5ms
+     * 尝试归还到预热池，池满时才销毁
      */
     private fun destroyWebView(info: WebViewInfo) {
         // 清理就绪状态，避免内存泄漏
@@ -907,10 +909,10 @@ class MCPAppsRenderer(
             info.webView.apply {
                 stopLoading()
                 removeJavascriptInterface("MCPAppsHost")
-                loadUrl("about:blank")
                 // 从父容器移除
                 (parent as? FrameLayout)?.removeView(this)
-                destroy()
+                // 归还到预热池（池满时自动销毁）
+                MCPAppsWebViewPool.release(this)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Error destroying WebView: ${info.id}", e)

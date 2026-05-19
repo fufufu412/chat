@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.mcpapps.MCPAppsWebViewPool
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.notification.NotificationHelper
@@ -83,6 +84,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     override fun onCreate() {
         super.onCreate()
         appContext = this
+
+        // 预热 WebView 池，减少首次加载延迟
+        MCPAppsWebViewPool.warmUp(this)
+
         // Create notification channels
         NotificationHelper.createNotificationChannels(this)
         // Start background service for persistent operation
