@@ -42,6 +42,7 @@ class PromptRuntime @Inject constructor(
         const val CHAT_EXAMPLES = "chat_examples"
         const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
         const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
+        const val CHAT_TOOL_CONTEXT = "chat_tool_context"
 
         // 静态子模板（不依赖动态变量，可跨会话缓存）
         val STATIC_TEMPLATES = setOf(
@@ -336,13 +337,21 @@ class PromptRuntime @Inject constructor(
             }
         }
 
-        // 5. 渲染对话示例部分
+        // 5. 渲染工具执行记录部分（可选）
+        if (context.hasToolRecords()) {
+            val toolResult = render(CHAT_TOOL_CONTEXT, context.toToolContextMap())
+            if (toolResult.success) {
+                sections["toolContextSection"] = toolResult.result
+            }
+        }
+
+        // 6. 渲染对话示例部分
         val examplesResult = render(CHAT_EXAMPLES, context.toExamplesContext())
         if (examplesResult.success) {
             sections["examplesSection"] = examplesResult.result
         }
 
-        // 6. 渲染代词语义说明部分（静态缓存）
+        // 7. 渲染代词语义说明部分（静态缓存）
         val pronounResult = render(CHAT_PRONOUN_GUIDANCE, context.toPronounContext())
         if (pronounResult.success) {
             sections["pronounGuidanceSection"] = pronounResult.result
@@ -350,7 +359,7 @@ class PromptRuntime @Inject constructor(
             errors.addAll(pronounResult.errors)
         }
 
-        // 7. 渲染对话风格指导部分（静态缓存）
+        // 8. 渲染对话风格指导部分（静态缓存）
         val styleResult = render(CHAT_STYLE_GUIDANCE, emptyMap())
         if (styleResult.success) {
             sections["styleGuidanceSection"] = styleResult.result
@@ -405,13 +414,18 @@ data class ChatPromptContext(
     val memoryFragments: List<String> = emptyList(),
 
     // 示例
-    val examples: List<Map<String, String>> = emptyList()
+    val examples: List<Map<String, String>> = emptyList(),
+
+    // 工具执行记录（经去冗余过滤后的有效记录）
+    val toolRecords: List<Map<String, String>> = emptyList()
 ) {
     fun hasBehaviorParams(): Boolean {
         return isCold || isWarm || isMelancholy || isProtective || isPlayful || hasEmotionRecovered
     }
 
     fun hasMemory(): Boolean = memoryFragments.isNotEmpty()
+
+    fun hasToolRecords(): Boolean = toolRecords.isNotEmpty()
 
     fun toLocationTimeContext(): Map<String, Any> = mapOf(
         "currentTime" to currentTime,
@@ -440,6 +454,11 @@ data class ChatPromptContext(
     fun toMemoryContext(): Map<String, Any> = mapOf(
         "hasMemory" to hasMemory(),
         "memoryFragments" to memoryFragments
+    )
+
+    fun toToolContextMap(): Map<String, Any> = mapOf(
+        "hasToolRecords" to hasToolRecords(),
+        "toolRecords" to toolRecords
     )
 
     fun toExamplesContext(): Map<String, Any> = mapOf(
