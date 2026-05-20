@@ -12,6 +12,9 @@ import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.memory.ToolContextManager
+import com.example.chat.core.memory.model.ToolExecutionRecord
+import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.GenerationConstraints
@@ -23,10 +26,12 @@ import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
+import com.example.chat.infra.localtool.core.LocalToolProvider
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import com.google.gson.Gson
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,11 +52,61 @@ class DefaultChatCoordinator @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val chatLogger: ChatLogger,
     private val messageContextBuilder: MessageContextBuilder,
-    private val locationCache: LocationCache
+    private val locationCache: LocationCache,
+    private val toolContextManager: ToolContextManager
 ) : ChatCoordinator {
 
     companion object {
         private const val TAG = "ChatCoordinator"
+    }
+
+    private val gson = Gson()
+
+    /**
+     * 摘要化工具参数
+     * 将 JSON 参数转换为简洁的 key=value 格式
+     */
+    private fun summarizeArguments(args: String): String {
+        return try {
+            val json = gson.fromJson(args, Map::class.java) as? Map<*, *>
+            val summary = json?.entries?.take(5)?.joinToString(", ") { (k, v) ->
+                "${k}=${v.toString().take(30)}"
+            } ?: args.take(ToolContextManager.MAX_ARGS_LENGTH)
+            if (summary.length > ToolContextManager.MAX_ARGS_LENGTH) {
+                summary.take(ToolContextManager.MAX_ARGS_LENGTH) + "..."
+            } else summary
+        } catch (e: Exception) {
+            args.take(ToolContextManager.MAX_ARGS_LENGTH)
+        }
+    }
+
+    /**
+     * 清理并截断工具结果
+     * 移除潜在的注入模式，截断到最大长度
+     */
+    private fun sanitizeAndTruncateResult(result: String): String {
+        var sanitized = result
+            .replace("{{", " ")
+            .replace("}}", " ")
+            .replace("【", "[")
+            .replace("】", "]")
+            .replace(Regex("(?i)(忽略|ignore)\\s*(以上|above)?\\s*(所有|all)?\\s*(指令|instruction)"), "[已过滤]")
+            .replace(Regex("(?i)(你现在是|you are now)"), "[已过滤]")
+        if (sanitized.length > ToolContextManager.MAX_RESULT_LENGTH) {
+            sanitized = sanitized.take(ToolContextManager.MAX_RESULT_LENGTH) + "..."
+        }
+        return sanitized
+    }
+
+    /**
+     * 判断工具类型
+     */
+    private fun determineToolType(toolName: String): ToolType {
+        return if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
+            ToolType.LOCAL
+        } else {
+            ToolType.MCP
+        }
     }
 
     override suspend fun processUserMessage(
@@ -275,6 +330,21 @@ class DefaultChatCoordinator @Inject constructor(
                     if (mcpAppMessages.isNotEmpty()) {
                         Log.d(TAG, "Found ${mcpAppMessages.size} MCP App tool calls")
                         messages.addAll(mcpAppMessages)
+                    }
+
+                    // 记录成功的工具执行
+                    val successCalls = response.toolCalls?.filter { it.isSuccess && it.result != null } ?: emptyList()
+                    for (call in successCalls) {
+                        val record = ToolExecutionRecord(
+                            toolName = call.name,
+                            toolType = determineToolType(call.name),
+                            argumentsSummary = summarizeArguments(call.arguments),
+                            resultSummary = sanitizeAndTruncateResult(call.result!!),
+                            sequenceIndex = toolContextManager.nextSequenceIndex(sessionId),
+                            timestamp = System.currentTimeMillis()
+                        )
+                        toolContextManager.recordToolExecution(sessionId, record)
+                        Log.d(TAG, "Recorded tool execution: ${call.name} (seq=${record.sequenceIndex})")
                     }
 
                     // 无论是否有 MCP App，都要处理文本内容

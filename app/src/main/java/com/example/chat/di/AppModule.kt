@@ -543,12 +543,13 @@ object AppModule {
         slidingWindowMemory: SlidingWindowMemory,
         chatLogger: ChatLogger,
         messageContextBuilder: MessageContextBuilder,
-        locationCache: LocationCache
+        locationCache: LocationCache,
+        toolContextManager: com.example.chat.core.memory.ToolContextManager
     ): ChatCoordinator = DefaultChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
-        messageContextBuilder, locationCache
+        messageContextBuilder, locationCache, toolContextManager
     )
 
     // ==================== 新架构组件 ====================
