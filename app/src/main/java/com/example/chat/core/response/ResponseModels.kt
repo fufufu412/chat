@@ -128,7 +128,8 @@ data class ResponseToolCall(
     val id: String,
     val name: String,
     val arguments: String,
-    val result: String? = null  // Tool execution result, set after invoking the tool
+    val result: String? = null,  // Tool execution result, set after invoking the tool
+    val isSuccess: Boolean = true  // Execution success flag, set by tool execution layer
 )
 
 /**
