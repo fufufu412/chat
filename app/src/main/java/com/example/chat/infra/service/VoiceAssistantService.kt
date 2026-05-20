@@ -449,7 +449,7 @@ class VoiceAssistantService : Service() {
             // 静默通知 - 不显示状态栏图标
             NotificationCompat.Builder(this, CHANNEL_ID_SILENT)
                 .setContentTitle("语音助手")
-                .setSmallIcon(R.drawable.ic_mic)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -460,7 +460,7 @@ class VoiceAssistantService : Service() {
             NotificationCompat.Builder(this, CHANNEL_ID_VISIBLE)
                 .setContentTitle("语音助手已开启")
                 .setContentText("说出唤醒词即可开始对话")
-                .setSmallIcon(R.drawable.ic_mic)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

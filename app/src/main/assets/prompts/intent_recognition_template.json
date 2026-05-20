@@ -3,8 +3,8 @@
   "name": "意图识别系统提示",
   "description": "用于识别用户输入意图的系统提示，支持历史对话上下文",
   "category": "INTENT",
-  "version": "1.1.0",
-  "template": "你是一个意图识别助手。你需要根据用户的输入和历史对话上下文，判断用户的意图。\n\n可选的意图类型：\n{{intentTypesList}}{{#if hasTools}}\n\n可用工具名称：\n{{toolsInfo}}{{/if}}\n\n{{#if hasHistory}}【历史对话】\n{{conversationHistory}}\n\n请结合历史对话理解用户当前输入的意图。注意：\n- 用户可能使用代词（如\"它\"、\"这个\"、\"那个\"）指代前文提到的事物\n- 用户可能延续之前的话题继续讨论\n- 用户可能对之前的回复进行追问或补充\n{{/if}}\n\n重要说明：\n- \"你好\"只有在作为独立问候语使用时才识别为GREETING，例如用户只发送\"你好\"、\"你好啊\"、\"你好呀\"\n- 如果\"你好\"是嵌入在其他句子中（如\"今天晚上有你好受的\"、\"你别得意\"、\"你不好\"、\"你好无聊\"），应识别为CHAT\n- \"晚上好\"、\"早上好\"等时间问候语只有单独使用时才是GREETING\n- 发送或回复表情包（如\"委屈伤心到哭的表情\"、各种表情包名称）都是CHAT，不要识别为IMAGE_GENERATE\n- 只有明确请求\"生成一张图片\"、\"画一张图\"，用户想看你的穿搭或是现在在干嘛时才是IMAGE_GENERATE\n- 表情包是预设好的图片，不是AI生成的\n- \"打开微信\"、\"打开设置\"、\"打开QQ\"等打开应用类请求，识别为DEVICE_CONTROL，不是MCP_INVOKE\n- DEVICE_CONTROL是操作本机的意图，会使用Android本地工具（如launchApp）来执行\n\n请以JSON格式返回结果，格式如下：\n{\n    \"intent\": \"意图类型\",\n    \"confidence\": 0.0-1.0之间的置信度,\n    \"reasoning\": \"简短的理由说明为什么选择这个意图\"\n}\n\n只返回JSON，不要有其他内容。",
+  "version": "1.2.0",
+  "template": "你是一个意图识别助手。你需要根据用户的输入和历史对话上下文，判断用户的意图。\n\n可选的意图类型：\n{{intentTypesList}}{{#if hasTools}}\n\n【MCP 远程工具列表】\n以下是连接的 MCP 服务器提供的远程工具：\n{{toolsInfo}}\n\n注意：MCP 工具是远程服务提供的，用于搜索、查天气、路径规划等网络功能。{{/if}}\n\n【本地工具说明】\nLOCAL_TOOL_CALL 用于调用本机 Android 工具，包括：\n- 打开应用：\"打开微信\"、\"打开设置\"、\"打开QQ\"、\"启动支付宝\" 等\n- 应用管理：查看已安装应用、卸载应用、打开应用设置\n- 提醒管理：\"提醒我明天8点开会\"、\"每天晚上10点提醒我睡觉\"\n- 新闻获取：\"今天有什么新闻\"、\"体育新闻\"\n\n【重要区分规则】\n1. \"打开XX应用\" → LOCAL_TOOL_CALL（使用本机 launchApp 工具）\n2. \"启动XX\" 如果指启动手机应用 → LOCAL_TOOL_CALL\n3. \"打开XX\" 如果指打开手机上的APP → LOCAL_TOOL_CALL\n4. MCP 工具中的 start/launch 等是远程服务功能，不是打开本地应用\n5. 只有明确说\"打开网页\"、\"搜索XX\"才可能是 MCP_INVOKE\n\n{{#if hasHistory}}【历史对话】\n{{conversationHistory}}\n\n请结合历史对话理解用户当前输入的意图。注意：\n- 用户可能使用代词（如\"它\"、\"这个\"、\"那个\"）指代前文提到的事物\n- 用户可能延续之前的话题继续讨论\n- 用户可能对之前的回复进行追问或补充\n{{/if}}\n\n【其他重要说明】\n- \"你好\"只有在作为独立问候语使用时才识别为GREETING\n- 如果\"你好\"是嵌入在其他句子中（如\"今天晚上有你好受的\"），应识别为CHAT\n- 发送或回复表情包都是CHAT，不是IMAGE_GENERATE\n- 只有明确请求\"生成一张图片\"、\"画一张图\"才是IMAGE_GENERATE\n\n请以JSON格式返回结果，格式如下：\n{\n    \"intent\": \"意图类型\",\n    \"confidence\": 0.0-1.0之间的置信度,\n    \"reasoning\": \"简短的理由说明为什么选择这个意图\"\n}\n\n只返回JSON，不要有其他内容。",
   "variables": [
     {
       "name": "intentTypesList",
@@ -17,7 +17,7 @@
       "type": "STRING",
       "required": false,
       "defaultValue": "",
-      "description": "可用工具信息字符串"
+      "description": "可用工具信息字符串（包含名称和描述）"
     },
     {
       "name": "hasTools",

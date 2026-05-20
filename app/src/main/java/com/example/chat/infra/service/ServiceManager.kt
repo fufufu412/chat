@@ -1,10 +1,7 @@
 package com.example.chat.infra.service
 
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import android.util.Log
-import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.scheduler.TaskScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -12,7 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,14 +39,6 @@ class ServiceManager @Inject constructor(
     fun stopService() {
         Log.d(TAG, "Stopping background service")
         ChatBackgroundService.stop(context)
-    }
-
-    /**
-     * Send HTTP request via the background service
-     */
-    fun sendHttpRequest(url: String, method: String = "GET", body: String? = null) {
-        Log.d(TAG, "Sending HTTP request via service: $method $url")
-        ChatBackgroundService.sendHttpRequest(context, url, method, body)
     }
 
     /**

@@ -92,6 +92,8 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         NotificationHelper.createNotificationChannels(this)
         // Start background service for persistent operation
         _serviceManager.startService()
+        // Start fitness notification service
+        _serviceManager.startFitnessService()
         // Schedule all pending tasks
         _serviceManager.scheduleAllTasks()
         // Schedule daily AI itinerary generation at 6:00 AM only if enabled

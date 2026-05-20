@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">miku</string>
+    <string name="app_name">SLoc</string>
     <string name="fullscreen">全屏</string>
     <string name="retry">重试</string>
     <string name="cache_expired">缓存已失效</string>

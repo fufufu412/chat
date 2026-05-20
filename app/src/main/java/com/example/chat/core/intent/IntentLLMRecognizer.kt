@@ -119,6 +119,7 @@ class IntentLLMRecognizer @Inject constructor(
 
     /**
      * Build available tools list from MCP servers (name only for intent recognition)
+     * 包含工具描述，帮助 LLM 区分 MCP 工具和本地工具的用途
      */
     private fun buildToolsInfo(): String {
         val servers = mcpManager.servers.value
@@ -128,7 +129,9 @@ class IntentLLMRecognizer @Inject constructor(
         servers.filter { it.enabled && it.tools.isNotEmpty() }.forEach { server ->
             toolsInfo.appendLine("【${server.name}】")
             server.tools.forEach { tool ->
-                toolsInfo.appendLine("  - ${tool.name}")
+                // 包含工具名称和描述，帮助 LLM 理解工具用途
+                val description = tool.description?.take(100) ?: "无描述"
+                toolsInfo.appendLine("  - ${tool.name}: $description")
             }
             toolsInfo.appendLine()
         }
@@ -262,13 +265,21 @@ class IntentLLMRecognizer @Inject constructor(
     private fun getIntentDescription(intent: IntentType): String {
         return when (intent) {
             IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如“委屈伤心到哭的表情”）或回复表情包都归类为CHAT"
-            IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如「生成一张图片」、「画一张图」、「帮我画」）；2) 想看对方的样子/状态/穿搭/环境等（如「看看你」、「你长什么样」、「你在干嘛」、「给我看看你的新衣服」）；3) 情感表达需要配图（如「想你了，给我看看你」）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如「给你看我的XX」）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
+
+            IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如“生成一张图片”、“画一张图”、“帮我画”）；2) 想看对方的样子/状态/穿搭/环境等（如“看看你”、“你长什么样”、“你在干嘛”、“给我看看你的新衣服”）；3) 情感表达需要配图（如“想你了，给我看看你”）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如“给你看我的XX”）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
+
             IntentType.VOICE_INPUT -> "语音相关输入"
+
             IntentType.SYSTEM_COMMAND -> "系统命令或设置请求"
-            IntentType.MCP_INVOKE -> "调用MCP工具，如搜索、查天气、路径规划，打开网页等，具体参考提供给你的tool列表"
+
+            IntentType.MCP_INVOKE -> "调用 MCP 远程工具，如网络搜索、查天气、路径规划、打开网页链接等。注意：MCP 工具是远程服务提供的，不是本机应用操作"
+
             IntentType.ROLE_SWITCH -> "切换角色"
+
             IntentType.MODEL_SWITCH -> "切换模型"
-            IntentType.LOCAL_TOOL_CALL -> "本地工具调用，包括：1) 应用操作：打开应用（如'打开微信'、'打开设置'）、打开应用设置、查看已安装应用、卸载应用等；2) 提醒管理：创建提醒（如'提醒我明天早上8点开会'、'每天晚上10点提醒我睡觉'、'每隔30分钟提醒我休息'）、取消提醒等；3) 新闻获取：获取最新新闻（如'今天有什么新闻'、'体育新闻'、'科技资讯'）"
+
+            IntentType.LOCAL_TOOL_CALL -> "调用本机 Android 工具。包括：1) 打开应用（如“打开微信”、“打开设置”、“启动支付宝”）；2) 应用管理（查看已安装应用、卸载应用、打开应用设置）；3) 提醒管理（创建/取消提醒）；4) 新闻获取。重要：“打开XX应用”一定是 LOCAL_TOOL_CALL，不是 MCP_INVOKE"
+
             IntentType.UNKNOWN -> "未知"
         }
     }

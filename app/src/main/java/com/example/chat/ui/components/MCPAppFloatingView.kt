@@ -170,12 +170,19 @@ class MCPAppFloatingView(
             displayZoomControls = false  // 隐藏缩放按钮，只保留手势
         }
 
-        webViewContainer.removeAllViews()
-        webViewContainer.addView(webView, FrameLayout.LayoutParams(
+        // 重置 WebView 布局参数，确保使用 MATCH_PARENT
+        // WebView 从消息气泡移入时可能保留了固定高度，需要强制重置
+        webView.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+        )
+
+        webViewContainer.removeAllViews()
+        webViewContainer.addView(webView)
         currentWebView = webView
+
+        // 强制 WebView 重新测量，确保跟随悬浮窗尺寸
+        webView.requestLayout()
 
         // 提取 WebView 内容的背景色并应用到悬浮窗
         syncBackgroundColorFromWebView()
@@ -385,6 +392,16 @@ class MCPAppFloatingView(
                         lp.width = newW
                         lp.height = newH
                         requestLayout()
+
+                        // 强制 WebView 重新测量，确保跟随悬浮窗尺寸变化
+                        // WebView 可能因为之前的测量缓存而不会自动调整
+                        currentWebView?.let { wv ->
+                            wv.layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                            wv.requestLayout()
+                        }
                     }
                     return true
                 }

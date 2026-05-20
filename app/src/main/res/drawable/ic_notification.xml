@@ -4,7 +4,15 @@
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="#FFFFFF">
+    <!-- 聊天气泡形状 - 符合聊天应用特性 -->
     <path
         android:fillColor="@android:color/white"
-        android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,5c1.66,0 3,1.34 3,3s-1.34,3 -3,3 -3,-1.34 -3,-3 1.34,-3 3,-3zM12,19.2c-2.5,0 -4.71,-1.28 -6,-3.22 0.03,-1.99 4,-3.08 6,-3.08 1.99,0 5.97,1.09 6,3.08 -1.29,1.94 -3.5,3.22 -6,3.22z"/>
+        android:pathData="M20,2H4C2.9,2 2,2.9 2,4V22L6,18H20C21.1,18 22,17.1 22,16V4C22,2.9 21.1,2 20,2ZM20,16H6L4,18V4H20V16Z" />
+    <!-- 气泡内的两条横线表示消息 -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M6,7H18V9H6V7Z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M6,10H14V12H6V10Z" />
 </vector>

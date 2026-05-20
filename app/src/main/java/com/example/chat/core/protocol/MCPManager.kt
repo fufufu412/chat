@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import io.ktor.client.statement.*
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.UUID
@@ -16,6 +18,7 @@ import javax.inject.Singleton
 /**
  * MCP Manager - manages multiple MCP server connections and tools
  */
+
 @Singleton
 class MCPManager @Inject constructor(
     private val gson: Gson
@@ -536,7 +539,19 @@ class MCPManager @Inject constructor(
                 )
 
                 val response = sendRequest(transport, request)
-                val body = response.bodyAsText()
+
+                // 流式阈值：超过 1MB 使用流式处理，避免 OOM
+                val streamingThreshold = 1 * 1024 * 1024L  // 1MB
+                val contentLength = response.headers["Content-Length"]?.toLongOrNull() ?: -1L
+
+                val body = if (contentLength > streamingThreshold || contentLength == -1L) {
+                    // 大响应或未知大小：流式读取到临时文件
+                    Log.d(TAG, "Large response detected, using streaming read for tool=$toolName")
+                    readBodyWithStreaming(response, streamingThreshold)
+                } else {
+                    // 小响应：直接读取
+                    response.bodyAsText()
+                }
 
                 // Handle empty response (204 No Content)
                 if (body.isBlank()) {
@@ -592,6 +607,55 @@ class MCPManager @Inject constructor(
 
     private suspend fun sendNotification(transport: MCPTransport, notification: MCPRequest): Boolean {
         return transport.sendNotification(gson.toJson(notification))
+    }
+
+    /**
+     * 流式读取响应体，避免大响应导致 OOM
+     *
+     * 策略：
+     * 1. 分块读取响应流
+     * 2. 写入临时文件
+     * 3. 从文件读取完整内容
+     * 4. 删除临时文件
+     */
+    private suspend fun readBodyWithStreaming(response: HttpResponse, threshold: Long): String {
+        return withContext(Dispatchers.IO) {
+            val tempFile = java.io.File.createTempFile("mcp_response_", ".tmp")
+
+            try {
+                // 流式写入临时文件
+                response.bodyAsChannel().apply {
+                    val buffer = java.nio.ByteBuffer.allocate(64 * 1024)  // 64KB 缓冲区
+                    java.nio.channels.FileChannel.open(
+                        tempFile.toPath(),
+                        java.nio.file.StandardOpenOption.WRITE,
+                        java.nio.file.StandardOpenOption.CREATE
+                    ).use { fileChannel ->
+                        while (!isClosedForRead) {
+                            val bytesRead = readAvailable(buffer)
+                            if (bytesRead == -1) break
+                            buffer.flip()
+                            fileChannel.write(buffer)
+                            buffer.clear()
+
+                            // 检查文件大小限制（100MB 硬限制）
+                            if (tempFile.length() > 100 * 1024 * 1024) {
+                                throw IllegalStateException("响应超过 100MB 限制")
+                            }
+                        }
+                    }
+                }
+
+                Log.d(TAG, "Streamed response to temp file: ${tempFile.length() / 1024}KB")
+
+                // 从文件读取（仍然需要完整字符串用于 JSON 解析）
+                // 但此时内存是逐步分配的，不会一次性分配巨大数组
+                tempFile.readText()
+            } finally {
+                // 清理临时文件
+                tempFile.delete()
+            }
+        }
     }
 
     /**

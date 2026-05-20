@@ -105,7 +105,7 @@ object NotificationHelper {
         val spannedContent = linkifyUrls(content, context)
 
         val notification = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
-            .setSmallIcon(R.drawable.ic_bot)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("【$roleName】$title")
             .setContentText(spannedContent)
             .setStyle(NotificationCompat.BigTextStyle().bigText(spannedContent))
@@ -192,7 +192,7 @@ object NotificationHelper {
         val spannedContent = linkifyUrls(content, context)
 
         val builder = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
-            .setSmallIcon(R.drawable.ic_bot)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("【$roleName】$title")
             .setContentText(spannedContent)
             .setStyle(NotificationCompat.BigTextStyle().bigText(spannedContent))
@@ -243,7 +243,7 @@ object NotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_TASK_ALERTS)
-            .setSmallIcon(R.drawable.ic_bot)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(content)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -277,7 +277,7 @@ object NotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_TASK_RESULTS)
-            .setSmallIcon(R.drawable.ic_bot)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))

@@ -36,10 +36,9 @@ import javax.inject.Singleton
  * 确保任务在 Activity 进入后台时不会被取消。
  *
  * 适用场景：
- * - 意图识别
- * - 情感分析
- * - LLM 响应生成
- * - MCP 工具调用
+ * - 消息处理
+ * - Bot 响应处理
+ * - 消息保存
  */
 @Singleton
 class BackgroundTaskExecutor @Inject constructor(
@@ -51,29 +50,6 @@ class BackgroundTaskExecutor @Inject constructor(
 
     // 使用 SupervisorJob 确保子任务失败不会影响其他任务
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /**
-     * 在后台执行消息处理任务
-     * 即使 Activity 进入后台，任务也会继续执行
-     *
-     * @param task 任务描述（用于日志）
-     * @param block 要执行的挂起函数
-     * @return Job 可用于取消任务
-     */
-    fun <T> executeInBackground(
-        task: String,
-        block: suspend () -> T
-    ): Job {
-        return backgroundScope.launch {
-            try {
-                Log.d(TAG, "Starting background task: $task")
-                block()
-                Log.d(TAG, "Completed background task: $task")
-            } catch (e: Exception) {
-                Log.e(TAG, "Background task failed: $task", e)
-            }
-        }
-    }
 
     /**
      * 在后台执行消息处理并显示授权对话框（如果需要）
@@ -250,14 +226,5 @@ class BackgroundTaskExecutor @Inject constructor(
                 Log.e(TAG, "Failed to save message in background", e)
             }
         }
-    }
-
-    /**
-     * 清理资源
-     * 通常在应用退出时调用
-     */
-    fun cleanup() {
-        backgroundScope.cancel()
-        Log.d(TAG, "BackgroundTaskExecutor cleaned up")
     }
 }

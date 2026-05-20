@@ -414,7 +414,7 @@ class ScreenCaptureService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("屏幕共享中")
             .setContentText("点击截取屏幕")
-            .setSmallIcon(R.drawable.ic_screenshot)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

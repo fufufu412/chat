@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/icon"/>
+    <!-- 白色背景 -->
+    <item android:drawable="@color/white"/>
+    <!-- 图标（居中显示，不使用圆形约束） -->
+    <item
+        android:width="200dp"
+        android:height="200dp"
+        android:gravity="center">
+        <bitmap
+            android:src="@drawable/bck"
+            android:gravity="fill_horizontal|fill_vertical" />
+    </item>
 </layer-list>

@@ -16,8 +16,8 @@ import com.example.chat.R
 import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.localtool.core.ToolResult
 import com.example.chat.infra.localtool.anno.DangerousOperation
-import com.example.chat.infra.service.FitnessNotificationService
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.service.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
 import com.example.chat.ui.official.fitness.components.*
@@ -56,6 +56,9 @@ class FitnessAccountChatActivity : FragmentActivity() {
         toolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             showAuthorizationDialog(operation, targetPackage, onResult)
         }
+
+        // 启动运动健康前台服务
+        startFitnessNotificationService()
 
         setContent {
             FitnessTheme {
@@ -230,8 +233,6 @@ class FitnessAccountChatActivity : FragmentActivity() {
 
             todayResult.onSuccess { data ->
                 fitnessData = data
-                // 启动运动通知服务
-                FitnessNotificationService.start(this@FitnessAccountChatActivity)
                 weeklyResult.onSuccess { stats ->
                     weeklyStats = stats
                 }
@@ -251,6 +252,19 @@ class FitnessAccountChatActivity : FragmentActivity() {
             startActivity(intent)
         } catch (e: Exception) {
             // 忽略
+        }
+    }
+
+    /**
+     * 启动运动健康前台服务
+     */
+    private fun startFitnessNotificationService() {
+        // 启动服务
+        FitnessNotificationService.start(this)
+
+        // 检查并请求电池优化豁免
+        if (!FitnessNotificationService.isBatteryOptimizationIgnored(this)) {
+            FitnessNotificationService.requestBatteryOptimizationIgnored(this)
         }
     }
 }

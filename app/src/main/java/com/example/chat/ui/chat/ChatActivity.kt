@@ -331,9 +331,14 @@ class ChatActivity : AppCompatActivity() {
         val inputText = binding.editTextInput.text?.toString() ?: ""
         viewModel.onEvent(ChatUiEvent.UpdateInputText(inputText))
         viewModel.onEvent(ChatUiEvent.SaveDraft)
-        // Update foreground state and show foreground notification
+        // Update foreground state and show foreground notification with role info
         viewModel.setInForeground(false)
-        ChatBackgroundService.showNotification(this)
+        val role = viewModel.uiState.value.currentRole
+        ChatBackgroundService.showNotification(
+            context = this,
+            roleName = role?.name ?: "AI助手",
+            roleAvatar = role?.avatar
+        )
 
         // 只有在 Activity 正在销毁时才释放 WebView（如跳转到其他应用或退出）
         // 跳转到内部 Activity（如日志界面）时不释放，以便返回时能恢复
