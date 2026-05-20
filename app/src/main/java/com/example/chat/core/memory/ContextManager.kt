@@ -28,7 +28,8 @@ import javax.inject.Singleton
 class ContextManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
-    private val memoryApiClient: MemoryApiClient
+    private val memoryApiClient: MemoryApiClient,
+    private val toolContextManager: ToolContextManager
 ) {
     companion object {
         private const val TAG = "ContextManager"
@@ -135,6 +136,8 @@ class ContextManager @Inject constructor(
             slidingWindowMemory.forget(sessionId)
             longTermSummaries.remove(sessionId)
         }
+        // 清理工具执行记录
+        toolContextManager.clearSession(sessionId)
         pendingMutex.withLock {
             pendingMemories.remove(sessionId)
         }
