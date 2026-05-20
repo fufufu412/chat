@@ -3,10 +3,6 @@ package com.example.chat.ui.official.fitness
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.chat.infra.service.FitnessNotificationService
@@ -18,8 +14,8 @@ import javax.inject.Singleton
 
 /**
  * 运动健康服务
- * 使用系统步数传感器获取运动数据
- * 支持 HMS Health Service Kit 扩展（需要开发者账号申请权限）
+ * 数据由 FitnessNotificationService 前台服务通过传感器实时更新
+ * 本服务仅从 SharedPreferences 读取数据，不直接操作传感器
  */
 @Singleton
 class FitnessService @Inject constructor(
@@ -29,10 +25,6 @@ class FitnessService @Inject constructor(
         private const val TAG = "FitnessService"
         private const val STEPS_GOAL = 10000  // 默认步数目标
     }
-
-    private var sensorManager: SensorManager? = null
-    private var stepCounterSensor: Sensor? = null
-    private var stepListener: SensorEventListener? = null
 
     /**
      * 检查是否有健身运动权限
@@ -46,6 +38,7 @@ class FitnessService @Inject constructor(
 
     /**
      * 获取今日运动数据
+     * 直接从 SharedPreferences 读取，由 FitnessNotificationService 实时更新
      */
     suspend fun getTodayFitnessData(): Result<FitnessData> = withContext(Dispatchers.IO) {
         try {
@@ -53,45 +46,24 @@ class FitnessService @Inject constructor(
                 return@withContext Result.failure(Exception("缺少健身运动权限"))
             }
 
-            initSensors()
+            // 直接从 SharedPreferences 读取数据
+            val prefs = context.getSharedPreferences(FitnessNotificationService.PREF_NAME, Context.MODE_PRIVATE)
+            val steps = prefs.getInt(FitnessNotificationService.KEY_STEPS, 0)
+            val stepGoal = prefs.getInt(FitnessNotificationService.KEY_STEP_GOAL, STEPS_GOAL)
+            val calories = prefs.getInt(FitnessNotificationService.KEY_CALORIES, 0)
+            val activeMinutes = prefs.getInt(FitnessNotificationService.KEY_ACTIVE_MINUTES, 0)
+            val distance = prefs.getFloat(FitnessNotificationService.KEY_DISTANCE, 0f)
+            val lastUpdate = prefs.getLong(FitnessNotificationService.KEY_LAST_UPDATE, 0L)
 
-            // 检查传感器是否可用
-            if (stepCounterSensor == null) {
-                Log.w(TAG, "步数传感器不可用，显示0步")
-                return@withContext Result.success(FitnessData(
-                    steps = 0,
-                    distance = 0f,
-                    calories = 0,
-                    activeMinutes = 0,
-                    stepGoal = STEPS_GOAL,
-                    lastUpdateTime = System.currentTimeMillis()
-                ))
-            }
-
-            val steps = getTodaySteps()
-            // 直接使用实际步数，不使用 mock 数据
-
-            val distance = steps * 0.7f  // 平均步长约0.7米
-            val calories = (steps * 0.04).toInt()  // 每步约消耗0.04卡路里
-            val activeMinutes = (steps / 100).coerceAtMost(180)  // 每100步约1分钟
+            Log.d(TAG, "读取运动数据: steps=$steps, calories=$calories, distance=$distance")
 
             val fitnessData = FitnessData(
                 steps = steps,
                 distance = distance,
                 calories = calories,
                 activeMinutes = activeMinutes,
-                stepGoal = STEPS_GOAL,
-                lastUpdateTime = System.currentTimeMillis()
-            )
-
-            // 同步更新通知服务
-            FitnessNotificationService.updateFitnessData(
-                context = context,
-                steps = steps,
-                stepGoal = STEPS_GOAL,
-                calories = calories,
-                activeMinutes = activeMinutes,
-                distance = distance
+                stepGoal = stepGoal,
+                lastUpdateTime = lastUpdate
             )
 
             Result.success(fitnessData)
@@ -111,7 +83,8 @@ class FitnessService @Inject constructor(
                 return@withContext Result.failure(Exception("缺少健身运动权限"))
             }
 
-            val prefs = context.getSharedPreferences("fitness_data", Context.MODE_PRIVATE)
+            // 使用与 FitnessNotificationService 相同的 SharedPreferences
+            val prefs = context.getSharedPreferences(FitnessNotificationService.PREF_NAME, Context.MODE_PRIVATE)
 
             val dailySteps = mutableListOf<Int>()
             val dailyDistance = mutableListOf<Float>()
@@ -177,165 +150,10 @@ class FitnessService @Inject constructor(
         )
     }
 
-    // ========== 系统传感器实现 ==========
-
-    private fun initSensors() {
-        if (sensorManager == null) {
-            sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-            stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-            Log.d(TAG, "初始化传感器: stepCounterSensor=${stepCounterSensor != null}")
-        }
-    }
-
-    /**
-     * 获取今日步数
-     * 步数传感器返回的是开机后的累计步数，需要计算今日新增步数
-     *
-     * 核心逻辑：
-     * - daily_start_steps: 每天开始时的累计步数（用于计算今日步数）
-     * - 今日步数 = 当前累计步数 - daily_start_steps
-     * - 新的一天到来时，更新 daily_start_steps 为当前累计步数
-     */
-    private fun getTodaySteps(): Int {
-        val prefs = context.getSharedPreferences("fitness_data", Context.MODE_PRIVATE)
-        val today = getTodayDateString()
-
-        val lastRecordDate = prefs.getString("last_date", "") ?: ""
-        Log.d(TAG, "getTodaySteps: today=$today, lastRecordDate=$lastRecordDate")
-
-        val currentBootSteps = getCurrentBootSteps()
-        Log.d(TAG, "当前累计步数: $currentBootSteps")
-
-        if (lastRecordDate != today) {
-            // 新的一天到来
-            // 获取昨天的累计步数作为今天的起点
-            val dailyStartSteps = prefs.getInt("daily_start_steps", -1)
-            Log.d(TAG, "新的一天: dailyStartSteps=$dailyStartSteps")
-
-            if (dailyStartSteps == -1 || currentBootSteps < dailyStartSteps) {
-                // 首次使用或设备重启，当前累计步数作为起点
-                prefs.edit().apply {
-                    putInt("daily_start_steps", currentBootSteps)
-                    putInt("steps_$today", 0)
-                    putString("last_date", today)
-                    apply()
-                }
-                Log.d(TAG, "首次启动/设备重启，设置今日起点: $currentBootSteps")
-                return 0
-            } else {
-                // 正常跨天：保存昨天的累计步数，计算今日步数
-                // 先保存昨天的最终步数
-                val yesterdaySteps = currentBootSteps - dailyStartSteps
-                val yesterday = prefs.getString("last_date", "")
-                if (!yesterday.isNullOrEmpty()) {
-                    prefs.edit().putInt("steps_$yesterday", yesterdaySteps).apply()
-                    Log.d(TAG, "保存昨天步数: steps_$yesterday = $yesterdaySteps")
-                }
-
-                // 更新今天的起点和步数
-                prefs.edit().apply {
-                    putInt("daily_start_steps", currentBootSteps)
-                    putInt("steps_$today", 0)
-                    putString("last_date", today)
-                    apply()
-                }
-                Log.d(TAG, "新的一天开始，今日起点设为: $currentBootSteps")
-                return 0
-            }
-        } else {
-            // 同一天，更新实时步数
-            val dailyStartSteps = prefs.getInt("daily_start_steps", 0)
-            Log.d(TAG, "同一天: dailyStartSteps=$dailyStartSteps")
-
-            if (currentBootSteps >= dailyStartSteps && dailyStartSteps >= 0) {
-                val todaySteps = currentBootSteps - dailyStartSteps
-                prefs.edit().putInt("steps_$today", todaySteps).apply()
-                Log.d(TAG, "更新今日步数: $todaySteps (当前累计=$currentBootSteps - 今日起点=$dailyStartSteps)")
-                return todaySteps
-            }
-
-            val cachedSteps = prefs.getInt("steps_$today", 0)
-            Log.d(TAG, "使用缓存步数: $cachedSteps")
-            return cachedSteps
-        }
-    }
-
-    /**
-     * 获取当前开机累计步数
-     */
-    private fun getCurrentBootSteps(): Int {
-        if (sensorManager == null || stepCounterSensor == null) {
-            Log.w(TAG, "传感器不可用: sensorManager=$sensorManager, stepCounterSensor=$stepCounterSensor")
-            return 0
-        }
-
-        var steps = 0
-        val latch = java.util.concurrent.CountDownLatch(1)
-
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent?) {
-                if (event != null && event.values.isNotEmpty()) {
-                    steps = event.values[0].toInt()
-                    Log.d(TAG, "传感器返回步数: $steps")
-                }
-                sensorManager?.unregisterListener(this)
-                latch.countDown()
-            }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        }
-
-        try {
-            sensorManager?.registerListener(listener, stepCounterSensor, SensorManager.SENSOR_DELAY_UI)
-            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        } catch (e: Exception) {
-            Log.e(TAG, "获取步数失败", e)
-        } finally {
-            sensorManager?.unregisterListener(listener)
-        }
-
-        return steps
-    }
-
-    private fun getTodayDateString(): String {
-        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            .format(java.util.Date())
-    }
-
     private fun getDateBeforeDays(days: Int): String {
         val calendar = Calendar.getInstance()
         calendar.add(Calendar.DAY_OF_YEAR, -days)
         return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
             .format(calendar.time)
-    }
-
-    /**
-     * 注册步数监听器（用于实时更新）
-     */
-    fun registerStepListener(onStepUpdate: (Int) -> Unit) {
-        if (!hasActivityRecognitionPermission()) return
-        initSensors()
-
-        stepListener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent?) {
-                if (event != null && event.values.isNotEmpty()) {
-                    onStepUpdate(event.values[0].toInt())
-                }
-            }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        }
-
-        stepCounterSensor?.let {
-            sensorManager?.registerListener(stepListener, it, SensorManager.SENSOR_DELAY_UI)
-        }
-    }
-
-    /**
-     * 注销步数监听器
-     */
-    fun unregisterStepListener() {
-        stepListener?.let {
-            sensorManager?.unregisterListener(it)
-            stepListener = null
-        }
     }
 }

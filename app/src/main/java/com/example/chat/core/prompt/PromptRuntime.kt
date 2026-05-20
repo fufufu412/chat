@@ -338,10 +338,17 @@ class PromptRuntime @Inject constructor(
         }
 
         // 5. 渲染工具执行记录部分（可选）
+        Log.d(TAG, "renderChatSystemPrompt: hasToolRecords=${context.hasToolRecords()}, toolRecords.size=${context.toolRecords.size}")
         if (context.hasToolRecords()) {
-            val toolResult = render(CHAT_TOOL_CONTEXT, context.toToolContextMap())
+            val toolContext = context.toToolContextMap()
+            Log.d(TAG, "renderChatSystemPrompt: toolContext=$toolContext")
+            val toolResult = render(CHAT_TOOL_CONTEXT, toolContext)
+            Log.d(TAG, "renderChatSystemPrompt: toolResult.success=${toolResult.success}, toolResult.result=${toolResult.result.take(100)}")
             if (toolResult.success) {
                 sections["toolContextSection"] = toolResult.result
+            } else {
+                Log.w(TAG, "renderChatSystemPrompt: tool render failed: ${toolResult.errors}")
+                errors.addAll(toolResult.errors)
             }
         }
 
@@ -485,6 +492,8 @@ data class ChatPromptContext(
         "isMelancholy" to isMelancholy,
         "isProtective" to isProtective,
         "isPlayful" to isPlayful,
-        "hasEmotionRecovered" to hasEmotionRecovered
+        "hasEmotionRecovered" to hasEmotionRecovered,
+        "hasToolRecords" to hasToolRecords(),
+        "toolRecords" to toolRecords
     )
 }

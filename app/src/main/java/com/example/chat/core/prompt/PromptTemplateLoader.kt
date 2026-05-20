@@ -194,6 +194,7 @@ class PromptTemplateLoader @Inject constructor(
             Log.w(TAG, "Template ${template.id} validation failed: ${validation.errors}")
             return
         }
+        Log.d(TAG, "Template ${template.id} validation passed")
 
         // 检查是否已废弃
         if (template.metadata.deprecated) {

@@ -11,7 +11,6 @@ import android.text.TextPaint
 import android.text.style.ClickableSpan
 import android.view.View
 import androidx.core.app.NotificationCompat
-import androidx.core.util.PatternsCompat
 import com.example.chat.R
 import com.example.chat.ui.chat.ChatActivity
 import java.util.concurrent.ConcurrentHashMap
@@ -44,32 +43,30 @@ object NotificationHelper {
      * Create notification channels for Android O+
      */
     fun createNotificationChannels(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-            // Task results channel
-            val resultsChannel = NotificationChannel(
-                CHANNEL_TASK_RESULTS,
-                "任务结果",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "定时任务执行结果通知"
-                enableVibration(true)
-                enableLights(true)
-            }
-
-            // Task alerts channel
-            val alertsChannel = NotificationChannel(
-                CHANNEL_TASK_ALERTS,
-                "任务提醒",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "定时任务提醒通知"
-                enableVibration(true)
-            }
-
-            notificationManager.createNotificationChannels(listOf(resultsChannel, alertsChannel))
+        // Task results channel
+        val resultsChannel = NotificationChannel(
+            CHANNEL_TASK_RESULTS,
+            "任务结果",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "定时任务执行结果通知"
+            enableVibration(true)
+            enableLights(true)
         }
+
+        // Task alerts channel
+        val alertsChannel = NotificationChannel(
+            CHANNEL_TASK_ALERTS,
+            "任务提醒",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "定时任务提醒通知"
+            enableVibration(true)
+        }
+
+        notificationManager.createNotificationChannels(listOf(resultsChannel, alertsChannel))
     }
 
     /**
@@ -125,7 +122,7 @@ object NotificationHelper {
      * Parse text and make URLs clickable with blue color
      */
     private fun linkifyUrls(text: String, context: Context): Spanned {
-        val urlPattern = PatternsCompat.AUTOLINK_WEB_URL
+        val urlPattern = android.util.Patterns.WEB_URL
         val spannable = android.text.SpannableString(text)
 
         val matches = urlPattern.toRegex().findAll(text)

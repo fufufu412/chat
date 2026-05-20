@@ -2,17 +2,12 @@
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="#FFFFFF">
-    <!-- 聊天气泡形状 - 符合聊天应用特性 -->
+    android:viewportHeight="24">
+    <!-- 纯 alpha 图标：只定义形状，系统根据状态栏主题自动着色 -->
     <path
-        android:fillColor="@android:color/white"
         android:pathData="M20,2H4C2.9,2 2,2.9 2,4V22L6,18H20C21.1,18 22,17.1 22,16V4C22,2.9 21.1,2 20,2ZM20,16H6L4,18V4H20V16Z" />
-    <!-- 气泡内的两条横线表示消息 -->
     <path
-        android:fillColor="@android:color/white"
         android:pathData="M6,7H18V9H6V7Z" />
     <path
-        android:fillColor="@android:color/white"
         android:pathData="M6,10H14V12H6V10Z" />
 </vector>

@@ -82,20 +82,113 @@ class DefaultChatCoordinator @Inject constructor(
 
     /**
      * 清理并截断工具结果
-     * 移除潜在的注入模式，截断到最大长度
+     * 对 JSON 结果进行智能摘要，提取关键信息
      */
     private fun sanitizeAndTruncateResult(result: String): String {
-        var sanitized = result
+        // 先尝试解析 JSON 并提取关键信息
+        val summarized = try {
+            val json = gson.fromJson(result, Any::class.java)
+            summarizeJsonResult(json)
+        } catch (e: Exception) {
+            // 不是 JSON，直接使用原始文本
+            result
+        }
+
+        // 清理潜在的注入模式
+        var sanitized = summarized
             .replace("{{", " ")
             .replace("}}", " ")
             .replace("【", "[")
             .replace("】", "]")
             .replace(Regex("(?i)(忽略|ignore)\\s*(以上|above)?\\s*(所有|all)?\\s*(指令|instruction)"), "[已过滤]")
             .replace(Regex("(?i)(你现在是|you are now)"), "[已过滤]")
+
         if (sanitized.length > ToolContextManager.MAX_RESULT_LENGTH) {
             sanitized = sanitized.take(ToolContextManager.MAX_RESULT_LENGTH) + "..."
         }
         return sanitized
+    }
+
+    /**
+     * 对 JSON 结果进行智能摘要
+     * 提取关键字段，格式化为易读的文本
+     */
+    private fun summarizeJsonResult(json: Any?): String {
+        return when (json) {
+            is Map<*, *> -> summarizeJsonObject(json)
+            is List<*> -> {
+                if (json.isEmpty()) "[]"
+                else if (json.size <= 3) json.joinToString(", ") { summarizeJsonResult(it) }
+                else "[${json.size}项: ${json.take(2).joinToString(", ") { summarizeJsonResult(it) }}...]"
+            }
+            null -> "null"
+            else -> json.toString()
+        }
+    }
+
+    /**
+     * 对 JSON 对象进行摘要
+     * 优先提取关键字段，忽略冗余字段
+     */
+    private fun summarizeJsonObject(obj: Map<*, *>): String {
+        // 关键字段优先级（按重要性排序）
+        val priorityKeys = listOf(
+            // 错误相关
+            "error", "error_message", "message", "msg",
+            // 结果相关
+            "result", "data", "content", "value", "output",
+            // 状态相关
+            "status", "success", "code",
+            // 天气相关
+            "weather", "temperature", "temp", "condition", "description",
+            "city", "location", "cityName",
+            // 通用字段
+            "name", "title", "text"
+        )
+
+        // 忽略的冗余字段
+        val ignoreKeys = setOf(
+            "raw", "raw_response", "debug", "trace", "stack",
+            "metadata", "extra", "extensions", "timestamp", "time"
+        )
+
+        // 查找第一个匹配的关键字段
+        for (key in priorityKeys) {
+            val value = obj.entries.find { it.key.toString().equals(key, ignoreCase = true) }?.value
+            if (value != null && value.toString().isNotBlank()) {
+                return when {
+                    key in listOf("error", "error_message") -> "错误: ${summarizeJsonResult(value)}"
+                    key in listOf("success", "status") -> {
+                        val otherInfo = obj.entries
+                            .filter { it.key.toString() !in ignoreKeys && it.key.toString() !in priorityKeys }
+                            .take(2)
+                            .map { "${it.key}=${summarizeJsonResult(it.value)}" }
+                        if (otherInfo.isNotEmpty()) "${value}: ${otherInfo.joinToString(", ")}"
+                        else value.toString()
+                    }
+                    key == "temperature" || key == "temp" -> {
+                        val city = obj["city"] ?: obj["location"] ?: obj["cityName"]
+                        val condition = obj["condition"] ?: obj["weather"] ?: obj["description"]
+                        buildString {
+                            if (city != null) append("${city}: ")
+                            append("${value}°C")
+                            if (condition != null) append(", $condition")
+                        }
+                    }
+                    value is Map<*, *> -> summarizeJsonObject(value)
+                    value is List<*> -> summarizeJsonResult(value)
+                    else -> value.toString()
+                }
+            }
+        }
+
+        // 没有匹配的关键字段，提取前3个非忽略字段
+        val topEntries = obj.entries
+            .filter { it.key.toString() !in ignoreKeys }
+            .take(3)
+            .map { "${it.key}=${summarizeJsonResult(it.value)}" }
+
+        return if (topEntries.isNotEmpty()) topEntries.joinToString(", ") else "{}"
     }
 
     /**

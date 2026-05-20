@@ -66,9 +66,38 @@ data class PromptTemplate(
             "if", "else", "each", "this", "with", "unless",
             "true", "false", "null"
         )
+
+        // 提取循环变量名（如 {{#each toolRecords}} 中的 toolRecords）
+        val eachPattern = Regex("""\{\{#each\s+(\w+)\}\}""")
+        val loopVariables = eachPattern.findAll(template)
+            .map { it.groupValues[1] }
+            .toSet()
+
+        // 找出所有循环块的范围，循环内部的变量不需要在顶层定义
+        val loopRanges = mutableListOf<Pair<Int, Int>>()
+        var searchStart = 0
+        while (searchStart < template.length) {
+            val eachMatch = eachPattern.find(template, searchStart) ?: break
+
+            val eachStart = eachMatch.range.first
+            // 找到对应的 {{/each}}
+            val eachEnd = template.indexOf("{{/each}}", eachMatch.range.last + 1)
+            if (eachEnd == -1) break
+
+            loopRanges.add(eachStart to eachEnd + "{{/each}}".length)
+            searchStart = eachEnd + "{{/each}}".length
+        }
+
+        // 检查变量是否在循环块内部
+        fun isInLoop(position: Int): Boolean {
+            return loopRanges.any { (start, end) -> position in start until end }
+        }
+
         return regex.findAll(template)
+            .filter { matchResult -> !isInLoop(matchResult.range.first) }
             .map { it.groupValues[1] }
             .filter { it !in handlebarsKeywords }
+            .filter { it !in loopVariables } // 循环变量本身也不需要定义
             .toSet()
     }
 }

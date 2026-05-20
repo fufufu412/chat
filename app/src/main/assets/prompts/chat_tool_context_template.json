@@ -4,7 +4,7 @@
   "description": "本会话中已执行的工具调用记录",
   "category": "CHAT",
   "version": "1.0.0",
-  "template": "{{#if hasToolRecords}}【工具执行记录】\n以下是本次会话中已执行的工具调用结果，供你参考：\n{{#each toolRecords}}- [{{this.toolType}}] {{this.toolName}}({{this.argumentsSummary}}) → {{this.resultSummary}} (第{{this.sequenceIndex}}次)\n{{/each}}{{/if}}",
+  "template": "{{#if hasToolRecords}}【工具执行记录】\n以下是本次会话中已执行的工具调用结果，供你参考：\n{{#each toolRecords}}- [{{toolType}}] {{toolName}}({{argumentsSummary}}) → {{resultSummary}} (第{{sequenceIndex}}次)\n{{/each}}{{/if}}",
   "variables": [
     {
       "name": "hasToolRecords",
