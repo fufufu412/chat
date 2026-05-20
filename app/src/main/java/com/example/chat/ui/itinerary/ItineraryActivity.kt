@@ -21,11 +21,12 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.example.chat.R
 import com.example.chat.core.role.BotRole
 import com.example.chat.databinding.ActivityItineraryBinding
-import com.example.chat.infra.scheduler.EventEngine
-import com.example.chat.infra.scheduler.IcsParser
-import com.example.chat.infra.scheduler.ItineraryDao
-import com.example.chat.infra.scheduler.ScheduleItemJsonConverter
-import com.example.chat.infra.scheduler.SyncResult
+import com.example.chat.infra.scheduler.data.ItineraryDao
+import com.example.chat.infra.scheduler.data.ItineraryEntity
+import com.example.chat.infra.scheduler.data.ScheduleItemJsonConverter
+import com.example.chat.infra.scheduler.engine.EventEngine
+import com.example.chat.infra.scheduler.engine.SyncResult
+import com.example.chat.infra.scheduler.parser.IcsParser
 import com.example.chat.infra.scheduler.model.ScheduleItem
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.google.android.material.datepicker.MaterialDatePicker
@@ -751,7 +752,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         }
     }
 
-    private fun showItineraryDetail(itinerary: com.example.chat.infra.scheduler.ItineraryEntity) {
+    private fun showItineraryDetail(itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity) {
         val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
         val dateFormatter = DateTimeFormatter.ofPattern("MM月dd日 HH:mm")
 
@@ -773,7 +774,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .show()
     }
 
-    private fun confirmDelete(itinerary: com.example.chat.infra.scheduler.ItineraryEntity) {
+    private fun confirmDelete(itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity) {
         MaterialAlertDialogBuilder(requireContext(), R.style.PixelDialog)
             .setTitle("删除行程")
             .setMessage("确定要删除 ${itinerary.date} 的行程吗？")
@@ -788,7 +789,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .show()
     }
 
-    private fun confirmDeleteItem(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+    private fun confirmDeleteItem(itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
         MaterialAlertDialogBuilder(requireContext(), R.style.PixelDialog)
             .setTitle("删除行程项")
             .setMessage("确定要删除「${item.activity}」吗？")
@@ -801,7 +802,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .show()
     }
 
-    private fun showEditItemDialog(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+    private fun showEditItemDialog(itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
         val dialogView = layoutInflater.inflate(R.layout.dialog_edit_schedule_item, null)
         val editActivity = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editActivity)
         val editTime = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editTime)
@@ -829,7 +830,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .show()
     }
 
-    private suspend fun deleteScheduleItem(itinerary: com.example.chat.infra.scheduler.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
+    private suspend fun deleteScheduleItem(itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity, item: com.example.chat.infra.scheduler.model.ScheduleItem) {
         val items = ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson).toMutableList()
         items.removeAll { it.id == item.id }
 
@@ -851,7 +852,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
     }
 
     private suspend fun updateScheduleItem(
-        itinerary: com.example.chat.infra.scheduler.ItineraryEntity,
+        itinerary: com.example.chat.infra.scheduler.data.ItineraryEntity,
         item: com.example.chat.infra.scheduler.model.ScheduleItem,
         newActivity: String,
         newTime: String,
@@ -895,21 +896,21 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
  * Itinerary History Adapter
  */
 class ItineraryHistoryAdapter(
-    private val onViewClick: (com.example.chat.infra.scheduler.ItineraryEntity) -> Unit,
-    private val onDeleteClick: (com.example.chat.infra.scheduler.ItineraryEntity) -> Unit,
-    private val onEditItemClick: (com.example.chat.infra.scheduler.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit,
-    private val onDeleteItemClick: (com.example.chat.infra.scheduler.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit
-) : androidx.recyclerview.widget.ListAdapter<com.example.chat.infra.scheduler.ItineraryEntity,
+    private val onViewClick: (com.example.chat.infra.scheduler.data.ItineraryEntity) -> Unit,
+    private val onDeleteClick: (com.example.chat.infra.scheduler.data.ItineraryEntity) -> Unit,
+    private val onEditItemClick: (com.example.chat.infra.scheduler.data.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit,
+    private val onDeleteItemClick: (com.example.chat.infra.scheduler.data.ItineraryEntity, com.example.chat.infra.scheduler.model.ScheduleItem) -> Unit
+) : androidx.recyclerview.widget.ListAdapter<com.example.chat.infra.scheduler.data.ItineraryEntity,
     ItineraryHistoryAdapter.ViewHolder>(
-    object : androidx.recyclerview.widget.DiffUtil.ItemCallback<com.example.chat.infra.scheduler.ItineraryEntity>() {
+    object : androidx.recyclerview.widget.DiffUtil.ItemCallback<com.example.chat.infra.scheduler.data.ItineraryEntity>() {
         override fun areItemsTheSame(
-            oldItem: com.example.chat.infra.scheduler.ItineraryEntity,
-            newItem: com.example.chat.infra.scheduler.ItineraryEntity
+            oldItem: com.example.chat.infra.scheduler.data.ItineraryEntity,
+            newItem: com.example.chat.infra.scheduler.data.ItineraryEntity
         ) = oldItem.id == newItem.id
 
         override fun areContentsTheSame(
-            oldItem: com.example.chat.infra.scheduler.ItineraryEntity,
-            newItem: com.example.chat.infra.scheduler.ItineraryEntity
+            oldItem: com.example.chat.infra.scheduler.data.ItineraryEntity,
+            newItem: com.example.chat.infra.scheduler.data.ItineraryEntity
         ) = oldItem == newItem
     }
 ) {

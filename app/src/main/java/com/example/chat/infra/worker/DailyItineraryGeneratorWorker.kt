@@ -5,7 +5,7 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.chat.core.role.RoleManager
-import com.example.chat.infra.scheduler.AIAgentItineraryGenerator
+import com.example.chat.infra.scheduler.executor.AIAgentItineraryGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate

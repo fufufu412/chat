@@ -6,7 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.chat.core.task.TaskResult
 import com.example.chat.core.task.TaskRuleManager
-import com.example.chat.infra.scheduler.TaskScheduler
+import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

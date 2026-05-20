@@ -1,6 +1,7 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.data
 
 import androidx.room.*
+import com.example.chat.infra.scheduler.model.ScheduleItem
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
@@ -92,13 +93,13 @@ object ScheduleItemJsonConverter {
             .create()
     }
 
-    fun fromScheduleItems(items: List<com.example.chat.infra.scheduler.model.ScheduleItem>): String {
+    fun fromScheduleItems(items: List<ScheduleItem>): String {
         return gsonWithAdapter.toJson(items)
     }
 
-    fun toScheduleItems(json: String): List<com.example.chat.infra.scheduler.model.ScheduleItem> {
+    fun toScheduleItems(json: String): List<ScheduleItem> {
         return try {
-            val type = object : TypeToken<List<com.example.chat.infra.scheduler.model.ScheduleItem>>() {}.type
+            val type = object : TypeToken<List<ScheduleItem>>() {}.type
             gsonWithAdapter.fromJson(json, type) ?: emptyList()
         } catch (e: Exception) {
             emptyList()

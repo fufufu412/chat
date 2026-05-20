@@ -18,7 +18,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.notification.NotificationHelper
-import com.example.chat.infra.scheduler.EventBus
+import com.example.chat.infra.scheduler.engine.EventBus
 import com.example.chat.infra.scheduler.model.TaskExecutedEvent
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.MessageDao

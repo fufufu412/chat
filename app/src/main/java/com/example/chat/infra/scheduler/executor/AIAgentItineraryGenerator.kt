@@ -1,4 +1,4 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.executor
 
 import android.util.Log
 import com.example.chat.core.protocol.APIMessage
@@ -8,6 +8,9 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.scheduler.model.ScheduleItem
+import com.example.chat.infra.scheduler.parser.ScheduleValidator
+import com.example.chat.infra.scheduler.parser.ItineraryParser
+import com.example.chat.infra.scheduler.engine.EventEngine
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson

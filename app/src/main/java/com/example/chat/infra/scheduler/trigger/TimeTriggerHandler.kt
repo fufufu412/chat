@@ -1,4 +1,4 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.trigger
 
 import android.app.AlarmManager
 import android.app.PendingIntent

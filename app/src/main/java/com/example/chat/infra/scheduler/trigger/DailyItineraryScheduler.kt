@@ -1,4 +1,4 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.trigger
 
 import android.content.Context
 import android.util.Log

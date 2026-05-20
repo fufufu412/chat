@@ -1,7 +1,9 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.engine
 
 import android.util.Log
 import com.example.chat.infra.scheduler.model.Trigger
+import com.example.chat.infra.scheduler.trigger.LocationTriggerHandler
+import com.example.chat.infra.scheduler.trigger.TimeTriggerHandler
 import javax.inject.Inject
 import javax.inject.Singleton
 

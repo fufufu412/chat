@@ -25,7 +25,7 @@ import com.example.chat.core.task.TaskResult
 import com.example.chat.databinding.ActivityTaskRuleBinding
 import com.example.chat.databinding.DialogEditTaskRuleBinding
 import com.example.chat.databinding.DialogCustomDaysBinding
-import com.example.chat.infra.scheduler.TaskScheduler
+import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TaskRuleEntity
 import com.example.chat.infra.storage.TriggerType

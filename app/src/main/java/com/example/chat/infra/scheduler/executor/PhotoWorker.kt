@@ -1,14 +1,12 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.executor
 
 import android.content.Context
 import android.util.Log
 import com.example.chat.infra.image.GeneratedImage
 import com.example.chat.infra.image.ImageGenerationService
 import com.example.chat.infra.notification.NotificationHelper
-import com.example.chat.infra.scheduler.model.PhotoGeneratedEvent
-import com.example.chat.infra.scheduler.model.PhotoSkippedEvent
-import com.example.chat.infra.scheduler.model.ScheduleItem
-import com.example.chat.infra.scheduler.model.TaskExecutedEvent
+import com.example.chat.infra.scheduler.engine.EventBus
+import com.example.chat.infra.scheduler.model.*
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope

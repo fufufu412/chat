@@ -6,7 +6,16 @@ import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.RoleManager
-import com.example.chat.infra.scheduler.*
+import com.example.chat.infra.scheduler.data.ItineraryDao
+import com.example.chat.infra.scheduler.engine.EventBus
+import com.example.chat.infra.scheduler.engine.TriggerDispatcher
+import com.example.chat.infra.scheduler.executor.ItineraryTaskExecutor
+import com.example.chat.infra.scheduler.executor.PhotoPromptBuilder
+import com.example.chat.infra.scheduler.parser.IcsParser
+import com.example.chat.infra.scheduler.parser.ItineraryParser
+import com.example.chat.infra.scheduler.parser.ScheduleValidator
+import com.example.chat.infra.scheduler.trigger.LocationTriggerHandler
+import com.example.chat.infra.scheduler.trigger.TimeTriggerHandler
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage

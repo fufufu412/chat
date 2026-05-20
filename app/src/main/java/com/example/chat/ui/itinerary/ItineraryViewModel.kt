@@ -4,10 +4,10 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.chat.infra.scheduler.EventEngine
-import com.example.chat.infra.scheduler.ItineraryDao
-import com.example.chat.infra.scheduler.ScheduleItemJsonConverter
-import com.example.chat.infra.scheduler.SyncResult
+import com.example.chat.infra.scheduler.data.ItineraryDao
+import com.example.chat.infra.scheduler.data.ScheduleItemJsonConverter
+import com.example.chat.infra.scheduler.engine.EventEngine
+import com.example.chat.infra.scheduler.engine.SyncResult
 import com.example.chat.infra.scheduler.model.ScheduleItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -104,7 +104,7 @@ class ItineraryViewModel @Inject constructor(
                     // 获取解析出的items用于预览
                     val itinerary = itineraryDao.getByDate(date.format(DateTimeFormatter.ISO_LOCAL_DATE))
                     if (itinerary != null) {
-                        val items = com.example.chat.infra.scheduler.ScheduleItemJsonConverter
+                        val items = ScheduleItemJsonConverter
                             .toScheduleItems(itinerary.scheduleItemsJson)
                         _parsedItems.value = items
                     }

@@ -1,4 +1,4 @@
-package com.example.chat.infra.scheduler
+package com.example.chat.infra.scheduler.executor
 
 import android.content.Context
 import android.util.Log
@@ -18,6 +18,8 @@ import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.GeneratedImage
 import com.example.chat.infra.image.ImageParams
 import com.example.chat.infra.notification.NotificationHelper
+import com.example.chat.infra.scheduler.data.ItineraryDao
+import com.example.chat.infra.scheduler.data.ScheduleItemJsonConverter
 import com.example.chat.infra.scheduler.model.ScheduleItem
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.MessageDao

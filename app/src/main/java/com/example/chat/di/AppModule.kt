@@ -201,7 +201,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideItineraryDao(database: ChatDatabase): com.example.chat.infra.scheduler.ItineraryDao =
+    fun provideItineraryDao(database: ChatDatabase): com.example.chat.infra.scheduler.data.ItineraryDao =
         database.itineraryDao()
 
     @Provides

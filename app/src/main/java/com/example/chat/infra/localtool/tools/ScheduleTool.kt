@@ -6,7 +6,7 @@ import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.localtool.anno.ToolParam
-import com.example.chat.infra.scheduler.TaskScheduler
+import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TriggerType
 import com.google.gson.Gson

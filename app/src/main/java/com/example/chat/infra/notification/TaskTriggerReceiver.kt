@@ -6,9 +6,9 @@ import android.content.Intent
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
-import com.example.chat.infra.scheduler.ItineraryTaskExecutor
-import com.example.chat.infra.scheduler.TaskScheduler
-import com.example.chat.infra.scheduler.TimeTriggerHandler
+import com.example.chat.infra.scheduler.executor.ItineraryTaskExecutor
+import com.example.chat.infra.scheduler.trigger.TaskScheduler
+import com.example.chat.infra.scheduler.trigger.TimeTriggerHandler
 import com.example.chat.infra.worker.TaskWorker
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn

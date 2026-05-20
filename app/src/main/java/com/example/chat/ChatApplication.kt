@@ -10,8 +10,8 @@ import com.example.chat.core.protocol.mcpapps.MCPAppsWebViewPool
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.notification.NotificationHelper
-import com.example.chat.infra.scheduler.AIAgentItineraryGenerator
-import com.example.chat.infra.scheduler.DailyItineraryScheduler
+import com.example.chat.infra.scheduler.executor.AIAgentItineraryGenerator
+import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import com.example.chat.infra.service.ServiceManager
 import com.example.chat.infra.worker.AIAgentItineraryHolder
 import com.example.chat.infra.worker.TaskManagerHolder
