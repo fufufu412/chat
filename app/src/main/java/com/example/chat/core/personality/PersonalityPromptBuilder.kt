@@ -125,10 +125,9 @@ class PersonalityPromptBuilder @Inject constructor(
             .take(3)
             .map { it.content.trim() }
 
-        // 构建工具执行记录（去冗余）
+        // 构建工具执行记录
         val sessionId = request.context.sessionId
-        val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, 10)
-        val effectiveRecords = getEffectiveToolRecords(sessionId, recentMessages)
+        val effectiveRecords = getEffectiveToolRecords(sessionId)
         val toolRecords = effectiveRecords.map { record ->
             mapOf(
                 "toolName" to record.toolName,
@@ -211,27 +210,16 @@ class PersonalityPromptBuilder @Inject constructor(
     }
 
     /**
-     * 智能去冗余：仅补充被滑出窗口的工具记录
+     * 获取工具执行记录
+     *
+     * 设计决策：不去冗余，始终返回所有记录
+     * 原因：
+     * 1. 工具记录是独立的上下文补充，不会与消息历史重复
+     * 2. LLM 可以自己判断是否需要参考工具记录
+     * 3. 去冗余逻辑过于复杂且容易出错（助手回复通常包含工具名，导致永远过滤）
      */
-    private fun getEffectiveToolRecords(
-        sessionId: String,
-        recentMessages: List<Message>
-    ): List<ToolExecutionRecord> {
-        val allRecords = toolContextManager.getToolRecords(sessionId)
-        if (allRecords.isEmpty()) return emptyList()
-
-        // 检查消息历史中是否已包含对应的助手回复
-        val recentBotContents = recentMessages
-            .filter { it.sender == Sender.BOT }
-            .map { it.content }
-            .toSet()
-
-        return allRecords.filter { record ->
-            // 如果消息历史中没有任何助手回复包含该工具名，说明上下文已滑出窗口
-            recentBotContents.none { botContent ->
-                botContent.contains(record.toolName) || botContent.contains(record.resultSummary.take(20))
-            }
-        }
+    private fun getEffectiveToolRecords(sessionId: String): List<ToolExecutionRecord> {
+        return toolContextManager.getToolRecords(sessionId)
     }
 
     /**
