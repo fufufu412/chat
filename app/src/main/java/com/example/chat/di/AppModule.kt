@@ -282,11 +282,17 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideToolContextManager(): com.example.chat.core.memory.ToolContextManager =
+        com.example.chat.core.memory.ToolContextManager()
+
+    @Provides
+    @Singleton
     fun provideContextManager(
         slidingWindowMemory: SlidingWindowMemory,
         preferencesStorage: PreferencesStorage,
-        memoryApiClient: MemoryApiClient
-    ): ContextManager = ContextManager(slidingWindowMemory, preferencesStorage, memoryApiClient)
+        memoryApiClient: MemoryApiClient,
+        toolContextManager: com.example.chat.core.memory.ToolContextManager
+    ): ContextManager = ContextManager(slidingWindowMemory, preferencesStorage, memoryApiClient, toolContextManager)
 
     @Provides
     @Singleton
