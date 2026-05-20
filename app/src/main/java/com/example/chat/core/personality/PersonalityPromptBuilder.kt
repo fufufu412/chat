@@ -8,6 +8,13 @@ import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.memory.model.MemoryFragment
+import com.example.chat.core.memory.model.ToolExecutionRecord
+import com.example.chat.core.memory.model.ToolType
+import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.memory.Message
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.memory.ToolContextManager
+import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.personality.model.*
 import com.example.chat.core.prompt.ChatPromptContext
 import com.example.chat.core.prompt.PromptRuntime
@@ -15,6 +22,7 @@ import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
+import com.example.chat.infra.localtool.core.LocalToolProvider
 import com.google.gson.Gson
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -42,7 +50,10 @@ class PersonalityPromptBuilder @Inject constructor(
     private val personalityExamples: PersonalityExamples,
     private val profileBuilder: PersonalityProfileBuilder,
     private val gson: Gson,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val toolContextManager: ToolContextManager,
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val mcpManager: MCPManager
 ) {
     companion object {
         private const val TAG = "PersonalityPromptBuilder"
@@ -114,6 +125,20 @@ class PersonalityPromptBuilder @Inject constructor(
             .take(3)
             .map { it.content.trim() }
 
+        // 构建工具执行记录（去冗余）
+        val sessionId = request.context.sessionId
+        val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, 10)
+        val effectiveRecords = getEffectiveToolRecords(sessionId, recentMessages)
+        val toolRecords = effectiveRecords.map { record ->
+            mapOf(
+                "toolName" to record.toolName,
+                "toolType" to if (record.toolType == ToolType.MCP) "MCP" else "本地",
+                "argumentsSummary" to record.argumentsSummary,
+                "resultSummary" to record.resultSummary,
+                "sequenceIndex" to record.sequenceIndex.toString()
+            )
+        }
+
         return ChatPromptContext(
             roleName = role.name,
             rolePrompt = role.promptTemplate.trim(),
@@ -131,8 +156,82 @@ class PersonalityPromptBuilder @Inject constructor(
             isPlayful = behaviorParams?.playfulness?.let { it >= 0.6f } ?: false,
             hasEmotionRecovered = isEmotionRecovered,
             memoryFragments = memoryContents,
-            examples = examples
+            examples = examples,
+            toolRecords = toolRecords
         )
+    }
+
+    /**
+     * 提取 JSON 参数为 key=value 格式
+     */
+    private fun summarizeArguments(args: String): String {
+        return try {
+            val json = gson.fromJson(args, Map::class.java) as? Map<*, *>
+            val summary = json?.entries?.take(5)?.joinToString(", ") { (k, v) ->
+                "${k}=${v.toString().take(30)}"
+            } ?: args.take(ToolContextManager.MAX_ARGS_LENGTH)
+            if (summary.length > ToolContextManager.MAX_ARGS_LENGTH) {
+                summary.take(ToolContextManager.MAX_ARGS_LENGTH) + "..."
+            } else summary
+        } catch (e: Exception) {
+            args.take(ToolContextManager.MAX_ARGS_LENGTH)
+        }
+    }
+
+    /**
+     * 结果 Sanitization：防止 Prompt Injection
+     */
+    private fun sanitizeAndTruncateResult(result: String): String {
+        var sanitized = result
+            // 移除模板语法（防止 Mustache 模板注入）
+            .replace("{{", " ")
+            .replace("}}", " ")
+            // 移除指令标记符号（防止 LLM 误将工具结果解析为指令）
+            .replace("【", "[")
+            .replace("】", "]")
+            // 移除常见 Prompt Injection 关键短语
+            .replace(Regex("(?i)(忽略|ignore)\\s*(以上|above)?\\s*(所有|all)?\\s*(指令|instruction)"), "[已过滤]")
+            .replace(Regex("(?i)(你现在是|you are now)"), "[已过滤]")
+        // 截断
+        if (sanitized.length > ToolContextManager.MAX_RESULT_LENGTH) {
+            sanitized = sanitized.take(ToolContextManager.MAX_RESULT_LENGTH) + "..."
+        }
+        return sanitized
+    }
+
+    /**
+     * 判断工具类型
+     */
+    private fun determineToolType(toolName: String): ToolType {
+        return if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
+            ToolType.LOCAL
+        } else {
+            ToolType.MCP
+        }
+    }
+
+    /**
+     * 智能去冗余：仅补充被滑出窗口的工具记录
+     */
+    private fun getEffectiveToolRecords(
+        sessionId: String,
+        recentMessages: List<Message>
+    ): List<ToolExecutionRecord> {
+        val allRecords = toolContextManager.getToolRecords(sessionId)
+        if (allRecords.isEmpty()) return emptyList()
+
+        // 检查消息历史中是否已包含对应的助手回复
+        val recentBotContents = recentMessages
+            .filter { it.sender == Sender.BOT }
+            .map { it.content }
+            .toSet()
+
+        return allRecords.filter { record ->
+            // 如果消息历史中没有任何助手回复包含该工具名，说明上下文已滑出窗口
+            recentBotContents.none { botContent ->
+                botContent.contains(record.toolName) || botContent.contains(record.resultSummary.take(20))
+            }
+        }
     }
 
     /**

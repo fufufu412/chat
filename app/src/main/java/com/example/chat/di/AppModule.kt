@@ -254,8 +254,14 @@ object AppModule {
         personalityExamples: PersonalityExamples,
         profileBuilder: PersonalityProfileBuilder,
         gson: Gson,
-        promptRuntime: PromptRuntime
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(personalityExamples, profileBuilder, gson, promptRuntime)
+        promptRuntime: PromptRuntime,
+        toolContextManager: com.example.chat.core.memory.ToolContextManager,
+        slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory,
+        mcpManager: com.example.chat.core.protocol.MCPManager
+    ): PersonalityPromptBuilder = PersonalityPromptBuilder(
+        personalityExamples, profileBuilder, gson, promptRuntime,
+        toolContextManager, slidingWindowMemory, mcpManager
+    )
 
     @Provides
     @Singleton
