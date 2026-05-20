@@ -62,13 +62,14 @@ class ToolExecutionHandler @Inject constructor(
                     is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
                     is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                 }
-                executedTools.add(tc.copy(result = resultText))
+                val isSuccess = toolResult is com.example.chat.infra.localtool.core.ToolResult.Success
+                executedTools.add(tc.copy(result = resultText, isSuccess = isSuccess))
 
-                val isError = toolResult is com.example.chat.infra.localtool.core.ToolResult.Error
+                val isError = !isSuccess
                 toolExecutionCallback?.onToolResult(tc.name, resultText, isError)
             } catch (e: Exception) {
                 val errorText = "错误: ${e.message}"
-                executedTools.add(tc.copy(result = errorText))
+                executedTools.add(tc.copy(result = errorText, isSuccess = false))
                 toolExecutionCallback?.onToolResult(tc.name, errorText, true)
             }
         }
@@ -83,17 +84,17 @@ class ToolExecutionHandler @Inject constructor(
                     val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
                     val result = mcpManager.invokeTool(serverId, tc.name, args)
                     val resultText = if (result.success) result.result?.toString() ?: "执行成功" else "错误: ${result.error}"
-                    executedTools.add(tc.copy(result = resultText))
+                    executedTools.add(tc.copy(result = resultText, isSuccess = result.success))
 
                     toolExecutionCallback?.onToolResult(tc.name, resultText, !result.success, serverId, result)
                 } catch (e: Exception) {
                     val errorText = "错误: ${e.message}"
-                    executedTools.add(tc.copy(result = errorText))
+                    executedTools.add(tc.copy(result = errorText, isSuccess = false))
                     toolExecutionCallback?.onToolResult(tc.name, errorText, true, serverId)
                 }
             } else {
                 val errorText = "错误: 未找到工具 ${tc.name}"
-                executedTools.add(tc.copy(result = errorText))
+                executedTools.add(tc.copy(result = errorText, isSuccess = false))
                 toolExecutionCallback?.onToolResult(tc.name, errorText, true)
             }
         }
@@ -271,14 +272,16 @@ class ToolExecutionHandler @Inject constructor(
                                     is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
                                     is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
                                 }
+                                val isSuccess = toolResult is com.example.chat.infra.localtool.core.ToolResult.Success
                                 executedTools.add(ResponseToolCall(
                                     id = tc.id,
                                     name = tc.function.name,
                                     arguments = tc.function.arguments,
-                                    result = resultText
+                                    result = resultText,
+                                    isSuccess = isSuccess
                                 ))
                                 Log.d("ToolExecutionHandler", "LocalToolCenter executed ${tc.function.name}: $resultText")
-                                toolExecutionCallback?.onToolResult(tc.function.name, resultText, toolResult is com.example.chat.infra.localtool.core.ToolResult.Error)
+                                toolExecutionCallback?.onToolResult(tc.function.name, resultText, !isSuccess)
                             } catch (e: Exception) {
                                 Log.e("ToolExecutionHandler", "LocalToolCenter execution failed: ${e.message}")
                                 val errorText = "错误: ${e.message}"
@@ -286,7 +289,8 @@ class ToolExecutionHandler @Inject constructor(
                                     id = tc.id,
                                     name = tc.function.name,
                                     arguments = tc.function.arguments,
-                                    result = errorText
+                                    result = errorText,
+                                    isSuccess = false
                                 ))
                                 toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                             }
@@ -304,7 +308,8 @@ class ToolExecutionHandler @Inject constructor(
                                         id = tc.id,
                                         name = tc.function.name,
                                         arguments = tc.function.arguments,
-                                        result = resultText
+                                        result = resultText,
+                                        isSuccess = invokeResult.success
                                     ))
                                     Log.d("ToolExecutionHandler", "Tool ${tc.function.name} executed: ${resultText.take(100)}")
                                     toolExecutionCallback?.onToolResult(tc.function.name, resultText, !invokeResult.success, serverId, invokeResult)
@@ -315,7 +320,8 @@ class ToolExecutionHandler @Inject constructor(
                                         id = tc.id,
                                         name = tc.function.name,
                                         arguments = tc.function.arguments,
-                                        result = errorText
+                                        result = errorText,
+                                        isSuccess = false
                                     ))
                                     toolExecutionCallback?.onToolResult(tc.function.name, errorText, true, serverId)
                                 }
@@ -326,7 +332,8 @@ class ToolExecutionHandler @Inject constructor(
                                     id = tc.id,
                                     name = tc.function.name,
                                     arguments = tc.function.arguments,
-                                    result = errorText
+                                    result = errorText,
+                                    isSuccess = false
                                 ))
                                 toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
                             }
