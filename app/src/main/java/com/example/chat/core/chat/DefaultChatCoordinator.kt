@@ -344,7 +344,7 @@ class DefaultChatCoordinator @Inject constructor(
                             timestamp = System.currentTimeMillis()
                         )
                         toolContextManager.recordToolExecution(sessionId, record)
-                        Log.d(TAG, "Recorded tool execution: ${call.name} (seq=${record.sequenceIndex})")
+                        Log.d(TAG, "Recorded tool execution: ${call.name} (seq=${record.sequenceIndex}, sessionId=$sessionId)")
                     }
 
                     // 无论是否有 MCP App，都要处理文本内容

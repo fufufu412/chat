@@ -127,6 +127,7 @@ class PersonalityPromptBuilder @Inject constructor(
 
         // 构建工具执行记录
         val sessionId = request.context.sessionId
+        Log.d(TAG, "buildChatPromptContext: sessionId=$sessionId")
         val effectiveRecords = getEffectiveToolRecords(sessionId)
         val toolRecords = effectiveRecords.map { record ->
             mapOf(
@@ -219,7 +220,12 @@ class PersonalityPromptBuilder @Inject constructor(
      * 3. 去冗余逻辑过于复杂且容易出错（助手回复通常包含工具名，导致永远过滤）
      */
     private fun getEffectiveToolRecords(sessionId: String): List<ToolExecutionRecord> {
-        return toolContextManager.getToolRecords(sessionId)
+        val records = toolContextManager.getToolRecords(sessionId)
+        Log.d(TAG, "getEffectiveToolRecords: sessionId=$sessionId, records.size=${records.size}")
+        records.forEach { record ->
+            Log.d(TAG, "  - ToolRecord: ${record.toolName}, seq=${record.sequenceIndex}")
+        }
+        return records
     }
 
     /**
@@ -291,6 +297,11 @@ class PersonalityPromptBuilder @Inject constructor(
                                   botEmotion.sadnessLevel < 0.5f &&
                                   botEmotionHistory?.hasUnresolvedNegativeEvents() == true
 
+        // 获取工具执行记录
+        val sessionId = request.context.sessionId
+        Log.d(TAG, "buildPersonalityPromptFallback: sessionId=$sessionId")
+        val toolRecords = getEffectiveToolRecords(sessionId)
+
         return buildString {
             // 0. 位置和时间信息（最前置，帮助模型理解上下文）
             appendSection(buildLocationAndTimeSection(request.locationInfo))
@@ -308,20 +319,39 @@ class PersonalityPromptBuilder @Inject constructor(
                 appendSection(buildMemoryHintsCompact(memoryFragments))
             }
 
-            // 4. 对话示例（轻量示例始终存在，作为行为 anchor）
+            // 4. 工具执行记录
+            if (toolRecords.isNotEmpty()) {
+                appendSection(buildToolContextSection(toolRecords))
+            }
+
+            // 5. 对话示例（轻量示例始终存在，作为行为 anchor）
             appendSection(buildExamplesSectionCompact(role.id, userEmotion, behaviorParams))
 
-            // 5. 代词语义说明（关键，避免角色混乱）
+            // 6. 代词语义说明（关键，避免角色混乱）
             appendSection(buildPronounGuidance())
 
-            // 6. 对话风格指导（避免人机感）
+            // 7. 对话风格指导（避免人机感）
             appendSection(buildConversationStyleGuidance())
 
-            // 7. 关键指示：明确回复最新消息
+            // 8. 关键指示：明确回复最新消息
             appendLine("【重要指示】")
             appendLine("请只回复用户最后发送的一条消息，不要回复历史对话中的消息。")
             appendLine("历史对话只是上下文参考，你的任务是回应用户最新的输入。")
             appendLine("回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。")
+        }
+    }
+
+    /**
+     * 构建工具执行记录部分
+     */
+    private fun buildToolContextSection(records: List<ToolExecutionRecord>): String {
+        return buildString {
+            appendLine("【工具执行记录】")
+            appendLine("以下是本次会话中已执行的工具调用结果，供你参考：")
+            records.forEach { record ->
+                val toolType = if (record.toolType == ToolType.MCP) "MCP" else "本地"
+                appendLine("- [$toolType] ${record.toolName}(${record.argumentsSummary}) → ${record.resultSummary} (第${record.sequenceIndex}次)")
+            }
         }
     }
 
@@ -1116,6 +1146,10 @@ class PersonalityPromptBuilder @Inject constructor(
                                   botEmotion.sadnessLevel < 0.5f &&
                                   botEmotionHistory?.hasUnresolvedNegativeEvents() == true
 
+        // 获取工具执行记录
+        val sessionId = request.context.sessionId
+        val toolRecords = getEffectiveToolRecords(sessionId)
+
         return buildString {
             // 位置和时间信息
             appendSection(buildLocationAndTimeSection(request.locationInfo))
@@ -1126,6 +1160,11 @@ class PersonalityPromptBuilder @Inject constructor(
             // 行为参数指导（如果有）
             if (behaviorParams != null && botEmotion != null) {
                 appendSection(buildBehaviorParamsSection(behaviorParams, botEmotion, userEmotion, botEmotionHistory, isEmotionRecovered, role))
+            }
+
+            // 工具执行记录（如果有）
+            if (toolRecords.isNotEmpty()) {
+                appendSection(buildToolContextSection(toolRecords))
             }
 
             // 简洁指导
