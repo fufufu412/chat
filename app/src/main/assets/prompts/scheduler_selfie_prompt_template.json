@@ -1,0 +1,82 @@
+{
+  "id": "scheduler_selfie_prompt",
+  "name": "自拍照片生成提示",
+  "description": "为AI角色生成自拍照的提示词",
+  "category": "SCHEDULER",
+  "version": "1.1.0",
+  "template": "【AI角色自拍照 - 严格自拍角度】\n\n{{#if hasReference}}【参考图】请严格按照参考图中的角色形象生成，参考图包含：{{referenceDesc}}\n\n{{/if}}角色信息：\n- 姓名：{{roleName}}\n- 角色描述：{{roleDescription}}\n- 性格特点：{{traits}}\n- 说话风格：{{speakingStyle}}\n\n当前行程任务：\n- 活动：{{activity}}\n- 场景描述：{{photoContext}}{{#if location}}\n- 地点：{{location}}{{/if}}{{#if dressCode}}\n- 穿着要求：{{dressCode}}{{/if}}\n\n【强制要求 - 必须严格遵守】\n1. 必须是自拍照片（SELFIES），人物位于画面中心\n2. 必须严格按照参考图中的角色形象生成\n3. 必须是自拍角度：一只手臂伸长举着手机/相机拍摄，设备边缘可见\n4. 人物表情和姿势要自然，符合当前活动场景和角色性格\n5. 背景要与活动地点相符，简洁不杂乱\n6. 正面照或微侧角度，胸部以上 selfie 构图\n7. 光线充足，避免过曝或过暗\n8. 真实手机自拍风格，不要使用美颜或滤镜效果过重的效果\n9. 比例：9:16 竖幅（手机自拍比例）\n\n【表情和姿势建议】\n- 如果活动是日常休闲（看书、喝咖啡等）：表情轻松自然，可以微笑或发呆\n- 如果活动是户外（散步、运动等）：表情活泼，可以看向镜头或看向旁边\n- 如果活动是有趣的事（游玩、聚会等）：表情开心，可以做可爱的姿势\n- 表情要符合角色的性格特点：{{traits}}",
+  "variables": [
+    {
+      "name": "roleName",
+      "type": "STRING",
+      "required": true,
+      "description": "AI角色名称"
+    },
+    {
+      "name": "roleDescription",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "角色描述"
+    },
+    {
+      "name": "traits",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "友好、活泼",
+      "description": "性格特点"
+    },
+    {
+      "name": "speakingStyle",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "日常口语、轻松自然",
+      "description": "说话风格"
+    },
+    {
+      "name": "activity",
+      "type": "STRING",
+      "required": true,
+      "description": "活动内容"
+    },
+    {
+      "name": "photoContext",
+      "type": "STRING",
+      "required": true,
+      "description": "拍照场景描述"
+    },
+    {
+      "name": "location",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "地点（可选）"
+    },
+    {
+      "name": "dressCode",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "穿着要求（可选）"
+    },
+    {
+      "name": "hasReference",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有参考图"
+    },
+    {
+      "name": "referenceDesc",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "参考图描述"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["scheduler", "selfie", "image", "generate"],
+    "updatedAt": 1747056000000
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 选中状态 - 黑色 -->
+    <item android:color="@color/text_primary" android:state_checked="true" />
+    <!-- 未选中状态 - 灰色 -->
+    <item android:color="@color/text_hint" />
+</selector>

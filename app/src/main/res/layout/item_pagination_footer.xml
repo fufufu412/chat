@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center"
+    android:paddingVertical="8dp"
+    android:paddingHorizontal="16dp">
+
+    <ImageButton
+        android:id="@+id/btnPrevPage"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:src="@drawable/ic_arrow_back"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="上一页"
+        android:padding="8dp" />
+
+    <TextView
+        android:id="@+id/textPageInfo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp"
+        android:text="1 / 1" />
+
+    <ImageButton
+        android:id="@+id/btnNextPage"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:src="@drawable/ic_arrow_forward"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="下一页"
+        android:padding="8dp" />
+
+</LinearLayout>

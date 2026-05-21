@@ -1,0 +1,54 @@
+{
+  "id": "scheduler_ai_daily_generate",
+  "name": "AI每日日程生成",
+  "description": "为AI角色生成日常生活日程",
+  "category": "SCHEDULER",
+  "version": "1.1.0",
+  "template": "# 角色日程生成任务\n\n## 角色信息\n- 名字：{{roleName}}\n- 描述：{{roleDescription}}\n- 性格特点：{{traits}}\n- 说话风格：{{speakingStyle}}\n\n## 当前日期\n- 日期：{{dateStr}}\n- 时区：{{timezone}}\n\n## 任务\n你是 {{roleName}}，请为今天（{{dateStr}}）安排**你自己的日常生活日程**。\n\n**重要**：这些日程是你自己的一天生活，要符合你的性格和说话风格。生成贴近真实生活的内容，比如：\n- 起床、洗漱、吃早餐\n- 看书、刷手机、追剧\n- 散步、运动、逛街\n- 和朋友聊天、打游戏\n- 午休、下午茶\n- 做饭、打扫房间\n- 晚上放松、早睡\n\n**活动描述要口语化、自然**，不要用正式的书面语：\n- ✅ \"起床洗漱\" \"看会儿书\" \"出门溜达\" \"刷刷手机\" \"打把游戏\"\n- ❌ \"进行晨间洗漱活动\" \"阅读书籍\" \"户外散步\" \"使用移动设备\"\n\n要求：\n1. 生成 4-6 个日程项，覆盖一天的主要时段\n2. 每个日程包含：\n   - datetime: 完整日期时间（ISO8601格式，如 \"{{dateStr}}T09:00:00\"）\n   - activity: 活动描述（口语化、自然，如\"起床洗漱\"、\"看会儿书\"、\"出门溜达\"）\n   - location: 地点（可选，如\"家里\"、\"公园\"、\"咖啡店\"）\n   - needPhoto: 是否需要拍照留念（有趣的活动=true，普通日常=false）\n   - photoContext: 如果 needPhoto=true，描述拍照场景\n   - dressCode: 穿着（可选，如\"居家便装\"、\"休闲装\"）\n\n3. 日程应该符合你的性格特点：{{traits}}\n4. 选择 1-2 个有趣的活动设置 needPhoto=true（如出门玩、看到有趣的东西等）\n5. 按时间顺序排列\n6. **避免**生成正式的工作会议、项目汇报等内容\n7. **活动描述要用口语化的表达**，不要用书面语\n\n返回格式：严格 JSON 数组，无其他内容\n[\n  {\"datetime\":\"{{dateStr}}T08:00:00\",\"activity\":\"起床洗漱\",\"location\":\"家里\",\"needPhoto\":false,\"photoContext\":null,\"dressCode\":\"居家便装\"},\n  {\"datetime\":\"{{dateStr}}T09:30:00\",\"activity\":\"刷刷手机\",\"location\":\"床上\",\"needPhoto\":false,\"photoContext\":null,\"dressCode\":\"居家便装\"},\n  {\"datetime\":\"{{dateStr}}T14:00:00\",\"activity\":\"出门溜达\",\"location\":\"公园\",\"needPhoto\":true,\"photoContext\":\"公园里的花开了\",\"dressCode\":\"休闲装\"},\n  ...\n]",
+  "variables": [
+    {
+      "name": "roleName",
+      "type": "STRING",
+      "required": true,
+      "description": "AI角色名称"
+    },
+    {
+      "name": "roleDescription",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "角色描述"
+    },
+    {
+      "name": "traits",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "友好、活泼",
+      "description": "性格特点"
+    },
+    {
+      "name": "speakingStyle",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "日常口语、轻松自然",
+      "description": "说话风格"
+    },
+    {
+      "name": "dateStr",
+      "type": "STRING",
+      "required": true,
+      "description": "日期字符串（ISO格式）"
+    },
+    {
+      "name": "timezone",
+      "type": "STRING",
+      "required": true,
+      "description": "时区"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["scheduler", "ai", "generate", "daily"],
+    "updatedAt": 1747056000000
+  }
+}

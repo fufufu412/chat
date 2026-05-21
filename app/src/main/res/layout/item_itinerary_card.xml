@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 历史行程卡片 - 支持滑动操作 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="8dp"
+    android:layout_marginVertical="4dp">
+
+    <!-- 前景内容层（可滑动） - 放在前面，背景层在后面 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/foregroundContent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:cardBackgroundColor="@color/surface"
+        app:cardCornerRadius="0dp"
+        app:cardElevation="1dp"
+        app:strokeColor="@color/divider"
+        app:strokeWidth="0dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <!-- 顶部：日期图标 + 日期信息 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- 日期图标 -->
+                <ImageView
+                    android:id="@+id/imageCalendar"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_calendar"
+                    android:background="@drawable/miku_primary_circle_bg"
+                    app:tint="@color/white" />
+
+                <!-- 日期信息 -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <!-- 日期标签 -->
+                    <TextView
+                        android:id="@+id/textDateTag"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/miku_info_chip_primary_bg"
+                        android:fontFamily="sans-serif"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="2dp"
+                        android:textColor="@color/primary_dark"
+                        android:textSize="11sp"
+                        tools:text="今天" />
+
+                    <!-- 日期标题 -->
+                    <TextView
+                        android:id="@+id/textDateTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif-medium"
+                        android:maxLines="1"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        tools:text="2024年 05月 20日" />
+
+                    <!-- 行程数量 -->
+                    <TextView
+                        android:id="@+id/textItemCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        tools:text="共 5 项行程" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- 行程预览 - 隐藏，详情界面显示 -->
+            <TextView
+                android:id="@+id/textPreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.3"
+                android:maxLines="3"
+                android:textColor="@color/text_hint"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="09:00  晨会\n10:30  项目讨论\n14:00  客户拜访" />
+
+        </LinearLayout>
+
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- 背景操作按钮层 - 放在后面，位于右侧 -->
+    <LinearLayout
+        android:id="@+id/backgroundActions"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="end|center_vertical"
+        android:orientation="horizontal">
+
+        <!-- 编辑按钮 -->
+        <FrameLayout
+            android:id="@+id/btnEdit"
+            android:layout_width="72dp"
+            android:layout_height="match_parent"
+            android:background="@color/primary"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_edit"
+                app:tint="@color/white"
+                android:contentDescription="编辑" />
+        </FrameLayout>
+
+        <!-- 删除按钮 -->
+        <FrameLayout
+            android:id="@+id/btnDelete"
+            android:layout_width="72dp"
+            android:layout_height="match_parent"
+            android:background="#FF5252"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_delete"
+                app:tint="@color/white"
+                android:contentDescription="删除" />
+        </FrameLayout>
+    </LinearLayout>
+
+</FrameLayout>

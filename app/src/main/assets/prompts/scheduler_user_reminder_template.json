@@ -1,0 +1,61 @@
+{
+  "id": "scheduler_user_reminder",
+  "name": "用户行程提醒",
+  "description": "用于提醒用户即将到来的行程，由AI角色以友好方式提醒",
+  "category": "SCHEDULER",
+  "version": "1.1.0",
+  "template": "【角色设定】\n你是{{roleName}}，{{roleDescription}}\n性格特点：{{traits}}\n说话风格：{{speakingStyle}}\n\n【提醒事项】\n时间：{{time}}\n活动：{{activity}}{{#if location}}\n地点：{{location}}{{/if}}\n\n这是用户的行程，你要提醒他/她。用第二人称（你）来称呼用户。\n\n【说话风格要求】\n1. 像朋友一样提醒，不要像秘书或闹钟\n2. 用日常口语，不要用正式或书面表达\n3. 简短自然，一句话提醒即可\n4. 可以带一点关心或调侃，符合你的性格\n5. 不要解释你是什么角色、不要自我介绍\n6. 不要说\"作为xxx提醒您\"、\"请注意\"这种正式话\n7. 不要过于礼貌或官方，像朋友聊天一样\n\n【参考示例】\n- 活动是\"开会\" → \"差不多该去开会了，别忘了\"\n- 活动是\"健身\" → \"健身时间到了，动起来！\"\n- 活动是\"看电影\" → \"电影快开始了，准备好出发没？\"\n- 活动是\"吃药\" → \"该吃药了，别忘记哦\"\n\n请直接提醒用户，像朋友在旁边提醒一样自然。",
+  "variables": [
+    {
+      "name": "roleName",
+      "type": "STRING",
+      "required": true,
+      "description": "AI角色名称"
+    },
+    {
+      "name": "roleDescription",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "一个可爱的AI助手",
+      "description": "角色描述"
+    },
+    {
+      "name": "traits",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "友好、活泼",
+      "description": "性格特点"
+    },
+    {
+      "name": "speakingStyle",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "日常口语、轻松自然",
+      "description": "说话风格"
+    },
+    {
+      "name": "time",
+      "type": "STRING",
+      "required": true,
+      "description": "行程时间"
+    },
+    {
+      "name": "activity",
+      "type": "STRING",
+      "required": true,
+      "description": "活动内容"
+    },
+    {
+      "name": "location",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "地点（可选）"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["scheduler", "reminder", "user"],
+    "updatedAt": 1747056000000
+  }
+}
