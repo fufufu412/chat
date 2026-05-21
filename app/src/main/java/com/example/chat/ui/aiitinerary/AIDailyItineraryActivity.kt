@@ -1,8 +1,10 @@
 package com.example.chat.ui.aiitinerary
 
+import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
@@ -10,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -17,28 +20,30 @@ import com.example.chat.R
 import com.example.chat.core.role.RoleManager
 import com.example.chat.databinding.ActivityAiDailyItineraryBinding
 import com.example.chat.databinding.DialogEditScheduleItemBottomBinding
-import com.example.chat.databinding.ItemAiDailyItineraryBinding
 import com.example.chat.infra.scheduler.data.ItineraryDao
 import com.example.chat.infra.scheduler.data.ItineraryEntity
 import com.example.chat.infra.scheduler.data.ScheduleItemJsonConverter
 import com.example.chat.infra.scheduler.engine.EventEngine
 import com.example.chat.infra.scheduler.executor.AIAgentItineraryGenerator
-import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import com.example.chat.infra.scheduler.model.ScheduleItem
+import com.example.chat.infra.scheduler.model.TriggerConfig
+import com.example.chat.infra.scheduler.parser.IcsParser
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.ui.aiitinerary.adapter.AIDailyItineraryAdapter
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.RoleSelectorDialog
-import com.google.android.material.datepicker.MaterialDatePicker
+import com.example.chat.ui.location.LocationPickerActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
-import java.time.Instant
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import androidx.core.net.toUri
 import kotlin.math.abs
+import androidx.core.graphics.drawable.toDrawable
 
 /**
  * AI每日行程管理界面
@@ -46,6 +51,10 @@ import kotlin.math.abs
  */
 @AndroidEntryPoint
 class AIDailyItineraryActivity : AppCompatActivity() {
+
+    companion object {
+        private const val REQUEST_CODE_LOCATION_PICKER = 1001
+    }
 
     private lateinit var binding: ActivityAiDailyItineraryBinding
 
@@ -64,12 +73,28 @@ class AIDailyItineraryActivity : AppCompatActivity() {
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
 
+    @Inject
+    lateinit var icsParser: IcsParser
+
     private var currentDate: LocalDate = LocalDate.now()
     private var currentRoleId: String? = null
+
+    /** 文件选择器 */
+    private val filePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let { handleFileSelected(it) }
+    }
 
     /** 时间选择器状态 */
     private var dialogHour: Int = 9
     private var dialogMinute: Int = 0
+
+    /** 当前编辑的位置触发配置 */
+    private var currentGeofenceConfig: TriggerConfig.GeofenceConfig? = null
+
+    /** 对话框中选中的角色ID */
+    private var dialogSelectedRoleId: String? = null
 
     /** AI行程专用的roleId，使用特殊前缀与用户行程分离 */
     private val aiRoleId: String?
@@ -88,9 +113,6 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         setupToolbar()
         setupRecyclerView()
         setupFab()
-        setupDateNavigation()
-        setupRoleSelector()
-        setupSwitchAutoGenerate()
 
         // 加载数据（排除公众号，使用第一个非公众号角色）
         val activeRole = roleManager.getActiveRole()
@@ -123,100 +145,224 @@ class AIDailyItineraryActivity : AppCompatActivity() {
     }
 
     private fun setupFab() {
-        binding.btnGenerate.setOnClickListener {
-            generateItinerary()
+        binding.btnAddSchedule.setOnClickListener {
+            showCreateMethodDialog()
+        }
+    }
+
+    /**
+     * 显示创建方式选择对话框 - 先选择日期
+     */
+    private fun showCreateMethodDialog() {
+        com.example.chat.ui.components.ModernDatePicker.show(
+            fragmentManager = supportFragmentManager,
+            initialDate = currentDate
+        ) { selectedDate ->
+            currentDate = selectedDate
+            showCreateMethodDialogInternal(selectedDate)
+        }
+    }
+
+    /**
+     * 显示创建方式选择对话框内部实现
+     */
+    private fun showCreateMethodDialogInternal(date: LocalDate) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_create_method, null)
+        val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(dialogView)
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            window?.setGravity(Gravity.BOTTOM)
+            window?.setWindowAnimations(R.style.DialogSlideAnimation)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
 
-        binding.btnAdd.setOnClickListener {
+        dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cardManual)?.setOnClickListener {
+            dialog.dismiss()
             showAddItemDialog()
         }
 
-        // 点击任意位置关闭滑开的编辑/删除按钮
-        binding.coordinatorLayout.setOnTouchListener { _, event ->
-            if (event.action == android.view.MotionEvent.ACTION_DOWN) {
-                if (adapter.hasSwipedItem()) {
-                    adapter.closeCurrentSwiped()
-                    true
-                } else {
-                    false
+        dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cardAiGenerate)?.setOnClickListener {
+            dialog.dismiss()
+            showRoleSelectorForGenerate()
+        }
+
+        dialogView.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cardFileImport)?.setOnClickListener {
+            dialog.dismiss()
+            openFilePicker()
+        }
+
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+    }
+
+    /**
+     * 显示角色选择对话框（用于AI生成）
+     */
+    private fun showRoleSelectorForGenerate() {
+        val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
+        if (roles.isEmpty()) {
+            Toast.makeText(this, "没有可用的AI角色", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        RoleSelectorDialog(
+            context = this,
+            roles = roles,
+            selectedRoleId = currentRoleId
+        ) { role ->
+            currentRoleId = role.id
+            generateItinerary()
+        }.show()
+    }
+
+    /**
+     * 打开文件选择器
+     */
+    private fun openFilePicker() {
+        try {
+            filePickerLauncher.launch("*/*")
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 处理文件选择
+     */
+    private fun handleFileSelected(uri: Uri) {
+        try {
+            val fileName = getFileName(uri)
+            val extension = fileName.substringAfterLast('.', "").lowercase()
+
+            val content = when (extension) {
+                "txt", "csv", "ics" -> {
+                    contentResolver.openInputStream(uri)?.use { inputStream ->
+                        BufferedReader(InputStreamReader(inputStream)).readText()
+                    } ?: ""
                 }
+                "docx" -> {
+                    extractTextFromDocx(uri)
+                }
+                else -> {
+                    Toast.makeText(this, "不支持的文件格式：.$extension", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
+
+            if (content.isBlank()) {
+                Toast.makeText(this, "文件内容为空", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            // 根据文件内容检测格式并解析
+            val items = if (icsParser.isIcsFormat(content)) {
+                icsParser.parse(content, currentDate)
             } else {
-                false
+                emptyList()
+            }
+
+            if (items.isEmpty()) {
+                Toast.makeText(this, "未找到有效的行程数据", Toast.LENGTH_SHORT).show()
+            } else {
+                // 导入行程
+                importItineraryFromItems(items)
+                Toast.makeText(this, "成功导入 ${items.size} 个行程", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "读取文件失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 从DOCX文件中提取纯文本
+     */
+    private fun extractTextFromDocx(uri: Uri): String {
+        return try {
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val tempFile = java.io.File.createTempFile("docx", ".zip")
+                tempFile.outputStream().use { output ->
+                    inputStream.copyTo(output)
+                }
+
+                val zipFile = java.util.zip.ZipFile(tempFile)
+                val documentXml = zipFile.getEntry("word/document.xml")?.let { entry ->
+                    zipFile.getInputStream(entry).bufferedReader().readText()
+                }
+                zipFile.close()
+                tempFile.delete()
+
+                documentXml?.let { xml ->
+                    xml.replace(Regex("<[^>]+>"), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                } ?: ""
+            } ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    /**
+     * 获取文件名
+     */
+    private fun getFileName(uri: Uri): String {
+        var name = "file"
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && nameIndex >= 0) {
+                name = cursor.getString(nameIndex)
             }
         }
+        return name
     }
 
-    private fun setupDateNavigation() {
-        updateDateDisplay()
+    /**
+     * 从行程项列表导入行程
+     */
+    private fun importItineraryFromItems(items: List<ScheduleItem>) {
+        val roleId = currentRoleId ?: return
+        val aiRoleId = "AI_AGENT:$roleId"
 
-        // 点击日期区域弹出日历选择器
-        binding.btnSelectDate.setOnClickListener {
-            showDatePicker()
-        }
-    }
+        lifecycleScope.launch {
+            try {
+                val dateStr = currentDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                val itinerary = itineraryDao.getByDateAndRole(dateStr, aiRoleId)
 
-    private fun showDatePicker() {
-        val datePicker = MaterialDatePicker.Builder.datePicker()
-            .setTitleText("选择日期")
-            .setSelection(
-                if (currentDate == LocalDate.now()) {
-                    MaterialDatePicker.todayInUtcMilliseconds()
+                val existingItems = if (itinerary != null) {
+                    ScheduleItemJsonConverter.toScheduleItems(itinerary.scheduleItemsJson)
                 } else {
-                    currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    emptyList()
                 }
-            )
-            .build()
 
-        datePicker.addOnPositiveButtonClickListener { selection ->
-            currentDate = Instant.ofEpochMilli(selection)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-            updateDateDisplay()
-            loadItinerary()
-        }
+                val updatedItems = existingItems + items
 
-        datePicker.show(supportFragmentManager, "DATE_PICKER")
-    }
+                val updatedJson = ScheduleItemJsonConverter.fromScheduleItems(updatedItems)
+                if (itinerary != null) {
+                    itineraryDao.update(itinerary.copy(
+                        scheduleItemsJson = updatedJson,
+                        updatedAt = System.currentTimeMillis()
+                    ))
+                } else {
+                    itineraryDao.insert(ItineraryEntity(
+                        id = java.util.UUID.randomUUID().toString(),
+                        date = dateStr,
+                        roleId = aiRoleId,
+                        rawText = "",
+                        scheduleItemsJson = updatedJson
+                    ))
+                }
 
-    private fun setupRoleSelector() {
-        binding.btnRoleSelect.setOnClickListener {
-            showRoleSelectorDialog()
-        }
-    }
+                // 为新项创建触发器
+                items.forEach { item ->
+                    eventEngine.createTriggerForItem(item, aiRoleId, dateStr)
+                }
 
-    private fun setupSwitchAutoGenerate() {
-        // 初始化开关状态
-        binding.switchAutoGenerate.isChecked = preferencesStorage.aiDailyItineraryEnabled
-
-        // 监听开关变化
-        binding.switchAutoGenerate.setOnCheckedChangeListener { _, isChecked ->
-            preferencesStorage.aiDailyItineraryEnabled = isChecked
-
-            if (isChecked) {
-                // 启用每日定时生成
-                DailyItineraryScheduler.schedule(this)
-                Toast.makeText(this, "已启用每日自动生成行程", Toast.LENGTH_SHORT).show()
-            } else {
-                // 禁用每日定时生成
-                DailyItineraryScheduler.cancel(this)
-                Toast.makeText(this, "已禁用每日自动生成行程", Toast.LENGTH_SHORT).show()
+                loadItinerary()
+            } catch (e: Exception) {
+                Toast.makeText(this@AIDailyItineraryActivity, "导入失败：${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
-    }
-
-    private fun updateDateDisplay() {
-        val dayOfWeek = when (currentDate.dayOfWeek.value) {
-            1 -> "周一"
-            2 -> "周二"
-            3 -> "周三"
-            4 -> "周四"
-            5 -> "周五"
-            6 -> "周六"
-            7 -> "周日"
-            else -> ""
-        }
-        binding.textDate.text = "${currentDate.monthValue}月${currentDate.dayOfMonth}日 $dayOfWeek"
-        binding.textDateLabel.visibility = if (currentDate == LocalDate.now()) View.VISIBLE else View.GONE
     }
 
     private fun loadItinerary() {
@@ -240,31 +386,9 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     adapter.submitList(emptyList())
                     binding.textEmpty.visibility = android.view.View.VISIBLE
                 }
-
-                updateRoleDisplay()
             } catch (e: Exception) {
                 Toast.makeText(this@AIDailyItineraryActivity, "加载失败: ${e.message}", Toast.LENGTH_SHORT).show()
             }
-        }
-    }
-
-    private fun updateRoleDisplay() {
-        val role = currentRoleId?.let { roleManager.getRole(it) }
-        binding.textRoleName.text = role?.name ?: "选择角色"
-
-        // 加载角色头像
-        if (role != null && !role.avatar.isNullOrBlank()) {
-            try {
-                val uri = role.avatar.toUri()
-                binding.imageRoleAvatar.setImageURI(uri)
-                binding.imageRoleAvatar.imageTintList = null // 清除 tint，显示原图
-            } catch (e: Exception) {
-                binding.imageRoleAvatar.setImageResource(R.drawable.ic_bot)
-                binding.imageRoleAvatar.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary))
-            }
-        } else {
-            binding.imageRoleAvatar.setImageResource(R.drawable.ic_bot)
-            binding.imageRoleAvatar.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary))
         }
     }
 
@@ -273,7 +397,10 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun showRoleSelectorDialog() {
+    /**
+     * 为对话框显示角色选择器
+     */
+    private fun showRoleSelectorForDialog(dialogBinding: DialogEditScheduleItemBottomBinding) {
         // 只显示非公众号的AI角色
         val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
         if (roles.isEmpty()) {
@@ -284,17 +411,55 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         RoleSelectorDialog(
             context = this,
             roles = roles,
-            selectedRoleId = currentRoleId
+            selectedRoleId = dialogSelectedRoleId
         ) { role ->
-            currentRoleId = role.id
-            loadItinerary()
+            dialogSelectedRoleId = role.id
+            updateDialogRoleDisplay(dialogBinding)
         }.show()
     }
 
+    /**
+     * 更新对话框中的角色显示
+     */
+    private fun updateDialogRoleDisplay(dialogBinding: DialogEditScheduleItemBottomBinding) {
+        val role = dialogSelectedRoleId?.let { roleManager.getRole(it) }
+        if (role != null) {
+            dialogBinding.textSelectRole.text = role.name
+            dialogBinding.textRoleStatus.text = "已绑定角色"
+            dialogBinding.textSelectRole.setTextColor(getColor(R.color.text_primary))
+            dialogBinding.textRoleStatus.setTextColor(getColor(R.color.text_hint))
+
+            // 加载角色头像
+            if (!role.avatar.isNullOrBlank()) {
+                try {
+                    val uri = role.avatar.toUri()
+                    dialogBinding.iconRole.setImageURI(uri)
+                    dialogBinding.iconRole.imageTintList = null
+                } catch (e: Exception) {
+                    dialogBinding.iconRole.setImageResource(R.drawable.ic_bot)
+                    dialogBinding.iconRole.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary))
+                }
+            } else {
+                dialogBinding.iconRole.setImageResource(R.drawable.ic_bot)
+                dialogBinding.iconRole.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary))
+            }
+        } else {
+            dialogBinding.textSelectRole.text = "点击选择角色"
+            dialogBinding.textRoleStatus.text = "选择要绑定的AI角色"
+            dialogBinding.textSelectRole.setTextColor(getColor(R.color.primary))
+            dialogBinding.iconRole.setImageResource(R.drawable.ic_bot)
+            dialogBinding.iconRole.imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.primary))
+        }
+    }
+
     private fun showAddItemDialog() {
-        val roleId = currentRoleId ?: return
+        val roleId = currentRoleId
 
         val dialogBinding = DialogEditScheduleItemBottomBinding.inflate(layoutInflater)
+
+        // 设置默认选中的角色（使用当前绑定的角色）
+        dialogSelectedRoleId = roleId
+        updateDialogRoleDisplay(dialogBinding)
 
         // 设置默认时间
         dialogHour = if (currentDate == LocalDate.now()) {
@@ -304,6 +469,28 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         }
         dialogMinute = 0
         updateTimeDisplay(dialogBinding)
+
+        // 清空位置触发配置
+        currentGeofenceConfig = null
+        updateGeofenceDisplay(dialogBinding)
+
+        // 默认开启时间触发
+        dialogBinding.switchTimeTrigger.isChecked = true
+        dialogBinding.layoutTimePicker.visibility = View.VISIBLE
+
+        // 默认关闭位置触发
+        dialogBinding.switchGeofenceTrigger.isChecked = false
+        dialogBinding.layoutGeofenceConfig.visibility = View.GONE
+
+        // 角色选择点击
+        dialogBinding.cardSelectRole.setOnClickListener {
+            showRoleSelectorForDialog(dialogBinding)
+        }
+
+        // 时间触发开关
+        dialogBinding.switchTimeTrigger.setOnCheckedChangeListener { _, isChecked ->
+            dialogBinding.layoutTimePicker.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
 
         // 滑动调整小时
         setupSwipeToAdjust(dialogBinding.layoutHour) { delta ->
@@ -315,6 +502,20 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         setupSwipeToAdjust(dialogBinding.layoutMinute) { delta ->
             dialogMinute = (dialogMinute + delta + 60) % 60
             updateTimeDisplay(dialogBinding)
+        }
+
+        // 位置触发开关
+        dialogBinding.switchGeofenceTrigger.setOnCheckedChangeListener { _, isChecked ->
+            dialogBinding.layoutGeofenceConfig.visibility = if (isChecked) View.VISIBLE else View.GONE
+            if (isChecked && currentGeofenceConfig == null) {
+                // 自动打开位置选择器
+                openLocationPicker()
+            }
+        }
+
+        // 点击选择位置
+        dialogBinding.cardSelectLocation.setOnClickListener {
+            openLocationPicker()
         }
 
         // 创建底部弹窗
@@ -334,14 +535,36 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             val activity = dialogBinding.editActivity.text?.toString()?.trim()
             val location = dialogBinding.editLocation.text?.toString()?.trim()
             val needPhoto = dialogBinding.switchNeedPhoto.isChecked
+            val timeEnabled = dialogBinding.switchTimeTrigger.isChecked
+            val geofenceEnabled = dialogBinding.switchGeofenceTrigger.isChecked
             val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
+
+            // 使用对话框中选中的角色
+            val selectedRoleId = dialogSelectedRoleId
+
+            if (selectedRoleId == null) {
+                Toast.makeText(this, "请选择绑定的角色", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
 
             if (activity.isNullOrBlank()) {
                 Toast.makeText(this, "请输入活动内容", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
-            addScheduleItem(roleId, activity, timeStr, location, needPhoto)
+            if (!timeEnabled && !geofenceEnabled) {
+                Toast.makeText(this, "请至少选择一种触发方式", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // 位置触发开关打开时，必须有有效的位置配置
+            if (geofenceEnabled && currentGeofenceConfig == null) {
+                Toast.makeText(this, "请选择触发位置", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            val geofenceConfig = if (geofenceEnabled) currentGeofenceConfig else null
+            addScheduleItem(selectedRoleId, activity, timeStr, location, needPhoto, geofenceConfig, timeEnabled)
             dialog.dismiss()
         }
 
@@ -354,15 +577,39 @@ class AIDailyItineraryActivity : AppCompatActivity() {
 
         val dialogBinding = DialogEditScheduleItemBottomBinding.inflate(layoutInflater)
 
+        // 设置当前选中的角色（使用行程绑定的角色或当前角色）
+        dialogSelectedRoleId = roleId
+        updateDialogRoleDisplay(dialogBinding)
+
         // 填充现有数据
         dialogBinding.editActivity.setText(item.activity)
         dialogBinding.editLocation.setText(item.location ?: "")
         dialogBinding.switchNeedPhoto.isChecked = item.needPhoto
 
-        // 设置时间
-        dialogHour = item.datetime.hour
-        dialogMinute = item.datetime.minute
+        // 设置位置触发配置
+        currentGeofenceConfig = item.geofenceTrigger
+        dialogBinding.switchGeofenceTrigger.isChecked = item.geofenceTrigger != null
+        updateGeofenceDisplay(dialogBinding)
+
+        // 设置时间触发开关
+        val hasTimeTrigger = item.hasTimeTrigger()
+        dialogBinding.switchTimeTrigger.isChecked = hasTimeTrigger
+        dialogBinding.layoutTimePicker.visibility = if (hasTimeTrigger) View.VISIBLE else View.GONE
+
+        // 设置时间（如果有）
+        dialogHour = item.datetime?.hour ?: 9
+        dialogMinute = item.datetime?.minute ?: 0
         updateTimeDisplay(dialogBinding)
+
+        // 角色选择点击
+        dialogBinding.cardSelectRole.setOnClickListener {
+            showRoleSelectorForDialog(dialogBinding)
+        }
+
+        // 时间触发开关
+        dialogBinding.switchTimeTrigger.setOnCheckedChangeListener { _, isChecked ->
+            dialogBinding.layoutTimePicker.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
 
         // 滑动调整小时
         setupSwipeToAdjust(dialogBinding.layoutHour) { delta ->
@@ -376,6 +623,19 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             updateTimeDisplay(dialogBinding)
         }
 
+        // 位置触发开关
+        dialogBinding.switchGeofenceTrigger.setOnCheckedChangeListener { _, isChecked ->
+            dialogBinding.layoutGeofenceConfig.visibility = if (isChecked) View.VISIBLE else View.GONE
+            if (isChecked && currentGeofenceConfig == null) {
+                openLocationPicker()
+            }
+        }
+
+        // 点击选择位置
+        dialogBinding.cardSelectLocation.setOnClickListener {
+            openLocationPicker()
+        }
+
         // 创建底部弹窗
         val dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -383,7 +643,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             window?.setGravity(Gravity.BOTTOM)
             window?.setWindowAnimations(R.style.DialogSlideAnimation)
-            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         }
 
         dialogBinding.textTitle.text = "编辑行程"
@@ -393,6 +653,8 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             val activity = dialogBinding.editActivity.text?.toString()?.trim()
             val location = dialogBinding.editLocation.text?.toString()?.trim()
             val needPhoto = dialogBinding.switchNeedPhoto.isChecked
+            val timeEnabled = dialogBinding.switchTimeTrigger.isChecked
+            val geofenceEnabled = dialogBinding.switchGeofenceTrigger.isChecked
             val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
             if (activity.isNullOrBlank()) {
@@ -400,12 +662,67 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            updateScheduleItem(item, activity, timeStr, location, needPhoto)
+            if (!timeEnabled && !geofenceEnabled) {
+                Toast.makeText(this, "请至少选择一种触发方式", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            // 位置触发开关打开时，必须有有效的位置配置
+            if (geofenceEnabled && currentGeofenceConfig == null) {
+                Toast.makeText(this, "请选择触发位置", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            val geofenceConfig = if (geofenceEnabled) currentGeofenceConfig else null
+            updateScheduleItem(item, activity, timeStr, timeEnabled, location, needPhoto, geofenceConfig)
             dialog.dismiss()
         }
 
         dialog.setCanceledOnTouchOutside(true)
         dialog.show()
+    }
+
+    /**
+     * 更新位置触发显示
+     */
+    private fun updateGeofenceDisplay(dialogBinding: DialogEditScheduleItemBottomBinding) {
+        val config = currentGeofenceConfig
+        if (config != null) {
+            dialogBinding.textSelectLocation.text = config.name ?: "已选择位置"
+            dialogBinding.textGeofenceStatus.text = "半径 ${config.radiusMeters.toInt()}m，${if (config.enter) "进入" else "离开"}时触发"
+            dialogBinding.layoutGeofenceConfig.visibility = View.VISIBLE
+        } else {
+            dialogBinding.textSelectLocation.text = "点击选择触发位置"
+            dialogBinding.textGeofenceStatus.text = "到达位置时触发提醒"
+        }
+    }
+
+    /**
+     * 打开位置选择器
+     */
+    private fun openLocationPicker() {
+        val intent = android.content.Intent(this, LocationPickerActivity::class.java)
+        // 如果已有配置，传入以便编辑
+        currentGeofenceConfig?.let { config ->
+            intent.putExtra(LocationPickerActivity.EXTRA_LATITUDE, config.latitude)
+            intent.putExtra(LocationPickerActivity.EXTRA_LONGITUDE, config.longitude)
+            intent.putExtra(LocationPickerActivity.EXTRA_RADIUS, config.radiusMeters)
+            intent.putExtra(LocationPickerActivity.EXTRA_ENTER, config.enter)
+            intent.putExtra(LocationPickerActivity.EXTRA_EXIT, config.exit)
+            intent.putExtra(LocationPickerActivity.EXTRA_NAME, config.name)
+        }
+        startActivityForResult(intent, REQUEST_CODE_LOCATION_PICKER)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_LOCATION_PICKER && resultCode == Activity.RESULT_OK) {
+            currentGeofenceConfig = LocationPickerActivity.createGeofenceConfigFromResult(data)
+            // 提示用户已选择位置
+            currentGeofenceConfig?.let { config ->
+                Toast.makeText(this, "已选择: ${config.name ?: "位置"}", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun updateTimeDisplay(dialogBinding: DialogEditScheduleItemBottomBinding) {
@@ -460,15 +777,19 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         }
     }
 
-    private fun addScheduleItem(roleId: String, activity: String, timeStr: String, location: String?, needPhoto: Boolean) {
+    private fun addScheduleItem(roleId: String, activity: String, timeStr: String, location: String?, needPhoto: Boolean, geofenceConfig: TriggerConfig.GeofenceConfig?, timeEnabled: Boolean = true) {
         val aiRoleId = "AI_AGENT:$roleId"
         lifecycleScope.launch {
             try {
-                // 解析时间
-                val timeParts = timeStr.split(":")
-                val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 9
-                val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
-                val datetime = currentDate.atTime(hour, minute)
+                // 解析时间（仅当启用时间触发时）
+                val datetime = if (timeEnabled) {
+                    val timeParts = timeStr.split(":")
+                    val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 9
+                    val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
+                    currentDate.atTime(hour, minute)
+                } else {
+                    null
+                }
 
                 // photoContext 由 AI 根据活动描述自动生成
                 val autoPhotoContext = if (needPhoto) "在${location ?: "工作地点"}执行活动：$activity" else null
@@ -480,7 +801,8 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     location = location?.takeIf { it.isNotBlank() },
                     needPhoto = needPhoto,
                     photoContext = autoPhotoContext,
-                    dressCode = null
+                    dressCode = null,
+                    geofenceTrigger = geofenceConfig
                 )
 
                 // 获取现有行程
@@ -516,25 +838,29 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                 // 为新项创建触发器
                 eventEngine.createTriggerForItem(newItem, aiRoleId, dateStr)
 
-                Toast.makeText(this@AIDailyItineraryActivity, "添加成功", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIDailyItineraryActivity, "「${activity}」已添加", Toast.LENGTH_SHORT).show()
                 loadItinerary()
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "添加失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIDailyItineraryActivity, "添加失败，请重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun updateScheduleItem(oldItem: ScheduleItem, activity: String, timeStr: String, location: String?, needPhoto: Boolean) {
+    private fun updateScheduleItem(oldItem: ScheduleItem, activity: String, timeStr: String, timeEnabled: Boolean, location: String?, needPhoto: Boolean, geofenceConfig: TriggerConfig.GeofenceConfig?) {
         val roleId = currentRoleId ?: return
         val aiRoleId = "AI_AGENT:$roleId"
 
         lifecycleScope.launch {
             try {
-                // 解析时间
-                val timeParts = timeStr.split(":")
-                val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 9
-                val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
-                val datetime = currentDate.atTime(hour, minute)
+                // 解析时间（仅当启用时间触发时）
+                val datetime = if (timeEnabled) {
+                    val timeParts = timeStr.split(":")
+                    val hour = timeParts.getOrNull(0)?.toIntOrNull() ?: 9
+                    val minute = timeParts.getOrNull(1)?.toIntOrNull() ?: 0
+                    currentDate.atTime(hour, minute)
+                } else {
+                    null
+                }
 
                 // photoContext 由 AI 根据活动描述自动生成
                 val autoPhotoContext = if (needPhoto) "在${location ?: "工作地点"}执行活动：$activity" else null
@@ -544,7 +870,8 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     activity = activity,
                     location = location?.takeIf { it.isNotBlank() },
                     needPhoto = needPhoto,
-                    photoContext = autoPhotoContext
+                    photoContext = autoPhotoContext,
+                    geofenceTrigger = geofenceConfig
                 )
 
                 // 获取现有行程
@@ -566,11 +893,11 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     eventEngine.cancelTriggerForItem(oldItem)
                     eventEngine.createTriggerForItem(updatedItem, aiRoleId, dateStr)
 
-                    Toast.makeText(this@AIDailyItineraryActivity, "保存成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@AIDailyItineraryActivity, "「${updatedItem.activity}」已保存", Toast.LENGTH_SHORT).show()
                     loadItinerary()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIDailyItineraryActivity, "保存失败，请重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -581,6 +908,9 @@ class AIDailyItineraryActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
+                // 先取消触发器（包括围栏触发器）
+                eventEngine.cancelTriggerForItem(item)
+
                 val dateStr = currentDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
                 val itinerary = itineraryDao.getByDateAndRole(dateStr, aiRoleId)
 
@@ -591,8 +921,6 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     if (updatedItems.isEmpty()) {
                         // 如果没有剩余项，直接删除整个行程记录
                         itineraryDao.delete(itinerary)
-                        // 取消该行程项的触发器
-                        eventEngine.cancelTriggerForItem(item)
                     } else {
                         // 更新行程记录
                         val updatedJson = ScheduleItemJsonConverter.fromScheduleItems(updatedItems)
@@ -603,11 +931,11 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                         itineraryDao.update(updatedEntity)
                     }
 
-                    Toast.makeText(this@AIDailyItineraryActivity, "删除成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@AIDailyItineraryActivity, "「${item.activity}」已删除", Toast.LENGTH_SHORT).show()
                     loadItinerary()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "删除失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIDailyItineraryActivity, "删除失败，请重试", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -618,194 +946,22 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             return
         }
 
+        // 显示灵动岛样式的生成进度胶囊
+        binding.generatingCapsule.show("正在为 ${roleManager.getRole(roleId)?.name ?: "AI"} 生成行程...")
+
         lifecycleScope.launch {
             try {
-                Toast.makeText(this@AIDailyItineraryActivity, "正在生成行程...", Toast.LENGTH_SHORT).show()
-
                 val result = aiAgentItineraryGenerator.generateDailyItineraryForRole(roleId, currentDate)
 
                 if (result.success) {
-                    Toast.makeText(this@AIDailyItineraryActivity, "生成成功！", Toast.LENGTH_SHORT).show()
+                    binding.generatingCapsule.showSuccess("生成完成")
                     loadItinerary()
                 } else {
-                    Toast.makeText(this@AIDailyItineraryActivity, "生成失败: ${result.error}", Toast.LENGTH_LONG).show()
+                    binding.generatingCapsule.showError("生成失败")
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "生成失败: ${e.message}", Toast.LENGTH_LONG).show()
+                binding.generatingCapsule.showError("生成失败")
             }
         }
-    }
-}
-
-/**
- * AI每日行程列表适配器（支持左滑手势）
- */
-class AIDailyItineraryAdapter(
-    private val onEditClick: (ScheduleItem) -> Unit,
-    private val onDeleteClick: (ScheduleItem) -> Unit
-) : androidx.recyclerview.widget.ListAdapter<ScheduleItem, AIDailyItineraryAdapter.ViewHolder>(
-    object : androidx.recyclerview.widget.DiffUtil.ItemCallback<ScheduleItem>() {
-        override fun areItemsTheSame(oldItem: ScheduleItem, newItem: ScheduleItem) = oldItem.id == newItem.id
-        override fun areContentsTheSame(oldItem: ScheduleItem, newItem: ScheduleItem) = oldItem == newItem
-    }
-) {
-
-    private var currentSwipedHolder: ViewHolder? = null
-
-    fun closeCurrentSwiped() {
-        currentSwipedHolder?.resetSwipe()
-        currentSwipedHolder = null
-    }
-
-    fun hasSwipedItem(): Boolean = currentSwipedHolder != null
-
-    fun setSwipedHolder(holder: ViewHolder) {
-        if (currentSwipedHolder != null && currentSwipedHolder != holder) {
-            currentSwipedHolder?.resetSwipe()
-        }
-        currentSwipedHolder = holder
-    }
-
-    fun clearSwipedHolder() {
-        currentSwipedHolder = null
-    }
-
-    inner class ViewHolder(
-        private val binding: ItemAiDailyItineraryBinding
-    ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
-
-        private val swipeThreshold: Float
-        private var isSwipedOpen = false
-        private var currentItem: ScheduleItem? = null
-
-        init {
-            val density = itemView.context.resources.displayMetrics.density
-            swipeThreshold = 116f * density  // 56dp * 2 + 4dp margin = 116dp
-        }
-
-        fun bind(item: ScheduleItem) {
-            currentItem = item
-            binding.textTime.text = item.datetime.format(DateTimeFormatter.ofPattern("HH:mm"))
-            binding.textActivity.text = item.activity
-            binding.locationContainer.visibility = if (item.location.isNullOrBlank()) View.GONE else View.VISIBLE
-            binding.textLocation.text = item.location ?: ""
-            binding.iconPhoto.visibility = if (item.needPhoto) View.VISIBLE else View.GONE
-
-            resetSwipeInternal()
-            setupSwipeGesture()
-
-            binding.btnEdit.setOnClickListener {
-                resetSwipe()
-                onEditClick(item)
-            }
-
-            binding.btnDelete.setOnClickListener {
-                resetSwipe()
-                ModernDialogHelper.showConfirmDialog(
-                    context = itemView.context as AppCompatActivity,
-                    title = "删除行程",
-                    message = "确定要删除「${item.activity}」吗？",
-                    confirmText = "删除",
-                    cancelText = "取消"
-                ) {
-                    onDeleteClick(item)
-                }
-            }
-        }
-
-        private fun setupSwipeGesture() {
-            var startX = 0f
-            var lastX = 0f
-            var isDragging = false
-
-            binding.foregroundContent.setOnTouchListener { view, event ->
-                when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        startX = event.rawX
-                        lastX = event.rawX
-                        isDragging = false
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        val deltaX = event.rawX - lastX
-                        val newTranslation = binding.foregroundContent.translationX + deltaX
-
-                        if (newTranslation <= 0 && newTranslation >= -swipeThreshold) {
-                            binding.foregroundContent.translationX = newTranslation
-                        }
-
-                        if (Math.abs(event.rawX - startX) > 10) {
-                            isDragging = true
-                        }
-                        lastX = event.rawX
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        val currentTranslation = binding.foregroundContent.translationX
-
-                        when {
-                            currentTranslation < -swipeThreshold / 4 -> {
-                                binding.foregroundContent.animate()
-                                    .translationX(-swipeThreshold)
-                                    .setDuration(150)
-                                    .start()
-                                isSwipedOpen = true
-                                setSwipedHolder(this)
-                            }
-                            else -> {
-                                resetSwipe()
-                            }
-                        }
-
-                        if (!isDragging) {
-                            if (isSwipedOpen) {
-                                resetSwipe()
-                            }
-                            view.performClick()
-                        }
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        if (binding.foregroundContent.translationX < -swipeThreshold / 4) {
-                            binding.foregroundContent.animate()
-                                .translationX(-swipeThreshold)
-                                .setDuration(150)
-                                .start()
-                            isSwipedOpen = true
-                            setSwipedHolder(this)
-                        } else {
-                            resetSwipe()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-        }
-
-        private fun resetSwipeInternal() {
-            binding.foregroundContent.translationX = 0f
-            isSwipedOpen = false
-        }
-
-        fun resetSwipe() {
-            binding.foregroundContent.animate()
-                .translationX(0f)
-                .setDuration(150)
-                .start()
-            isSwipedOpen = false
-            clearSwipedHolder()
-        }
-    }
-
-    override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): ViewHolder {
-        val binding = ItemAiDailyItineraryBinding.inflate(
-            android.view.LayoutInflater.from(parent.context), parent, false
-        )
-        return ViewHolder(binding)
-    }
-
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(getItem(position))
     }
 }

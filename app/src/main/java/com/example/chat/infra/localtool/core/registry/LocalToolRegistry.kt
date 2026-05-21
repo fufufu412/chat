@@ -7,6 +7,8 @@ import com.example.chat.infra.localtool.tools.NetworkTool
 import com.example.chat.infra.localtool.tools.AppTool
 import com.example.chat.infra.localtool.tools.ScheduleTool
 import com.example.chat.infra.localtool.tools.NewsTool
+import com.example.chat.infra.localtool.tools.ScreenshotTool
+import com.example.chat.infra.localtool.tools.VisionTool
 
 /**
  * Android工具注册中心
@@ -41,6 +43,8 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("AppTool", AppTool(context))
         register("ScheduleTool", ScheduleTool(context))
         register("NewsTool", NewsTool(context))
+        register("ScreenshotTool", ScreenshotTool(context))
+        register("VisionTool", VisionTool(context))
     }
 
     /**

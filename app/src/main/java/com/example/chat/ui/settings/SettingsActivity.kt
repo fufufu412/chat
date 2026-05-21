@@ -29,6 +29,9 @@ import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.debug.GeofenceDebugActivity
+import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
+import android.widget.Toast
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -124,6 +127,7 @@ class SettingsActivity : AppCompatActivity() {
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
+            textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
         }
     }
 
@@ -148,6 +152,24 @@ class SettingsActivity : AppCompatActivity() {
 
             btnConfigItineraryLLM.setOnClickListener {
                 modelConfigHelper.showItineraryLLMConfigDialog()
+            }
+
+            btnAIDailyItinerary.setOnClickListener {
+                showToggleDialog(
+                    title = "每日自动生成行程",
+                    currentEnabled = preferencesStorage.aiDailyItineraryEnabled,
+                    onToggle = { enabled ->
+                        preferencesStorage.aiDailyItineraryEnabled = enabled
+                        textAIDailyItineraryStatus.text = if (enabled) "已开启" else "已关闭"
+                        if (enabled) {
+                            DailyItineraryScheduler.schedule(this@SettingsActivity)
+                            Toast.makeText(this@SettingsActivity, "已启用每日自动生成行程", Toast.LENGTH_SHORT).show()
+                        } else {
+                            DailyItineraryScheduler.cancel(this@SettingsActivity)
+                            Toast.makeText(this@SettingsActivity, "已禁用每日自动生成行程", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
 
             btnConfigImageGen.setOnClickListener {
@@ -280,6 +302,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnOpenDeviceInfo.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
+            }
+
+            btnOpenGeofenceDebug.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, GeofenceDebugActivity::class.java))
             }
 
             // ==================== 用户头像 ====================

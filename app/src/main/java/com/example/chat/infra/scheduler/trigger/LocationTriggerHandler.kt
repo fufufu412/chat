@@ -1,12 +1,13 @@
 package com.example.chat.infra.scheduler.trigger
 
 import android.Manifest
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.app.ActivityCompat
+import com.amap.api.fence.GeoFenceClient
+import com.amap.api.fence.GeoFenceListener
+import com.amap.api.location.DPoint
 import com.example.chat.infra.scheduler.model.Trigger
 import com.example.chat.infra.scheduler.model.TriggerConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,11 +16,9 @@ import javax.inject.Singleton
 
 /**
  * 位置触发处理器
- * 使用 Geofencing API 实现进入/离开位置时触发
+ * 使用高德地图 GeoFenceClient 实现进入/离开位置时触发
  *
- * 注意：需要依赖 Google Play Services Location 库
- * 如需使用，请确保在 build.gradle 中添加：
- * implementation 'com.google.android.gms:play-services-location:21.0.1'
+ * 高德地理围栏 API 文档：https://lbs.amap.com/api/android-location-sdk/guide/android-fence
  */
 @Singleton
 class LocationTriggerHandler @Inject constructor(
@@ -27,35 +26,66 @@ class LocationTriggerHandler @Inject constructor(
 ) {
     private val tag = "LocationTriggerHandler"
 
-    // 缓存 pending intent 用于移除
-    private val geofencePendingIntents = mutableMapOf<String, PendingIntent>()
+    private var geoFenceClient: GeoFenceClient? = null
+
+    // 存储围栏ID与触发器信息的映射
+    private val fenceIdToTriggerMap = mutableMapOf<String, FenceTriggerInfo>()
 
     /**
-     * 检查是否已配置 GeofencingClient
-     * 如果没有 Play Services Location 库，此功能不可用
+     * 初始化 GeoFenceClient
      */
-    private val isGeofencingAvailable: Boolean
-        get() = try {
-            Class.forName("com.google.android.gms.location.GeofencingClient")
-            true
-        } catch (e: ClassNotFoundException) {
-            Log.w(tag, "GeofencingClient not available, location triggers disabled")
-            false
+    private fun initGeoFenceClient(): GeoFenceClient? {
+        if (geoFenceClient == null) {
+            try {
+                geoFenceClient = GeoFenceClient(context)
+                // 设置地理围栏触发后的广播接收器
+                geoFenceClient?.setGeoFenceListener(geoFenceListener)
+
+                // 设置触发动作类型：进入 + 离开 + 停留
+                // 高德SDK会自动发送广播，需在 AndroidManifest 注册 GeofenceBroadcastReceiver
+                geoFenceClient?.setActivateAction(
+                    GeoFenceClient.GEOFENCE_IN or GeoFenceClient.GEOFENCE_OUT or GeoFenceClient.GEOFENCE_STAYED
+                )
+
+                Log.d(tag, "GeoFenceClient initialized with activate action")
+            } catch (e: Exception) {
+                Log.e(tag, "Failed to init GeoFenceClient: ${e.message}", e)
+            }
         }
+        return geoFenceClient
+    }
 
     /**
-     * 注册位置触发器
+     * 地理围栏监听器
      */
-    fun register(trigger: Trigger) {
-        if (!isGeofencingAvailable) {
-            Log.w(tag, "Geofencing not available, skipping trigger registration")
-            return
+    private val geoFenceListener = GeoFenceListener { geoFenceList, errorCode, customId ->
+        if (errorCode == 0) {
+            Log.d(tag, "GeoFence add success, count: ${geoFenceList?.size ?: 0}, customId=$customId")
+            // 通过 customId 找到对应的触发器信息并更新 fenceId 映射
+            val info = fenceIdToTriggerMap.values.find { it.customId == customId }
+            if (info != null) {
+                geoFenceList?.forEach { fence ->
+                    Log.d(tag, "Fence registered: fenceId=${fence.fenceId}, triggerId=${info.triggerId}, customId=$customId")
+                }
+            } else {
+                Log.w(tag, "No trigger info found for customId: $customId")
+            }
+        } else {
+            Log.e(tag, "GeoFence add failed, error code: $errorCode")
         }
+    }
 
+    /**
+     * 注册位置触发器（用于行程触发）
+     * @param trigger 触发器配置
+     * @param itineraryDate 行程日期 (yyyy-MM-dd)
+     * @param roleId 角色ID
+     */
+    fun registerItinerary(trigger: Trigger, itineraryDate: String, roleId: String) {
         val config = trigger.config as? TriggerConfig.GeofenceConfig
             ?: throw IllegalArgumentException("Expected GeofenceConfig for GEOFENCE trigger")
 
-        Log.d(tag, "Registering geofence trigger: id=${trigger.id}, lat=${config.latitude}, lng=${config.longitude}")
+        Log.d(tag, "Registering geofence trigger: id=${trigger.id}, lat=${config.latitude}, lng=${config.longitude}, date=$itineraryDate, roleId=$roleId")
 
         // 检查权限
         if (!hasLocationPermission()) {
@@ -63,150 +93,123 @@ class LocationTriggerHandler @Inject constructor(
             return
         }
 
+        val client = initGeoFenceClient()
+        if (client == null) {
+            Log.e(tag, "GeoFenceClient not initialized")
+            return
+        }
+
+        // customId 格式: {itemId}:{itineraryDate}:{roleId}
+        // 用于触发时解析并执行对应任务
+        val customId = "${trigger.taskId}:$itineraryDate:$roleId"
+
+        // 存储触发器信息（包含围栏配置，用于重新注册）
+        fenceIdToTriggerMap[trigger.id] = FenceTriggerInfo(
+            triggerId = trigger.id,
+            taskId = trigger.taskId,
+            itineraryDate = itineraryDate,
+            roleId = roleId,
+            customId = customId,
+            latitude = config.latitude,
+            longitude = config.longitude,
+            radiusMeters = config.radiusMeters,
+            enter = config.enter,
+            exit = config.exit
+        )
+
         try {
-            registerGeofenceInternal(trigger, config)
+            // 创建圆形围栏
+            val point = DPoint(config.latitude, config.longitude)
+            client.addGeoFence(point, config.radiusMeters, customId)
+
+            Log.d(tag, "GeoFence add requested: customId=$customId, radius=${config.radiusMeters}m")
         } catch (e: Exception) {
-            Log.e(tag, "Failed to register geofence: ${e.message}", e)
+            Log.e(tag, "Failed to add geofence: ${e.message}", e)
         }
     }
 
-    private fun registerGeofenceInternal(trigger: Trigger, config: TriggerConfig.GeofenceConfig) {
-        // 动态获取 GeofencingClient（避免编译时强依赖）
-        val geofencingClientClass = Class.forName("com.google.android.gms.location.GeofencingClient")
-        val locationServicesClass = Class.forName("com.google.android.gms.location.LocationServices")
-
-        val getInstanceMethod = locationServicesClass.getMethod("getGeofencingClient", Context::class.java)
-        val geofencingClient = getInstanceMethod.invoke(null, context)
-
-        // 构建 Geofence
-        val geofenceClass = Class.forName("com.google.android.gms.location.Geofence")
-        val geofenceBuilderClass = Class.forName("com.google.android.gms.location.Geofence.Builder")
-
-        val geofenceBuilder = geofenceBuilderClass.getConstructor(String::class.java).newInstance(trigger.id)
-
-        // setCircularRegion
-        val setCircularRegionMethod = geofenceBuilderClass.getMethod(
-            "setCircularRegion",
-            Double::class.java, Double::class.java, Float::class.java
-        )
-        setCircularRegionMethod.invoke(geofenceBuilder, config.latitude, config.longitude, config.radiusMeters)
-
-        // setExpirationDuration
-        val neverExpireField = geofenceClass.getField("NEVER_EXPIRE")
-        val neverExpire = neverExpireField.get(null) as Long
-        val setExpirationMethod = geofenceBuilderClass.getMethod("setExpirationDuration", Long::class.java)
-        setExpirationMethod.invoke(geofenceBuilder, neverExpire)
-
-        // setTransitionTypes
-        var transitionTypes = 0
-        if (config.enter) transitionTypes = transitionTypes or (geofenceClass.getField("GEOFENCE_TRANSITION_ENTER").get(null) as Int)
-        if (config.exit) transitionTypes = transitionTypes or (geofenceClass.getField("GEOFENCE_TRANSITION_EXIT").get(null) as Int)
-        if (transitionTypes == 0) transitionTypes = geofenceClass.getField("GEOFENCE_TRANSITION_ENTER").get(null) as Int
-
-        val setTransitionTypesMethod = geofenceBuilderClass.getMethod("setTransitionTypes", Int::class.java)
-        setTransitionTypesMethod.invoke(geofenceBuilder, transitionTypes)
-
-        val buildMethod = geofenceBuilderClass.getMethod("build")
-        val geofence = buildMethod.invoke(geofenceBuilder)
-
-        // 构建 GeofencingRequest
-        val geofencingRequestClass = Class.forName("com.google.android.gms.location.GeofencingRequest")
-        val geofencingRequestBuilderClass = Class.forName("com.google.android.gms.location.GeofencingRequest.Builder")
-
-        val geofencingRequestBuilder = geofencingRequestBuilderClass.getConstructor(null)
-        val setInitialTriggerMethod = geofencingRequestBuilderClass.getMethod("setInitialTrigger", Int::class.java)
-        val initialTriggerField = geofencingRequestClass.getField("INITIAL_TRIGGER_ENTER")
-        setInitialTriggerMethod.invoke(geofencingRequestBuilder, initialTriggerField.get(null))
-
-        val addGeofenceMethod = geofencingRequestBuilderClass.getMethod("addGeofence", geofenceClass)
-        addGeofenceMethod.invoke(geofencingRequestBuilder, geofence)
-
-        val geofencingRequestBuildMethod = geofencingRequestBuilderClass.getMethod("build")
-        val geofencingRequest = geofencingRequestBuildMethod.invoke(geofencingRequestBuilder)
-
-        // 创建 PendingIntent
-        val intent = Intent(context, GeofenceBroadcastReceiver::class.java).apply {
-            putExtra("trigger_id", trigger.id)
-            putExtra("task_id", trigger.taskId)
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            trigger.id.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        )
-
-        geofencePendingIntents[trigger.id] = pendingIntent
-
-        // 调用 addGeofences
-        val addGeofencesMethod = geofencingClientClass.getMethod(
-            "addGeofences",
-            Class.forName("com.google.android.gms.location.GeofencingRequest"),
-            PendingIntent::class.java
-        )
-
-        if (ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            val listenerClass = Class.forName("com.google.android.gms.tasks.OnSuccessListener")
-            val failureListenerClass = Class.forName("com.google.android.gms.tasks.OnFailureListener")
-
-            addGeofencesMethod.invoke(geofencingClient, geofencingRequest, pendingIntent)
-            Log.d(tag, "Geofence registered successfully: ${trigger.id}")
-        }
+    /**
+     * 注册位置触发器（简化版本，用于非行程触发）
+     */
+    fun register(trigger: Trigger) {
+        registerItinerary(trigger, "", "")
     }
 
     /**
      * 注销位置触发器
      */
     fun unregister(triggerId: String) {
-        if (!isGeofencingAvailable) {
+        Log.d(tag, "Unregistering geofence trigger: id=$triggerId")
+
+        val removedInfo = fenceIdToTriggerMap.remove(triggerId)
+        if (removedInfo == null) {
+            Log.w(tag, "No fence found for triggerId: $triggerId")
             return
         }
 
-        Log.d(tag, "Unregistering geofence trigger: id=$triggerId")
+        val client = initGeoFenceClient() ?: return
 
-        val pendingIntent = geofencePendingIntents.remove(triggerId)
-        if (pendingIntent != null) {
-            try {
-                val geofencingClientClass = Class.forName("com.google.android.gms.location.GeofencingClient")
-                val locationServicesClass = Class.forName("com.google.android.gms.location.LocationServices")
-                val getInstanceMethod = locationServicesClass.getMethod("getGeofencingClient", Context::class.java)
-                val geofencingClient = getInstanceMethod.invoke(null, context)
+        try {
+            // 高德API不支持按ID移除单个围栏，需要移除所有后重新添加
+            client.removeGeoFence()
+            Log.d(tag, "All geofences removed, re-adding remaining ${fenceIdToTriggerMap.size} fences")
 
-                // removeGeofences with PendingIntent
-                val removeWithPendingMethod = geofencingClientClass.getMethod(
-                    "removeGeofences",
-                    PendingIntent::class.java
-                )
-                removeWithPendingMethod.invoke(geofencingClient, pendingIntent)
-                Log.d(tag, "Geofence removed successfully: $triggerId")
-            } catch (e: Exception) {
-                Log.e(tag, "Failed to remove geofence: ${e.message}", e)
+            // 重新注册剩余的围栏
+            fenceIdToTriggerMap.values.forEach { info ->
+                try {
+                    val point = DPoint(info.latitude, info.longitude)
+                    client.addGeoFence(point, info.radiusMeters, info.customId)
+                    Log.d(tag, "Re-registered fence: triggerId=${info.triggerId}, customId=${info.customId}")
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to re-register fence: ${e.message}", e)
+                }
             }
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to remove geofence: ${e.message}", e)
         }
+    }
+
+    /**
+     * 获取围栏触发信息
+     * 用于 GeofenceBroadcastReceiver 解析触发事件
+     */
+    fun getTriggerInfoByCustomId(customId: String): FenceTriggerInfo? {
+        return fenceIdToTriggerMap.values.find { it.customId == customId }
+    }
+
+    /**
+     * 获取所有已注册的围栏信息
+     * 用于调试
+     */
+    fun getAllFences(): List<FenceTriggerInfo> {
+        return fenceIdToTriggerMap.values.toList()
     }
 
     private fun hasLocationPermission(): Boolean {
         return ActivityCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+        ActivityCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
     }
 }
 
 /**
- * Geofence 广播接收器占位类
- * 实际使用时需要在 AndroidManifest.xml 中注册
+ * 围栏触发信息
+ * 用于存储触发器与行程的关联，以及围栏配置
  */
-class GeofenceBroadcastReceiver : android.content.BroadcastReceiver() {
-    override fun onReceive(context: android.content.Context?, intent: Intent?) {
-        val triggerId = intent?.getStringExtra("trigger_id")
-        val taskId = intent?.getStringExtra("task_id")
-        android.util.Log.d("GeofenceBroadcastReceiver", "Geofence triggered: triggerId=$triggerId, taskId=$taskId")
-        // TODO: 触发对应的任务执行
-    }
-}
+data class FenceTriggerInfo(
+    val triggerId: String,
+    val taskId: String,
+    val itineraryDate: String,
+    val roleId: String,
+    val customId: String,  // 格式: {itemId}:{itineraryDate}:{roleId}
+    val latitude: Double,
+    val longitude: Double,
+    val radiusMeters: Float,
+    val enter: Boolean = true,
+    val exit: Boolean = false
+)

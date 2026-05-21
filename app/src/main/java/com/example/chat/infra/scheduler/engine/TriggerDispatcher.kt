@@ -45,7 +45,7 @@ class TriggerDispatcher @Inject constructor(
 
         when (trigger.type) {
             Trigger.Type.TIME -> timeTriggerHandler.scheduleItinerary(trigger, itineraryDate, roleId)
-            Trigger.Type.GEOFENCE -> locationTriggerHandler.register(trigger)
+            Trigger.Type.GEOFENCE -> locationTriggerHandler.registerItinerary(trigger, itineraryDate, roleId)
         }
     }
 

@@ -550,12 +550,13 @@ object AppModule {
         chatLogger: ChatLogger,
         messageContextBuilder: MessageContextBuilder,
         locationCache: LocationCache,
-        toolContextManager: com.example.chat.core.memory.ToolContextManager
+        toolContextManager: com.example.chat.core.memory.ToolContextManager,
+        promptRuntime: PromptRuntime
     ): ChatCoordinator = DefaultChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
-        messageContextBuilder, locationCache, toolContextManager
+        messageContextBuilder, locationCache, toolContextManager, promptRuntime
     )
 
     // ==================== 新架构组件 ====================

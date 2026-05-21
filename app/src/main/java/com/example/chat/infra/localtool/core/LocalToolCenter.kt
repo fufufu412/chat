@@ -13,6 +13,7 @@ import com.example.chat.infra.localtool.tools.SystemTool
 import com.example.chat.infra.localtool.tools.NetworkTool
 import com.example.chat.infra.localtool.tools.AppTool
 import com.example.chat.infra.localtool.tools.ScheduleTool
+import com.example.chat.infra.localtool.tools.ScreenshotTool
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -284,6 +285,14 @@ class LocalToolCenter private constructor(private val context: Context) {
             "getHealthNews", "getBusinessNews"
         )
 
+        val screenshotMethods = setOf(
+            "captureScreen"
+        )
+
+        val visionMethods = setOf(
+            "analyzeImage"
+        )
+
         return when (methodName) {
             in deviceMethods -> "DeviceTool"
             in systemMethods -> "SystemTool"
@@ -291,6 +300,8 @@ class LocalToolCenter private constructor(private val context: Context) {
             in appMethods -> "AppTool"
             in scheduleMethods -> "ScheduleTool"
             in newsMethods -> "NewsTool"
+            in screenshotMethods -> "ScreenshotTool"
+            in visionMethods -> "VisionTool"
             else -> null
         }
     }
@@ -349,6 +360,13 @@ class LocalToolCenter private constructor(private val context: Context) {
      */
     fun getScheduleTool(): ScheduleTool {
         return registry.getTool<ScheduleTool>("ScheduleTool")!!
+    }
+
+    /**
+     * 获取截图工具
+     */
+    fun getScreenshotTool(): ScreenshotTool {
+        return registry.getTool<ScreenshotTool>("ScreenshotTool")!!
     }
 
     /**

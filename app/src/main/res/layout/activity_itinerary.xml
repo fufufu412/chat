@@ -43,127 +43,35 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
 
+            <ImageButton
+                android:id="@+id/btnAddSchedule"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@null"
+                android:contentDescription="新建行程"
+                android:src="@drawable/ic_add"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:tint="@color/primary" />
+
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- 日期和角色选择区域 - 合并为一行 -->
-        <LinearLayout
+        <!-- 灵动岛样式生成进度胶囊 -->
+        <com.example.chat.ui.components.GeneratingCapsule
+            android:id="@+id/generatingCapsule"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
             android:layout_marginTop="8dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:visibility="gone" />
 
-            <!-- 日期选择 -->
-            <LinearLayout
-                android:id="@+id/cardDate"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_selector_simple"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_calendar"
-                    app:tint="@color/primary" />
-
-                <TextView
-                    android:id="@+id/textSelectedDate"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="今天"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-
-            </LinearLayout>
-
-            <!-- 角色选择 -->
-            <LinearLayout
-                android:id="@+id/cardRole"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_selector_simple"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/imageRoleAvatar"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/ic_bot"
-                    app:shapeAppearanceOverlay="@style/CircleImageView"
-                    app:tint="@color/primary" />
-
-                <TextView
-                    android:id="@+id/textSelectedRole"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="选择角色"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-
-            </LinearLayout>
-
-        </LinearLayout>
-
-        <!-- Tab Layout -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="1dp"
-            app:strokeColor="@android:color/transparent">
-
-            <com.google.android.material.tabs.TabLayout
-                android:id="@+id/tabLayout"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_margin="3dp"
-                android:background="@android:color/transparent"
-                app:tabBackground="@drawable/tab_background_selector"
-                app:tabGravity="fill"
-                app:tabIndicatorColor="@color/primary"
-                app:tabIndicatorFullWidth="false"
-                app:tabIndicatorHeight="0dp"
-                app:tabMode="fixed"
-                app:tabSelectedTextColor="@color/white"
-                app:tabTextColor="@color/text_secondary"
-                app:tabRippleColor="@android:color/transparent"
-                app:tabTextAppearance="@style/TabTextAppearance" />
-
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Content ViewPager -->
-        <androidx.viewpager2.widget.ViewPager2
-            android:id="@+id/viewPagerContent"
+        <!-- 行程列表 Fragment 容器 -->
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/fragmentContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="8dp"
-            android:layout_weight="1"
-            android:nestedScrollingEnabled="false" />
+            android:layout_weight="1" />
 
     </LinearLayout>
 

@@ -45,6 +45,13 @@
     <!--电池优化豁免权限 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
+    <!-- 仅请求粗略位置（基于WiFi、蓝牙、基站，精度约城市级） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 请求精确位置（基于GPS，精度可达数米） -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 如果是 Android 12 (API 31) 及以上，并且使用蓝牙扫描，还需声明 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+
     <!-- 包可见性：允许查询和启动其他应用 -->
     <queries>
         <intent>
@@ -236,6 +243,27 @@
             android:name=".ui.settings.device.DeviceInfoActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Location Picker Activity (位置选择器) -->
+        <activity
+            android:name=".ui.location.LocationPickerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.aiitinerary.AIDailyItineraryActivity" />
+
+        <!-- Geofence Debug Activity (地理围栏调试) -->
+        <activity
+            android:name=".ui.debug.GeofenceDebugActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
+        <!-- Geofence Broadcast Receiver (地理围栏触发接收器) -->
+        <receiver
+            android:name=".infra.scheduler.trigger.GeofenceBroadcastReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.chat.GEOFENCE_ACTION" />
+            </intent-filter>
+        </receiver>
 
         <!-- Installed Apps Activity -->
         <activity

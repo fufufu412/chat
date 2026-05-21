@@ -152,7 +152,10 @@ class ToolExecutionHandler @Inject constructor(
                 // Convert initial tool results to ToolResult format
                 var toolResultsForLLM = toolResults.mapNotNull { tr ->
                     tr.result?.let { result ->
-                        ToolResult(callId = tr.id, output = result)
+                        ToolResult(
+                            callId = tr.id,
+                            output = result
+                        )
                     }
                 }
 
@@ -363,7 +366,10 @@ class ToolExecutionHandler @Inject constructor(
                     currentResponseId = currentResponse.id ?: currentResponseId
                     toolResultsForLLM = executedTools.mapNotNull { tr ->
                         tr.result?.let { result ->
-                            ToolResult(callId = tr.id, output = result)
+                            ToolResult(
+                                callId = tr.id,
+                                output = result
+                            )
                         }
                     }
                     recursionCount++

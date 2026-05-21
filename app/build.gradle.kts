@@ -141,9 +141,8 @@ dependencies {
     // Sherpa-onnx for wake word detection
     implementation(files("libs/sherpa-onnx-1.12.18.aar"))
 
-    // 高德地图定位 SDK (Maven 方式，需要同时引入基础库)
-    implementation("com.amap.api:3dmap:9.0.0")
-    implementation("com.amap.api:location:6.0.0")
+    // 高德地图 SDK (本地aar包，包含地图显示、搜索、定位)
+    implementation(files("libs/Lite3dMap_1.2.0_AMapSearch_9.7.4_AMapLocation_11.1.200_20260424.aar"))
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)

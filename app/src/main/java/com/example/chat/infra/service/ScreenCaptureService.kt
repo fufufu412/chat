@@ -323,10 +323,22 @@ class ScreenCaptureService : Service() {
 
         serviceScope.launch(Dispatchers.IO) {
             try {
-                val image = imageReader?.acquireLatestImage()
+                // 等待 ImageReader 有帧可用（最多等待 500ms）
+                var image: Image? = null
+                var retryCount = 0
+                val maxRetries = 10
+
+                while (image == null && retryCount < maxRetries) {
+                    image = imageReader?.acquireLatestImage()
+                    if (image == null) {
+                        retryCount++
+                        Log.d(TAG, "等待帧就绪... ($retryCount/$maxRetries)")
+                        kotlinx.coroutines.delay(50)
+                    }
+                }
 
                 if (image == null) {
-                    Log.e(TAG, "获取图像失败")
+                    Log.e(TAG, "获取图像失败：等待超时")
                     withContext(Dispatchers.Main) {
                         isCapturing.set(false)
                         invokeCaptureCallback(null)

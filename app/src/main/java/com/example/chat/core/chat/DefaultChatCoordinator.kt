@@ -17,6 +17,7 @@ import com.example.chat.core.memory.model.ToolExecutionRecord
 import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.GenerationConstraints
 import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
@@ -24,6 +25,7 @@ import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.response.ResponseToolCall
+import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.localtool.core.LocalToolProvider
@@ -53,7 +55,8 @@ class DefaultChatCoordinator @Inject constructor(
     private val chatLogger: ChatLogger,
     private val messageContextBuilder: MessageContextBuilder,
     private val locationCache: LocationCache,
-    private val toolContextManager: ToolContextManager
+    private val toolContextManager: ToolContextManager,
+    private val promptRuntime: PromptRuntime
 ) : ChatCoordinator {
 
     companion object {
@@ -359,6 +362,158 @@ class DefaultChatCoordinator @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process user message", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * 处理 AI 主动发起的消息（如行程提醒、定时任务等）
+     * 统一管理 AI 主动消息的生成，确保行为一致性
+     */
+    override suspend fun processProactiveMessage(
+        role: BotRole,
+        promptKey: String,
+        templateVariables: Map<String, Any>,
+        sessionId: String,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+    ): Result<Response> {
+        return try {
+            Log.d(TAG, "Processing proactive message: role=${role.name}, promptKey=$promptKey, sessionId=$sessionId")
+
+            // 1. 渲染 prompt 模板
+            val renderResult = promptRuntime.render(promptKey, templateVariables)
+            val prompt = if (renderResult.success) {
+                renderResult.result
+            } else {
+                Log.w(TAG, "Template render failed: ${renderResult.errors}, using fallback")
+                // 如果是行程提醒，使用备用 prompt
+                buildFallbackProactivePrompt(role, promptKey, templateVariables)
+            }
+
+            Log.d(TAG, "Proactive prompt: ${prompt.take(200)}...")
+
+            // 2. 创建系统消息作为上下文（不存入记忆，仅用于生成）
+            val systemMessage = Message(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                sender = Sender.BOT,  // 使用 BOT 作为发送者，内容是系统提示
+                type = MessageType.TEXT,
+                content = prompt,
+                timestamp = System.currentTimeMillis()
+            )
+
+            // 3. 构建意图结果（主动消息使用 CHAT 类型，使用 defaultChat 创建）
+            val intentResult = IntentResult.defaultChat(prompt)
+
+            // 4. 获取启用的工具
+            val enabledTools = mcpManager.getEnabledToolDefinitions()
+
+            // 5. 获取位置信息（可选）
+            val locationInfo: LocationInfo? = locationCache.getCachedLocation()
+
+            // 6. 构建生成请求
+            val botMessageId = UUID.randomUUID().toString()
+            val request = GenerationRequest(
+                intent = intentResult,
+                context = ConversationContext(
+                    sessionId = sessionId,
+                    messages = listOf(systemMessage),
+                    longTermSummary = "",
+                    metadata = ContextMetadata()
+                ),
+                role = role,
+                constraints = GenerationConstraints(
+                    maxTokens = 500,  // 主动消息通常较短
+                    temperature = 0.7f
+                ),
+                imageDataList = emptyList(),
+                quotedImageData = null,
+                tools = enabledTools,
+                userEmotionState = null,  // 主动消息不需要用户情绪
+                botEmotionState = null,
+                emotionHistory = null,
+                behaviorParams = null,
+                botEmotionHistory = null,
+                messageId = botMessageId,
+                locationInfo = locationInfo,
+                serverSessionContext = mcpManager.getServerSessionContext()
+            )
+
+            // 7. 生成响应
+            Log.d(TAG, "Generating proactive response for messageId: $botMessageId")
+            val response = responseGenerator.generateAndLog(
+                request,
+                botMessageId,
+                toolExecutionCallback,
+                saveLog = true
+            )
+            Log.d(TAG, "Proactive response type: ${response::class.simpleName}")
+
+            Result.success(response)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to process proactive message", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 构建备用 prompt（模板渲染失败时使用）
+     */
+    private fun buildFallbackProactivePrompt(
+        role: BotRole,
+        promptKey: String,
+        templateVariables: Map<String, Any>
+    ): String {
+        val activity = templateVariables["activity"] as? String ?: "任务"
+        val time = templateVariables["time"] as? String ?: ""
+        val location = templateVariables["location"] as? String ?: ""
+
+        return when (promptKey) {
+            PromptRuntime.SCHEDULER_AI_REMINDER -> {
+                // AI 自己的行程 - 第一人称分享
+                """【角色设定】
+你是${role.name}，${role.description}
+
+【当前行程】
+时间：$time
+活动：$activity${if (location.isNotBlank()) "\n地点：$location" else ""}
+
+【场景说明】
+这是你自己的行程安排。你要向用户分享你马上要去做的事情，就像朋友之间分享日常一样。
+
+【说话风格要求 - 重要】
+1. **这是分享，不是汇报**：你在告诉用户你接下来要做什么，像朋友聊天一样自然
+2. **用第一人称（我）**：说"我"要去做什么，不要用第三人称
+3. **日常口语**：用平时说话的方式，不要用书面语或正式表达
+4. **简短自然**：一句话或两句话即可，不要长篇大论
+5. **带一点情绪**：可以表现出期待、开心、随意等情绪
+6. **不要像AI助手**：不要说"我将执行xxx任务"这种机械的话
+
+请直接说出你接下来要做什么，像在和朋友分享你的日常安排。"""
+            }
+            PromptRuntime.SCHEDULER_USER_REMINDER -> {
+                // 用户的行程 - 第二人称提醒
+                """【角色设定】
+你是${role.name}，${role.description}
+
+【提醒事项】
+时间：$time
+活动：$activity${if (location.isNotBlank()) "\n地点：$location" else ""}
+
+这是用户的行程，你要提醒他/她。用第二人称（你）来称呼用户。
+
+【说话风格要求】
+1. 像朋友一样提醒，不要像秘书或闹钟
+2. 用日常口语，不要用正式或书面表达
+3. 简短自然，一句话提醒即可
+4. 可以带一点关心或调侃，符合你的性格
+5. 不要说"作为xxx提醒您"、"请注意"这种正式话
+
+请直接提醒用户，像朋友在旁边提醒一样自然。"""
+            }
+            else -> {
+                // 默认 prompt
+                "你是${role.name}。现在需要执行：$activity。请用自然的方式表达。"
+            }
         }
     }
 

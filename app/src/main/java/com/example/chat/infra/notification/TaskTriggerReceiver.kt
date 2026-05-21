@@ -41,11 +41,18 @@ class TaskTriggerReceiver : BroadcastReceiver() {
     private fun handleItineraryTrigger(context: Context, intent: Intent) {
         val taskId = intent.getStringExtra(TimeTriggerHandler.EXTRA_TASK_ID)
         val itineraryDate = intent.getStringExtra(TimeTriggerHandler.EXTRA_ITINERARY_DATE)
-        val roleId = intent.getStringExtra(TimeTriggerHandler.EXTRA_ROLE_ID)
+        var roleId = intent.getStringExtra(TimeTriggerHandler.EXTRA_ROLE_ID)
 
         if (taskId == null || itineraryDate == null) {
             android.util.Log.e("TaskTriggerReceiver", "Missing taskId or itineraryDate for itinerary trigger")
             return
+        }
+
+        // 兼容处理：如果 roleId 为空，尝试从 taskId 推断（旧的触发器可能没有 roleId）
+        // 但由于无法准确推断，这里记录警告并继续执行（ItineraryTaskExecutor 会尝试查找）
+        if (roleId.isNullOrBlank()) {
+            android.util.Log.w("TaskTriggerReceiver", "roleId is empty for taskId=$taskId, this may be an old trigger. ItineraryTaskExecutor will try to find the itinerary.")
+            roleId = null
         }
 
         android.util.Log.d("TaskTriggerReceiver", "Handling itinerary trigger: taskId=$taskId, date=$itineraryDate, roleId=$roleId")

@@ -642,8 +642,7 @@ class ImageResponseGenerator @Inject constructor(
             }
             "图${index + 1}=$name（$desc）"
         }
-        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人" +
-                "，大师级光影，诱惑风，要表现你的诱惑感，生成一张全身照。"
+        return "【参考图说明】${descriptions.joinToString("、")}。生成你的图片的时候请参考以上图片中的人物特征,黑长直发型，每次仅有你一个人出镜，而且是的单人，不要有两个甚至多个你，没有其他人，大师级光影，高质量生成。"
     }
 
     /**

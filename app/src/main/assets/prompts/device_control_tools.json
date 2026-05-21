@@ -246,6 +246,38 @@
         "properties": {},
         "required": []
       }
+    },
+    {
+      "name": "captureScreen",
+      "description": "截取当前屏幕并保存为图片文件。当用户请求截图、截屏、拍照保存屏幕内容时调用，如'截图'、'截屏'、'帮我截个图'等。参数：quality(压缩质量，0-100，默认60)。返回截图文件的路径，可用于 analyzeImage 进行视觉分析。注意：首次使用需要用户授权屏幕录制权限。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quality": {
+            "type": "integer",
+            "description": "压缩质量(0-100)，默认60。数值越大图片越清晰但文件越大"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "analyzeImage",
+      "description": "分析图片内容（视觉理解）。当需要理解图片内容、识别图片中的文字、分析截图信息时调用。参数：imagePath(图片文件路径，来自captureScreen的返回值)，question(要询问关于图片的问题)。通常在captureScreen之后调用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "imagePath": {
+            "type": "string",
+            "description": "图片文件路径，来自captureScreen的返回值"
+          },
+          "question": {
+            "type": "string",
+            "description": "要询问关于图片的问题，如'这个截图显示什么内容'、'图片里有什么文字'、'帮我分析这个订单信息'等"
+          }
+        },
+        "required": ["imagePath", "question"]
+      }
     }
   ]
 }

@@ -19,7 +19,6 @@ import com.example.chat.infra.storage.CalendarEventEntity
 import com.example.chat.ui.calendar.adapter.CalendarMonthPagerAdapter
 import com.example.chat.ui.calendar.adapter.ReminderListAdapter
 import com.example.chat.ui.calendar.widget.WheelTimePicker
-import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
@@ -319,16 +318,20 @@ class CalendarActivity : AppCompatActivity() {
         updateDateDisplay(selectedDate, textDate)
 
         textDate.setOnClickListener {
-            val datePicker = MaterialDatePicker.Builder.datePicker()
-                .setTitleText("选择日期")
-                .setSelection(selectedDate)
-                .build()
+            // 将时间戳转换为 LocalDate
+            val initialDate = java.time.Instant.ofEpochMilli(selectedDate)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate()
 
-            datePicker.addOnPositiveButtonClickListener { selection ->
-                updateDateDisplay(selection, textDate)
+            com.example.chat.ui.components.ModernDatePicker.show(
+                fragmentManager = supportFragmentManager,
+                initialDate = initialDate
+            ) { date ->
+                // 将 LocalDate 转换回时间戳
+                val newDateMillis = date.atStartOfDay(java.time.ZoneId.systemDefault())
+                    .toInstant().toEpochMilli()
+                updateDateDisplay(newDateMillis, textDate)
             }
-
-            datePicker.show(supportFragmentManager, "DATE_PICKER")
         }
 
         wheelTimePicker.setOnTimeChangedListener { hour, minute ->

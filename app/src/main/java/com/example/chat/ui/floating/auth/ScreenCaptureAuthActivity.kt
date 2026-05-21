@@ -101,15 +101,15 @@ class ScreenCaptureAuthActivity : AppCompatActivity() {
                 requestMediaProjection()
             }
             MODE_CAPTURE_SCREEN -> {
-                // 如果已授权，直接截屏；否则先授权
-                if (cachedResultCode != null && cachedResultData != null) {
-                    // 已授权，直接截屏
+                // 如果服务已运行，直接截屏；否则先请求授权
+                if (ScreenCaptureService.isRunning()) {
+                    Log.i(TAG, "服务已运行，直接截屏")
                     ScreenCaptureService.captureScreen(this) { bitmap ->
                         invokeCaptureCallback(bitmap)
                         finish()
                     }
                 } else {
-                    // 未授权，先请求授权
+                    Log.i(TAG, "服务未运行，请求授权")
                     requestMediaProjection()
                 }
             }

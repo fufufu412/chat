@@ -35,6 +35,7 @@ sealed class TriggerConfig {
         val longitude: Double,
         val radiusMeters: Float = 100f,
         val enter: Boolean = true,       // 进入时触发
-        val exit: Boolean = false        // 离开时触发
+        val exit: Boolean = false,       // 离开时触发
+        val name: String? = null         // 位置名称（用于显示）
     ) : TriggerConfig()
 }

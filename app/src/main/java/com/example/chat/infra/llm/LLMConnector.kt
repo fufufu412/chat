@@ -34,6 +34,19 @@ interface LLMConnector {
     ): Result<ChatCompletionResponse> = Result.failure(
         NotImplementedError("This provider does not support tool result follow-up")
     )
+
+    /**
+     * Send image to LLM for analysis (used for screenshot tools, etc.)
+     * This starts a new request with the image as user message content
+     */
+    suspend fun completeWithImage(
+        imageBase64: String,
+        prompt: String,
+        model: String,
+        tools: List<ToolDefinition>? = null
+    ): Result<ChatCompletionResponse> = Result.failure(
+        NotImplementedError("This provider does not support image input")
+    )
 }
 
 /**
@@ -41,7 +54,8 @@ interface LLMConnector {
  */
 data class ToolResult(
     val callId: String,
-    val output: String
+    val output: String,
+    val imageBase64: String? = null  // 图片 Base64 数据（用于截图等工具）
 )
 
 /**
@@ -695,6 +709,88 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     }
 
     /**
+     * Send image to LLM for analysis (used for screenshot tools, etc.)
+     * This starts a new request with the image as user message content
+     */
+    override suspend fun completeWithImage(
+        imageBase64: String,
+        prompt: String,
+        model: String,
+        tools: List<ToolDefinition>?
+    ): Result<ChatCompletionResponse> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                android.util.Log.d(tag, "========== Sending Image to Doubao LLM ==========")
+                android.util.Log.d(tag, "Image Base64 length: ${imageBase64.length}")
+                android.util.Log.d(tag, "Prompt: $prompt")
+
+                // Build request with image as user message
+                val inputContent = listOf(
+                    DoubaoContent(
+                        type = "input_image",
+                        imageUrl = "data:image/png;base64,$imageBase64"
+                    ),
+                    DoubaoContent(
+                        type = "input_text",
+                        text = prompt
+                    )
+                )
+
+                val input = listOf(
+                    DoubaoInput(
+                        role = "user",
+                        content = inputContent
+                    )
+                )
+
+                val doubaoTools = if (tools.isNullOrEmpty()) null else convertToolsToDoubao(tools)
+
+                val request = DoubaoRequest(
+                    model = model,
+                    input = input,
+                    stream = false,
+                    tools = doubaoTools
+                )
+
+                val json = gson.toJson(request)
+                android.util.Log.d(tag, "Image Request: model=$model, hasTools=${doubaoTools != null}")
+                val body = json.toRequestBody("application/json".toMediaTypeOrNull())
+
+                val url = config.baseUrl.trimEnd('/') + "/responses"
+
+                val httpRequest = Request.Builder()
+                    .url(url)
+                    .post(body)
+                    .addHeader("Authorization", "Bearer ${config.apiKey ?: ""}")
+                    .addHeader("Content-Type", "application/json")
+                    .build()
+
+                val response = sharedClient.newCall(httpRequest).execute()
+
+                if (!response.isSuccessful) {
+                    val errorBody = response.body?.string() ?: "Empty response"
+                    android.util.Log.e(tag, "Error Response: $errorBody")
+                    return@withContext Result.failure(
+                        Exception("HTTP ${response.code}: $errorBody")
+                    )
+                }
+
+                val responseBody = response.body?.string()
+                    ?: return@withContext Result.failure(Exception("Empty response"))
+
+                android.util.Log.d(tag, "Raw Response: $responseBody")
+
+                val doubaoResponse = gson.fromJson(responseBody, DoubaoResponse::class.java)
+                val completionResponse = convertToChatCompletionResponse(doubaoResponse, model)
+                Result.success(completionResponse)
+            } catch (e: Exception) {
+                android.util.Log.e(tag, "completeWithImage failed: ${e.message}", e)
+                Result.failure(e)
+            }
+        }
+    }
+
+    /**
      * Send tool execution results back to Doubao LLM and get final response
      * This is the second round-trip for tool calling flow:
      * 1. LLM returns function_call
@@ -713,7 +809,12 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 android.util.Log.d(tag, "========== Sending Tool Results to Doubao LLM ==========")
                 android.util.Log.d(tag, "Previous Response ID: $previousResponseId")
                 toolResults.forEachIndexed { index, result ->
-                    android.util.Log.d(tag, "Tool Result #$index: callId=${result.callId}, output=${result.output.take(100)}...")
+                    val outputPreview = if (result.imageBase64 != null) {
+                        "[图片 Base64: ${result.imageBase64.length} 字符]"
+                    } else {
+                        result.output.take(100) + if (result.output.length > 100) "..." else ""
+                    }
+                    android.util.Log.d(tag, "Tool Result #$index: callId=${result.callId}, output=$outputPreview")
                 }
                 if (!tools.isNullOrEmpty()) {
                     android.util.Log.d(tag, "Tools being sent: ${tools.size}")
@@ -723,13 +824,30 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 }
                 android.util.Log.d(tag, "============================================================")
 
-                // Build tool result request
-                val toolInputs = toolResults.map { result ->
-                    DoubaoToolResultInput(
-                        type = "function_call_output",
-                        callId = result.callId,
-                        output = result.output
-                    )
+                // Build tool result request - support both text and image results
+                val toolInputs = mutableListOf<DoubaoToolResultInput>()
+
+                for (result in toolResults) {
+                    // 如果有图片数据，添加 input_image
+                    if (result.imageBase64 != null) {
+                        // 先添加文本说明
+                        toolInputs.add(DoubaoToolResultInput(
+                            type = "input_text",
+                            text = result.output
+                        ))
+                        // 再添加图片
+                        toolInputs.add(DoubaoToolResultInput(
+                            type = "input_image",
+                            imageUrl = "data:image/jpeg;base64,${result.imageBase64}"
+                        ))
+                    } else {
+                        // 普通文本结果
+                        toolInputs.add(DoubaoToolResultInput(
+                            type = "function_call_output",
+                            callId = result.callId,
+                            output = result.output
+                        ))
+                    }
                 }
 
                 // Ensure input is not empty - add a placeholder text input if needed
@@ -824,8 +942,11 @@ data class DoubaoToolResultRequest(
 data class DoubaoToolResultInput(
     val type: String = "function_call_output",
     @com.google.gson.annotations.SerializedName("call_id")
-    val callId: String,
-    val output: String
+    val callId: String? = null,
+    val output: String? = null,
+    val text: String? = null,  // 用于 input_text 类型
+    @com.google.gson.annotations.SerializedName("image_url")
+    val imageUrl: String? = null  // 用于 input_image 类型
 )
 
 /**

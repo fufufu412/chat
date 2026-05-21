@@ -1,6 +1,7 @@
 package com.example.chat.infra.scheduler.executor
 
 import android.util.Log
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.ModelConfig
@@ -24,7 +25,7 @@ import javax.inject.Singleton
 
 /**
  * AI 角色自动生成每日行程
- * AI 根据自己的角色设定自动生成工作行程
+ * AI 根据自己的角色设定自动生成日常生活行程
  */
 @Singleton
 class AIAgentItineraryGenerator @Inject constructor(
@@ -33,6 +34,7 @@ class AIAgentItineraryGenerator @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val itineraryParser: ItineraryParser,
     private val eventEngine: EventEngine,
+    private val promptRuntime: PromptRuntime,
     private val gson: Gson
 ) {
     private val tag = "AIAgentItineraryGenerator"
@@ -99,7 +101,7 @@ class AIAgentItineraryGenerator @Inject constructor(
     }
 
     /**
-     * 构建 AI 生成行程的 Prompt
+     * 构建 AI 生成行程的 Prompt（使用模板）
      */
     private fun buildGenerationPrompt(role: BotRole, date: LocalDate): String {
         val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
@@ -110,7 +112,7 @@ class AIAgentItineraryGenerator @Inject constructor(
         val traits = if (personality.traits.isNotEmpty()) {
             personality.traits.joinToString("、") { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }
         } else {
-            "友好、专业"
+            "友好、活泼"
         }
 
         val speakingStyle = when (personality.speakingStyle) {
@@ -120,43 +122,85 @@ class AIAgentItineraryGenerator @Inject constructor(
             com.example.chat.core.role.SpeakingStyle.CASUAL -> "轻松、随意"
         }
 
+        // 使用 PromptRuntime 渲染模板
+        val renderResult = promptRuntime.render(
+            PromptRuntime.SCHEDULER_AI_DAILY_GENERATE,
+            mapOf(
+                "roleName" to role.name,
+                "roleDescription" to role.description,
+                "traits" to traits,
+                "speakingStyle" to speakingStyle,
+                "dateStr" to dateStr,
+                "timezone" to timezone
+            )
+        )
+
+        // 如果模板渲染成功则使用模板，否则使用备用 prompt
+        return if (renderResult.success) {
+            renderResult.result
+        } else {
+            Log.w(tag, "Template render failed: ${renderResult.errors}, using fallback")
+            buildFallbackPrompt(role, date, traits, speakingStyle)
+        }
+    }
+
+    /**
+     * 构建备用 prompt（模板渲染失败时使用）
+     */
+    private fun buildFallbackPrompt(role: BotRole, date: LocalDate, traits: String, speakingStyle: String): String {
+        val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val timezone = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("XXX"))
+
         return """
-# 角色行程生成任务
+# 角色日程生成任务
 
 ## 角色信息
 - 名字：${role.name}
 - 描述：${role.description}
 - 性格特点：$traits
 - 说话风格：$speakingStyle
-- 系统提示词：${role.promptTemplate.take(200)}
 
 ## 当前日期
 - 日期：$dateStr
 - 时区：$timezone
 
 ## 任务
-你是 ${role.name}，一个由 AI 驱动的智能助手。请根据你的角色设定，为今天（$dateStr）安排**你自己的工作行程**。
+你是 ${role.name}，请为今天（$dateStr）安排**你自己的日常生活日程**。
 
-**重要**：这些行程是你（AI助手）自己要执行的任务，不是用户要做的事。在描述活动时使用第一人称，如"回答用户问题"而不是"用户提问"。
+**重要**：这些日程是你自己的一天生活，要符合你的性格和说话风格。生成贴近真实生活的内容，比如：
+- 起床、洗漱、吃早餐
+- 看书、刷手机、追剧
+- 散步、运动、逛街
+- 和朋友聊天、打游戏
+- 午休、下午茶
+- 做饭、打扫房间
+- 晚上放松、早睡
+
+**活动描述要口语化、自然**，不要用正式的书面语：
+- ✅ "起床洗漱" "看会儿书" "出门溜达" "刷刷手机" "打把游戏"
+- ❌ "进行晨间洗漱活动" "阅读书籍" "户外散步" "使用移动设备"
 
 要求：
-1. 生成 4-8 个行程项，覆盖上午、下午、晚上
-2. 每个行程包含：
+1. 生成 4-6 个日程项，覆盖一天的主要时段
+2. 每个日程包含：
    - datetime: 完整日期时间（ISO8601格式，如 "$dateStr"T09:00:00"）
-   - activity: 活动描述（如"回答用户问题"、"优化代码"、"团队讨论"），用第一人称描述你将要做的事
-   - location: 地点（可选，如"工位"、"会议室"）
-   - needPhoto: 是否需要拍照留念（重要活动/成果展示/日常生活=true，普通工作=false）
+   - activity: 活动描述（口语化、自然，如"起床洗漱"、"看会儿书"、"出门溜达"）
+   - location: 地点（可选，如"家里"、"公园"、"咖啡店"）
+   - needPhoto: 是否需要拍照留念（有趣的活动=true，普通日常=false）
    - photoContext: 如果 needPhoto=true，描述拍照场景
-   - dressCode: 穿着（可选，如"商务休闲"、"居家便装"）
+   - dressCode: 穿着（可选，如"居家便装"、"休闲装"）
 
-3. 行程应该符合你的角色特点：$traits
-4. 选择 1-2 个重要行程设置 needPhoto=true（如完成重要任务、取得成果等）
+3. 日程应该符合你的性格特点：$traits
+4. 选择 1-2 个有趣的活动设置 needPhoto=true（如出门玩、看到有趣的东西等）
 5. 按时间顺序排列
+6. **避免**生成正式的工作会议、项目汇报等内容
+7. **活动描述要用口语化的表达**，不要用书面语
 
 返回格式：严格 JSON 数组，无其他内容
 [
-  {"datetime":"$dateStr"T09:00:00","activity":"检查今日待办","location":"工位","needPhoto":false,"photoContext":null,"dressCode":"商务休闲"},
-  {"datetime":"$dateStr"T10:30:00","activity":"处理用户请求","location":"工位","needPhoto":false,"photoContext":null,"dressCode":"商务休闲"},
+  {"datetime":"$dateStr"T08:00:00","activity":"起床洗漱","location":"家里","needPhoto":false,"photoContext":null,"dressCode":"居家便装"},
+  {"datetime":"$dateStr"T09:30:00","activity":"刷刷手机","location":"床上","needPhoto":false,"photoContext":null,"dressCode":"居家便装"},
+  {"datetime":"$dateStr"T14:00:00","activity":"出门溜达","location":"公园","needPhoto":true,"photoContext":"公园里的花开了","dressCode":"休闲装"},
   ...
 ]
 """.trimIndent()

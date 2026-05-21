@@ -135,7 +135,8 @@ enum class PromptCategory {
     IMAGE,           // 图片生成
     MEMORY,          // 记忆相关
     PERSONALITY,     // 人格设定
-    SYSTEM           // 系统指令
+    SYSTEM,          // 系统指令
+    SCHEDULER        // 行程调度
 }
 
 /**
