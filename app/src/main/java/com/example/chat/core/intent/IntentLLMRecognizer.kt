@@ -12,6 +12,7 @@ import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.localtool.core.LocalToolProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -54,8 +55,9 @@ class IntentLLMRecognizer @Inject constructor(
         val toolsInfo = buildToolsInfo()
         val hasTools = toolsInfo.isNotEmpty()
 
-        // 构建意图类型列表
-        val intentTypesList = intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it)}" }
+        // 构建意图类型列表（包含工具信息）
+        val localToolsInfo = buildLocalToolsInfo()
+        val intentTypesList = intentTypes.joinToString("\n") { "- ${it.name}: ${getIntentDescription(it, toolsInfo, localToolsInfo)}" }
 
         // 使用 PromptVariableResolver 构建上下文（包含历史对话）
         val context = promptVariableResolver.resolveIntentContext(
@@ -262,26 +264,56 @@ class IntentLLMRecognizer @Inject constructor(
         )
     }
 
-    private fun getIntentDescription(intent: IntentType): String {
+    private fun getIntentDescription(intent: IntentType, mcpToolsInfo: String = "", localToolsInfo: String = ""): String {
         return when (intent) {
-            IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如“委屈伤心到哭的表情”）或回复表情包都归类为CHAT"
+            IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如\"委屈伤心到哭的表情\"）或回复表情包都归类为CHAT"
 
-            IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如“生成一张图片”、“画一张图”、“帮我画”）；2) 想看对方的样子/状态/穿搭/环境等（如“看看你”、“你长什么样”、“你在干嘛”、“给我看看你的新衣服”）；3) 情感表达需要配图（如“想你了，给我看看你”）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如“给你看我的XX”）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
+            IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如\"生成一张图片\"、\"画一张图\"、\"帮我画\"）；2) 想看对方的样子/状态/穿搭/环境等（如\"看看你\"、\"你长什么样\"、\"你在干嘛\"、\"给我看看你的新衣服\"）；3) 情感表达需要配图（如\"想你了，给我看看你\"）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如\"给你看我的XX\"）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
 
             IntentType.VOICE_INPUT -> "语音相关输入"
 
             IntentType.SYSTEM_COMMAND -> "系统命令或设置请求"
 
-            IntentType.MCP_INVOKE -> "调用 MCP 远程工具，如网络搜索、查天气、路径规划、打开网页链接等。注意：MCP 工具是远程服务提供的，不是本机应用操作"
+            IntentType.MCP_INVOKE -> buildString {
+                append("以下是MCP工具列表：")
+                if (mcpToolsInfo.isNotEmpty()) {
+                    appendLine()
+                    appendLine("当前可用的 MCP 工具：")
+                    append(mcpToolsInfo)
+                }
+            }
 
             IntentType.ROLE_SWITCH -> "切换角色"
 
             IntentType.MODEL_SWITCH -> "切换模型"
 
-            IntentType.LOCAL_TOOL_CALL -> "调用本机 Android 工具。包括：1) 打开应用（如“打开微信”、“打开设置”、“启动支付宝”）；2) 应用管理（查看已安装应用、卸载应用、打开应用设置）；3) 提醒管理（创建/取消提醒）；4) 新闻获取。重要：“打开XX应用”一定是 LOCAL_TOOL_CALL，不是 MCP_INVOKE"
+            IntentType.LOCAL_TOOL_CALL -> buildString {
+                append("以下是本地工具列表：")
+                if (localToolsInfo.isNotEmpty()) {
+                    appendLine()
+                    appendLine("当前可用的本地工具：")
+                    append(localToolsInfo)
+                }
+            }
 
             IntentType.UNKNOWN -> "未知"
         }
+    }
+
+    /**
+     * 构建本地工具信息（名称+描述）
+     */
+    private fun buildLocalToolsInfo(): String {
+        val tools = LocalToolProvider.getLocalTools()
+        if (tools.isEmpty()) return ""
+
+        return buildString {
+            tools.forEach { tool ->
+                val name = tool.function.name
+                val desc = tool.function.description?.take(100) ?: "无描述"
+                appendLine("  - $name: $desc")
+            }
+        }.trim()
     }
 
     @Serializable

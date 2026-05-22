@@ -27,6 +27,9 @@ import com.example.chat.infra.speaker.SherpaSpeakerService
 import com.example.chat.infra.wakeword.SherpaWakeWordService
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.floating.FloatingChatManager
+import com.example.chat.core.role.RoleManager
+import com.example.chat.core.wakeword.WakeWordConfig
+import com.example.chat.infra.storage.PreferencesStorage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -109,6 +112,12 @@ class VoiceAssistantService : Service() {
     @Inject
     lateinit var floatingChatManager: FloatingChatManager
 
+    @Inject
+    lateinit var preferencesStorage: PreferencesStorage
+
+    @Inject
+    lateinit var roleManager: RoleManager
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // 统一的 AudioRecord
@@ -141,6 +150,11 @@ class VoiceAssistantService : Service() {
 
             // 更新通知为唤醒提示
             updateNotification()
+
+            // 后台自动唤醒悬浮窗
+            if (preferencesStorage.floatingAutoWakeEnabled && !isFloatingChatVisible.get()) {
+                autoWakeFloatingChat()
+            }
 
             // 后台时开始唤醒词检测（如果悬浮窗不可见）
             if (isReadyToDetect.get() && !isFloatingChatVisible.get()) {
@@ -513,6 +527,22 @@ class VoiceAssistantService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "播放唤醒提示音失败: ${e.message}")
         }
+    }
+
+    /**
+     * 后台自动唤醒悬浮窗
+     */
+    private fun autoWakeFloatingChat() {
+        val activeRole = roleManager.getActiveRole() ?: return
+        val config = WakeWordConfig(
+            keyword = "自动唤醒",
+            roleId = activeRole.id,
+            roleName = activeRole.name,
+            roleAvatar = activeRole.avatar
+        )
+        isFloatingChatVisible.set(true)
+        floatingChatManager.show(this@VoiceAssistantService, config)
+        Log.i(TAG, "后台自动唤醒悬浮窗: roleId=${activeRole.id}")
     }
 
     /**

@@ -6,14 +6,14 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:clipChildren="false">
 
     <!-- 主卡片 - 毛玻璃效果 -->
     <androidx.cardview.widget.CardView
         android:id="@+id/cardMain"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         app:cardCornerRadius="24dp"
         app:cardElevation="0dp"
         app:cardBackgroundColor="#F2FFFFFF"
@@ -37,6 +37,7 @@
 
                 <!-- 顶部栏：角色信息 + 操作按钮 -->
                 <LinearLayout
+                    android:id="@+id/headerBar"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
@@ -434,6 +435,20 @@
                         android:enabled="false"
                         android:alpha="0.5"
                         android:contentDescription="发送" />
+
+                    <!-- 缩放拖拽手柄 -->
+                    <ImageButton
+                        android:id="@+id/btnResizeHandle"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:src="@drawable/ic_resize_handle"
+                        android:background="@drawable/btn_icon_ghost"
+                        android:scaleType="centerInside"
+                        android:padding="6dp"
+                        android:alpha="0.4"
+                        android:contentDescription="缩放"
+                        app:tint="#6B7280" />
                 </LinearLayout>
 
             </LinearLayout>

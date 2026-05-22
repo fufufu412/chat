@@ -29,7 +29,6 @@ import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.debug.GeofenceDebugActivity
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import android.widget.Toast
 import dagger.hilt.android.AndroidEntryPoint
@@ -128,6 +127,7 @@ class SettingsActivity : AppCompatActivity() {
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
+            textFloatingAutoWakeStatus.text = if (preferencesStorage.floatingAutoWakeEnabled) "已开启" else "已关闭"
         }
     }
 
@@ -265,6 +265,17 @@ class SettingsActivity : AppCompatActivity() {
                 voiceConfigHelper.showWakeWordFloatingManager()
             }
 
+            btnFloatingAutoWake.setOnClickListener {
+                showToggleDialog(
+                    title = "后台自动唤醒悬浮窗",
+                    currentEnabled = preferencesStorage.floatingAutoWakeEnabled,
+                    onToggle = { enabled ->
+                        preferencesStorage.floatingAutoWakeEnabled = enabled
+                        textFloatingAutoWakeStatus.text = if (enabled) "已开启" else "已关闭"
+                    }
+                )
+            }
+
             // ==================== 其他设置 ====================
             btnSelectMaxRecursions.setOnClickListener {
                 settingsHelper.showMaxRecursionsDialog()
@@ -302,10 +313,6 @@ class SettingsActivity : AppCompatActivity() {
 
             btnOpenDeviceInfo.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
-            }
-
-            btnOpenGeofenceDebug.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, GeofenceDebugActivity::class.java))
             }
 
             // ==================== 用户头像 ====================

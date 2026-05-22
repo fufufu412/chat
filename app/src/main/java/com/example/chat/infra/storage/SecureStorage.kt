@@ -630,6 +630,11 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, value).apply()
 
+    // 后台自动唤醒悬浮窗开关
+    var floatingAutoWakeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FLOATING_AUTO_WAKE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_FLOATING_AUTO_WAKE_ENABLED, value).apply()
+
     companion object {
         const val MAX_RECURSIONS_EASY = 0    // 干简单活
         const val MAX_RECURSIONS_MEDIUM = 1  // 有点难的东东
@@ -666,6 +671,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_SHARE_ENABLED = "memory_share_enabled"
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
+        private const val KEY_FLOATING_AUTO_WAKE_ENABLED = "floating_auto_wake_enabled"
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"

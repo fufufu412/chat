@@ -189,6 +189,8 @@ class FloatingChatManager @Inject constructor(
         val screenHeight = displayMetrics.heightPixels
         val floatingHeight = (screenHeight * 0.5f).toInt()
 
+        val horizontalMargin = (displayMetrics.widthPixels * 0.025f).toInt()
+
         val layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             floatingHeight,  // 直接设置固定高度
@@ -204,8 +206,9 @@ class FloatingChatManager @Inject constructor(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
-            // 悬浮窗显示在顶部，避免与底部授权按钮重叠
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            // 悬浮窗靠左显示，左右留出等宽间距（最大宽度95%屏幕，左右各2.5%）
+            gravity = Gravity.TOP or Gravity.START
+            x = horizontalMargin
             y = 48 // 顶部留出状态栏空间
         }
 
@@ -453,6 +456,9 @@ class FloatingChatManager @Inject constructor(
             updateWindowFocusable(!hasFocus) // 输入框获取焦点时，让窗口可获取焦点
         }
 
+        // 缩放拖拽手柄
+        setupResizeHandle(view)
+
         // 发送按钮
         view.findViewById<ImageButton>(R.id.btnSend)?.setOnClickListener {
             sendMessage()
@@ -537,12 +543,12 @@ class FloatingChatManager @Inject constructor(
      * 设置卡片拖动功能
      */
     private fun setupDraggableCard(view: View) {
-        val cardMain = view.findViewById<View>(R.id.cardMain)
+        val headerBar = view.findViewById<View>(R.id.headerBar)
         var isDragging = false
         var dragStartY = 0f
         var initialY = 0
 
-        cardMain?.setOnTouchListener { v, event ->
+        headerBar?.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     isDragging = false
@@ -568,9 +574,102 @@ class FloatingChatManager @Inject constructor(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!isDragging) {
-                        // 如果不是拖动，传递给子视图处理点击
                         v.performClick()
                     }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /**
+     * 设置缩放拖拽手柄
+     * 拖拽手柄可上下左右拖动来调整悬浮窗尺寸
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun setupResizeHandle(view: View) {
+        val resizeHandle = view.findViewById<View>(R.id.btnResizeHandle)
+        if (resizeHandle == null) return
+
+        val density = appContext.resources.displayMetrics.density
+        val screenWidth = appContext.resources.displayMetrics.widthPixels
+        val screenHeight = appContext.resources.displayMetrics.heightPixels
+        val minWidth = (200 * density).toInt()
+        val maxWidth = (screenWidth * 0.95f).toInt()
+        val minHeight = (250 * density).toInt()
+        val maxHeight = (screenHeight * 0.85f).toInt()
+        var lastX = 0f
+        var lastY = 0f
+        // 记录实际像素宽度，避免 MATCH_PARENT(-1) 导致首次缩放跳变
+        var actualWidth = 0
+        var actualHeight = 0
+
+        resizeHandle.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    // 首次拖拽时，用视图实际测量宽度替代 MATCH_PARENT
+                    floatingView?.let { fv ->
+                        val params = fv.layoutParams as? WindowManager.LayoutParams
+                        if (params != null && (actualWidth == 0 || actualHeight == 0)) {
+                            actualWidth = if (params.width == WindowManager.LayoutParams.MATCH_PARENT) {
+                                fv.measuredWidth.coerceAtLeast(minWidth)
+                            } else {
+                                params.width
+                            }
+                            actualHeight = if (params.height == WindowManager.LayoutParams.MATCH_PARENT) {
+                                fv.measuredHeight.coerceAtLeast(minHeight)
+                            } else {
+                                params.height
+                            }
+                        }
+                    }
+                    // 拖拽开始：按钮放大 + 高亮反馈
+                    resizeHandle.animate()
+                        .scaleX(1.2f)
+                        .scaleY(1.2f)
+                        .alpha(1f)
+                        .setDuration(150)
+                        .start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - lastX).toInt()
+                    val dy = (event.rawY - lastY).toInt()
+                    lastX = event.rawX
+                    lastY = event.rawY
+
+                    floatingView?.let { fv ->
+                        val params = fv.layoutParams as? WindowManager.LayoutParams
+                        if (params != null) {
+                            // 使用实际像素宽度计算，而非 params.width（可能是 MATCH_PARENT=-1）
+                            val currentWidth = if (params.width == WindowManager.LayoutParams.MATCH_PARENT) actualWidth else params.width
+                            val currentHeight = if (params.height == WindowManager.LayoutParams.MATCH_PARENT) actualHeight else params.height
+                            val newWidth = (currentWidth + dx).coerceIn(minWidth, maxWidth)
+                            val newHeight = (currentHeight + dy).coerceIn(minHeight, maxHeight)
+                            if (newWidth != currentWidth || newHeight != currentHeight) {
+                                actualWidth = newWidth
+                                actualHeight = newHeight
+                                params.width = newWidth
+                                params.height = newHeight
+                                windowManager?.updateViewLayout(fv, params)
+                                Log.d(TAG, "缩放悬浮窗: width=$newWidth, height=$newHeight, dx=$dx, dy=$dy")
+                            }
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // 拖拽结束：按钮缩回 + 弹性动画
+                    resizeHandle.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .alpha(0.4f)
+                        .setDuration(300)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(2f))
+                        .start()
                     true
                 }
                 else -> false

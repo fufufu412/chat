@@ -250,12 +250,6 @@
             android:exported="false"
             android:parentActivityName=".ui.aiitinerary.AIDailyItineraryActivity" />
 
-        <!-- Geofence Debug Activity (地理围栏调试) -->
-        <activity
-            android:name=".ui.debug.GeofenceDebugActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.settings.SettingsActivity" />
-
         <!-- Geofence Broadcast Receiver (地理围栏触发接收器) -->
         <receiver
             android:name=".infra.scheduler.trigger.GeofenceBroadcastReceiver"
