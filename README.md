@@ -29,14 +29,33 @@
 ```
 com.example.chat/
 ├── core/                        # 核心业务逻辑层
+│   ├── agent/                    # Agent 执行体系
+│   │   ├── BaseAgent              # Agent 抽象基类（生命周期、日志）
+│   │   ├── model/
+│   │   │   ├── AgentModels         # AgentInput/Output/ReActStep/AgentAction
+│   │   │   ├── AgentConfig         # Agent 配置（最大步数、超时）
+│   │   │   └── AgentCallback       # 回调接口（onThought/onAction/onObservation/onFinish）
+│   │   ├── executor/
+│   │   │   ├── ToolExecutorAgent   # 工具执行Agent抽象基类
+│   │   │   ├── LocalToolAgent      # 本地工具Agent（设备控制、截图、定位）
+│   │   │   ├── McpToolAgent        # MCP服务Agent
+│   │   │   └── AgentRegistry       # Agent注册中心（管理+派发）
+│   │   ├── react/
+│   │   │   ├── ReActAgent          # ReAct推理Agent（Thought-Action-Observation循环）
+│   │   │   └── ReActPromptBuilder  # ReAct Prompt构建器
+│   │   └── skill/
+│   │       ├── Skill               # 技能接口定义
+│   │       └── SkillRegistry       # 技能注册中心（转换为ToolDefinition）
+│   │
 │   ├── chat/                    # 聊天协调模块
-│   │   ├── ChatCoordinator          # 聊天协调器接口
-│   │   ├── DefaultChatCoordinator    # 默认实现：协调各Manager处理消息流程
-│   │   ├── ChatOrchestrator          # 聊天编排器（流程编排）
-│   │   ├── IntentProcessorFactory    # 意图处理器工厂
-│   │   ├── IntentProcessor           # 意图处理器接口
-│   │   ├── ChatIntentProcessor       # CHAT意图处理器（含情感分析、行为状态管理）
-│   │   └── NonChatIntentProcessor     # 非CHAT意图处理器
+│   │   ├── ChatOrchestrator        # 聊天业务编排器（统一管理消息/会话/情绪）
+│   │   ├── ChatCoordinator         # 聊天协调器接口
+│   │   ├── DefaultChatCoordinator # 默认实现：协调各Manager处理消息流程
+│   │   ├── ReActChatCoordinator    # ReAct协调器（意图分流：FastPath vs ReAct循环）
+│   │   ├── IntentProcessorFactory # 意图处理器工厂
+│   │   ├── IntentProcessor        # 意图处理器接口
+│   │   ├── ChatIntentProcessor    # CHAT意图处理器（含情感分析、行为状态管理）
+│   │   └── NonChatIntentProcessor # 非CHAT意图处理器
 │   │
 │   ├── emotion/                 # 情感分析模块
 │   │   ├── analyzer/
@@ -68,17 +87,13 @@ com.example.chat/
 │   │       └── RegulationStrategy      # 情感调节策略
 │   │
 │   ├── intent/                  # 意图识别模块
-│   │   ├── IntentType               # 意图类型枚举
-│   │   │   ├── CHAT                 # 普通聊天
-│   │   │   ├── IMAGE_GENERATE       # 图片生成
-│   │   │   ├── VOICE_INPUT          # 语音输入
-│   │   │   ├── SYSTEM_COMMAND       # 系统命令
-│   │   │   ├── MCP_INVOKE           # MCP工具调用
-│   │   │   ├── ROLE_SWITCH          # 角色切换
-│   │   │   ├── MODEL_SWITCH         # 模型切换
-│   │   │   └── DEVICE_CONTROL       # 设备控制
-│   │   ├── IntentRecognizer         # 意图识别接口
-│   │   └── IntentLLMRecognizer       # 基于LLM的意图识别
+│   │   ├── IntentType               # 意图类型枚举（CHAT/IMAGE_GENERATE/VOICE_INPUT/SYSTEM_COMMAND/TOOL_CALL/ROLE_SWITCH/MODEL_SWITCH/UNKNOWN）
+│   │   ├── IntentRecognizer         # 基于正则匹配的轻量级意图识别器
+│   │   ├── IntentLLMRecognizer      # 基于LLM的意图识别
+│   │   └── model/
+│   │       ├── Entity               # 实体数据结构（type/value/confidence）
+│   │       ├── IntentResult         # 识别结果（intent/entities/sentiment/confidence）
+│   │       └── UserInput            # 用户输入封装（text/audio/image/sessionId）
 │   │
 │   ├── prompt/                  # Prompt Runtime 模块
 │   │   ├── PromptRuntime            # Prompt运行时门面（统一入口）
@@ -156,26 +171,26 @@ com.example.chat/
 │   │       └── MCPAppsUICache        # LRU UI 资源缓存 (8MB, 10min TTL)
 │   │
 │   ├── response/                # 响应生成模块
-│   │   ├── ResponseGenerator        # 响应生成器接口
-│   │   ├── DefaultResponseGenerator # 默认实现：策略模式分发
-│   │   ├── ToolExecutionHandler     # 工具执行处理器
-│   │   ├── MessageBuilder           # 消息构建器
+│   │   ├── ResponseModels           # 响应数据模型（Response/ResponseMetadata/ResponseToolCall）
+│   │   ├── GenerationRequest        # 生成请求（intent/context/role/tools/emotionState等）
+│   │   ├── LocationInfo             # 位置信息
+│   │   ├── DefaultResponseGenerator # 默认实现：策略模式分发 + 多轮工具调用日志
+│   │   ├── MessageBuilder           # 消息构建器（多模态消息/引用格式处理）
+│   │   ├── ToolExecutionHandler    # 工具执行处理器（递归执行直到无工具调用）
 │   │   ├── ImageResponseGenerator   # 图片响应生成器
 │   │   ├── ImagePromptEnhancer      # 图片提示词增强
 │   │   ├── ReferenceImageConfig     # 参考图配置
 │   │   └── strategy/               # 策略模式实现
 │   │       ├── ResponseStrategy     # 策略接口
-│   │       ├── ToolAwareStrategy    # 工具感知策略
+│   │       ├── ToolAwareStrategy    # 工具感知策略接口
 │   │       ├── StrategyResult       # 策略执行结果
 │   │       ├── ResponseStrategyFactory # 策略工厂
 │   │       ├── ChatStrategy         # CHAT意图策略
-│   │       ├── McpInvokeStrategy    # MCP_INVOKE意图策略
-│   │       ├── DeviceControlStrategy # DEVICE_CONTROL意图策略
-│   │       ├── ImageGenerateStrategy # IMAGE_GENERATE意图策略
-│   │       ├── VoiceInputStrategy   # VOICE_INPUT意图策略
-│   │       ├── SystemCommandStrategy # SYSTEM_COMMAND意图策略
-│   │       ├── RoleSwitchStrategy   # ROLE_SWITCH意图策略
-│   │       └── ModelSwitchStrategy  # MODEL_SWITCH意图策略
+│   │       ├── ImageGenerateStrategy # IMAGE生成意图策略
+│   │       ├── VoiceInputStrategy   # 语音输入策略
+│   │       ├── SystemCommandStrategy # 系统命令策略
+│   │       ├── RoleSwitchStrategy   # 角色切换策略
+│   │       └── ModelSwitchStrategy  # 模型切换策略
 │   │
 │   ├── role/                    # 角色管理模块
 │   │   ├── RoleManager             # 角色管理器接口
@@ -594,12 +609,44 @@ com.example.chat/
           ┌────────────────┼────────────────┐
           │                │                │
           ▼                ▼                ▼
-     ChatStrategy   McpInvokeStrategy  DeviceControlStrategy
+     ChatStrategy   ImageGenerateStrategy  VoiceInputStrategy
           │                │                │
           └────────────────┼────────────────┘
                            │
                            ▼
                     LLMProvider
+```
+
+### Agent 执行体系架构
+
+ReActAgent 通过 Thought-Action-Observation 循环实现复杂任务处理：
+
+```
+用户消息
+    │
+    ▼
+ReActChatCoordinator（路由判断）
+    │
+    ├─→ FastPath：CHAT + 高confidence → DefaultResponseGenerator
+    │
+    └─→ ReAct循环：ReActAgent
+              │
+              ▼
+         Thought（LLM推理）
+              │
+              ▼
+         Action（派发给Agent）
+              │
+    ┌─────────┼─────────┐
+    ▼         ▼         ▼
+LocalToolAgent McpToolAgent Skill执行
+    │         │         │
+    └─────────┼─────────┘
+              ▼
+       Observation（结果观察）
+              │
+              ▼
+         循环直到Finish或达到最大步数
 ```
 
 ### 策略模式 - 响应生成
@@ -1272,9 +1319,15 @@ EventEngine 负责行程的同步与管理：
 ### 添加新的意图类型
 
 1. 在 `IntentType.kt` 添加新枚举值
-2. 创建对应的 `XxxStrategy` 实现 `ResponseStrategy`
-3. 在 `ResponseStrategyFactory` 注册策略
-4. 在 `IntentProcessorFactory` 添加处理器（如需要）
+2. 在 `ReActChatCoordinator` 添加路由判断（如需走 ReAct 循环）
+3. 创建对应的 `XxxStrategy` 实现 `ResponseStrategy`
+4. 在 `ResponseStrategyFactory` 注册策略
+
+### 添加新的 Agent 类型
+
+1. 在 `core/agent/executor/` 创建新 Agent 类，继承 `ToolExecutorAgent`
+2. 实现 `execute()` 和 `getToolDefinitions()` 方法
+3. 在 `AgentRegistry` 注册 Agent
 
 ### 添加新的 LLM Provider
 
@@ -1321,6 +1374,27 @@ EventEngine 负责行程的同步与管理：
 - 调用意图识别
 - 分发到对应的处理器
 - 协调响应生成
+
+### ReActChatCoordinator（ReAct 协调器）
+
+基于 ReAct 模式的聊天协调器，核心区别是增加了路由判断：
+- **FastPath**：CHAT 意图 + 高 confidence → 直接走 DefaultResponseGenerator
+- **ReAct 循环**：其他意图 → ReActAgent 执行 Thought-Action-Observation 循环
+
+### ReActAgent（ReAct 推理 Agent）
+
+核心推理 Agent，实现 Thought-Action-Observation 循环：
+- 通过 AgentRegistry 派发工具调用
+- 支持 LocalToolAgent（本地工具）和 McpToolAgent（远程 MCP 工具）
+- 最大步数限制和超时控制
+- 完整的推理日志记录（Thought/Action/Observation）
+
+### AgentRegistry（Agent 注册中心）
+
+管理所有 ToolExecutorAgent：
+- 内置 Agent（LocalToolAgent、McpToolAgent）
+- 动态注册支持
+- 提供 `getAgent()` 和 `findAgentForTool()` 方法
 
 ### SessionManager（会话管理器）
 
