@@ -1,0 +1,42 @@
+package com.example.chat.core.agent
+
+import com.example.chat.core.memory.ConversationContext
+import com.example.chat.core.response.LocationInfo
+import com.example.chat.core.response.ResponseToolCall
+import com.example.chat.core.role.BotRole
+
+data class AgentInput(
+    val userMessage: String,
+    val conversationContext: ConversationContext,
+    val role: BotRole,
+    val sessionId: String,
+    val imageBase64List: List<String> = emptyList(),
+    val quotedImageBase64: String? = null,
+    val locationInfo: LocationInfo? = null
+)
+
+data class AgentOutput(
+    val finalAnswer: String,
+    val toolCalls: List<ResponseToolCall> = emptyList(),
+    val steps: List<ReActStep> = emptyList(),
+    val totalTokensUsed: Int = 0
+)
+
+data class ReActStep(
+    val index: Int,
+    val thought: String,
+    val action: AgentAction?,
+    val observation: String?,
+    val durationMs: Long
+)
+
+sealed class AgentAction {
+    data class InvokeTool(
+        val name: String,
+        val params: Map<String, Any?>
+    ) : AgentAction()
+
+    data class Finish(
+        val answer: String
+    ) : AgentAction()
+}
