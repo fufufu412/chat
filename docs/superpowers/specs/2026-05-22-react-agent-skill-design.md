@@ -238,7 +238,9 @@ interface AgentCallback {
 ```kotlin
 package com.example.chat.core.agent
 
+import android.content.Context
 import android.util.Log
+import com.example.chat.core.memory.ToolContextManager
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.response.ResponseToolCall
@@ -250,6 +252,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -259,6 +262,7 @@ import javax.inject.Singleton
 
 @Singleton
 class ReActAgent @Inject constructor(
+    @ApplicationContext private val context: Context,  // 通过 DI 注入，不用静态方法
     private val toolExecutionHandler: ToolExecutionHandler,
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
@@ -272,11 +276,11 @@ class ReActAgent @Inject constructor(
 
     /**
      * 执行 ReAct 循环
+     * config 由调用方实时构建，确保 maxSteps 等配置读取到最新值
      */
     suspend fun run(
         input: AgentInput,
         config: AgentConfig,
-        androidContext: android.content.Context,
         toolExecutionCallback: com.example.chat.core.response.ResponseGenerator.ToolExecutionCallback? = null,
         agentCallback: AgentCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
@@ -376,7 +380,7 @@ class ReActAgent @Inject constructor(
                     val executedTools = withTimeoutOrNull(config.actionTimeoutMs) {
                         toolExecutionHandler.executeToolCalls(
                             toolCalls = listOf(toolCall),
-                            context = androidContext,
+                            context = context,  // 使用 DI 注入的 ApplicationContext
                             toolExecutionCallback = toolExecutionCallback
                         )
                     } ?: listOf(toolCall.copy(
@@ -497,9 +501,11 @@ class ReActAgent @Inject constructor(
 
             ParsedReActOutput(thought, action)
         } catch (e: Exception) {
-            Log.w(TAG, "JSON 解析失败，尝试兜底: ${e.message}")
-            // 兜底：如果 LLM 没输出合法 JSON，视为直接回答
-            ParsedReActOutput(thought = content, action = AgentAction.Finish(content))
+            Log.w(TAG, "JSON 解析失败: ${e.message}")
+            // 兜底：提取第一个 { 之前的自然语言部分，避免把 JSON 片段返回给用户
+            val naturalText = content.substringBefore("{").trim()
+            val fallbackAnswer = if (naturalText.length > 10) naturalText else "抱歉，我需要重新思考一下"
+            ParsedReActOutput(thought = fallbackAnswer, action = AgentAction.Finish(fallbackAnswer))
         }
     }
 
@@ -619,17 +625,22 @@ $toolDescriptions
             sb.appendLine()
         }
 
-        // 已有的 ReAct 步骤（scratchpad）
-        if (scratchpad.isNotEmpty()) {
+        // 已有的 ReAct 步骤（只保留最近 3 步，防止 prompt 线性增长）
+        val recentSteps = scratchpad.takeLast(3)
+        if (recentSteps.isNotEmpty()) {
             sb.appendLine("## 已执行的步骤")
-            for (step in scratchpad) {
+            if (scratchpad.size > 3) {
+                sb.appendLine("（更早的 ${scratchpad.size - 3} 步已省略）")
+            }
+            for (step in recentSteps) {
                 sb.appendLine("### Step ${step.index}")
                 sb.appendLine("Thought: ${step.thought}")
                 if (step.action is AgentAction.InvokeTool) {
                     sb.appendLine("Action: invoke_tool(${step.action.name})")
                 }
                 if (step.observation != null) {
-                    sb.appendLine("Observation: ${step.observation}")
+                    // 截断观察结果，复用 ToolContextManager 的长度限制
+                    sb.appendLine("Observation: ${step.observation.take(ToolContextManager.MAX_RESULT_LENGTH)}")
                 }
                 sb.appendLine()
             }
@@ -821,12 +832,12 @@ class ReActChatCoordinator @Inject constructor(
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
     // === 新增依赖 ===
-    private val reActAgent: ReActAgent,
-    private val agentConfig: AgentConfig
+    private val reActAgent: ReActAgent
 ) : ChatCoordinator {
 
     companion object {
         private const val TAG = "ReActCoordinator"
+        private const val FAST_PATH_CONFIDENCE_THRESHOLD = 0.8f
         // 走快速通道的意图类型（确定性流程，不需要 ReAct）
         private val FAST_PATH_INTENTS = setOf(
             IntentType.IMAGE_GENERATE,
@@ -843,14 +854,12 @@ class ReActChatCoordinator @Inject constructor(
      * 判断是否走快速通道
      */
     private fun shouldUseFastPath(intentResult: IntentResult): Boolean {
-        if (!agentConfig.enableFastPath) return false
-
         // 确定性意图直接走 FastPath
         if (intentResult.intent in FAST_PATH_INTENTS) return true
 
         // 纯对话 + 高 confidence → FastPath
         if (intentResult.intent == IntentType.CHAT
-            && intentResult.confidence > agentConfig.fastPathConfidenceThreshold) {
+            && intentResult.confidence > FAST_PATH_CONFIDENCE_THRESHOLD) {
             return true
         }
 
@@ -1052,24 +1061,27 @@ class ReActChatCoordinator @Inject constructor(
             locationInfo = locationInfo
         )
 
-        // 获取 Android Context（通过 LocalToolProvider）
-        val androidContext = LocalToolProvider.getApplicationContext()
+        // 每次调用时实时构建 config，确保读到最新设置值
+        val config = AgentConfig(
+            globalMaxSteps = preferencesStorage.getMaxRecursions(),
+            enableFastPath = true
+        )
 
         val agentOutput = reActAgent.run(
             input = agentInput,
-            config = agentConfig,
-            androidContext = androidContext,
+            config = config,
             toolExecutionCallback = toolExecutionCallback
         )
 
         // 记录工具执行到 ToolContextManager
+        // 复用 summarizeArguments() 做智能摘要，与 DefaultChatCoordinator 行为一致
         for (tc in agentOutput.toolCalls) {
             if (tc.isSuccess && tc.result != null) {
                 val record = ToolExecutionRecord(
                     toolName = tc.name,
                     toolType = if (tc.name in LocalToolProvider.LOCAL_TOOL_NAMES) ToolType.LOCAL else ToolType.MCP,
-                    argumentsSummary = tc.arguments.take(ToolContextManager.MAX_ARGS_LENGTH),
-                    resultSummary = tc.result.take(ToolContextManager.MAX_RESULT_LENGTH),
+                    argumentsSummary = summarizeArguments(tc.arguments),
+                    resultSummary = sanitizeAndTruncateResult(tc.result),
                     sequenceIndex = toolContextManager.nextSequenceIndex(sessionId),
                     timestamp = System.currentTimeMillis()
                 )
@@ -1152,10 +1164,20 @@ class ReActChatCoordinator @Inject constructor(
         sessionId: String,
         messageId: String
     ): Result<List<ChatUiMessage>> {
-        // 与 DefaultChatCoordinator.processBotResponse() 完全相同
-        // 实现时直接从 DefaultChatCoordinator 复制
-        // 包含：分句、MCP App 处理、存记忆、知识图谱存储等
-        TODO("从 DefaultChatCoordinator 复制")
+        // 【阶段一必须实现】直接从 DefaultChatCoordinator.processBotResponse() 完整复制
+        // 包含：分句、MCP App 处理、工具执行记录、存记忆、知识图谱存储
+        // 此方法与 ReAct 无关，逻辑与 DefaultChatCoordinator 完全相同
+        // 不可使用 TODO()，会抛出 NotImplementedError 导致运行时崩溃
+        //
+        // 复制来源：DefaultChatCoordinator.kt 第 559-893 行
+        // 包含的私有方法也需要一起复制：
+        //   - splitIntoSentences()
+        //   - handleMCPAppToolCalls()
+        //   - summarizeArguments()
+        //   - sanitizeAndTruncateResult()
+        //   - summarizeJsonResult()
+        //   - summarizeJsonObject()
+        //   - determineToolType()
     }
 
     // === 私有方法：意图识别（与 DefaultChatCoordinator 相同）===
@@ -1199,18 +1221,10 @@ class ReActChatCoordinator @Inject constructor(
 
 ```kotlin
 // di/AppModule.kt
-// ========== 修改点 1: 新增 AgentConfig 提供 ==========
-@Provides
-@Singleton
-fun provideAgentConfig(
-    preferencesStorage: PreferencesStorage
-): AgentConfig = AgentConfig(
-    globalMaxSteps = preferencesStorage.getMaxRecursions(),  // 复用现有配置
-    enableFastPath = true,
-    fastPathConfidenceThreshold = 0.8f
-)
-
-// ========== 修改点 2: 替换 ChatCoordinator 绑定 ==========
+// ========== 修改点: 替换 ChatCoordinator 绑定 ==========
+// AgentConfig 不再作为 Singleton 注入，而是在 generateViaReAct 调用时实时构建
+// 这确保 maxSteps 等配置始终读取到用户最新设置
+//
 // 原有代码：
 // fun provideChatCoordinator(...): ChatCoordinator = DefaultChatCoordinator(...)
 //
@@ -1233,8 +1247,7 @@ fun provideChatCoordinator(
     toolContextManager: ToolContextManager,
     promptRuntime: PromptRuntime,
     // 新增依赖
-    reActAgent: ReActAgent,
-    agentConfig: AgentConfig
+    reActAgent: ReActAgent
 ): ChatCoordinator = ReActChatCoordinator(
     responseGenerator = responseGenerator,
     intentRecognizer = intentRecognizer,
@@ -1249,42 +1262,17 @@ fun provideChatCoordinator(
     locationCache = locationCache,
     toolContextManager = toolContextManager,
     promptRuntime = promptRuntime,
-    reActAgent = reActAgent,
-    agentConfig = agentConfig
+    reActAgent = reActAgent
 )
 ```
 
-### 4.3 LocalToolProvider 修改
+### 4.3 不再需要修改 LocalToolProvider
 
-新增 `getApplicationContext()` 方法，供 ReActAgent 获取 Android Context：
-
-```kotlin
-// infra/localtool/core/LocalToolProvider.kt
-// 新增：
-companion object {
-    // 现有代码...
-
-    /**
-     * 获取 Application Context
-     * 供 ReActAgent 在工具执行时使用
-     */
-    fun getApplicationContext(): android.content.Context {
-        return LocalToolCenter.getApplicationContext()
-    }
-}
-```
-
-如果 `LocalToolCenter` 没有此方法，需要在 `LocalToolCenter` 中也暴露：
-
-```kotlin
-// infra/localtool/core/LocalToolCenter.kt
-// 新增：
-fun getApplicationContext(): android.content.Context = appContext
-```
+`ReActAgent` 通过 `@ApplicationContext` 注入 Android Context（与 `DefaultResponseGenerator` 一致），不需要在 `LocalToolProvider` 上添加静态方法。
 
 ### 4.4 PreferencesStorage 确认
 
-`AgentConfig.globalMaxSteps` 复用现有的 `preferencesStorage.getMaxRecursions()`，不需要新增存储字段。
+`AgentConfig.globalMaxSteps` 在每次 `generateViaReAct` 调用时实时读取 `preferencesStorage.getMaxRecursions()`，不需要新增存储字段。`AgentConfig` 不作为 Singleton 注入，而是每次调用时构建。
 
 ### 4.5 不需要修改的文件
 
@@ -1299,7 +1287,7 @@ fun getApplicationContext(): android.content.Context = appContext
 | `所有 Strategy 类` | FastPath 完整复用 |
 | `ToolExecutionHandler.kt` | ReAct 直接调用 |
 | `MCPManager.kt` | 工具定义获取不变 |
-| `LocalToolCenter.kt` | 工具执行不变（仅新增 getApplicationContext） |
+| `LocalToolCenter.kt` | 工具执行不变 |
 | `IntentLLMRecognizer.kt` | 意图识别逻辑不变 |
 | `IntentProcessorFactory.kt` | 预处理逻辑不变 |
 | `SlidingWindowMemory.kt` | 记忆管理不变 |
@@ -1313,10 +1301,10 @@ fun getApplicationContext(): android.content.Context = appContext
 ### 5.1 DI 注入链
 
 ```
-AppModule
-  ├─ provideAgentConfig() → AgentConfig
+AppModule (主 DI 模块)
   ├─ ReActPromptBuilder (Hilt @Inject 自动注入)
   ├─ ReActAgent (Hilt @Inject 自动注入)
+  │   ├─ @ApplicationContext Context ← Hilt 自动提供
   │   ├─ ToolExecutionHandler ← 现有
   │   ├─ MCPManager ← 现有
   │   ├─ PreferencesStorage ← 现有
@@ -1326,8 +1314,8 @@ AppModule
   ├─ SkillRegistry (Hilt @Inject 自动注入)
   └─ provideChatCoordinator() → ReActChatCoordinator
       ├─ 所有 DefaultChatCoordinator 的依赖 ← 现有
-      ├─ ReActAgent ← 新增
-      └─ AgentConfig ← 新增
+      └─ ReActAgent ← 新增
+  （AgentConfig 不通过 DI 注入，在 generateViaReAct 调用时实时构建）
 ```
 
 ### 5.2 回退方案
@@ -1380,13 +1368,13 @@ AppModule
 
 ### 阶段一：核心框架（预计工作量小）
 1. 新增 `core/agent/` 目录下所有文件
-2. 修改 `AppModule.kt` DI 绑定
-3. 新增 `LocalToolProvider.getApplicationContext()`
-4. 基本功能验证
+2. `ReActChatCoordinator.processBotResponse()` 从 DefaultChatCoordinator **完整复制**（阻塞项）
+3. `ReActChatCoordinator` 的 `summarizeArguments` 等私有方法从 DefaultChatCoordinator 复制
+4. 修改 `AppModule.kt` DI 绑定
+5. 基本功能验证
 
 ### 阶段二：完善与测试
-1. `ReActChatCoordinator.processBotResponse()` 从 DefaultChatCoordinator 复制完善
-2. ReAct Prompt 调优
+1. ReAct Prompt 调优（温度、格式引导、工具描述精简）
 3. 端到端场景验证
 4. 快速通道阈值调优
 
