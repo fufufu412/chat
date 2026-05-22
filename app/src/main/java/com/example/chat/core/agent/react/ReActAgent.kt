@@ -3,6 +3,7 @@ package com.example.chat.core.agent.react
 import android.content.Context
 import com.example.chat.core.agent.BaseAgent
 import com.example.chat.core.agent.executor.AgentRegistry
+import com.example.chat.core.agent.executor.ToolExecutorAgent
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.AgentConfig
@@ -135,7 +136,10 @@ class ReActAgent @Inject constructor(
                 }
 
                 is AgentAction.Delegate -> {
-                    val observation = withTimeoutOrNull(config.actionTimeoutMs) {
+                    val timeoutMs = agentRegistry.getAgent(action.agent)
+                        ?.getTimeoutMs(action.tool)
+                        ?: ToolExecutorAgent.DEFAULT_TIMEOUT_MS
+                    val observation = withTimeoutOrNull(timeoutMs) {
                         executeDelegate(action, allToolCalls, toolExecutionCallback)
                     } ?: "错误: 工具执行超时"
 

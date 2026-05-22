@@ -1,12 +1,12 @@
 package com.example.chat.core.agent.react
 
-import android.util.Log
 import com.example.chat.core.agent.executor.ToolExecutorAgent
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
-import com.example.chat.core.memory.ToolContextManager
+
 import com.example.chat.core.prompt.ReActPromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
@@ -15,10 +15,13 @@ import javax.inject.Singleton
 
 @Singleton
 class ReActPromptBuilder @Inject constructor(
-    private val reactPromptRuntime: ReActPromptRuntime
+    private val reactPromptRuntime: ReActPromptRuntime,
+    private val agentSkillLoader: AgentSkillLoader
 ) {
     companion object {
         private const val TAG = "ReActPromptBuilder"
+        // ReAct observation 需要足够长度让 LLM 看到完整工具结果，避免 JSON 截断导致重试死循环
+        private const val MAX_OBSERVATION_LENGTH = 2000
     }
 
     /**
@@ -35,14 +38,26 @@ class ReActPromptBuilder @Inject constructor(
         memoryFragments: List<String> = emptyList(),
         toolRecords: List<Map<String, String>> = emptyList()
     ): String {
-        return reactPromptRuntime.renderSystemPrompt(
+        val agentSkills = agents.associate { agent ->
+            agent.id to (agentSkillLoader.loadSkill(agent.id) ?: "")
+        }.filterValues { it.isNotEmpty() }
+
+        val systemPrompt = reactPromptRuntime.renderSystemPrompt(
             role = role,
             agents = agents,
             maxSteps = maxSteps,
             locationInfo = locationInfo,
             memoryFragments = memoryFragments,
-            toolRecords = toolRecords
+            toolRecords = toolRecords,
+            agentSkills = agentSkills
         )
+
+        val reactSkill = agentSkillLoader.loadSkill("react_agent")
+        return if (reactSkill != null) {
+            "$systemPrompt\n\n$reactSkill"
+        } else {
+            systemPrompt
+        }
     }
 
     fun buildUserPrompt(
@@ -76,7 +91,7 @@ class ReActPromptBuilder @Inject constructor(
                     sb.appendLine("Action: delegate(${step.action.agent}, ${step.action.tool})")
                 }
                 if (step.observation != null) {
-                    sb.appendLine("Observation: ${step.observation.take(ToolContextManager.MAX_RESULT_LENGTH)}")
+                    sb.appendLine("Observation: ${step.observation.take(MAX_OBSERVATION_LENGTH)}")
                 }
                 sb.appendLine()
             }

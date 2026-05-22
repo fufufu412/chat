@@ -22,6 +22,11 @@ data class ToolExecuteResult(
  */
 abstract class ToolExecutorAgent : BaseAgent() {
 
+    companion object {
+        /** 默认工具执行超时：30秒 */
+        const val DEFAULT_TIMEOUT_MS = 30_000L
+    }
+
     /**
      * 执行指定工具
      * @param toolName 工具名称
@@ -35,6 +40,12 @@ abstract class ToolExecutorAgent : BaseAgent() {
      * 用于构建 ReAct prompt 中的工具描述段
      */
     abstract fun getToolDefinitions(): List<ToolDefinition>
+
+    /**
+     * 获取指定工具的执行超时时间（毫秒）
+     * 子类可重写以为特定工具设置不同的超时
+     */
+    open fun getTimeoutMs(toolName: String): Long = DEFAULT_TIMEOUT_MS
 
     /**
      * 安全执行工具，统一捕获异常并记录日志

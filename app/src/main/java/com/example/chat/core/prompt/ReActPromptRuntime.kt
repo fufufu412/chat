@@ -47,7 +47,8 @@ class ReActPromptRuntime @Inject constructor(
         maxSteps: Int,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        toolRecords: List<Map<String, String>> = emptyList()
+        toolRecords: List<Map<String, String>> = emptyList(),
+        agentSkills: Map<String, String> = emptyMap()
     ): String {
         val sections = mutableMapOf<String, Any>()
         val errors = mutableListOf<String>()
@@ -89,8 +90,8 @@ class ReActPromptRuntime @Inject constructor(
             }
         }
 
-        // 4. Agent描述
-        sections["agentDescriptions"] = buildAgentDescriptions(agents)
+        // 4. Agent描述（含 skill 指导）
+        sections["agentDescriptions"] = buildAgentDescriptions(agents, agentSkills)
 
         // 5. 最大步数
         sections["maxSteps"] = maxSteps.toString()
@@ -194,7 +195,10 @@ class ReActPromptRuntime @Inject constructor(
      *
      * 每个Agent按分组展示：Agent名称、描述、可用工具列表
      */
-    private fun buildAgentDescriptions(agents: List<ToolExecutorAgent>): String {
+    private fun buildAgentDescriptions(
+        agents: List<ToolExecutorAgent>,
+        agentSkills: Map<String, String> = emptyMap()
+    ): String {
         if (agents.isEmpty()) return "无可用Agent"
         return agents.joinToString("\n\n") { agent ->
             val tools = agent.getToolDefinitions()
@@ -206,7 +210,10 @@ class ReActPromptRuntime @Inject constructor(
                     "  - ${tool.function.name}: ${tool.function.description}\n    参数: $params"
                 }
             }
-            "### ${agent.name} (${agent.id})\n${agent.description}\n\n可用工具：\n$toolList"
+            val skillSection = agentSkills[agent.id]?.let { skill ->
+                "\n\n工作指南：\n$skill"
+            } ?: ""
+            "### ${agent.name} (${agent.id})\n${agent.description}\n\n可用工具：\n$toolList$skillSection"
         }
     }
 

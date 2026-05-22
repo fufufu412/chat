@@ -29,6 +29,16 @@ class LocalToolAgent @Inject constructor(
         return LocalToolProvider.getLocalTools()
     }
 
+    companion object {
+        /** 耗时较长的工具（如视觉分析）使用更长的超时 */
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage")
+        private const val LONG_TIMEOUT_MS = 120_000L
+    }
+
+    override fun getTimeoutMs(toolName: String): Long {
+        return if (toolName in LONG_TIMEOUT_TOOLS) LONG_TIMEOUT_MS else DEFAULT_TIMEOUT_MS
+    }
+
     override suspend fun execute(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
         return safeExecute(toolName) {
             val toolCenter = LocalToolCenter.getInstance(context)
