@@ -535,7 +535,7 @@ object AppModule {
         nonChatIntentProcessor: NonChatIntentProcessor
     ): IntentProcessorFactory = IntentProcessorFactory(chatIntentProcessor, nonChatIntentProcessor)
 
-    // ChatCoordinator - 聊天协调器
+    // ChatCoordinator - 聊天协调器（ReAct Agent 版本）
     @Provides
     @Singleton
     fun provideChatCoordinator(
@@ -551,12 +551,14 @@ object AppModule {
         messageContextBuilder: MessageContextBuilder,
         locationCache: LocationCache,
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
-        promptRuntime: PromptRuntime
-    ): ChatCoordinator = DefaultChatCoordinator(
+        promptRuntime: PromptRuntime,
+        reActAgent: com.example.chat.core.agent.ReActAgent
+    ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
-        messageContextBuilder, locationCache, toolContextManager, promptRuntime
+        messageContextBuilder, locationCache, toolContextManager, promptRuntime,
+        reActAgent
     )
 
     // ==================== 新架构组件 ====================
