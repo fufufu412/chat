@@ -39,5 +39,6 @@ val DANGEROUS_METHODS: Map<String, DangerousOperation> = mapOf(
 val RUNTIME_PERMISSION_METHODS: Map<String, String> = mapOf(
     "getImei" to Manifest.permission.READ_PHONE_STATE,
     "getWifiRssi" to Manifest.permission.ACCESS_FINE_LOCATION,
-    "getWifiSsid" to Manifest.permission.ACCESS_FINE_LOCATION
+    "getWifiSsid" to Manifest.permission.ACCESS_FINE_LOCATION,
+    "getLocation" to Manifest.permission.ACCESS_FINE_LOCATION
 )

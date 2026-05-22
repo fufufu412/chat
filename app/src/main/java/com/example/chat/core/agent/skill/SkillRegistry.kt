@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.skill
 
+import com.example.chat.core.protocol.FunctionDefinition
 import com.example.chat.core.protocol.ToolDefinition
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,7 +25,7 @@ class SkillRegistry @Inject constructor() {
         return skills.values.map { skill ->
             ToolDefinition(
                 type = "function",
-                function = ToolDefinition.FunctionDef(
+                function = FunctionDefinition(
                     name = "skill_${skill.id}",
                     description = "[Skill] ${skill.description}",
                     parameters = mapOf(

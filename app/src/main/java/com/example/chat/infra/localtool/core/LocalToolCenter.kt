@@ -13,6 +13,7 @@ import com.example.chat.infra.localtool.tools.SystemTool
 import com.example.chat.infra.localtool.tools.NetworkTool
 import com.example.chat.infra.localtool.tools.AppTool
 import com.example.chat.infra.localtool.tools.ScheduleTool
+import com.example.chat.infra.localtool.tools.LocationTool
 import com.example.chat.infra.localtool.tools.ScreenshotTool
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -293,6 +294,10 @@ class LocalToolCenter private constructor(private val context: Context) {
             "analyzeImage"
         )
 
+        val locationMethods = setOf(
+            "getLocation"
+        )
+
         return when (methodName) {
             in deviceMethods -> "DeviceTool"
             in systemMethods -> "SystemTool"
@@ -302,6 +307,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             in newsMethods -> "NewsTool"
             in screenshotMethods -> "ScreenshotTool"
             in visionMethods -> "VisionTool"
+            in locationMethods -> "LocationTool"
             else -> null
         }
     }

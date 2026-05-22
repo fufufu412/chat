@@ -19,7 +19,7 @@ class NewsTool(private val context: Context) {
      * @param category 新闻类别（可选），支持：sports(体育), domestic(国内), business(商业), education(教育), environment(环境), technology(科技), entertainment(娱乐), health(健康), science(科学), world(国际), politics(政治)
      * @return 新闻列表的JSON字符串，包含标题、描述、来源、类别、发布时间等信息
      */
-    suspend fun getLatestNews(@ToolParam("category") category: String? = null): String {
+    suspend fun getLatestNews(@ToolParam("category", defaultValue = "") category: String? = null): String {
         return withContext(Dispatchers.IO) {
             val result = NewsUtils.getLatestNews(category)
             result.fold(

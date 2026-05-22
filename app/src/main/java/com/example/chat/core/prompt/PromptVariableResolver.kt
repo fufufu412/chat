@@ -179,6 +179,7 @@ class PromptVariableResolver @Inject constructor() {
             "currentTime" to now.format(DATE_TIME_FORMATTER),
             "currentWeekday" to now.format(WEEKDAY_FORMATTER),
             "currentHour" to now.format(TIME_FORMATTER),
+            "hasLocation" to true,
             "locationAddress" to (location.address ?: location.city ?: "未知"),
             "locationCity" to (location.city ?: ""),
             "locationLatitude" to String.format("%.4f", location.latitude),

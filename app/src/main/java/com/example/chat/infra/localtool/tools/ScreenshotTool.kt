@@ -34,7 +34,7 @@ class ScreenshotTool(private val context: Context) {
      * @return 截图文件的 URI 路径，失败时返回错误信息
      */
     suspend fun captureScreen(
-        @ToolParam("quality") quality: Int = DEFAULT_QUALITY
+        @ToolParam("quality", defaultValue = "60") quality: Int = DEFAULT_QUALITY
     ): String = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             Log.i(TAG, "开始截屏")

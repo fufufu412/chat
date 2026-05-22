@@ -3,10 +3,10 @@ package com.example.chat.core.agent
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.protocol.MCPManager
-import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.response.ToolExecutionHandler
+import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.localtool.core.LocalToolProvider
 import com.example.chat.infra.llm.ChatCompletionRequest
@@ -62,7 +62,8 @@ class ReActAgent @Inject constructor(
             val systemPrompt = promptBuilder.buildSystemPrompt(
                 role = input.role,
                 tools = tools,
-                maxSteps = maxSteps
+                maxSteps = maxSteps,
+                locationInfo = input.locationInfo
             )
             val userPrompt = promptBuilder.buildUserPrompt(
                 userMessage = input.userMessage,
@@ -107,8 +108,16 @@ class ReActAgent @Inject constructor(
                     val step = ReActStep(stepIndex, thought, action, null,
                         System.currentTimeMillis() - stepStart)
                     steps.add(step)
+
+                    // 对 ReAct 结果进行归纳润色：注入角色行为方式和对话风格
+                    val summarizedAnswer = summarizeResult(
+                        rawAnswer = action.answer,
+                        role = input.role,
+                        locationInfo = input.locationInfo
+                    )
+
                     val output = AgentOutput(
-                        finalAnswer = action.answer,
+                        finalAnswer = summarizedAnswer,
                         toolCalls = allToolCalls,
                         steps = steps,
                         totalTokensUsed = totalTokens
@@ -151,12 +160,53 @@ class ReActAgent @Inject constructor(
 
         Log.w(TAG, "超过最大步数 $maxSteps")
         val lastThought = steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
+        val summarizedAnswer = summarizeResult(
+            rawAnswer = lastThought,
+            role = input.role,
+            locationInfo = input.locationInfo
+        )
         AgentOutput(
-            finalAnswer = lastThought,
+            finalAnswer = summarizedAnswer,
             toolCalls = allToolCalls,
             steps = steps,
             totalTokensUsed = totalTokens
         )
+    }
+
+    /**
+     * 对 ReAct 的 rawAnswer 进行归纳润色
+     *
+     * 注入角色行为方式和对话风格，将 ReAct 的 finalAnswer 转化为符合角色设定的自然回复。
+     * 如果润色失败，降级返回原始结果。
+     */
+    private suspend fun summarizeResult(
+        rawAnswer: String,
+        role: BotRole,
+        locationInfo: com.example.chat.core.response.LocationInfo? = null
+    ): String {
+        return try {
+            val summarizePrompt = promptBuilder.buildSummarizePrompt(
+                role = role,
+                reactResult = rawAnswer,
+                locationInfo = locationInfo
+            )
+            val llmResult = callLLM(summarizePrompt, "请根据以上信息，以你的角色风格回复用户。")
+            if (llmResult == null) {
+                Log.w(TAG, "Summarize LLM call failed, using raw answer")
+                rawAnswer
+            } else {
+                val result = llmResult.content.trim()
+                if (result.isEmpty()) {
+                    Log.w(TAG, "Summarize result is empty, using raw answer")
+                    rawAnswer
+                } else {
+                    result
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
+            rawAnswer
+        }
     }
 
     private suspend fun callLLM(

@@ -22,7 +22,8 @@ data class MethodInfo(
     val paramTypes: List<Class<*>>,
     val hasDangerousAnnotation: Boolean,
     val dangerousType: com.example.chat.infra.localtool.anno.DangerousOperation?,
-    val isSuspend: Boolean = false  // 是否是 suspend 函数
+    val isSuspend: Boolean = false,  // 是否是 suspend 函数
+    val filledArgs: Map<String, Any?>? = null  // 默认参数填充后的完整参数（仅当有默认参数填充时使用）
 )
 
 /**

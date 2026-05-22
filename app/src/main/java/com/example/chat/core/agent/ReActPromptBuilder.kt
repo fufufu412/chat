@@ -1,68 +1,46 @@
 package com.example.chat.core.agent
 
+import android.util.Log
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.ToolContextManager
 import com.example.chat.core.protocol.ToolDefinition
+import com.example.chat.core.prompt.ReActPromptRuntime
+import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
-import com.google.gson.Gson
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class ReActPromptBuilder @Inject constructor(
-    private val gson: Gson
+    private val reactPromptRuntime: ReActPromptRuntime
 ) {
+    companion object {
+        private const val TAG = "ReActPromptBuilder"
+    }
+
+    /**
+     * 构建系统 Prompt
+     *
+     * 使用 ReActPromptRuntime 渲染模板，注入世界知识（时间/位置/记忆/工具记录），
+     * 不注入角色行为方式（情绪状态等）
+     */
     fun buildSystemPrompt(
         role: BotRole,
         tools: List<ToolDefinition>,
-        maxSteps: Int
+        maxSteps: Int,
+        locationInfo: LocationInfo? = null,
+        memoryFragments: List<String> = emptyList(),
+        toolRecords: List<Map<String, String>> = emptyList()
     ): String {
-        val toolDescriptions = tools.joinToString("\n") { tool ->
-            val params = gson.toJson(tool.function.parameters)
-            "- ${tool.function.name}: ${tool.function.description}\n  参数: $params"
-        }
-
-        return """你是一个智能助手，使用 ReAct（推理-行动-观察）模式来帮助用户。
-
-## 角色
-${role.name}: ${role.description}
-
-## 可用工具
-$toolDescriptions
-
-## 执行规则
-1. 每步输出一个 JSON，包含 thought 和 action
-2. action.type 只有两种值：
-   - "invoke_tool": 调用一个工具，必须提供 name 和 params
-   - "finish": 任务完成，提供 answer（直接面向用户的最终回答）
-3. 根据工具返回的 observation 决定下一步
-4. 最多执行 $maxSteps 步，尽量少步完成
-5. 如果第一步就能直接回答用户，直接 finish，不要多余调用工具
-6. finish 时的 answer 必须是自然语言，直接给用户看
-
-## 输出格式（严格 JSON，不要输出其他内容）
-```json
-{
-  "thought": "我的推理过程...",
-  "action": {
-    "type": "invoke_tool",
-    "name": "工具名称",
-    "params": { "参数名": "参数值" }
-  }
-}
-```
-
-或者任务完成时：
-```json
-{
-  "thought": "已经收集到足够信息...",
-  "action": {
-    "type": "finish",
-    "answer": "面向用户的最终回答"
-  }
-}
-```"""
+        return reactPromptRuntime.renderSystemPrompt(
+            role = role,
+            tools = tools,
+            maxSteps = maxSteps,
+            locationInfo = locationInfo,
+            memoryFragments = memoryFragments,
+            toolRecords = toolRecords
+        )
     }
 
     fun buildUserPrompt(
@@ -108,5 +86,28 @@ $toolDescriptions
         sb.appendLine("请输出第 $stepIndex 步的 JSON：")
 
         return sb.toString()
+    }
+
+    /**
+     * 构建归纳润色 Prompt
+     *
+     * ReAct 完成后，注入角色行为方式和对话风格，对 finalAnswer 进行润色
+     */
+    fun buildSummarizePrompt(
+        role: BotRole,
+        reactResult: String,
+        conversationContext: String = "",
+        locationInfo: LocationInfo? = null,
+        memoryFragments: List<String> = emptyList(),
+        behaviorParams: Map<String, Any> = emptyMap()
+    ): String {
+        return reactPromptRuntime.renderSummarizePrompt(
+            role = role,
+            reactResult = reactResult,
+            conversationContext = conversationContext,
+            locationInfo = locationInfo,
+            memoryFragments = memoryFragments,
+            behaviorParams = behaviorParams
+        )
     }
 }

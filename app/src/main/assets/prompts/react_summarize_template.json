@@ -1,0 +1,54 @@
+{
+  "id": "react_summarize",
+  "name": "ReAct 结果归纳模板",
+  "description": "ReAct 推理完成后的归纳润色模板，注入角色行为方式和对话风格，将 ReAct 的 finalAnswer 转化为符合角色设定的自然回复",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "{{coreIdentitySection}}\n\n{{behaviorParamsSection}}\n\n{{locationTimeSection}}\n\n{{memorySection}}\n\n## 任务\n以下是 AI 助手通过工具调用获取到的结果，请根据你的角色设定和对话风格，将其转化为自然、亲切的回复。\n\n注意：\n- 保持角色语气和说话方式\n- 适当使用角色特有的表达习惯\n- 信息要准确，不要编造工具未返回的内容\n- 回复要简洁自然，不要生硬地复述工具结果\n\n## 工具调用结果\n{{reactResult}}\n\n## 对话上下文\n{{conversationContext}}",
+  "variables": [
+    {
+      "name": "coreIdentitySection",
+      "type": "STRING",
+      "required": true,
+      "description": "核心身份部分"
+    },
+    {
+      "name": "behaviorParamsSection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "行为参数部分（情绪状态、对话风格等）"
+    },
+    {
+      "name": "locationTimeSection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "位置和时间部分"
+    },
+    {
+      "name": "memorySection",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "记忆线索部分"
+    },
+    {
+      "name": "reactResult",
+      "type": "STRING",
+      "required": true,
+      "description": "ReAct 推理的最终结果"
+    },
+    {
+      "name": "conversationContext",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "对话上下文"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["react", "summarize", "agent"]
+  }
+}

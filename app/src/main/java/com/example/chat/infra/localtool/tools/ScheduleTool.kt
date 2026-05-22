@@ -41,8 +41,8 @@ class ScheduleTool(private val context: Context) {
         @ToolParam("title") title: String,
         @ToolParam("triggerTime") triggerTime: String,
         @ToolParam("prompt") prompt: String,
-        @ToolParam("description") description: String? = null,
-        @ToolParam("isRecurring") isRecurring: Boolean = false
+        @ToolParam("description", defaultValue = "") description: String? = null,
+        @ToolParam("isRecurring", defaultValue = "false") isRecurring: Boolean = false
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
@@ -141,8 +141,8 @@ class ScheduleTool(private val context: Context) {
         @ToolParam("title") title: String,
         @ToolParam("times") times: List<String>,
         @ToolParam("prompt") prompt: String,
-        @ToolParam("description") description: String? = null,
-        @ToolParam("isRecurring") isRecurring: Boolean = true
+        @ToolParam("description", defaultValue = "") description: String? = null,
+        @ToolParam("isRecurring", defaultValue = "true") isRecurring: Boolean = true
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()

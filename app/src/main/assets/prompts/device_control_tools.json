@@ -190,16 +190,16 @@
     },
     {
       "name": "getLatestNews",
-      "description": "获取最新新闻。当用户想看新闻、了解时事时调用。参数：category(新闻类别，可选)，支持：sports(体育), domestic(国内), business(商业), education(教育), environment(环境), technology(科技), entertainment(娱乐), health(健康), science(科学), world(国际), politics(政治)。不传category则返回综合新闻",
+      "description": "获取最新新闻。当用户想看新闻、了解时事时调用。参数：category(新闻类别)，支持：sports(体育), domestic(国内), business(商业), education(教育), environment(环境), technology(科技), entertainment(娱乐), health(健康), science(科学), world(国际), politics(政治)。必须传入category参数，不指定类别时传入空字符串\"\"",
       "parameters": {
         "type": "object",
         "properties": {
           "category": {
             "type": "string",
-            "description": "新闻类别（可选），如：sports(体育), technology(科技), entertainment(娱乐), health(健康), business(商业)"
+            "description": "新闻类别，必须传入。如：sports(体育), technology(科技), entertainment(娱乐), health(健康), business(商业)。不指定类别时传入空字符串\"\""
           }
         },
-        "required": []
+        "required": ["category"]
       }
     },
     {
@@ -255,10 +255,10 @@
         "properties": {
           "quality": {
             "type": "integer",
-            "description": "压缩质量(0-100)，默认60。数值越大图片越清晰但文件越大"
+            "description": "截图压缩质量(0-100)，默认60。必须传入此参数，Kotlin反射不支持默认参数，不传会报错"
           }
         },
-        "required": []
+        "required": ["quality"]
       }
     },
     {
@@ -277,6 +277,15 @@
           }
         },
         "required": ["imagePath", "question"]
+      }
+    },
+    {
+      "name": "getLocation",
+      "description": "获取当前设备的地理位置（经纬度）。当需要知道当前位置、获取经纬度、定位时调用，如'我现在在哪'、'我的位置'、'获取经纬度'、'定位'等。使用混合定位模式：优先GPS高精度定位，GPS不可用时回退到网络定位。需要定位权限。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
       }
     }
   ]

@@ -108,9 +108,11 @@ open class ToolInvoker(context: Context) {
                     methodName
                 )
 
+            val effectiveArgs = methodInfo.filledArgs ?: args
+
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
             if (dangerousOp != null && !skipDangerousCheck) {
-                val targetPackage = args["packageName"] as? String
+                val targetPackage = effectiveArgs["packageName"] as? String
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
 
@@ -121,7 +123,7 @@ open class ToolInvoker(context: Context) {
                 }
             }
 
-            val result = invokeMethod(tool, methodInfo, args)
+            val result = invokeMethod(tool, methodInfo, effectiveArgs)
             ToolResult.Success(result, methodName)
 
         } catch (e: Exception) {
@@ -152,7 +154,8 @@ open class ToolInvoker(context: Context) {
                 return ToolResult.Error("Suspend function requires invokeSuspend: $methodName", methodName)
             }
 
-            val result = invokeMethod(tool, methodInfo, args)
+            val effectiveArgs = methodInfo.filledArgs ?: args
+            val result = invokeMethod(tool, methodInfo, effectiveArgs)
             ToolResult.Success(result, methodName)
 
         } catch (e: Exception) {
@@ -180,9 +183,11 @@ open class ToolInvoker(context: Context) {
                     methodName
                 )
 
+            val effectiveArgs = methodInfo.filledArgs ?: args
+
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
             if (dangerousOp != null && !skipDangerousCheck) {
-                val targetPackage = args["packageName"] as? String
+                val targetPackage = effectiveArgs["packageName"] as? String
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
 
@@ -194,9 +199,9 @@ open class ToolInvoker(context: Context) {
             }
 
             if (methodInfo.isSuspend) {
-                invokeSuspendMethod(tool, methodInfo, args)
+                invokeSuspendMethod(tool, methodInfo, effectiveArgs)
             } else {
-                val result = invokeMethod(tool, methodInfo, args)
+                val result = invokeMethod(tool, methodInfo, effectiveArgs)
                 ToolResult.Success(result, methodName)
             }
 
@@ -280,12 +285,15 @@ open class ToolInvoker(context: Context) {
 
     /**
      * 查找方法
+     * 支持默认参数填充：当传入参数数量少于方法参数数量时，
+     * 检查缺失参数是否有 @ToolParam(defaultValue) 注解，自动注入默认值
      */
     private fun findMethod(clazz: Class<*>, methodName: String, args: Map<String, Any?>): MethodInfo? {
         val candidateMethods = clazz.methods.filter { method ->
             method.name == methodName && !Modifier.isStatic(method.modifiers)
         }
 
+        // 第一轮：精确匹配（参数数量和名称完全一致）
         for (method in candidateMethods) {
             val isSuspend = isSuspendFunction(method)
             val paramNames = extractParamNames(method, isSuspend)
@@ -308,6 +316,7 @@ open class ToolInvoker(context: Context) {
             }
         }
 
+        // 第二轮：按位置匹配（参数数量一致）
         for (method in candidateMethods) {
             val isSuspend = isSuspendFunction(method)
             val effectiveParamCount = if (isSuspend) method.parameterCount - 1 else method.parameterCount
@@ -333,7 +342,92 @@ open class ToolInvoker(context: Context) {
             }
         }
 
+        // 第三轮：默认参数填充（传入参数少于方法参数时，用 @ToolParam.defaultValue 补充）
+        for (method in candidateMethods) {
+            val isSuspend = isSuspendFunction(method)
+            val paramNames = extractParamNames(method, isSuspend)
+            val paramTypes = if (isSuspend) {
+                method.parameterTypes.dropLast(1).toList()
+            } else {
+                method.parameterTypes.toList()
+            }
+
+            // 只处理 args 数量少于方法参数数量的情况
+            if (args.size >= paramNames.size) continue
+
+            // 提取带默认值的参数信息
+            val defaultValues = extractDefaultValues(method, isSuspend)
+
+            // 检查缺失参数是否都有默认值
+            val missingParams = paramNames.filter { it !in args }
+            val allMissingHaveDefaults = missingParams.all { paramName ->
+                defaultValues.containsKey(paramName)
+            }
+
+            if (!allMissingHaveDefaults) continue
+
+            // 用默认值填充缺失参数，构建完整的 args
+            val filledArgs = args.toMutableMap()
+            for (paramName in missingParams) {
+                val defaultValue = defaultValues[paramName]!!
+                val paramType = paramTypes[paramNames.indexOf(paramName)]
+                filledArgs[paramName] = parseDefaultValue(defaultValue, paramType)
+            }
+
+            // 用填充后的 args 重新匹配
+            if (matchParameters(paramNames, paramTypes, filledArgs)) {
+                val dangerousAnnotation = method.getAnnotation(DangerousOp::class.java)
+                Log.d(TAG, "Filled default params for $methodName: missing=${missingParams}, filled=$filledArgs")
+                return MethodInfo(
+                    method = method,
+                    paramNames = paramNames,
+                    paramTypes = paramTypes,
+                    hasDangerousAnnotation = dangerousAnnotation != null,
+                    dangerousType = dangerousAnnotation?.type,
+                    isSuspend = isSuspend,
+                    filledArgs = filledArgs
+                )
+            }
+        }
+
         return null
+    }
+
+    /**
+     * 提取参数的默认值映射
+     */
+    private fun extractDefaultValues(method: Method, isSuspend: Boolean): Map<String, String> {
+        val params = method.parameters
+        val effectiveParamCount = if (isSuspend) params.size - 1 else params.size
+        val result = mutableMapOf<String, String>()
+
+        for (index in 0 until effectiveParamCount) {
+            val param = params[index]
+            val toolParamAnnotation = param.annotations.filterIsInstance<ToolParam>().firstOrNull()
+            if (toolParamAnnotation != null && toolParamAnnotation.defaultValue.isNotEmpty()) {
+                val paramName = toolParamAnnotation.name
+                result[paramName] = toolParamAnnotation.defaultValue
+            }
+        }
+
+        return result
+    }
+
+    /**
+     * 将默认值字符串解析为目标类型
+     */
+    private fun parseDefaultValue(defaultValue: String, targetType: Class<*>): Any? {
+        val wrappedTarget = primitiveToWrapper[targetType] ?: targetType
+
+        return when {
+            wrappedTarget == Int::class.javaObjectType -> defaultValue.toIntOrNull()
+            wrappedTarget == Long::class.javaObjectType -> defaultValue.toLongOrNull()
+            wrappedTarget == Double::class.javaObjectType -> defaultValue.toDoubleOrNull()
+            wrappedTarget == Float::class.javaObjectType -> defaultValue.toFloatOrNull()
+            wrappedTarget == Boolean::class.javaObjectType -> defaultValue.toBooleanStrictOrNull()
+            targetType == String::class.java -> defaultValue
+            else -> defaultValue
+        }
     }
 
     /**
