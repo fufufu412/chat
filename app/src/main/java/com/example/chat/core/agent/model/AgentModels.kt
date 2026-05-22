@@ -41,3 +41,21 @@ sealed class AgentAction {
         val answer: String
     ) : AgentAction()
 }
+
+/**
+ * ReActPlanner 的输出
+ */
+data class PlanResult(
+    val thought: String,
+    val action: AgentAction?,
+    val tokensUsed: Int
+)
+
+/**
+ * ReActReviewer 的输出
+ */
+sealed class ReviewDecision {
+    object Continue : ReviewDecision()
+    data class Retry(val reason: String) : ReviewDecision()
+    data class Replan(val feedback: String) : ReviewDecision()
+}

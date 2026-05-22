@@ -1,0 +1,80 @@
+package com.example.chat.core.agent.react
+
+import android.util.Log
+import com.example.chat.core.role.ModelConfig
+import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * ReAct 公共 LLM 调用器
+ *
+ * 封装 provider/key 读取、请求构建、响应解析。
+ * 供 ReActPlanner 和 ReActSummarizer 共享使用。
+ */
+@Singleton
+class ReActLLMCaller @Inject constructor(
+    private val preferencesStorage: PreferencesStorage,
+    private val secureStorage: SecureStorage
+) {
+    companion object {
+        private const val TAG = "ReActLLMCaller"
+    }
+
+    data class LLMCallResult(val content: String, val tokensUsed: Int)
+
+    suspend fun call(systemPrompt: String, userPrompt: String): LLMCallResult? {
+        return try {
+            val currentProvider = preferencesStorage.currentProvider
+            val currentModelId = preferencesStorage.currentModelId ?: ""
+            val currentBaseUrl = preferencesStorage.currentBaseUrl
+
+            var apiKey = secureStorage.getModelApiKey(currentProvider)
+            if (apiKey.isNullOrBlank()) {
+                apiKey = secureStorage.getApiKey()
+            }
+            if (apiKey.isNullOrBlank()) {
+                Log.e(TAG, "No API key configured")
+                return null
+            }
+
+            val modelConfig = ModelConfig.create(
+                provider = currentProvider,
+                modelId = currentModelId,
+                apiKey = apiKey,
+                baseUrl = currentBaseUrl
+            )
+            val connector = LLMProviderFactory.create(currentProvider, modelConfig)
+
+            val messages = listOf(
+                com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
+                com.example.chat.core.protocol.APIMessage(role = "user", content = userPrompt)
+            )
+
+            val request = ChatCompletionRequest(
+                model = modelConfig.modelId,
+                messages = messages,
+                stream = false,
+                temperature = 0.3f,
+                maxTokens = 2000,
+                tools = null,
+                apiKey = modelConfig.apiKey ?: "",
+                url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
+            )
+
+            val result = connector.complete(request)
+            result.getOrNull()?.let { response ->
+                LLMCallResult(
+                    content = response.choices.firstOrNull()?.message?.content ?: "",
+                    tokensUsed = response.usage.totalTokens
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "LLM 调用失败: ${e.message}", e)
+            null
+        }
+    }
+}
