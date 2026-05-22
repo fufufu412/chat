@@ -164,14 +164,8 @@ class ToolExecutionHandler @Inject constructor(
                 Log.d("ToolExecutionHandler", "generateWithToolResults: allTools count = ${allTools.size}")
                 Log.d("ToolExecutionHandler", "Intent: ${intent.intent}")
 
-                // For LOCAL_TOOL_CALL intent, ensure only local tools are used
-                val filteredTools = if (intent.intent == IntentType.LOCAL_TOOL_CALL) {
-                    val filtered = LocalToolProvider.getLocalTools()
-                    Log.d("ToolExecutionHandler", "Filtered LOCAL_TOOL_CALL tools: ${filtered.size}")
-                    filtered
-                } else {
-                    allTools
-                }
+                // For TOOL_CALL intent, include both local and MCP tools
+                val filteredTools = allTools
 
                 var currentResponseId = previousResponseId
                 var currentResponse: ChatCompletionResponse? = null

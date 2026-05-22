@@ -16,17 +16,14 @@ enum class IntentType {
     /** System command */
     SYSTEM_COMMAND,
 
-    /** MCP tool invocation */
-    MCP_INVOKE,
+    /** 工具调用（本地工具或MCP工具，由ReAct Agent统一派发） */
+    TOOL_CALL,
 
     /** Bot role switch */
     ROLE_SWITCH,
 
     /** Model switch request */
     MODEL_SWITCH,
-
-    /** 本地工具调用（打开应用、设置提醒、获取新闻等） */
-    LOCAL_TOOL_CALL,
 
     /** Unknown intent */
     UNKNOWN

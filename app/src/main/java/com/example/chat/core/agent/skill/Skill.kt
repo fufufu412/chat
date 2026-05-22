@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.skill
 
-import com.example.chat.core.agent.AgentCallback
+import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.response.ToolExecutionHandler

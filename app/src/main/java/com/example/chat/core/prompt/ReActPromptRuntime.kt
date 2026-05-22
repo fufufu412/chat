@@ -1,6 +1,7 @@
 package com.example.chat.core.prompt
 
 import android.util.Log
+import com.example.chat.core.agent.executor.ToolExecutorAgent
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
@@ -28,12 +29,12 @@ class ReActPromptRuntime @Inject constructor(
     }
 
     /**
-     * 渲染 ReAct 系统模板
+     * 渲染 ReAct 系统模板（Agent 派发模式）
      *
      * 注入世界知识（时间/位置/记忆/工具记录），不注入角色行为方式
      *
      * @param role 角色信息
-     * @param tools 可用工具列表
+     * @param agents 可用Agent列表
      * @param maxSteps 最大执行步数
      * @param locationInfo 位置信息（可选）
      * @param memoryFragments 记忆片段（可选）
@@ -42,7 +43,7 @@ class ReActPromptRuntime @Inject constructor(
      */
     fun renderSystemPrompt(
         role: BotRole,
-        tools: List<ToolDefinition>,
+        agents: List<ToolExecutorAgent>,
         maxSteps: Int,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
@@ -64,16 +65,7 @@ class ReActPromptRuntime @Inject constructor(
             errors.addAll(locationTimeResult.errors)
         }
 
-        // 2. 渲染核心身份部分
-        val identityContext = variableResolver.resolveRoleContext(role)
-        val identityResult = promptRuntime.render(PromptRuntime.CHAT_CORE_IDENTITY, identityContext)
-        if (identityResult.success) {
-            sections["coreIdentitySection"] = identityResult.result
-        } else {
-            errors.addAll(identityResult.errors)
-        }
-
-        // 3. 渲染记忆线索部分（可选）
+        // 2. 记忆线索部分（可选）
         if (memoryFragments.isNotEmpty()) {
             val memoryContext = mapOf<String, Any>(
                 "hasMemory" to true,
@@ -85,7 +77,7 @@ class ReActPromptRuntime @Inject constructor(
             }
         }
 
-        // 4. 渲染工具执行记录部分（可选）
+        // 3. 工具执行记录部分（可选）
         if (toolRecords.isNotEmpty()) {
             val toolContext = mapOf<String, Any>(
                 "hasToolRecords" to true,
@@ -97,10 +89,10 @@ class ReActPromptRuntime @Inject constructor(
             }
         }
 
-        // 5. 工具描述
-        sections["toolDescriptions"] = buildToolDescriptions(tools)
+        // 4. Agent描述
+        sections["agentDescriptions"] = buildAgentDescriptions(agents)
 
-        // 6. 最大步数
+        // 5. 最大步数
         sections["maxSteps"] = maxSteps.toString()
 
         if (errors.isNotEmpty()) {
@@ -115,21 +107,13 @@ class ReActPromptRuntime @Inject constructor(
 
         // 降级：使用硬编码 fallback
         Log.w(TAG, "ReAct system template render failed, using fallback")
-        return buildFallbackSystemPrompt(role, tools, maxSteps)
+        return buildFallbackSystemPrompt(role, agents, maxSteps)
     }
 
     /**
      * 渲染 ReAct 结果归纳模板
      *
      * 注入角色行为方式和对话风格，将 ReAct 的 finalAnswer 润色为符合角色设定的自然回复
-     *
-     * @param role 角色信息
-     * @param reactResult ReAct 推理的最终结果
-     * @param conversationContext 对话上下文（最近几轮对话）
-     * @param locationInfo 位置信息（可选）
-     * @param memoryFragments 记忆片段（可选）
-     * @param behaviorParams 行为参数（情绪状态等，可选）
-     * @return 渲染后的归纳 Prompt
      */
     fun renderSummarizePrompt(
         role: BotRole,
@@ -206,39 +190,46 @@ class ReActPromptRuntime @Inject constructor(
     }
 
     /**
-     * 构建工具描述字符串
+     * 构建 Agent 描述字符串（替代旧的 buildToolDescriptions）
+     *
+     * 每个Agent按分组展示：Agent名称、描述、可用工具列表
      */
-    private fun buildToolDescriptions(tools: List<ToolDefinition>): String {
-        if (tools.isEmpty()) return "无可用工具"
-        return tools.joinToString("\n") { tool ->
-            val params = gson.toJson(tool.function.parameters)
-            "- ${tool.function.name}: ${tool.function.description}\n  参数: $params"
+    private fun buildAgentDescriptions(agents: List<ToolExecutorAgent>): String {
+        if (agents.isEmpty()) return "无可用Agent"
+        return agents.joinToString("\n\n") { agent ->
+            val tools = agent.getToolDefinitions()
+            val toolList = if (tools.isEmpty()) {
+                "暂无可用工具"
+            } else {
+                tools.joinToString("\n") { tool ->
+                    val params = gson.toJson(tool.function.parameters)
+                    "  - ${tool.function.name}: ${tool.function.description}\n    参数: $params"
+                }
+            }
+            "### ${agent.name} (${agent.id})\n${agent.description}\n\n可用工具：\n$toolList"
         }
     }
 
     /**
-     * 降级：硬编码的 ReAct 系统 Prompt
+     * 降级：硬编码的 ReAct 系统 Prompt（Agent 派发模式）
      */
     private fun buildFallbackSystemPrompt(
         role: BotRole,
-        tools: List<ToolDefinition>,
+        agents: List<ToolExecutorAgent>,
         maxSteps: Int
     ): String {
-        val toolDescriptions = buildToolDescriptions(tools)
-        return """你是一个智能助手，使用 ReAct（推理-行动-观察）模式来帮助用户。
+        val agentDescriptions = buildAgentDescriptions(agents)
+        return """你是一个采用 ReAct（推理-行动-观察）模式的智能助手，通过思考、委派工具执行、观察结果来逐步解决用户问题。
 
-## 角色
-${role.name}: ${role.description}
-
-## 可用工具
-$toolDescriptions
+## 可用Agent
+$agentDescriptions
 
 ## 执行规则
 1. 每步输出一个 JSON，包含 thought 和 action
-2. action.type 只有两种值：
-   - "invoke_tool": 调用一个工具，必须提供 name 和 params
+2. action.type 有两种值：
+   - "delegate": 委派任务给专门的Agent执行，必须提供 agent、tool 和 args
    - "finish": 任务完成，提供 answer（直接面向用户的最终回答）
-3. 根据工具返回的 observation 决定下一步
+3. 根据Agent返回的 observation 决定下一步
 4. 最多执行 $maxSteps 步，尽量少步完成
 5. 如果第一步就能直接回答用户，直接 finish，不要多余调用工具
 6. finish 时的 answer 必须是自然语言，直接给用户看
@@ -248,9 +239,10 @@ $toolDescriptions
 {
   "thought": "我的推理过程...",
   "action": {
-    "type": "invoke_tool",
-    "name": "工具名称",
-    "params": { "参数名": "参数值" }
+    "type": "delegate",
+    "agent": "Agent ID",
+    "tool": "工具名称",
+    "args": { "参数名": "参数值" }
   }
 }
 ```

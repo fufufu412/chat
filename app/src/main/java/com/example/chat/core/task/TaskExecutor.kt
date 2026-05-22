@@ -77,7 +77,7 @@ class TaskExecutor @Inject constructor(
                     Response.TextResponse(
                         text = result,
                         metadata = com.example.chat.core.response.ResponseMetadata(
-                            intent = IntentType.MCP_INVOKE,
+                            intent = IntentType.TOOL_CALL,
                             logMessageId = UUID.randomUUID().toString()
                         )
                     )

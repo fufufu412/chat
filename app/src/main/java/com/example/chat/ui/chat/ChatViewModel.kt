@@ -364,6 +364,25 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
+
+            override fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {
+                Log.d(TAG, "MCP App ready: uri=$mcpAppUri, serverId=$serverId, serverName=$serverName")
+                val mcpAppMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = com.example.chat.core.memory.Sender.BOT,
+                    type = "MCP_APP",
+                    content = serverName ?: "",
+                    timestamp = System.currentTimeMillis(),
+                    mcpAppUri = mcpAppUri,
+                    mcpAppServerId = serverId,
+                    mcpAppToolName = serverName,
+                    mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+                )
+                // 保存到数据库，observeMessages Flow 会自动更新 UI，实现即时渲染
+                viewModelScope.launch {
+                    orchestrator.saveMessage(mcpAppMessage, sessionId)
+                }
+            }
         }
 
         // 获取当前状态用于后台处理

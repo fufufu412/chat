@@ -1,9 +1,11 @@
 package com.example.chat.core.chat
 
 import android.util.Log
-import com.example.chat.core.agent.AgentConfig
-import com.example.chat.core.agent.AgentInput
-import com.example.chat.core.agent.ReActAgent
+import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.AgentConfig
+import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.AgentOutput
+import com.example.chat.core.agent.react.ReActAgent
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentResult
@@ -48,7 +50,7 @@ import javax.inject.Singleton
  * 路由策略：
  * - CHAT + 高 confidence → FastPath（现有 ResponseGenerator）
  * - IMAGE_GENERATE / ROLE_SWITCH / MODEL_SWITCH / SYSTEM_COMMAND / VOICE_INPUT → FastPath
- * - MCP_INVOKE / LOCAL_TOOL_CALL / UNKNOWN / 低 confidence → ReAct 循环
+ * - TOOL_CALL / UNKNOWN / 低 confidence → ReAct 循环
  */
 @Singleton
 class ReActChatCoordinator @Inject constructor(
@@ -81,6 +83,9 @@ class ReActChatCoordinator @Inject constructor(
     }
 
     private val gson = Gson()
+
+    /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
+    private val emittedMcpAppTools = mutableSetOf<String>()
 
     /**
      * 判断是否走快速通道
@@ -317,10 +322,51 @@ class ReActChatCoordinator @Inject constructor(
             enableFastPath = true
         )
 
+        // 包装回调：MCP 工具执行成功后，如果带有 ui:// 资源，立即通知 UI 渲染
+        val wrappedCallback = toolExecutionCallback?.let { original ->
+            object : ResponseGenerator.ToolExecutionCallback {
+                override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                    original.onToolStart(toolName, arguments, serverId)
+                }
+
+                override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                    original.onToolResult(toolName, result, isError, serverId, invokeResult)
+
+                    // 成功执行后检测是否为 MCP App 工具
+                    if (!isError) {
+                        val tool = mcpManager.getToolByName(toolName)
+                        val uiUri = tool?.meta?.ui?.resourceUri
+                        if (uiUri != null) {
+                            val sid = serverId ?: mcpManager.getServerIdByToolName(toolName)
+                            val sName = sid?.let { mcpManager.getServerNameById(it) } ?: toolName
+                            emittedMcpAppTools.add(toolName)
+                            original.onMcpAppReady(uiUri, sid, sName)
+                        }
+                    }
+                }
+
+                override fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {
+                    original.onMcpAppReady(mcpAppUri, serverId, serverName)
+                }
+            }
+        }
+
+        val startTime = System.currentTimeMillis()
+
         val agentOutput = reActAgent.run(
             input = agentInput,
             config = config,
-            toolExecutionCallback = toolExecutionCallback
+            toolExecutionCallback = wrappedCallback
+        )
+
+        val processingTimeMs = System.currentTimeMillis() - startTime
+
+        // 通过 ChatLogger 记录 ReAct 执行日志
+        logReActExecution(
+            agentOutput = agentOutput,
+            userText = userText,
+            sessionId = sessionId,
+            processingTimeMs = processingTimeMs
         )
 
         // 记录工具执行到 ToolContextManager
@@ -351,6 +397,110 @@ class ReActChatCoordinator @Inject constructor(
             ),
             toolCalls = agentOutput.toolCalls.ifEmpty { null }
         )
+    }
+
+    /**
+     * 记录 ReAct 执行日志到 ChatLogger
+     *
+     * 将 ReAct 每一步的推理过程和工具调用记录下来，便于追踪和调试。
+     * - 单步执行：记录为 REACT_SINGLE
+     * - 多步执行：每步记录为 REACT_STEP，最终汇总记录为 REACT_SUMMARY
+     */
+    private fun logReActExecution(
+        agentOutput: AgentOutput,
+        userText: String,
+        sessionId: String,
+        processingTimeMs: Long
+    ) {
+        val messageId = UUID.randomUUID().toString()
+        val modelUsed = preferencesStorage.currentModelId ?: preferencesStorage.currentProvider
+
+        if (agentOutput.steps.size <= 1) {
+            // 单步直接完成，记录为单条日志
+            val step = agentOutput.steps.firstOrNull()
+            chatLogger.saveCompleteLog(
+                messageId = messageId,
+                requestUrl = "react://$sessionId",
+                requestMethod = "REACT",
+                requestBody = buildReActRequestSummary(userText, step),
+                responseStatusCode = 200,
+                responseBody = agentOutput.finalAnswer,
+                intentType = IntentType.TOOL_CALL,
+                modelUsed = modelUsed,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = agentOutput.totalTokensUsed,
+                toolCalls = agentOutput.toolCalls.ifEmpty { null },
+                responseSummary = agentOutput.finalAnswer.take(200),
+                roundType = "REACT_SINGLE",
+                roundIndex = 0
+            )
+        } else {
+            // 多步执行，逐步记录
+            for ((index, step) in agentOutput.steps.withIndex()) {
+                val stepToolCalls = agentOutput.toolCalls.filter { tc ->
+                    val action = step.action
+                    action is AgentAction.Delegate && tc.name == action.tool
+                }
+                chatLogger.saveCompleteLog(
+                    messageId = messageId,
+                    requestUrl = "react://$sessionId/step/${step.index}",
+                    requestMethod = "REACT",
+                    requestBody = buildReActRequestSummary(userText, step),
+                    responseStatusCode = 200,
+                    responseBody = step.observation ?: step.thought,
+                    intentType = IntentType.TOOL_CALL,
+                    modelUsed = modelUsed,
+                    processingTimeMs = step.durationMs,
+                    tokensUsed = 0,
+                    toolCalls = stepToolCalls.ifEmpty { null },
+                    responseSummary = buildStepSummary(step),
+                    roundType = "REACT_STEP",
+                    roundIndex = index
+                )
+            }
+
+            // 最终汇总日志
+            chatLogger.saveCompleteLog(
+                messageId = messageId,
+                requestUrl = "react://$sessionId",
+                requestMethod = "REACT",
+                requestBody = userText,
+                responseStatusCode = 200,
+                responseBody = agentOutput.finalAnswer,
+                intentType = IntentType.TOOL_CALL,
+                modelUsed = modelUsed,
+                processingTimeMs = processingTimeMs,
+                tokensUsed = agentOutput.totalTokensUsed,
+                toolCalls = agentOutput.toolCalls.ifEmpty { null },
+                responseSummary = "ReAct ${agentOutput.steps.size}步完成, ${agentOutput.toolCalls.size}次工具调用",
+                roundType = "REACT_SUMMARY",
+                roundIndex = agentOutput.steps.size
+            )
+        }
+
+        Log.d(TAG, "ReAct log saved: messageId=$messageId, steps=${agentOutput.steps.size}, tools=${agentOutput.toolCalls.size}, time=${processingTimeMs}ms")
+    }
+
+    private fun buildReActRequestSummary(userText: String, step: com.example.chat.core.agent.model.ReActStep?): String {
+        if (step == null) return userText
+        val sb = StringBuilder()
+        sb.appendLine("用户: $userText")
+        sb.appendLine("Thought: ${step.thought}")
+        when (val action = step.action) {
+            is AgentAction.Delegate -> sb.appendLine("Action: delegate(${action.agent}, ${action.tool})")
+            is AgentAction.Finish -> sb.appendLine("Action: finish")
+            null -> sb.appendLine("Action: none")
+        }
+        return sb.toString()
+    }
+
+    private fun buildStepSummary(step: com.example.chat.core.agent.model.ReActStep): String {
+        val action = step.action
+        return when (action) {
+            is AgentAction.Delegate -> "Step${step.index}: ${action.tool}@${action.agent} → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.Finish -> "Step${step.index}: finish → ${action.answer.take(100)}"
+            null -> "Step${step.index}: ${step.thought.take(100)}"
+        }
     }
 
     // ============================================================
@@ -814,7 +964,8 @@ class ReActChatCoordinator @Inject constructor(
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
         val successfulCalls = toolCalls.filter { tc ->
-            tc.result != null && !tc.result.contains("错误")
+            tc.result != null && !tc.result.contains("错误") &&
+            tc.name !in emittedMcpAppTools  // 跳过已通过 onMcpAppReady 即时渲染的工具
         }
 
         if (successfulCalls.isEmpty()) {
@@ -856,6 +1007,9 @@ class ReActChatCoordinator @Inject constructor(
                 )
             }
         }
+
+        // 清除本轮已发射记录
+        emittedMcpAppTools.clear()
 
         return mcpAppMessages
     }

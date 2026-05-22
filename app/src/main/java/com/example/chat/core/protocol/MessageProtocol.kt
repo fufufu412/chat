@@ -8,7 +8,7 @@ import com.google.gson.annotations.SerializedName
 enum class MessageType {
     INTENT_RECOGNIZE,
     GENERATE_RESPONSE,
-    MCP_INVOKE,
+    TOOL_CALL,
     MEMORY_QUERY,
     ROLE_SWITCH,
     MODEL_SWITCH

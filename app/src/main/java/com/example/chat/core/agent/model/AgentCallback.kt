@@ -1,4 +1,4 @@
-package com.example.chat.core.agent
+package com.example.chat.core.agent.model
 
 interface AgentCallback {
     fun onThought(stepIndex: Int, thought: String)

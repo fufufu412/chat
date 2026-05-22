@@ -12,8 +12,6 @@ import javax.inject.Singleton
 @Singleton
 class ResponseStrategyFactory @Inject constructor(
     private val chatStrategy: ChatStrategy,
-    private val mcpInvokeStrategy: McpInvokeStrategy,
-    private val localToolCallStrategy: LocalToolCallStrategy,
     private val imageGenerateStrategy: ImageGenerateStrategy,
     private val voiceInputStrategy: VoiceInputStrategy,
     private val systemCommandStrategy: SystemCommandStrategy,
@@ -32,8 +30,6 @@ class ResponseStrategyFactory @Inject constructor(
      */
     fun registerStrategies() {
         register(chatStrategy)
-        register(mcpInvokeStrategy)
-        register(localToolCallStrategy)
         register(imageGenerateStrategy)
         register(voiceInputStrategy)
         register(systemCommandStrategy)

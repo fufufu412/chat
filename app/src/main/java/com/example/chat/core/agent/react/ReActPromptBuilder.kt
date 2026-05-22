@@ -1,10 +1,12 @@
-package com.example.chat.core.agent
+package com.example.chat.core.agent.react
 
 import android.util.Log
+import com.example.chat.core.agent.executor.ToolExecutorAgent
+import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.ToolContextManager
-import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.prompt.ReActPromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
@@ -20,14 +22,14 @@ class ReActPromptBuilder @Inject constructor(
     }
 
     /**
-     * 构建系统 Prompt
+     * 构建系统 Prompt（Agent 派发模式）
      *
      * 使用 ReActPromptRuntime 渲染模板，注入世界知识（时间/位置/记忆/工具记录），
      * 不注入角色行为方式（情绪状态等）
      */
     fun buildSystemPrompt(
         role: BotRole,
-        tools: List<ToolDefinition>,
+        agents: List<ToolExecutorAgent>,
         maxSteps: Int,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
@@ -35,7 +37,7 @@ class ReActPromptBuilder @Inject constructor(
     ): String {
         return reactPromptRuntime.renderSystemPrompt(
             role = role,
-            tools = tools,
+            agents = agents,
             maxSteps = maxSteps,
             locationInfo = locationInfo,
             memoryFragments = memoryFragments,
@@ -70,8 +72,8 @@ class ReActPromptBuilder @Inject constructor(
             for (step in recentSteps) {
                 sb.appendLine("### Step ${step.index}")
                 sb.appendLine("Thought: ${step.thought}")
-                if (step.action is AgentAction.InvokeTool) {
-                    sb.appendLine("Action: invoke_tool(${step.action.name})")
+                if (step.action is AgentAction.Delegate) {
+                    sb.appendLine("Action: delegate(${step.action.agent}, ${step.action.tool})")
                 }
                 if (step.observation != null) {
                     sb.appendLine("Observation: ${step.observation.take(ToolContextManager.MAX_RESULT_LENGTH)}")

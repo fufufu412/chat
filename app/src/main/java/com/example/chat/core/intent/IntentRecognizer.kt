@@ -35,8 +35,8 @@ class IntentRecognizer @Inject constructor() {
             Pattern.compile("^/[a-zA-Z]+", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(设置|配置|系统|system|settings)", Pattern.CASE_INSENSITIVE)
         ),
-        IntentType.MCP_INVOKE to listOf(
-            Pattern.compile("调用.*工具|使用.*技能|mcp|tool", Pattern.CASE_INSENSITIVE)
+        IntentType.TOOL_CALL to listOf(
+            Pattern.compile("调用.*工具|使用.*技能|mcp|tool|打开.*应用|启动.*|提醒我|设置提醒|获取新闻|查新闻|天气|截图|截屏|定位|获取位置", Pattern.CASE_INSENSITIVE)
         )
     )
 
@@ -122,7 +122,7 @@ class IntentRecognizer @Inject constructor() {
                 IntentType.VOICE_INPUT -> 95
                 IntentType.ROLE_SWITCH -> 90
                 IntentType.MODEL_SWITCH -> 90
-                IntentType.MCP_INVOKE -> 85
+                IntentType.TOOL_CALL -> 85
                 IntentType.SYSTEM_COMMAND -> 75
                 else -> 50
             }

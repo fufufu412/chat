@@ -7,10 +7,10 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import android.location.Location
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
 
 /**
  * 定位工具类
@@ -55,21 +55,14 @@ class LocationTool(private val context: Context) {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY  // 网络 + WiFi
             }
 
-            val location = suspendCancellableCoroutine<android.Location?> { continuation ->
-                try {
-                    fusedLocationClient.getCurrentLocation(priority, null)
-                        .addOnSuccessListener { location ->
-                            Log.i(TAG, "定位成功: $location")
-                            continuation.resume(location)
-                        }
-                        .addOnFailureListener { e ->
-                            Log.e(TAG, "定位失败", e)
-                            continuation.resume(null)
-                        }
-                } catch (e: SecurityException) {
-                    Log.e(TAG, "定位权限异常", e)
-                    continuation.resume(null)
-                }
+            val location: Location? = try {
+                fusedLocationClient.getCurrentLocation(priority, null).await()
+            } catch (e: SecurityException) {
+                Log.e(TAG, "定位权限异常", e)
+                null
+            } catch (e: Exception) {
+                Log.e(TAG, "定位失败", e)
+                null
             }
 
             if (location != null) {

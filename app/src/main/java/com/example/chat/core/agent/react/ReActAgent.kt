@@ -1,14 +1,18 @@
-package com.example.chat.core.agent
+package com.example.chat.core.agent.react
 
 import android.content.Context
-import android.util.Log
-import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.agent.BaseAgent
+import com.example.chat.core.agent.executor.AgentRegistry
+import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.AgentConfig
+import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.AgentOutput
+import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
-import com.example.chat.core.response.ToolExecutionHandler
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.ModelConfig
-import com.example.chat.infra.localtool.core.LocalToolProvider
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
@@ -23,19 +27,25 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * ReAct 推理Agent
+ *
+ * 实现 Thought-Action-Observation 循环，通过 AgentRegistry 派发工具调用给子Agent。
+ * 与 ToolExecutorAgent 不同，ReActAgent 具有独立的推理循环能力。
+ */
 @Singleton
 class ReActAgent @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val toolExecutionHandler: ToolExecutionHandler,
-    private val mcpManager: MCPManager,
+    private val agentRegistry: AgentRegistry,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage,
     private val promptBuilder: ReActPromptBuilder,
     private val gson: Gson
-) {
-    companion object {
-        private const val TAG = "ReActAgent"
-    }
+) : BaseAgent() {
+
+    override val id: String = "react_agent"
+    override val name: String = "ReAct推理Agent"
+    override val description: String = "具有独立推理循环的Agent，通过Thought-Action-Observation模式完成复杂任务"
 
     suspend fun run(
         input: AgentInput,
@@ -48,20 +58,19 @@ class ReActAgent @Inject constructor(
         var totalTokens = 0
         val scratchpad = mutableListOf<ReActStep>()
 
-        val tools = buildList {
-            addAll(LocalToolProvider.getLocalTools())
-            addAll(mcpManager.getEnabledToolDefinitions())
-        }
+        // 从 AgentRegistry 获取所有 Agent 的工具定义
+        val agents = agentRegistry.getAllAgents()
+        val tools = agents.flatMap { it.getToolDefinitions() }
 
         val maxSteps = config.globalMaxSteps
 
         for (stepIndex in 1..maxSteps) {
             val stepStart = System.currentTimeMillis()
-            Log.d(TAG, "=== ReAct Step $stepIndex/$maxSteps ===")
+            logD("=== ReAct Step $stepIndex/$maxSteps ===")
 
             val systemPrompt = promptBuilder.buildSystemPrompt(
                 role = input.role,
-                tools = tools,
+                agents = agents,
                 maxSteps = maxSteps,
                 locationInfo = input.locationInfo
             )
@@ -74,7 +83,7 @@ class ReActAgent @Inject constructor(
 
             val llmResult = callLLM(systemPrompt, userPrompt)
             if (llmResult == null) {
-                Log.e(TAG, "LLM 调用失败")
+                logE("LLM 调用失败")
                 return@withContext AgentOutput(
                     finalAnswer = "抱歉，处理时遇到问题",
                     steps = steps,
@@ -85,7 +94,7 @@ class ReActAgent @Inject constructor(
 
             val parsed = parseReActOutput(llmResult.content)
             val thought = parsed.thought
-            Log.d(TAG, "Thought: $thought")
+            logD("Thought: $thought")
             agentCallback?.onThought(stepIndex, thought)
 
             val action = parsed.action
@@ -109,7 +118,6 @@ class ReActAgent @Inject constructor(
                         System.currentTimeMillis() - stepStart)
                     steps.add(step)
 
-                    // 对 ReAct 结果进行归纳润色：注入角色行为方式和对话风格
                     val summarizedAnswer = summarizeResult(
                         rawAnswer = action.answer,
                         role = input.role,
@@ -126,28 +134,12 @@ class ReActAgent @Inject constructor(
                     return@withContext output
                 }
 
-                is AgentAction.InvokeTool -> {
-                    val toolCall = ResponseToolCall(
-                        id = UUID.randomUUID().toString(),
-                        name = action.name,
-                        arguments = gson.toJson(action.params)
-                    )
-                    val executedTools = withTimeoutOrNull(config.actionTimeoutMs) {
-                        toolExecutionHandler.executeToolCalls(
-                            toolCalls = listOf(toolCall),
-                            context = context,
-                            toolExecutionCallback = toolExecutionCallback
-                        )
-                    } ?: listOf(toolCall.copy(
-                        result = "错误: 工具执行超时",
-                        isSuccess = false
-                    ))
+                is AgentAction.Delegate -> {
+                    val observation = withTimeoutOrNull(config.actionTimeoutMs) {
+                        executeDelegate(action, allToolCalls, toolExecutionCallback)
+                    } ?: "错误: 工具执行超时"
 
-                    allToolCalls.addAll(executedTools)
-                    val observation = executedTools.joinToString("\n") { tc ->
-                        "${tc.name}: ${tc.result ?: "无结果"}"
-                    }
-                    Log.d(TAG, "Observation: ${observation.take(200)}")
+                    logD("Observation: ${observation.take(200)}")
                     agentCallback?.onObservation(stepIndex, observation)
 
                     val step = ReActStep(stepIndex, thought, action, observation,
@@ -158,7 +150,7 @@ class ReActAgent @Inject constructor(
             }
         }
 
-        Log.w(TAG, "超过最大步数 $maxSteps")
+        logW("超过最大步数 $maxSteps")
         val lastThought = steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
         val summarizedAnswer = summarizeResult(
             rawAnswer = lastThought,
@@ -174,10 +166,60 @@ class ReActAgent @Inject constructor(
     }
 
     /**
+     * 执行 delegate 动作：通过 AgentRegistry 派发给子Agent
+     */
+    private suspend fun executeDelegate(
+        action: AgentAction.Delegate,
+        allToolCalls: MutableList<ResponseToolCall>,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+    ): String {
+        val agent = agentRegistry.getAgent(action.agent)
+        if (agent == null) {
+            val availableAgents = agentRegistry.getAllAgents().map { "${it.id}(${it.name})" }
+            return "错误: 未找到Agent '${action.agent}'，可用Agent: $availableAgents"
+        }
+
+        // 通知 UI 工具开始执行
+        toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
+
+        return try {
+            val executeResult = agent.execute(action.tool, action.args)
+            val result = executeResult.text
+
+            // 记录到 allToolCalls
+            val toolCall = ResponseToolCall(
+                id = UUID.randomUUID().toString(),
+                name = action.tool,
+                arguments = gson.toJson(action.args),
+                result = result,
+                isSuccess = !result.startsWith("错误:")
+            )
+            allToolCalls.add(toolCall)
+
+            val isError = result.startsWith("错误:")
+            toolExecutionCallback?.onToolResult(
+                action.tool, result, isError,
+                executeResult.serverId, executeResult.invokeResult
+            )
+
+            result
+        } catch (e: Exception) {
+            val errorText = "错误: 执行失败 - ${e.message}"
+            val toolCall = ResponseToolCall(
+                id = UUID.randomUUID().toString(),
+                name = action.tool,
+                arguments = gson.toJson(action.args),
+                result = errorText,
+                isSuccess = false
+            )
+            allToolCalls.add(toolCall)
+            toolExecutionCallback?.onToolResult(action.tool, errorText, true)
+            errorText
+        }
+    }
+
+    /**
      * 对 ReAct 的 rawAnswer 进行归纳润色
-     *
-     * 注入角色行为方式和对话风格，将 ReAct 的 finalAnswer 转化为符合角色设定的自然回复。
-     * 如果润色失败，降级返回原始结果。
      */
     private suspend fun summarizeResult(
         rawAnswer: String,
@@ -192,19 +234,19 @@ class ReActAgent @Inject constructor(
             )
             val llmResult = callLLM(summarizePrompt, "请根据以上信息，以你的角色风格回复用户。")
             if (llmResult == null) {
-                Log.w(TAG, "Summarize LLM call failed, using raw answer")
+                logW("Summarize LLM call failed, using raw answer")
                 rawAnswer
             } else {
                 val result = llmResult.content.trim()
                 if (result.isEmpty()) {
-                    Log.w(TAG, "Summarize result is empty, using raw answer")
+                    logW("Summarize result is empty, using raw answer")
                     rawAnswer
                 } else {
                     result
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
+            logW("Summarize failed, using raw answer: ${e.message}")
             rawAnswer
         }
     }
@@ -223,7 +265,7 @@ class ReActAgent @Inject constructor(
                 apiKey = secureStorage.getApiKey()
             }
             if (apiKey.isNullOrBlank()) {
-                Log.e(TAG, "No API key configured")
+                logE("No API key configured")
                 return null
             }
 
@@ -259,7 +301,7 @@ class ReActAgent @Inject constructor(
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "LLM 调用失败: ${e.message}", e)
+            logE("LLM 调用失败: ${e.message}", e)
             null
         }
     }
@@ -275,18 +317,19 @@ class ReActAgent @Inject constructor(
             val action = if (actionObj != null) {
                 val type = actionObj.get("type")?.asString
                 when (type) {
-                    "invoke_tool" -> {
-                        val name = actionObj.get("name")?.asString ?: ""
-                        val params = if (actionObj.has("params")) {
+                    "delegate" -> {
+                        val agent = actionObj.get("agent")?.asString ?: ""
+                        val tool = actionObj.get("tool")?.asString ?: ""
+                        val args = if (actionObj.has("args")) {
                             @Suppress("UNCHECKED_CAST")
-                            gson.fromJson(actionObj.get("params"), Map::class.java) as? Map<String, Any?>
+                            gson.fromJson(actionObj.get("args"), Map::class.java) as? Map<String, Any?>
                                 ?: emptyMap()
                         } else emptyMap()
-                        AgentAction.InvokeTool(name, params)
+                        AgentAction.Delegate(agent, tool, args)
                     }
                     "finish" -> {
                         val answer = actionObj.get("answer")?.asString
-                            ?: actionObj.get("params")?.asJsonObject?.get("answer")?.asString
+                            ?: actionObj.get("args")?.asJsonObject?.get("answer")?.asString
                             ?: thought
                         AgentAction.Finish(answer)
                     }
@@ -296,7 +339,7 @@ class ReActAgent @Inject constructor(
 
             ParsedReActOutput(thought, action)
         } catch (e: Exception) {
-            Log.w(TAG, "JSON 解析失败: ${e.message}")
+            logW("JSON 解析失败: ${e.message}")
             val naturalText = content.substringBefore("{").trim()
             val fallbackAnswer = if (naturalText.length > 10) naturalText else "抱歉，我需要重新思考一下"
             ParsedReActOutput(thought = fallbackAnswer, action = AgentAction.Finish(fallbackAnswer))

@@ -4,7 +4,7 @@
   "description": "完整的聊天系统 Prompt，组合所有子模板",
   "category": "CHAT",
   "version": "1.0.0",
-  "template": "{{locationTimeSection}}\n\n{{coreIdentitySection}}\n\n{{behaviorSection}}\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n{{examplesSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n【重要指示】\n请只回复用户最后发送的一条消息，不要回复历史对话中的消息。\n历史对话只是上下文参考，你的任务是回应用户最新的输入。\n回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。",
+  "template": "{{locationTimeSection}}\n\n{{coreIdentitySection}}\n\n{{behaviorSection}}\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n{{examplesSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n【重要指示】\n请只回复用户最后发送的一条消息，不要回复历史对话中的消息。\n历史对话只是上下文参考，你的任务是回应用户最新的输入。\n回复中严禁使用任何emoji、表情符号或图标（如😉😊❤️等），只能使用纯文字，用语气助词（如呢、呀、哦、啦、嘛）来表达心情和语气。",
   "variables": [
     {
       "name": "locationTimeSection",

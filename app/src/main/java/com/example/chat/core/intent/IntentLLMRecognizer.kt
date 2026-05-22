@@ -274,27 +274,23 @@ class IntentLLMRecognizer @Inject constructor(
 
             IntentType.SYSTEM_COMMAND -> "系统命令或设置请求"
 
-            IntentType.MCP_INVOKE -> buildString {
-                append("以下是MCP工具列表：")
+            IntentType.TOOL_CALL -> buildString {
+                append("需要调用工具来完成任务。以下是可用工具列表：")
                 if (mcpToolsInfo.isNotEmpty()) {
                     appendLine()
-                    appendLine("当前可用的 MCP 工具：")
+                    appendLine("MCP 工具：")
                     append(mcpToolsInfo)
+                }
+                if (localToolsInfo.isNotEmpty()) {
+                    appendLine()
+                    appendLine("本地工具：")
+                    append(localToolsInfo)
                 }
             }
 
             IntentType.ROLE_SWITCH -> "切换角色"
 
             IntentType.MODEL_SWITCH -> "切换模型"
-
-            IntentType.LOCAL_TOOL_CALL -> buildString {
-                append("以下是本地工具列表：")
-                if (localToolsInfo.isNotEmpty()) {
-                    appendLine()
-                    appendLine("当前可用的本地工具：")
-                    append(localToolsInfo)
-                }
-            }
 
             IntentType.UNKNOWN -> "未知"
         }

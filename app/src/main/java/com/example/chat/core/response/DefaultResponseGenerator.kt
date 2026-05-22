@@ -3,7 +3,6 @@ package com.example.chat.core.response
 import android.util.Log
 import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.ToolDefinition
-import com.example.chat.core.response.strategy.McpInvokeStrategy
 import com.example.chat.core.response.strategy.ResponseStrategyFactory
 import com.example.chat.core.response.strategy.StrategyResult
 import com.example.chat.core.response.strategy.ToolAwareStrategy
@@ -35,6 +34,9 @@ interface ResponseGenerator {
     interface ToolExecutionCallback {
         fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
         fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
+
+        /** MCP App 工具执行成功后立即回调，供 UI 层即时渲染 WebView */
+        fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {}
     }
 
     suspend fun generateWithToolResults(
@@ -84,8 +86,7 @@ class DefaultResponseGenerator @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val chatLogger: ChatLogger,
     private val strategyFactory: ResponseStrategyFactory,
-    private val toolExecutionHandler: ToolExecutionHandler,
-    private val mcpInvokeStrategy: McpInvokeStrategy
+    private val toolExecutionHandler: ToolExecutionHandler
 ) : ResponseGenerator {
 
     private val logScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -124,16 +125,6 @@ class DefaultResponseGenerator @Inject constructor(
         initialResponse: Response.TextResponse
     ): Response {
         Log.d("ResponseGenerator", "handleMultiRoundToolCalling: ${initialResponse.toolCalls?.size} tool calls")
-
-        if (request.intent.intent == IntentType.MCP_INVOKE) {
-            val result = mcpInvokeStrategy.generateWithMultiRoundToolCalling(
-                request = request,
-                initialResponse = initialResponse,
-                androidContext = context,
-                toolExecutionCallback = null
-            )
-            return result.response
-        }
 
         val executedTools = toolExecutionHandler.executeToolCalls(
             toolCalls = initialResponse.toolCalls!!,
@@ -498,7 +489,7 @@ class DefaultResponseGenerator @Inject constructor(
             // 根据意图类型确定 roundType
             val roundType = when (request.intent.intent) {
                 IntentType.IMAGE_GENERATE -> "IMAGE_GENERATION"
-                IntentType.MCP_INVOKE, IntentType.LOCAL_TOOL_CALL -> "INITIAL_CALL"
+                IntentType.TOOL_CALL -> "INITIAL_CALL"
                 else -> "INITIAL_CALL"
             }
 

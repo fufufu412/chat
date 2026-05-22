@@ -307,11 +307,10 @@ object AppModule {
         preferencesStorage: PreferencesStorage,
         chatLogger: ChatLogger,
         strategyFactory: com.example.chat.core.response.strategy.ResponseStrategyFactory,
-        toolExecutionHandler: com.example.chat.core.response.ToolExecutionHandler,
-        mcpInvokeStrategy: com.example.chat.core.response.strategy.McpInvokeStrategy
+        toolExecutionHandler: com.example.chat.core.response.ToolExecutionHandler
     ): ResponseGenerator = DefaultResponseGenerator(
         context, gson, secureStorage, preferencesStorage, chatLogger,
-        strategyFactory, toolExecutionHandler, mcpInvokeStrategy
+        strategyFactory, toolExecutionHandler
     )
 
     @Provides
@@ -552,7 +551,7 @@ object AppModule {
         locationCache: LocationCache,
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
-        reActAgent: com.example.chat.core.agent.ReActAgent
+        reActAgent: com.example.chat.core.agent.react.ReActAgent
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,

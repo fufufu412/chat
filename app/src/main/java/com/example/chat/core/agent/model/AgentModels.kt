@@ -1,4 +1,4 @@
-package com.example.chat.core.agent
+package com.example.chat.core.agent.model
 
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.response.LocationInfo
@@ -31,9 +31,10 @@ data class ReActStep(
 )
 
 sealed class AgentAction {
-    data class InvokeTool(
-        val name: String,
-        val params: Map<String, Any?>
+    data class Delegate(
+        val agent: String,
+        val tool: String,
+        val args: Map<String, Any?>
     ) : AgentAction()
 
     data class Finish(
