@@ -26,6 +26,7 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.example.chat.R
 import com.example.chat.ui.chat.ChatActivity
+import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,6 +46,9 @@ import androidx.core.graphics.createBitmap
  */
 @AndroidEntryPoint
 class ScreenCaptureService : Service() {
+
+    @javax.inject.Inject
+    lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
 
     companion object {
         private const val TAG = "ScreenCaptureService"
@@ -306,6 +310,7 @@ class ScreenCaptureService : Service() {
 
     /**
      * 截屏
+     * 截屏前隐藏灵动岛悬浮窗，截屏后恢复
      */
     private fun captureScreenInternal() {
         if (!isRunning.get()) {
@@ -321,47 +326,60 @@ class ScreenCaptureService : Service() {
 
         isCapturing.set(true)
 
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                // 等待 ImageReader 有帧可用（最多等待 500ms）
-                var image: Image? = null
-                var retryCount = 0
-                val maxRetries = 10
+        // 截屏前隐藏灵动岛悬浮窗
+        floatingLiveIslandManager.setVisible(false)
 
-                while (image == null && retryCount < maxRetries) {
-                    image = imageReader?.acquireLatestImage()
-                    if (image == null) {
-                        retryCount++
-                        Log.d(TAG, "等待帧就绪... ($retryCount/$maxRetries)")
-                        kotlinx.coroutines.delay(50)
+        // 等待画面刷新后再截取（确保悬浮窗已从屏幕上消失）
+        mainHandler.postDelayed({
+            serviceScope.launch(Dispatchers.IO) {
+                try {
+                    // 丢弃旧帧（可能还包含悬浮窗）
+                    imageReader?.acquireLatestImage()?.close()
+                    kotlinx.coroutines.delay(50)
+
+                    // 等待新帧
+                    var image: Image? = null
+                    var retryCount = 0
+                    val maxRetries = 10
+
+                    while (image == null && retryCount < maxRetries) {
+                        image = imageReader?.acquireLatestImage()
+                        if (image == null) {
+                            retryCount++
+                            Log.d(TAG, "等待帧就绪... ($retryCount/$maxRetries)")
+                            kotlinx.coroutines.delay(50)
+                        }
                     }
-                }
 
-                if (image == null) {
-                    Log.e(TAG, "获取图像失败：等待超时")
+                    if (image == null) {
+                        Log.e(TAG, "获取图像失败：等待超时")
+                        withContext(Dispatchers.Main) {
+                            isCapturing.set(false)
+                            floatingLiveIslandManager.setVisible(true)
+                            invokeCaptureCallback(null)
+                        }
+                        return@launch
+                    }
+
+                    val bitmap = imageToBitmap(image)
+                    image.close()
+
                     withContext(Dispatchers.Main) {
                         isCapturing.set(false)
+                        floatingLiveIslandManager.setVisible(true)
+                        invokeCaptureCallback(bitmap)
+                    }
+
+                } catch (e: Exception) {
+                    Log.e(TAG, "截屏失败", e)
+                    withContext(Dispatchers.Main) {
+                        isCapturing.set(false)
+                        floatingLiveIslandManager.setVisible(true)
                         invokeCaptureCallback(null)
                     }
-                    return@launch
-                }
-
-                val bitmap = imageToBitmap(image)
-                image.close()
-
-                withContext(Dispatchers.Main) {
-                    isCapturing.set(false)
-                    invokeCaptureCallback(bitmap)
-                }
-
-            } catch (e: Exception) {
-                Log.e(TAG, "截屏失败", e)
-                withContext(Dispatchers.Main) {
-                    isCapturing.set(false)
-                    invokeCaptureCallback(null)
                 }
             }
-        }
+        }, 100)
     }
 
     /**

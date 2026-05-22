@@ -579,16 +579,6 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
-    <!-- 灵动岛组件 - 现代玻璃态设计 -->
-    <com.example.chat.ui.chat.widget.LiveIslandView
-        android:id="@+id/liveIsland"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="70dp"
-        android:visibility="gone"
-        tools:visibility="visible" />
-
     <!-- 加载遮罩层 - 首次加载时显示 -->
     <FrameLayout
         android:id="@+id/loadingOverlay"

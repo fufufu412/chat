@@ -62,6 +62,7 @@ import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.LiveIslandView
+import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -77,6 +78,9 @@ class ChatActivity : AppCompatActivity() {
 
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
+
+    @Inject
+    lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
 
     @Inject
     lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
@@ -349,6 +353,8 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 释放灵动岛悬浮窗
+        floatingLiveIslandManager.dismiss()
         // 还原所有悬浮窗
         MCPAppFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
@@ -708,6 +714,15 @@ class ChatActivity : AppCompatActivity() {
                 }
             }
         }
+
+        // 灵动岛悬浮窗使用 CREATED 生命周期收集，确保 Activity 在后台时也能更新
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
+                viewModel.uiState.collect { state ->
+                    updateToolCallPill(state)
+                }
+            }
+        }
     }
 
     private fun scrollToBottom(animate: Boolean = false) {
@@ -900,8 +915,7 @@ class ChatActivity : AppCompatActivity() {
         }
         updateToolsChips(state)
 
-        // Tool calls - only show in pill (top), bottom panel is hidden
-        updateToolCallPill(state)
+        // Tool calls - 灵动岛悬浮窗由独立的 CREATED 生命周期收集驱动，不在此处更新
 
         // Error
         state.error?.let { error ->
@@ -1049,21 +1063,21 @@ class ChatActivity : AppCompatActivity() {
                 when {
                     hasError -> {
                         android.util.Log.d("ChatActivity", "Setting LiveIsland to Error: ${activeTool.name}")
-                        binding.liveIsland.setState(
+                        floatingLiveIslandManager.setState(
                             LiveIslandView.State.Error(activeTool.name)
                         )
                     }
                     hasResult && !isLoading -> {
                         // 工具执行完成，显示成功状态，但不自动隐藏
                         android.util.Log.d("ChatActivity", "Setting LiveIsland to Success: ${activeTool.name}")
-                        binding.liveIsland.setState(
+                        floatingLiveIslandManager.setState(
                             LiveIslandView.State.Success(activeTool.name)
                         )
                     }
                     else -> {
                         // 工具正在执行
                         android.util.Log.d("ChatActivity", "Setting LiveIsland to Loading: ${activeTool.name}")
-                        binding.liveIsland.setState(
+                        floatingLiveIslandManager.setState(
                             LiveIslandView.State.Loading(activeTool.name)
                         )
                     }
@@ -1071,13 +1085,13 @@ class ChatActivity : AppCompatActivity() {
             }
             // 等待工具结果但没有工具调用 - 显示处理中
             state.isWaitingForToolResults -> {
-                binding.liveIsland.setState(
+                floatingLiveIslandManager.setState(
                     LiveIslandView.State.Loading("处理中")
                 )
             }
             // 最终回复完成（不在加载、不在打字、无工具调用）- 隐藏灵动岛
             !state.isLoading && !state.isTyping -> {
-                binding.liveIsland.setState(LiveIslandView.State.Hidden)
+                floatingLiveIslandManager.setState(LiveIslandView.State.Hidden)
             }
             // 其他情况保持当前状态，不主动隐藏
             else -> {
