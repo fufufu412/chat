@@ -60,6 +60,7 @@ dependencies {
 
     // Annotations module (for @LogRound)
     implementation(project(":annotations"))
+    implementation(libs.play.services.location)
     ksp(project(":ksp-processor"))
 
     // Android Core
