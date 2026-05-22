@@ -35,6 +35,8 @@ class VisionTool(private val context: Context) {
     private val preferencesStorage = PreferencesStorage(context)
     private val secureStorage = SecureStorage(context)
 
+    private val bboxPattern = Regex("<bbox>(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)</bbox>")
+
     private val client = okhttp3.OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
@@ -78,6 +80,13 @@ class VisionTool(private val context: Context) {
             val imageBytes = file.readBytes()
             val imageBase64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
             Log.i(TAG, "图片读取成功，Base64长度: ${imageBase64.length}")
+
+            // 读取图片实际分辨率，用于后续 bbox 坐标转换
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(imagePath, options)
+            val imgWidth = options.outWidth
+            val imgHeight = options.outHeight
+            Log.i(TAG, "图片实际分辨率: ${imgWidth}x${imgHeight}")
 
             // 获取配置
             val provider = preferencesStorage.currentProvider
@@ -150,14 +159,42 @@ class VisionTool(private val context: Context) {
             // 提取文本结果
             val messageItem = doubaoResponse.output?.filter { it.type == "message" }?.firstOrNull()
             val textContent = messageItem?.content?.filter { it.type == "output_text" }?.firstOrNull()
-            val result = textContent?.text ?: "无法解析图片内容"
+            val rawResult = textContent?.text ?: "无法解析图片内容"
+
+            // 将 bbox 归一化坐标（0-999）转换为实际像素坐标
+            val result = convertBboxToPixels(rawResult, imgWidth, imgHeight)
 
             Log.i(TAG, "图片分析完成，结果长度: ${result.length}")
-            return@withContext result
+            return@withContext "$result\n\n[屏幕分辨率: ${imgWidth}x${imgHeight}，以上坐标均为实际像素坐标]"
 
         } catch (e: Exception) {
             Log.e(TAG, "图片分析失败", e)
             "错误: 图片分析失败 - ${e.message}"
+        }
+    }
+
+    /**
+     * 将模型返回的 bbox 归一化坐标（0-999）转换为实际像素坐标
+     *
+     * 豆包视觉模型的 <bbox> 标签使用 0-999 归一化坐标系，
+     * 需要按实际图片分辨率进行等比缩放，确保 tap/swipe 等操作坐标正确。
+     */
+    private fun convertBboxToPixels(text: String, imgWidth: Int, imgHeight: Int): String {
+        if (imgWidth <= 0 || imgHeight <= 0) return text
+
+        return bboxPattern.replace(text) { match ->
+            val x1 = match.groupValues[1].toInt()
+            val y1 = match.groupValues[2].toInt()
+            val x2 = match.groupValues[3].toInt()
+            val y2 = match.groupValues[4].toInt()
+
+            val px1 = (x1 * imgWidth / 999.0).toInt()
+            val py1 = (y1 * imgHeight / 999.0).toInt()
+            val px2 = (x2 * imgWidth / 999.0).toInt()
+            val py2 = (y2 * imgHeight / 999.0).toInt()
+
+            Log.d(TAG, "bbox 坐标转换: ($x1,$y1,$x2,$y2) -> ($px1,$py1,$px2,$py2)")
+            "<bbox>$px1 $py1 $px2 $py2</bbox>"
         }
     }
 }

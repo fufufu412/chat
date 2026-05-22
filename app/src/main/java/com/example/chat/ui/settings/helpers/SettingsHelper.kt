@@ -150,7 +150,7 @@ class SettingsHelper(
      * 显示工具递归级别选择弹窗
      */
     fun showMaxRecursionsDialog() {
-        val options = arrayOf("干简单活（2次）", "有点难的东东（5次）", "世纪难题（10次）")
+        val options = arrayOf("干简单活（5次）", "有点难的东东（15次）", "世纪难题（25次）")
 
         ModernDialogHelper.showListDialog(
             context = activity,
@@ -255,10 +255,10 @@ class SettingsHelper(
     private fun updateMaxRecursionsDisplay() {
         val level = preferencesStorage.maxRecursionsLevel
         val displayText = when (level) {
-            0 -> "干简单活（2次）"
-            1 -> "有点难的东东（5次）"
-            2 -> "世纪难题（10次）"
-            else -> "有点难的东东（5次）"
+            0 -> "干简单活（5次）"
+            1 -> "有点难的东东（15次）"
+            2 -> "世纪难题（25次）"
+            else -> "有点难的东东（15次）"
         }
         binding.textCurrentMaxRecursions.text = displayText
     }

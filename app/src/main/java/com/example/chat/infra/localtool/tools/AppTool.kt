@@ -12,6 +12,7 @@ import com.example.chat.infra.localtool.anno.DangerousOp
 import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.infra.localtool.anno.ToolParam
 import com.example.chat.infra.localtool.security.SecurityValidator
+import androidx.core.net.toUri
 
 /**
  * 应用相关工具类
@@ -170,12 +171,19 @@ class AppTool(private val context: Context) {
     /**
      * 检查指定应用是否已安装
      */
-    fun isAppInstalled(@ToolParam("packageName") packageName: String): Boolean {
+    fun isAppInstalled(@ToolParam("packageName") packageName: String): String {
         return try {
             context.packageManager.getPackageInfo(packageName, 0)
-            true
+            val appName = try {
+                context.packageManager.getApplicationLabel(
+                    context.packageManager.getApplicationInfo(packageName, 0)
+                ).toString()
+            } catch (e: Exception) {
+                packageName
+            }
+            "$appName ($packageName) 已安装"
         } catch (e: PackageManager.NameNotFoundException) {
-            false
+            "$packageName 未安装"
         }
     }
 
@@ -184,20 +192,29 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认
      */
     @DangerousOp(DangerousOperation.LAUNCH_APP)
-    fun launchApp(@ToolParam("packageName") packageName: String): Boolean {
+    fun launchApp(@ToolParam("packageName") packageName: String): String {
         android.util.Log.d("AppTool", "launchApp start: $packageName")
 
         // 安全验证：检查包名格式
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
             android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
-            return false
+            return "启动失败: 包名格式无效 (${validation.errorMessage})"
         }
 
         // 安全验证：检查是否是系统应用（静态+动态检查）
         if (SecurityValidator.isForbiddenPackage(context, packageName)) {
             android.util.Log.e("AppTool", "Attempted to launch system package: $packageName")
-            return false
+            return "启动失败: 禁止启动系统应用 $packageName"
+        }
+
+        // 获取应用名称用于返回信息
+        val appName = try {
+            context.packageManager.getApplicationLabel(
+                context.packageManager.getApplicationInfo(packageName, 0)
+            ).toString()
+        } catch (e: Exception) {
+            packageName
         }
 
         return try {
@@ -206,14 +223,14 @@ class AppTool(private val context: Context) {
                 context.packageManager.getPackageInfo(packageName, 0)
             } catch (e: PackageManager.NameNotFoundException) {
                 android.util.Log.e("AppTool", "Package not found: $packageName")
-                return false
+                return "启动失败: 应用 $packageName 未安装"
             }
             android.util.Log.d("AppTool", "PackageInfo: ${packageInfo.packageName}, enabled=${packageInfo.applicationInfo?.enabled}")
 
             // 检查应用是否启用
             if (packageInfo.applicationInfo?.enabled == false) {
                 android.util.Log.w("AppTool", "App is disabled: $packageName")
-                return false
+                return "启动失败: 应用 $appName ($packageName) 已被禁用"
             }
 
             // 方法1: getLaunchIntentForPackage
@@ -222,7 +239,7 @@ class AppTool(private val context: Context) {
                 android.util.Log.d("AppTool", "Method 1 success: getLaunchIntentForPackage")
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                return true
+                return "已成功启动应用: $appName ($packageName)"
             }
             android.util.Log.d("AppTool", "Method 1 failed: getLaunchIntentForPackage returned null")
 
@@ -247,7 +264,7 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                return true
+                return "已成功启动应用: $appName ($packageName)"
             }
 
             // 方法3: 尝试获取所有MAIN/LAUNCHER activities（不限定包名）
@@ -270,28 +287,28 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                return true
+                return "已成功启动应用: $appName ($packageName)"
             }
 
             // 方法4: 打开应用详情页（后备方案）
             android.util.Log.w("AppTool", "All launch methods failed, opening settings")
             try {
                 val viewIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:$packageName")
+                    data = "package:$packageName".toUri()
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(viewIntent)
-                return true
+                return "无法直接启动 $appName，已打开其应用设置页面"
             } catch (e: Exception) {
                 android.util.Log.e("AppTool", "Settings intent failed", e)
             }
 
             android.util.Log.e("AppTool", "launchApp failed: all methods exhausted")
-            false
+            "启动失败: 无法启动应用 $appName ($packageName)，所有启动方式均失败"
         } catch (e: Exception) {
             android.util.Log.e("AppTool", "launchApp exception", e)
             android.util.Log.e("AppTool", "  StackTrace: ${e.stackTraceToString()}")
-            false
+            "启动失败: ${e.message}"
         }
     }
 
@@ -300,23 +317,23 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认
      */
     @DangerousOp(DangerousOperation.OPEN_APP_SETTINGS)
-    fun openAppSettings(@ToolParam("packageName") packageName: String): Boolean {
+    fun openAppSettings(@ToolParam("packageName") packageName: String): String {
         // 安全验证
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
             android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
-            return false
+            return "打开设置失败: 包名格式无效 (${validation.errorMessage})"
         }
 
         return try {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:$packageName")
+                data = "package:$packageName".toUri()
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            true
+            "已打开应用 $packageName 的设置页面"
         } catch (e: Exception) {
-            false
+            "打开设置失败: ${e.message}"
         }
     }
 
@@ -325,29 +342,29 @@ class AppTool(private val context: Context) {
      * 注意：此操作需要用户授权确认，会跳转到系统卸载界面
      */
     @DangerousOp(DangerousOperation.UNINSTALL_APP)
-    fun uninstallApp(@ToolParam("packageName") packageName: String): Boolean {
+    fun uninstallApp(@ToolParam("packageName") packageName: String): String {
         // 安全验证：检查包名格式
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
             android.util.Log.e("AppTool", "Package name validation failed: ${validation.errorMessage}")
-            return false
+            return "卸载失败: 包名格式无效 (${validation.errorMessage})"
         }
 
         // 安全验证：禁止卸载系统应用（静态+动态检查）
         if (SecurityValidator.isForbiddenPackage(context, packageName)) {
             android.util.Log.e("AppTool", "Attempted to uninstall system package: $packageName")
-            return false
+            return "卸载失败: 禁止卸载系统应用 $packageName"
         }
 
         return try {
             val intent = Intent(Intent.ACTION_DELETE).apply {
-                data = Uri.parse("package:$packageName")
+                data = "package:$packageName".toUri()
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            true
+            "已跳转到 $packageName 的卸载确认页面"
         } catch (e: Exception) {
-            false
+            "卸载失败: ${e.message}"
         }
     }
 

@@ -74,7 +74,8 @@ class ReActAgent @Inject constructor(
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
 
-                val finalAnswer = summarizer.summarize(answer, input.role, input.locationInfo)
+                val completionContext = buildCompletionContext(scratchpad, answer)
+                val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
                 val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
                 agentCallback?.onFinish(output)
                 return@withContext output
@@ -126,8 +127,30 @@ class ReActAgent @Inject constructor(
 
         logW("超过最大步数 $maxSteps")
         val lastThought = steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
-        val finalAnswer = summarizer.summarize(lastThought, input.role, input.locationInfo)
+        val completionContext = buildCompletionContext(scratchpad, lastThought)
+        val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
         AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+    }
+
+    /**
+     * 构建完成上下文：将 scratchpad 中的操作步骤和结果汇总，
+     * 让 Summarizer 能准确了解实际完成了什么操作
+     */
+    private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
+        if (scratchpad.isEmpty()) return finishAnswer
+
+        val sb = StringBuilder()
+        sb.appendLine("## 已完成的操作步骤")
+        for (step in scratchpad) {
+            sb.appendLine("步骤${step.index}: ${step.thought}")
+            if (step.observation != null) {
+                sb.appendLine("执行结果: ${step.observation.take(500)}")
+            }
+        }
+        sb.appendLine()
+        sb.appendLine("## 最终结论")
+        sb.appendLine(finishAnswer)
+        return sb.toString()
     }
 
     /**

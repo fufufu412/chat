@@ -1,6 +1,8 @@
 package com.example.chat
 
 import android.app.Application
+import android.content.pm.PackageManager
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -16,6 +18,7 @@ import com.example.chat.infra.service.ServiceManager
 import com.example.chat.infra.worker.AIAgentItineraryHolder
 import com.example.chat.infra.worker.TaskManagerHolder
 import dagger.hilt.android.HiltAndroidApp
+import rikka.shizuku.Shizuku
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -52,6 +55,8 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
      * 目前仅在 ChatViewModel 中使用，后续重构时移除
      */
     companion object {
+        private const val SHIZUKU_PERMISSION_REQUEST_CODE = 1002
+
         @Deprecated("Use @ApplicationContext injection instead", ReplaceWith("@ApplicationContext context: Context"))
         lateinit var appContext: Application
             private set
@@ -103,6 +108,9 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
             DailyItineraryScheduler.schedule(this)
         }
 
+        // Shizuku：应用启动时注册 binder 监听，自动请求权限
+        initShizuku()
+
         // A-01: 监听应用生命周期
         // 注意：ON_STOP 时只断开连接，不取消 scope，否则切回应用后无法重连
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : LifecycleEventObserver {
@@ -117,6 +125,22 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
                 }
             }
         })
+    }
+
+    private fun initShizuku() {
+        Shizuku.addBinderReceivedListenerSticky {
+            Log.i("Shizuku", "Binder 已连接")
+            if (!Shizuku.isPreV11()
+                && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED
+                && !Shizuku.shouldShowRequestPermissionRationale()
+            ) {
+                Log.i("Shizuku", "自动请求权限")
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST_CODE)
+            }
+        }
+        Shizuku.addBinderDeadListener {
+            Log.w("Shizuku", "Binder 已断开")
+        }
     }
 
     override fun onLowMemory() {

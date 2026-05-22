@@ -332,6 +332,19 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 },
                 R.drawable.ic_info
             )
+            DangerousOperation.EXECUTE_SHELL -> Triple(
+                "执行 Shell 命令",
+                buildString {
+                    appendLine("即将通过 Shizuku 执行 Shell 命令")
+                    if (!targetPackage.isNullOrBlank()) {
+                        appendLine()
+                        appendLine(targetPackage)
+                    }
+                    appendLine()
+                    appendLine("该命令不在安全白名单中，请确认内容安全")
+                },
+                R.drawable.ic_error
+            )
         }
     }
 

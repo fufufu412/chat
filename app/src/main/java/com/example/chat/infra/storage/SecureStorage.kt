@@ -566,17 +566,17 @@ class PreferencesStorage @Inject constructor(
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
     // maxRecursions 设置 - 工具调用递归上限
-    // 0=干简单活(2), 1=有点难的东东(5), 2=世纪难题(10)
+    // 0=干简单活(5), 1=有点难的东东(15), 2=世纪难题(25)
     var maxRecursionsLevel: Int
         get() = prefs.getInt(KEY_MAX_RECURSIONS_LEVEL, 1)  // 默认"有点难的东东"
         set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
 
     fun getMaxRecursions(): Int {
         return when (maxRecursionsLevel) {
-            0 -> 2   // 干简单活
-            1 -> 5   // 有点难的东东
-            2 -> 10  // 世纪难题（token爆炸）
-            else -> 5
+            0 -> 5    // 干简单活
+            1 -> 15   // 有点难的东东
+            2 -> 25   // 世纪难题（token爆炸）
+            else -> 15
         }
     }
 

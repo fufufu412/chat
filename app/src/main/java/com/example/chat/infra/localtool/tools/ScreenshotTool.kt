@@ -2,7 +2,6 @@ package com.example.chat.infra.localtool.tools
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.util.Log
 import com.example.chat.infra.localtool.anno.ToolParam
 import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
@@ -12,7 +11,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.resume
-import androidx.core.graphics.scale
 
 /**
  * 截图工具类
@@ -22,19 +20,17 @@ class ScreenshotTool(private val context: Context) {
 
     companion object {
         private const val TAG = "ScreenshotTool"
-        private const val DEFAULT_QUALITY = 60
-        private const val MAX_WIDTH = 800
-        private const val MAX_HEIGHT = 1600
+        private const val DEFAULT_QUALITY = 85
     }
 
     /**
      * 截取当前屏幕并保存到文件
      *
-     * @param quality 压缩质量 (0-100)，默认 60
+     * @param quality 压缩质量 (0-100)，默认 85
      * @return 截图文件的 URI 路径，失败时返回错误信息
      */
     suspend fun captureScreen(
-        @ToolParam("quality", defaultValue = "60") quality: Int = DEFAULT_QUALITY
+        @ToolParam("quality", defaultValue = "85") quality: Int = DEFAULT_QUALITY
     ): String = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             Log.i(TAG, "开始截屏")
@@ -43,15 +39,11 @@ class ScreenshotTool(private val context: Context) {
 
             ScreenCaptureAuthActivity.requestCapture(context) { bitmap ->
                 if (bitmap != null) {
-                    Log.i(TAG, "截屏成功，原始尺寸: ${bitmap.width}x${bitmap.height}")
+                    Log.i(TAG, "截屏成功，尺寸: ${bitmap.width}x${bitmap.height}")
                     try {
-                        // 压缩图片尺寸
-                        val scaledBitmap = scaleBitmap(bitmap)
+                        // 直接保存原始尺寸，不缩放，确保坐标与实际屏幕一致
+                        val result = saveBitmapToFile(bitmap, safeQuality)
                         bitmap.recycle()
-
-                        // 保存到文件
-                        val result = saveBitmapToFile(scaledBitmap, safeQuality)
-                        scaledBitmap.recycle()
 
                         Log.i(TAG, "截图已保存: $result")
                         continuation.resume(result)
@@ -70,29 +62,6 @@ class ScreenshotTool(private val context: Context) {
                 ScreenCaptureAuthActivity.clearCallbacks()
             }
         }
-    }
-
-    /**
-     * 按比例缩放图片，保持宽高比
-     */
-    private fun scaleBitmap(source: Bitmap): Bitmap {
-        val width = source.width
-        val height = source.height
-
-        val scaleWidth = if (width > MAX_WIDTH) MAX_WIDTH.toFloat() / width else 1f
-        val scaleHeight = if (height > MAX_HEIGHT) MAX_HEIGHT.toFloat() / height else 1f
-        val scale = minOf(scaleWidth, scaleHeight)
-
-        if (scale >= 1f) {
-            return source.copy(source.config ?: Bitmap.Config.ARGB_8888, false)
-        }
-
-        val newWidth = (width * scale).toInt()
-        val newHeight = (height * scale).toInt()
-
-        Log.d(TAG, "缩放图片: ${width}x${height} -> ${newWidth}x${newHeight}")
-
-        return source.scale(newWidth, newHeight)
     }
 
     /**
