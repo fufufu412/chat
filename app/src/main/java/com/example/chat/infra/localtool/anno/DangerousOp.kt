@@ -12,6 +12,7 @@ enum class DangerousOperation {
     OPEN_APP_SETTINGS,  // 打开应用设置
     INSTALL_APP,        // 安装应用
     QUERY_APP_INFO,     // 查询任意应用信息
+    EXECUTE_SHELL,      // 执行非白名单 Shell 命令
 }
 
 /**
@@ -30,7 +31,8 @@ val DANGEROUS_METHODS: Map<String, DangerousOperation> = mapOf(
     "openAppSettings" to DangerousOperation.OPEN_APP_SETTINGS,
     "getAppInfo" to DangerousOperation.QUERY_APP_INFO,
     "getInstalledApps" to DangerousOperation.QUERY_APP_INFO,
-    "getAppPermissions" to DangerousOperation.QUERY_APP_INFO
+    "getAppPermissions" to DangerousOperation.QUERY_APP_INFO,
+    "executeCommand" to DangerousOperation.EXECUTE_SHELL
 )
 
 /**

@@ -159,6 +159,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             DangerousOperation.OPEN_APP_SETTINGS -> "打开应用设置页面可以修改应用权限和配置"
             DangerousOperation.INSTALL_APP -> "安装应用将下载并安装新的应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息需要访问包管理器的数据"
+            DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令将通过 Shizuku 以 ADB 权限运行"
         }
     }
 
@@ -172,6 +173,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             DangerousOperation.OPEN_APP_SETTINGS -> "打开应用设置"
             DangerousOperation.INSTALL_APP -> "安装应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息"
+            DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
         }
     }
 
@@ -298,6 +300,11 @@ class LocalToolCenter private constructor(private val context: Context) {
             "getLocation"
         )
 
+        val shellMethods = setOf(
+            "executeCommand", "tap", "longPress", "swipe",
+            "inputText", "keyEvent", "startActivity"
+        )
+
         return when (methodName) {
             in deviceMethods -> "DeviceTool"
             in systemMethods -> "SystemTool"
@@ -308,6 +315,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             in screenshotMethods -> "ScreenshotTool"
             in visionMethods -> "VisionTool"
             in locationMethods -> "LocationTool"
+            in shellMethods -> "ShellTool"
             else -> null
         }
     }

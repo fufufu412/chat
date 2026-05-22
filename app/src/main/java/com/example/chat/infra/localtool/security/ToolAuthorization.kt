@@ -121,6 +121,7 @@ class ToolSecurityChecker(private val context: Context) {
             DangerousOperation.OPEN_APP_SETTINGS -> "打开应用设置 ($targetPackage)"
             DangerousOperation.INSTALL_APP -> "安装应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息 ($targetPackage)"
+            DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
         }
     }
 
@@ -284,6 +285,20 @@ object DangerousOperationConfirmDialog {
                         appendLine()
                         appendLine(targetPackage)
                     }
+                },
+                R.drawable.ic_info
+            )
+
+            DangerousOperation.EXECUTE_SHELL -> Triple(
+                "确认执行 Shell 命令",
+                buildString {
+                    appendLine("即将通过 Shizuku 执行 Shell 命令")
+                    if (!targetPackage.isNullOrBlank()) {
+                        appendLine()
+                        appendLine(targetPackage)
+                    }
+                    appendLine()
+                    appendLine("警告：该命令不在安全白名单中，请确认命令内容安全")
                 },
                 R.drawable.ic_info
             )

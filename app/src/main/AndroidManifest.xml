@@ -105,6 +105,15 @@
         android:networkSecurityConfig="@xml/network_security_config"
         tools:targetApi="31">
 
+        <!-- Shizuku Provider (Shell 命令执行) -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- 高德地图 API Key（请替换为您申请的真实 API Key） -->
         <meta-data
             android:name="com.amap.api.v2.apikey"

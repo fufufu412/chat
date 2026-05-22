@@ -560,6 +560,86 @@ object SecurityValidator {
         }
     }
 
+    // ========== Shell 命令验证 ==========
+
+    // 基础黑名单：始终禁止的危险命令
+    private val BASE_BLOCKED_COMMANDS = listOf(
+        "rm -rf",
+        "rm -r /",
+        "format",
+        "mkfs",
+        "dd if=",
+        "reboot",
+        "shutdown",
+        "> /dev",
+        "chmod 777 /"
+    )
+
+    // 安全白名单：允许执行的命令前缀
+    private val ALLOWED_PREFIXES = listOf(
+        "input ",           // 输入操作
+        "am ",              // Activity Manager
+        "pm ",              // Package Manager
+        "wm ",              // Window Manager
+        "screencap ",       // 截图
+        "monkey ",          // 启动应用
+        "dumpsys ",         // 系统信息
+        "getprop ",         // 系统属性
+        "settings ",        // 系统设置
+        "content ",         // Content Provider
+        "cmd ",             // 通用命令
+        "ls ",              // 文件列表
+        "cat ",             // 读文件
+        "echo "             // 输出
+    )
+
+    /**
+     * 验证 Shell 命令是否安全
+     * @return ValidationResult:
+     *   - isValid=false: 黑名单命中，禁止执行
+     *   - isValid=true, warningMessage=null: 白名单命中，可直接执行
+     *   - isValid=true, warningMessage!=null: 需要用户授权
+     */
+    fun validateShellCommand(command: String): ValidationResult {
+        if (command.isBlank()) {
+            return ValidationResult(false, errorMessage = "Shell 命令不能为空")
+        }
+
+        val trimmed = command.trim()
+
+        // 黑名单检查
+        for (blocked in BASE_BLOCKED_COMMANDS) {
+            if (trimmed.contains(blocked, ignoreCase = true)) {
+                return ValidationResult(
+                    false,
+                    errorMessage = "Shell 命令被禁止：包含危险操作 [$blocked]"
+                )
+            }
+        }
+
+        // 白名单检查
+        for (prefix in ALLOWED_PREFIXES) {
+            if (trimmed.startsWith(prefix, ignoreCase = true)) {
+                return ValidationResult(true, sanitizedData = trimmed)
+            }
+        }
+
+        // 非白名单命令，需要用户授权
+        return ValidationResult(
+            true,
+            sanitizedData = trimmed,
+            warningMessage = "该命令不在安全白名单中，需要用户授权后执行"
+        )
+    }
+
+    /**
+     * 检查 Shell 命令是否在白名单内
+     */
+    fun isShellCommandAllowed(command: String): Boolean {
+        val trimmed = command.trim()
+        return ALLOWED_PREFIXES.any { trimmed.startsWith(it, ignoreCase = true) }
+    }
+
     /**
      * 获取危险操作的描述（用于UI提示）
      */
@@ -575,6 +655,8 @@ object SecurityValidator {
                 "⚠️ 危险操作：安装应用可能带来安全风险"
             DangerousOperation.QUERY_APP_INFO ->
                 "⚠️ 注意：查询应用信息需要访问系统数据"
+            DangerousOperation.EXECUTE_SHELL ->
+                "⚠️ 危险操作：将通过 Shizuku 执行 Shell 命令"
         }
     }
 }
