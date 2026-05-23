@@ -16,10 +16,10 @@ triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开,
 
 ### 执行步骤
 1. **理解意图**：明确要打开什么应用、搜索什么内容、点击哪个按钮
-2. **感知屏幕**：调用 `analyzeImage` 获取当前屏幕的 UI 元素和坐标
+2. **感知屏幕**：根据无障碍服务状态选择 `getUITree` 或 `captureScreen` + `analyzeScreenshot`
 3. **定位目标**：从返回的元素列表中找到目标元素，获取 `tap(x,y)` 坐标
 4. **执行操作**：根据坐标调用 `tap`/`swipe`/`inputText`/`keyEvent`
-5. **验证结果**：再次调用 `analyzeImage` 确认操作是否生效
+5. **验证结果**：再次感知屏幕确认操作是否生效
 6. **循环或结束**：未达目标回到步骤2，已完成则汇报结果
 
 ### 操作要点
@@ -30,18 +30,32 @@ triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开,
 
 ## 屏幕感知
 
-### 分析方式选择
+### 感知策略（三级）
 
-根据「当前状态」中的无障碍服务状态自动选择：
+根据「当前状态」中的无障碍服务状态，按以下优先级选择感知方式：
 
-**无障碍服务已启用（优先）：**
-1. 直接调用 `analyzeImage(imagePath="", question="分析当前屏幕")` 即可
+#### 第一优先级：UI 树（无障碍服务已启用时）
+1. 直接调用 `getUITree()` 即可，无需任何参数
 2. 无需先调用 `captureScreen`，UI 树直接从无障碍服务获取
 3. 返回精确的 UI 元素列表和像素坐标
+4. **这是最高效、最精确的感知方式，优先使用**
 
-**无障碍服务未启用（兜底）：**
+#### 第二优先级：截图 + 视觉分析（无障碍服务未启用时）
 1. 先调用 `captureScreen(quality=60)` 获取截图路径
-2. 再调用 `analyzeImage(imagePath, question)` 通过视觉模型分析图片
+2. 再调用 `analyzeScreenshot(imagePath, question)` 通过视觉模型分析图片
+3. 视觉模型返回的坐标精度低于 UI 树，但仍可用于操作
+
+#### 第三优先级：回退到视觉分析（无障碍已启用但操作多次失败时）
+当无障碍服务已启用，但连续 **3 次以上** 操作后仍未达到预期效果时（如点击没有反应、元素找不到、页面未变化），应回退到截图 + 视觉分析：
+1. 调用 `captureScreen(quality=60)` 获取截图
+2. 调用 `analyzeScreenshot(imagePath, "分析当前屏幕内容和可交互元素")` 进行视觉分析
+3. 根据视觉分析结果重新定位元素并操作
+
+**回退的典型场景：**
+- UI 树返回了元素但点击坐标无效（可能是覆盖层/弹窗遮挡）
+- UI 树为空（敏感应用如银行/支付类 app 会拦截无障碍访问）
+- 页面内容动态变化导致 UI 树与实际显示不一致
+- WebView 内容无法被无障碍服务正确解析
 
 ### UI 树返回格式
 ```
@@ -69,19 +83,22 @@ triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开,
 ## 常见场景
 
 ### 打开应用并搜索
-`launchApp` → `analyzeImage`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)`(回车) → `analyzeImage`(验证结果)
+`launchApp` → `getUITree`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)`(回车) → `getUITree`(验证结果)
 
 ### 打开应用并播放内容
-`launchApp` → `analyzeImage`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)` → `analyzeImage`(找目标内容) → `tap`(播放按钮) → `analyzeImage`(验证播放状态)
+`launchApp` → `getUITree`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)` → `getUITree`(找目标内容) → `tap`(播放按钮) → `getUITree`(验证播放状态)
 
 ### 导航到指定页面
-`analyzeImage`(找目标入口) → `tap` → `analyzeImage`(验证) → 重复直到到达
+`getUITree`(找目标入口) → `tap` → `getUITree`(验证) → 重复直到到达
 
 ### 填写表单
-`analyzeImage`(找输入框) → `tap`(输入框) → `inputText`(内容) → `tap`(下一个输入框) → `inputText`(内容) → `tap`(提交按钮) → `analyzeImage`(验证)
+`getUITree`(找输入框) → `tap`(输入框) → `inputText`(内容) → `tap`(下一个输入框) → `inputText`(内容) → `tap`(提交按钮) → `getUITree`(验证)
 
 ### 滑动浏览
-`analyzeImage`(分析当前页面) → `swipe`(向上/向下滑) → `analyzeImage`(查看新内容) → 重复直到找到目标
+`getUITree`(分析当前页面) → `swipe`(向上/向下滑) → `getUITree`(查看新内容) → 重复直到找到目标
+
+### 无障碍不可用时的操作流程
+`captureScreen` → `analyzeScreenshot`(分析界面) → `tap`/`swipe`(执行操作) → `captureScreen` → `analyzeScreenshot`(验证结果)
 
 ## 常见包名映射
 
@@ -108,10 +125,10 @@ triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开,
 
 ## 安全约束
 
-- Shell 交互操作后**必须截图验证**结果
+- Shell 交互操作后**必须感知屏幕验证**结果
 - 设备控制循环上限 10 次，超过则停止并汇报当前状态
 - 遇到权限弹窗或系统确认框时暂停并询问用户
-- 银行/支付类应用的 UI 树会被安全拦截，此时自动回退到视觉模型
+- 银行/支付类应用的 UI 树会被安全拦截，此时使用 `captureScreen` + `analyzeScreenshot` 进行视觉分析
 - 密码字段和隐私数据（银行卡号/手机号/身份证号）会自动脱敏
 - 禁止主动进行支付、转账等不可逆操作
 - 不要主动执行用户未请求的破坏性操作

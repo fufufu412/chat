@@ -294,8 +294,12 @@ class LocalToolCenter private constructor(private val context: Context) {
             "captureScreen"
         )
 
+        val uiTreeMethods = setOf(
+            "getUITree"
+        )
+
         val visionMethods = setOf(
-            "analyzeImage"
+            "analyzeScreenshot"
         )
 
         val locationMethods = setOf(
@@ -315,6 +319,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             in scheduleMethods -> "ScheduleTool"
             in newsMethods -> "NewsTool"
             in screenshotMethods -> "ScreenshotTool"
+            in uiTreeMethods -> "UITreeTool"
             in visionMethods -> "VisionTool"
             in locationMethods -> "LocationTool"
             in shellMethods -> "ShellTool"

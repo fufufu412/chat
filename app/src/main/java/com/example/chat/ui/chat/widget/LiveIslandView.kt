@@ -33,10 +33,15 @@ class LiveIslandView @JvmOverloads constructor(
 
     // 状态
     sealed class State {
-        data class Loading(val title: String, val subtitle: String = "") : State()
-        data class Success(val title: String, val subtitle: String = "") : State()
-        data class Error(val title: String, val subtitle: String = "") : State()
-        object Hidden : State()
+        /** 上下文行（如 "子任务: 打开微信"），为空则不显示 */
+        abstract val context: String
+
+        data class Loading(val title: String, val subtitle: String = "", override val context: String = "") : State()
+        data class Success(val title: String, val subtitle: String = "", override val context: String = "") : State()
+        data class Error(val title: String, val subtitle: String = "", override val context: String = "") : State()
+        object Hidden : State() {
+            override val context: String = ""
+        }
     }
 
     // 视图引用
@@ -44,6 +49,7 @@ class LiveIslandView @JvmOverloads constructor(
     private val iconContainer: View
     private val rippleBackground: View
     private val iconView: ImageView
+    private val contextView: TextView
     private val titleView: TextView
     private val subtitleView: TextView
     private val statusDot: View
@@ -71,14 +77,15 @@ class LiveIslandView @JvmOverloads constructor(
         iconContainer = view.findViewById(R.id.iconContainer)
         rippleBackground = view.findViewById(R.id.rippleBackground)
         iconView = view.findViewById(R.id.islandIcon)
+        contextView = view.findViewById(R.id.islandContext)
         titleView = view.findViewById(R.id.islandTitle)
         subtitleView = view.findViewById(R.id.islandSubtitle)
         statusDot = view.findViewById(R.id.statusDot)
         progressIndicator = view.findViewById(R.id.islandProgress)
 
-        // 尺寸 - 紧凑精致
-        collapsedWidth = 160.dpToPx()
-        expandedWidth = 200.dpToPx()
+        // 尺寸
+        collapsedWidth = 200.dpToPx()
+        expandedWidth = 260.dpToPx()
 
         // 初始隐藏
         alpha = 0f
@@ -135,9 +142,9 @@ class LiveIslandView @JvmOverloads constructor(
 
         when (state) {
             is State.Hidden -> hide(animate)
-            is State.Loading -> showLoading(state.title, state.subtitle, animate)
-            is State.Success -> showSuccess(state.title, state.subtitle, animate)
-            is State.Error -> showError(state.title, state.subtitle, animate)
+            is State.Loading -> showLoading(state.title, state.subtitle, state.context, animate)
+            is State.Success -> showSuccess(state.title, state.subtitle, state.context, animate)
+            is State.Error -> showError(state.title, state.subtitle, state.context, animate)
         }
     }
 
@@ -171,11 +178,24 @@ class LiveIslandView @JvmOverloads constructor(
         }
     }
 
-    private fun showLoading(title: String, subtitle: String, animate: Boolean) {
-        android.util.Log.d("LiveIslandView", "showLoading: title=$title, subtitle=$subtitle")
+    /** 更新上下文行（子智能体信息） */
+    private fun updateContextLine(context: String) {
+        if (context.isNotEmpty()) {
+            contextView.text = context
+            contextView.isVisible = true
+        } else {
+            contextView.isVisible = false
+        }
+    }
+
+    private fun showLoading(title: String, subtitle: String, context: String, animate: Boolean) {
+        android.util.Log.d("LiveIslandView", "showLoading: title=$title, subtitle=$subtitle, context=$context")
 
         // 记录 Loading 状态开始时间
         stateStartTime = System.currentTimeMillis()
+
+        // 设置上下文行
+        updateContextLine(context)
 
         // 设置内容
         titleView.text = title
@@ -204,9 +224,12 @@ class LiveIslandView @JvmOverloads constructor(
         animateWidth(expandedWidth)
     }
 
-    private fun showSuccess(title: String, subtitle: String, animate: Boolean) {
+    private fun showSuccess(title: String, subtitle: String, context: String, animate: Boolean) {
         // 停止加载动画
         stopRippleAnimation()
+
+        // 设置上下文行
+        updateContextLine(context)
 
         // 设置内容
         titleView.text = title
@@ -236,9 +259,12 @@ class LiveIslandView @JvmOverloads constructor(
         // 不自动隐藏，等待外部调用隐藏或新的工具信息
     }
 
-    private fun showError(title: String, subtitle: String, animate: Boolean) {
+    private fun showError(title: String, subtitle: String, context: String, animate: Boolean) {
         // 停止加载动画
         stopRippleAnimation()
+
+        // 设置上下文行
+        updateContextLine(context)
 
         // 设置内容
         titleView.text = title

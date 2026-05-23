@@ -4,11 +4,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/islandContainer"
     android:layout_width="wrap_content"
-    android:layout_height="56dp"
+    android:layout_height="wrap_content"
+    android:minHeight="56dp"
     android:background="@drawable/live_island_bg"
     android:elevation="16dp"
-    android:minWidth="180dp"
-    android:paddingHorizontal="16dp"
+    android:minWidth="200dp"
+    android:paddingHorizontal="18dp"
+    android:paddingVertical="10dp"
     android:clipToPadding="false"
     android:clipChildren="false">
 
@@ -55,14 +57,29 @@
 
         </FrameLayout>
 
-        <!-- 右侧：双行文本区域 -->
+        <!-- 右侧：文本区域 -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:orientation="vertical">
 
-            <!-- 主标题：友好描述 -->
+            <!-- 一级标题：子智能体上下文（持续显示） -->
+            <TextView
+                android:id="@+id/islandContext"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="2dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxWidth="240dp"
+                android:maxLines="1"
+                android:textColor="#B3FFFFFF"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <!-- 二级标题：当前工具友好描述 -->
             <TextView
                 android:id="@+id/islandTitle"
                 android:layout_width="wrap_content"
@@ -70,7 +87,7 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
-                android:maxWidth="160dp"
+                android:maxWidth="240dp"
                 android:maxLines="1"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp" />
@@ -84,7 +101,7 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif"
                 android:includeFontPadding="false"
-                android:maxWidth="160dp"
+                android:maxWidth="240dp"
                 android:maxLines="1"
                 android:textColor="#99FFFFFF"
                 android:textSize="11sp"

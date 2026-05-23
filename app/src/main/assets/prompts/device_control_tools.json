@@ -249,7 +249,7 @@
     },
     {
       "name": "captureScreen",
-      "description": "获取当前用户所在界面的截图。当需要获取当前屏幕/界面信息、查看屏幕内容、截图、截屏时调用，如'看看我屏幕上是什么'、'当前界面显示什么'、界面中的元素有什么'、'帮我看看这个页面'、'截图'、'截屏'等。参数：quality(压缩质量，0-100，默认60)。返回截图文件的路径，之后可以再使用 analyzeImage 进行视觉分析。",
+      "description": "获取当前用户所在界面的截图。当需要获取当前屏幕/界面信息、查看屏幕内容、截图、截屏时调用，如'看看我屏幕上是什么'、'当前界面显示什么'、界面中的元素有什么'、'帮我看看这个页面'、'截图'、'截屏'等。参数：quality(压缩质量，0-100，默认60)。返回截图文件的路径，之后可以再使用 analyzeScreenshot 进行视觉分析。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -262,14 +262,23 @@
       }
     },
     {
-      "name": "analyzeImage",
-      "description": "分析当前屏幕内容。优先通过 UI 树获取精确的界面元素列表（包含元素索引、类型、文本、坐标、交互状态），返回结构化数据供你精确定位元素。UI 树不可用时自动回退到视觉模型分析图片。返回的坐标格式为 [left,top][right,bottom]，点击时计算中心点: x=(left+right)/2, y=(top+bottom)/2。通常在 captureScreen 之后调用。",
+      "name": "getUITree",
+      "description": "获取当前屏幕的 UI 树结构化数据。通过无障碍服务获取精确的 UI 元素列表，包含元素索引、类型、文本、坐标、交互状态。返回的坐标格式为 tap(x,y)，可直接用于 tap 工具。需要无障碍服务已启用。无需参数，无需先调用 captureScreen。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "analyzeScreenshot",
+      "description": "通过视觉模型分析截图内容。将截图发送给视觉模型进行分析，返回图片中的内容描述和元素坐标。使用前需先调用 captureScreen 获取截图路径。适用于无障碍服务不可用或 UI 树无法获取的场景。",
       "parameters": {
         "type": "object",
         "properties": {
           "imagePath": {
             "type": "string",
-            "description": "图片文件路径，来自captureScreen的返回值"
+            "description": "图片文件路径，来自 captureScreen 的返回值"
           },
           "question": {
             "type": "string",

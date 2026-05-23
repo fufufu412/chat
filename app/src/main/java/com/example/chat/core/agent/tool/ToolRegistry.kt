@@ -24,9 +24,9 @@ class ToolRegistry @Inject constructor(
     fun getLocalStatusContext(): String {
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
         return if (a11yEnabled) {
-            "无障碍服务状态: 已启用。analyzeImage 将直接返回 UI 树结构化数据（精确坐标），无需先调用 captureScreen 截图。"
+            "无障碍服务状态: 已启用。请优先使用 getUITree 获取精确的 UI 元素列表和坐标，无需先截图。"
         } else {
-            "无障碍服务状态: 未启用。analyzeImage 需要配合 captureScreen 截图使用，通过视觉模型分析图片。"
+            "无障碍服务状态: 未启用。请使用 captureScreen 截图后调用 analyzeScreenshot 进行视觉分析。"
         }
     }
 

@@ -30,7 +30,8 @@ object ToolDisplayInfo {
 
         // 屏幕感知
         "captureScreen" to DisplayInfo("正在截屏", "屏幕感知"),
-        "analyzeImage" to DisplayInfo("分析屏幕内容", "屏幕感知"),
+        "getUITree" to DisplayInfo("获取 UI 树", "屏幕感知"),
+        "analyzeScreenshot" to DisplayInfo("视觉分析截图", "屏幕感知"),
 
         // Shell 交互
         "tap" to DisplayInfo("点击屏幕", "设备操控"),
@@ -73,11 +74,142 @@ object ToolDisplayInfo {
     }
 
     /**
+     * 构建灵动岛标题行（带参数感知）
+     * 对子智能体任务，从 arguments 中提取任务摘要作为标题
+     */
+    fun getTitle(toolName: String, arguments: String?): String {
+        if (arguments.isNullOrBlank()) return getTitle(toolName)
+
+        return when (toolName) {
+            "spawn_agent" -> {
+                val prompt = extractJsonField(arguments, "prompt")
+                if (prompt != null) "子任务: ${truncate(prompt, 15)}" else getTitle(toolName)
+            }
+            "spawn_parallel" -> {
+                val count = extractJsonField(arguments, "count")
+                if (count != null) "并行 ${count} 个子任务" else getTitle(toolName)
+            }
+            else -> getTitle(toolName)
+        }
+    }
+
+    /**
+     * 构建灵动岛上下文行（子智能体持续显示）
+     * 显示子智能体名称 + 任务描述
+     * 例如: "▸ 设备操控智能体 — 打开QQ音乐播放列表"
+     */
+    fun getContextLabel(toolName: String, arguments: String?): String {
+        if (arguments.isNullOrBlank()) return ""
+        return when (toolName) {
+            "spawn_agent" -> {
+                val scope = extractJsonField(arguments, "scope")
+                val prompt = extractJsonField(arguments, "prompt")
+                val agentName = scopeToAgentName(scope)
+                if (prompt != null) "▸ $agentName — ${truncate(prompt, 20)}" else ""
+            }
+            "spawn_parallel" -> {
+                val count = extractJsonField(arguments, "count")
+                if (count != null) "▸ 并行执行 ${count} 个子任务" else ""
+            }
+            else -> ""
+        }
+    }
+
+    /**
+     * ToolScope → 子智能体名称
+     */
+    private fun scopeToAgentName(scope: String?): String {
+        return when (scope?.uppercase()) {
+            "LOCAL" -> "设备操控智能体"
+            "MCP" -> "扩展工具智能体"
+            "ALL" -> "全能智能体"
+            else -> "子智能体"
+        }
+    }
+
+    /**
      * 构建灵动岛副标题行: 分类 · 工具名
      */
     fun getSubtitle(toolName: String): String {
         val info = getDisplayInfo(toolName)
         return "${info.category} · $toolName"
+    }
+
+    /**
+     * 构建灵动岛副标题行（带参数感知）
+     * 对子智能体任务，显示任务详情
+     */
+    fun getSubtitle(toolName: String, arguments: String?): String {
+        if (arguments.isNullOrBlank()) return getSubtitle(toolName)
+
+        return when (toolName) {
+            "spawn_agent" -> {
+                val scope = extractJsonField(arguments, "scope")
+                val prompt = extractJsonField(arguments, "prompt")
+                val scopeLabel = formatScope(scope)
+                if (prompt != null) "$scopeLabel · ${truncate(prompt, 20)}" else getSubtitle(toolName)
+            }
+            "spawn_parallel" -> {
+                val prompts = extractJsonArrayField(arguments, "prompts")
+                if (prompts.isNotEmpty()) {
+                    "任务编排 · ${prompts.joinToString("、") { truncate(it, 10) }}"
+                } else getSubtitle(toolName)
+            }
+            else -> getSubtitle(toolName)
+        }
+    }
+
+    /**
+     * 格式化 ToolScope 为中文标签
+     */
+    private fun formatScope(scope: String?): String {
+        return when (scope) {
+            "LOCAL" -> "设备操控"
+            "MCP" -> "扩展工具"
+            "ALL" -> "全部工具"
+            else -> "任务编排"
+        }
+    }
+
+    /**
+     * 截断文本
+     */
+    private fun truncate(text: String, maxLen: Int): String {
+        return if (text.length > maxLen) text.take(maxLen) + "…" else text
+    }
+
+    /**
+     * 从 JSON 字符串中提取字段值（轻量解析，避免引入 Gson 依赖）
+     */
+    private fun extractJsonField(json: String, field: String): String? {
+        return try {
+            // 匹配 "field":"value" 或 "field":number
+            val pattern = Regex(""""$field"\s*:\s*"([^"]*?)"""")
+            val match = pattern.find(json)
+            if (match != null) {
+                match.groupValues[1]
+            } else {
+                // 尝试匹配数字值
+                val numPattern = Regex(""""$field"\s*:\s*(\d+)""")
+                numPattern.find(json)?.groupValues?.get(1)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 从 JSON 字符串中提取数组字段
+     */
+    private fun extractJsonArrayField(json: String, field: String): List<String> {
+        return try {
+            val pattern = Regex(""""$field"\s*:\s*\[([^\]]*)]""")
+            val match = pattern.find(json) ?: return emptyList()
+            val arrayContent = match.groupValues[1]
+            Regex(""""([^"]*?)"""").findAll(arrayContent).map { it.groupValues[1] }.toList()
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     /**

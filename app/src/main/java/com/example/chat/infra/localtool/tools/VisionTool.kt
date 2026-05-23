@@ -9,8 +9,6 @@ import com.example.chat.infra.llm.DoubaoInput
 import com.example.chat.infra.llm.DoubaoRequest
 import com.example.chat.infra.llm.DoubaoResponse
 import com.example.chat.infra.localtool.anno.ToolParam
-import com.example.chat.infra.service.accessibility.UITree
-import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
@@ -24,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 视觉理解工具类
- * 优先使用 UI 树提供精确结构化数据，视觉模型作为兜底
+ * 通过视觉模型分析截图内容
  */
 class VisionTool(private val context: Context) {
 
@@ -46,19 +44,19 @@ class VisionTool(private val context: Context) {
         .build()
 
     /**
-     * 分析图片内容
-     * 策略：UI 树为主 → 视觉模型为兜底
+     * 通过视觉模型分析截图内容
+     * 将截图发送给视觉模型进行分析，返回图片中的内容描述和元素坐标
      *
      * @param imagePath 图片文件路径（来自 captureScreen 的返回值）
      * @param question 要询问关于图片的问题
-     * @return 分析结果
+     * @return 视觉分析结果
      */
-    suspend fun analyzeImage(
+    suspend fun analyzeScreenshot(
         @ToolParam("imagePath") imagePath: String?,
         @ToolParam("question") question: String?
     ): String = withContext(Dispatchers.IO) {
         try {
-            Log.i(TAG, "开始分析图片: $imagePath")
+            Log.i(TAG, "开始视觉分析截图: $imagePath")
             Log.i(TAG, "问题: $question")
 
             if (question.isNullOrBlank()) {
@@ -79,64 +77,17 @@ class VisionTool(private val context: Context) {
                 }
             }
 
-            // 第一优先级：尝试通过 UI 树获取结构化数据
-            val uiTreeResult = tryGetUITree()
-            if (uiTreeResult != null) {
-                Log.i(TAG, "使用 UI 树模式，${uiTreeResult.elements.size} 个元素")
-                val formatted = uiTreeResult.toFormattedString(onlyInteractive = false)
-
-                // 打印完整格式化输出（调试用）
-                Log.d(TAG, "===== 格式化 UI 树开始 =====")
-                formatted.chunked(3000).forEach { chunk ->
-                    Log.d(TAG, chunk)
-                }
-                Log.d(TAG, "===== 格式化 UI 树结束 (${formatted.length} chars) =====")
-
-                return@withContext buildString {
-                    append(formatted)
-                    if (imgWidth > 0 && imgHeight > 0) {
-                        appendLine("[屏幕分辨率: ${imgWidth}x${imgHeight}]")
-                    }
-                }
-            }
-
-            // 兜底：UI 树不可用时，使用视觉模型
-            Log.i(TAG, "UI 树不可用，回退到视觉模型")
             val visionResult = callVisionApi(imagePath, question, imgWidth, imgHeight)
             return@withContext visionResult
 
         } catch (e: Exception) {
-            Log.e(TAG, "图片分析失败", e)
-            "错误: 图片分析失败 - ${e.message}"
+            Log.e(TAG, "视觉分析截图失败", e)
+            "错误: 视觉分析截图失败 - ${e.message}"
         }
     }
 
     /**
-     * 尝试获取 UI 树（主线程调用）
-     */
-    private suspend fun tryGetUITree(): com.example.chat.infra.service.accessibility.UITree? {
-        return try {
-            withContext(Dispatchers.Main) {
-                val service = UITreeAccessibilityService.getInstance()
-                if (service == null) {
-                    Log.d(TAG, "无障碍服务未启用，跳过 UI 树")
-                    return@withContext null
-                }
-                val uiTree = service.getUITree(forceRefresh = true)
-                if (uiTree == null || uiTree.elements.isEmpty()) {
-                    Log.w(TAG, "UI 树为空（可能是敏感应用/锁屏/系统界面）")
-                    return@withContext null
-                }
-                uiTree
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "获取 UI 树失败", e)
-            null
-        }
-    }
-
-    /**
-     * 调用视觉模型 API（兜底方案）
+     * 调用视觉模型 API
      */
     private fun callVisionApi(
         imagePath: String?,
@@ -145,7 +96,7 @@ class VisionTool(private val context: Context) {
         imgHeight: Int
     ): String {
         if (imagePath.isNullOrBlank()) {
-            return "错误: 图片路径为空，且无障碍服务未启用，无法分析界面"
+            return "错误: 图片路径为空，无法进行视觉分析"
         }
         if (imagePath.startsWith("错误")) {
             return imagePath
@@ -234,7 +185,7 @@ class VisionTool(private val context: Context) {
 
         val result = convertBboxToPixels(rawResult, imgWidth, imgHeight)
 
-        Log.i(TAG, "视觉分析完成（兜底模式），结果长度: ${result.length}")
+        Log.i(TAG, "视觉分析完成，结果长度: ${result.length}")
         return "$result\n\n[屏幕分辨率: ${imgWidth}x${imgHeight}，以上坐标均为实际像素坐标]"
     }
 

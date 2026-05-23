@@ -87,11 +87,23 @@ class OrchestratorAgent @Inject constructor(
                         timeoutMs = config.subAgentTimeoutMs
                     )
 
+                    // 通知灵动岛：子智能体任务开始
+                    toolExecutionCallback?.onToolStart("spawn_agent", gson.toJson(mapOf(
+                        "prompt" to action.prompt.take(80),
+                        "scope" to action.toolScope.name
+                    )))
+
                     val result = spawner.spawn(task, stepIndex, agentCallback, toolExecutionCallback)
                     totalTokens += result.tokensUsed
                     allToolCalls.addAll(result.toolCalls)
 
                     val observation = result.summary
+
+                    // 通知灵动岛：子智能体任务完成
+                    toolExecutionCallback?.onToolResult(
+                        "spawn_agent", observation.take(100), !result.success
+                    )
+
                     agentCallback?.onObservation(stepIndex, observation)
 
                     val step = ReActStep(stepIndex, planResult.thought, action, observation,
@@ -110,8 +122,11 @@ class OrchestratorAgent @Inject constructor(
                         )
                     }
 
+                    // 通知灵动岛：并行任务开始
+                    val parallelPrompts = action.agents.map { it.prompt.take(40) }
                     toolExecutionCallback?.onToolStart("spawn_parallel", gson.toJson(mapOf(
-                        "count" to tasks.size
+                        "count" to tasks.size,
+                        "prompts" to parallelPrompts
                     )))
 
                     val results = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
@@ -123,6 +138,12 @@ class OrchestratorAgent @Inject constructor(
                     val observation = results.mapIndexed { index, result ->
                         "[子agent ${index + 1}] ${result.summary}"
                     }.joinToString("\n")
+
+                    // 通知灵动岛：并行任务完成
+                    val allSuccess = results.all { it.success }
+                    toolExecutionCallback?.onToolResult(
+                        "spawn_parallel", "${results.count { it.success }}/${results.size} 完成", !allSuccess
+                    )
 
                     agentCallback?.onObservation(stepIndex, observation)
 

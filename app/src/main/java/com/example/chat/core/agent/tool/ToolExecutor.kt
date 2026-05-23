@@ -20,14 +20,14 @@ class ToolExecutor @Inject constructor(
     companion object {
         private const val TAG = "ToolExecutor"
         const val DEFAULT_TIMEOUT_MS = 30_000L
-        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage")
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot")
         private const val LONG_TIMEOUT_MS = 120_000L
     }
 
     private val deviceMutex = Mutex()
 
     private val deviceExclusiveTools = setOf(
-        "captureScreen", "analyzeImage", "tap", "longPress",
+        "captureScreen", "getUITree", "analyzeScreenshot", "tap", "longPress",
         "inputText", "swipe", "pressBack", "pressHome"
     )
 

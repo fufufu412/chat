@@ -1043,11 +1043,20 @@ class ChatActivity : AppCompatActivity() {
     private fun updateToolCallPill(state: ChatUiState) {
         val hasToolCalls = state.currentToolCalls.isNotEmpty()
 
-        // 多轮工具调用：优先显示正在执行的工具，否则显示最后一个完成的工具
-        val activeTool = state.currentToolCalls.find { it.isLoading }
-            ?: state.currentToolCalls.lastOrNull()
+        // 分离子智能体上下文和实际工具
+        val spawnTools = setOf("spawn_agent", "spawn_parallel")
+        val spawnAgent = state.currentToolCalls.findLast { it.name in spawnTools && it.isLoading }
+        val nonSpawnTools = state.currentToolCalls.filter { it.name !in spawnTools }
+        val activeTool = nonSpawnTools.findLast { it.isLoading }
+            ?: nonSpawnTools.lastOrNull()
+            ?: spawnAgent  // 无内部工具时回退到 spawn_agent 自身
 
-        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}, activeTool=${activeTool?.name}")
+        // 子智能体上下文行
+        val contextLabel = if (spawnAgent != null && activeTool != spawnAgent) {
+            ToolDisplayInfo.getContextLabel(spawnAgent.name, spawnAgent.arguments)
+        } else ""
+
+        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}, activeTool=${activeTool?.name}, context=${contextLabel}")
 
         // Always hide the bottom panel - we only show in the Live Island now
         binding.toolCallsContainer.fadeOut(150)
@@ -1058,23 +1067,23 @@ class ChatActivity : AppCompatActivity() {
                 val isLoading = activeTool.isLoading
                 val hasError = activeTool.error != null
                 val hasResult = activeTool.result != null
-                val title = ToolDisplayInfo.getTitle(activeTool.name)
-                val subtitle = ToolDisplayInfo.getSubtitle(activeTool.name)
+                val title = ToolDisplayInfo.getTitle(activeTool.name, activeTool.arguments)
+                val subtitle = ToolDisplayInfo.getSubtitle(activeTool.name, activeTool.arguments)
 
                 when {
                     hasError -> {
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Error(title, subtitle)
+                            LiveIslandView.State.Error(title, subtitle, contextLabel)
                         )
                     }
                     hasResult && !isLoading -> {
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Success(title, subtitle)
+                            LiveIslandView.State.Success(title, subtitle, contextLabel)
                         )
                     }
                     else -> {
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Loading(title, subtitle)
+                            LiveIslandView.State.Loading(title, subtitle, contextLabel)
                         )
                     }
                 }

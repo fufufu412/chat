@@ -30,7 +30,8 @@ appendable: false
 
 ### 屏幕感知
 - **截屏** (`captureScreen`)：捕获当前屏幕内容
-- **屏幕分析** (`analyzeImage`)：分析当前屏幕，优先返回 UI 树结构化数据（精确坐标），UI 树不可用时自动回退到视觉模型
+- **获取 UI 树** (`getUITree`)：通过无障碍服务获取精确的 UI 元素列表和坐标（需无障碍服务已启用）
+- **视觉分析截图** (`analyzeScreenshot`)：通过视觉模型分析截图内容（需先调用 captureScreen）
 
 ### Shell 交互（通过 Shizuku）
 - **点击** (`tap`)：点击屏幕指定坐标
