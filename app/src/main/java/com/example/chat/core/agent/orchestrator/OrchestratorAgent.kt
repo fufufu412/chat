@@ -87,21 +87,9 @@ class OrchestratorAgent @Inject constructor(
                         timeoutMs = config.subAgentTimeoutMs
                     )
 
-                    toolExecutionCallback?.onToolStart("spawn_agent", gson.toJson(mapOf(
-                        "prompt" to action.prompt.take(100),
-                        "scope" to action.toolScope.name
-                    )))
-
-                    val result = spawner.spawn(task, stepIndex, agentCallback)
+                    val result = spawner.spawn(task, stepIndex, agentCallback, toolExecutionCallback)
                     totalTokens += result.tokensUsed
                     allToolCalls.addAll(result.toolCalls)
-
-                    for (tc in result.toolCalls) {
-                        toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
-                        toolExecutionCallback?.onToolResult(
-                            tc.name, tc.result ?: "", !tc.isSuccess
-                        )
-                    }
 
                     val observation = result.summary
                     agentCallback?.onObservation(stepIndex, observation)
@@ -126,17 +114,10 @@ class OrchestratorAgent @Inject constructor(
                         "count" to tasks.size
                     )))
 
-                    val results = spawner.spawnParallel(tasks, stepIndex, agentCallback)
+                    val results = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
                     for (result in results) {
                         totalTokens += result.tokensUsed
                         allToolCalls.addAll(result.toolCalls)
-
-                        for (tc in result.toolCalls) {
-                            toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
-                            toolExecutionCallback?.onToolResult(
-                                tc.name, tc.result ?: "", !tc.isSuccess
-                            )
-                        }
                     }
 
                     val observation = results.mapIndexed { index, result ->

@@ -8,6 +8,7 @@ import com.example.chat.core.agent.react.ReActLLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.response.ResponseGenerator
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,7 +32,8 @@ class SubAgentSpawner @Inject constructor(
     suspend fun spawn(
         task: SubAgentTask,
         parentStepIndex: Int = 0,
-        callback: AgentCallback? = null
+        callback: AgentCallback? = null,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): SubAgentResult {
         Log.d(TAG, "Spawning sub-agent: scope=${task.toolScope}, maxSteps=${task.maxSteps}")
         callback?.onSubAgentStart(parentStepIndex, task)
@@ -45,7 +47,8 @@ class SubAgentSpawner @Inject constructor(
             planner = planner,
             toolExecutor = toolExecutor,
             toolRegistry = toolRegistry,
-            gson = gson
+            gson = gson,
+            toolExecutionCallback = toolExecutionCallback
         )
 
         val result = withTimeoutOrNull(task.timeoutMs) {
@@ -63,7 +66,8 @@ class SubAgentSpawner @Inject constructor(
     suspend fun spawnParallel(
         tasks: List<SubAgentTask>,
         parentStepIndex: Int = 0,
-        callback: AgentCallback? = null
+        callback: AgentCallback? = null,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): List<SubAgentResult> {
         Log.d(TAG, "Spawning ${tasks.size} parallel sub-agents")
         callback?.onParallelStart(parentStepIndex, tasks)
@@ -81,7 +85,8 @@ class SubAgentSpawner @Inject constructor(
                         toolExecutor = toolExecutor,
                         toolRegistry = toolRegistry,
                         gson = gson,
-                        agentIndex = index
+                        agentIndex = index,
+                        toolExecutionCallback = toolExecutionCallback
                     )
 
                     try {

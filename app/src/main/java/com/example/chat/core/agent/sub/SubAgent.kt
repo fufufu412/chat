@@ -10,6 +10,7 @@ import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,8 @@ class SubAgent(
     private val toolExecutor: ToolExecutor,
     private val toolRegistry: ToolRegistry,
     private val gson: Gson,
-    private val agentIndex: Int? = null
+    private val agentIndex: Int? = null,
+    private val toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
 ) {
     companion object {
         private const val TAG = "SubAgent"
@@ -76,19 +78,25 @@ class SubAgent(
             // 3. Execute tool_call
             if (action is AgentAction.ToolCall) {
                 callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
+                toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
 
                 val timeoutMs = toolExecutor.getTimeoutMs(action.tool)
                 val observation = withTimeoutOrNull(timeoutMs) {
                     val result = toolExecutor.execute(action.tool, action.args)
+                    val isSuccess = !result.text.startsWith("错误:")
                     allToolCalls.add(ResponseToolCall(
                         id = UUID.randomUUID().toString(),
                         name = action.tool,
                         arguments = gson.toJson(action.args),
                         result = result.text,
-                        isSuccess = !result.text.startsWith("错误:")
+                        isSuccess = isSuccess
                     ))
+                    toolExecutionCallback?.onToolResult(action.tool, result.text, !isSuccess)
                     result.text
-                } ?: "错误: 工具执行超时"
+                } ?: run {
+                    toolExecutionCallback?.onToolResult(action.tool, "错误: 工具执行超时", true)
+                    "错误: 工具执行超时"
+                }
 
                 // 4. Review
                 val decision = reviewToolCall(action, observation, retriedTools)
@@ -103,17 +111,23 @@ class SubAgent(
                     }
                     is ReviewDecision.Retry -> {
                         Log.d(TAG, "SubAgent Retry: ${decision.reason}")
+                        toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
                         val retryObservation = withTimeoutOrNull(timeoutMs) {
                             val result = toolExecutor.execute(action.tool, action.args)
+                            val isSuccess = !result.text.startsWith("错误:")
                             allToolCalls.add(ResponseToolCall(
                                 id = UUID.randomUUID().toString(),
                                 name = action.tool,
                                 arguments = gson.toJson(action.args),
                                 result = result.text,
-                                isSuccess = !result.text.startsWith("错误:")
+                                isSuccess = isSuccess
                             ))
+                            toolExecutionCallback?.onToolResult(action.tool, result.text, !isSuccess)
                             result.text
-                        } ?: "错误: 工具执行超时"
+                        } ?: run {
+                            toolExecutionCallback?.onToolResult(action.tool, "错误: 工具执行超时", true)
+                            "错误: 工具执行超时"
+                        }
                         val step = ReActStep(stepIndex, planResult.thought, action, retryObservation,
                             System.currentTimeMillis() - stepStart)
                         steps.add(step)
