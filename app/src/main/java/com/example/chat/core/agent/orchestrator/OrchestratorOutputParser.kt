@@ -72,7 +72,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             "spawn_agent" -> {
                 val prompt = actionObj.get("prompt")?.asString ?: ""
                 val scope = actionObj.get("tool_scope")?.asString
-                    ?: actionObj.get("capability")?.asString ?: "all"
+                    ?: actionObj.get("capability")?.asString
+                    ?: actionObj.get("capacity_domain")?.asString ?: "all"
                 val toolScope = ToolScope.fromString(scope)
                 val maxSteps = actionObj.get("max_steps")?.asInt ?: 10
                 AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
@@ -82,7 +83,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 val agents = agentsArray?.map { elem ->
                     val obj = elem.asJsonObject
                     val scope = obj.get("tool_scope")?.asString
-                        ?: obj.get("capability")?.asString ?: "all"
+                        ?: obj.get("capability")?.asString
+                        ?: obj.get("capacity_domain")?.asString ?: "all"
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         toolScope = ToolScope.fromString(scope),
@@ -107,7 +109,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             "spawn_agent" -> {
                 val prompt = json.get("prompt")?.asString ?: ""
                 val scope = json.get("tool_scope")?.asString
-                    ?: json.get("capability")?.asString ?: "all"
+                    ?: json.get("capability")?.asString
+                    ?: json.get("capacity_domain")?.asString ?: "all"
                 val toolScope = ToolScope.fromString(scope)
                 val maxSteps = json.get("max_steps")?.asInt ?: 10
                 AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
@@ -117,7 +120,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 val agents = agentsArray?.map { elem ->
                     val obj = elem.asJsonObject
                     val scope = obj.get("tool_scope")?.asString
-                        ?: obj.get("capability")?.asString ?: "all"
+                        ?: obj.get("capability")?.asString
+                        ?: obj.get("capacity_domain")?.asString ?: "all"
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         toolScope = ToolScope.fromString(scope),
