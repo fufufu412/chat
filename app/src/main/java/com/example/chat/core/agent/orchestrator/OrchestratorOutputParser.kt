@@ -3,6 +3,7 @@ package com.example.chat.core.agent.orchestrator
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ToolScope
+import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import javax.inject.Inject
@@ -12,6 +13,7 @@ import javax.inject.Singleton
  * 主 agent 输出解析器
  *
  * 解析 LLM 输出为 spawn_agent / spawn_parallel / finish 动作。
+ * Markdown 优先，JSON 回退。
  */
 @Singleton
 class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
@@ -23,6 +25,58 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
     data class ParsedOutput(val thought: String, val action: AgentAction?)
 
     fun parse(content: String): ParsedOutput {
+        // 优先 Markdown 格式
+        if (MarkdownActionParser.isMarkdownFormat(content)) {
+            val result = parseMarkdown(content)
+            if (result != null) return result
+        }
+
+        // JSON 回退
+        return parseJson(content)
+    }
+
+    // ── Markdown 解析 ──
+
+    private fun parseMarkdown(content: String): ParsedOutput? {
+        val (thought, actionSection) = MarkdownActionParser.extractSections(content)
+        if (actionSection == null) return null
+
+        val kv = MarkdownActionParser.parseKeyValues(actionSection)
+        val type = kv["type"] ?: return null
+
+        val action = when (type) {
+            "spawn_agent" -> {
+                val prompt = kv["prompt"] ?: ""
+                val scope = kv["tool_scope"] ?: "all"
+                val toolScope = ToolScope.fromString(scope)
+                val maxSteps = kv["max_steps"]?.toIntOrNull() ?: 10
+                AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
+            }
+            "spawn_parallel" -> {
+                val subSections = MarkdownActionParser.parseSubSections(actionSection)
+                val agents = subSections.map { sub ->
+                    val scope = sub["tool_scope"] ?: "all"
+                    AgentAction.SpawnAgent(
+                        prompt = sub["prompt"] ?: "",
+                        toolScope = ToolScope.fromString(scope),
+                        maxSteps = sub["max_steps"]?.toIntOrNull() ?: 10
+                    )
+                }
+                AgentAction.SpawnParallel(agents)
+            }
+            "finish" -> {
+                val answer = kv["answer"] ?: thought
+                AgentAction.Finish(answer)
+            }
+            else -> null
+        }
+
+        return ParsedOutput(thought, action)
+    }
+
+    // ── JSON 回退（保留原逻辑） ──
+
+    private fun parseJson(content: String): ParsedOutput {
         val jsonStr = extractJson(content)
 
         try {

@@ -135,7 +135,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         sb.appendLine("## 用户消息")
         sb.appendLine(userMessage)
         sb.appendLine()
-        sb.appendLine("请输出第 $stepIndex 步的 JSON：")
+        sb.appendLine("请输出第 $stepIndex 步：")
 
         return sb.toString()
     }

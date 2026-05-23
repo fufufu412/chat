@@ -2,6 +2,7 @@ package com.example.chat.core.agent.sub
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 
@@ -14,6 +15,44 @@ class SubAgentOutputParser(private val gson: Gson) {
     data class ParsedOutput(val thought: String, val action: AgentAction?)
 
     fun parse(content: String): ParsedOutput {
+        // 优先 Markdown 格式
+        if (MarkdownActionParser.isMarkdownFormat(content)) {
+            val result = parseMarkdown(content)
+            if (result != null) return result
+        }
+
+        // JSON 回退
+        return parseJson(content)
+    }
+
+    // ── Markdown 解析 ──
+
+    private fun parseMarkdown(content: String): ParsedOutput? {
+        val (thought, actionSection) = MarkdownActionParser.extractSections(content)
+        if (actionSection == null) return null
+
+        val kv = MarkdownActionParser.parseKeyValues(actionSection)
+        val type = kv["type"] ?: return null
+
+        val action = when (type) {
+            "tool_call" -> {
+                val tool = kv["tool"] ?: ""
+                val args = MarkdownActionParser.parseArgs(kv["args"] ?: "", gson)
+                AgentAction.ToolCall(tool, args)
+            }
+            "finish" -> {
+                val answer = kv["answer"] ?: thought
+                AgentAction.Finish(answer)
+            }
+            else -> null
+        }
+
+        return ParsedOutput(thought, action)
+    }
+
+    // ── JSON 回退（保留原逻辑） ──
+
+    private fun parseJson(content: String): ParsedOutput {
         val jsonStr = extractJson(content)
 
         try {

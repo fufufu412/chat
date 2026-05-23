@@ -66,18 +66,25 @@ class SubAgentPromptBuilder(
         }
 
         sb.appendLine()
-        sb.appendLine("""## 执行规则
-每步输出一个 JSON：
+        sb.appendLine("""## 输出格式
+每步严格按以下 Markdown 格式输出（不要用 JSON）：
 
-### 调用工具
-```json
-{"thought": "分析当前状态，决定下一步操作", "action": {"type": "tool_call", "tool": "工具名称", "args": {"参数": "值"}}}
-```
+### 调用工具时
+## Thought
+分析当前状态，决定下一步操作
 
-### 任务完成
-```json
-{"thought": "任务已完成", "action": {"type": "finish", "answer": "完成情况的简洁总结"}}
-```
+## Action
+type: tool_call
+tool: 工具名称
+args: {"参数": "值"}
+
+### 任务完成时
+## Thought
+任务已完成
+
+## Action
+type: finish
+answer: 完成情况的简洁总结
 
 ## 要求
 1. 每步操作后观察结果，决定下一步
@@ -121,7 +128,7 @@ class SubAgentPromptBuilder(
             }
         }
 
-        sb.appendLine("请输出第 $stepIndex 步的 JSON：")
+        sb.appendLine("请输出第 $stepIndex 步：")
         return sb.toString()
     }
 }
