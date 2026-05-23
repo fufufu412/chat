@@ -81,7 +81,7 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
     private fun extractJson(content: String): String {
         val codeBlockRegex = Regex("```json\\s*\\n?(.*?)\\n?```", RegexOption.DOT_MATCHES_ALL)
         codeBlockRegex.find(content)?.let { return it.groupValues[1].trim() }
-        val jsonRegex = Regex("\\{.*}", RegexOption.DOT_MATCHES_ALL)
+        val jsonRegex = Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL)
         jsonRegex.find(content)?.let { return it.value.trim() }
         return content
     }
