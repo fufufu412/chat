@@ -49,10 +49,12 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             ?: json.get("Thought")?.asString
             ?: originalContent
 
-        // 获取 action 字段（兼容大小写）
+        // 获取 action 字段（兼容大小写，也兼容 "type" 作为 action key）
         val actionKey = when {
             json.has("action") -> "action"
             json.has("Action") -> "Action"
+            json.has("type") -> "type"
+            json.has("Type") -> "Type"
             else -> null
         }
 
