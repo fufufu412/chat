@@ -9,7 +9,7 @@ import android.widget.ImageButton
 import android.widget.Toast
 import com.example.chat.R
 import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
-import com.example.chat.infra.service.ScreenCaptureService
+import com.example.chat.infra.service.capture.ScreenCaptureService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

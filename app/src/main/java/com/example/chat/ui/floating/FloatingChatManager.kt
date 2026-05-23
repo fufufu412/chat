@@ -48,8 +48,8 @@ import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.infra.service.ScreenCaptureService
-import com.example.chat.infra.service.VoiceAssistantService
+import com.example.chat.infra.service.capture.ScreenCaptureService
+import com.example.chat.infra.service.voice.VoiceAssistantService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

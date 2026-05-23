@@ -13,6 +13,7 @@ enum class DangerousOperation {
     INSTALL_APP,        // 安装应用
     QUERY_APP_INFO,     // 查询任意应用信息
     EXECUTE_SHELL,      // 执行非白名单 Shell 命令
+    ACCESS_UI_TREE,     // 访问无障碍 UI 树
 }
 
 /**

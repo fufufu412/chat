@@ -48,6 +48,12 @@ abstract class ToolExecutorAgent : BaseAgent() {
     open fun getTimeoutMs(toolName: String): Long = DEFAULT_TIMEOUT_MS
 
     /**
+     * 获取当前 Agent 的动态状态上下文（可选）
+     * 子类可重写以提供运行时状态信息，会被注入到系统 Prompt 中
+     */
+    open fun getStatusContext(): String? = null
+
+    /**
      * 安全执行工具，统一捕获异常并记录日志
      */
     protected suspend fun safeExecute(

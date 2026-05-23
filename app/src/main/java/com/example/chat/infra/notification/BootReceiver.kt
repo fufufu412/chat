@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.chat.infra.service.ChatBackgroundService
-import com.example.chat.infra.service.FitnessNotificationService
+import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.infra.service.ServiceManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject

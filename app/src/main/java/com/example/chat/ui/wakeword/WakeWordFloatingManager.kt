@@ -18,7 +18,7 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.PresetKeyword
 import com.example.chat.core.wakeword.WakeWordConfig
-import com.example.chat.infra.service.VoiceAssistantService
+import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter

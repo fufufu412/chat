@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.scheduler.trigger.TaskScheduler
+import com.example.chat.infra.service.fitness.FitnessNotificationService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

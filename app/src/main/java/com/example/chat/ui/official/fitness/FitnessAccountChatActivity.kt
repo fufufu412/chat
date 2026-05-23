@@ -17,7 +17,7 @@ import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.localtool.core.ToolResult
 import com.example.chat.infra.localtool.anno.DangerousOperation
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.infra.service.FitnessNotificationService
+import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
 import com.example.chat.ui.official.fitness.components.*

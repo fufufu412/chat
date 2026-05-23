@@ -160,6 +160,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             DangerousOperation.INSTALL_APP -> "安装应用将下载并安装新的应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息需要访问包管理器的数据"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令将通过 Shizuku 以 ADB 权限运行"
+            DangerousOperation.ACCESS_UI_TREE -> "访问无障碍服务将读取当前屏幕的 UI 结构信息，密码等敏感信息已自动隐藏"
         }
     }
 
@@ -174,6 +175,7 @@ class LocalToolCenter private constructor(private val context: Context) {
             DangerousOperation.INSTALL_APP -> "安装应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
+            DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
         }
     }
 

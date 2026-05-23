@@ -9,7 +9,7 @@ import android.util.Log
 import android.view.Window
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
-import com.example.chat.infra.service.ScreenCaptureService
+import com.example.chat.infra.service.capture.ScreenCaptureService
 import com.example.chat.R
 
 /**

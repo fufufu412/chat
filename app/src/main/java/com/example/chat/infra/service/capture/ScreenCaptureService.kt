@@ -1,4 +1,4 @@
-package com.example.chat.infra.service
+package com.example.chat.infra.service.capture
 
 import android.app.Activity
 import android.app.NotificationChannel

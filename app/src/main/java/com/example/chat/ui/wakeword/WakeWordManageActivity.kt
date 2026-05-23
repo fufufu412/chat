@@ -18,7 +18,7 @@ import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.databinding.ActivityWakeWordManageBinding
 import com.example.chat.databinding.DialogWakeWordConfigBinding
-import com.example.chat.infra.service.VoiceAssistantService
+import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint

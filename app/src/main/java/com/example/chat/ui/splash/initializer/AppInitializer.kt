@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
-import com.example.chat.infra.service.VoiceAssistantService
+import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import kotlinx.coroutines.Dispatchers

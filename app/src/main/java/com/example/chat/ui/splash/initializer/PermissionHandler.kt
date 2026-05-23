@@ -1,6 +1,7 @@
 package com.example.chat.ui.splash.initializer
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.Dialog
 import android.content.Context
@@ -9,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.Window
@@ -44,7 +46,8 @@ enum class PermissionType {
     ACTIVITY_RECOGNITION,
     EXACT_ALARM,
     OVERLAY,
-    LOCATION
+    LOCATION,
+    ACCESSIBILITY
 }
 
 /**
@@ -191,6 +194,18 @@ class PermissionHandler @Inject constructor() {
     }
 
     /**
+     * 检查无障碍服务是否已启用
+     */
+    fun hasAccessibilityPermission(context: Context): Boolean {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+            ?: return false
+        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
+        return enabledServices.any {
+            it.resolveInfo?.serviceInfo?.packageName == context.packageName
+        }
+    }
+
+    /**
      * 显示健身运动权限请求对话框（阻塞式）
      * @return 用户是否授权
      */
@@ -314,6 +329,18 @@ class PermissionHandler @Inject constructor() {
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "无法打开悬浮窗设置页面: ${e.message}")
+        }
+    }
+
+    /**
+     * 打开无障碍服务设置页面
+     */
+    fun openAccessibilitySettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "无法打开无障碍设置页面: ${e.message}")
         }
     }
 
@@ -527,6 +554,16 @@ class PermissionHandler @Inject constructor() {
             isGranted = locationGranted
         ))
 
+        // 无障碍服务权限
+        val accessibilityGranted = hasAccessibilityPermission(context)
+        items.add(PermissionItem(
+            type = PermissionType.ACCESSIBILITY,
+            name = "无障碍服务",
+            description = "AI 读取屏幕 UI 结构",
+            iconRes = R.drawable.ic_preview,
+            isGranted = accessibilityGranted
+        ))
+
         return items
     }
 
@@ -670,13 +707,14 @@ class PermissionHandler @Inject constructor() {
         deferred: CompletableDeferred<Boolean>,
         dialog: Dialog
     ) {
-        // 按优先级排序：运行时权限优先（健身运动、定位），然后是设置页权限（精确闹钟、悬浮窗）
+        // 按优先级排序：运行时权限优先（健身运动、定位），然后是设置页权限（精确闹钟、悬浮窗、无障碍）
         val sortedPermissions = permissions.sortedBy { permission ->
             when (permission.type) {
                 PermissionType.ACTIVITY_RECOGNITION -> 0
                 PermissionType.LOCATION -> 1
                 PermissionType.EXACT_ALARM -> 2
                 PermissionType.OVERLAY -> 3
+                PermissionType.ACCESSIBILITY -> 4
             }
         }
 
@@ -736,6 +774,10 @@ class PermissionHandler @Inject constructor() {
                 // 打开悬浮窗设置页
                 openOverlaySettings(context)
             }
+            PermissionType.ACCESSIBILITY -> {
+                // 打开无障碍服务设置页
+                openAccessibilitySettings(context)
+            }
         }
     }
 
@@ -748,6 +790,7 @@ class PermissionHandler @Inject constructor() {
             PermissionType.EXACT_ALARM -> hasExactAlarmPermission(context)
             PermissionType.OVERLAY -> hasOverlayPermission(context)
             PermissionType.LOCATION -> hasLocationPermission(context)
+            PermissionType.ACCESSIBILITY -> hasAccessibilityPermission(context)
         }
     }
 
@@ -790,7 +833,7 @@ class PermissionHandler @Inject constructor() {
         val currentPermission = pendingPermissionRequests.getOrNull(currentPermissionIndex) ?: return
 
         // 检查当前权限是否是设置页类型的
-        if (currentPermission.type == PermissionType.EXACT_ALARM || currentPermission.type == PermissionType.OVERLAY) {
+        if (currentPermission.type == PermissionType.EXACT_ALARM || currentPermission.type == PermissionType.OVERLAY || currentPermission.type == PermissionType.ACCESSIBILITY) {
             val granted = checkPermissionGranted(context, currentPermission.type)
             Log.d(TAG, "从设置页返回，${currentPermission.name} 权限: ${if (granted) "已授权" else "未授权"}")
 

@@ -210,10 +210,13 @@ class ReActPromptRuntime @Inject constructor(
                     "  - ${tool.function.name}: ${tool.function.description}\n    参数: $params"
                 }
             }
+            val statusSection = agent.getStatusContext()?.let { status ->
+                "\n\n当前状态：\n$status"
+            } ?: ""
             val skillSection = agentSkills[agent.id]?.let { skill ->
                 "\n\n工作指南：\n$skill"
             } ?: ""
-            "### ${agent.name} (${agent.id})\n${agent.description}\n\n可用工具：\n$toolList$skillSection"
+            "### ${agent.name} (${agent.id})\n${agent.description}\n\n可用工具：\n$toolList$statusSection$skillSection"
         }
     }
 

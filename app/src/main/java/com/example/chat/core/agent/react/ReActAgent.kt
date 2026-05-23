@@ -144,7 +144,7 @@ class ReActAgent @Inject constructor(
         for (step in scratchpad) {
             sb.appendLine("步骤${step.index}: ${step.thought}")
             if (step.observation != null) {
-                sb.appendLine("执行结果: ${step.observation.take(500)}")
+                sb.appendLine("执行结果: ${step.observation.take(3000)}")
             }
         }
         sb.appendLine()

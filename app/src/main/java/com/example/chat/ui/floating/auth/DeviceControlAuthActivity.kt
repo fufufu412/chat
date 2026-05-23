@@ -345,6 +345,15 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 },
                 R.drawable.ic_error
             )
+            DangerousOperation.ACCESS_UI_TREE -> Triple(
+                "访问 UI 树",
+                buildString {
+                    appendLine("即将通过无障碍服务读取当前屏幕 UI 结构")
+                    appendLine()
+                    appendLine("密码等敏感信息已自动隐藏")
+                },
+                R.drawable.ic_preview
+            )
         }
     }
 

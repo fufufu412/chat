@@ -263,7 +263,7 @@
     },
     {
       "name": "analyzeImage",
-      "description": "分析图片内容（视觉理解）。当需要理解图片内容、识别图片中的文字、分析截图信息时调用。参数：imagePath(图片文件路径，来自captureScreen的返回值)，question(要询问关于图片的问题)。通常在captureScreen之后调用。",
+      "description": "分析当前屏幕内容。优先通过 UI 树获取精确的界面元素列表（包含元素索引、类型、文本、坐标、交互状态），返回结构化数据供你精确定位元素。UI 树不可用时自动回退到视觉模型分析图片。返回的坐标格式为 [left,top][right,bottom]，点击时计算中心点: x=(left+right)/2, y=(top+bottom)/2。通常在 captureScreen 之后调用。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -273,7 +273,7 @@
           },
           "question": {
             "type": "string",
-            "description": "要询问关于图片的问题，如'这个截图显示什么内容'、'图片里有什么文字'、'帮我分析这个订单信息'等"
+            "description": "要询问关于图片的问题，如'识别搜索框位置'、'找到播放按钮'、'分析页面结构'等"
           }
         },
         "required": ["imagePath", "question"]

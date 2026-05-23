@@ -657,6 +657,8 @@ object SecurityValidator {
                 "⚠️ 注意：查询应用信息需要访问系统数据"
             DangerousOperation.EXECUTE_SHELL ->
                 "⚠️ 危险操作：将通过 Shizuku 执行 Shell 命令"
+            DangerousOperation.ACCESS_UI_TREE ->
+                "⚠️ 注意：将通过无障碍服务读取当前屏幕 UI 结构，密码等敏感信息已自动隐藏"
         }
     }
 }

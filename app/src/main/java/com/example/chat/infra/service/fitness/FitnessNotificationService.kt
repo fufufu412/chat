@@ -1,4 +1,4 @@
-package com.example.chat.infra.service
+package com.example.chat.infra.service.fitness
 
 import android.Manifest
 import android.app.Notification

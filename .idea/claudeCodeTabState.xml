@@ -7,19 +7,8 @@
           <value>
             <TabSessionState>
               <option name="provider" value="claude" />
-              <option name="sessionId" value="8c765506-0781-4d15-b277-74927ea2f073" />
+              <option name="sessionId" value="83e11a2e-1e20-4c08-8a75-66f997999ffd" />
               <option name="cwd" value="$PROJECT_DIR$" />
-              <option name="model" value="claude-opus-4-6" />
-              <option name="permissionMode" value="acceptEdits" />
-              <option name="reasoningEffort" value="medium" />
-            </TabSessionState>
-          </value>
-        </entry>
-        <entry key="1">
-          <value>
-            <TabSessionState>
-              <option name="provider" value="claude" />
-              <option name="sessionId" value="fb0bc072-beb6-4be4-ac67-2741e7c307a6" />
               <option name="model" value="claude-opus-4-6" />
               <option name="permissionMode" value="acceptEdits" />
               <option name="reasoningEffort" value="medium" />
@@ -28,6 +17,5 @@
         </entry>
       </map>
     </option>
-    <option name="tabCount" value="2" />
   </component>
 </project>

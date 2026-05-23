@@ -21,7 +21,7 @@ class ReActPromptBuilder @Inject constructor(
     companion object {
         private const val TAG = "ReActPromptBuilder"
         // ReAct observation 需要足够长度让 LLM 看到完整工具结果，避免 JSON 截断导致重试死循环
-        private const val MAX_OBSERVATION_LENGTH = 2000
+        private const val MAX_OBSERVATION_LENGTH = 8000
     }
 
     /**

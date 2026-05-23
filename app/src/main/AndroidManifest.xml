@@ -215,24 +215,37 @@
 
         <!-- Voice Assistant Service (悬浮窗语音助手) -->
         <service
-            android:name=".infra.service.VoiceAssistantService"
+            android:name=".infra.service.voice.VoiceAssistantService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
         <!-- Screen Capture Service (屏幕截取服务) -->
         <service
-            android:name=".infra.service.ScreenCaptureService"
+            android:name=".infra.service.capture.ScreenCaptureService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
         <!-- Fitness Notification Service (运动健康通知服务) -->
         <service
-            android:name=".infra.service.FitnessNotificationService"
+            android:name=".infra.service.fitness.FitnessNotificationService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="health" />
+
+        <!-- UI Tree Accessibility Service (UI 树无障碍服务) -->
+        <service
+            android:name=".infra.service.accessibility.UITreeAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
         <!-- User Profile Activity -->
         <activity

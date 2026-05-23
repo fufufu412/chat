@@ -122,6 +122,7 @@ class ToolSecurityChecker(private val context: Context) {
             DangerousOperation.INSTALL_APP -> "安装应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息 ($targetPackage)"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
+            DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
         }
     }
 
@@ -299,6 +300,16 @@ object DangerousOperationConfirmDialog {
                     }
                     appendLine()
                     appendLine("警告：该命令不在安全白名单中，请确认命令内容安全")
+                },
+                R.drawable.ic_info
+            )
+
+            DangerousOperation.ACCESS_UI_TREE -> Triple(
+                "确认访问 UI 树",
+                buildString {
+                    appendLine("即将通过无障碍服务读取当前屏幕的 UI 结构信息")
+                    appendLine()
+                    appendLine("密码等敏感信息已自动隐藏，银行/支付类应用将被自动拦截")
                 },
                 R.drawable.ic_info
             )

@@ -136,10 +136,10 @@ class VoiceConfigHelper(
                 activity.startActivity(intent)
             } else {
                 // Start voice assistant service
-                com.example.chat.infra.service.VoiceAssistantService.start(activity)
+                com.example.chat.infra.service.voice.VoiceAssistantService.start(activity)
             }
         } else {
-            com.example.chat.infra.service.VoiceAssistantService.stop(activity)
+            com.example.chat.infra.service.voice.VoiceAssistantService.stop(activity)
         }
     }
 
