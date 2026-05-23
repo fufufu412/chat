@@ -2,6 +2,7 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.memory.ConversationContext
@@ -69,11 +70,12 @@ class OrchestratorPromptBuilder @Inject constructor(
         sb.appendLine(toolRegistry.getLocalToolSummary())
         sb.appendLine("当前状态：${toolRegistry.getLocalStatusContext()}")
 
-        val localSkill = agentSkillLoader.loadSkill("local_agent")
-        if (localSkill != null) {
+        val localBaseSkill = agentSkillLoader.findSkills(ToolScope.LOCAL)
+            .firstOrNull { !it.metadata.appendable }
+        if (localBaseSkill != null) {
             sb.appendLine()
             sb.appendLine("工作指南：")
-            sb.appendLine(localSkill)
+            sb.appendLine(localBaseSkill.content)
         }
 
         // MCP 能力域

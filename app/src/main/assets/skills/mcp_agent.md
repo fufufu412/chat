@@ -1,3 +1,10 @@
+---
+id: mcp_agent
+name: MCP工具指南
+toolScopes: [MCP, ALL]
+priority: 0
+appendable: false
+---
 # MCP 工具 Agent 工作指南
 
 ## 角色定位

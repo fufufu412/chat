@@ -1,3 +1,10 @@
+---
+id: local_agent
+name: 本地工具指南
+toolScopes: [LOCAL, ALL]
+priority: 0
+appendable: false
+---
 # 本地工具 Agent 工作指南
 
 ## 角色定位

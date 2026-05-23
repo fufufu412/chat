@@ -3,8 +3,8 @@ package com.example.chat.core.agent.sub
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
-import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.skill.SkillMetadata
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
 
@@ -35,27 +35,24 @@ class SubAgentPromptBuilder(
             sb.appendLine()
         }
 
-        val skillId = when (task.toolScope) {
-            ToolScope.LOCAL -> "local_agent"
-            ToolScope.MCP -> "mcp_agent"
-            ToolScope.ALL -> "local_agent"
-        }
-        val skill = agentSkillLoader.loadSkill(skillId)
-        if (skill != null) {
+        // 数据驱动的 skill 加载：根据 toolScope 筛选，按 priority 排序
+        val candidates = agentSkillLoader.findSkills(task.toolScope)
+
+        // 基础型 skill（appendable=false）：作为默认工作指南
+        val baseSkill = candidates.firstOrNull { !it.metadata.appendable }
+        if (baseSkill != null) {
             sb.appendLine("## 工作指南")
-            sb.appendLine(skill)
+            sb.appendLine(baseSkill.content)
             sb.appendLine()
         }
 
-        // 涉及设备操控时，追加设备操控专用指南
-        if (task.toolScope != ToolScope.MCP && isDeviceControlTask(task.prompt)) {
-            val deviceSkill = agentSkillLoader.loadSkill("device_control_agent")
-            if (deviceSkill != null) {
-                sb.appendLine("## 设备操控指南")
-                sb.appendLine(deviceSkill)
+        // 追加型 skill（appendable=true）：根据关键词匹配按需加载
+        candidates.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
+            .forEach { skill ->
+                sb.appendLine("## ${skill.metadata.name}")
+                sb.appendLine(skill.content)
                 sb.appendLine()
             }
-        }
 
         sb.appendLine("## 可用工具")
         if (tools.isEmpty()) {
@@ -92,15 +89,11 @@ class SubAgentPromptBuilder(
     }
 
     /**
-     * 判断任务是否涉及设备操控（屏幕交互、应用内操作等）
+     * 根据 skill 元数据中的 triggerKeywords 匹配任务描述
      */
-    private fun isDeviceControlTask(prompt: String): Boolean {
-        val keywords = listOf(
-            "屏幕", "搜索框", "点击", "tap", "swipe", "滑动", "输入",
-            "打开", "启动", "搜索", "播放", "导航", "填写", "表单",
-            "按钮", "分析当前", "UI", "界面", "操作", "launchApp"
-        )
-        return keywords.any { prompt.contains(it, ignoreCase = true) }
+    private fun matchesTask(prompt: String, metadata: SkillMetadata): Boolean {
+        if (metadata.triggerKeywords.isEmpty()) return false
+        return metadata.triggerKeywords.any { prompt.contains(it, ignoreCase = true) }
     }
 
     fun buildUserPrompt(

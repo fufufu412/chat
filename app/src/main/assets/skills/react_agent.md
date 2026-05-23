@@ -1,3 +1,10 @@
+---
+id: react_agent
+name: ReAct推理指南
+toolScopes: []
+priority: 0
+appendable: false
+---
 # ReAct 推理 Agent 工作指南
 
 ## 角色定位
