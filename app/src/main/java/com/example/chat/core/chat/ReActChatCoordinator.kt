@@ -5,7 +5,7 @@ import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
-import com.example.chat.core.agent.react.ReActAgent
+import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentResult
@@ -67,7 +67,7 @@ class ReActChatCoordinator @Inject constructor(
     private val locationCache: LocationCache,
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
-    private val reActAgent: ReActAgent
+    private val orchestratorAgent: OrchestratorAgent
 ) : ChatCoordinator {
 
     companion object {
@@ -353,7 +353,7 @@ class ReActChatCoordinator @Inject constructor(
 
         val startTime = System.currentTimeMillis()
 
-        val agentOutput = reActAgent.run(
+        val agentOutput = orchestratorAgent.run(
             input = agentInput,
             config = config,
             toolExecutionCallback = wrappedCallback
@@ -439,7 +439,7 @@ class ReActChatCoordinator @Inject constructor(
             for ((index, step) in agentOutput.steps.withIndex()) {
                 val stepToolCalls = agentOutput.toolCalls.filter { tc ->
                     val action = step.action
-                    action is AgentAction.Delegate && tc.name == action.tool
+                    action is AgentAction.ToolCall && tc.name == action.tool
                 }
                 chatLogger.saveCompleteLog(
                     messageId = messageId,
@@ -487,7 +487,9 @@ class ReActChatCoordinator @Inject constructor(
         sb.appendLine("用户: $userText")
         sb.appendLine("Thought: ${step.thought}")
         when (val action = step.action) {
-            is AgentAction.Delegate -> sb.appendLine("Action: delegate(${action.agent}, ${action.tool})")
+            is AgentAction.SpawnAgent -> sb.appendLine("Action: spawn_agent(scope=${action.toolScope})")
+            is AgentAction.SpawnParallel -> sb.appendLine("Action: spawn_parallel(${action.agents.size} agents)")
+            is AgentAction.ToolCall -> sb.appendLine("Action: tool_call(${action.tool})")
             is AgentAction.Finish -> sb.appendLine("Action: finish")
             null -> sb.appendLine("Action: none")
         }
@@ -497,7 +499,9 @@ class ReActChatCoordinator @Inject constructor(
     private fun buildStepSummary(step: com.example.chat.core.agent.model.ReActStep): String {
         val action = step.action
         return when (action) {
-            is AgentAction.Delegate -> "Step${step.index}: ${action.tool}@${action.agent} → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.toolScope}) → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.SpawnParallel -> "Step${step.index}: parallel(${action.agents.size}) → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.ToolCall -> "Step${step.index}: ${action.tool} → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.Finish -> "Step${step.index}: finish → ${action.answer.take(100)}"
             null -> "Step${step.index}: ${step.thought.take(100)}"
         }
