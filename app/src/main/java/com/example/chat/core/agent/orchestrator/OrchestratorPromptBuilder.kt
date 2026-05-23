@@ -1,0 +1,161 @@
+package com.example.chat.core.agent.orchestrator
+
+import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.memory.ConversationContext
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.prompt.ReActPromptRuntime
+import com.example.chat.core.response.LocationInfo
+import com.example.chat.core.role.BotRole
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 主 agent Prompt 构建器
+ *
+ * 构建主编排器的 system prompt（能力域摘要模式）和 user prompt。
+ */
+@Singleton
+class OrchestratorPromptBuilder @Inject constructor(
+    private val reactPromptRuntime: ReActPromptRuntime,
+    private val agentSkillLoader: AgentSkillLoader,
+    private val toolRegistry: ToolRegistry
+) {
+    companion object {
+        private const val MAX_OBSERVATION_LENGTH = 8000
+    }
+
+    /**
+     * 构建主 agent 的 system prompt
+     *
+     * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数
+     */
+    fun buildSystemPrompt(
+        role: BotRole,
+        maxSteps: Int,
+        locationInfo: LocationInfo? = null,
+        memoryFragments: List<String> = emptyList(),
+        toolRecords: List<Map<String, String>> = emptyList()
+    ): String {
+        val capabilityDescriptions = buildCapabilityDescriptions()
+        val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
+
+        val systemPrompt = reactPromptRuntime.renderOrchestratorPrompt(
+            role = role,
+            capabilityDescriptions = capabilityDescriptions,
+            maxSteps = maxSteps,
+            locationInfo = locationInfo,
+            memoryFragments = memoryFragments,
+            toolRecords = toolRecords
+        )
+
+        return if (orchestratorSkill != null) {
+            "$systemPrompt\n\n$orchestratorSkill"
+        } else {
+            systemPrompt
+        }
+    }
+
+    /**
+     * 构建能力域描述（取代旧的 agentDescriptions）
+     */
+    private fun buildCapabilityDescriptions(): String {
+        val sb = StringBuilder()
+
+        // LOCAL 能力域
+        sb.appendLine("### local — 本地设备操作")
+        sb.appendLine(toolRegistry.getLocalToolSummary())
+        sb.appendLine("当前状态：${toolRegistry.getLocalStatusContext()}")
+
+        val localSkill = agentSkillLoader.loadSkill("local_agent")
+        if (localSkill != null) {
+            sb.appendLine()
+            sb.appendLine("工作指南：")
+            sb.appendLine(localSkill)
+        }
+
+        // MCP 能力域
+        sb.appendLine()
+        sb.appendLine("### mcp — 外部MCP服务")
+        sb.appendLine(toolRegistry.getMcpToolSummary())
+
+        return sb.toString()
+    }
+
+    /**
+     * 构建 user prompt
+     */
+    fun buildUserPrompt(
+        userMessage: String,
+        conversationHistory: ConversationContext,
+        scratchpad: List<ReActStep>,
+        stepIndex: Int
+    ): String {
+        val sb = StringBuilder()
+
+        val recentMessages = conversationHistory.messages.takeLast(6)
+        if (recentMessages.isNotEmpty()) {
+            sb.appendLine("## 对话历史")
+            for (msg in recentMessages) {
+                val sender = if (msg.sender == Sender.USER) "用户" else "助手"
+                sb.appendLine("$sender: ${msg.content}")
+            }
+            sb.appendLine()
+        }
+
+        val recentSteps = scratchpad.takeLast(3)
+        if (recentSteps.isNotEmpty()) {
+            sb.appendLine("## 已执行的步骤")
+            if (scratchpad.size > 3) {
+                sb.appendLine("（更早的 ${scratchpad.size - 3} 步已省略）")
+            }
+            for (step in recentSteps) {
+                sb.appendLine("### Step ${step.index}")
+                sb.appendLine("Thought: ${step.thought}")
+                when (step.action) {
+                    is AgentAction.SpawnAgent -> {
+                        sb.appendLine("Action: spawn_agent(scope=${step.action.toolScope})")
+                    }
+                    is AgentAction.SpawnParallel -> {
+                        sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")
+                    }
+                    else -> {}
+                }
+                if (step.observation != null) {
+                    sb.appendLine("Observation: ${step.observation.take(MAX_OBSERVATION_LENGTH)}")
+                }
+                sb.appendLine()
+            }
+        }
+
+        sb.appendLine("## 用户消息")
+        sb.appendLine(userMessage)
+        sb.appendLine()
+        sb.appendLine("请输出第 $stepIndex 步的 JSON：")
+
+        return sb.toString()
+    }
+
+    /**
+     * 构建归纳润色 Prompt（复用旧逻辑）
+     */
+    fun buildSummarizePrompt(
+        role: BotRole,
+        reactResult: String,
+        conversationContext: String = "",
+        locationInfo: LocationInfo? = null,
+        memoryFragments: List<String> = emptyList(),
+        behaviorParams: Map<String, Any> = emptyMap()
+    ): String {
+        return reactPromptRuntime.renderSummarizePrompt(
+            role = role,
+            reactResult = reactResult,
+            conversationContext = conversationContext,
+            locationInfo = locationInfo,
+            memoryFragments = memoryFragments,
+            behaviorParams = behaviorParams
+        )
+    }
+}

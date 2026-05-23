@@ -1,0 +1,186 @@
+package com.example.chat.core.agent.orchestrator
+
+import android.content.Context
+import com.example.chat.core.agent.BaseAgent
+import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.AgentConfig
+import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.AgentOutput
+import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.react.ReActSummarizer
+import com.example.chat.core.agent.sub.SubAgentSpawner
+import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.response.ResponseToolCall
+import com.google.gson.Gson
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 主编排器 Agent
+ *
+ * TAO 循环，决定 spawn_agent / spawn_parallel / finish。
+ * 替代原 ReActAgent。
+ */
+@Singleton
+class OrchestratorAgent @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val planner: OrchestratorPlanner,
+    private val summarizer: ReActSummarizer,
+    private val spawner: SubAgentSpawner,
+    private val gson: Gson
+) : BaseAgent() {
+
+    override val id: String = "orchestrator_agent"
+    override val name: String = "编排器Agent"
+    override val description: String = "主编排器，通过委派子Agent完成复杂任务"
+
+    suspend fun run(
+        input: AgentInput,
+        config: AgentConfig,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
+        agentCallback: AgentCallback? = null
+    ): AgentOutput = withContext(Dispatchers.IO) {
+        val steps = mutableListOf<ReActStep>()
+        val allToolCalls = mutableListOf<ResponseToolCall>()
+        var totalTokens = 0
+        val scratchpad = mutableListOf<ReActStep>()
+        val maxSteps = config.globalMaxSteps
+
+        for (stepIndex in 1..maxSteps) {
+            val stepStart = System.currentTimeMillis()
+
+            // 1. Plan
+            val planResult = planner.plan(input, config, scratchpad, stepIndex)
+            totalTokens += planResult.tokensUsed
+            agentCallback?.onThought(stepIndex, planResult.thought)
+
+            val action = planResult.action
+
+            // 2. Finish 或无法解析
+            if (action == null || action is AgentAction.Finish) {
+                val answer = (action as? AgentAction.Finish)?.answer ?: planResult.thought
+                val step = ReActStep(stepIndex, planResult.thought, action, null,
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+
+                val completionContext = buildCompletionContext(scratchpad, answer)
+                val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+                val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+                agentCallback?.onFinish(output)
+                return@withContext output
+            }
+
+            // 3. Execute: SpawnAgent or SpawnParallel
+            agentCallback?.onActionStart(stepIndex, action)
+
+            when (action) {
+                is AgentAction.SpawnAgent -> {
+                    val task = SubAgentTask(
+                        prompt = action.prompt,
+                        toolScope = action.toolScope,
+                        maxSteps = action.maxSteps.coerceAtMost(config.subAgentMaxSteps),
+                        timeoutMs = config.subAgentTimeoutMs
+                    )
+
+                    toolExecutionCallback?.onToolStart("spawn_agent", gson.toJson(mapOf(
+                        "prompt" to action.prompt.take(100),
+                        "scope" to action.toolScope.name
+                    )))
+
+                    val result = spawner.spawn(task, stepIndex, agentCallback)
+                    totalTokens += result.tokensUsed
+                    allToolCalls.addAll(result.toolCalls)
+
+                    for (tc in result.toolCalls) {
+                        toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
+                        toolExecutionCallback?.onToolResult(
+                            tc.name, tc.result ?: "", !tc.isSuccess
+                        )
+                    }
+
+                    val observation = result.summary
+                    agentCallback?.onObservation(stepIndex, observation)
+
+                    val step = ReActStep(stepIndex, planResult.thought, action, observation,
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                }
+
+                is AgentAction.SpawnParallel -> {
+                    val tasks = action.agents.map { spawnAction ->
+                        SubAgentTask(
+                            prompt = spawnAction.prompt,
+                            toolScope = spawnAction.toolScope,
+                            maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
+                            timeoutMs = config.subAgentTimeoutMs
+                        )
+                    }
+
+                    toolExecutionCallback?.onToolStart("spawn_parallel", gson.toJson(mapOf(
+                        "count" to tasks.size
+                    )))
+
+                    val results = spawner.spawnParallel(tasks, stepIndex, agentCallback)
+                    for (result in results) {
+                        totalTokens += result.tokensUsed
+                        allToolCalls.addAll(result.toolCalls)
+
+                        for (tc in result.toolCalls) {
+                            toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
+                            toolExecutionCallback?.onToolResult(
+                                tc.name, tc.result ?: "", !tc.isSuccess
+                            )
+                        }
+                    }
+
+                    val observation = results.mapIndexed { index, result ->
+                        "[子agent ${index + 1}] ${result.summary}"
+                    }.joinToString("\n")
+
+                    agentCallback?.onObservation(stepIndex, observation)
+
+                    val step = ReActStep(stepIndex, planResult.thought, action, observation,
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                }
+
+                else -> {
+                    logW("Unexpected action type in orchestrator: ${action::class.simpleName}")
+                    val step = ReActStep(stepIndex, planResult.thought, action, "错误: 不支持的动作类型",
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                }
+            }
+        }
+
+        logW("超过最大步数 $maxSteps")
+        val lastThought = steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
+        val completionContext = buildCompletionContext(scratchpad, lastThought)
+        val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+        AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+    }
+
+    private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
+        if (scratchpad.isEmpty()) return finishAnswer
+        val sb = StringBuilder()
+        sb.appendLine("## 已完成的操作步骤")
+        for (step in scratchpad) {
+            sb.appendLine("步骤${step.index}: ${step.thought}")
+            if (step.observation != null) {
+                sb.appendLine("执行结果: ${step.observation.take(3000)}")
+            }
+        }
+        sb.appendLine()
+        sb.appendLine("## 最终结论")
+        sb.appendLine(finishAnswer)
+        return sb.toString()
+    }
+}
