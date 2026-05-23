@@ -1,7 +1,7 @@
 ---
 id: info_query_agent
 name: 信息获取指南
-toolScopes: [LOCAL, ALL]
+domain: local
 priority: 5
 appendable: true
 triggerKeywords: [新闻, 资讯, 头条, 体育, 科技, 娱乐, 健康, 财经, 定位, 位置, 在哪, 经纬度, news]

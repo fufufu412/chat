@@ -102,7 +102,7 @@ answer: 完成情况的简洁总结
     }
 
     /**
-     * 按需加载 skill：优先按 skillId 精确匹配，回退到 toolScope + 关键词过滤
+     * 按需加载 skill：优先按 skillId 精确匹配，回退到关键词匹配
      */
     private fun loadSkillsForTask(task: SubAgentTask): List<SkillEntry> {
         // 优先：编排器指定了 skillId，精确加载该 skill
@@ -111,14 +111,11 @@ answer: 完成情况的简洁总结
             if (entry != null) return listOf(entry)
         }
 
-        // 回退：按 toolScope 过滤 + 关键词匹配（兼容未传 skillId 的场景）
-        val candidates = agentSkillLoader.findSkills(task.toolScope)
-        val matched = candidates.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
+        // 回退：从所有 skill 中按关键词匹配（兼容未传 skillId 的场景）
+        val allSkills = agentSkillLoader.loadAllSkillEntries()
+        val matched = allSkills.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
 
-        // 如果关键词匹配到了 skill，只返回匹配的；否则返回基础型 skill
-        return matched.ifEmpty {
-            candidates.filter { !it.metadata.appendable }.take(1)
-        }
+        return matched.ifEmpty { emptyList() }
     }
 
     /**

@@ -102,9 +102,9 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return ""
         return when (toolName) {
             "spawn_agent" -> {
-                val scope = extractJsonField(arguments, "scope")
+                val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
-                val agentName = scopeToAgentName(scope)
+                val agentName = skillIdToAgentName(skillId)
                 if (prompt != null) "▸ $agentName — ${truncate(prompt, 20)}" else ""
             }
             "spawn_parallel" -> {
@@ -116,13 +116,15 @@ object ToolDisplayInfo {
     }
 
     /**
-     * ToolScope → 子智能体名称
+     * skillId → 子智能体名称
      */
-    private fun scopeToAgentName(scope: String?): String {
-        return when (scope?.uppercase()) {
-            "LOCAL" -> "设备操控智能体"
-            "MCP" -> "扩展工具智能体"
-            "ALL" -> "全能智能体"
+    private fun skillIdToAgentName(skillId: String?): String {
+        return when (skillId) {
+            "device_control_agent" -> "设备操控智能体"
+            "app_manage_agent" -> "应用管理智能体"
+            "reminder_agent" -> "提醒定时智能体"
+            "info_query_agent" -> "信息获取智能体"
+            "mcp_agent" -> "扩展工具智能体"
             else -> "子智能体"
         }
     }
@@ -144,10 +146,10 @@ object ToolDisplayInfo {
 
         return when (toolName) {
             "spawn_agent" -> {
-                val scope = extractJsonField(arguments, "scope")
+                val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
-                val scopeLabel = formatScope(scope)
-                if (prompt != null) "$scopeLabel · ${truncate(prompt, 20)}" else getSubtitle(toolName)
+                val skillLabel = formatSkillId(skillId)
+                if (prompt != null) "$skillLabel · ${truncate(prompt, 20)}" else getSubtitle(toolName)
             }
             "spawn_parallel" -> {
                 val prompts = extractJsonArrayField(arguments, "prompts")
@@ -160,13 +162,15 @@ object ToolDisplayInfo {
     }
 
     /**
-     * 格式化 ToolScope 为中文标签
+     * 格式化 skillId 为中文标签
      */
-    private fun formatScope(scope: String?): String {
-        return when (scope) {
-            "LOCAL" -> "设备操控"
-            "MCP" -> "扩展工具"
-            "ALL" -> "全部工具"
+    private fun formatSkillId(skillId: String?): String {
+        return when (skillId) {
+            "device_control_agent" -> "设备操控"
+            "app_manage_agent" -> "应用管理"
+            "reminder_agent" -> "提醒定时"
+            "info_query_agent" -> "信息获取"
+            "mcp_agent" -> "扩展工具"
             else -> "任务编排"
         }
     }

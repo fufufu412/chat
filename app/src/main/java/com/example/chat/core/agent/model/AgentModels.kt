@@ -33,7 +33,6 @@ data class ReActStep(
 sealed class AgentAction {
     data class SpawnAgent(
         val prompt: String,
-        val toolScope: ToolScope,
         val maxSteps: Int = 10,
         /** 指定使用的 skill ID，子代理将只加载该 skill 及其声明的工具 */
         val skillId: String? = null

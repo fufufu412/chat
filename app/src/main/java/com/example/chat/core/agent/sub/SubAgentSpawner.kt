@@ -37,7 +37,7 @@ class SubAgentSpawner @Inject constructor(
         callback: AgentCallback? = null,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): SubAgentResult {
-        Log.d(TAG, "Spawning sub-agent: scope=${task.toolScope}, maxSteps=${task.maxSteps}")
+        Log.d(TAG, "Spawning sub-agent: skill=${task.skillId ?: "none"}, maxSteps=${task.maxSteps}")
         callback?.onSubAgentStart(parentStepIndex, task)
 
         val outputParser = SubAgentOutputParser(gson)

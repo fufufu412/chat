@@ -7,7 +7,6 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.ReviewDecision
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
-import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.agent.react.ContextCompressor
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
@@ -37,10 +36,10 @@ class SubAgent(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null
     ): SubAgentResult = withContext(Dispatchers.IO) {
-        val tools = toolRegistry.getToolDefinitions(task.toolScope)
-        val statusContext = if (task.toolScope != ToolScope.MCP) {
-            toolRegistry.getLocalStatusContext()
-        } else null
+        // 从全量工具池取工具，由 SubAgentPromptBuilder 根据 skill 的 toolNames 过滤
+        val tools = toolRegistry.getAllToolDefinitions()
+        // 状态上下文由 SubAgentPromptBuilder 根据 skill 是否需要设备操控工具来决定注入
+        val statusContext = toolRegistry.getLocalStatusContext()
 
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()

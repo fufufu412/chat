@@ -1,7 +1,7 @@
 ---
 id: reminder_agent
 name: 提醒定时指南
-toolScopes: [LOCAL, ALL]
+domain: local
 priority: 5
 appendable: true
 triggerKeywords: [提醒, 闹钟, 定时, 定点, 每天, 每日, 间隔, 重复, 取消提醒, reminder, 到时候, 别忘了, 记得]

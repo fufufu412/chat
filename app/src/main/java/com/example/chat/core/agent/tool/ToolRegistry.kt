@@ -21,6 +21,13 @@ class ToolRegistry @Inject constructor(
         }
     }
 
+    /**
+     * 获取全量工具定义（LOCAL + MCP），用于 skillId 场景下按 toolNames 精确过滤
+     */
+    fun getAllToolDefinitions(): List<ToolDefinition> {
+        return LocalToolProvider.getLocalTools() + mcpManager.getEnabledToolDefinitions()
+    }
+
     fun getLocalStatusContext(): String {
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
         return if (a11yEnabled) {
@@ -62,14 +69,6 @@ class ToolRegistry @Inject constructor(
                 appendLine("- **${server.name}**（已连接，${server.tools.size}个工具）：$toolNames")
             }
         }.trimEnd()
-    }
-
-    /**
-     * 按工具名过滤工具定义（用于 skillId 精确加载场景）
-     */
-    fun getToolsByNames(scope: ToolScope, toolNames: Set<String>): List<ToolDefinition> {
-        if (toolNames.isEmpty()) return getToolDefinitions(scope)
-        return getToolDefinitions(scope).filter { it.function.name in toolNames }
     }
 
     fun getToolExecutor(): ToolExecutor = toolExecutor

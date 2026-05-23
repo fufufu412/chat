@@ -1,7 +1,7 @@
 ---
 id: mcp_agent
 name: MCP工具指南
-toolScopes: [MCP, ALL]
+domain: mcp
 priority: 0
 appendable: false
 capabilitySummary: 外部MCP服务：调用用户已配置的远程MCP服务器工具，可用工具取决于用户启用的MCP服务（如搜索、天气、游戏等）

@@ -2,7 +2,6 @@ package com.example.chat.core.agent.skill
 
 import android.content.Context
 import android.util.Log
-import com.example.chat.core.agent.model.ToolScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,7 +14,7 @@ import javax.inject.Singleton
  * ---
  * id: device_control_agent
  * name: 设备操控指南
- * toolScopes: [LOCAL, ALL]
+ * domain: local
  * triggerKeywords: [屏幕, 点击, 搜索]
  * priority: 10
  * appendable: true
@@ -56,11 +55,11 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 按 ToolScope 筛选适用的 skill，按 priority 降序排列
+     * 按 domain 筛选适用的 skill，按 priority 降序排列
      */
-    fun findSkills(toolScope: ToolScope): List<SkillEntry> {
+    fun findSkills(domain: String): List<SkillEntry> {
         return loadAllSkillEntries()
-            .filter { toolScope in it.metadata.toolScopes }
+            .filter { it.metadata.domain.equals(domain, ignoreCase = true) }
             .sortedByDescending { it.metadata.priority }
     }
 
@@ -145,7 +144,7 @@ class AgentSkillLoader @Inject constructor(
     private fun parseYamlBlock(yaml: String, defaultId: String): SkillMetadata {
         var id = defaultId
         var name = ""
-        var toolScopes = emptyList<ToolScope>()
+        var domain = ""
         var triggerKeywords = emptyList<String>()
         var priority = 0
         var appendable = false
@@ -167,7 +166,7 @@ class AgentSkillLoader @Inject constructor(
                 "name" -> name = value
                 "priority" -> priority = value.toIntOrNull() ?: 0
                 "appendable" -> appendable = value.toBooleanStrictOrNull() ?: false
-                "toolScopes" -> toolScopes = parseList(value).mapNotNull { parseToolScope(it) }
+                "domain" -> domain = value
                 "triggerKeywords" -> triggerKeywords = parseList(value)
                 "capabilitySummary" -> capabilitySummary = value
                 "toolNames" -> toolNames = parseList(value)
@@ -177,7 +176,7 @@ class AgentSkillLoader @Inject constructor(
         return SkillMetadata(
             id = id,
             name = name,
-            toolScopes = toolScopes,
+            domain = domain,
             triggerKeywords = triggerKeywords,
             priority = priority,
             appendable = appendable,
@@ -195,12 +194,4 @@ class AgentSkillLoader @Inject constructor(
         return inner.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    private fun parseToolScope(value: String): ToolScope? {
-        return when (value.uppercase()) {
-            "LOCAL" -> ToolScope.LOCAL
-            "MCP" -> ToolScope.MCP
-            "ALL" -> ToolScope.ALL
-            else -> null
-        }
-    }
 }

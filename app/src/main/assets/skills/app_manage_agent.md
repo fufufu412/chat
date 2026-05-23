@@ -1,7 +1,7 @@
 ---
 id: app_manage_agent
 name: 应用管理指南
-toolScopes: [LOCAL, ALL]
+domain: local
 priority: 5
 appendable: true
 triggerKeywords: [应用, 安装, 卸载, 包名, 权限, 已安装, 应用信息, 版本, 应用列表, 应用设置, app]

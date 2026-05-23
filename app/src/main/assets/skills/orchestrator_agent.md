@@ -1,7 +1,7 @@
 ---
 id: orchestrator_agent
 name: 编排策略
-toolScopes: []
+domain: system
 priority: 0
 appendable: false
 ---
@@ -59,7 +59,6 @@ confidence: 0.1
 type: spawn_agent
 skill_id: <从可用能力域中选择>
 prompt: <完整的任务目标描述>
-tool_scope: <local 或 mcp>
 max_steps: <根据任务复杂度选择>
 ```
 

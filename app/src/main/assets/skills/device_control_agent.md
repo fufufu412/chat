@@ -1,7 +1,7 @@
 ---
 id: device_control_agent
 name: 设备操控指南
-toolScopes: [LOCAL, ALL]
+domain: local
 priority: 10
 appendable: true
 triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开, 启动, 搜索, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作, launchApp]

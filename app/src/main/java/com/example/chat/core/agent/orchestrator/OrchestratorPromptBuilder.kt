@@ -2,7 +2,6 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
-import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.memory.ConversationContext
@@ -71,7 +70,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         // LOCAL 能力域：列出各 skill 的 ID 和能力摘要
         sb.appendLine("### local — 本地设备操作")
 
-        val localSkills = agentSkillLoader.findSkills(ToolScope.LOCAL)
+        val localSkills = agentSkillLoader.findSkills("local")
         if (localSkills.isNotEmpty()) {
             sb.appendLine()
             for (skill in localSkills) {
@@ -120,7 +119,7 @@ class OrchestratorPromptBuilder @Inject constructor(
                 sb.appendLine("Thought: ${step.thought}")
                 when (step.action) {
                     is AgentAction.SpawnAgent -> {
-                        sb.appendLine("Action: spawn_agent(scope=${step.action.toolScope})")
+                        sb.appendLine("Action: spawn_agent(skill=${step.action.skillId ?: "auto"})")
                     }
                     is AgentAction.SpawnParallel -> {
                         sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")

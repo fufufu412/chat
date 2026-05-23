@@ -43,7 +43,7 @@ class ReActReviewer @Inject constructor() {
     ): ReviewDecision {
         val toolKey = when (action) {
             is AgentAction.ToolCall -> "tool:${action.tool}"
-            is AgentAction.SpawnAgent -> "spawn:${action.toolScope}"
+            is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}"
             is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
             is AgentAction.Finish -> "finish"
         }

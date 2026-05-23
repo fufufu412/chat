@@ -487,7 +487,7 @@ class ReActChatCoordinator @Inject constructor(
         sb.appendLine("用户: $userText")
         sb.appendLine("Thought: ${step.thought}")
         when (val action = step.action) {
-            is AgentAction.SpawnAgent -> sb.appendLine("Action: spawn_agent(scope=${action.toolScope})")
+            is AgentAction.SpawnAgent -> sb.appendLine("Action: spawn_agent(skill=${action.skillId ?: "auto"})")
             is AgentAction.SpawnParallel -> sb.appendLine("Action: spawn_parallel(${action.agents.size} agents)")
             is AgentAction.ToolCall -> sb.appendLine("Action: tool_call(${action.tool})")
             is AgentAction.Finish -> sb.appendLine("Action: finish")
@@ -499,7 +499,7 @@ class ReActChatCoordinator @Inject constructor(
     private fun buildStepSummary(step: com.example.chat.core.agent.model.ReActStep): String {
         val action = step.action
         return when (action) {
-            is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.toolScope}) → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.skillId ?: "auto"}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.SpawnParallel -> "Step${step.index}: parallel(${action.agents.size}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.ToolCall -> "Step${step.index}: ${action.tool} → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.Finish -> "Step${step.index}: finish → ${action.answer.take(100)}"

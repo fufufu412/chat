@@ -71,7 +71,7 @@ class OrchestratorAgent @Inject constructor(
 
             // 1.5 动态终止检测
             val actionSummary = when (action) {
-                is AgentAction.SpawnAgent -> "spawn:${action.toolScope}:${action.prompt.take(30)}"
+                is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.take(30)}"
                 is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
                 is AgentAction.Finish -> "finish"
                 is AgentAction.ToolCall -> "tool:${action.tool}"
@@ -123,7 +123,6 @@ class OrchestratorAgent @Inject constructor(
                     val enrichedPrompt = enrichPromptWithContext(action.prompt, input)
                     val task = SubAgentTask(
                         prompt = enrichedPrompt,
-                        toolScope = action.toolScope,
                         maxSteps = action.maxSteps.coerceAtMost(config.subAgentMaxSteps),
                         timeoutMs = config.subAgentTimeoutMs,
                         skillId = action.skillId
@@ -132,7 +131,7 @@ class OrchestratorAgent @Inject constructor(
                     // 通知灵动岛：子智能体任务开始
                     toolExecutionCallback?.onToolStart("spawn_agent", gson.toJson(mapOf(
                         "prompt" to action.prompt.take(80),
-                        "scope" to action.toolScope.name
+                        "skill_id" to (action.skillId ?: "")
                     )))
 
                     val result = spawner.spawn(task, stepIndex, agentCallback, toolExecutionCallback)
@@ -158,7 +157,6 @@ class OrchestratorAgent @Inject constructor(
                     val tasks = action.agents.map { spawnAction ->
                         SubAgentTask(
                             prompt = enrichPromptWithContext(spawnAction.prompt, input),
-                            toolScope = spawnAction.toolScope,
                             maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
                             timeoutMs = config.subAgentTimeoutMs,
                             skillId = spawnAction.skillId
