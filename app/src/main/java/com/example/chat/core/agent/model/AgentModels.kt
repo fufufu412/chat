@@ -31,8 +31,17 @@ data class ReActStep(
 )
 
 sealed class AgentAction {
-    data class Delegate(
-        val agent: String,
+    data class SpawnAgent(
+        val prompt: String,
+        val toolScope: ToolScope,
+        val maxSteps: Int = 10
+    ) : AgentAction()
+
+    data class SpawnParallel(
+        val agents: List<SpawnAgent>
+    ) : AgentAction()
+
+    data class ToolCall(
         val tool: String,
         val args: Map<String, Any?>
     ) : AgentAction()
