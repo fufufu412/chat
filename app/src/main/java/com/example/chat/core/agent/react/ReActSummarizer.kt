@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.react
 
 import android.util.Log
+import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ReActSummarizer @Inject constructor(
-    private val promptBuilder: ReActPromptBuilder,
+    private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: ReActLLMCaller
 ) {
     companion object {

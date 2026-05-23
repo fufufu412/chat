@@ -2,7 +2,6 @@ package com.example.chat.core.agent.tool
 
 import android.content.Context
 import android.util.Log
-import com.example.chat.core.agent.executor.ToolExecuteResult
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.localtool.core.LocalToolCenter
 import com.example.chat.infra.localtool.core.LocalToolProvider
