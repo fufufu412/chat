@@ -6,5 +6,6 @@ data class AgentConfig(
     val enableFastPath: Boolean = true,
     val fastPathConfidenceThreshold: Float = 0.8f,
     val subAgentMaxSteps: Int = 10,
-    val subAgentTimeoutMs: Long = 180_000
+    val subAgentTimeoutMs: Long = 180_000,
+    val terminationPolicy: TerminationPolicy = TerminationPolicy()
 )

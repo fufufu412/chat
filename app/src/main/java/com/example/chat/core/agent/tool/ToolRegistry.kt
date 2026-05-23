@@ -43,5 +43,34 @@ class ToolRegistry @Inject constructor(
         return "可用工具：$toolNames\n工具数量：${tools.size}个"
     }
 
+    /**
+     * 按 MCP 服务器分组的能力摘要（用于编排器渐进式披露）
+     *
+     * 返回格式：
+     * - **Tetris**（已连接，6个工具）：tetris_start、tetris_move_left、...
+     * - **Weather**（已连接，3个工具）：query_weather、get_forecast、...
+     */
+    fun getMcpServerGroupedSummary(): String {
+        val connectedServers = mcpManager.servers.value.filter { server ->
+            server.enabled && server.lastConnectSuccess && server.tools.isNotEmpty()
+        }
+        if (connectedServers.isEmpty()) return "当前无已连接的MCP服务"
+
+        return buildString {
+            for (server in connectedServers) {
+                val toolNames = server.tools.joinToString("、") { it.name }
+                appendLine("- **${server.name}**（已连接，${server.tools.size}个工具）：$toolNames")
+            }
+        }.trimEnd()
+    }
+
+    /**
+     * 按工具名过滤工具定义（用于 skillId 精确加载场景）
+     */
+    fun getToolsByNames(scope: ToolScope, toolNames: Set<String>): List<ToolDefinition> {
+        if (toolNames.isEmpty()) return getToolDefinitions(scope)
+        return getToolDefinitions(scope).filter { it.function.name in toolNames }
+    }
+
     fun getToolExecutor(): ToolExecutor = toolExecutor
 }

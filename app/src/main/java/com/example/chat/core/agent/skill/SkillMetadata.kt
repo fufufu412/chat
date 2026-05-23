@@ -11,7 +11,10 @@ data class SkillMetadata(
     val toolScopes: List<ToolScope> = emptyList(),
     val triggerKeywords: List<String> = emptyList(),
     val priority: Int = 0,
-    val appendable: Boolean = false
+    val appendable: Boolean = false,
+    val capabilitySummary: String = "",
+    /** 该 skill 需要的工具名列表，为空表示不限制（使用 scope 下全部工具） */
+    val toolNames: List<String> = emptyList()
 )
 
 /**

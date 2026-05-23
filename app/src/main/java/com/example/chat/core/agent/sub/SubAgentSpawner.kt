@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.react.ContextCompressor
 import com.example.chat.core.agent.react.ReActLLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolExecutor
@@ -23,6 +24,7 @@ class SubAgentSpawner @Inject constructor(
     private val toolExecutor: ToolExecutor,
     private val llmCaller: ReActLLMCaller,
     private val agentSkillLoader: AgentSkillLoader,
+    private val contextCompressor: ContextCompressor,
     private val gson: Gson
 ) {
     companion object {
@@ -47,6 +49,7 @@ class SubAgentSpawner @Inject constructor(
             planner = planner,
             toolExecutor = toolExecutor,
             toolRegistry = toolRegistry,
+            contextCompressor = contextCompressor,
             gson = gson,
             toolExecutionCallback = toolExecutionCallback
         )
@@ -84,6 +87,7 @@ class SubAgentSpawner @Inject constructor(
                         planner = planner,
                         toolExecutor = toolExecutor,
                         toolRegistry = toolRegistry,
+                        contextCompressor = contextCompressor,
                         gson = gson,
                         agentIndex = index,
                         toolExecutionCallback = toolExecutionCallback

@@ -12,9 +12,9 @@ appendable: false
 - 不需要任何工具的纯对话
 
 ### 何时 spawn_agent
-- 需要执行设备操作（截图、点击、输入、启动应用）
-- 需要调用外部 MCP 服务
-- 需要多步操作才能完成的任务
+- 需要执行设备操作、调用外部服务、或执行多步任务时
+- **必须指定 `skill_id`**：从上方「可用能力域」中列出的 skill_id 选择与用户意图最匹配的
+- `skill_id` 决定了子 agent 可以使用哪些工具，选错会导致子 agent 无工具可用
 
 ### 核心原则：整体委派，不要微操
 - 子 agent 有自己的 ReAct 循环，能自主完成多步操作
@@ -26,6 +26,7 @@ appendable: false
 ### 何时 spawn_parallel
 - 多个查询互不依赖（如同时查多个城市天气）
 - 获取不同来源的信息进行对比
+- 每个并行子 agent 也必须指定各自的 skill_id
 
 ### Prompt 编写规则
 给子 agent 的 prompt 必须：
@@ -38,3 +39,37 @@ appendable: false
 - 简单查询（单工具调用）: max_steps=5
 - 中等操作: max_steps=10
 - 设备自动化（需要感知-操作-验证循环）: max_steps=15
+
+### 置信度评估（confidence）
+每步 Thought 中必须附带 `confidence: 0.0~1.0`，表示你对「用户任务是否已完成」的评估：
+- **0.0~0.3**: 任务刚开始，尚未执行任何有效操作
+- **0.4~0.6**: 已委派子 agent 执行，等待结果
+- **0.7~0.8**: 子 agent 返回了结果，但可能需要后续处理
+- **0.9~1.0**: 任务已基本完成，可以给出最终回答
+
+### 输出格式
+
+#### spawn_agent（从可用能力域中选择 skill_id）
+```
+## Thought
+分析用户意图，选择最匹配的 skill_id。
+confidence: 0.1
+
+## Action
+type: spawn_agent
+skill_id: <从可用能力域中选择>
+prompt: <完整的任务目标描述>
+tool_scope: <local 或 mcp>
+max_steps: <根据任务复杂度选择>
+```
+
+#### finish
+```
+## Thought
+任务已完成，可以回答用户。
+confidence: 0.95
+
+## Action
+type: finish
+answer: <最终回答>
+```

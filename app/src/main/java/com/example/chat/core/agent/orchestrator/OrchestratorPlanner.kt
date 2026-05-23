@@ -57,12 +57,13 @@ class OrchestratorPlanner @Inject constructor(
         }
 
         val parsed = outputParser.parse(llmResult.content)
-        Log.d(TAG, "Orchestrator Thought: ${parsed.thought}")
+        Log.d(TAG, "Orchestrator Thought: ${parsed.thought}, confidence: ${parsed.confidence}")
 
         PlanResult(
             thought = parsed.thought,
             action = parsed.action,
-            tokensUsed = llmResult.tokensUsed
+            tokensUsed = llmResult.tokensUsed,
+            confidence = parsed.confidence
         )
     }
 }

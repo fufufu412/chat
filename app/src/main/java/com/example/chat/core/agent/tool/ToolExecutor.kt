@@ -15,7 +15,8 @@ import javax.inject.Singleton
 @Singleton
 class ToolExecutor @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val mcpManager: MCPManager
+    private val mcpManager: MCPManager,
+    val circuitBreaker: ToolCircuitBreaker
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
@@ -73,11 +74,26 @@ class ToolExecutor @Inject constructor(
     }
 
     suspend fun execute(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
-        return if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
+        // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
+        if (!circuitBreaker.canCall(toolName)) {
+            Log.w(TAG, "工具 $toolName 已熔断，跳过调用")
+            return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式")
+        }
+
+        val result = if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
             executeLocal(toolName, args)
         } else {
             executeMcp(toolName, args)
         }
+
+        // 记录成功/失败到熔断器
+        if (result.text.startsWith("错误:") || result.text.startsWith("错误：")) {
+            circuitBreaker.recordFailure(toolName)
+        } else {
+            circuitBreaker.recordSuccess(toolName)
+        }
+
+        return result
     }
 
     fun getTimeoutMs(toolName: String): Long {

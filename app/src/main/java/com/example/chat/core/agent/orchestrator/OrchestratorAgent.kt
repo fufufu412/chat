@@ -9,6 +9,9 @@ import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.TerminateReason
+import com.example.chat.core.agent.model.TerminationDetector
+import com.example.chat.core.agent.react.ContextCompressor
 import com.example.chat.core.agent.react.ReActSummarizer
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
@@ -32,6 +35,7 @@ class OrchestratorAgent @Inject constructor(
     private val planner: OrchestratorPlanner,
     private val summarizer: ReActSummarizer,
     private val spawner: SubAgentSpawner,
+    private val contextCompressor: ContextCompressor,
     private val gson: Gson
 ) : BaseAgent() {
 
@@ -49,17 +53,53 @@ class OrchestratorAgent @Inject constructor(
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0
         val scratchpad = mutableListOf<ReActStep>()
-        val maxSteps = config.globalMaxSteps
+        val maxSteps = config.terminationPolicy.maxSteps
+        val terminationDetector = TerminationDetector(config.terminationPolicy)
 
         for (stepIndex in 1..maxSteps) {
             val stepStart = System.currentTimeMillis()
 
-            // 1. Plan
-            val planResult = planner.plan(input, config, scratchpad, stepIndex)
+            // 0. 上下文压缩：步骤过多时压缩早期记录
+            val compressedScratchpad = contextCompressor.compress(scratchpad)
+
+            // 1. Plan（使用压缩后的 scratchpad）
+            val planResult = planner.plan(input, config, compressedScratchpad, stepIndex)
             totalTokens += planResult.tokensUsed
             agentCallback?.onThought(stepIndex, planResult.thought)
 
             val action = planResult.action
+
+            // 1.5 动态终止检测
+            val actionSummary = when (action) {
+                is AgentAction.SpawnAgent -> "spawn:${action.toolScope}:${action.prompt.take(30)}"
+                is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
+                is AgentAction.Finish -> "finish"
+                is AgentAction.ToolCall -> "tool:${action.tool}"
+                null -> "null"
+            }
+            terminationDetector.recordAction(actionSummary)
+
+            val terminateReason = terminationDetector.shouldTerminate(stepIndex, planResult.confidence)
+            if (terminateReason != null && action !is AgentAction.Finish) {
+                val reason = when (terminateReason) {
+                    is TerminateReason.ConfidenceReached ->
+                        "置信度达标(${terminateReason.confidence})"
+                    is TerminateReason.Stalled ->
+                        "检测到原地踏步: ${terminateReason.repeatedAction}"
+                    TerminateReason.MaxStepsReached ->
+                        "已达最大步数"
+                }
+                logW("动态终止: $reason")
+                val answer = planResult.thought
+                val step = ReActStep(stepIndex, "[$reason] $answer", AgentAction.Finish(answer), null,
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+                val completionContext = buildCompletionContext(scratchpad, answer)
+                val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+                val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+                agentCallback?.onFinish(output)
+                return@withContext output
+            }
 
             // 2. Finish 或无法解析
             if (action == null || action is AgentAction.Finish) {
@@ -80,11 +120,13 @@ class OrchestratorAgent @Inject constructor(
 
             when (action) {
                 is AgentAction.SpawnAgent -> {
+                    val enrichedPrompt = enrichPromptWithContext(action.prompt, input)
                     val task = SubAgentTask(
-                        prompt = action.prompt,
+                        prompt = enrichedPrompt,
                         toolScope = action.toolScope,
                         maxSteps = action.maxSteps.coerceAtMost(config.subAgentMaxSteps),
-                        timeoutMs = config.subAgentTimeoutMs
+                        timeoutMs = config.subAgentTimeoutMs,
+                        skillId = action.skillId
                     )
 
                     // 通知灵动岛：子智能体任务开始
@@ -115,10 +157,11 @@ class OrchestratorAgent @Inject constructor(
                 is AgentAction.SpawnParallel -> {
                     val tasks = action.agents.map { spawnAction ->
                         SubAgentTask(
-                            prompt = spawnAction.prompt,
+                            prompt = enrichPromptWithContext(spawnAction.prompt, input),
                             toolScope = spawnAction.toolScope,
                             maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
-                            timeoutMs = config.subAgentTimeoutMs
+                            timeoutMs = config.subAgentTimeoutMs,
+                            skillId = spawnAction.skillId
                         )
                     }
 
@@ -168,6 +211,37 @@ class OrchestratorAgent @Inject constructor(
         val completionContext = buildCompletionContext(scratchpad, lastThought)
         val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
         AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+    }
+
+    /**
+     * 将编排器已有的上下文信息（位置、时间等）自动追加到子代理 prompt
+     *
+     * 解决跨 skill 信息依赖问题：子代理不需要调用 getLocation 等工具，
+     * 编排器直接把已知的上下文注入到 prompt 中。
+     */
+    private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
+        val contextParts = mutableListOf<String>()
+
+        // 注入当前时间
+        val now = java.time.LocalDateTime.now()
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        val dayOfWeek = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.CHINESE)
+        contextParts.add("当前时间：${now.format(formatter)} $dayOfWeek")
+
+        // 注入位置信息
+        input.locationInfo?.let { loc ->
+            val parts = mutableListOf<String>()
+            if (!loc.city.isNullOrEmpty()) parts.add("城市: ${loc.city}")
+            if (!loc.address.isNullOrEmpty()) parts.add("地址: ${loc.address}")
+            if (loc.latitude != 0.0 && loc.longitude != 0.0) {
+                parts.add("经纬度: ${loc.latitude}, ${loc.longitude}")
+            }
+            if (parts.isNotEmpty()) {
+                contextParts.add("用户当前位置：${parts.joinToString("，")}")
+            }
+        }
+
+        return "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
     }
 
     private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {

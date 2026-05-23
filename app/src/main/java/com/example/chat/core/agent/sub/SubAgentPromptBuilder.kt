@@ -4,6 +4,7 @@ import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.core.agent.skill.SkillMetadata
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
@@ -14,6 +15,7 @@ class SubAgentPromptBuilder(
 ) {
     companion object {
         private const val MAX_OBSERVATION_LENGTH = 8000
+        private val DEVICE_CONTROL_TOOLS = setOf("captureScreen", "getUITree", "analyzeScreenshot", "tap", "longPress", "swipe")
     }
 
     fun buildSystemPrompt(
@@ -29,36 +31,40 @@ class SubAgentPromptBuilder(
         sb.appendLine(task.prompt)
         sb.appendLine()
 
-        if (statusContext != null) {
+        // 按需加载 skill：优先按 skillId 精确加载，回退到 toolScope 过滤
+        val loadedSkills = loadSkillsForTask(task)
+
+        // 注入状态上下文（仅当加载的 skill 需要设备操控工具时才注入无障碍状态）
+        if (statusContext != null && loadedSkills.any { hasDeviceControlTools(it) }) {
             sb.appendLine("## 当前状态")
             sb.appendLine(statusContext)
             sb.appendLine()
         }
 
-        // 数据驱动的 skill 加载：根据 toolScope 筛选，按 priority 排序
-        val candidates = agentSkillLoader.findSkills(task.toolScope)
-
-        // 基础型 skill（appendable=false）：作为默认工作指南
-        val baseSkill = candidates.firstOrNull { !it.metadata.appendable }
-        if (baseSkill != null) {
-            sb.appendLine("## 工作指南")
-            sb.appendLine(baseSkill.content)
+        // 注入 skill 内容
+        for (skill in loadedSkills) {
+            sb.appendLine("## ${skill.metadata.name}")
+            sb.appendLine(skill.content)
             sb.appendLine()
         }
 
-        // 追加型 skill（appendable=true）：根据关键词匹配按需加载
-        candidates.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
-            .forEach { skill ->
-                sb.appendLine("## ${skill.metadata.name}")
-                sb.appendLine(skill.content)
-                sb.appendLine()
-            }
+        // 根据加载的 skill 声明的 toolNames 过滤工具列表
+        val requiredToolNames = loadedSkills
+            .flatMap { it.metadata.toolNames }
+            .toSet()
+
+        // 如果 skill 声明了 toolNames，则只注入这些工具；否则注入全部
+        val filteredTools = if (requiredToolNames.isNotEmpty()) {
+            tools.filter { it.function.name in requiredToolNames }
+        } else {
+            tools
+        }
 
         sb.appendLine("## 可用工具")
-        if (tools.isEmpty()) {
+        if (filteredTools.isEmpty()) {
             sb.appendLine("暂无可用工具")
         } else {
-            for (tool in tools) {
+            for (tool in filteredTools) {
                 val params = gson.toJson(tool.function.parameters)
                 sb.appendLine("- ${tool.function.name}: ${tool.function.description}")
                 sb.appendLine("  参数: $params")
@@ -93,6 +99,33 @@ answer: 完成情况的简洁总结
 4. finish 的 answer 要包含关键结果数据，因为调用方依赖你的返回值""")
 
         return sb.toString()
+    }
+
+    /**
+     * 按需加载 skill：优先按 skillId 精确匹配，回退到 toolScope + 关键词过滤
+     */
+    private fun loadSkillsForTask(task: SubAgentTask): List<SkillEntry> {
+        // 优先：编排器指定了 skillId，精确加载该 skill
+        if (!task.skillId.isNullOrEmpty()) {
+            val entry = agentSkillLoader.loadSkillEntry(task.skillId)
+            if (entry != null) return listOf(entry)
+        }
+
+        // 回退：按 toolScope 过滤 + 关键词匹配（兼容未传 skillId 的场景）
+        val candidates = agentSkillLoader.findSkills(task.toolScope)
+        val matched = candidates.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
+
+        // 如果关键词匹配到了 skill，只返回匹配的；否则返回基础型 skill
+        return matched.ifEmpty {
+            candidates.filter { !it.metadata.appendable }.take(1)
+        }
+    }
+
+    /**
+     * 判断 skill 是否包含设备操控工具（需要无障碍状态上下文）
+     */
+    private fun hasDeviceControlTools(skill: SkillEntry): Boolean {
+        return skill.metadata.toolNames.any { it in DEVICE_CONTROL_TOOLS }
     }
 
     /**

@@ -149,6 +149,8 @@ class AgentSkillLoader @Inject constructor(
         var triggerKeywords = emptyList<String>()
         var priority = 0
         var appendable = false
+        var capabilitySummary = ""
+        var toolNames = emptyList<String>()
 
         for (line in yaml.lines()) {
             val trimLine = line.trim()
@@ -167,6 +169,8 @@ class AgentSkillLoader @Inject constructor(
                 "appendable" -> appendable = value.toBooleanStrictOrNull() ?: false
                 "toolScopes" -> toolScopes = parseList(value).mapNotNull { parseToolScope(it) }
                 "triggerKeywords" -> triggerKeywords = parseList(value)
+                "capabilitySummary" -> capabilitySummary = value
+                "toolNames" -> toolNames = parseList(value)
             }
         }
 
@@ -176,7 +180,9 @@ class AgentSkillLoader @Inject constructor(
             toolScopes = toolScopes,
             triggerKeywords = triggerKeywords,
             priority = priority,
-            appendable = appendable
+            appendable = appendable,
+            capabilitySummary = capabilitySummary,
+            toolNames = toolNames
         )
     }
 

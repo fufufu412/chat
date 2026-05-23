@@ -16,19 +16,22 @@ object MarkdownActionParser {
     /** 已知的 Action 段 key 白名单 */
     private val KNOWN_KEYS = setOf(
         "type", "prompt", "tool_scope", "max_steps",
-        "tool", "args", "answer"
+        "tool", "args", "answer",
+        "skill_id", "confidence"
     )
 
     private val KEY_PATTERN = Regex("^(${KNOWN_KEYS.joinToString("|")}):\\s*(.*)", RegexOption.IGNORE_CASE)
 
     /**
      * 检测内容是否为 Markdown 格式
+     * 先剥离代码围栏，避免被 ```markdown ... ``` 包裹时漏检
      */
     fun isMarkdownFormat(content: String): Boolean {
-        return content.contains("## Thought") ||
-                content.contains("##Thought") ||
-                content.contains("## Action") ||
-                content.contains("##Action")
+        val cleaned = stripCodeFences(content)
+        return cleaned.contains("## Thought") ||
+                cleaned.contains("##Thought") ||
+                cleaned.contains("## Action") ||
+                cleaned.contains("##Action")
     }
 
     /**

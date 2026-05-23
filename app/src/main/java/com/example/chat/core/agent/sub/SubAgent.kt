@@ -8,6 +8,7 @@ import com.example.chat.core.agent.model.ReviewDecision
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.model.ToolScope
+import com.example.chat.core.agent.react.ContextCompressor
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.response.ResponseGenerator
@@ -23,6 +24,7 @@ class SubAgent(
     private val planner: SubAgentPlanner,
     private val toolExecutor: ToolExecutor,
     private val toolRegistry: ToolRegistry,
+    private val contextCompressor: ContextCompressor,
     private val gson: Gson,
     private val agentIndex: Int? = null,
     private val toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
@@ -51,8 +53,11 @@ class SubAgent(
         for (stepIndex in 1..task.maxSteps) {
             val stepStart = System.currentTimeMillis()
 
-            // 1. Plan
-            val planResult = planner.plan(task, tools, scratchpad, stepIndex, statusContext)
+            // 0. 上下文压缩
+            val compressedScratchpad = contextCompressor.compress(scratchpad)
+
+            // 1. Plan（使用压缩后的 scratchpad）
+            val planResult = planner.plan(task, tools, compressedScratchpad, stepIndex, statusContext)
             totalTokens += planResult.tokensUsed
             callback?.onSubAgentProgress(parentStepIndex, stepIndex, planResult.thought)
 

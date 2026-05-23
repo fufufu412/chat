@@ -22,7 +22,11 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         private const val TAG = "OrchestratorOutputParser"
     }
 
-    data class ParsedOutput(val thought: String, val action: AgentAction?)
+    data class ParsedOutput(
+        val thought: String,
+        val action: AgentAction?,
+        val confidence: Float? = null
+    )
 
     fun parse(content: String): ParsedOutput {
         // 优先 Markdown 格式
@@ -44,13 +48,18 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
         val type = kv["type"] ?: return null
 
+        // 提取置信度：从 Action 区的 confidence 字段或从 Thought 中匹配
+        val confidence = kv["confidence"]?.toFloatOrNull()
+            ?: extractConfidenceFromThought(thought)
+
         val action = when (type) {
             "spawn_agent" -> {
                 val prompt = kv["prompt"] ?: ""
                 val scope = kv["tool_scope"] ?: "all"
                 val toolScope = ToolScope.fromString(scope)
                 val maxSteps = kv["max_steps"]?.toIntOrNull() ?: 10
-                AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
+                val skillId = kv["skill_id"]
+                AgentAction.SpawnAgent(prompt, toolScope, maxSteps, skillId)
             }
             "spawn_parallel" -> {
                 val subSections = MarkdownActionParser.parseSubSections(actionSection)
@@ -59,7 +68,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     AgentAction.SpawnAgent(
                         prompt = sub["prompt"] ?: "",
                         toolScope = ToolScope.fromString(scope),
-                        maxSteps = sub["max_steps"]?.toIntOrNull() ?: 10
+                        maxSteps = sub["max_steps"]?.toIntOrNull() ?: 10,
+                        skillId = sub["skill_id"]
                     )
                 }
                 AgentAction.SpawnParallel(agents)
@@ -71,7 +81,25 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             else -> null
         }
 
-        return ParsedOutput(thought, action)
+        return ParsedOutput(thought, action, confidence)
+    }
+
+    /**
+     * 从 Thought 文本中提取置信度数值
+     * 支持格式：confidence: 0.95 / 置信度: 0.9 / [confidence=0.85]
+     */
+    private fun extractConfidenceFromThought(thought: String): Float? {
+        val patterns = listOf(
+            Regex("""confidence\s*[:=]\s*([\d.]+)""", RegexOption.IGNORE_CASE),
+            Regex("""置信度\s*[:：=]\s*([\d.]+)"""),
+            Regex("""\[confidence\s*=\s*([\d.]+)]""", RegexOption.IGNORE_CASE)
+        )
+        for (pattern in patterns) {
+            pattern.find(thought)?.groupValues?.get(1)?.toFloatOrNull()?.let {
+                if (it in 0f..1f) return it
+            }
+        }
+        return null
     }
 
     // ── JSON 回退（保留原逻辑） ──
@@ -143,7 +171,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     ?: actionObj.get("capacity_domain")?.asString ?: "all"
                 val toolScope = ToolScope.fromString(scope)
                 val maxSteps = actionObj.get("max_steps")?.asInt ?: 10
-                AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
+                val skillId = actionObj.get("skill_id")?.asString
+                AgentAction.SpawnAgent(prompt, toolScope, maxSteps, skillId)
             }
             "spawn_parallel" -> {
                 val agentsArray = actionObj.getAsJsonArray("agents")
@@ -155,7 +184,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         toolScope = ToolScope.fromString(scope),
-                        maxSteps = obj.get("max_steps")?.asInt ?: 10
+                        maxSteps = obj.get("max_steps")?.asInt ?: 10,
+                        skillId = obj.get("skill_id")?.asString
                     )
                 } ?: emptyList()
                 AgentAction.SpawnParallel(agents)
@@ -204,7 +234,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 ) ?: "all"
                 val toolScope = ToolScope.fromString(scope)
                 val maxSteps = getInt("max_steps", "MaxSteps", 10)
-                AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
+                val skillId = getString("skill_id", "SkillId")
+                AgentAction.SpawnAgent(prompt, toolScope, maxSteps, skillId)
             }
             "spawn_parallel" -> {
                 val agentsArray = json.getAsJsonArray("agents")
@@ -217,7 +248,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         toolScope = ToolScope.fromString(scope),
-                        maxSteps = obj.get("max_steps")?.asInt ?: 10
+                        maxSteps = obj.get("max_steps")?.asInt ?: 10,
+                        skillId = obj.get("skill_id")?.asString
                     )
                 } ?: emptyList()
                 AgentAction.SpawnParallel(agents)

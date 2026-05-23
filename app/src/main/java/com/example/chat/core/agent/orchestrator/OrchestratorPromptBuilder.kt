@@ -60,28 +60,30 @@ class OrchestratorPromptBuilder @Inject constructor(
     }
 
     /**
-     * 构建能力域描述（取代旧的 agentDescriptions）
+     * 构建能力域描述（渐进式披露）
+     *
+     * 编排器只看各 skill 的元数据摘要（capabilitySummary），不看具体工具列表和详细指南。
+     * 具体工具参数和完整指南只在 SubAgent 的 prompt 中注入。
      */
     private fun buildCapabilityDescriptions(): String {
         val sb = StringBuilder()
 
-        // LOCAL 能力域
+        // LOCAL 能力域：列出各 skill 的 ID 和能力摘要
         sb.appendLine("### local — 本地设备操作")
-        sb.appendLine(toolRegistry.getLocalToolSummary())
-        sb.appendLine("当前状态：${toolRegistry.getLocalStatusContext()}")
 
-        val localBaseSkill = agentSkillLoader.findSkills(ToolScope.LOCAL)
-            .firstOrNull { !it.metadata.appendable }
-        if (localBaseSkill != null) {
+        val localSkills = agentSkillLoader.findSkills(ToolScope.LOCAL)
+        if (localSkills.isNotEmpty()) {
             sb.appendLine()
-            sb.appendLine("工作指南：")
-            sb.appendLine(localBaseSkill.content)
+            for (skill in localSkills) {
+                val summary = skill.metadata.capabilitySummary.ifEmpty { skill.metadata.name }
+                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
+            }
         }
 
-        // MCP 能力域
+        // MCP 能力域：按服务器分组的动态摘要
         sb.appendLine()
-        sb.appendLine("### mcp — 外部MCP服务")
-        sb.appendLine(toolRegistry.getMcpToolSummary())
+        sb.appendLine("### mcp — 外部MCP服务 (skill_id: `mcp_agent`)")
+        sb.appendLine(toolRegistry.getMcpServerGroupedSummary())
 
         return sb.toString()
     }
