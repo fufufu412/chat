@@ -26,6 +26,7 @@ class ReActPromptRuntime @Inject constructor(
         private const val TAG = "ReActPromptRuntime"
         const val REACT_SYSTEM = "react_system"
         const val REACT_SUMMARIZE = "react_summarize"
+        const val ORCHESTRATOR_SYSTEM = "orchestrator_system"
     }
 
     /**
@@ -279,5 +280,81 @@ $agentDescriptions
 
 ## 工具调用结果
 $reactResult"""
+    }
+
+    /**
+     * 渲染编排器系统模板
+     *
+     * 使用能力域摘要替代具体工具参数
+     */
+    fun renderOrchestratorPrompt(
+        role: BotRole,
+        capabilityDescriptions: String,
+        maxSteps: Int,
+        locationInfo: LocationInfo? = null,
+        memoryFragments: List<String> = emptyList(),
+        toolRecords: List<Map<String, String>> = emptyList()
+    ): String {
+        val sections = mutableMapOf<String, Any>()
+        val errors = mutableListOf<String>()
+
+        // 1. 位置时间部分
+        val locationTimeContext = if (locationInfo != null) {
+            variableResolver.resolveLocationContext(locationInfo)
+        } else {
+            variableResolver.resolveTimeContext()
+        }
+        val locationTimeResult = promptRuntime.render(PromptRuntime.CHAT_LOCATION_TIME, locationTimeContext)
+        if (locationTimeResult.success) {
+            sections["locationTimeSection"] = locationTimeResult.result
+        } else {
+            errors.addAll(locationTimeResult.errors)
+        }
+
+        // 2. 记忆线索部分
+        if (memoryFragments.isNotEmpty()) {
+            val memoryContext = mapOf<String, Any>("hasMemory" to true, "memoryFragments" to memoryFragments)
+            val memoryResult = promptRuntime.render(PromptRuntime.CHAT_MEMORY_HINTS, memoryContext)
+            if (memoryResult.success) {
+                sections["memorySection"] = memoryResult.result
+            }
+        }
+
+        // 3. 工具执行记录部分
+        if (toolRecords.isNotEmpty()) {
+            val toolContext = mapOf<String, Any>("hasToolRecords" to true, "toolRecords" to toolRecords)
+            val toolResult = promptRuntime.render(PromptRuntime.CHAT_TOOL_CONTEXT, toolContext)
+            if (toolResult.success) {
+                sections["toolContextSection"] = toolResult.result
+            }
+        }
+
+        // 4. 能力域描述
+        sections["capabilityDescriptions"] = capabilityDescriptions
+        sections["maxSteps"] = maxSteps.toString()
+
+        if (errors.isNotEmpty()) {
+            Log.w(TAG, "Orchestrator system prompt render errors: $errors")
+        }
+
+        val result = promptRuntime.render(ORCHESTRATOR_SYSTEM, sections)
+        if (result.success) {
+            return result.result
+        }
+
+        // 降级 fallback
+        Log.w(TAG, "Orchestrator system template render failed, using fallback")
+        return buildFallbackOrchestratorPrompt(capabilityDescriptions, maxSteps)
+    }
+
+    private fun buildFallbackOrchestratorPrompt(capabilityDescriptions: String, maxSteps: Int): String {
+        return """你是一个任务编排器。你的职责是理解用户需求，将任务分解并委派给子 agent 执行。
+
+## 可用能力域
+$capabilityDescriptions
+
+## 你的行动方式
+每步输出 JSON，支持 spawn_agent / spawn_parallel / finish。
+最多执行 $maxSteps 步。简单问题直接 finish。"""
     }
 }
