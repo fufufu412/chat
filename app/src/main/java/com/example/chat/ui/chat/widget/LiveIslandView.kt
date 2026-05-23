@@ -33,30 +33,9 @@ class LiveIslandView @JvmOverloads constructor(
 
     // 状态
     sealed class State {
-        data class Loading(val toolName: String) : State() {
-            override fun equals(other: Any?): Boolean {
-                if (this === other) return true
-                if (other !is Loading) return false
-                return toolName == other.toolName
-            }
-            override fun hashCode(): Int = toolName.hashCode()
-        }
-        data class Success(val toolName: String) : State() {
-            override fun equals(other: Any?): Boolean {
-                if (this === other) return true
-                if (other !is Success) return false
-                return toolName == other.toolName
-            }
-            override fun hashCode(): Int = toolName.hashCode()
-        }
-        data class Error(val toolName: String) : State() {
-            override fun equals(other: Any?): Boolean {
-                if (this === other) return true
-                if (other !is Error) return false
-                return toolName == other.toolName
-            }
-            override fun hashCode(): Int = toolName.hashCode()
-        }
+        data class Loading(val title: String, val subtitle: String = "") : State()
+        data class Success(val title: String, val subtitle: String = "") : State()
+        data class Error(val title: String, val subtitle: String = "") : State()
         object Hidden : State()
     }
 
@@ -156,9 +135,9 @@ class LiveIslandView @JvmOverloads constructor(
 
         when (state) {
             is State.Hidden -> hide(animate)
-            is State.Loading -> showLoading(state.toolName, animate)
-            is State.Success -> showSuccess(state.toolName, animate)
-            is State.Error -> showError(state.toolName, animate)
+            is State.Loading -> showLoading(state.title, state.subtitle, animate)
+            is State.Success -> showSuccess(state.title, state.subtitle, animate)
+            is State.Error -> showError(state.title, state.subtitle, animate)
         }
     }
 
@@ -192,15 +171,20 @@ class LiveIslandView @JvmOverloads constructor(
         }
     }
 
-    private fun showLoading(toolName: String, animate: Boolean) {
-        android.util.Log.d("LiveIslandView", "showLoading: toolName=$toolName, animate=$animate, currentVisibility=$visibility")
+    private fun showLoading(title: String, subtitle: String, animate: Boolean) {
+        android.util.Log.d("LiveIslandView", "showLoading: title=$title, subtitle=$subtitle")
 
         // 记录 Loading 状态开始时间
         stateStartTime = System.currentTimeMillis()
 
-        // 设置内容 - 显示完整工具名
-        titleView.text = toolName
-        subtitleView.isVisible = false  // 不显示副标题，更简洁
+        // 设置内容
+        titleView.text = title
+        if (subtitle.isNotEmpty()) {
+            subtitleView.text = subtitle
+            subtitleView.isVisible = true
+        } else {
+            subtitleView.isVisible = false
+        }
 
         // 图标设置 - 白色图标
         iconView.setImageResource(R.drawable.ic_tool)
@@ -220,13 +204,18 @@ class LiveIslandView @JvmOverloads constructor(
         animateWidth(expandedWidth)
     }
 
-    private fun showSuccess(toolName: String, animate: Boolean) {
+    private fun showSuccess(title: String, subtitle: String, animate: Boolean) {
         // 停止加载动画
         stopRippleAnimation()
 
-        // 设置内容 - 显示完整工具名
-        titleView.text = toolName
-        subtitleView.isVisible = false
+        // 设置内容
+        titleView.text = title
+        if (subtitle.isNotEmpty()) {
+            subtitleView.text = subtitle
+            subtitleView.isVisible = true
+        } else {
+            subtitleView.isVisible = false
+        }
 
         // 图标设置 - 白色勾选
         iconView.isVisible = true
@@ -247,13 +236,18 @@ class LiveIslandView @JvmOverloads constructor(
         // 不自动隐藏，等待外部调用隐藏或新的工具信息
     }
 
-    private fun showError(toolName: String, animate: Boolean) {
+    private fun showError(title: String, subtitle: String, animate: Boolean) {
         // 停止加载动画
         stopRippleAnimation()
 
-        // 设置内容 - 显示完整工具名
-        titleView.text = toolName
-        subtitleView.isVisible = false
+        // 设置内容
+        titleView.text = title
+        if (subtitle.isNotEmpty()) {
+            subtitleView.text = subtitle
+            subtitleView.isVisible = true
+        } else {
+            subtitleView.isVisible = false
+        }
 
         // 图标设置 - 白色错误图标
         iconView.isVisible = true

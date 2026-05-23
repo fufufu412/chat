@@ -62,6 +62,7 @@ import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.LiveIslandView
+import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import javax.inject.Inject
 
@@ -1057,28 +1058,23 @@ class ChatActivity : AppCompatActivity() {
                 val isLoading = activeTool.isLoading
                 val hasError = activeTool.error != null
                 val hasResult = activeTool.result != null
-
-                android.util.Log.d("ChatActivity", "Tool state: toolName=${activeTool.name}, isLoading=$isLoading, hasError=$hasError, hasResult=$hasResult")
+                val title = ToolDisplayInfo.getTitle(activeTool.name)
+                val subtitle = ToolDisplayInfo.getSubtitle(activeTool.name)
 
                 when {
                     hasError -> {
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Error: ${activeTool.name}")
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Error(activeTool.name)
+                            LiveIslandView.State.Error(title, subtitle)
                         )
                     }
                     hasResult && !isLoading -> {
-                        // 工具执行完成，显示成功状态，但不自动隐藏
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Success: ${activeTool.name}")
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Success(activeTool.name)
+                            LiveIslandView.State.Success(title, subtitle)
                         )
                     }
                     else -> {
-                        // 工具正在执行
-                        android.util.Log.d("ChatActivity", "Setting LiveIsland to Loading: ${activeTool.name}")
                         floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Loading(activeTool.name)
+                            LiveIslandView.State.Loading(title, subtitle)
                         )
                     }
                 }
@@ -1086,7 +1082,7 @@ class ChatActivity : AppCompatActivity() {
             // 等待工具结果但没有工具调用 - 显示处理中
             state.isWaitingForToolResults -> {
                 floatingLiveIslandManager.setState(
-                    LiveIslandView.State.Loading("处理中")
+                    LiveIslandView.State.Loading("正在思考…", "任务编排")
                 )
             }
             // 最终回复完成（不在加载、不在打字、无工具调用）- 隐藏灵动岛
