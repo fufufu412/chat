@@ -47,6 +47,16 @@ class SubAgentPromptBuilder(
             sb.appendLine()
         }
 
+        // 涉及设备操控时，追加设备操控专用指南
+        if (task.toolScope != ToolScope.MCP && isDeviceControlTask(task.prompt)) {
+            val deviceSkill = agentSkillLoader.loadSkill("device_control_agent")
+            if (deviceSkill != null) {
+                sb.appendLine("## 设备操控指南")
+                sb.appendLine(deviceSkill)
+                sb.appendLine()
+            }
+        }
+
         sb.appendLine("## 可用工具")
         if (tools.isEmpty()) {
             sb.appendLine("暂无可用工具")
@@ -79,6 +89,18 @@ class SubAgentPromptBuilder(
 4. finish 的 answer 要包含关键结果数据，因为调用方依赖你的返回值""")
 
         return sb.toString()
+    }
+
+    /**
+     * 判断任务是否涉及设备操控（屏幕交互、应用内操作等）
+     */
+    private fun isDeviceControlTask(prompt: String): Boolean {
+        val keywords = listOf(
+            "屏幕", "搜索框", "点击", "tap", "swipe", "滑动", "输入",
+            "打开", "启动", "搜索", "播放", "导航", "填写", "表单",
+            "按钮", "分析当前", "UI", "界面", "操作", "launchApp"
+        )
+        return keywords.any { prompt.contains(it, ignoreCase = true) }
     }
 
     fun buildUserPrompt(
