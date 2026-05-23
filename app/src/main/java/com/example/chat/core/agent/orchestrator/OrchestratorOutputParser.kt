@@ -44,21 +44,32 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
     }
 
     private fun parseJsonObject(json: JsonObject, originalContent: String): ParsedOutput {
-        val thought = json.get("thought")?.asString ?: originalContent
+        // 兼容大小写 key: thought / Thought
+        val thought = json.get("thought")?.asString
+            ?: json.get("Thought")?.asString
+            ?: originalContent
 
-        // 尝试嵌套格式: {"thought": "...", "action": {"type": "spawn_agent", ...}}
-        val actionObj = try { json.getAsJsonObject("action") } catch (_: Exception) { null }
-
-        if (actionObj != null) {
-            val action = parseActionObject(actionObj, thought)
-            if (action != null) return ParsedOutput(thought, action)
+        // 获取 action 字段（兼容大小写）
+        val actionKey = when {
+            json.has("action") -> "action"
+            json.has("Action") -> "Action"
+            else -> null
         }
 
-        // 兼容扁平格式: {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
-        val actionType = try { json.get("action")?.asString } catch (_: Exception) { null }
-        if (actionType != null) {
-            val action = parseFlatAction(json, actionType, thought)
-            if (action != null) return ParsedOutput(thought, action)
+        if (actionKey != null) {
+            // 尝试嵌套格式: {"thought": "...", "action": {"type": "spawn_agent", ...}}
+            val actionObj = try { json.getAsJsonObject(actionKey) } catch (_: Exception) { null }
+            if (actionObj != null) {
+                val action = parseActionObject(actionObj, thought)
+                if (action != null) return ParsedOutput(thought, action)
+            }
+
+            // 兼容扁平格式: {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
+            val actionType = try { json.get(actionKey)?.asString } catch (_: Exception) { null }
+            if (actionType != null) {
+                val action = parseFlatAction(json, actionType, thought)
+                if (action != null) return ParsedOutput(thought, action)
+            }
         }
 
         return ParsedOutput(thought, null)
@@ -102,21 +113,46 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
     }
 
     /**
-     * 解析扁平格式: {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
+     * 解析扁平格式，兼容两种变体:
+     * - {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
+     * - {"action": "spawn_agent", "params": {"capability": "local", "prompt": "...", "max_steps": 15}}
      */
     private fun parseFlatAction(json: JsonObject, actionType: String, thought: String): AgentAction? {
+        // 兼容 params 嵌套: 如果存在 params 对象，将其字段合并到顶层查找
+        val params = try { json.getAsJsonObject("params") } catch (_: Exception) { null }
+
+        fun getString(vararg keys: String): String? {
+            for (key in keys) {
+                json.get(key)?.asString?.let { return it }
+                params?.get(key)?.asString?.let { return it }
+            }
+            return null
+        }
+
+        fun getInt(key: String, altKey: String? = null, default: Int): Int {
+            json.get(key)?.asInt?.let { return it }
+            params?.get(key)?.asInt?.let { return it }
+            if (altKey != null) {
+                json.get(altKey)?.asInt?.let { return it }
+                params?.get(altKey)?.asInt?.let { return it }
+            }
+            return default
+        }
+
         return when (actionType) {
             "spawn_agent" -> {
-                val prompt = json.get("prompt")?.asString ?: ""
-                val scope = json.get("tool_scope")?.asString
-                    ?: json.get("capability")?.asString
-                    ?: json.get("capacity_domain")?.asString ?: "all"
+                val prompt = getString("prompt", "Prompt") ?: ""
+                val scope = getString(
+                    "tool_scope", "capability", "capacity_domain",
+                    "ToolScope", "Capability", "CapabilityDomain"
+                ) ?: "all"
                 val toolScope = ToolScope.fromString(scope)
-                val maxSteps = json.get("max_steps")?.asInt ?: 10
+                val maxSteps = getInt("max_steps", "MaxSteps", 10)
                 AgentAction.SpawnAgent(prompt, toolScope, maxSteps)
             }
             "spawn_parallel" -> {
                 val agentsArray = json.getAsJsonArray("agents")
+                    ?: params?.getAsJsonArray("agents")
                 val agents = agentsArray?.map { elem ->
                     val obj = elem.asJsonObject
                     val scope = obj.get("tool_scope")?.asString
@@ -131,7 +167,7 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 AgentAction.SpawnParallel(agents)
             }
             "finish" -> {
-                val answer = json.get("answer")?.asString ?: thought
+                val answer = getString("answer", "Answer") ?: thought
                 AgentAction.Finish(answer)
             }
             else -> null
