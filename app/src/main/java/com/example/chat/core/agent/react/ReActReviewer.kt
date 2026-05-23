@@ -37,11 +37,16 @@ class ReActReviewer @Inject constructor() {
 
     fun review(
         thought: String,
-        action: AgentAction.Delegate,
+        action: AgentAction,
         observation: String,
         scratchpad: List<ReActStep>
     ): ReviewDecision {
-        val toolKey = "${action.agent}:${action.tool}"
+        val toolKey = when (action) {
+            is AgentAction.ToolCall -> "tool:${action.tool}"
+            is AgentAction.SpawnAgent -> "spawn:${action.toolScope}"
+            is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
+            is AgentAction.Finish -> "finish"
+        }
 
         // 规则 1: 错误结果
         if (observation.startsWith("错误:") || observation.startsWith("错误：")) {
