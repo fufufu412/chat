@@ -127,8 +127,12 @@ class OrchestratorAgent @Inject constructor(
             when (action) {
                 is AgentAction.SpawnAgent -> {
                     val enrichedPrompt = enrichPromptWithContext(action.prompt, input)
+                    // 如果 scratchpad 中有同 skillId 的前次执行记录，注入续接上下文
+                    val continuationPrompt = injectContinuationContext(
+                        enrichedPrompt, action.skillId, scratchpad
+                    )
                     val task = SubAgentTask(
-                        prompt = enrichedPrompt,
+                        prompt = continuationPrompt,
                         maxSteps = action.maxSteps.coerceAtMost(config.subAgentMaxSteps),
                         timeoutMs = config.subAgentTimeoutMs,
                         skillId = action.skillId,
@@ -269,6 +273,42 @@ class OrchestratorAgent @Inject constructor(
         }
 
         return "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
+    }
+
+    /**
+     * 注入续接上下文：当 scratchpad 中有同 skillId 的前次执行记录时，
+     * 将其执行摘要追加到新 SubAgent 的 prompt，避免新 SubAgent 从头开始。
+     *
+     * 典型场景：设备操控 SubAgent 步数用尽（success=false），编排器决定续接，
+     * 新 SubAgent 需要知道前次已完成的操作和当前屏幕状态。
+     */
+    private fun injectContinuationContext(
+        prompt: String,
+        skillId: String?,
+        scratchpad: List<ReActStep>
+    ): String {
+        if (skillId.isNullOrEmpty() || scratchpad.isEmpty()) return prompt
+
+        // 查找最近一次同 skillId 的 SpawnAgent 结果
+        val previousResult = scratchpad.lastOrNull { step ->
+            val action = step.action
+            action is AgentAction.SpawnAgent
+                    && action.skillId == skillId
+                    && step.observation != null
+        } ?: return prompt
+
+        val observation = previousResult.observation ?: return prompt
+
+        return buildString {
+            append(prompt)
+            appendLine()
+            appendLine()
+            appendLine("## 前次执行记录（同一任务的续接）")
+            appendLine("上一次子代理已执行了以下操作但未完成（步数用尽），你需要基于当前屏幕状态继续，不要重复已完成的操作：")
+            appendLine(observation.take(3000))
+            appendLine()
+            appendLine("**重要**：请先调用感知工具（如 getUITree）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。")
+        }
     }
 
     private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
