@@ -428,6 +428,17 @@ class OrchestratorAgent @Inject constructor(
         return if (str.length > maxLength) str.take(maxLength) + "..." else str
     }
 
+    /** 描述步骤中的动作，用于摘要和压缩输出 */
+    private fun describeAction(step: ReActStep): String {
+        return when (val action = step.action) {
+            is AgentAction.ToolCall -> "${action.tool}()"
+            is AgentAction.SpawnAgent -> "spawn(${action.skillId ?: "auto"})"
+            is AgentAction.SpawnParallel -> "parallel(${action.agents.size})"
+            is AgentAction.Finish -> "finish"
+            null -> "think"
+        }
+    }
+
     private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
         if (scratchpad.isEmpty()) return finishAnswer
         val sb = StringBuilder()
