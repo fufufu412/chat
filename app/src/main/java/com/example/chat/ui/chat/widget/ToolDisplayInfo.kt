@@ -1,11 +1,18 @@
 package com.example.chat.ui.chat.widget
 
+import com.example.chat.core.agent.skill.AgentSkillLoader
+
 /**
  * 工具名 → 友好显示信息映射
  *
  * 为灵动岛提供中文友好的工具描述和分类信息。
  */
 object ToolDisplayInfo {
+
+    /**
+     * 由外部注入的 AgentSkillLoader 引用，用于从 skill 元数据动态获取名称
+     */
+    var skillLoader: AgentSkillLoader? = null
 
     data class DisplayInfo(
         val title: String,      // 友好描述，如 "正在启动应用"
@@ -116,17 +123,16 @@ object ToolDisplayInfo {
     }
 
     /**
-     * skillId → 子智能体名称
+     * skillId → 子智能体名称（从 skill 元数据动态获取）
      */
     private fun skillIdToAgentName(skillId: String?): String {
-        return when (skillId) {
-            "device_control_agent" -> "设备操控智能体"
-            "app_manage_agent" -> "应用管理智能体"
-            "reminder_agent" -> "提醒定时智能体"
-            "info_query_agent" -> "信息获取智能体"
-            "mcp_agent" -> "扩展工具智能体"
-            else -> "子智能体"
+        if (skillId.isNullOrEmpty()) return "子智能体"
+        val entry = skillLoader?.loadSkillEntry(skillId)
+        if (entry != null) {
+            val name = entry.metadata.name
+            return if (name.isNotEmpty()) "${name}智能体" else "子智能体"
         }
+        return "子智能体"
     }
 
     /**
@@ -162,17 +168,16 @@ object ToolDisplayInfo {
     }
 
     /**
-     * 格式化 skillId 为中文标签
+     * 格式化 skillId 为中文标签（从 skill 元数据动态获取）
      */
     private fun formatSkillId(skillId: String?): String {
-        return when (skillId) {
-            "device_control_agent" -> "设备操控"
-            "app_manage_agent" -> "应用管理"
-            "reminder_agent" -> "提醒定时"
-            "info_query_agent" -> "信息获取"
-            "mcp_agent" -> "扩展工具"
-            else -> "任务编排"
+        if (skillId.isNullOrEmpty()) return "任务编排"
+        val entry = skillLoader?.loadSkillEntry(skillId)
+        if (entry != null) {
+            val name = entry.metadata.name
+            return name.ifEmpty { "任务编排" }
         }
+        return "任务编排"
     }
 
     /**

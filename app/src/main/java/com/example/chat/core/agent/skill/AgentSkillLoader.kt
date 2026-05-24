@@ -34,6 +34,30 @@ class AgentSkillLoader @Inject constructor(
 
     private val contentCache = mutableMapOf<String, String>()
     private val entryCache = mutableMapOf<String, SkillEntry>()
+    private val dynamicSkills = java.util.concurrent.ConcurrentHashMap<String, SkillEntry>()
+
+    /**
+     * 注册动态生成的 skill（运行时生成，非 assets 文件）
+     */
+    fun registerDynamic(entry: SkillEntry) {
+        dynamicSkills[entry.metadata.id] = entry
+        entryCache[entry.metadata.id] = entry
+    }
+
+    /**
+     * 注销动态 skill
+     */
+    fun unregisterDynamic(id: String) {
+        dynamicSkills.remove(id)
+        entryCache.remove(id)
+    }
+
+    /**
+     * 清除所有动态 skill
+     */
+    fun clearDynamic() {
+        dynamicSkills.keys.toList().forEach { unregisterDynamic(it) }
+    }
 
     /**
      * 根据 agentId 加载 skill 正文内容（向后兼容）
@@ -64,10 +88,10 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 加载所有 SkillEntry
+     * 加载所有 SkillEntry（静态 assets + 动态注册）
      */
     fun loadAllSkillEntries(): List<SkillEntry> {
-        return try {
+        val staticEntries = try {
             val files = context.assets.list(SKILLS_DIR) ?: emptyArray()
             files.filter { it.endsWith(".md") }
                 .mapNotNull { fileName ->
@@ -78,6 +102,10 @@ class AgentSkillLoader @Inject constructor(
             Log.w(TAG, "Failed to list skills directory: ${e.message}")
             emptyList()
         }
+        // 追加动态 skill（去重：动态 skill 覆盖同 id 的静态 skill）
+        val staticIds = staticEntries.map { it.metadata.id }.toSet()
+        val extraDynamic = dynamicSkills.values.filter { it.metadata.id !in staticIds }
+        return staticEntries + extraDynamic
     }
 
     /**

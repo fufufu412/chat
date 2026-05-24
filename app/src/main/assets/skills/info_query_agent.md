@@ -1,6 +1,6 @@
 ---
 id: info_query_agent
-name: 信息获取指南
+name: 信息获取
 domain: local
 priority: 5
 appendable: true

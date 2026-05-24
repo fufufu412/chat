@@ -1,6 +1,6 @@
 ---
 id: app_manage_agent
-name: 应用管理指南
+name: 应用管理
 domain: local
 priority: 5
 appendable: true

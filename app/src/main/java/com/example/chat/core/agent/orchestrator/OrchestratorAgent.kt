@@ -11,9 +11,10 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.model.TerminateReason
 import com.example.chat.core.agent.model.TerminationDetector
-import com.example.chat.core.agent.react.ContextCompressor
-import com.example.chat.core.agent.react.ReActSummarizer
+import com.example.chat.core.agent.infra.ContextCompressor
+import com.example.chat.core.agent.infra.AgentSummarizer
 import com.example.chat.core.agent.sub.SubAgentSpawner
+import com.example.chat.core.agent.skill.McpSkillGenerator
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
@@ -33,9 +34,10 @@ import javax.inject.Singleton
 class OrchestratorAgent @Inject constructor(
     @ApplicationContext private val context: Context,
     private val planner: OrchestratorPlanner,
-    private val summarizer: ReActSummarizer,
+    private val summarizer: AgentSummarizer,
     private val spawner: SubAgentSpawner,
     private val contextCompressor: ContextCompressor,
+    private val mcpSkillGenerator: McpSkillGenerator,
     private val gson: Gson
 ) : BaseAgent() {
 
@@ -49,6 +51,9 @@ class OrchestratorAgent @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
         agentCallback: AgentCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
+        // 刷新动态 MCP skill，确保与当前服务器状态同步
+        mcpSkillGenerator.refreshMcpSkills()
+
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0

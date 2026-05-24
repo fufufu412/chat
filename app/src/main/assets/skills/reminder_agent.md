@@ -1,6 +1,6 @@
 ---
 id: reminder_agent
-name: 提醒定时指南
+name: 提醒定时
 domain: local
 priority: 5
 appendable: true

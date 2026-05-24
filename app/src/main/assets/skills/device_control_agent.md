@@ -1,6 +1,6 @@
 ---
 id: device_control_agent
-name: 设备操控指南
+name: 设备操控
 domain: local
 priority: 10
 appendable: true

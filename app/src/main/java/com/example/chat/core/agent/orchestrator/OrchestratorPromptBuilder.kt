@@ -3,7 +3,6 @@ package com.example.chat.core.agent.orchestrator
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.skill.AgentSkillLoader
-import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.ReActPromptRuntime
@@ -20,8 +19,7 @@ import javax.inject.Singleton
 @Singleton
 class OrchestratorPromptBuilder @Inject constructor(
     private val reactPromptRuntime: ReActPromptRuntime,
-    private val agentSkillLoader: AgentSkillLoader,
-    private val toolRegistry: ToolRegistry
+    private val agentSkillLoader: AgentSkillLoader
 ) {
     companion object {
         private const val MAX_OBSERVATION_LENGTH = 8000
@@ -79,10 +77,19 @@ class OrchestratorPromptBuilder @Inject constructor(
             }
         }
 
-        // MCP 能力域：按服务器分组的动态摘要
+        // MCP 能力域：从动态生成的 MCP skill 中获取
         sb.appendLine()
-        sb.appendLine("### mcp — 外部MCP服务 (skill_id: `mcp_agent`)")
-        sb.appendLine(toolRegistry.getMcpServerGroupedSummary())
+        sb.appendLine("### mcp — 外部MCP服务")
+        val mcpSkills = agentSkillLoader.findSkills("mcp")
+        if (mcpSkills.isNotEmpty()) {
+            sb.appendLine()
+            for (skill in mcpSkills) {
+                val summary = skill.metadata.capabilitySummary.ifEmpty { skill.metadata.name }
+                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
+            }
+        } else {
+            sb.appendLine("当前无已连接的MCP服务")
+        }
 
         return sb.toString()
     }

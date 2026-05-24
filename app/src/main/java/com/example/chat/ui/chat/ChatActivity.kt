@@ -86,6 +86,9 @@ class ChatActivity : AppCompatActivity() {
     @Inject
     lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
 
+    @Inject
+    lateinit var agentSkillLoader: com.example.chat.core.agent.skill.AgentSkillLoader
+
     private lateinit var adapter: ChatMessageAdapter
 
     // Pending image URIs (not sent yet) - max 5 images
@@ -153,6 +156,9 @@ class ChatActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
+        ToolDisplayInfo.skillLoader = agentSkillLoader
 
         // 初始化悬浮窗管理器
         MCPAppFloatingManager.getInstance().attachToRoot(this)
