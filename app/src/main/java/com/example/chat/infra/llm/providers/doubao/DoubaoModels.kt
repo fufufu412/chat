@@ -1,4 +1,4 @@
-package com.example.chat.infra.llm.providers
+package com.example.chat.infra.llm.providers.doubao
 
 import com.google.gson.annotations.SerializedName
 

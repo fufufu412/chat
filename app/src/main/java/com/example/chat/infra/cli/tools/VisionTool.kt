@@ -4,10 +4,10 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
-import com.example.chat.infra.llm.providers.DoubaoContent
-import com.example.chat.infra.llm.providers.DoubaoInput
-import com.example.chat.infra.llm.providers.DoubaoRequest
-import com.example.chat.infra.llm.providers.DoubaoResponse
+import com.example.chat.infra.llm.providers.doubao.DoubaoContent
+import com.example.chat.infra.llm.providers.doubao.DoubaoInput
+import com.example.chat.infra.llm.providers.doubao.DoubaoRequest
+import com.example.chat.infra.llm.providers.doubao.DoubaoResponse
 import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage

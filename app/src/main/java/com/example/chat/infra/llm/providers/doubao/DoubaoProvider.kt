@@ -1,4 +1,4 @@
-package com.example.chat.infra.llm.providers
+package com.example.chat.infra.llm.providers.doubao
 
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ChatCompletionResponse

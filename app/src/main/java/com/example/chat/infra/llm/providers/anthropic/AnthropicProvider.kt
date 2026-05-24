@@ -1,4 +1,4 @@
-package com.example.chat.infra.llm.providers
+package com.example.chat.infra.llm.providers.anthropic
 
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.role.ModelConfig
