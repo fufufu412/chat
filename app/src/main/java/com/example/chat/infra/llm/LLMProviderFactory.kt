@@ -1,6 +1,12 @@
 package com.example.chat.infra.llm
 
 import com.example.chat.core.role.ModelConfig
+import com.example.chat.infra.llm.providers.AnthropicProvider
+import com.example.chat.infra.llm.providers.DeepSeekProvider
+import com.example.chat.infra.llm.providers.DoubaoProvider
+import com.example.chat.infra.llm.providers.LocalProvider
+import com.example.chat.infra.llm.providers.OpenAIProvider
+import com.example.chat.infra.llm.providers.QwenProvider
 
 /**
  * LLM Provider factory

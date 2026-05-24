@@ -1,4 +1,4 @@
-package com.example.chat.infra.llm
+package com.example.chat.infra.llm.providers
 
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ChatCompletionResponse
@@ -9,8 +9,10 @@ import com.example.chat.core.protocol.ToolCallFunction
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.protocol.Usage
 import com.example.chat.core.role.ModelConfig
+import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.infra.llm.ToolResult
 import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -136,9 +138,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
 
     /**
      * Build Doubao API request format
-     * Note: Doubao /responses API has limited image support. For full vision support,
-     * images should be uploaded to CDN first or use a different model/endpoint.
-     * Here we extract text from multimodal messages and note the image.
      */
     private fun buildDoubaoRequest(request: ChatCompletionRequest): DoubaoRequest {
         val inputContent = mutableListOf<DoubaoContent>()
@@ -168,12 +167,10 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                                 }
                             }
                             "image_url" -> {
-                                // Note that image was sent - Doubao may not fully support vision via /responses
                                 hasImage = true
                             }
                         }
                     }
-                    // If there was an image, add a note about it
                     if (hasImage) {
                         inputContent.add(DoubaoContent(
                             type = "input_text",
@@ -204,7 +201,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
 
     /**
      * Convert OpenAI-style tools to Doubao format
-     * Doubao API expects flat structure: {"type": "function", "name": "...", "description": "...", "parameters": {...}}
      */
     private fun convertToolsToDoubao(tools: List<ToolDefinition>?): List<DoubaoTool>? {
         if (tools.isNullOrEmpty()) {
@@ -249,7 +245,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
 
     /**
      * Build Doubao API request with image upload support
-     * Images are uploaded to get a URL, then that URL is used in the request
      */
     private suspend fun buildDoubaoRequestWithUpload(request: ChatCompletionRequest): DoubaoRequest {
         val inputContent = mutableListOf<DoubaoContent>()
@@ -278,12 +273,9 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                                 }
                             }
                             "image_url" -> {
-                                // For Doubao vision, use input_image with the URL directly
-                                // Doubao supports base64 data URLs in image_url field
                                 block.imageUrl?.url?.let { url ->
                                     android.util.Log.d(tag, "Processing image_url: ${url.take(100)}...")
                                     if (url.startsWith("data:image")) {
-                                        // Base64 data URL - use directly with input_image
                                         android.util.Log.d(tag, "Using base64 data URL directly for vision")
                                         inputContent.add(DoubaoContent(
                                             type = "input_image",
@@ -291,7 +283,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                                             imageUrl = url
                                         ))
                                     } else {
-                                        // Regular URL, use directly
                                         android.util.Log.d(tag, "Using URL directly: $url")
                                         inputContent.add(DoubaoContent(
                                             type = "input_image",
@@ -328,26 +319,21 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     private fun convertToChatCompletionResponse(doubaoResponse: DoubaoResponse, model: String): ChatCompletionResponse {
         android.util.Log.d(tag, "Converting response. Output count: ${doubaoResponse.output?.size}")
 
-        // Find all output items and log their types
         doubaoResponse.output?.forEachIndexed { index, output ->
             android.util.Log.d(tag, "Output[$index]: type=${output.type}, hasContent=${output.content != null}, hasSummary=${output.summary != null}, name=${output.name}, args=${output.arguments?.take(50)}")
         }
 
-        // Doubao returns text in "message" type output with nested content
-        // Output structure: type="message" -> content=[{type="output_text", text="..."}]
         val messageItem = doubaoResponse.output?.filter { it.type == "message" && it.content != null }?.firstOrNull()
         android.util.Log.d(tag, "Found message item: ${messageItem != null}")
 
         var outputText = ""
         if (messageItem?.content != null && messageItem.content.isNotEmpty()) {
-            // Content is a list of DoubaoOutputContent, look for type="output_text" with text
             val textContent = messageItem.content.filter { it.type == "output_text" }.firstOrNull()
             outputText = textContent?.text ?: ""
         }
 
         android.util.Log.d(tag, "Extracted outputText length: ${outputText.length}")
 
-        // Check for function_call outputs (tool calls)
         val functionCalls = doubaoResponse.output?.filter { it.type == "function_call" && it.name != null }
         android.util.Log.d(tag, "Found function calls: ${functionCalls?.size ?: 0}")
 
@@ -385,10 +371,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
         )
     }
 
-    /**
-     * Send image to LLM for analysis (used for screenshot tools, etc.)
-     * This starts a new request with the image as user message content
-     */
     override suspend fun completeWithImage(
         imageBase64: String,
         prompt: String,
@@ -401,7 +383,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 android.util.Log.d(tag, "Image Base64 length: ${imageBase64.length}")
                 android.util.Log.d(tag, "Prompt: $prompt")
 
-                // Build request with image as user message
                 val inputContent = listOf(
                     DoubaoContent(
                         type = "input_image",
@@ -467,14 +448,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
         }
     }
 
-    /**
-     * Send tool execution results back to Doubao LLM and get final response
-     * This is the second round-trip for tool calling flow:
-     * 1. LLM returns function_call
-     * 2. We execute the tool
-     * 3. We call this method with tool results
-     * 4. LLM returns final text response
-     */
     override suspend fun completeWithToolResults(
         previousResponseId: String,
         toolResults: List<ToolResult>,
@@ -501,24 +474,19 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                 }
                 android.util.Log.d(tag, "============================================================")
 
-                // Build tool result request - support both text and image results
                 val toolInputs = mutableListOf<DoubaoToolResultInput>()
 
                 for (result in toolResults) {
-                    // 如果有图片数据，添加 input_image
                     if (result.imageBase64 != null) {
-                        // 先添加文本说明
                         toolInputs.add(DoubaoToolResultInput(
                             type = "input_text",
                             text = result.output
                         ))
-                        // 再添加图片
                         toolInputs.add(DoubaoToolResultInput(
                             type = "input_image",
                             imageUrl = "data:image/jpeg;base64,${result.imageBase64}"
                         ))
                     } else {
-                        // 普通文本结果
                         toolInputs.add(DoubaoToolResultInput(
                             type = "function_call_output",
                             callId = result.callId,
@@ -527,9 +495,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     }
                 }
 
-                // Ensure input is not empty - add a placeholder text input if needed
                 val finalInput = if (toolInputs.isEmpty()) {
-                    // Doubao API requires input to not be empty, add a placeholder
                     listOf(DoubaoToolResultInput(
                         type = "function_call_output",
                         callId = "placeholder",
@@ -539,7 +505,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
                     toolInputs
                 }
 
-                // Convert tools to Doubao format if provided
                 val doubaoTools = if (tools.isNullOrEmpty()) {
                     null
                 } else {
@@ -581,7 +546,6 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
 
                 android.util.Log.d(tag, "Raw Response: $responseBody")
 
-                // Parse Doubao response and convert to standard format
                 val doubaoResponse = gson.fromJson(responseBody, DoubaoResponse::class.java)
                 android.util.Log.d(tag, "Parsed DoubaoResponse: $doubaoResponse")
                 val completionResponse = convertToChatCompletionResponse(doubaoResponse, model)
@@ -593,137 +557,3 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
         }
     }
 }
-
-// ============================================================
-// Doubao 专属数据类
-// ============================================================
-
-/**
- * Doubao API request format
- */
-data class DoubaoRequest(
-    val model: String,
-    val input: List<DoubaoInput>,
-    @SerializedName("stream") val stream: Boolean = false,
-    val preprocessConfigs: DoubaoPreprocessConfigs? = null,
-    val tools: List<DoubaoTool>? = null
-)
-
-/**
- * Doubao request for sending tool results back to LLM (follow-up request)
- */
-data class DoubaoToolResultRequest(
-    val model: String,
-    @SerializedName("previous_response_id")
-    val previousResponseId: String,
-    val input: List<DoubaoToolResultInput>,
-    val tools: List<DoubaoTool>? = null
-)
-
-data class DoubaoToolResultInput(
-    val type: String = "function_call_output",
-    @SerializedName("call_id")
-    val callId: String? = null,
-    val output: String? = null,
-    val text: String? = null,  // 用于 input_text 类型
-    @SerializedName("image_url")
-    val imageUrl: String? = null  // 用于 input_image 类型
-)
-
-/**
- * Doubao tool definition for function calling
- * Flat structure matching Doubao API format:
- * {"type": "function", "name": "...", "description": "...", "parameters": {...}}
- */
-data class DoubaoTool(
-    val type: String = "function",
-    val name: String,
-    val description: String,
-    val parameters: DoubaoParameters
-)
-
-data class DoubaoParameters(
-    val type: String = "object",
-    val properties: Map<String, DoubaoProperty>
-)
-
-data class DoubaoProperty(
-    val type: String,
-    val description: String? = null
-)
-
-data class DoubaoInput(
-    val role: String,
-    val content: List<DoubaoContent>
-)
-
-data class DoubaoContent(
-    val type: String,
-    val text: String? = null,
-    @SerializedName("image_url")
-    val imageUrl: String? = null,
-    @SerializedName("file_id")
-    val fileId: String? = null,
-)
-
-/**
- * Doubao API response format
- */
-data class DoubaoResponse(
-    val id: String?,
-    val model: String?,
-    val output: List<DoubaoOutput>?,
-    val usage: DoubaoUsage?
-)
-
-data class DoubaoOutput(
-    val id: String?,
-    val type: String?,  // "reasoning", "message", or "function_call"
-    val content: List<DoubaoOutputContent>?,
-    val summary: List<DoubaoSummaryContent>?,
-    // Function call fields (when type="function_call")
-    val name: String?,
-    val arguments: String?,
-    @SerializedName("call_id")
-    val callId: String?,
-    val status: String?
-)
-
-data class DoubaoOutputContent(
-    val type: String?,
-    val text: String?
-)
-
-data class DoubaoSummaryContent(
-    val type: String?,
-    val text: String?
-)
-
-data class DoubaoUsage(
-    val outputTokens: Int?,
-    val inputTokens: Int?
-)
-
-/**
- * Doubao File Upload Response
- */
-data class DoubaoFileResponse(
-    val id: String?,
-    val `object`: String?,
-    val bytes: Int?,
-    val createdAt: Long?,
-    val expireAt: Long?,
-    val fileName: String?,
-    val mimeType: String?,
-    val purpose: String?,
-    val status: String?,
-    val preprocessConfigs: DoubaoPreprocessConfigs?
-)
-
-data class DoubaoPreprocessConfigs(
-    val video: DoubaoVideoConfig?
-)
-
-data class DoubaoVideoConfig(
-    val fps: Double?
-)

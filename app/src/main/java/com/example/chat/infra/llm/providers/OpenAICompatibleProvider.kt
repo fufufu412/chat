@@ -1,7 +1,10 @@
-package com.example.chat.infra.llm
+package com.example.chat.infra.llm.providers
 
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.role.ModelConfig
+import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.DefaultLLMConnector
+import com.example.chat.infra.llm.LLMConnector
 import com.google.gson.Gson
 
 /**

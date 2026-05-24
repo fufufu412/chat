@@ -1,4 +1,4 @@
-package com.example.chat.infra.llm
+package com.example.chat.infra.llm.providers
 
 import com.example.chat.core.role.ModelConfig
 
