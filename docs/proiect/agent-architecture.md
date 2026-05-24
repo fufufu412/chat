@@ -164,18 +164,23 @@ enrichPromptWithContext(prompt, input)
 
 ### 3.4 子代理续接机制
 
-当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。`injectContinuationContext()` 自动检测此场景并注入前次执行摘要：
+当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。编排器通过 `subAgentStepsCache` 缓存子代理的完整执行步骤（按 skillId），`injectContinuationContext()` 自动检测此场景并注入分层压缩后的前次执行记录：
 
 ```
-injectContinuationContext(prompt, skillId, scratchpad)
-    ├─ 检查 scratchpad 中是否有同 skillId 的 SpawnAgent 结果
-    ├─ 找到 → 将前次 observation（截断 3000 字符）追加到 prompt
-    │   ├─ "## 前次执行记录（同一任务的续接）"
-    │   └─ 提示子代理先感知当前状态，不要重复已完成操作
+subAgentStepsCache: Map<skillId, List<ReActStep>>  ← SpawnAgent 完成后缓存
+
+injectContinuationContext(prompt, skillId, stepsCache)
+    ├─ 从 stepsCache 查找同 skillId 的前次执行步骤
+    ├─ 找到 → compressStepsForContinuation() 分层压缩
+    │   ├─ ≤3 步：全部保留（observation 限 1000 字符）
+    │   ├─ 4~6 步：早期精简（thought 80字 + obs 200字），最近 2 步完整
+    │   └─ >6 步：最早动作链摘要（S1:tool()→S2:tool()→...）
+    │          + 中间 2 步精简 + 最近 2 步完整
+    │   错误步骤保留更多 observation（400 字符 vs 200）
     └─ 未找到 → 返回原始 prompt（首次执行）
 ```
 
-典型场景：设备操控子代理在 10 步内未完成复杂 UI 操作，编排器续接时新子代理能看到前次已执行的步骤，从当前屏幕状态继续而非从头开始。
+典型场景：设备操控子代理在 10 步内未完成复杂 UI 操作，编排器续接时新子代理能看到完整操作链（如 `S1:launchApp()→S2:getUITree()→S3:tap()→...`），结合最近步骤的详细结果，从当前屏幕状态继续而非从头开始。
 
 ---
 
