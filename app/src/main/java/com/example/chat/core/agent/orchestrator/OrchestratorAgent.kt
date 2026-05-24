@@ -125,7 +125,8 @@ class OrchestratorAgent @Inject constructor(
                         prompt = enrichedPrompt,
                         maxSteps = action.maxSteps.coerceAtMost(config.subAgentMaxSteps),
                         timeoutMs = config.subAgentTimeoutMs,
-                        skillId = action.skillId
+                        skillId = action.skillId,
+                        sessionId = input.sessionId
                     )
 
                     // 通知灵动岛：子智能体任务开始
@@ -159,7 +160,8 @@ class OrchestratorAgent @Inject constructor(
                             prompt = enrichPromptWithContext(spawnAction.prompt, input),
                             maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
                             timeoutMs = config.subAgentTimeoutMs,
-                            skillId = spawnAction.skillId
+                            skillId = spawnAction.skillId,
+                            sessionId = input.sessionId
                         )
                     }
 
@@ -176,9 +178,17 @@ class OrchestratorAgent @Inject constructor(
                         allToolCalls.addAll(result.toolCalls)
                     }
 
-                    val observation = results.mapIndexed { index, result ->
-                        "[子agent ${index + 1}] ${result.summary}"
-                    }.joinToString("\n")
+                    val observation = buildString {
+                        val successCount = results.count { it.success }
+                        val failCount = results.size - successCount
+                        if (failCount > 0) {
+                            appendLine("[并行结果] $successCount/${results.size} 成功，$failCount 失败")
+                        }
+                        results.forEachIndexed { index, result ->
+                            val status = if (result.success) "✓" else "✗"
+                            appendLine("[$status 子agent ${index + 1}] ${result.summary}")
+                        }
+                    }.trimEnd()
 
                     // 通知灵动岛：并行任务完成
                     val allSuccess = results.all { it.success }

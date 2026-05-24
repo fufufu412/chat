@@ -6,6 +6,7 @@ import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.core.agent.skill.SkillMetadata
+import android.util.Log
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
 
@@ -14,6 +15,7 @@ class SubAgentPromptBuilder(
     private val agentSkillLoader: AgentSkillLoader
 ) {
     companion object {
+        private const val TAG = "SubAgentPromptBuilder"
         private const val MAX_OBSERVATION_LENGTH = 8000
         private val DEVICE_CONTROL_TOOLS = setOf("captureScreen", "getUITree", "analyzeScreenshot", "tap", "longPress", "swipe")
     }
@@ -55,7 +57,19 @@ class SubAgentPromptBuilder(
 
         // 如果 skill 声明了 toolNames，则只注入这些工具；否则注入全部
         val filteredTools = if (requiredToolNames.isNotEmpty()) {
-            tools.filter { it.function.name in requiredToolNames }
+            val filtered = tools.filter { it.function.name in requiredToolNames }
+            // 校验：检查 skill 声明的工具是否都存在于工具池中
+            val availableNames = tools.map { it.function.name }.toSet()
+            val missing = requiredToolNames - availableNames
+            if (missing.isNotEmpty()) {
+                Log.w(TAG, "Skill 声明的工具不存在于工具池: $missing（skillId=${task.skillId}）")
+            }
+            if (filtered.isEmpty() && requiredToolNames.isNotEmpty()) {
+                Log.e(TAG, "工具过滤后为空！skill 声明了 ${requiredToolNames.size} 个工具但全部不匹配，回退到全量工具")
+                tools
+            } else {
+                filtered
+            }
         } else {
             tools
         }
@@ -113,7 +127,9 @@ answer: 完成情况的简洁总结
 
         // 回退：从所有 skill 中按关键词匹配（兼容未传 skillId 的场景）
         val allSkills = agentSkillLoader.loadAllSkillEntries()
-        val matched = allSkills.filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
+        val matched = allSkills
+            .filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
+            .sortedByDescending { it.metadata.priority }
 
         return matched.ifEmpty { emptyList() }
     }

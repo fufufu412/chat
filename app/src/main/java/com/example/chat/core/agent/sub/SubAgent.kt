@@ -86,7 +86,7 @@ class SubAgent(
 
                 val timeoutMs = toolExecutor.getTimeoutMs(action.tool)
                 val observation = withTimeoutOrNull(timeoutMs) {
-                    val result = toolExecutor.execute(action.tool, action.args)
+                    val result = toolExecutor.execute(action.tool, action.args, task.sessionId)
                     val isSuccess = !result.text.startsWith("错误:")
                     allToolCalls.add(ResponseToolCall(
                         id = UUID.randomUUID().toString(),
@@ -117,7 +117,7 @@ class SubAgent(
                         Log.d(TAG, "SubAgent Retry: ${decision.reason}")
                         toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
                         val retryObservation = withTimeoutOrNull(timeoutMs) {
-                            val result = toolExecutor.execute(action.tool, action.args)
+                            val result = toolExecutor.execute(action.tool, action.args, task.sessionId)
                             val isSuccess = !result.text.startsWith("错误:")
                             allToolCalls.add(ResponseToolCall(
                                 id = UUID.randomUUID().toString(),

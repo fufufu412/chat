@@ -27,9 +27,15 @@ class ToolExecutor @Inject constructor(
 
     private val deviceMutex = Mutex()
 
-    private val deviceExclusiveTools = setOf(
-        "captureScreen", "getUITree", "analyzeScreenshot", "tap", "longPress",
-        "inputText", "swipe", "pressBack", "pressHome"
+    // 会修改设备状态的工具（需要排他锁）
+    private val deviceWriteTools = setOf(
+        "tap", "longPress", "inputText", "swipe",
+        "pressBack", "pressHome"
+    )
+
+    // 只读设备工具（无需互斥，可以并发读取）
+    private val deviceReadTools = setOf(
+        "captureScreen", "getUITree", "analyzeScreenshot"
     )
 
     suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
@@ -44,7 +50,9 @@ class ToolExecutor @Inject constructor(
                 ToolExecuteResult(text)
             }
 
-            if (toolName in deviceExclusiveTools) {
+            // 写操作互斥（tap/swipe/输入等会修改设备状态）
+            // 读操作（截屏/UI树/分析）不加锁，允许并发
+            if (toolName in deviceWriteTools) {
                 deviceMutex.withLock { block() }
             } else {
                 block()
@@ -73,10 +81,10 @@ class ToolExecutor @Inject constructor(
         }
     }
 
-    suspend fun execute(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
+    suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String = "default"): ToolExecuteResult {
         // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
-        if (!circuitBreaker.canCall(toolName)) {
-            Log.w(TAG, "工具 $toolName 已熔断，跳过调用")
+        if (!circuitBreaker.canCall(sessionId, toolName)) {
+            Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
             return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式")
         }
 
@@ -88,9 +96,9 @@ class ToolExecutor @Inject constructor(
 
         // 记录成功/失败到熔断器
         if (result.text.startsWith("错误:") || result.text.startsWith("错误：")) {
-            circuitBreaker.recordFailure(toolName)
+            circuitBreaker.recordFailure(sessionId, toolName)
         } else {
-            circuitBreaker.recordSuccess(toolName)
+            circuitBreaker.recordSuccess(sessionId, toolName)
         }
 
         return result

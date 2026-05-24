@@ -24,6 +24,8 @@ class OrchestratorPlanner @Inject constructor(
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
+        private const val MAX_RETRIES = 2
+        private const val RETRY_DELAY_MS = 1000L
     }
 
     suspend fun plan(
@@ -46,9 +48,19 @@ class OrchestratorPlanner @Inject constructor(
             stepIndex = stepIndex
         )
 
-        val llmResult = llmCaller.call(systemPrompt, userPrompt)
+        // 带重试的 LLM 调用
+        var llmResult: ReActLLMCaller.LLMResult? = null
+        for (attempt in 0..MAX_RETRIES) {
+            llmResult = llmCaller.call(systemPrompt, userPrompt)
+            if (llmResult != null) break
+            if (attempt < MAX_RETRIES) {
+                Log.w(TAG, "LLM 调用失败，第 ${attempt + 1} 次重试...")
+                kotlinx.coroutines.delay(RETRY_DELAY_MS)
+            }
+        }
+
         if (llmResult == null) {
-            Log.e(TAG, "LLM 调用失败")
+            Log.e(TAG, "LLM 调用失败（已重试 $MAX_RETRIES 次）")
             return@withContext PlanResult(
                 thought = "抱歉，处理时遇到问题",
                 action = null,
