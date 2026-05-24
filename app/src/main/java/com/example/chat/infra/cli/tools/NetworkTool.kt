@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import com.example.chat.annotations.Tool
 
 /**
  * 网络相关工具类
  */
+@Tool(name = "NetworkTool", category = "网络信息")
 class NetworkTool(private val context: Context) {
 
     /**

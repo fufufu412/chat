@@ -8,6 +8,7 @@ import com.example.chat.core.agent.model.ReviewDecision
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.infra.ContextCompressor
+import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.response.ResponseGenerator
@@ -81,6 +82,20 @@ class SubAgent(
 
             // 3. Execute tool_call
             if (action is AgentAction.ToolCall) {
+                // 拦截参数解析错误：避免用错误参数真正调用工具
+                val argsError = action.args[MarkdownActionParser.ARGS_PARSE_ERROR_KEY] as? String
+                if (argsError != null) {
+                    Log.w(TAG, "参数解析错误，跳过工具调用: ${action.tool}, $argsError")
+                    val errorObs = "错误: $argsError。请使用合法 JSON 格式，例如 {\"x\": 100, \"y\": 200}"
+                    toolExecutionCallback?.onToolStart(action.tool, "{}")
+                    toolExecutionCallback?.onToolResult(action.tool, errorObs, true)
+                    val step = ReActStep(stepIndex, planResult.thought, action, errorObs,
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                    continue
+                }
+
                 callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
                 toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
 
@@ -188,7 +203,8 @@ class SubAgent(
                 ReviewDecision.Replan("工具执行失败: $observation")
             }
         }
-        if (observation.isBlank() || observation.length < 5) {
+        // 空结果检查：仅 isBlank 判定，不使用长度阈值（避免误判合法短回复如"成功"）
+        if (observation.isBlank()) {
             return ReviewDecision.Replan("工具返回空结果，请换用其他方式")
         }
         // 中英文双语匹配：授权 / 超时

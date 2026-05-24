@@ -5,7 +5,9 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
 import com.example.chat.core.role.ModelConfig
-import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
+import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -17,6 +19,7 @@ import java.io.File
  * 视觉理解工具类
  * 通过视觉模型分析截图内容，使用 LLMConnector 抽象层支持多 provider
  */
+@Tool(name = "VisionTool", category = "屏幕感知")
 class VisionTool(
     private val context: Context,
     private val preferencesStorage: PreferencesStorage,
@@ -37,9 +40,10 @@ class VisionTool(
      * @param question 要询问关于图片的问题
      * @return 视觉分析结果
      */
+    @ToolMethod(title = "视觉分析截图", description = "使用视觉模型分析截图内容，回答关于图片的问题")
     suspend fun analyzeScreenshot(
-        @ToolParam("imagePath") imagePath: String?,
-        @ToolParam("question") question: String?
+        @ToolParam("imagePath", description = "截图文件路径，来自 captureScreen 的返回值") imagePath: String?,
+        @ToolParam("question", description = "关于图片内容的问题") question: String?
     ): String = withContext(Dispatchers.IO) {
         try {
             Log.i(TAG, "开始视觉分析截图: $imagePath")

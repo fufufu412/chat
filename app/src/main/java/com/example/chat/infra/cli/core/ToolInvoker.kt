@@ -8,7 +8,7 @@ import com.example.chat.infra.cli.anno.DANGEROUS_METHODS
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.RUNTIME_PERMISSION_METHODS
-import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.core.cache.CacheStats
 import com.example.chat.infra.cli.core.cache.MethodCacheRegistry
 import com.example.chat.infra.cli.core.cache.MethodInfo

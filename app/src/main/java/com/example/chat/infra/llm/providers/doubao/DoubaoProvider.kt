@@ -11,15 +11,14 @@ import com.example.chat.core.protocol.Usage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.infra.llm.SharedHttpClient
 import com.example.chat.infra.llm.ToolResult
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 /**
  * Doubao Provider (ByteDance Volcano Engine / Ark)
@@ -30,13 +29,8 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     private val gson = Gson()
     private val tag = "DoubaoProvider"
 
-    // 共享 OkHttpClient：复用连接池 + 自动重试
-    private val sharedClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)  // 增大 writeTimeout，15MB 请求体需要更长时间
-        .retryOnConnectionFailure(true)  // 自动重试连接失败（包括 Software caused connection abort）
-        .build()
+    // 使用全局共享的 OkHttpClient，复用连接池
+    private val sharedClient = SharedHttpClient.instance
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return withContext(Dispatchers.IO) {

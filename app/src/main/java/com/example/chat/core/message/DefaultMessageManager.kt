@@ -197,59 +197,35 @@ class DefaultMessageManager @Inject constructor(
 
     /**
      * 将文本按句子分割
-     * 分隔符：。！？……；：,.!?:
-     * 【】和（）成对出现，不会单独分割
-     * 注意：逗号（，）和顿号（、）不作为分隔符
+     * 仅对 。！？ 和省略号（…、...）进行分句
      */
     override fun splitIntoSentences(text: String): List<String> {
         if (text.isBlank()) return emptyList()
 
         val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？', '；', '：', '!', '?', ':', '\n')
+        val singleDelimiters = setOf('。', '！', '？')
         val chineseEllipsis = '…'
-        val bracketPairs = mapOf('【' to '】', '（' to '）')
         val sb = StringBuilder()
         var i = 0
 
         while (i < text.length) {
             val char = text[i]
 
-            // 处理英文省略号 ... - 不分句，直接追加到当前句子
+            // 处理英文省略号 ... - 作为分句符
             if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
-                sb.append(char)
-                sb.append(char)
-                sb.append(char)
-                i += 3
-                continue
-            }
-
-            // 检查是否是成对括号的开头
-            if (char in bracketPairs.keys) {
-                sb.append(char)
-                val closingBracket = bracketPairs[char]!!
-                i++
-                // 收集到对应的闭括号
-                while (i < text.length) {
-                    val c = text[i]
-                    sb.append(c)
-                    if (c == closingBracket) {
-                        break
-                    }
-                    i++
-                }
-                // 把括号对作为一句
+                sb.append("...")
                 val sentence = sb.toString().trim()
                 if (sentence.isNotEmpty()) {
                     sentences.add(sentence)
                 }
                 sb.clear()
-                i++
+                i += 3
                 continue
             }
 
             sb.append(char)
 
-            // 检查是否是单字符分隔符（不包括逗号和顿号）
+            // 检查是否是分隔符：。！？ 或中文省略号 …
             if (char in singleDelimiters || char == chineseEllipsis) {
                 val sentence = sb.toString().trim()
                 if (sentence.isNotEmpty()) {

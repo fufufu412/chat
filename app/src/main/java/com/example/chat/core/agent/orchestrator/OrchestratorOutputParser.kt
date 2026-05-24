@@ -42,10 +42,17 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
 
     private fun parseMarkdown(content: String): ParsedOutput? {
         val (thought, actionSection) = MarkdownActionParser.extractSections(content)
-        if (actionSection == null) return null
+        if (actionSection == null) {
+            Log.w(TAG, "Markdown 解析失败: 未找到 ## Action 段, content=${content.take(200)}")
+            return null
+        }
 
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
-        val type = kv["type"] ?: return null
+        val type = kv["type"]
+        if (type == null) {
+            Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}")
+            return null
+        }
 
         // 提取置信度：从 Action 区的 confidence 字段或从 Thought 中匹配
         val confidence = kv["confidence"]?.toFloatOrNull()
@@ -105,19 +112,22 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         try {
             val json = gson.fromJson(jsonStr, JsonObject::class.java)
             return parseJsonObject(json, content)
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.d(TAG, "JSON 首次解析失败: ${e.message}")
+        }
 
         try {
             val repaired = repairJsonQuotes(jsonStr)
             val json = gson.fromJson(repaired, JsonObject::class.java)
             return parseJsonObject(json, content)
         } catch (e: Exception) {
-            Log.w(TAG, "JSON 解析失败: ${e.message}")
+            Log.w(TAG, "JSON 修复后仍解析失败: ${e.message}")
         }
 
+        Log.e(TAG, "输出解析全部失败，降级为 Finish。content=${content.take(300)}")
         val naturalText = content.substringBefore("{").trim()
         val fallbackAnswer = if (naturalText.length > 10) naturalText else "抱歉，我需要重新思考一下"
-        return ParsedOutput(thought = fallbackAnswer, action = AgentAction.Finish(fallbackAnswer))
+        return ParsedOutput(thought = "[解析失败] $fallbackAnswer", action = AgentAction.Finish(fallbackAnswer))
     }
 
     private fun parseJsonObject(json: JsonObject, originalContent: String): ParsedOutput {

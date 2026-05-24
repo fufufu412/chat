@@ -1,6 +1,7 @@
 package com.example.chat.infra.cli.core.registry
 
 import android.content.Context
+import com.example.chat.infra.cli.tools.AccessibilityTool
 import com.example.chat.infra.cli.tools.DeviceTool
 import com.example.chat.infra.cli.tools.SystemTool
 import com.example.chat.infra.cli.tools.NetworkTool
@@ -8,7 +9,6 @@ import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.NewsTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
-import com.example.chat.infra.cli.tools.UITreeTool
 import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
 import com.example.chat.infra.cli.tools.ShellTool
@@ -49,10 +49,10 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("ScheduleTool", ScheduleTool(context))
         register("NewsTool", NewsTool(context))
         register("ScreenshotTool", ScreenshotTool(context))
-        register("UITreeTool", UITreeTool(context))
         register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context)))
         register("LocationTool", LocationTool(context))
         register("ShellTool", ShellTool(context))
+        register("AccessibilityTool", AccessibilityTool(context))
     }
 
     /**

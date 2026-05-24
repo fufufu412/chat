@@ -1,13 +1,20 @@
 package com.example.chat.infra.service.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 class UITreeAccessibilityService : AccessibilityService() {
 
@@ -28,6 +35,14 @@ class UITreeAccessibilityService : AccessibilityService() {
     private var lastCacheTime: Long = 0
     private val CACHE_TTL = 500L // 500ms 缓存有效期
 
+    // 缓存失效节流：200ms 内只响应一次 CONTENT_CHANGED
+    private var lastInvalidateTime: Long = 0
+    private val INVALIDATE_DEBOUNCE = 200L
+
+    // 从事件中缓存 activityName，避免每次 getWindows() IPC 调用
+    @Volatile
+    private var cachedActivityName: String = ""
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -35,12 +50,21 @@ class UITreeAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 监听 UI 变化，清除缓存
         event?.let {
             when (it.eventType) {
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                    // 窗口切换：立即清缓存，并更新 activityName
                     cachedUITree = null
+                    cachedActivityName = it.text?.firstOrNull()?.toString()
+                        ?: it.className?.toString() ?: ""
+                }
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                    // 内容变化：节流，200ms 内只清一次
+                    val now = System.currentTimeMillis()
+                    if (now - lastInvalidateTime >= INVALIDATE_DEBOUNCE) {
+                        cachedUITree = null
+                        lastInvalidateTime = now
+                    }
                 }
             }
         }
@@ -88,7 +112,7 @@ class UITreeAccessibilityService : AccessibilityService() {
             val screenBounds = Rect(0, 0, screenSize.x, screenSize.y)
 
             val elements = mutableListOf<UIElement>()
-            val seenBounds = mutableSetOf<String>()
+            val boundsIndexMap = HashMap<String, Int>(MAX_ELEMENTS) // boundsKey → elements 中的索引
             var indexCounter = 0
 
             fun parseNode(node: AccessibilityNodeInfo, depth: Int) {
@@ -134,39 +158,34 @@ class UITreeAccessibilityService : AccessibilityService() {
                 if (hasText || hasDesc || isInteractive) {
                     // 同坐标去重：保留文本最丰富的元素
                     val boundsKey = "${bounds.left},${bounds.top},${bounds.right},${bounds.bottom}"
-                    if (boundsKey in seenBounds) {
-                        val existing = elements.find {
-                            it.bounds.left == bounds.left && it.bounds.top == bounds.top &&
-                                    it.bounds.right == bounds.right && it.bounds.bottom == bounds.bottom
-                        }
-                        if (existing != null) {
-                            val existingInfo = (existing.displayText.length) +
-                                    (if (existing.isInteractive) 10 else 0)
-                            val newInfo = ((filteredText?.length ?: 0) + (filteredDesc?.length ?: 0)) +
-                                    (if (isInteractive) 10 else 0)
-                            if (newInfo > existingInfo) {
-                                val idx = elements.indexOf(existing)
-                                elements[idx] = UIElement(
-                                    index = existing.index,
-                                    className = className,
-                                    text = filteredText ?: existing.text,
-                                    contentDescription = filteredDesc ?: existing.contentDescription,
-                                    resourceId = node.viewIdResourceName ?: existing.resourceId,
-                                    bounds = bounds,
-                                    isClickable = node.isClickable || existing.isClickable,
-                                    isLongClickable = node.isLongClickable || existing.isLongClickable,
-                                    isScrollable = node.isScrollable || existing.isScrollable,
-                                    isEditable = node.isEditable || existing.isEditable,
-                                    isCheckable = node.isCheckable || existing.isCheckable,
-                                    isChecked = node.isChecked || existing.isChecked,
-                                    isFocused = node.isFocused || existing.isFocused,
-                                    isEnabled = existing.isEnabled,
-                                    depth = existing.depth
-                                )
-                            }
+                    val existingIdx = boundsIndexMap[boundsKey]
+                    if (existingIdx != null) {
+                        val existing = elements[existingIdx]
+                        val existingInfo = (existing.displayText.length) +
+                                (if (existing.isInteractive) 10 else 0)
+                        val newInfo = ((filteredText?.length ?: 0) + (filteredDesc?.length ?: 0)) +
+                                (if (isInteractive) 10 else 0)
+                        if (newInfo > existingInfo) {
+                            elements[existingIdx] = UIElement(
+                                index = existing.index,
+                                className = className,
+                                text = filteredText ?: existing.text,
+                                contentDescription = filteredDesc ?: existing.contentDescription,
+                                resourceId = node.viewIdResourceName ?: existing.resourceId,
+                                bounds = bounds,
+                                isClickable = node.isClickable || existing.isClickable,
+                                isLongClickable = node.isLongClickable || existing.isLongClickable,
+                                isScrollable = node.isScrollable || existing.isScrollable,
+                                isEditable = node.isEditable || existing.isEditable,
+                                isCheckable = node.isCheckable || existing.isCheckable,
+                                isChecked = node.isChecked || existing.isChecked,
+                                isFocused = node.isFocused || existing.isFocused,
+                                isEnabled = existing.isEnabled,
+                                depth = existing.depth
+                            )
                         }
                     } else {
-                        seenBounds.add(boundsKey)
+                        boundsIndexMap[boundsKey] = elements.size
                         elements.add(
                             UIElement(
                                 index = indexCounter++,
@@ -202,22 +221,16 @@ class UITreeAccessibilityService : AccessibilityService() {
 
             parseNode(rootNode, 0)
 
-            // 按 Y 坐标排序，让顶部元素（如搜索栏）排在前面，并重新分配索引
+            // 按 Y 坐标排序，让顶部元素（如搜索栏）排在前面，并原地重写索引
             elements.sortWith(compareBy({ it.bounds.top }, { it.bounds.left }))
-            val sortedElements = elements.mapIndexed { idx, elem ->
-                elem.copy(index = idx)
-            }
-
-            val activityName = try {
-                windows.firstOrNull { it.isActive }?.title?.toString() ?: ""
-            } catch (e: Exception) {
-                ""
+            for (i in elements.indices) {
+                elements[i].index = i
             }
 
             val uiTree = UITree(
-                elements = sortedElements,
+                elements = elements,
                 packageName = currentPackage,
-                activityName = activityName
+                activityName = cachedActivityName
             )
 
             cachedUITree = uiTree
@@ -234,23 +247,33 @@ class UITreeAccessibilityService : AccessibilityService() {
         }
     }
 
+    // 预生成缩进字符串，按 depth 索引取用，避免每次 repeat 分配
+    private val indentCache = Array(32) { "  ".repeat(it) }
+    private fun getIndent(depth: Int): String =
+        if (depth < indentCache.size) indentCache[depth] else "  ".repeat(depth)
+
     /**
      * 将 AccessibilityNodeInfo 递归序列化为 XML 字符串（调试用）
      */
     @Suppress("DEPRECATION")
     private fun dumpNodeToXml(node: AccessibilityNodeInfo, depth: Int): String {
-        val indent = "  ".repeat(depth)
         val sb = StringBuilder()
+        dumpNodeToXmlInternal(node, depth, sb)
+        return sb.toString()
+    }
+
+    private fun dumpNodeToXmlInternal(node: AccessibilityNodeInfo, depth: Int, sb: StringBuilder) {
+        val indent = getIndent(depth)
 
         val className = node.className?.toString()?.substringAfterLast(".") ?: "Unknown"
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
 
-        sb.append("$indent<$className")
+        sb.append(indent).append('<').append(className)
 
-        node.text?.let { sb.append(" text=\"${escapeXml(it.toString())}\"") }
-        node.contentDescription?.let { sb.append(" desc=\"${escapeXml(it.toString())}\"") }
-        node.viewIdResourceName?.let { sb.append(" id=\"$it\"") }
+        node.text?.let { sb.append(" text=\"").append(escapeXml(it.toString())).append('"') }
+        node.contentDescription?.let { sb.append(" desc=\"").append(escapeXml(it.toString())).append('"') }
+        node.viewIdResourceName?.let { sb.append(" id=\"").append(it).append('"') }
 
         sb.append(" bounds=\"[${bounds.left},${bounds.top}][${bounds.right},${bounds.bottom}]\"")
 
@@ -275,15 +298,13 @@ class UITreeAccessibilityService : AccessibilityService() {
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
                 try {
-                    sb.append(dumpNodeToXml(child, depth + 1))
+                    dumpNodeToXmlInternal(child, depth + 1, sb)
                 } finally {
                     child.recycle()
                 }
             }
-            sb.appendLine("$indent</$className>")
+            sb.append(indent).appendLine("</$className>")
         }
-
-        return sb.toString()
     }
 
     private fun escapeXml(text: String): String {
@@ -292,6 +313,93 @@ class UITreeAccessibilityService : AccessibilityService() {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("\n", "&#10;")
+    }
+
+    // ========== 手势操作 (dispatchGesture API 24+) ==========
+
+    /**
+     * 通过 dispatchGesture 执行点击手势
+     * 比 performClick 更通用：不依赖节点 isClickable 属性，直接在屏幕坐标模拟触摸
+     */
+    suspend fun gestureClick(x: Int, y: Int): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 50)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureAndWait(gesture)
+    }
+
+    /**
+     * 通过 dispatchGesture 执行长按手势
+     */
+    suspend fun gestureLongPress(x: Int, y: Int, durationMs: Long = 1000): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureAndWait(gesture)
+    }
+
+    /**
+     * 通过 dispatchGesture 执行滑动手势
+     */
+    suspend fun gestureSwipe(
+        x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 300
+    ): Boolean {
+        val path = Path().apply {
+            moveTo(x1.toFloat(), y1.toFloat())
+            lineTo(x2.toFloat(), y2.toFloat())
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureAndWait(gesture)
+    }
+
+    /**
+     * 通过无障碍 ACTION_SET_TEXT 设置焦点节点的文本
+     * @return true 设置成功
+     */
+    fun performSetText(text: String): Boolean {
+        val rootNode = rootInActiveWindow ?: return false
+        try {
+            val focusedNode = rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: return false
+            try {
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }
+                return focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            } finally {
+                focusedNode.recycle()
+            }
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    /**
+     * 挂起等待手势执行完成（带超时保护）
+     */
+    private suspend fun dispatchGestureAndWait(gesture: GestureDescription): Boolean {
+        // 超时保护：防止回调不触发导致协程永久挂起
+        return withTimeoutOrNull(5000L) {
+            suspendCancellableCoroutine { cont ->
+                val callback = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(true)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }
+                val dispatched = dispatchGesture(gesture, callback, null)
+                if (!dispatched && cont.isActive) {
+                    Log.w(TAG, "dispatchGesture 返回 false，手势未被接受")
+                    cont.resume(false)
+                }
+            }
+        } ?: run {
+            Log.w(TAG, "dispatchGestureAndWait 超时（5s），手势回调未触发")
+            false
+        }
     }
 
     /**
@@ -335,6 +443,244 @@ class UITreeAccessibilityService : AccessibilityService() {
         }
 
         return false
+    }
+
+    // ========== 全局动作 ==========
+
+    /**
+     * 执行全局系统动作（back/home/recent 等）
+     * @param action 动作名称
+     * @return true 执行成功
+     */
+    fun doGlobalAction(action: String): Boolean {
+        val actionId = when (action.lowercase()) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recent", "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "quicksettings", "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
+            "lockscreen", "lock_screen" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    GLOBAL_ACTION_LOCK_SCREEN
+                } else {
+                    Log.w(TAG, "lockScreen 需要 API 28+")
+                    return false
+                }
+            }
+            else -> {
+                Log.w(TAG, "未知的全局动作: $action")
+                return false
+            }
+        }
+        val result = performGlobalAction(actionId)
+        Log.d(TAG, "全局动作: $action -> $result")
+        return result
+    }
+
+    // ========== 按文本查找并点击 ==========
+
+    /**
+     * 查找包含指定文本的可点击节点并执行点击
+     * @param text 要搜索的文本
+     * @param index 匹配到多个时选择第几个（0-based）
+     * @return 描述结果的字符串：成功返回元素信息，失败返回原因
+     */
+    fun findAndClickByText(text: String, index: Int = 0): String {
+        val rootNode = rootInActiveWindow ?: return "失败: 无法获取当前窗口"
+        try {
+            val nodes = rootNode.findAccessibilityNodeInfosByText(text)
+            if (nodes.isNullOrEmpty()) {
+                return "未找到包含\"$text\"的元素"
+            }
+
+            // 收集可点击节点（自身可点击或向上找可点击的父节点）
+            val clickableNodes = mutableListOf<AccessibilityNodeInfo>()
+            val nodesToRecycle = mutableListOf<AccessibilityNodeInfo>()
+            try {
+                for (node in nodes) {
+                    val clickable = findClickableParent(node)
+                    if (clickable != null) {
+                        clickableNodes.add(clickable)
+                        if (clickable !== node) nodesToRecycle.add(clickable)
+                    }
+                }
+
+                if (clickableNodes.isEmpty()) {
+                    return "找到 ${nodes.size} 个包含\"$text\"的元素，但都不可点击"
+                }
+
+                if (index >= clickableNodes.size) {
+                    return "找到 ${clickableNodes.size} 个可点击元素，但 index=$index 超出范围"
+                }
+
+                val target = clickableNodes[index]
+                val bounds = Rect()
+                target.getBoundsInScreen(bounds)
+                val className = target.className?.toString()?.substringAfterLast(".") ?: ""
+                val nodeText = target.text?.toString() ?: target.contentDescription?.toString() ?: ""
+
+                val result = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                Log.d(TAG, "clickByText: \"$text\" index=$index -> $className \"$nodeText\" bounds=$bounds, result=$result")
+
+                return if (result) {
+                    "点击成功: $className \"$nodeText\" tap(${bounds.centerX()},${bounds.centerY()}) [共${clickableNodes.size}个匹配]"
+                } else {
+                    "点击失败: $className \"$nodeText\" tap(${bounds.centerX()},${bounds.centerY()})"
+                }
+            } finally {
+                nodes.forEach { it.recycle() }
+                nodesToRecycle.forEach { it.recycle() }
+            }
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    /**
+     * 向上查找最近的可点击父节点
+     */
+    private fun findClickableParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isClickable) return node
+        var current = node.parent ?: return null
+        repeat(5) { // 最多向上 5 层
+            if (current.isClickable) return current
+            val parent = current.parent
+            if (parent == null) {
+                current.recycle()
+                return null
+            }
+            current.recycle()
+            current = parent
+        }
+        current.recycle()
+        return null
+    }
+
+    // ========== 按文本搜索节点 ==========
+
+    /**
+     * 搜索包含指定文本的节点是否存在
+     * @return 找到的节点信息字符串，null 表示未找到
+     */
+    fun findElementByText(text: String): String? {
+        val rootNode = rootInActiveWindow ?: return null
+        try {
+            val nodes = rootNode.findAccessibilityNodeInfosByText(text)
+            if (nodes.isNullOrEmpty()) return null
+            try {
+                val node = nodes.first()
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                val className = node.className?.toString()?.substringAfterLast(".") ?: ""
+                val nodeText = node.text?.toString() ?: ""
+                val nodeDesc = node.contentDescription?.toString() ?: ""
+                val attrs = mutableListOf<String>()
+                if (node.isClickable) attrs.add("clickable")
+                if (node.isEditable) attrs.add("editable")
+                if (node.isScrollable) attrs.add("scrollable")
+                return "$className \"${nodeText.ifEmpty { nodeDesc }}\" tap(${bounds.centerX()},${bounds.centerY()}) ${if (attrs.isNotEmpty()) "(${attrs.joinToString()})" else ""} [共${nodes.size}个匹配]"
+            } finally {
+                nodes.forEach { it.recycle() }
+            }
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    // ========== 滚动查找 ==========
+
+    /**
+     * 在可滚动区域中查找包含指定文本的节点
+     * @return 描述结果的字符串
+     */
+    fun scrollAndFind(text: String, forward: Boolean, maxScrolls: Int): String {
+        // 先在当前页面搜索
+        val existing = findElementByText(text)
+        if (existing != null) return "已找到: $existing"
+
+        val rootNode = rootInActiveWindow ?: return "失败: 无法获取当前窗口"
+        try {
+            // 找到可滚动节点
+            val scrollable = findScrollableNode(rootNode)
+                ?: return "未找到可滚动区域"
+
+            try {
+                val scrollAction = if (forward)
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                else
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+
+                for (i in 1..maxScrolls) {
+                    val scrolled = scrollable.performAction(scrollAction)
+                    if (!scrolled) {
+                        return "滚动到底，未找到包含\"$text\"的元素（已滚动${i-1}次）"
+                    }
+                    // 等待内容加载
+                    Thread.sleep(500)
+
+                    val found = findElementByText(text)
+                    if (found != null) {
+                        return "滚动${i}次后找到: $found"
+                    }
+                }
+                return "滚动${maxScrolls}次后仍未找到包含\"$text\"的元素"
+            } finally {
+                scrollable.recycle()
+            }
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    /**
+     * 递归查找第一个可滚动的节点
+     */
+    private fun findScrollableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable) return AccessibilityNodeInfo.obtain(node)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val result = findScrollableNode(child)
+            child.recycle()
+            if (result != null) return result
+        }
+        return null
+    }
+
+    // ========== 页面信息 ==========
+
+    /**
+     * 获取当前页面基本信息（不需要解析完整 UI 树）
+     */
+    fun getPageInfo(): String {
+        val rootNode = rootInActiveWindow
+        if (rootNode == null) return "无法获取当前窗口（可能是锁屏或无障碍服务未连接）"
+        try {
+            val packageName = rootNode.packageName?.toString() ?: "unknown"
+            val activityName = cachedActivityName
+
+            // 快速统计：可交互元素数、editable 数
+            var clickableCount = 0
+            var editableCount = 0
+            var scrollableCount = 0
+            fun countNode(n: AccessibilityNodeInfo) {
+                if (n.isClickable) clickableCount++
+                if (n.isEditable) editableCount++
+                if (n.isScrollable) scrollableCount++
+                for (i in 0 until n.childCount) {
+                    val child = n.getChild(i) ?: continue
+                    try { countNode(child) } finally { child.recycle() }
+                }
+            }
+            countNode(rootNode)
+
+            return buildString {
+                appendLine("包名: $packageName")
+                appendLine("页面: $activityName")
+                appendLine("可点击: $clickableCount, 可编辑: $editableCount, 可滚动: $scrollableCount")
+            }.trim()
+        } finally {
+            rootNode.recycle()
+        }
     }
 
     /**

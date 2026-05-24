@@ -7,7 +7,7 @@ import android.graphics.Rect
  * 表示无障碍树中的一个有意义的节点
  */
 data class UIElement(
-    val index: Int,
+    var index: Int,
     val className: String,
     val text: String?,
     val contentDescription: String?,

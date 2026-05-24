@@ -23,6 +23,19 @@ class ToolExecutor @Inject constructor(
         const val DEFAULT_TIMEOUT_MS = 30_000L
         private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot")
         private const val LONG_TIMEOUT_MS = 120_000L
+
+        // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
+        private val EMOJI_REGEX = Regex(
+            "[\ud83c-\ud83e][\udc00-\udfff]" +              // Surrogate Pairs: U+1F000-U+1FFFF
+            "|[\u2600-\u27bf]" +                             // Misc Symbols, Dingbats
+            "|[\u2300-\u23ff]" +                             // Misc Technical
+            "|[\u2b50-\u2b55]" +                             // Stars, circles
+            "|[\u00a9\u00ae\u203c\u2049\u2122\u2139]" +     // ©®‼⁉™ℹ
+            "|[\ufe0f\u200d\u20e3]"                          // VS16, ZWJ, Keycap
+        )
+
+        /** 移除字符串中的 emoji 字符 */
+        fun stripEmojis(text: String): String = text.replace(EMOJI_REGEX, "")
     }
 
     private val deviceMutex = Mutex()
@@ -30,12 +43,15 @@ class ToolExecutor @Inject constructor(
     // 会修改设备状态的工具（需要排他锁）
     private val deviceWriteTools = setOf(
         "tap", "longPress", "inputText", "swipe",
-        "pressBack", "pressHome"
+        "a11yTap", "a11yLongPress", "a11ySwipe", "a11yInputText",
+        "pressBack", "pressHome",
+        "globalAction", "clickByText", "scrollToFind"
     )
 
     // 只读设备工具（无需互斥，可以并发读取）
     private val deviceReadTools = setOf(
-        "captureScreen", "getUITree", "analyzeScreenshot"
+        "captureScreen", "getUITree", "analyzeScreenshot",
+        "waitForElement", "getCurrentPageInfo"
     )
 
     suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
@@ -103,7 +119,9 @@ class ToolExecutor @Inject constructor(
             circuitBreaker.recordSuccess(sessionId, toolName)
         }
 
-        return result
+        // 过滤工具结果中的 emoji，避免 emoji 污染 agent 上下文和最终回复
+        val cleanText = stripEmojis(result.text)
+        return if (cleanText != result.text) result.copy(text = cleanText) else result
     }
 
     fun getTimeoutMs(toolName: String): Long {

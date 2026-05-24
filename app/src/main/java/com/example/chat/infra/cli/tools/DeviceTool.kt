@@ -7,12 +7,14 @@ import android.os.Build
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.annotation.RequiresPermission
+import com.example.chat.annotations.Tool
 import java.io.BufferedReader
 import java.io.FileReader
 
 /**
  * 设备信息工具类
  */
+@Tool(name = "DeviceTool", category = "设备信息")
 class DeviceTool(private val context: Context) {
 
     /**

@@ -3,6 +3,7 @@ package com.example.chat.core.agent.infra
 import android.util.Log
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -26,6 +27,21 @@ class AgentLLMCaller @Inject constructor(
 
     data class LLMCallResult(val content: String, val tokensUsed: Int)
 
+    // 缓存 provider 实例，避免重复创建（同一 provider+model+baseUrl 复用）
+    private var cachedConnector: LLMConnector? = null
+    private var cachedConnectorKey: String? = null
+
+    private fun getOrCreateConnector(provider: String, modelConfig: ModelConfig): LLMConnector {
+        val key = "${provider}|${modelConfig.modelId}|${modelConfig.baseUrl}"
+        if (cachedConnectorKey == key && cachedConnector != null) {
+            return cachedConnector!!
+        }
+        val connector = LLMProviderFactory.create(provider, modelConfig)
+        cachedConnector = connector
+        cachedConnectorKey = key
+        return connector
+    }
+
     suspend fun call(systemPrompt: String, userPrompt: String): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
@@ -47,7 +63,7 @@ class AgentLLMCaller @Inject constructor(
                 apiKey = apiKey,
                 baseUrl = currentBaseUrl
             )
-            val connector = LLMProviderFactory.create(currentProvider, modelConfig)
+            val connector = getOrCreateConnector(currentProvider, modelConfig)
 
             val messages = listOf(
                 com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),

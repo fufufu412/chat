@@ -41,7 +41,7 @@
 
 # 保留带有 @ToolParam 和 @DangerousOp 注解的方法
 -keepclassmembers class * {
-    @com.example.chat.infra.cli.anno.ToolParam *;
+    @com.example.chat.annotations.ToolParam *;
     @com.example.chat.infra.cli.anno.DangerousOp *;
 }
 

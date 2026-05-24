@@ -16,6 +16,7 @@ import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.infra.AgentSummarizer
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.agent.skill.McpSkillGenerator
+import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
@@ -228,8 +229,8 @@ class OrchestratorAgent @Inject constructor(
                             appendLine("[并行结果] $successCount/${results.size} 成功，$failCount 失败")
                         }
                         results.forEachIndexed { index, result ->
-                            val status = if (result.success) "✓" else "✗"
-                            appendLine("[$status 子agent ${index + 1}] ${result.summary}")
+                            val status = if (result.success) "成功" else "失败"
+                            appendLine("[${status} 子agent ${index + 1}] ${result.summary}")
                         }
                     }.trimEnd()
 
@@ -352,7 +353,7 @@ class OrchestratorAgent @Inject constructor(
      * 三级压缩：
      * - 摘要层：最早步骤压缩为动作链（如 "launchApp()→getUITree()→tap()"）
      * - 精简层：中间步骤保留工具名+参数摘要+结果（200字符）
-     * - 完整层：最近2步保留工具名+完整参数+结果（1000字符）
+     * - 完整层：最近2不保留工具名+完整参数+结果（1000字符）
      */
     private fun compressStepsForContinuation(steps: List<ReActStep>): String {
         val sb = StringBuilder()
@@ -501,19 +502,13 @@ class OrchestratorAgent @Inject constructor(
         return null
     }
 
+    /**
+     * 构建润色上下文：只传递 finish answer，不传执行步骤
+     *
+     * finish answer 已包含关键结果数据（由 prompt 约束保证），
+     * summarizer 只需对其做角色风格润色，无需看完整执行过程。
+     */
     private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
-        if (scratchpad.isEmpty()) return finishAnswer
-        val sb = StringBuilder()
-        sb.appendLine("## 已完成的操作步骤")
-        for (step in scratchpad) {
-            sb.appendLine("步骤${step.index}: ${step.thought}")
-            if (step.observation != null) {
-                sb.appendLine("执行结果: ${step.observation.take(3000)}")
-            }
-        }
-        sb.appendLine()
-        sb.appendLine("## 最终结论")
-        sb.appendLine(finishAnswer)
-        return sb.toString()
+        return ToolExecutor.stripEmojis(finishAnswer)
     }
 }

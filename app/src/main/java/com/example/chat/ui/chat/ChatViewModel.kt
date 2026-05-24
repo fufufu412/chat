@@ -485,7 +485,10 @@ class ChatViewModel @Inject constructor(
 
         // TTS 播放（仅在启用且在前台时）
         if (preferencesStorage.ttsEnabled && response is Response.TextResponse && _uiState.value.isInForeground) {
-            playTTS(response, sessionId, messages.first().id)
+            val audioLoadingMsg = messages.find { it.type == "TTS_AUDIO_LOADING" }
+            if (audioLoadingMsg != null) {
+                playTTS(response, sessionId, audioLoadingMsg.id)
+            }
         }
     }
 
@@ -540,7 +543,7 @@ class ChatViewModel @Inject constructor(
             if (audioResult != null) {
                 Log.d(TAG, "TTS audio saved: ${audioResult.filePath}, duration=${audioResult.durationSeconds}s")
 
-                // 更新消息为 TTS_AUDIO 类型
+                // 更新 TTS_AUDIO_LOADING 消息为 TTS_AUDIO 类型
                 val currentMessages = _uiState.value.messages
                 val messageIndex = currentMessages.indexOfFirst { it.id == messageId }
 

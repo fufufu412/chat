@@ -4,6 +4,7 @@ import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.ReActPromptRuntime
@@ -70,9 +71,18 @@ class OrchestratorPromptBuilder @Inject constructor(
         sb.appendLine("### local — 本地设备操作")
 
         val localSkills = agentSkillLoader.findSkills("local")
-        if (localSkills.isNotEmpty()) {
+        // 根据无障碍服务状态过滤设备操控 skill，只保留匹配当前状态的那个
+        val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
+        val filteredSkills = localSkills.filter { skill ->
+            when (skill.metadata.id) {
+                "device_control_a11y_agent" -> a11yEnabled
+                "device_control_vision_agent" -> !a11yEnabled
+                else -> true
+            }
+        }
+        if (filteredSkills.isNotEmpty()) {
             sb.appendLine()
-            for (skill in localSkills) {
+            for (skill in filteredSkills) {
                 val summary = skill.metadata.capabilitySummary.ifEmpty { skill.metadata.name }
                 sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
             }

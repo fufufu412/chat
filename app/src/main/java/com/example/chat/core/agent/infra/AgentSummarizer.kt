@@ -6,6 +6,7 @@ import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,6 +23,7 @@ class AgentSummarizer @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
+        private const val SUMMARIZE_TIMEOUT_MS = 30_000L // 30秒超时
     }
 
     suspend fun summarize(
@@ -30,20 +32,27 @@ class AgentSummarizer @Inject constructor(
         locationInfo: LocationInfo? = null
     ): String = withContext(Dispatchers.IO) {
         try {
-            val summarizePrompt = promptBuilder.buildSummarizePrompt(
-                role = role,
-                reactResult = rawAnswer,
-                locationInfo = locationInfo
-            )
-            val llmResult = llmCaller.call(summarizePrompt, "请根据以上信息，以你的角色风格回复用户。")
-            if (llmResult == null) {
-                Log.w(TAG, "Summarize LLM call failed, using raw answer")
-                rawAnswer
-            } else {
-                val result = llmResult.content.trim()
-                result.ifEmpty {
-                    Log.w(TAG, "Summarize result is empty, using raw answer")
+            withTimeout(SUMMARIZE_TIMEOUT_MS) {
+                val summarizePrompt = promptBuilder.buildSummarizePrompt(
+                    role = role,
+                    reactResult = rawAnswer,
+                    locationInfo = locationInfo
+                )
+                val userPrompt = "请根据以上信息，以你的角色风格回复用户。"
+                Log.d(TAG, "========== Summarize Prompt ==========")
+                Log.d(TAG, "System:\n$summarizePrompt")
+                Log.d(TAG, "User:\n$userPrompt")
+                Log.d(TAG, "======================================")
+                val llmResult = llmCaller.call(summarizePrompt, userPrompt)
+                if (llmResult == null) {
+                    Log.w(TAG, "Summarize LLM call failed, using raw answer")
                     rawAnswer
+                } else {
+                    val result = llmResult.content.trim()
+                    result.ifEmpty {
+                        Log.w(TAG, "Summarize result is empty, using raw answer")
+                        rawAnswer
+                    }
                 }
             }
         } catch (e: Exception) {

@@ -6,7 +6,8 @@ import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
-import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolParam
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
@@ -15,6 +16,7 @@ import java.io.InputStreamReader
 /**
  * 系统操作工具类
  */
+@Tool(name = "SystemTool", category = "系统信息")
 class SystemTool(private val context: Context) {
 
     /**

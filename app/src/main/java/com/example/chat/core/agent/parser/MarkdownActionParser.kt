@@ -132,17 +132,23 @@ object MarkdownActionParser {
             .filter { it.isNotEmpty() }
     }
 
+    /** 参数解析失败时的错误标记 key */
+    const val ARGS_PARSE_ERROR_KEY = "__args_parse_error__"
+
     /**
      * 安全解析 args JSON 字符串为 Map
+     * 解析失败时返回含 ARGS_PARSE_ERROR_KEY 标记的 Map，而非空 Map，
+     * 让上层能区分"无参数"和"参数格式错误"
      */
     fun parseArgs(argsJson: String, gson: Gson): Map<String, Any?> {
         if (argsJson.isBlank()) return emptyMap()
+        val trimmed = argsJson.trim()
         return try {
             @Suppress("UNCHECKED_CAST")
-            gson.fromJson(argsJson.trim(), Map::class.java) as? Map<String, Any?> ?: emptyMap()
+            gson.fromJson(trimmed, Map::class.java) as? Map<String, Any?> ?: emptyMap()
         } catch (e: Exception) {
-            Log.w(TAG, "args JSON 解析失败: ${e.message}, raw: ${argsJson.take(200)}")
-            emptyMap()
+            Log.w(TAG, "args JSON 解析失败: ${e.message}, raw: ${trimmed.take(200)}")
+            mapOf(ARGS_PARSE_ERROR_KEY to "参数格式错误，原始内容: ${trimmed.take(100)}")
         }
     }
 

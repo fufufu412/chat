@@ -1160,13 +1160,16 @@ class ReActChatCoordinator @Inject constructor(
         }
     }
 
+    /**
+     * 将文本按句子分割
+     * 仅对 。！？ 和省略号（…、...）进行分句
+     */
     private fun splitIntoSentences(text: String): List<String> {
         if (text.isBlank()) return emptyList()
 
         val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？', '；', '!', '?', '\n')
+        val singleDelimiters = setOf('。', '！', '？')
         val chineseEllipsis = '…'
-        val bracketPairs = mapOf('【' to '】', '（' to '）')
         val sb = StringBuilder()
         var i = 0
 
@@ -1175,24 +1178,10 @@ class ReActChatCoordinator @Inject constructor(
 
             if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
                 sb.append("...")
-                i += 3
-                continue
-            }
-
-            if (char in bracketPairs.keys) {
-                sb.append(char)
-                val closingBracket = bracketPairs[char]!!
-                i++
-                while (i < text.length) {
-                    val c = text[i]
-                    sb.append(c)
-                    if (c == closingBracket) break
-                    i++
-                }
                 val sentence = sb.toString().trim()
                 if (sentence.isNotEmpty()) sentences.add(sentence)
                 sb.clear()
-                i++
+                i += 3
                 continue
             }
 

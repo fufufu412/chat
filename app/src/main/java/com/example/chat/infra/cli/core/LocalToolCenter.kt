@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.cli.core.registry.LocalToolRegistry
 import com.example.chat.infra.cli.security.SecurityValidator
 import com.example.chat.infra.cli.tools.DeviceTool
@@ -246,83 +247,24 @@ class LocalToolCenter private constructor(private val context: Context) {
     }
 
     /**
-     * 根据方法名推断工具类
+     * 根据方法名推断工具类（优先使用 KSP 生成映射，兜底查询 Registry）
      */
     private fun inferToolClass(methodName: String): String? {
-        val deviceMethods = setOf(
-            "getManufacturer", "getModel", "getBrand", "getAndroidVersion", "getSdkVersion",
-            "getDeviceName", "getImei", "getCpuArch", "getCpuModel", "getTotalMemory",
-            "getAvailableMemory", "getScreenResolution", "getScreenDensity", "getBatteryLevel",
-            "getBatteryStatus", "getUniqueDeviceId", "getDeviceInfoSummary"
-        )
+        GeneratedToolRegistryBridge.methodToClass[methodName]?.let { return it }
+        return inferToolClassFromRegistry(methodName)
+    }
 
-        val systemMethods = setOf(
-            "getBootTime", "getUptime", "getLanguage", "getLocale", "getTimeZone",
-            "getCurrentTimestamp", "getCurrentTime", "getHostName", "getIpAddress",
-            "getProcessCount", "getCurrentProcessName", "getMemoryInfo", "isCharging",
-            "getScreenBrightness", "getMediaVolume", "getNotificationVolume", "getMaxMediaVolume",
-            "isRooted", "getSystemProperty", "getBuildFingerprint", "getKernelVersion"
-        )
-
-        val networkMethods = setOf(
-            "isNetworkConnected", "getNetworkType", "isWifiConnected", "getWifiSsid",
-            "getWifiRssi", "getWifiSignalLevel", "getWifiLinkSpeed", "getWifiMacAddress",
-            "getWifiNetworkId", "isMobileDataEnabled", "getNetworkInfoSummary"
-        )
-
-        val appMethods = setOf(
-            "getCurrentPackageName", "getCurrentVersionName", "getCurrentVersionCode",
-            "getCurrentAppName", "getCurrentAppIcon", "getAppInfo", "isSystemApp",
-            "isUpdatedSystemApp", "getInstalledApps", "getUserInstalledApps",
-            "isAppInstalled", "launchApp", "openAppSettings", "uninstallApp",
-            "getAppPermissions", "hasAppPermission"
-        )
-
-        val scheduleMethods = setOf(
-            "createOneTimeReminder", "createDailyReminder", "createIntervalReminder",
-            "cancelReminder"
-        )
-
-        val newsMethods = setOf(
-            "getLatestNews", "getSportsNews", "getTechNews", "getEntertainmentNews",
-            "getHealthNews", "getBusinessNews"
-        )
-
-        val screenshotMethods = setOf(
-            "captureScreen"
-        )
-
-        val uiTreeMethods = setOf(
-            "getUITree"
-        )
-
-        val visionMethods = setOf(
-            "analyzeScreenshot"
-        )
-
-        val locationMethods = setOf(
-            "getLocation"
-        )
-
-        val shellMethods = setOf(
-            "executeCommand", "tap", "longPress", "swipe",
-            "inputText", "keyEvent", "startActivity"
-        )
-
-        return when (methodName) {
-            in deviceMethods -> "DeviceTool"
-            in systemMethods -> "SystemTool"
-            in networkMethods -> "NetworkTool"
-            in appMethods -> "AppTool"
-            in scheduleMethods -> "ScheduleTool"
-            in newsMethods -> "NewsTool"
-            in screenshotMethods -> "ScreenshotTool"
-            in uiTreeMethods -> "UITreeTool"
-            in visionMethods -> "VisionTool"
-            in locationMethods -> "LocationTool"
-            in shellMethods -> "ShellTool"
-            else -> null
+    /**
+     * 通过 Registry 反射查找方法所属工具类（兜底，用于未标注 @ToolMethod 的方法）
+     */
+    private fun inferToolClassFromRegistry(methodName: String): String? {
+        val toolNames = registry.getRegisteredToolNames()
+        for (toolName in toolNames) {
+            val tool = registry.getToolRaw(toolName) ?: continue
+            val hasMethod = tool.javaClass.methods.any { it.name == methodName }
+            if (hasMethod) return toolName
         }
+        return null
     }
 
     /**

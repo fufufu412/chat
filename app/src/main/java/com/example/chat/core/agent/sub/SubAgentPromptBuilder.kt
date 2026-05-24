@@ -18,7 +18,11 @@ class SubAgentPromptBuilder(
     companion object {
         private const val TAG = "SubAgentPromptBuilder"
         private const val MAX_OBSERVATION_LENGTH = 8000
-        private val DEVICE_CONTROL_TOOLS = setOf("captureScreen", "getUITree", "analyzeScreenshot", "tap", "longPress", "swipe")
+        private val DEVICE_CONTROL_TOOLS = setOf(
+            "captureScreen", "getUITree", "analyzeScreenshot",
+            "tap", "longPress", "swipe",
+            "a11yTap", "a11yLongPress", "a11ySwipe", "a11yInputText"
+        )
     }
 
     fun buildSystemPrompt(
@@ -106,6 +110,12 @@ args: {"参数": "值"}
 ## Action
 type: finish
 answer: 完成情况的简洁总结
+
+## 严格禁止（违反将导致执行失败）
+1. **禁止编造 Observation**：每步只输出 Thought + Action，Observation 由系统自动返回。绝对不要自己编写或预测工具执行结果！
+2. **args 必须是合法 JSON**：使用冒号分隔键值 `{"x": 540, "y": 88}`，禁止用等号 `{x=540, y=88}`
+3. **坐标参数必须是整数**：写 `{"x": 540, "y": 88}`，禁止写浮点数 `{"x": 540.0, "y": 88.0}`
+4. **禁止使用 emoji**：回复和 answer 中只能使用纯文字和标准标点符号，禁止使用任何 emoji、表情符号、图标（如😉😊🎮❤️等）
 
 ## 要求
 1. 每步操作后观察结果，决定下一步

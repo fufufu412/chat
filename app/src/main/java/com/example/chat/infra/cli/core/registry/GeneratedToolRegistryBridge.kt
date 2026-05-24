@@ -1,0 +1,65 @@
+package com.example.chat.infra.cli.core.registry
+
+import android.util.Log
+
+/**
+ * KSP 生成代码的桥接访问器
+ *
+ * 通过反射加载 GeneratedToolRegistry，避免编译期直接依赖生成类。
+ * 首次编译时生成类不存在，自动降级为空数据；编译通过后 KSP 生成代码，后续访问正常。
+ */
+object GeneratedToolRegistryBridge {
+
+    private const val TAG = "ToolRegistryBridge"
+    private const val GENERATED_CLASS = "com.example.chat.generated.GeneratedToolRegistry"
+
+    data class DisplayEntry(val title: String, val category: String)
+
+    val methodToClass: Map<String, String> by lazy { loadMethodToClass() }
+    val displayInfo: Map<String, DisplayEntry> by lazy { loadDisplayInfo() }
+
+    fun getToolDefinitionsJson(): String {
+        return try {
+            val clazz = Class.forName(GENERATED_CLASS)
+            val method = clazz.getDeclaredMethod("getToolDefinitionsJson")
+            val instance = clazz.getDeclaredField("INSTANCE").get(null)
+            method.invoke(instance) as String
+        } catch (e: Exception) {
+            Log.w(TAG, "GeneratedToolRegistry not available, returning empty JSON")
+            "[]"
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun loadMethodToClass(): Map<String, String> {
+        return try {
+            val clazz = Class.forName(GENERATED_CLASS)
+            val instance = clazz.getDeclaredField("INSTANCE").get(null)
+            val field = clazz.getDeclaredMethod("getMethodToClass")
+            field.invoke(instance) as Map<String, String>
+        } catch (e: Exception) {
+            Log.w(TAG, "GeneratedToolRegistry not available for methodToClass")
+            emptyMap()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun loadDisplayInfo(): Map<String, DisplayEntry> {
+        return try {
+            val clazz = Class.forName(GENERATED_CLASS)
+            val instance = clazz.getDeclaredField("INSTANCE").get(null)
+            val method = clazz.getDeclaredMethod("getDisplayInfo")
+            val rawMap = method.invoke(instance) as Map<String, Any>
+
+            rawMap.mapValues { (_, value) ->
+                val entryClass = value.javaClass
+                val title = entryClass.getDeclaredMethod("getTitle").invoke(value) as String
+                val category = entryClass.getDeclaredMethod("getCategory").invoke(value) as String
+                DisplayEntry(title, category)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "GeneratedToolRegistry not available for displayInfo")
+            emptyMap()
+        }
+    }
+}

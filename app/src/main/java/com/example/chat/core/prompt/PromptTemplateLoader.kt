@@ -60,26 +60,27 @@ class PromptTemplateLoader @Inject constructor(
             templateCache.clear()
             categoryIndex.clear()
 
-            val assets = context.assets.list(PROMPTS_DIR)
-            if (assets == null || assets.isEmpty()) {
-                Log.w(TAG, "No prompts directory found in assets")
+            val allFiles = listFilesRecursive(PROMPTS_DIR)
+            if (allFiles.isEmpty()) {
+                Log.w(TAG, "No prompts found in assets/$PROMPTS_DIR")
                 return@withContext Result.success(Unit)
             }
 
-            // 加载所有模板文件
-            assets.forEach { fileName ->
+            // 加载所有模板文件（递归扫描子目录）
+            allFiles.forEach { filePath ->
+                val fileName = filePath.substringAfterLast("/")
                 when {
                     isToolsFile(fileName) -> {
-                        Log.d(TAG, "Skipping tools file: $fileName")
+                        Log.d(TAG, "Skipping tools file: $filePath")
                     }
                     fileName.endsWith(TEMPLATE_SUFFIX) -> {
-                        loadSingleTemplate(fileName)
+                        loadSingleTemplate(filePath)
                     }
                     fileName.endsWith(TEMPLATES_SUFFIX) -> {
-                        loadMultipleTemplates(fileName)
+                        loadMultipleTemplates(filePath)
                     }
                     else -> {
-                        Log.d(TAG, "Skipping non-template file: $fileName")
+                        Log.d(TAG, "Skipping non-template file: $filePath")
                     }
                 }
             }
@@ -90,6 +91,25 @@ class PromptTemplateLoader @Inject constructor(
             Log.e(TAG, "Failed to initialize prompt templates", e)
             Result.failure(e)
         }
+    }
+
+    /**
+     * 递归列出 assets 目录下所有文件的完整相对路径
+     */
+    private fun listFilesRecursive(dir: String): List<String> {
+        val result = mutableListOf<String>()
+        val items = context.assets.list(dir) ?: return result
+        for (item in items) {
+            val path = "$dir/$item"
+            if (item.contains('.')) {
+                // 有扩展名 → 文件
+                result.add(path)
+            } else {
+                // 无扩展名 → 子目录，递归
+                result.addAll(listFilesRecursive(path))
+            }
+        }
+        return result
     }
 
     /**
@@ -123,22 +143,24 @@ class PromptTemplateLoader @Inject constructor(
 
     /**
      * 加载单个模板文件
+     * @param filePath 完整相对路径，如 "prompts/chat/chat_system_template.json"
      */
-    private fun loadSingleTemplate(fileName: String) {
+    private fun loadSingleTemplate(filePath: String) {
+        val fileName = filePath.substringAfterLast("/")
+
         // 跳过工具定义文件
         if (isToolsFile(fileName)) {
-            Log.d(TAG, "Skipping tools file: $fileName")
+            Log.d(TAG, "Skipping tools file: $filePath")
             return
         }
 
         // 只处理模板文件
         if (!isTemplateFile(fileName)) {
-            Log.d(TAG, "Skipping non-template file: $fileName")
+            Log.d(TAG, "Skipping non-template file: $filePath")
             return
         }
 
         try {
-            val filePath = "$PROMPTS_DIR/$fileName"
             val json = context.assets.open(filePath).bufferedReader().use { it.readText() }
             val template = parseTemplate(json)
 
@@ -146,16 +168,16 @@ class PromptTemplateLoader @Inject constructor(
                 cacheTemplate(template)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load template: $fileName", e)
+            Log.e(TAG, "Failed to load template: $filePath", e)
         }
     }
 
     /**
      * 加载多个模板文件
+     * @param filePath 完整相对路径，如 "prompts/chat/chat_templates.jsonl"
      */
-    private fun loadMultipleTemplates(fileName: String) {
+    private fun loadMultipleTemplates(filePath: String) {
         try {
-            val filePath = "$PROMPTS_DIR/$fileName"
             context.assets.open(filePath).bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     if (line.isNotBlank()) {
@@ -167,7 +189,7 @@ class PromptTemplateLoader @Inject constructor(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load templates: $fileName", e)
+            Log.e(TAG, "Failed to load templates: $filePath", e)
         }
     }
 

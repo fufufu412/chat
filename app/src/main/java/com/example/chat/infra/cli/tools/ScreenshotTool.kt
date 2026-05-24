@@ -3,7 +3,9 @@ package com.example.chat.infra.cli.tools
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
+import com.example.chat.annotations.ToolParam
 import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -16,6 +18,7 @@ import kotlin.coroutines.resume
  * 截图工具类
  * 提供屏幕截图功能，返回截图文件的 URI 路径
  */
+@Tool(name = "ScreenshotTool", category = "屏幕感知")
 class ScreenshotTool(private val context: Context) {
 
     companion object {
@@ -29,8 +32,9 @@ class ScreenshotTool(private val context: Context) {
      * @param quality 压缩质量 (0-100)，默认 85
      * @return 截图文件的 URI 路径，失败时返回错误信息
      */
+    @ToolMethod(title = "正在截屏", description = "截取当前屏幕画面，返回截图文件路径")
     suspend fun captureScreen(
-        @ToolParam("quality", defaultValue = "85") quality: Int = DEFAULT_QUALITY
+        @ToolParam("quality", defaultValue = "85", description = "压缩质量 0-100") quality: Int = DEFAULT_QUALITY
     ): String = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             Log.i(TAG, "开始截屏")

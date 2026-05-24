@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -17,6 +19,7 @@ import kotlinx.coroutines.withContext
  * 使用 FusedLocationProviderClient 获取经纬度
  * 混合定位模式：优先 GPS，回退网络定位
  */
+@Tool(name = "LocationTool", category = "信息获取")
 class LocationTool(private val context: Context) {
 
     companion object {
@@ -33,6 +36,7 @@ class LocationTool(private val context: Context) {
      *
      * @return JSON 格式的定位结果，包含 latitude、longitude、accuracy、provider
      */
+    @ToolMethod(title = "获取位置", description = "获取当前设备的地理位置(经纬度)，优先使用GPS定位，失败后回退到网络定位")
     suspend fun getLocation(): String = withContext(Dispatchers.IO) {
         try {
             // 检查权限

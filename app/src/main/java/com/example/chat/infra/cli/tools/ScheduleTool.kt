@@ -5,7 +5,9 @@ import android.util.Log
 import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
-import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
+import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TriggerType
@@ -19,6 +21,7 @@ import java.util.Calendar
  * 提供创建定时提醒的功能
  * 注意：所有方法都是 suspend 函数，避免阻塞调用线程
  */
+@Tool(name = "ScheduleTool", category = "定时提醒")
 class ScheduleTool(private val context: Context) {
 
     companion object {
@@ -37,12 +40,13 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
+    @ToolMethod(title = "创建提醒", description = "创建单次定时提醒，到时间后向用户发送消息")
     suspend fun createOneTimeReminder(
-        @ToolParam("title") title: String,
-        @ToolParam("triggerTime") triggerTime: String,
-        @ToolParam("prompt") prompt: String,
-        @ToolParam("description", defaultValue = "") description: String? = null,
-        @ToolParam("isRecurring", defaultValue = "false") isRecurring: Boolean = false
+        @ToolParam("title", description = "提醒标题") title: String,
+        @ToolParam("triggerTime", description = "触发时间，ISO8601格式(yyyy-MM-ddTHH:mm:ss)或毫秒时间戳") triggerTime: String,
+        @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
+        @ToolParam("description", defaultValue = "", description = "提醒详细描述") description: String? = null,
+        @ToolParam("isRecurring", defaultValue = "false", description = "是否重复提醒") isRecurring: Boolean = false
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
@@ -137,12 +141,13 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
+    @ToolMethod(title = "创建每日提醒", description = "创建每日重复提醒，在指定时间点触发")
     suspend fun createDailyReminder(
-        @ToolParam("title") title: String,
-        @ToolParam("times") times: List<String>,
-        @ToolParam("prompt") prompt: String,
-        @ToolParam("description", defaultValue = "") description: String? = null,
-        @ToolParam("isRecurring", defaultValue = "true") isRecurring: Boolean = true
+        @ToolParam("title", description = "提醒标题") title: String,
+        @ToolParam("times", description = "每日触发时间列表，HH:mm格式") times: List<String>,
+        @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
+        @ToolParam("description", defaultValue = "", description = "提醒详细描述") description: String? = null,
+        @ToolParam("isRecurring", defaultValue = "true", description = "是否重复提醒") isRecurring: Boolean = true
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
@@ -222,12 +227,13 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
+    @ToolMethod(title = "创建间隔提醒", description = "创建按固定时间间隔重复的提醒")
     suspend fun createIntervalReminder(
-        @ToolParam("title") title: String,
-        @ToolParam("intervalMinutes") intervalMinutes: Int,
-        @ToolParam("prompt") prompt: String,
-        @ToolParam("description") description: String? = null,
-        @ToolParam("isRecurring") isRecurring: Boolean = true
+        @ToolParam("title", description = "提醒标题") title: String,
+        @ToolParam("intervalMinutes", description = "重复间隔(分钟)，最小1分钟") intervalMinutes: Int,
+        @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
+        @ToolParam("description", description = "提醒详细描述") description: String? = null,
+        @ToolParam("isRecurring", description = "是否重复提醒") isRecurring: Boolean = true
     ): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
@@ -298,7 +304,8 @@ class ScheduleTool(private val context: Context) {
      * @param ruleId 规则ID
      * @return 取消结果
      */
-    suspend fun cancelReminder(@ToolParam("ruleId") ruleId: String): Map<String, Any> = withContext(Dispatchers.IO) {
+    @ToolMethod(title = "取消提醒", description = "取消已创建的定时提醒")
+    suspend fun cancelReminder(@ToolParam("ruleId", description = "提醒规则ID，创建提醒时返回") ruleId: String): Map<String, Any> = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
                 ?: return@withContext mapOf(

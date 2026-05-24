@@ -157,8 +157,29 @@ class BackgroundTaskExecutor @Inject constructor(
                             return@launch
                         }
 
+                        // 如果 TTS 启用且在前台，将纯文本消息合并为一条 TTS_AUDIO_LOADING
+                        val isInForegroundNow = isInForegroundSupplier()
+                        val isTtsEnabled = preferencesStorage.ttsEnabled && response is Response.TextResponse && isInForegroundNow
+                        val messagesToSave = if (isTtsEnabled) {
+                            val textMessages = messages.filter { it.type == "TEXT" }
+                            val nonTextMessages = messages.filter { it.type != "TEXT" }
+                            if (textMessages.isNotEmpty()) {
+                                val fullContent = textMessages.joinToString("") { it.content }
+                                val audioLoadingMessage = textMessages.first().copy(
+                                    type = "TTS_AUDIO_LOADING",
+                                    content = fullContent,
+                                    isAudioLoading = true
+                                )
+                                nonTextMessages + audioLoadingMessage
+                            } else {
+                                messages
+                            }
+                        } else {
+                            messages
+                        }
+
                         // 保存所有消息到数据库
-                        messages.forEach { msg ->
+                        messagesToSave.forEach { msg ->
                             chatOrchestrator.saveMessage(msg, sessionId)
                             Log.d(TAG, "Saved message to database: id=${msg.id}, type=${msg.type}")
                         }
@@ -169,8 +190,6 @@ class BackgroundTaskExecutor @Inject constructor(
                         }
 
                         // 实时检查是否在后台，如果是则发送通知
-                        val isInForegroundNow = isInForegroundSupplier()
-                        Log.d(TAG, "Checking foreground status for notification: isInForeground=$isInForegroundNow")
                         if (!isInForegroundNow && response is Response.TextResponse) {
                             Log.d(TAG, "App in background, showing notification")
                             NotificationHelper.showTaskResultNotification(
@@ -185,7 +204,7 @@ class BackgroundTaskExecutor @Inject constructor(
 
                         // 回调 UI 更新
                         withContext(Dispatchers.Main) {
-                            onMessagesReady(messages, botMessageId)
+                            onMessagesReady(messagesToSave, botMessageId)
                         }
 
                         Log.d(TAG, "Completed bot response processing in background")

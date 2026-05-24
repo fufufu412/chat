@@ -7,9 +7,11 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.Settings
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
+import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
-import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.cli.security.SecurityValidator
 import androidx.core.net.toUri
 
@@ -17,6 +19,7 @@ import androidx.core.net.toUri
  * 应用相关工具类
  * 注意：部分方法被标记为危险操作，需要用户手动授权
  */
+@Tool(name = "AppTool", category = "应用管理")
 class AppTool(private val context: Context) {
 
     /**
@@ -81,8 +84,9 @@ class AppTool(private val context: Context) {
      * 获取指定包名的应用信息
      * 注意：此操作需要用户授权
      */
+    @ToolMethod(title = "查询应用信息", description = "查询指定应用的版本号、应用名、是否系统应用等信息")
     @DangerousOp(DangerousOperation.QUERY_APP_INFO)
-    fun getAppInfo(@ToolParam("packageName") packageName: String): Map<String, Any?> {
+    fun getAppInfo(@ToolParam("packageName", description = "应用包名") packageName: String): Map<String, Any?> {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(packageName, 0)
             mapOf(
@@ -137,6 +141,7 @@ class AppTool(private val context: Context) {
      * 获取所有已安装应用列表
      * 注意：此操作需要用户授权
      */
+    @ToolMethod(title = "获取应用列表", description = "获取设备上所有已安装应用的列表")
     @DangerousOp(DangerousOperation.QUERY_APP_INFO)
     fun getInstalledApps(): List<Map<String, Any>> {
         val packages = context.packageManager.getInstalledPackages(0)
@@ -170,7 +175,8 @@ class AppTool(private val context: Context) {
     /**
      * 检查指定应用是否已安装
      */
-    fun isAppInstalled(@ToolParam("packageName") packageName: String): String {
+    @ToolMethod(title = "检查应用安装", description = "检查指定包名的应用是否已安装")
+    fun isAppInstalled(@ToolParam("packageName", description = "应用包名") packageName: String): String {
         return try {
             context.packageManager.getPackageInfo(packageName, 0)
             val appName = try {
@@ -190,8 +196,9 @@ class AppTool(private val context: Context) {
      * 启动指定应用
      * 注意：此操作需要用户授权确认
      */
+    @ToolMethod(title = "正在启动应用", description = "启动已安装的应用程序")
     @DangerousOp(DangerousOperation.LAUNCH_APP)
-    fun launchApp(@ToolParam("packageName") packageName: String): String {
+    fun launchApp(@ToolParam("packageName", description = "应用包名") packageName: String): String {
         android.util.Log.d("AppTool", "launchApp start: $packageName")
 
         // 安全验证：检查包名格式
@@ -315,8 +322,9 @@ class AppTool(private val context: Context) {
      * 打开应用详情页面
      * 注意：此操作需要用户授权确认
      */
+    @ToolMethod(title = "打开应用设置", description = "打开指定应用的系统设置/详情页面")
     @DangerousOp(DangerousOperation.OPEN_APP_SETTINGS)
-    fun openAppSettings(@ToolParam("packageName") packageName: String): String {
+    fun openAppSettings(@ToolParam("packageName", description = "应用包名") packageName: String): String {
         // 安全验证
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
@@ -340,8 +348,9 @@ class AppTool(private val context: Context) {
      * 卸载指定应用
      * 注意：此操作需要用户授权确认，会跳转到系统卸载界面
      */
+    @ToolMethod(title = "卸载应用", description = "卸载指定的应用(会弹出系统确认对话框)")
     @DangerousOp(DangerousOperation.UNINSTALL_APP)
-    fun uninstallApp(@ToolParam("packageName") packageName: String): String {
+    fun uninstallApp(@ToolParam("packageName", description = "应用包名") packageName: String): String {
         // 安全验证：检查包名格式
         val validation = SecurityValidator.validatePackageName(packageName)
         if (!validation.isValid) {
@@ -371,8 +380,9 @@ class AppTool(private val context: Context) {
      * 获取应用权限列表
      * 注意：此操作需要用户授权
      */
+    @ToolMethod(title = "查询应用权限", description = "获取指定应用请求的所有权限列表")
     @DangerousOp(DangerousOperation.QUERY_APP_INFO)
-    fun getAppPermissions(@ToolParam("packageName") packageName: String): List<String> {
+    fun getAppPermissions(@ToolParam("packageName", description = "应用包名") packageName: String): List<String> {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
             packageInfo.requestedPermissions?.toList() ?: emptyList()

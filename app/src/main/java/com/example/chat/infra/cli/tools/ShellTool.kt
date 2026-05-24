@@ -8,11 +8,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.example.chat.annotations.Tool
+import com.example.chat.annotations.ToolMethod
+import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
-import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.cli.security.SecurityValidator
-import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -32,6 +33,7 @@ import kotlin.coroutines.resume
  * - 白名单：允许直接执行的安全命令前缀（input, am, pm 等）
  * - 非白名单命令：标记为 @DangerousOp，需用户授权后执行
  */
+@Tool(name = "ShellTool", category = "设备操控")
 class ShellTool(private val context: Context) {
 
     companion object {
@@ -51,9 +53,10 @@ class ShellTool(private val context: Context) {
      * 注意：白名单命令会在 ShellTool 内部 fast-path 直接执行，
      * 非白名单命令通过 ToolInvoker 的 DangerousOp 机制触发授权流程
      */
+    @ToolMethod(title = "执行命令", description = "通过 Shizuku 以 ADB 权限执行 Shell 命令。白名单命令(input/am/pm/wm等)直接执行，其他命令需要用户授权")
     @DangerousOp(DangerousOperation.EXECUTE_SHELL)
     suspend fun executeCommand(
-        @ToolParam("command") command: String
+        @ToolParam("command", description = "要执行的 Shell 命令") command: String
     ): String = withContext(Dispatchers.IO) {
         val validation = SecurityValidator.validateShellCommand(command)
         if (!validation.isValid) {
@@ -76,39 +79,24 @@ class ShellTool(private val context: Context) {
     // ========== 便捷方法（白名单内，无需授权） ==========
 
     /**
-     * 点击屏幕指定坐标
-     * 优先使用无障碍服务点击（更可靠），失败时 fallback 到 shell input tap
+     * 点击屏幕指定坐标（通过 shell input tap）
      */
+    @ToolMethod(title = "点击屏幕", description = "通过 Shizuku 点击屏幕指定坐标位置")
     suspend fun tap(
-        @ToolParam("x") x: Int,
-        @ToolParam("y") y: Int
+        @ToolParam("x", description = "点击位置的横坐标(像素)") x: Int,
+        @ToolParam("y", description = "点击位置的纵坐标(像素)") y: Int
     ): String {
-        // 优先尝试无障碍服务点击
-        val service = UITreeAccessibilityService.getInstance()
-        if (service != null) {
-            try {
-                val clicked = withContext(Dispatchers.Main) {
-                    service.performClick(x, y)
-                }
-                if (clicked) {
-                    return "点击成功 ($x, $y) [无障碍]"
-                }
-                Log.d(TAG, "无障碍点击未命中 ($x, $y)，fallback 到 shell")
-            } catch (e: Exception) {
-                Log.w(TAG, "无障碍点击异常，fallback 到 shell", e)
-            }
-        }
-        // fallback: shell input tap
         return executeAllowedCommand("input tap $x $y")
     }
 
     /**
      * 长按屏幕指定坐标
      */
+    @ToolMethod(title = "长按屏幕", description = "通过 Shizuku 长按屏幕指定坐标位置")
     suspend fun longPress(
-        @ToolParam("x") x: Int,
-        @ToolParam("y") y: Int,
-        @ToolParam("duration", defaultValue = "1000") duration: Int
+        @ToolParam("x", description = "点击位置的横坐标(像素)") x: Int,
+        @ToolParam("y", description = "点击位置的纵坐标(像素)") y: Int,
+        @ToolParam("duration", defaultValue = "1000", description = "持续时间(毫秒)") duration: Int
     ): String {
         // 长按通过 swipe 同一点实现
         return executeAllowedCommand("input swipe $x $y $x $y $duration")
@@ -117,12 +105,13 @@ class ShellTool(private val context: Context) {
     /**
      * 滑动操作
      */
+    @ToolMethod(title = "滑动屏幕", description = "通过 Shizuku 执行滑动手势")
     suspend fun swipe(
-        @ToolParam("x1") x1: Int,
-        @ToolParam("y1") y1: Int,
-        @ToolParam("x2") x2: Int,
-        @ToolParam("y2") y2: Int,
-        @ToolParam("duration", defaultValue = "300") duration: Int
+        @ToolParam("x1", description = "起始点横坐标(像素)") x1: Int,
+        @ToolParam("y1", description = "起始点纵坐标(像素)") y1: Int,
+        @ToolParam("x2", description = "终止点横坐标(像素)") x2: Int,
+        @ToolParam("y2", description = "终止点纵坐标(像素)") y2: Int,
+        @ToolParam("duration", defaultValue = "300", description = "持续时间(毫秒)") duration: Int
     ): String {
         return executeAllowedCommand("input swipe $x1 $y1 $x2 $y2 $duration")
     }
@@ -132,8 +121,9 @@ class ShellTool(private val context: Context) {
      * 自动先清空输入框已有内容（Ctrl+A 全选 + Delete），再输入新文本
      * 纯 ASCII 文本使用 input text 命令，含中文等非 ASCII 字符时使用剪贴板粘贴方式
      */
+    @ToolMethod(title = "输入文本", description = "在当前聚焦的输入框中输入文本，支持中文(自动通过剪贴板粘贴)")
     suspend fun inputText(
-        @ToolParam("text") text: String
+        @ToolParam("text", description = "要输入的文本内容") text: String
     ): String {
         // 先清空输入框：Ctrl+A 全选 + Delete
         executeAllowedCommand("input keycombination 113 29")
@@ -195,8 +185,9 @@ class ShellTool(private val context: Context) {
      * 发送按键事件
      * 常用 keyCode: BACK=4, HOME=3, ENTER=66, TAB=61, DEL=67
      */
+    @ToolMethod(title = "发送按键", description = "发送 Android 按键事件。常用键值: BACK=4, HOME=3, ENTER=66, TAB=61, DEL=67, VOLUME_UP=24, VOLUME_DOWN=25")
     suspend fun keyEvent(
-        @ToolParam("keyCode") keyCode: Int
+        @ToolParam("keyCode", description = "Android KeyEvent 键值") keyCode: Int
     ): String {
         return executeAllowedCommand("input keyevent $keyCode")
     }
@@ -204,8 +195,9 @@ class ShellTool(private val context: Context) {
     /**
      * 通过 am start 启动 Activity
      */
+    @ToolMethod(title = "启动页面", description = "通过 am start 启动指定的 Activity")
     suspend fun startActivity(
-        @ToolParam("component") component: String
+        @ToolParam("component", description = "组件名，格式: 包名/Activity全名") component: String
     ): String {
         return executeAllowedCommand("am start -n $component")
     }
