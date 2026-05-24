@@ -28,6 +28,7 @@ import com.example.chat.ui.settings.helpers.ModelConfigHelper
 import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
+import com.example.chat.ui.settings.device.UITreeBlacklistActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import android.widget.Toast
@@ -125,6 +126,7 @@ class SettingsActivity : AppCompatActivity() {
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
+            updateUITreeBlacklistCount()
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
             textFloatingAutoWakeStatus.text = if (preferencesStorage.floatingAutoWakeEnabled) "已开启" else "已关闭"
@@ -315,11 +317,20 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
             }
 
+            btnUITreeBlacklist.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, UITreeBlacklistActivity::class.java))
+            }
+
             // ==================== 用户头像 ====================
             imageUserAvatar.setOnClickListener {
                 avatarPickerLauncher.launch("image/*")
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateUITreeBlacklistCount()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -346,5 +357,11 @@ class SettingsActivity : AppCompatActivity() {
             currentEnabled = currentEnabled,
             onToggle = onToggle
         )
+    }
+
+    private fun updateUITreeBlacklistCount() {
+        val builtInCount = com.example.chat.infra.cli.security.UITreeSecurityFilter.getBuiltInApps().size
+        val userCount = preferencesStorage.uiTreeBlacklistApps.size
+        binding.textUITreeBlacklistCount.text = "${builtInCount + userCount}个"
     }
 }

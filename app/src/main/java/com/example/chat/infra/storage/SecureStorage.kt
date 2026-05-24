@@ -675,6 +675,7 @@ class PreferencesStorage @Inject constructor(
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
+        private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
     }
 
     var userAvatarPath: String?
@@ -702,6 +703,10 @@ class PreferencesStorage @Inject constructor(
     var ttsAudioMaxRetention: Int
         get() = prefs.getInt(KEY_TTS_AUDIO_MAX_RETENTION, 100)
         set(value) = prefs.edit().putInt(KEY_TTS_AUDIO_MAX_RETENTION, value).apply()
+
+    var uiTreeBlacklistApps: Set<String>
+        get() = prefs.getStringSet(KEY_UI_TREE_BLACKLIST, emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_UI_TREE_BLACKLIST, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

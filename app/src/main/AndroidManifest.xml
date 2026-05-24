@@ -310,6 +310,11 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.device.DeviceInfoActivity" />
 
+        <activity
+            android:name=".ui.settings.device.UITreeBlacklistActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
         <!-- Wake Word Manage Activity (唤醒词管理) -->
         <activity
             android:name=".ui.wakeword.WakeWordManageActivity"

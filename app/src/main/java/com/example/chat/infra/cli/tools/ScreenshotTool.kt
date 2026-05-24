@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.infra.cli.security.UITreeSecurityFilter
+import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -36,6 +38,15 @@ class ScreenshotTool(private val context: Context) {
     suspend fun captureScreen(
         @ToolParam("quality", defaultValue = "85", description = "压缩质量 0-100") quality: Int = DEFAULT_QUALITY
     ): String = withContext(Dispatchers.IO) {
+        // 第五层安全防护：截图前检测敏感页面
+        val blockReason = withContext(Dispatchers.Main) {
+            checkScreenshotSecurity()
+        }
+        if (blockReason != null) {
+            Log.w(TAG, "截图安全拦截: $blockReason")
+            return@withContext "安全拦截: $blockReason。请勿尝试绕过此限制。"
+        }
+
         suspendCancellableCoroutine { continuation ->
             Log.i(TAG, "开始截屏")
 
@@ -45,7 +56,6 @@ class ScreenshotTool(private val context: Context) {
                 if (bitmap != null) {
                     Log.i(TAG, "截屏成功，尺寸: ${bitmap.width}x${bitmap.height}")
                     try {
-                        // 直接保存原始尺寸，不缩放，确保坐标与实际屏幕一致
                         val result = saveBitmapToFile(bitmap, safeQuality)
                         bitmap.recycle()
 
@@ -65,6 +75,28 @@ class ScreenshotTool(private val context: Context) {
                 Log.w(TAG, "截屏被取消")
                 ScreenCaptureAuthActivity.clearCallbacks()
             }
+        }
+    }
+
+    /**
+     * 截图前安全检查：检测当前页面是否包含付款码/收款码等敏感内容
+     * @return 拦截原因，null 表示允许截图
+     */
+    private fun checkScreenshotSecurity(): String? {
+        val service = UITreeAccessibilityService.getInstance() ?: return null
+        val rootNode = service.rootInActiveWindow ?: return null
+        try {
+            val pkg = rootNode.packageName?.toString() ?: ""
+
+            // 完全黑名单应用禁止截图
+            if (UITreeSecurityFilter.isSensitiveApp(pkg)) {
+                return "敏感应用禁止截图: $pkg"
+            }
+
+            // 第五层：检测二维码/付款码等敏感内容
+            return UITreeSecurityFilter.detectScreenshotSensitive(rootNode)
+        } finally {
+            rootNode.recycle()
         }
     }
 

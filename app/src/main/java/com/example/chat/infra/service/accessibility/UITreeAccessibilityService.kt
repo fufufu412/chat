@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -99,9 +100,10 @@ class UITreeAccessibilityService : AccessibilityService() {
         try {
             val currentPackage = rootNode.packageName?.toString() ?: ""
 
-            // 安全拦截：敏感应用
-            if (UITreeSecurityFilter.isSensitiveApp(currentPackage)) {
-                Log.w(TAG, "敏感应用拦截: $currentPackage")
+            // 五层安全防护：第一层(页面级) + 第二层(包名+上下文感知)
+            val securityResult = UITreeSecurityFilter.checkPageSecurity(currentPackage, rootNode)
+            if (securityResult.blocked) {
+                Log.w(TAG, "安全拦截: ${securityResult.reason}")
                 return null
             }
 

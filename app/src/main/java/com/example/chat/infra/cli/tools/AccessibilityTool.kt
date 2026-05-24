@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import com.example.chat.infra.service.accessibility.UITree
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,24 @@ class AccessibilityTool(private val context: Context) {
     suspend fun getUITree(): String = withContext(Dispatchers.IO) {
         try {
             Log.i(TAG, "开始获取 UI 树")
+
+            // 先检查安全拦截
+            val blockReason = withContext(Dispatchers.Main) {
+                val service = UITreeAccessibilityService.getInstance() ?: return@withContext null
+                val rootNode = service.rootInActiveWindow ?: return@withContext null
+                try {
+                    val pkg = rootNode.packageName?.toString() ?: ""
+                    val secResult = UITreeSecurityFilter.checkPageSecurity(pkg, rootNode)
+                    if (secResult.blocked) secResult.reason else null
+                } finally {
+                    rootNode.recycle()
+                }
+            }
+
+            if (blockReason != null) {
+                Log.w(TAG, "安全拦截: $blockReason")
+                return@withContext "安全拦截: 当前页面敏感，禁止分析。原因: $blockReason。请勿尝试绕过此限制。"
+            }
 
             val uiTree = tryGetUITree()
             if (uiTree != null) {
