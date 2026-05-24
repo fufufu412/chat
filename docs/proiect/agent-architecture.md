@@ -2,16 +2,27 @@
 
 ## 一、系统概览
 
-本系统采用 **编排器-子代理 (Orchestrator-SubAgent)** 的分层 ReAct 架构。编排器负责全局规划与任务分配，子代理负责具体工具调用与执行。
+本系统采用 **编排器-子代理 (Orchestrator-SubAgent)** 的分层 ReAct 架构，结合 **渐进式披露 (Progressive Disclosure)** 设计。编排器仅接收能力摘要进行任务分配，子代理获取完整工具参数和 Skill 指南执行具体操作。
 
 ```
 用户请求
     ↓
 OrchestratorAgent（主编排器）
-    ├─→ SpawnAgent    → SubAgent 执行工具调用
-    ├─→ SpawnParallel → 多个 SubAgent 并行执行
-    └─→ Finish        → 返回最终答案
+    │  仅可见：各 Skill 的 capabilitySummary
+    │
+    ├─→ SpawnAgent(skillId)    → SubAgent 加载对应 Skill + 精确工具集
+    ├─→ SpawnParallel          → 多个 SubAgent 并行执行
+    └─→ Finish                 → 返回最终答案
 ```
+
+### 核心设计理念
+
+| 理念 | 说明 |
+|------|------|
+| **渐进式披露** | 编排器看摘要，子代理看详情，减少 Token 消耗 |
+| **Skill 驱动** | 每个 Skill 声明 `toolNames` 白名单，实现精确工具注入 |
+| **上下文富化** | 编排器自动注入时间/位置等上下文到子代理 prompt |
+| **动态终止** | 基于置信度 + 原地踏步检测的智能终止策略 |
 
 ---
 
@@ -19,40 +30,43 @@ OrchestratorAgent（主编排器）
 
 ```
 core/agent/
-├── BaseAgent.kt                 # Agent 抽象基类
-├── model/                       # 数据模型
-│   ├── AgentModels.kt           # 核心数据结构（Input/Output/Action/Step）
-│   ├── AgentConfig.kt           # 全局配置
-│   ├── AgentCallback.kt         # 回调接口
-│   ├── ToolScope.kt             # 工具作用域枚举（LOCAL/MCP/ALL）
-│   ├── SubAgentTask.kt          # 子代理任务定义
-│   └── SubAgentResult.kt        # 子代理执行结果
-├── orchestrator/                # 编排器系统
-│   ├── OrchestratorAgent.kt     # 主编排器（TAO 循环）
-│   ├── OrchestratorPlanner.kt   # 编排规划器
-│   ├── OrchestratorPromptBuilder.kt  # 编排提示词构建
-│   └── OrchestratorOutputParser.kt   # 编排输出解析
-├── sub/                         # 子代理系统
-│   ├── SubAgent.kt              # 子代理核心（ReAct 循环）
-│   ├── SubAgentSpawner.kt       # 子代理生成器
-│   ├── SubAgentPlanner.kt       # 子代理规划器
-│   ├── SubAgentPromptBuilder.kt # 子代理提示词构建
-│   └── SubAgentOutputParser.kt  # 子代理输出解析
-├── parser/                      # 解析工具
-│   └── MarkdownActionParser.kt  # Markdown 格式解析器
-├── tool/                        # 工具执行
-│   ├── ToolRegistry.kt          # 工具注册表
-│   ├── ToolExecutor.kt          # 工具执行器
-│   └── ToolExecuteResult.kt     # 工具执行结果
-├── react/                       # ReAct 公共组件
-│   ├── ReActLLMCaller.kt        # LLM 调用器
-│   ├── ReActReviewer.kt         # 执行审查器
-│   └── ReActSummarizer.kt       # 结果润色器
-└── skill/                       # Skill 系统
-    ├── Skill.kt                 # Skill 接口
-    ├── SkillMetadata.kt         # Skill 元数据 + SkillEntry
-    ├── SkillRegistry.kt         # Skill 注册表
-    └── AgentSkillLoader.kt      # Skill 加载器
+├── BaseAgent.kt                     # Agent 抽象基类
+├── model/                           # 数据模型
+│   ├── AgentModels.kt               # 核心数据结构（Input/Output/Action/Step）
+│   ├── AgentConfig.kt               # 全局配置
+│   ├── AgentCallback.kt             # 回调接口
+│   ├── ToolScope.kt                 # 工具池枚举（仅 ToolRegistry 内部使用）
+│   ├── SubAgentTask.kt              # 子代理任务定义
+│   ├── SubAgentResult.kt            # 子代理执行结果
+│   └── TerminationPolicy.kt         # 动态终止策略
+├── orchestrator/                    # 编排器系统
+│   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + 上下文富化）
+│   ├── OrchestratorPlanner.kt       # 编排规划器
+│   ├── OrchestratorPromptBuilder.kt # 编排提示词构建（渐进式披露）
+│   └── OrchestratorOutputParser.kt  # 编排输出解析
+├── sub/                             # 子代理系统
+│   ├── SubAgent.kt                  # 子代理核心（ReAct 循环）
+│   ├── SubAgentSpawner.kt           # 子代理生成器
+│   ├── SubAgentPlanner.kt           # 子代理规划器
+│   ├── SubAgentPromptBuilder.kt     # 子代理提示词构建（工具过滤 + Skill 注入）
+│   └── SubAgentOutputParser.kt      # 子代理输出解析
+├── parser/                          # 解析工具
+│   └── MarkdownActionParser.kt      # Markdown 格式解析器（含代码围栏剥离）
+├── tool/                            # 工具执行
+│   ├── ToolRegistry.kt              # 工具注册表
+│   ├── ToolExecutor.kt              # 工具执行器
+│   ├── ToolExecuteResult.kt         # 工具执行结果
+│   └── ToolCircuitBreaker.kt        # 工具级熔断器（跨 SubAgent）
+├── react/                           # ReAct 公共组件
+│   ├── ReActLLMCaller.kt            # LLM 调用器
+│   ├── ReActReviewer.kt             # 执行审查器
+│   ├── ReActSummarizer.kt           # 结果润色器
+│   └── ContextCompressor.kt         # 执行历史压缩器
+└── skill/                           # Skill 系统
+    ├── Skill.kt                     # Skill 接口
+    ├── SkillMetadata.kt             # Skill 元数据（domain / toolNames / capabilitySummary）
+    ├── SkillRegistry.kt             # Skill 注册表
+    └── AgentSkillLoader.kt          # Skill 加载器（YAML frontmatter 解析）
 ```
 
 ---
@@ -66,22 +80,32 @@ core/agent/
     ↓
 OrchestratorAgent.run()
     ↓
-┌─────────── TAO 循环（最多 25 步）───────────┐
-│                                               │
-│  ① OrchestratorPlanner.plan()                │
-│     ├─ 构建系统提示词（能力域摘要）            │
-│     ├─ 构建用户提示词（对话历史 + 执行记录）    │
-│     ├─ 调用 LLM                              │
-│     └─ 解析输出 → PlanResult(thought, action) │
-│                                               │
-│  ② 根据 action 类型执行：                     │
-│     ├─ Finish → 润色答案 → 返回 AgentOutput   │
-│     ├─ SpawnAgent → 创建子代理执行             │
-│     └─ SpawnParallel → 并行创建多个子代理      │
-│                                               │
-│  ③ 将子代理结果作为 observation 累积到记录      │
-│                                               │
-└─────────── 继续循环或返回结果 ─────────────────┘
+┌─────────── TAO 循环（最多 25 步）───────────────────────┐
+│                                                          │
+│  ① OrchestratorPlanner.plan()                           │
+│     ├─ 构建系统提示词                                    │
+│     │   ├─ 注入 Skill 能力域摘要（capabilitySummary）     │
+│     │   ├─ 注入 orchestrator_agent.md 编排策略            │
+│     │   └─ 不注入具体工具参数（渐进式披露）                │
+│     ├─ 构建用户提示词（对话历史 + 执行记录）               │
+│     ├─ 调用 LLM                                         │
+│     └─ 解析输出 → PlanResult(thought, action, confidence)│
+│                                                          │
+│  ② 动态终止检测（TerminationDetector）                   │
+│     ├─ 置信度达标（≥0.92）→ 提前终止                      │
+│     ├─ 原地踏步（连续 2 步相同动作）→ 强制终止             │
+│     └─ 达到最大步数 → 终止                                │
+│                                                          │
+│  ③ 根据 action 类型执行：                                │
+│     ├─ Finish → ReActSummarizer 润色 → 返回 AgentOutput  │
+│     ├─ SpawnAgent(skillId) → enrichPromptWithContext()    │
+│     │   → 注入时间/位置上下文 → 创建 SubAgentTask         │
+│     └─ SpawnParallel → 并行创建多个 SubAgentTask          │
+│                                                          │
+│  ④ 将子代理结果作为 observation 累积到 scratchpad         │
+│     （ContextCompressor 在步骤过多时压缩早期记录）         │
+│                                                          │
+└─────────── 继续循环或返回结果 ───────────────────────────┘
 ```
 
 ### 3.2 子代理执行流程
@@ -89,24 +113,44 @@ OrchestratorAgent.run()
 ```
 SubAgent.run()
     ↓
-┌─────────── ReAct 循环（最多 10 步）───────────┐
-│                                                │
-│  ① SubAgentPlanner.plan()                     │
-│     ├─ 构建系统提示词（任务 + Skill + 工具列表）│
-│     ├─ 构建用户提示词（执行记录）               │
-│     ├─ 调用 LLM                               │
-│     └─ 解析输出 → PlanResult                   │
-│                                                │
-│  ② 执行动作：                                  │
-│     ├─ ToolCall → ToolExecutor.execute()       │
-│     │   ├─ 路由到 Local 或 MCP                 │
-│     │   └─ 互斥锁控制设备独占操作              │
-│     └─ Finish → 返回 SubAgentResult            │
-│                                                │
-│  ③ 审查执行结果 → Continue / Retry / Replan    │
-│                                                │
-└────────────────────────────────────────────────┘
+┌─────────── ReAct 循环（最多 N 步）──────────────────────┐
+│                                                          │
+│  ① SubAgentPlanner.plan()                               │
+│     ├─ SubAgentPromptBuilder.buildSystemPrompt()        │
+│     │   ├─ 按 skillId 加载 Skill（精确匹配）             │
+│     │   ├─ 收集 Skill 声明的 toolNames                   │
+│     │   ├─ 从全量工具池过滤出匹配的工具                    │
+│     │   ├─ 条件注入无障碍状态上下文                        │
+│     │   └─ 注入完整 Skill 指南内容                        │
+│     ├─ 调用 LLM                                         │
+│     └─ 解析输出 → PlanResult                             │
+│                                                          │
+│  ② 执行动作：                                            │
+│     ├─ ToolCall → ToolExecutor.execute()                 │
+│     │   ├─ ToolCircuitBreaker 检查是否可调用              │
+│     │   ├─ 路由到 Local 或 MCP                           │
+│     │   └─ 互斥锁控制设备独占操作                         │
+│     └─ Finish → 返回 SubAgentResult                      │
+│                                                          │
+│  ③ 审查执行结果 → Continue / Retry / Replan              │
+│                                                          │
+└──────────────────────────────────────────────────────────┘
 ```
+
+### 3.3 上下文富化机制
+
+编排器在创建 SubAgentTask 时，自动将已知上下文注入到子代理的 prompt 中：
+
+```
+enrichPromptWithContext(prompt, input)
+    ├─ 注入当前时间：yyyy-MM-dd HH:mm + 星期
+    └─ 注入位置信息：城市、地址、经纬度（来自 AgentInput.locationInfo）
+
+示例输出：
+  原始 prompt + "\n\n## 上下文信息\n当前时间：2026-05-24 14:30 星期六\n用户当前位置：城市: 杭州"
+```
+
+这解决了跨 Skill 信息依赖问题：子代理不需要调用 `getLocation` 等工具获取编排器已知的上下文。
 
 ---
 
@@ -114,20 +158,23 @@ SubAgent.run()
 
 ### 4.1 AgentAction（动作类型）
 
-| 类型 | 说明 | 使用场景 |
+| 类型 | 字段 | 使用场景 |
 |------|------|----------|
-| `SpawnAgent` | 派生单个子代理 | 单一任务执行 |
-| `SpawnParallel` | 派生多个并行子代理 | 多任务并发（如查多城市天气） |
-| `ToolCall` | 调用工具 | 子代理内部的具体工具执行 |
-| `Finish` | 完成任务 | 返回最终答案 |
+| `SpawnAgent` | `prompt`, `maxSteps`, `skillId?` | 编排器委派单个子代理执行任务 |
+| `SpawnParallel` | `agents: List<SpawnAgent>` | 编排器并行委派多个子代理 |
+| `ToolCall` | `tool`, `args` | 子代理内部的具体工具调用 |
+| `Finish` | `answer` | 返回最终答案 |
 
-### 4.2 ToolScope（工具作用域）
+### 4.2 SubAgentTask（子代理任务）
 
-| 作用域 | 说明 |
-|--------|------|
-| `LOCAL` | 本地设备工具（截屏、点击、滑动、输入等） |
-| `MCP` | 外部 MCP 服务工具（天气、搜索等） |
-| `ALL` | 同时使用两者 |
+```kotlin
+data class SubAgentTask(
+    val prompt: String,          // 完整任务描述（已含上下文）
+    val maxSteps: Int = 10,      // 最大执行步数
+    val timeoutMs: Long = 180_000, // 超时时间
+    val skillId: String? = null  // 指定 Skill ID（决定可用工具）
+)
+```
 
 ### 4.3 AgentConfig（关键配置）
 
@@ -137,92 +184,163 @@ SubAgent.run()
 | `subAgentMaxSteps` | 10 | 子代理最大循环步数 |
 | `subAgentTimeoutMs` | 180s | 子代理执行超时 |
 | `thoughtTimeoutMs` | 15s | 单步思考超时 |
+| `enableFastPath` | true | 快速路径开关 |
+| `fastPathConfidenceThreshold` | 0.8 | 快速路径置信度阈值 |
+
+### 4.4 TerminationPolicy（终止策略）
+
+| 配置项 | 默认值 | 说明 |
+|--------|--------|------|
+| `maxSteps` | 25 | 最大步数限制 |
+| `minSteps` | 2 | 最小步数约束（防止过早终止） |
+| `finishConfidenceThreshold` | 0.92 | 置信度达标阈值 |
+| `stalledStepLimit` | 2 | 连续相同动作的阈值（原地踏步检测） |
 
 ---
 
-## 五、通信协议
+## 五、Skill 系统（渐进式披露的核心）
 
-### 5.1 Markdown 格式（主协议）
+### 5.1 Skill 元数据
+
+Skill 是存放在 `assets/skills/` 下的 Markdown 文件，使用 YAML frontmatter 定义元数据：
+
+```yaml
+---
+id: device_control_agent
+name: 设备操控指南
+domain: local
+priority: 10
+appendable: true
+triggerKeywords: [屏幕, 点击, 搜索, 滑动, 打开, 启动]
+capabilitySummary: 设备操控专家：通过感知→操作→验证循环完成设备交互
+toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand]
+---
+# 正文内容（完整工作指南，仅子代理可见）...
+```
+
+### 5.2 元数据字段说明
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `id` | String | 唯一标识，编排器通过此 ID 指定 Skill |
+| `name` | String | 展示名称 |
+| `domain` | String | 能力域标识（`"local"` / `"mcp"` / `"system"`），仅用于编排器分组展示 |
+| `priority` | Int | 排序优先级，数值越高越优先 |
+| `appendable` | Boolean | 是否可通过关键词动态匹配加载 |
+| `triggerKeywords` | List | 触发关键词列表 |
+| `capabilitySummary` | String | 能力摘要，**编排器唯一可见的描述** |
+| `toolNames` | List | 该 Skill 需要的工具名白名单，为空表示不限制 |
+
+### 5.3 渐进式披露的信息分层
+
+```
+编排器可见（OrchestratorPromptBuilder）：
+  ├─ skill.metadata.id              → 用于 spawn_agent 的 skill_id 参数
+  ├─ skill.metadata.name            → 展示名
+  └─ skill.metadata.capabilitySummary → 能力描述
+
+子代理可见（SubAgentPromptBuilder）：
+  ├─ skill.content                  → 完整工作指南（Markdown 正文）
+  ├─ skill.metadata.toolNames       → 工具白名单
+  └─ 匹配的工具完整定义（参数、描述等） → 精确注入
+```
+
+### 5.4 当前 Skill 文件
+
+| 文件 | ID | domain | 作用 | toolNames |
+|------|----|--------|------|-----------|
+| `orchestrator_agent.md` | `orchestrator_agent` | system | 编排策略指导 | — |
+| `device_control_agent.md` | `device_control_agent` | local | 设备操控（屏幕感知+交互） | launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand |
+| `app_manage_agent.md` | `app_manage_agent` | local | 应用管理 | launchApp, getAppInfo, getInstalledApps, openAppSettings, isAppInstalled, getAppPermissions, uninstallApp |
+| `reminder_agent.md` | `reminder_agent` | local | 提醒与定时任务 | createOneTimeReminder, createDailyReminder, createIntervalReminder, cancelReminder |
+| `info_query_agent.md` | `info_query_agent` | local | 信息获取 | getLatestNews, getSportsNews, getTechNews, getEntertainmentNews, getHealthNews, getBusinessNews, getLocation |
+| `mcp_agent.md` | `mcp_agent` | mcp | MCP 外部服务工具 | —（动态，取决于连接的 MCP 服务） |
+
+### 5.5 Skill 加载策略
+
+```
+SubAgentPromptBuilder.loadSkillsForTask(task):
+    ① 有 skillId → 精确加载该 Skill（优先路径）
+    ② 无 skillId → 从所有 appendable Skill 中按 triggerKeywords 匹配（回退路径）
+    ③ 均未匹配 → 返回空列表（子代理使用全量工具）
+```
+
+### 5.6 工具过滤机制
+
+```
+SubAgent 接收全量工具池（getAllToolDefinitions()）
+    ↓
+SubAgentPromptBuilder 根据加载的 Skill 过滤：
+    ├─ 收集所有已加载 Skill 的 toolNames
+    ├─ 如果 toolNames 非空 → 仅注入白名单内的工具
+    └─ 如果 toolNames 为空 → 注入全部工具
+    ↓
+条件注入无障碍状态上下文：
+    ├─ 如果加载的 Skill 包含设备操控工具 → 注入 a11y 状态
+    └─ 否则不注入（避免无关信息干扰）
+```
+
+---
+
+## 六、通信协议
+
+### 6.1 Markdown 格式（主协议）
 
 **编排器输出格式：**
 ```markdown
 ## Thought
-分析用户需求，决定下一步行动...
+分析用户需求，用户想设置明天早上8点的闹钟。
+confidence: 0.1
 
 ## Action
 type: spawn_agent
-prompt: 打开QQ音乐搜索并播放歌曲
-tool_scope: local
-max_steps: 10
+skill_id: reminder_agent
+prompt: 设置一个明天早上8点的一次性提醒
+max_steps: 5
 ```
 
 **子代理输出格式：**
 ```markdown
 ## Thought
-需要先获取当前屏幕状态...
+需要调用一次性提醒工具...
 
 ## Action
 type: tool_call
-tool: getUITree
-args: {}
+tool: createOneTimeReminder
+args: {"dateTime": "2026-05-25T08:00:00", "message": "提醒"}
 ```
 
 **完成格式：**
 ```markdown
 ## Thought
 任务已完成。
+confidence: 0.95
 
 ## Action
 type: finish
-answer: 已成功播放歌曲。
+answer: 已成功设置明天早上8点的提醒。
 ```
 
-### 5.2 JSON 格式（回退兼容）
+### 6.2 代码围栏容错
 
-当 LLM 输出不符合 Markdown 格式时，解析器会尝试 JSON 解析作为回退。
+`MarkdownActionParser.isMarkdownFormat()` 会先调用 `stripCodeFences()` 剥离 `` ```markdown ... ``` `` 包裹，再检测 `## Thought` / `## Action` 标记，避免 LLM 输出被代码围栏包裹时解析失败。
 
-### 5.3 解析优先级
+### 6.3 解析优先级
 
 ```
-Markdown 格式 → JSON 格式 → 自然文本 Fallback
+剥离代码围栏 → Markdown 格式检测 → Markdown 解析
+                                     ↓ 失败
+                                  JSON 解析（嵌套/扁平）
+                                     ↓ 失败
+                                  自然文本 Fallback → Finish
 ```
 
----
+### 6.4 关键字段白名单
 
-## 六、Skill 系统
-
-### 6.1 Skill 定义
-
-Skill 是存放在 `assets/skills/` 下的 Markdown 文件，使用 YAML Frontmatter 定义元数据：
-
-```yaml
----
-id: device_control_agent
-name: 设备操控指南
-toolScopes: [LOCAL, ALL]
-triggerKeywords: [屏幕, 点击, 搜索, 滑动]
-priority: 10
-appendable: true
----
-# 正文内容（工作指南）...
+MarkdownActionParser 仅识别以下 key：
 ```
-
-### 6.2 Skill 类型
-
-| 类型 | appendable | 加载方式 |
-|------|-----------|----------|
-| 基础型 | `false` | 匹配 toolScope 时始终加载 |
-| 追加型 | `true` | 匹配 toolScope + 任务关键词时加载 |
-
-### 6.3 当前 Skill 文件
-
-| 文件 | 作用 |
-|------|------|
-| `orchestrator_agent.md` | 编排策略指导 |
-| `local_agent.md` | 本地工具使用指南 |
-| `react_agent.md` | ReAct 推理指南 |
-| `mcp_agent.md` | MCP 工具使用指南 |
-| `device_control_agent.md` | 设备操控指南（高优先级） |
+type, prompt, max_steps, tool, args, answer, skill_id, confidence
+```
 
 ---
 
@@ -236,22 +354,43 @@ ToolExecutor.execute(toolName, args)
     └─ MCP 工具 → MCPManager 调用
 ```
 
-### 7.2 并发控制
+### 7.2 工具池架构
+
+```
+ToolRegistry
+    ├─ getAllToolDefinitions()     → LOCAL + MCP 全量工具（SubAgent 使用）
+    ├─ getToolDefinitions(scope)  → 按 ToolScope 过滤（内部工具）
+    ├─ getLocalStatusContext()    → 无障碍服务状态描述
+    └─ getMcpServerGroupedSummary() → MCP 服务分组摘要（编排器使用）
+```
+
+`ToolScope` 枚举（`LOCAL` / `MCP` / `ALL`）仅作为 `ToolRegistry` 内部实现，不暴露给 Agent 模型层。
+
+### 7.3 并发控制
 
 设备独占工具使用 `deviceMutex` 互斥锁串行化：
-- `captureScreen`
-- `tap`
-- `swipe`
-- `inputText`
-- `keyEvent`
-- `getUITree`
+- `captureScreen`、`tap`、`swipe`、`inputText`、`keyEvent`、`getUITree`
 
-### 7.3 超时策略
+### 7.4 超时策略
 
 | 工具 | 超时 |
 |------|------|
 | `analyzeScreenshot` | 120s |
 | 其他工具 | 30s |
+
+### 7.5 工具熔断器（ToolCircuitBreaker）
+
+跨 SubAgent 的全局工具级错误感知，防止对持续故障的工具反复调用：
+
+```
+状态流转：CLOSED → OPEN → HALF_OPEN → CLOSED/OPEN
+
+CLOSED（正常）：允许调用，连续失败 3 次 → 进入 OPEN
+OPEN（熔断）：拒绝调用，冷却 30s 后 → 进入 HALF_OPEN
+HALF_OPEN（试探）：允许一次试探调用
+    ├─ 成功 → 回到 CLOSED
+    └─ 失败 → 回到 OPEN
+```
 
 ---
 
@@ -260,7 +399,7 @@ ToolExecutor.execute(toolName, args)
 ### 8.1 工具执行失败
 
 ```
-失败 → ReActReviewer 审查
+失败 → SubAgent 内置审查（reviewToolCall）
     ├─ Retry（同一工具最多重试 1 次）
     ├─ Replan（换策略重新规划）
     └─ Continue（忽略继续）
@@ -270,16 +409,38 @@ ToolExecutor.execute(toolName, args)
 
 | 规则 | 触发条件 | 决策 |
 |------|----------|------|
-| 错误结果 | 工具返回错误 | Retry → Replan |
-| 空结果 | 结果为空或过短 | Replan |
-| 需要授权 | 工具需要额外权限 | Replan |
-| 超时 | 工具执行超时 | Replan |
+| 错误结果 | 工具返回 `错误:` 前缀 | Retry → Replan |
+| 空结果 | 结果为空或少于 5 字符 | Replan |
+| 需要授权 | 结果含 `需要授权` | Replan |
+| 超时 | 结果含 `超时` | Replan |
 
-### 8.3 其他容错
+### 8.3 上下文压缩（ContextCompressor）
+
+当执行历史超过 5 步时自动压缩，防止 prompt 过长：
+
+```
+步数 ≤ 5 → 原样保留
+步数 > 5 → [压缩摘要] + [最近 3 步完整记录]
+
+压缩策略：
+  ① 尝试 LLM 生成摘要
+  ② 失败则回退到规则摘要：Step1:action→Step2:action→...
+```
+
+### 8.4 动态终止检测（TerminationDetector）
+
+| 终止原因 | 条件 | 说明 |
+|----------|------|------|
+| `ConfidenceReached` | confidence ≥ 0.92 且 step ≥ 2 | 任务已高置信度完成 |
+| `Stalled` | 连续 2 步相同动作摘要 | 检测到原地踏步 |
+| `MaxStepsReached` | 达到最大步数 | 硬性上限 |
+
+### 8.5 其他容错
 
 - LLM 调用超时 → 使用默认答案
-- 输出解析失败 → Fallback 到自然文本
-- 子代理超时 → 返回错误结果
+- Markdown 解析失败 → JSON 回退 → 自然文本 Fallback
+- 子代理超时 → 返回部分结果摘要
+- 代码围栏包裹 → `stripCodeFences()` 自动剥离
 
 ---
 
@@ -299,7 +460,19 @@ onFinish()            → UI 显示最终结果
 
 ### 9.2 灵动岛集成
 
-编排器通过 `toolExecutionCallback` 实时通知灵动岛展示工具执行动画。
+编排器通过 `toolExecutionCallback` 实时通知灵动岛：
+
+```
+spawn_agent 开始 → onToolStart("spawn_agent", {"prompt": "...", "skill_id": "..."})
+spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
+
+ToolDisplayInfo 根据 skill_id 显示中文标签：
+  device_control_agent → "设备操控"
+  app_manage_agent     → "应用管理"
+  reminder_agent       → "提醒定时"
+  info_query_agent     → "信息获取"
+  mcp_agent            → "扩展工具"
+```
 
 ---
 
@@ -309,8 +482,8 @@ onFinish()            → UI 显示最终结果
 
 ```
 用户: "你好"
-  → Orchestrator: Finish("你好！")
-  → Summarizer: 润色风格
+  → Orchestrator: Finish("你好！") [confidence: 0.95]
+  → Summarizer: 注入角色风格
   → 返回
 ```
 
@@ -318,8 +491,11 @@ onFinish()            → UI 显示最终结果
 
 ```
 用户: "打开QQ音乐搜索《雪落下的声音》并播放"
-  → Orchestrator: SpawnAgent(scope=LOCAL, maxSteps=15)
-  → SubAgent:
+  → Orchestrator: SpawnAgent(skillId="device_control_agent", maxSteps=15)
+  → enrichPromptWithContext: 注入当前时间
+  → SubAgent 加载 device_control_agent Skill
+  → 工具过滤：仅注入 launchApp, captureScreen, getUITree, tap, inputText, keyEvent...
+  → SubAgent 执行：
      Step 1: launchApp({package: "com.tencent.qqmusic"})
      Step 2: getUITree() → 找到搜索框
      Step 3: tap({x: 540, y: 88})
@@ -328,7 +504,7 @@ onFinish()            → UI 显示最终结果
      Step 6: getUITree() → 找到播放按钮
      Step 7: tap({x: x, y: y})
      Step 8: Finish("已播放")
-  → Orchestrator: Finish(汇总结果)
+  → Orchestrator: Finish(汇总结果) [confidence: 0.95]
 ```
 
 ### 场景 3：并行查询
@@ -336,12 +512,23 @@ onFinish()            → UI 显示最终结果
 ```
 用户: "北京、上海、杭州的天气"
   → Orchestrator: SpawnParallel([
-       Agent1: 查北京天气 (scope=MCP),
-       Agent2: 查上海天气 (scope=MCP),
-       Agent3: 查杭州天气 (scope=MCP)
+       Agent1: (skillId="mcp_agent", prompt="查北京天气"),
+       Agent2: (skillId="mcp_agent", prompt="查上海天气"),
+       Agent3: (skillId="mcp_agent", prompt="查杭州天气")
      ])
   → 三个 SubAgent 并发执行
-  → Orchestrator: Finish(聚合结果)
+  → Orchestrator: Finish(聚合结果) [confidence: 0.95]
+```
+
+### 场景 4：定时提醒（上下文富化）
+
+```
+用户: "提醒我明天早上8点起床"
+  → Orchestrator: SpawnAgent(skillId="reminder_agent", maxSteps=5)
+  → enrichPromptWithContext: 注入 "当前时间：2026-05-24 14:30 星期六"
+  → SubAgent 收到 prompt 含准确当前时间，正确计算明天为 2026-05-25
+  → SubAgent: createOneTimeReminder({dateTime: "2026-05-25T08:00:00", message: "起床"})
+  → Finish
 ```
 
 ---
@@ -350,10 +537,13 @@ onFinish()            → UI 显示最终结果
 
 | 原则 | 实现 |
 |------|------|
-| **分层设计** | 编排层做全局规划，执行层做工具调用，职责分离 |
-| **能力域摘要** | 编排器只看能力域描述，不看具体工具参数，减少 Token 消耗 |
-| **Markdown 优先** | 比 JSON 容错性更强，对 LLM 更自然 |
-| **数据驱动 Skill** | 通过 YAML 元数据和关键词匹配动态加载指导文档 |
+| **渐进式披露** | 编排器仅见 `capabilitySummary`，子代理获取完整 Skill 内容 + 精确工具集 |
+| **Skill 驱动路由** | 编排器通过 `skillId` 指定 Skill，子代理按 `toolNames` 白名单过滤工具 |
+| **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
+| **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
+| **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
+| **动态终止** | 置信度评估 + 原地踏步检测，避免无效循环 |
+| **上下文压缩** | 步骤过多时压缩早期历史，控制 Token 用量 |
+| **工具熔断** | 跨 SubAgent 的全局熔断器，防止对故障工具的重复调用 |
 | **设备互斥** | 独占型设备工具通过 Mutex 防止并发冲突 |
-| **超时保护** | 每个子代理和工具调用都有独立超时 |
-| **角色润色** | 最终答案通过 Summarizer 注入角色风格 |
+| **角色润色** | 最终答案通过 ReActSummarizer 注入角色风格 |
