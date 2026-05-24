@@ -12,6 +12,7 @@ import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.cli.security.SecurityValidator
+import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -76,11 +77,28 @@ class ShellTool(private val context: Context) {
 
     /**
      * 点击屏幕指定坐标
+     * 优先使用无障碍服务点击（更可靠），失败时 fallback 到 shell input tap
      */
     suspend fun tap(
         @ToolParam("x") x: Int,
         @ToolParam("y") y: Int
     ): String {
+        // 优先尝试无障碍服务点击
+        val service = UITreeAccessibilityService.getInstance()
+        if (service != null) {
+            try {
+                val clicked = withContext(Dispatchers.Main) {
+                    service.performClick(x, y)
+                }
+                if (clicked) {
+                    return "点击成功 ($x, $y) [无障碍]"
+                }
+                Log.d(TAG, "无障碍点击未命中 ($x, $y)，fallback 到 shell")
+            } catch (e: Exception) {
+                Log.w(TAG, "无障碍点击异常，fallback 到 shell", e)
+            }
+        }
+        // fallback: shell input tap
         return executeAllowedCommand("input tap $x $y")
     }
 
@@ -111,11 +129,18 @@ class ShellTool(private val context: Context) {
 
     /**
      * 输入文本（需先点击输入框获取焦点）
+     * 自动先清空输入框已有内容（Ctrl+A 全选 + Delete），再输入新文本
      * 纯 ASCII 文本使用 input text 命令，含中文等非 ASCII 字符时使用剪贴板粘贴方式
      */
     suspend fun inputText(
         @ToolParam("text") text: String
     ): String {
+        // 先清空输入框：Ctrl+A 全选 + Delete
+        executeAllowedCommand("input keycombination 113 29")
+        kotlinx.coroutines.delay(50)
+        executeAllowedCommand("input keyevent 67")
+        kotlinx.coroutines.delay(50)
+
         val isAsciiOnly = text.all { it.code in 0..127 }
         if (isAsciiOnly) {
             val escaped = text.replace(" ", "%s")

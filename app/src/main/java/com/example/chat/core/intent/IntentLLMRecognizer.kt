@@ -264,7 +264,7 @@ class IntentLLMRecognizer @Inject constructor(
 
     private fun getIntentDescription(intent: IntentType, mcpToolsInfo: String = "", localToolsInfo: String = ""): String {
         return when (intent) {
-            IntentType.CHAT -> "一般对话、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如\"委屈伤心到哭的表情\"）或回复表情包都归类为CHAT"
+            IntentType.CHAT -> "一般对话、看图回复、问答、翻译、计算等文字处理，不调用外部工具。特别注意：发送表情包（如\"委屈伤心到哭的表情\"）或回复表情包都归类为CHAT"
 
             IntentType.IMAGE_GENERATE -> "请求生成图片或想要看图片。触发场景包括：1) 明确请求生成图片（如\"生成一张图片\"、\"画一张图\"、\"帮我画\"）；2) 想看对方的样子/状态/穿搭/环境等（如\"看看你\"、\"你长什么样\"、\"你在干嘛\"、\"给我看看你的新衣服\"）；3) 情感表达需要配图（如\"想你了，给我看看你\"）；4) 请求生成任何类型的图片（人物、风景、物品、动物、抽象图等）；5) 分享或展示相关请求（如\"给你看我的XX\"）。注意：发送或回复表情包不是IMAGE_GENERATE，表情包归类为CHAT"
 

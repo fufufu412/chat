@@ -16,6 +16,8 @@ abstract class OpenAICompatibleProvider(
     protected val config: ModelConfig
 ) : LLMConnector {
 
+    protected open val tag: String = "OpenAIProvider"
+
     protected open val endpointPath: String = "/chat/completions"
 
     protected val baseUrl: String
@@ -24,17 +26,31 @@ abstract class OpenAICompatibleProvider(
     protected val connector = DefaultLLMConnector(Gson())
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
+        android.util.Log.d(tag, "complete: provider=${config.provider}, model=${config.modelId}, url=$baseUrl")
         val extRequest = request.copy(
             apiKey = config.apiKey ?: "",
             url = baseUrl
         )
-        return connector.complete(extRequest)
+        val result = connector.complete(extRequest)
+        result.onSuccess { response ->
+            val content = response.choices.firstOrNull()?.message?.content ?: ""
+            val toolCalls = response.choices.firstOrNull()?.toolCalls
+            val finishReason = response.choices.firstOrNull()?.finishReason
+            android.util.Log.d(tag, "========== LLM Response ==========")
+            android.util.Log.d(tag, "finishReason=$finishReason, toolCalls=${toolCalls?.size ?: 0}")
+            android.util.Log.d(tag, "content:\n$content")
+            android.util.Log.d(tag, "==================================")
+        }.onFailure { e ->
+            android.util.Log.e(tag, "complete failed: ${e.message}")
+        }
+        return result
     }
 
     override suspend fun streamComplete(
         request: ChatCompletionRequest,
         callback: (String) -> Unit
     ): Result<Unit> {
+        android.util.Log.d(tag, "streamComplete: provider=${config.provider}, model=${config.modelId}, url=$baseUrl")
         val extRequest = request.copy(
             apiKey = config.apiKey ?: "",
             url = baseUrl,

@@ -295,6 +295,49 @@ class UITreeAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * 通过无障碍服务点击指定坐标处的元素
+     * 重新遍历节点树，找到包含目标坐标的最深层可点击节点，执行 ACTION_CLICK
+     * @return true 点击成功，false 未找到可点击节点或点击失败
+     */
+    fun performClick(x: Int, y: Int): Boolean {
+        val rootNode = rootInActiveWindow ?: return false
+        try {
+            return findAndClickNode(rootNode, x, y)
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    /**
+     * 递归查找包含坐标的最深层可点击节点并点击
+     */
+    private fun findAndClickNode(node: AccessibilityNodeInfo, x: Int, y: Int): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+
+        if (!bounds.contains(x, y)) return false
+
+        // 先尝试子节点（更深层 = 更精确）
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                if (findAndClickNode(child, x, y)) return true
+            } finally {
+                child.recycle()
+            }
+        }
+
+        // 子节点都没命中，尝试点击当前节点
+        if (node.isClickable) {
+            val result = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            Log.d(TAG, "无障碍点击: ($x, $y) -> ${node.className}, result=$result")
+            return result
+        }
+
+        return false
+    }
+
+    /**
      * 获取格式化的 UI 树文本（供 LLM 使用）
      */
     fun getFormattedUITree(forceRefresh: Boolean = false): String? {

@@ -12,6 +12,8 @@ import com.example.chat.infra.cli.tools.UITreeTool
 import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
 import com.example.chat.infra.cli.tools.ShellTool
+import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 
 /**
  * Android工具注册中心
@@ -48,7 +50,7 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("NewsTool", NewsTool(context))
         register("ScreenshotTool", ScreenshotTool(context))
         register("UITreeTool", UITreeTool(context))
-        register("VisionTool", VisionTool(context))
+        register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context)))
         register("LocationTool", LocationTool(context))
         register("ShellTool", ShellTool(context))
     }

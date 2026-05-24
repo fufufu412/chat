@@ -21,6 +21,10 @@ class DefaultLLMConnector @Inject constructor(
     private val gson: Gson
 ) : LLMConnector {
 
+    companion object {
+        private const val TAG = "LLMConnector"
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
@@ -30,18 +34,20 @@ class DefaultLLMConnector @Inject constructor(
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return withContext(Dispatchers.IO) {
             try {
+                android.util.Log.d(TAG, "========== complete START ==========")
+                android.util.Log.d(TAG, "URL: ${request.url}")
+                android.util.Log.d(TAG, "Model: ${request.model}, messages: ${request.messages.size}, temperature: ${request.temperature}")
+
                 // Log tools being sent
                 if (!request.tools.isNullOrEmpty()) {
-                    android.util.Log.d("LLMConnector", "========== Sending ${request.tools.size} Tools to LLM ==========")
+                    android.util.Log.d(TAG, "Tools (${request.tools.size}):")
                     request.tools.forEachIndexed { index, tool ->
-                        android.util.Log.d("LLMConnector", "Tool #$index: ${tool.function.name}")
-                        android.util.Log.d("LLMConnector", "  Description: ${tool.function.description}")
-                        android.util.Log.d("LLMConnector", "  Parameters: ${tool.function.parameters}")
+                        android.util.Log.d(TAG, "  #$index: ${tool.function.name} - ${tool.function.description.take(60)}")
                     }
-                    android.util.Log.d("LLMConnector", "====================================================")
                 }
 
                 val json = gson.toJson(request)
+                android.util.Log.d(TAG, "Request body size: ${json.length} chars")
                 val body = json.toRequestBody("application/json".toMediaTypeOrNull())
 
                 val httpRequest = Request.Builder()
@@ -51,20 +57,33 @@ class DefaultLLMConnector @Inject constructor(
                     .addHeader("Content-Type", "application/json")
                     .build()
 
+                val startTime = System.currentTimeMillis()
                 val response = client.newCall(httpRequest).execute()
+                val elapsed = System.currentTimeMillis() - startTime
 
                 if (!response.isSuccessful) {
+                    val errorBody = response.body?.string() ?: "Empty error body"
+                    android.util.Log.e(TAG, "HTTP ${response.code} (${elapsed}ms): $errorBody")
                     return@withContext Result.failure(
-                        Exception("HTTP ${response.code}: ${response.message}")
+                        Exception("HTTP ${response.code}: $errorBody")
                     )
                 }
 
                 val responseBody = response.body?.string()
                     ?: return@withContext Result.failure(Exception("Empty response"))
 
+                android.util.Log.d(TAG, "Response (${elapsed}ms, ${responseBody.length} chars): ${responseBody.take(500)}")
+
                 val completionResponse = gson.fromJson(responseBody, ChatCompletionResponse::class.java)
+
+                val content = completionResponse.choices.firstOrNull()?.message?.content
+                val toolCalls = completionResponse.choices.firstOrNull()?.toolCalls
+                android.util.Log.d(TAG, "Parsed: content=${content?.length ?: 0} chars, toolCalls=${toolCalls?.size ?: 0}, usage=${completionResponse.usage}")
+                android.util.Log.d(TAG, "========== complete END ==========")
+
                 Result.success(completionResponse)
             } catch (e: Exception) {
+                android.util.Log.e(TAG, "complete failed: ${e.message}", e)
                 Result.failure(e)
             }
         }
@@ -76,6 +95,10 @@ class DefaultLLMConnector @Inject constructor(
     ): Result<Unit> {
         return withContext(Dispatchers.IO) {
             try {
+                android.util.Log.d(TAG, "========== streamComplete START ==========")
+                android.util.Log.d(TAG, "URL: ${request.url}")
+                android.util.Log.d(TAG, "Model: ${request.model}, messages: ${request.messages.size}")
+
                 val streamRequest = mutableMapOf(
                     "model" to request.model,
                     "messages" to request.messages,
@@ -88,6 +111,7 @@ class DefaultLLMConnector @Inject constructor(
                 request.tools?.let { tools ->
                     if (tools.isNotEmpty()) {
                         streamRequest["tools"] = tools
+                        android.util.Log.d(TAG, "Tools: ${tools.size}")
                     }
                 }
 
@@ -101,12 +125,18 @@ class DefaultLLMConnector @Inject constructor(
                     .addHeader("Content-Type", "application/json")
                     .build()
 
+                val startTime = System.currentTimeMillis()
                 client.newCall(httpRequest).execute().use { response ->
                     if (!response.isSuccessful) {
+                        val errorBody = response.body?.string() ?: "Empty error body"
+                        android.util.Log.e(TAG, "Stream HTTP ${response.code}: $errorBody")
                         return@withContext Result.failure(
-                            Exception("HTTP ${response.code}: ${response.message}")
+                            Exception("HTTP ${response.code}: $errorBody")
                         )
                     }
+
+                    android.util.Log.d(TAG, "Stream connected (${System.currentTimeMillis() - startTime}ms)")
+                    var chunkCount = 0
 
                     response.body?.let { responseBody ->
                         val source = responseBody.source()
@@ -120,15 +150,21 @@ class DefaultLLMConnector @Inject constructor(
                             if (line != null && line.startsWith("data: ")) {
                                 val data = line.removePrefix("data: ")
                                 if (data != "[DONE]") {
+                                    chunkCount++
                                     callback(data)
                                 }
                             }
                         }
                     }
+
+                    val elapsed = System.currentTimeMillis() - startTime
+                    android.util.Log.d(TAG, "Stream finished: $chunkCount chunks, ${elapsed}ms")
                 }
 
+                android.util.Log.d(TAG, "========== streamComplete END ==========")
                 Result.success(Unit)
             } catch (e: Exception) {
+                android.util.Log.e(TAG, "streamComplete failed: ${e.message}", e)
                 Result.failure(e)
             }
         }

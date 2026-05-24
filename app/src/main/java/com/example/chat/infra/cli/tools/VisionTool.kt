@@ -4,44 +4,30 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
-import com.example.chat.infra.llm.providers.doubao.DoubaoContent
-import com.example.chat.infra.llm.providers.doubao.DoubaoInput
-import com.example.chat.infra.llm.providers.doubao.DoubaoRequest
-import com.example.chat.infra.llm.providers.doubao.DoubaoResponse
+import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /**
  * 视觉理解工具类
- * 通过视觉模型分析截图内容
+ * 通过视觉模型分析截图内容，使用 LLMConnector 抽象层支持多 provider
  */
-class VisionTool(private val context: Context) {
+class VisionTool(
+    private val context: Context,
+    private val preferencesStorage: PreferencesStorage,
+    private val secureStorage: SecureStorage
+) {
 
     companion object {
         private const val TAG = "VisionTool"
-        private const val DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
     }
 
-    private val gson = Gson()
-    private val preferencesStorage = PreferencesStorage(context)
-    private val secureStorage = SecureStorage(context)
-
     private val bboxPattern = Regex("<bbox>(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)</bbox>")
-
-    private val client = okhttp3.OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
 
     /**
      * 通过视觉模型分析截图内容
@@ -87,9 +73,9 @@ class VisionTool(private val context: Context) {
     }
 
     /**
-     * 调用视觉模型 API
+     * 通过 LLMConnector 抽象层调用视觉模型 API
      */
-    private fun callVisionApi(
+    private suspend fun callVisionApi(
         imagePath: String?,
         question: String?,
         imgWidth: Int,
@@ -111,82 +97,37 @@ class VisionTool(private val context: Context) {
         val imageBase64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
         Log.i(TAG, "图片读取成功，Base64 长度: ${imageBase64.length}")
 
-        // 获取配置
+        // 获取配置并创建 LLMConnector
         val provider = preferencesStorage.currentProvider
-        val baseUrl = preferencesStorage.currentBaseUrl ?: DEFAULT_BASE_URL
-        val modelId = preferencesStorage.currentModelId ?: "doubao-seed-2-0-pro-260215"
+        val modelId = preferencesStorage.currentModelId ?: ""
+        val baseUrl = preferencesStorage.currentBaseUrl
 
         var apiKey = secureStorage.getModelApiKey(provider)
         if (apiKey.isNullOrBlank()) {
             apiKey = secureStorage.getApiKey()
         }
-
         if (apiKey.isNullOrBlank()) {
             return "错误: 未配置 API Key"
         }
 
-        // 构建请求
-        val inputContent = listOf(
-            DoubaoContent(
-                type = "input_image",
-                imageUrl = "data:image/jpeg;base64,$imageBase64"
-            ),
-            DoubaoContent(
-                type = "input_text",
-                text = question ?: ""
-            )
+        val modelConfig = ModelConfig.create(provider, modelId, apiKey, baseUrl)
+        val connector = LLMProviderFactory.create(provider, modelConfig)
+
+        // 通过 LLMConnector 抽象层调用
+        val result = connector.completeWithImage(imageBase64, question ?: "", modelConfig.modelId)
+
+        return result.fold(
+            onSuccess = { response ->
+                val rawResult = response.choices.firstOrNull()?.message?.content ?: "无法解析图片内容"
+                val converted = convertBboxToPixels(rawResult, imgWidth, imgHeight)
+                Log.i(TAG, "视觉分析完成，结果长度: ${converted.length}")
+                "$converted\n\n[屏幕分辨率: ${imgWidth}x${imgHeight}，以上坐标均为实际像素坐标]"
+            },
+            onFailure = { e ->
+                Log.e(TAG, "视觉分析失败", e)
+                "错误: 视觉分析失败 - ${e.message}"
+            }
         )
-
-        val input = listOf(
-            DoubaoInput(
-                role = "user",
-                content = inputContent
-            )
-        )
-
-        val request = DoubaoRequest(
-            model = modelId,
-            input = input,
-            stream = false,
-            tools = null
-        )
-
-        val json = gson.toJson(request)
-        val body = json.toRequestBody("application/json".toMediaTypeOrNull())
-
-        val url = baseUrl.trimEnd('/') + "/responses"
-
-        val httpRequest = Request.Builder()
-            .url(url)
-            .post(body)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Content-Type", "application/json")
-            .build()
-
-        val response = client.newCall(httpRequest).execute()
-
-        if (!response.isSuccessful) {
-            val errorBody = response.body?.string() ?: "Unknown error"
-            Log.e(TAG, "API 请求失败: HTTP ${response.code}: $errorBody")
-            return "错误: 视觉分析失败 - HTTP ${response.code}"
-        }
-
-        val responseBody = response.body?.string()
-            ?: return "错误: 响应为空"
-
-        Log.d(TAG, "API 响应: ${responseBody.take(500)}")
-
-        // 解析响应
-        val doubaoResponse = gson.fromJson(responseBody, DoubaoResponse::class.java)
-
-        val messageItem = doubaoResponse.output?.firstOrNull { it.type == "message" }
-        val textContent = messageItem?.content?.firstOrNull { it.type == "output_text" }
-        val rawResult = textContent?.text ?: "无法解析图片内容"
-
-        val result = convertBboxToPixels(rawResult, imgWidth, imgHeight)
-
-        Log.i(TAG, "视觉分析完成，结果长度: ${result.length}")
-        return "$result\n\n[屏幕分辨率: ${imgWidth}x${imgHeight}，以上坐标均为实际像素坐标]"
     }
 
     /**

@@ -369,7 +369,7 @@
     },
     {
       "name": "inputText",
-      "description": "在当前焦点输入框中输入文本。使用前需先通过 tap 点击输入框获取焦点。参数：text(要输入的文本内容)",
+      "description": "在当前焦点输入框中输入文本。会自动清空输入框已有内容再输入新文本，无需手动清除。使用前需先通过 tap 点击输入框获取焦点。参数：text(要输入的文本内容)",
       "parameters": {
         "type": "object",
         "properties": {

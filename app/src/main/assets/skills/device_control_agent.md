@@ -25,10 +25,36 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 6. **循环或结束**：未达目标回到步骤2，已完成则汇报结果
 
 ### 操作要点
-- 输入文本：先 `tap` 输入框（editable 元素）获取焦点，再 `inputText`
+- 输入文本：先 `tap` 输入框（editable 元素）获取焦点，再 `inputText`（会自动清空已有内容再输入）
 - 搜索提交：输入完成后发送回车键 `keyEvent(66)` 触发搜索
 - 返回上一页：`keyEvent(4)` 发送 BACK 键
 - 回到桌面：`keyEvent(3)` 发送 HOME 键
+
+### 启动后弹窗处理（重要）
+很多应用（京东、淘宝、美团、拼多多等）启动后会弹出**促销弹窗/广告/活动页**，覆盖在主页面上方。如果不先关闭弹窗，对主页面元素的 tap 会被弹窗拦截而无效。
+
+**处理流程**：
+1. `launchApp` 后**必须先 `getUITree`** 检查是否有弹窗
+2. **识别弹窗特征**：查找带有"关闭""×""跳过""我知道了""不再提示"等文字的 clickable 元素，或者 ImageView 类型的关闭按钮（通常在弹窗右上角）
+3. **关闭弹窗**：`tap` 关闭按钮，然后**再次 `getUITree`** 确认弹窗已消失
+4. **可能有多层弹窗**：关闭一个后可能还有下一个，需重复检查直到无弹窗
+5. 弹窗关闭后才开始正常操作流程
+
+**如果 tap 搜索栏无反应**：极可能是弹窗覆盖了页面，重新 `getUITree` 检查是否有遮挡层
+
+### 假搜索框处理（重要）
+很多主流应用（美团、京东、淘宝、抖音、小红书、饿了么等）首页的搜索栏是**不可编辑的入口区域**，点击后才会跳转到真正的搜索页面。处理流程：
+
+1. **识别假搜索框**：首页搜索栏通常是 `TextView`/`LinearLayout`/`RelativeLayout`/`FrameLayout` 等非输入控件（clickable 但**不是 editable**），文字包含"搜索"关键词，如"搜索""搜索栏""搜索商品""搜索店铺""搜索你想要的"等。**不要只看控件类型，关键判断是：包含"搜索"关键词 + clickable + 没有 editable 属性 = 假搜索框**
+2. **点击进入搜索页**：`tap` 这个入口元素，等待跳转到搜索页
+3. **再次感知屏幕**：跳转后必须**重新调用 `getUITree`**，获取新页面的元素
+4. **找到真正的输入框**：在搜索页中找到 `editable` 属性的 `EditText`，这才是真正可输入的搜索框
+5. **输入并搜索**：`tap` 输入框获取焦点 → `inputText` 搜索词（自动清空已有内容） → `keyEvent(66)` 提交
+
+**关键判断**：
+- 如果元素文字包含"搜索"且**没有 editable 属性**，说明是假搜索框，必须先 `tap` 进入搜索页再输入
+- UI 树中标注了 `[点击进入搜索页]` 的元素就是假搜索框入口，直接点击即可
+- **不要因为控件类型不是 EditText 就忽略它**——搜索入口可以是任何 clickable 控件
 
 ## 屏幕感知
 
@@ -85,10 +111,13 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 ## 常见场景
 
 ### 打开应用并搜索
-`launchApp` → `getUITree`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)`(回车) → `getUITree`(验证结果)
+**第一步检查弹窗**：启动后先 `getUITree` 检查并关闭弹窗/广告。
+**第二步找搜索入口**：在 UI 树中寻找文字包含"搜索"的 clickable 元素（不论控件类型），或标注了 `[点击进入搜索页]` 的元素，这就是搜索入口。
+
+`launchApp` → `getUITree`(检查弹窗，有则关闭) → `getUITree`(找搜索入口) → `tap`(搜索入口) → `getUITree`(确认进入搜索页，找到 editable 输入框) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)`(回车) → `getUITree`(验证结果)
 
 ### 打开应用并播放内容
-`launchApp` → `getUITree`(找搜索框) → `tap`(搜索框) → `inputText`(搜索词) → `keyEvent(66)` → `getUITree`(找目标内容) → `tap`(播放按钮) → `getUITree`(验证播放状态)
+`launchApp` → `getUITree`(找搜索入口) → `tap`(搜索入口) → `getUITree`(找 editable 输入框) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)` → `getUITree`(找目标内容) → `tap`(播放按钮) → `getUITree`(验证播放状态)
 
 ### 导航到指定页面
 `getUITree`(找目标入口) → `tap` → `getUITree`(验证) → 重复直到到达

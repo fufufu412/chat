@@ -67,11 +67,13 @@ class ModelConfigHelper(
             providers = providers
         ) { selected ->
             currentProvider = selected.id
-            currentBaseUrl = selected.defaultBaseUrl
-            currentModelId = getDefaultModelId(selected.id)
+            // 优先使用已保存的配置，没有才用默认值
+            val savedConfig = secureStorage.getModelConfig(selected.id)
+            currentBaseUrl = savedConfig?.baseUrl ?: selected.defaultBaseUrl
+            currentModelId = savedConfig?.modelId ?: getDefaultModelId(selected.id)
 
             preferencesStorage.currentProvider = selected.id
-            preferencesStorage.currentBaseUrl = selected.defaultBaseUrl
+            preferencesStorage.currentBaseUrl = currentBaseUrl
             preferencesStorage.currentModelId = currentModelId
 
             binding.textCurrentModel.text = "$currentModelId @ ${selected.name}"
@@ -125,8 +127,14 @@ class ModelConfigHelper(
             providers = providers
         ) { selected ->
             intentProvider = selected.id
-            intentBaseUrl = selected.defaultBaseUrl
-            intentModelId = getDefaultModelId(selected.id)
+            val savedConfig = secureStorage.getIntentModelConfig()
+            if (savedConfig != null && savedConfig.provider == selected.id) {
+                intentBaseUrl = savedConfig.baseUrl
+                intentModelId = savedConfig.modelId
+            } else {
+                intentBaseUrl = selected.defaultBaseUrl
+                intentModelId = getDefaultModelId(selected.id)
+            }
 
             showIntentModelConfigDialog()
         }
@@ -144,8 +152,14 @@ class ModelConfigHelper(
             providers = providers
         ) { selected ->
             emotionProvider = selected.id
-            emotionBaseUrl = selected.defaultBaseUrl
-            emotionModelId = getDefaultModelId(selected.id)
+            val savedConfig = secureStorage.getEmotionModelConfig()
+            if (savedConfig != null && savedConfig.provider == selected.id) {
+                emotionBaseUrl = savedConfig.baseUrl
+                emotionModelId = savedConfig.modelId
+            } else {
+                emotionBaseUrl = selected.defaultBaseUrl
+                emotionModelId = getDefaultModelId(selected.id)
+            }
 
             showEmotionModelConfigDialog()
         }
@@ -163,8 +177,14 @@ class ModelConfigHelper(
             providers = providers
         ) { selected ->
             itineraryProvider = selected.id
-            itineraryBaseUrl = selected.defaultBaseUrl
-            itineraryModelId = getDefaultModelId(selected.id)
+            val savedConfig = secureStorage.getItineraryModelConfig()
+            if (savedConfig != null && savedConfig.provider == selected.id) {
+                itineraryBaseUrl = savedConfig.baseUrl
+                itineraryModelId = savedConfig.modelId
+            } else {
+                itineraryBaseUrl = selected.defaultBaseUrl
+                itineraryModelId = getDefaultModelId(selected.id)
+            }
 
             showItineraryModelConfigDialog()
         }

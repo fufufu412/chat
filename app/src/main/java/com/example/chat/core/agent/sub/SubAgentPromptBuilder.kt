@@ -172,9 +172,17 @@ answer: 完成情况的简洁总结
             // 中间精简步骤（observation 已被 ContextCompressor 截断）
             for (step in compressedContext.condensedSteps) {
                 sb.appendLine("### Step ${step.index}")
-                sb.appendLine("Thought: ${step.thought}")
+                sb.appendLine("## Thought")
+                sb.appendLine(step.thought)
                 if (step.action is AgentAction.ToolCall) {
-                    sb.appendLine("Action: tool_call(${step.action.tool})")
+                    sb.appendLine("## Action")
+                    sb.appendLine("type: tool_call")
+                    sb.appendLine("tool: ${step.action.tool}")
+                    sb.appendLine("args: ${step.action.args}")
+                } else if (step.action is AgentAction.Finish) {
+                    sb.appendLine("## Action")
+                    sb.appendLine("type: finish")
+                    sb.appendLine("answer: ${step.action.answer}")
                 }
                 if (step.observation != null) {
                     sb.appendLine("Observation: ${step.observation}")
@@ -185,9 +193,17 @@ answer: 完成情况的简洁总结
             // 最近完整步骤
             for (step in compressedContext.recentSteps) {
                 sb.appendLine("### Step ${step.index}")
-                sb.appendLine("Thought: ${step.thought}")
+                sb.appendLine("## Thought")
+                sb.appendLine(step.thought)
                 if (step.action is AgentAction.ToolCall) {
-                    sb.appendLine("Action: tool_call(${step.action.tool})")
+                    sb.appendLine("## Action")
+                    sb.appendLine("type: tool_call")
+                    sb.appendLine("tool: ${step.action.tool}")
+                    sb.appendLine("args: ${step.action.args}")
+                } else if (step.action is AgentAction.Finish) {
+                    sb.appendLine("## Action")
+                    sb.appendLine("type: finish")
+                    sb.appendLine("answer: ${step.action.answer}")
                 }
                 if (step.observation != null) {
                     sb.appendLine("Observation: ${step.observation.take(MAX_OBSERVATION_LENGTH)}")
