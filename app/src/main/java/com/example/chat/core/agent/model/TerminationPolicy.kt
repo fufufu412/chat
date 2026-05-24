@@ -15,33 +15,51 @@ data class TerminationPolicy(
 /**
  * 终止检测器
  *
- * 跟踪编排器循环状态，判断是否应提前终止。
+ * 跟踪编排器循环状态，通过复合行为评估判断是否应提前终止。
+ * 不再单纯依赖 LLM 自报置信度，而是综合执行结果和动作多样性。
  */
 class TerminationDetector(private val policy: TerminationPolicy) {
 
     private val recentActions = mutableListOf<String>()
+    private val stepOutcomes = mutableListOf<StepOutcome>()
 
     /**
-     * 记录一步动作的摘要（用于原地踏步检测）
+     * 单步执行结果
+     */
+    data class StepOutcome(
+        val hasObservation: Boolean,  // 是否有执行结果
+        val isSuccess: Boolean        // 结果是否成功（非错误）
+    )
+
+    /**
+     * 记录一步动作的摘要（用于原地踏步检测和多样性评估）
      */
     fun recordAction(actionSummary: String) {
         recentActions.add(actionSummary)
     }
 
     /**
+     * 记录一步的执行结果（用于任务进展评估）
+     */
+    fun recordOutcome(outcome: StepOutcome) {
+        stepOutcomes.add(outcome)
+    }
+
+    /**
      * 检查是否应终止循环
      *
      * @param stepIndex 当前步数
-     * @param confidence LLM 在 Thought 中附带的完成置信度（0-1），null 表示未提供
+     * @param llmConfidence LLM 在 Thought 中附带的完成置信度（0-1），null 表示未提供
      * @return 终止原因，null 表示不应终止
      */
-    fun shouldTerminate(stepIndex: Int, confidence: Float?): TerminateReason? {
+    fun shouldTerminate(stepIndex: Int, llmConfidence: Float?): TerminateReason? {
         // 未达到最小步数，不终止
         if (stepIndex < policy.minSteps) return null
 
-        // 置信度达标
-        if (confidence != null && confidence >= policy.finishConfidenceThreshold) {
-            return TerminateReason.ConfidenceReached(confidence)
+        // 复合置信度评估
+        val composite = computeCompositeConfidence(llmConfidence)
+        if (composite >= policy.finishConfidenceThreshold) {
+            return TerminateReason.ConfidenceReached(composite)
         }
 
         // 原地踏步检测：连续 N 步动作完全相同
@@ -60,8 +78,36 @@ class TerminationDetector(private val policy: TerminationPolicy) {
         return null
     }
 
+    /**
+     * 计算复合置信度
+     *
+     * 综合三个信号：
+     * - LLM 自报置信度（权重 0.4）
+     * - 任务进展分数：有结果步骤中成功的比例（权重 0.35）
+     * - 动作多样性分数：最近 N 步中不重复动作的比例（权重 0.25）
+     */
+    private fun computeCompositeConfidence(llmConfidence: Float?): Float {
+        val llmScore = llmConfidence ?: 0f
+
+        // 任务进展：有结果的步骤中成功的比例
+        val progressScore = if (stepOutcomes.isEmpty()) 0f else {
+            val withResult = stepOutcomes.filter { it.hasObservation }
+            if (withResult.isEmpty()) 0f
+            else withResult.count { it.isSuccess }.toFloat() / withResult.size
+        }
+
+        // 动作多样性：最近 N 步中不重复动作的比例（重复越多 = 越可能卡住）
+        val window = recentActions.takeLast(policy.stalledStepLimit + 1)
+        val diversityScore = if (window.isEmpty()) 0f
+        else window.distinct().size.toFloat() / window.size
+
+        return (0.4f * llmScore + 0.35f * progressScore + 0.25f * diversityScore)
+            .coerceIn(0f, 1f)
+    }
+
     fun reset() {
         recentActions.clear()
+        stepOutcomes.clear()
     }
 }
 

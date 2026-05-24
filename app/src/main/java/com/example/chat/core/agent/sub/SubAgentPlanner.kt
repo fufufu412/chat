@@ -2,9 +2,9 @@ package com.example.chat.core.agent.sub
 
 import android.util.Log
 import com.example.chat.core.agent.model.PlanResult
-import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.protocol.ToolDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,14 +21,14 @@ class SubAgentPlanner(
     suspend fun plan(
         task: SubAgentTask,
         tools: List<ToolDefinition>,
-        scratchpad: List<ReActStep>,
+        compressedContext: CompressedContext,
         stepIndex: Int,
         statusContext: String? = null
     ): PlanResult = withContext(Dispatchers.IO) {
         Log.d(TAG, "=== SubAgent Plan Step $stepIndex/${task.maxSteps} ===")
 
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
-        val userPrompt = promptBuilder.buildUserPrompt(scratchpad, stepIndex)
+        val userPrompt = promptBuilder.buildUserPrompt(compressedContext, stepIndex)
 
         val llmResult = llmCaller.call(systemPrompt, userPrompt)
         if (llmResult == null) {

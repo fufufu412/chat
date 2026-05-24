@@ -2,6 +2,7 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
@@ -100,7 +101,7 @@ class OrchestratorPromptBuilder @Inject constructor(
     fun buildUserPrompt(
         userMessage: String,
         conversationHistory: ConversationContext,
-        scratchpad: List<ReActStep>,
+        compressedContext: CompressedContext,
         stepIndex: Int
     ): String {
         val sb = StringBuilder()
@@ -115,24 +116,36 @@ class OrchestratorPromptBuilder @Inject constructor(
             sb.appendLine()
         }
 
-        val recentSteps = scratchpad.takeLast(3)
-        if (recentSteps.isNotEmpty()) {
+        // 渲染分层压缩的执行记录
+        val hasSteps = compressedContext.summaryLine != null
+                || compressedContext.condensedSteps.isNotEmpty()
+                || compressedContext.recentSteps.isNotEmpty()
+
+        if (hasSteps) {
             sb.appendLine("## 已执行的步骤")
-            if (scratchpad.size > 3) {
-                sb.appendLine("（更早的 ${scratchpad.size - 3} 步已省略）")
+
+            // 最早期摘要行
+            compressedContext.summaryLine?.let {
+                sb.appendLine("[早期摘要] $it")
+                sb.appendLine()
             }
-            for (step in recentSteps) {
+
+            // 中间精简步骤（observation 已被 ContextCompressor 截断）
+            for (step in compressedContext.condensedSteps) {
                 sb.appendLine("### Step ${step.index}")
                 sb.appendLine("Thought: ${step.thought}")
-                when (step.action) {
-                    is AgentAction.SpawnAgent -> {
-                        sb.appendLine("Action: spawn_agent(skill=${step.action.skillId ?: "auto"})")
-                    }
-                    is AgentAction.SpawnParallel -> {
-                        sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")
-                    }
-                    else -> {}
+                renderOrchestratorAction(sb, step)
+                if (step.observation != null) {
+                    sb.appendLine("Observation: ${step.observation}")
                 }
+                sb.appendLine()
+            }
+
+            // 最近完整步骤
+            for (step in compressedContext.recentSteps) {
+                sb.appendLine("### Step ${step.index}")
+                sb.appendLine("Thought: ${step.thought}")
+                renderOrchestratorAction(sb, step)
                 if (step.observation != null) {
                     sb.appendLine("Observation: ${step.observation.take(MAX_OBSERVATION_LENGTH)}")
                 }
@@ -146,6 +159,18 @@ class OrchestratorPromptBuilder @Inject constructor(
         sb.appendLine("请输出第 $stepIndex 步：")
 
         return sb.toString()
+    }
+
+    private fun renderOrchestratorAction(sb: StringBuilder, step: ReActStep) {
+        when (step.action) {
+            is AgentAction.SpawnAgent -> {
+                sb.appendLine("Action: spawn_agent(skill=${step.action.skillId ?: "auto"})")
+            }
+            is AgentAction.SpawnParallel -> {
+                sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")
+            }
+            else -> {}
+        }
     }
 
     /**

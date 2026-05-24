@@ -98,7 +98,8 @@ OrchestratorAgent.run()
 │     └─ 解析输出 → PlanResult(thought, action, confidence)│
 │                                                          │
 │  ② 动态终止检测（TerminationDetector）                   │
-│     ├─ 置信度达标（≥0.92）→ 提前终止                      │
+│     ├─ 复合置信度评估（LLM自报×0.4 + 任务进展×0.35       │
+│     │   + 动作多样性×0.25）达标（≥0.92）→ 提前终止        │
 │     ├─ 原地踏步（连续 2 步相同动作）→ 强制终止             │
 │     └─ 达到最大步数 → 终止                                │
 │                                                          │
@@ -109,7 +110,8 @@ OrchestratorAgent.run()
 │     └─ SpawnParallel → 并行创建多个 SubAgentTask          │
 │                                                          │
 │  ④ 将子代理结果作为 observation 累积到 scratchpad         │
-│     （ContextCompressor 在步骤过多时压缩早期记录）         │
+│     + 记录 StepOutcome 供复合置信度评估                    │
+│     （ContextCompressor 分层压缩：摘要/精简/完整三级）     │
 │                                                          │
 └─────────── 继续循环或返回结果 ───────────────────────────┘
 ```
@@ -201,7 +203,7 @@ data class SubAgentTask(
 |--------|--------|------|
 | `maxSteps` | 25 | 最大步数限制 |
 | `minSteps` | 2 | 最小步数约束（防止过早终止） |
-| `finishConfidenceThreshold` | 0.92 | 置信度达标阈值 |
+| `finishConfidenceThreshold` | 0.92 | **复合**置信度达标阈值 |
 | `stalledStepLimit` | 2 | 连续相同动作的阈值（原地踏步检测） |
 
 ---
@@ -487,18 +489,27 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 
 同一工具最多重试 1 次，之后转为 Replan。
 
-### 8.4 ContextCompressor
+### 8.4 ContextCompressor（分层压缩）
 
-当执行历史超过 5 步时自动压缩，防止 prompt 过长：
+输出结构化的 `CompressedContext`（summaryLine + condensedSteps + recentSteps），不调用 LLM：
 
 ```
-步数 ≤ 5 → 原样保留
-步数 > 5 → [压缩摘要] + [最近 3 步完整记录]
+CompressedContext {
+    summaryLine: String?          // 最早期步骤的单行摘要
+    condensedSteps: List<Step>    // 中间步骤（精简 observation）
+    recentSteps: List<Step>       // 最近步骤（完整保留）
+}
 
-压缩策略：
-  ① 尝试 LLM 生成摘要
-  ② 失败则回退到规则摘要：Step1:action→Step2:action→...
+步数 ≤ 5  → 全部为 recentSteps（不压缩）
+步数 6~10 → condensedSteps=[精简的早期步骤], recentSteps=[最近3步]
+步数 > 10 → summaryLine="S1:action→S2:action→...", condensedSteps=[中间3步精简], recentSteps=[最近3步]
+
+精简规则：
+  - thought 截断 100 字符
+  - observation 截断 500 字符（错误步骤保留 1000 字符）
 ```
+
+PromptBuilder 直接渲染 `CompressedContext` 的三个层级，不再自行 `takeLast(3)` 截取。
 
 ---
 
@@ -512,9 +523,19 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 
 ### 9.2 动态终止检测（TerminationDetector）
 
+采用**复合行为评估**，不单纯依赖 LLM 自报置信度：
+
+```
+compositeConfidence = 0.4 × llmConfidence + 0.35 × progressScore + 0.25 × diversityScore
+
+llmConfidence   = LLM 在 Thought 中自报的 confidence（无则为 0）
+progressScore   = 有结果步骤中成功的比例（子代理成功率）
+diversityScore  = 最近 N 步中不重复动作的比例（动作多样性）
+```
+
 | 终止原因 | 条件 | 说明 |
 |----------|------|------|
-| `ConfidenceReached` | confidence ≥ 0.92 且 step ≥ 2 | 任务已高置信度完成 |
+| `ConfidenceReached` | compositeConfidence ≥ 0.92 且 step ≥ 2 | 复合评估确认任务完成 |
 | `Stalled` | 连续 2 步相同动作摘要 | 检测到原地踏步 |
 | `MaxStepsReached` | 达到最大步数 | 硬性上限 |
 
@@ -623,8 +644,8 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
 | **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
 | **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
 | **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
-| **动态终止** | 置信度评估 + 原地踏步检测，避免无效循环 |
-| **上下文压缩** | 步骤过多时压缩早期历史，控制 Token 用量 |
+| **动态终止** | 复合行为评估（LLM×0.4 + 进展×0.35 + 多样性×0.25）+ 原地踏步检测 |
+| **上下文压缩** | 三级分层压缩（摘要/精简/完整），无 LLM 调用，PromptBuilder 直接渲染 |
 | **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
 | **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
 | **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |

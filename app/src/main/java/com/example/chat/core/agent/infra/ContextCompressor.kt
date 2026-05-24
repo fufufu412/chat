@@ -1,108 +1,120 @@
 package com.example.chat.core.agent.infra
 
-import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 上下文压缩器
+ * 压缩后的上下文，分三个层级供 PromptBuilder 渲染
+ */
+data class CompressedContext(
+    /** 最早期步骤的单行摘要（null 表示无需压缩） */
+    val summaryLine: String?,
+    /** 中间步骤（observation 已精简） */
+    val condensedSteps: List<ReActStep>,
+    /** 最近步骤（完整保留） */
+    val recentSteps: List<ReActStep>
+)
+
+/**
+ * 上下文压缩器（分层规则压缩，无 LLM 调用）
  *
- * 当执行步骤过多时，将早期步骤压缩为摘要，只保留最近 N 步的完整记录。
- * 降低 prompt 中的 Token 消耗，同时保留关键决策信息。
+ * 将执行步骤分为三个层级：
+ * - 最近 3 步：完整保留
+ * - 中间步骤：精简 observation（错误步骤保留更多）
+ * - 最早步骤：仅保留单行动作摘要
+ *
+ * 解决旧版本的 bug：之前 compress() 返回扁平 List，被 PromptBuilder.takeLast(3) 丢弃摘要。
+ * 现在输出结构化的 CompressedContext，PromptBuilder 直接渲染三个层级。
  */
 @Singleton
-class ContextCompressor @Inject constructor(
-    private val llmCaller: AgentLLMCaller
-) {
+class ContextCompressor @Inject constructor() {
+
     companion object {
-        private const val TAG = "ContextCompressor"
-        // 超过此步数时触发压缩
-        const val COMPRESS_THRESHOLD = 5
-        // 保留最近的完整步骤数
+        /** 超过此步数时开始精简中间步骤 */
+        const val CONDENSE_THRESHOLD = 5
+        /** 超过此步数时将最早步骤压缩为单行摘要 */
+        const val SUMMARY_THRESHOLD = 10
+        /** 保留最近的完整步骤数 */
         const val KEEP_RECENT = 3
+        /** 精简步骤中 observation 的默认截断长度 */
+        const val CONDENSED_OBSERVATION_LENGTH = 500
+        /** 错误步骤中 observation 的截断长度（保留更多错误信息） */
+        const val ERROR_OBSERVATION_LENGTH = 1000
+        /** 精简步骤中 thought 的截断长度 */
+        const val CONDENSED_THOUGHT_LENGTH = 100
     }
 
     /**
-     * 压缩执行记录
-     *
-     * 如果步骤数未超过阈值，原样返回。
-     * 超过阈值时，将早期步骤压缩为一条摘要步骤 + 最近 N 步完整记录。
+     * 将执行步骤分层压缩
      *
      * @param steps 完整的执行步骤列表
-     * @return 压缩后的步骤列表
+     * @return 分层压缩后的上下文
      */
-    suspend fun compress(steps: List<ReActStep>): List<ReActStep> {
-        if (steps.size <= COMPRESS_THRESHOLD) return steps
-
-        val toSummarize = steps.dropLast(KEEP_RECENT)
-        val recentSteps = steps.takeLast(KEEP_RECENT)
-
-        val summary = summarizeSteps(toSummarize)
-
-        // 构造一个摘要步骤
-        val summaryStep = ReActStep(
-            index = 0,
-            thought = "[前 ${toSummarize.size} 步摘要] $summary",
-            action = null,
-            observation = null,
-            durationMs = 0
-        )
-
-        return listOf(summaryStep) + recentSteps
-    }
-
-    /**
-     * 将多个步骤压缩为一段文字摘要
-     *
-     * 先尝试调用 LLM 做智能摘要，失败时回退到规则摘要。
-     */
-    private suspend fun summarizeSteps(steps: List<ReActStep>): String {
-        val stepsText = buildStepsText(steps)
-
-        // 尝试 LLM 摘要
-        val llmSummary = try {
-            llmCaller.call(
-                systemPrompt = "你是一个精简摘要助手。将以下多步执行记录压缩为一段简洁的摘要（不超过200字），保留关键操作和结果，去掉细节。只输出摘要文本，不要任何格式标记。",
-                userPrompt = stepsText
-            )?.content
-        } catch (e: Exception) {
-            Log.w(TAG, "LLM 摘要失败，使用规则摘要: ${e.message}")
-            null
+    fun compress(steps: List<ReActStep>): CompressedContext {
+        if (steps.size <= CONDENSE_THRESHOLD) {
+            return CompressedContext(
+                summaryLine = null,
+                condensedSteps = emptyList(),
+                recentSteps = steps
+            )
         }
 
-        return llmSummary ?: buildRuleSummary(steps)
+        val recentSteps = steps.takeLast(KEEP_RECENT)
+        val earlierSteps = steps.dropLast(KEEP_RECENT)
+
+        if (steps.size <= SUMMARY_THRESHOLD) {
+            // 6~10 步：中间步骤精简，无单行摘要
+            return CompressedContext(
+                summaryLine = null,
+                condensedSteps = earlierSteps.map { condenseStep(it) },
+                recentSteps = recentSteps
+            )
+        }
+
+        // > 10 步：最早步骤生成单行摘要，中间 3 步精简
+        val toSummarize = earlierSteps.dropLast(KEEP_RECENT)
+        val middleSteps = earlierSteps.takeLast(KEEP_RECENT)
+
+        return CompressedContext(
+            summaryLine = buildSummaryLine(toSummarize),
+            condensedSteps = middleSteps.map { condenseStep(it) },
+            recentSteps = recentSteps
+        )
     }
 
     /**
-     * 规则摘要：逐步提取关键信息
+     * 精简单个步骤：截断 thought 和 observation
+     * 错误步骤保留更多 observation 内容
      */
-    private fun buildRuleSummary(steps: List<ReActStep>): String {
+    private fun condenseStep(step: ReActStep): ReActStep {
+        val isError = step.observation?.let {
+            it.startsWith("错误:") || it.startsWith("错误：")
+        } ?: false
+
+        val maxObsLength = if (isError) ERROR_OBSERVATION_LENGTH else CONDENSED_OBSERVATION_LENGTH
+
+        return step.copy(
+            thought = step.thought.take(CONDENSED_THOUGHT_LENGTH),
+            observation = step.observation?.take(maxObsLength)
+        )
+    }
+
+    /**
+     * 生成最早期步骤的单行摘要
+     * 格式：Step1:action(tool)→Step2:spawn_agent→...
+     */
+    private fun buildSummaryLine(steps: List<ReActStep>): String {
         return steps.joinToString("→") { step ->
             val actionDesc = when (step.action) {
                 is AgentAction.ToolCall -> "${step.action.tool}()"
-                is AgentAction.SpawnAgent -> "spawn_agent"
-                is AgentAction.SpawnParallel -> "spawn_parallel"
+                is AgentAction.SpawnAgent -> "spawn(${step.action.skillId ?: "auto"})"
+                is AgentAction.SpawnParallel -> "parallel(${step.action.agents.size})"
                 is AgentAction.Finish -> "finish"
-                null -> "思考"
+                null -> "think"
             }
-            val resultSnippet = step.observation?.take(50)?.let { "=$it" } ?: ""
-            "Step${step.index}:$actionDesc$resultSnippet"
+            "S${step.index}:$actionDesc"
         }
-    }
-
-    private fun buildStepsText(steps: List<ReActStep>): String {
-        val sb = StringBuilder()
-        for (step in steps) {
-            sb.appendLine("Step ${step.index}: ${step.thought.take(200)}")
-            if (step.action is AgentAction.ToolCall) {
-                sb.appendLine("  Action: ${step.action.tool}")
-            }
-            if (step.observation != null) {
-                sb.appendLine("  Result: ${step.observation.take(300)}")
-            }
-        }
-        return sb.toString()
     }
 }

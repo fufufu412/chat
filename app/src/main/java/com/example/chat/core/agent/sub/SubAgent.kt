@@ -53,10 +53,10 @@ class SubAgent(
             val stepStart = System.currentTimeMillis()
 
             // 0. 上下文压缩
-            val compressedScratchpad = contextCompressor.compress(scratchpad)
+            val compressedContext = contextCompressor.compress(scratchpad)
 
-            // 1. Plan（使用压缩后的 scratchpad）
-            val planResult = planner.plan(task, tools, compressedScratchpad, stepIndex, statusContext)
+            // 1. Plan（使用压缩后的上下文）
+            val planResult = planner.plan(task, tools, compressedContext, stepIndex, statusContext)
             totalTokens += planResult.tokensUsed
             callback?.onSubAgentProgress(parentStepIndex, stepIndex, planResult.thought)
 

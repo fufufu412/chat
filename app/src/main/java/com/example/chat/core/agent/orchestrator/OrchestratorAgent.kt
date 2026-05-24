@@ -11,6 +11,7 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.model.TerminateReason
 import com.example.chat.core.agent.model.TerminationDetector
+import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.infra.AgentSummarizer
 import com.example.chat.core.agent.sub.SubAgentSpawner
@@ -64,11 +65,11 @@ class OrchestratorAgent @Inject constructor(
         for (stepIndex in 1..maxSteps) {
             val stepStart = System.currentTimeMillis()
 
-            // 0. 上下文压缩：步骤过多时压缩早期记录
-            val compressedScratchpad = contextCompressor.compress(scratchpad)
+            // 0. 上下文压缩：分层压缩执行记录
+            val compressedContext = contextCompressor.compress(scratchpad)
 
-            // 1. Plan（使用压缩后的 scratchpad）
-            val planResult = planner.plan(input, config, compressedScratchpad, stepIndex)
+            // 1. Plan（使用压缩后的上下文）
+            val planResult = planner.plan(input, config, compressedContext, stepIndex)
             totalTokens += planResult.tokensUsed
             agentCallback?.onThought(stepIndex, planResult.thought)
 
@@ -144,6 +145,11 @@ class OrchestratorAgent @Inject constructor(
                     totalTokens += result.tokensUsed
                     allToolCalls.addAll(result.toolCalls)
 
+                    // 记录执行结果用于复合置信度评估
+                    terminationDetector.recordOutcome(
+                        TerminationDetector.StepOutcome(hasObservation = true, isSuccess = result.success)
+                    )
+
                     val observation = result.summary
 
                     // 通知灵动岛：子智能体任务完成
@@ -182,6 +188,14 @@ class OrchestratorAgent @Inject constructor(
                         totalTokens += result.tokensUsed
                         allToolCalls.addAll(result.toolCalls)
                     }
+
+                    // 记录执行结果用于复合置信度评估
+                    terminationDetector.recordOutcome(
+                        TerminationDetector.StepOutcome(
+                            hasObservation = true,
+                            isSuccess = results.all { it.success }
+                        )
+                    )
 
                     val observation = buildString {
                         val successCount = results.count { it.success }

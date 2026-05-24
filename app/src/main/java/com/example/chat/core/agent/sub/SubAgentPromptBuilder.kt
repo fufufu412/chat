@@ -3,6 +3,7 @@ package com.example.chat.core.agent.sub
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.core.agent.skill.SkillMetadata
@@ -150,18 +151,39 @@ answer: 完成情况的简洁总结
     }
 
     fun buildUserPrompt(
-        scratchpad: List<ReActStep>,
+        compressedContext: CompressedContext,
         stepIndex: Int
     ): String {
         val sb = StringBuilder()
 
-        val recentSteps = scratchpad.takeLast(3)
-        if (recentSteps.isNotEmpty()) {
+        val hasSteps = compressedContext.summaryLine != null
+                || compressedContext.condensedSteps.isNotEmpty()
+                || compressedContext.recentSteps.isNotEmpty()
+
+        if (hasSteps) {
             sb.appendLine("## 已执行的步骤")
-            if (scratchpad.size > 3) {
-                sb.appendLine("（更早的 ${scratchpad.size - 3} 步已省略）")
+
+            // 最早期摘要行
+            compressedContext.summaryLine?.let {
+                sb.appendLine("[早期摘要] $it")
+                sb.appendLine()
             }
-            for (step in recentSteps) {
+
+            // 中间精简步骤（observation 已被 ContextCompressor 截断）
+            for (step in compressedContext.condensedSteps) {
+                sb.appendLine("### Step ${step.index}")
+                sb.appendLine("Thought: ${step.thought}")
+                if (step.action is AgentAction.ToolCall) {
+                    sb.appendLine("Action: tool_call(${step.action.tool})")
+                }
+                if (step.observation != null) {
+                    sb.appendLine("Observation: ${step.observation}")
+                }
+                sb.appendLine()
+            }
+
+            // 最近完整步骤
+            for (step in compressedContext.recentSteps) {
                 sb.appendLine("### Step ${step.index}")
                 sb.appendLine("Thought: ${step.thought}")
                 if (step.action is AgentAction.ToolCall) {

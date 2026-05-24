@@ -4,8 +4,8 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.PlanResult
-import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.agent.infra.CompressedContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -31,7 +31,7 @@ class OrchestratorPlanner @Inject constructor(
     suspend fun plan(
         input: AgentInput,
         config: AgentConfig,
-        scratchpad: List<ReActStep>,
+        compressedContext: CompressedContext,
         stepIndex: Int
     ): PlanResult = withContext(Dispatchers.IO) {
         Log.d(TAG, "=== Orchestrator Plan Step $stepIndex/${config.globalMaxSteps} ===")
@@ -44,7 +44,7 @@ class OrchestratorPlanner @Inject constructor(
         val userPrompt = promptBuilder.buildUserPrompt(
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
-            scratchpad = scratchpad,
+            compressedContext = compressedContext,
             stepIndex = stepIndex
         )
 
