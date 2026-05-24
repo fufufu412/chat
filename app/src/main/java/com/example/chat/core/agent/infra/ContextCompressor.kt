@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.react
+package com.example.chat.core.agent.infra
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
@@ -14,7 +14,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ContextCompressor @Inject constructor(
-    private val llmCaller: ReActLLMCaller
+    private val llmCaller: AgentLLMCaller
 ) {
     companion object {
         private const val TAG = "ContextCompressor"

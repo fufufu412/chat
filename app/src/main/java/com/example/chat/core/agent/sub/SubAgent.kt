@@ -7,7 +7,7 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.ReviewDecision
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
-import com.example.chat.core.agent.react.ContextCompressor
+import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.response.ResponseGenerator

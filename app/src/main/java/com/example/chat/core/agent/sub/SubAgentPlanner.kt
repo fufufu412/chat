@@ -4,14 +4,14 @@ import android.util.Log
 import com.example.chat.core.agent.model.PlanResult
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
-import com.example.chat.core.agent.react.ReActLLMCaller
+import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.protocol.ToolDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class SubAgentPlanner(
     private val promptBuilder: SubAgentPromptBuilder,
-    private val llmCaller: ReActLLMCaller,
+    private val llmCaller: AgentLLMCaller,
     private val outputParser: SubAgentOutputParser
 ) {
     companion object {

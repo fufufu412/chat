@@ -5,7 +5,7 @@ import com.example.chat.core.agent.model.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.PlanResult
 import com.example.chat.core.agent.model.ReActStep
-import com.example.chat.core.agent.react.ReActLLMCaller
+import com.example.chat.core.agent.infra.AgentLLMCaller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @Singleton
 class OrchestratorPlanner @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: ReActLLMCaller,
+    private val llmCaller: AgentLLMCaller,
     private val outputParser: OrchestratorOutputParser
 ) {
     companion object {
@@ -49,7 +49,7 @@ class OrchestratorPlanner @Inject constructor(
         )
 
         // 带重试的 LLM 调用
-        var llmResult: ReActLLMCaller.LLMCallResult? = null
+        var llmResult: AgentLLMCaller.LLMCallResult? = null
         for (attempt in 0..MAX_RETRIES) {
             llmResult = llmCaller.call(systemPrompt, userPrompt)
             if (llmResult != null) break

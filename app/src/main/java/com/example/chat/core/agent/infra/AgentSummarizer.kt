@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.react
+package com.example.chat.core.agent.infra
 
 import android.util.Log
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
@@ -10,18 +10,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ReAct 结果润色器
+ * Agent 结果润色器
  *
- * 对 ReAct 的 rawAnswer 进行角色风格润色，
+ * 对编排器的 rawAnswer 进行角色风格润色，
  * 注入角色行为方式和对话风格，生成自然回复。
  */
 @Singleton
-class ReActSummarizer @Inject constructor(
+class AgentSummarizer @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: ReActLLMCaller
+    private val llmCaller: AgentLLMCaller
 ) {
     companion object {
-        private const val TAG = "ReActSummarizer"
+        private const val TAG = "AgentSummarizer"
     }
 
     suspend fun summarize(

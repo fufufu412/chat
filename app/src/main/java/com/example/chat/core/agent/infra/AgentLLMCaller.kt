@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.react
+package com.example.chat.core.agent.infra
 
 import android.util.Log
 import com.example.chat.core.role.ModelConfig
@@ -10,18 +10,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ReAct 公共 LLM 调用器
+ * Agent 公共 LLM 调用器
  *
  * 封装 provider/key 读取、请求构建、响应解析。
- * 供 ReActPlanner 和 ReActSummarizer 共享使用。
+ * 供 Orchestrator、SubAgent、Summarizer、ContextCompressor 共享使用。
  */
 @Singleton
-class ReActLLMCaller @Inject constructor(
+class AgentLLMCaller @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage
 ) {
     companion object {
-        private const val TAG = "ReActLLMCaller"
+        private const val TAG = "AgentLLMCaller"
     }
 
     data class LLMCallResult(val content: String, val tokensUsed: Int)

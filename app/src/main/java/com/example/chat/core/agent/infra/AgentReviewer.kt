@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.react
+package com.example.chat.core.agent.infra
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ReAct 每步审查器
+ * Agent 每步审查器
  *
  * 每次工具执行后评估 observation 质量，决定下一步操作：
  * - Continue: 正常继续下一步
@@ -18,10 +18,10 @@ import javax.inject.Singleton
  * 第一版为规则驱动，不调 LLM。
  */
 @Singleton
-class ReActReviewer @Inject constructor() {
+class AgentReviewer @Inject constructor() {
 
     companion object {
-        private const val TAG = "ReActReviewer"
+        private const val TAG = "AgentReviewer"
         private const val MIN_OBSERVATION_LENGTH = 5
     }
 
@@ -29,7 +29,7 @@ class ReActReviewer @Inject constructor() {
     private val retriedTools = mutableSetOf<String>()
 
     /**
-     * 每次 ReActAgent.run() 开始时调用，重置重试记录
+     * 每次 Agent.run() 开始时调用，重置重试记录
      */
     fun reset() {
         retriedTools.clear()

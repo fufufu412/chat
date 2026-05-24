@@ -53,7 +53,7 @@ sealed class AgentAction {
 }
 
 /**
- * ReActPlanner 的输出
+ * Planner 的输出
  */
 data class PlanResult(
     val thought: String,
@@ -63,7 +63,7 @@ data class PlanResult(
 )
 
 /**
- * ReActReviewer 的输出
+ * AgentReviewer 的输出
  */
 sealed class ReviewDecision {
     object Continue : ReviewDecision()
