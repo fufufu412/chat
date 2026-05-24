@@ -106,6 +106,7 @@ OrchestratorAgent.run()
 │  ③ 根据 action 类型执行：                                │
 │     ├─ Finish → AgentSummarizer 润色 → 返回 AgentOutput  │
 │     ├─ SpawnAgent(skillId) → enrichPromptWithContext()    │
+│     │   → injectContinuationContext()（续接检测）          │
 │     │   → 注入时间/位置上下文 → 创建 SubAgentTask         │
 │     └─ SpawnParallel → 并行创建多个 SubAgentTask          │
 │                                                          │
@@ -160,6 +161,21 @@ enrichPromptWithContext(prompt, input)
 ```
 
 这解决了跨 Skill 信息依赖问题：子代理不需要调用 `getLocation` 等工具获取编排器已知的上下文。
+
+### 3.4 子代理续接机制
+
+当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。`injectContinuationContext()` 自动检测此场景并注入前次执行摘要：
+
+```
+injectContinuationContext(prompt, skillId, scratchpad)
+    ├─ 检查 scratchpad 中是否有同 skillId 的 SpawnAgent 结果
+    ├─ 找到 → 将前次 observation（截断 3000 字符）追加到 prompt
+    │   ├─ "## 前次执行记录（同一任务的续接）"
+    │   └─ 提示子代理先感知当前状态，不要重复已完成操作
+    └─ 未找到 → 返回原始 prompt（首次执行）
+```
+
+典型场景：设备操控子代理在 10 步内未完成复杂 UI 操作，编排器续接时新子代理能看到前次已执行的步骤，从当前屏幕状态继续而非从头开始。
 
 ---
 
