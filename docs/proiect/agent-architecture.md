@@ -2,7 +2,7 @@
 
 ## 一、系统概览
 
-本系统采用 **编排器-子代理 (Orchestrator-SubAgent)** 的分层 ReAct 架构，结合 **渐进式披露 (Progressive Disclosure)** 设计。编排器仅接收能力摘要进行任务分配，子代理获取完整工具参数和 Skill 指南执行具体操作。
+本系统采用 **编排器-子代理 (Orchestrator-SubAgent)** 的分层架构，结合 **渐进式披露 (Progressive Disclosure)** 设计。编排器仅接收能力摘要进行任务分配，子代理获取完整工具参数和 Skill 指南执行具体操作。
 
 ```
 用户请求
@@ -21,6 +21,7 @@ OrchestratorAgent（主编排器）
 |------|------|
 | **渐进式披露** | 编排器看摘要，子代理看详情，减少 Token 消耗 |
 | **Skill 驱动** | 每个 Skill 声明 `toolNames` 白名单，实现精确工具注入 |
+| **动态 MCP Skill** | 每个 MCP 服务器自动生成独立 Skill，按服务器粒度路由 |
 | **上下文富化** | 编排器自动注入时间/位置等上下文到子代理 prompt |
 | **动态终止** | 基于置信度 + 原地踏步检测的智能终止策略 |
 
@@ -41,11 +42,11 @@ core/agent/
 │   └── TerminationPolicy.kt         # 动态终止策略
 ├── orchestrator/                    # 编排器系统
 │   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + 上下文富化）
-│   ├── OrchestratorPlanner.kt       # 编排规划器
+│   ├── OrchestratorPlanner.kt       # 编排规划器（带重试）
 │   ├── OrchestratorPromptBuilder.kt # 编排提示词构建（渐进式披露）
 │   └── OrchestratorOutputParser.kt  # 编排输出解析
 ├── sub/                             # 子代理系统
-│   ├── SubAgent.kt                  # 子代理核心（ReAct 循环）
+│   ├── SubAgent.kt                  # 子代理核心（TAO 循环）
 │   ├── SubAgentSpawner.kt           # 子代理生成器
 │   ├── SubAgentPlanner.kt           # 子代理规划器
 │   ├── SubAgentPromptBuilder.kt     # 子代理提示词构建（工具过滤 + Skill 注入）
@@ -54,19 +55,20 @@ core/agent/
 │   └── MarkdownActionParser.kt      # Markdown 格式解析器（含代码围栏剥离）
 ├── tool/                            # 工具执行
 │   ├── ToolRegistry.kt              # 工具注册表
-│   ├── ToolExecutor.kt              # 工具执行器
+│   ├── ToolExecutor.kt              # 工具执行器（读写分离互斥）
 │   ├── ToolExecuteResult.kt         # 工具执行结果
-│   └── ToolCircuitBreaker.kt        # 工具级熔断器（跨 SubAgent）
-├── react/                           # ReAct 公共组件
-│   ├── ReActLLMCaller.kt            # LLM 调用器
-│   ├── ReActReviewer.kt             # 执行审查器
-│   ├── ReActSummarizer.kt           # 结果润色器
+│   └── ToolCircuitBreaker.kt        # 工具级熔断器（会话隔离）
+├── infra/                           # Agent 公共基础设施
+│   ├── AgentLLMCaller.kt            # LLM 调用器
+│   ├── AgentReviewer.kt             # 执行审查器
+│   ├── AgentSummarizer.kt           # 结果润色器
 │   └── ContextCompressor.kt         # 执行历史压缩器
 └── skill/                           # Skill 系统
     ├── Skill.kt                     # Skill 接口
     ├── SkillMetadata.kt             # Skill 元数据（domain / toolNames / capabilitySummary）
     ├── SkillRegistry.kt             # Skill 注册表
-    └── AgentSkillLoader.kt          # Skill 加载器（YAML frontmatter 解析）
+    ├── AgentSkillLoader.kt          # Skill 加载器（静态 + 动态注册）
+    └── McpSkillGenerator.kt         # MCP Skill 动态生成器
 ```
 
 ---
@@ -80,15 +82,19 @@ core/agent/
     ↓
 OrchestratorAgent.run()
     ↓
+    McpSkillGenerator.refreshMcpSkills()  ← 刷新 MCP 动态 Skill
+    ↓
 ┌─────────── TAO 循环（最多 25 步）───────────────────────┐
 │                                                          │
 │  ① OrchestratorPlanner.plan()                           │
 │     ├─ 构建系统提示词                                    │
 │     │   ├─ 注入 Skill 能力域摘要（capabilitySummary）     │
+│     │   │   ├─ local 域：从 assets/skills/ 静态文件加载   │
+│     │   │   └─ mcp 域：从 McpSkillGenerator 动态生成      │
 │     │   ├─ 注入 orchestrator_agent.md 编排策略            │
 │     │   └─ 不注入具体工具参数（渐进式披露）                │
 │     ├─ 构建用户提示词（对话历史 + 执行记录）               │
-│     ├─ 调用 LLM                                         │
+│     ├─ 调用 LLM（失败时最多重试 2 次，间隔 1s）          │
 │     └─ 解析输出 → PlanResult(thought, action, confidence)│
 │                                                          │
 │  ② 动态终止检测（TerminationDetector）                   │
@@ -97,7 +103,7 @@ OrchestratorAgent.run()
 │     └─ 达到最大步数 → 终止                                │
 │                                                          │
 │  ③ 根据 action 类型执行：                                │
-│     ├─ Finish → ReActSummarizer 润色 → 返回 AgentOutput  │
+│     ├─ Finish → AgentSummarizer 润色 → 返回 AgentOutput  │
 │     ├─ SpawnAgent(skillId) → enrichPromptWithContext()    │
 │     │   → 注入时间/位置上下文 → 创建 SubAgentTask         │
 │     └─ SpawnParallel → 并行创建多个 SubAgentTask          │
@@ -113,23 +119,24 @@ OrchestratorAgent.run()
 ```
 SubAgent.run()
     ↓
-┌─────────── ReAct 循环（最多 N 步）──────────────────────┐
+┌─────────── TAO 循环（最多 N 步）──────────────────────┐
 │                                                          │
 │  ① SubAgentPlanner.plan()                               │
 │     ├─ SubAgentPromptBuilder.buildSystemPrompt()        │
 │     │   ├─ 按 skillId 加载 Skill（精确匹配）             │
 │     │   ├─ 收集 Skill 声明的 toolNames                   │
 │     │   ├─ 从全量工具池过滤出匹配的工具                    │
+│     │   │   └─ 校验：缺失工具记 warning，全空则回退全量    │
 │     │   ├─ 条件注入无障碍状态上下文                        │
 │     │   └─ 注入完整 Skill 指南内容                        │
 │     ├─ 调用 LLM                                         │
 │     └─ 解析输出 → PlanResult                             │
 │                                                          │
 │  ② 执行动作：                                            │
-│     ├─ ToolCall → ToolExecutor.execute()                 │
-│     │   ├─ ToolCircuitBreaker 检查是否可调用              │
+│     ├─ ToolCall → ToolExecutor.execute(sessionId)       │
+│     │   ├─ ToolCircuitBreaker 检查是否可调用（按会话）    │
 │     │   ├─ 路由到 Local 或 MCP                           │
-│     │   └─ 互斥锁控制设备独占操作                         │
+│     │   └─ 设备写操作独占锁，读操作并发                    │
 │     └─ Finish → 返回 SubAgentResult                      │
 │                                                          │
 │  ③ 审查执行结果 → Continue / Retry / Replan              │
@@ -169,10 +176,11 @@ enrichPromptWithContext(prompt, input)
 
 ```kotlin
 data class SubAgentTask(
-    val prompt: String,          // 完整任务描述（已含上下文）
-    val maxSteps: Int = 10,      // 最大执行步数
-    val timeoutMs: Long = 180_000, // 超时时间
-    val skillId: String? = null  // 指定 Skill ID（决定可用工具）
+    val prompt: String,              // 完整任务描述（已含上下文）
+    val maxSteps: Int = 10,          // 最大执行步数
+    val timeoutMs: Long = 180_000,   // 超时时间
+    val skillId: String? = null,     // 指定 Skill ID（决定可用工具）
+    val sessionId: String = "default" // 会话标识（熔断器隔离）
 )
 ```
 
@@ -207,7 +215,7 @@ Skill 是存放在 `assets/skills/` 下的 Markdown 文件，使用 YAML frontma
 ```yaml
 ---
 id: device_control_agent
-name: 设备操控指南
+name: 设备操控
 domain: local
 priority: 10
 appendable: true
@@ -223,7 +231,7 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `id` | String | 唯一标识，编排器通过此 ID 指定 Skill |
-| `name` | String | 展示名称 |
+| `name` | String | 展示名称（灵动岛 UI 动态读取此字段显示中文标签） |
 | `domain` | String | 能力域标识（`"local"` / `"mcp"` / `"system"`），仅用于编排器分组展示 |
 | `priority` | Int | 排序优先级，数值越高越优先 |
 | `appendable` | Boolean | 是否可通过关键词动态匹配加载 |
@@ -247,25 +255,72 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 
 ### 5.4 当前 Skill 文件
 
-| 文件 | ID | domain | 作用 | toolNames |
-|------|----|--------|------|-----------|
-| `orchestrator_agent.md` | `orchestrator_agent` | system | 编排策略指导 | — |
-| `device_control_agent.md` | `device_control_agent` | local | 设备操控（屏幕感知+交互） | launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand |
-| `app_manage_agent.md` | `app_manage_agent` | local | 应用管理 | launchApp, getAppInfo, getInstalledApps, openAppSettings, isAppInstalled, getAppPermissions, uninstallApp |
-| `reminder_agent.md` | `reminder_agent` | local | 提醒与定时任务 | createOneTimeReminder, createDailyReminder, createIntervalReminder, cancelReminder |
-| `info_query_agent.md` | `info_query_agent` | local | 信息获取 | getLatestNews, getSportsNews, getTechNews, getEntertainmentNews, getHealthNews, getBusinessNews, getLocation |
-| `mcp_agent.md` | `mcp_agent` | mcp | MCP 外部服务工具 | —（动态，取决于连接的 MCP 服务） |
+**静态 Skill（assets/skills/）：**
 
-### 5.5 Skill 加载策略
+| 文件 | ID | domain | 作用 |
+|------|----|--------|------|
+| `orchestrator_agent.md` | `orchestrator_agent` | system | 编排策略指导 |
+| `device_control_agent.md` | `device_control_agent` | local | 设备操控（屏幕感知+交互） |
+| `app_manage_agent.md` | `app_manage_agent` | local | 应用管理 |
+| `reminder_agent.md` | `reminder_agent` | local | 提醒与定时任务 |
+| `info_query_agent.md` | `info_query_agent` | local | 信息获取 |
+
+**动态 Skill（McpSkillGenerator 运行时生成）：**
+
+| ID 格式 | domain | 作用 |
+|---------|--------|------|
+| `mcp_{serverId}` | mcp | 每个已连接的 MCP 服务器自动生成独立 Skill |
+
+### 5.5 MCP Skill 动态生成
+
+`McpSkillGenerator` 在每次编排前自动刷新，为每个已连接且有工具的 MCP 服务器生成 SkillEntry：
+
+```
+OrchestratorAgent.run()
+    ↓
+McpSkillGenerator.refreshMcpSkills()
+    ├─ agentSkillLoader.clearDynamic()          ← 清除旧的动态 Skill
+    ├─ 遍历 MCPManager.servers（enabled + lastConnectSuccess + 有工具）
+    └─ 为每个服务器生成 SkillEntry：
+        ├─ id: "mcp_{server.id}"
+        ├─ name: server.name
+        ├─ domain: "mcp"
+        ├─ toolNames: 该服务器的工具名列表
+        ├─ capabilitySummary: 自动生成的能力摘要
+        └─ content: 自动生成的 MCP 执行指南
+```
+
+编排器看到的 MCP 能力（示例）：
+```
+### mcp — 外部MCP服务
+
+- **Tetris** (skill_id: `mcp_abc123`)：MCP服务 Tetris（6个工具）：tetris_start、tetris_move_left、...
+- **Weather** (skill_id: `mcp_def456`)：MCP服务 Weather（3个工具）：query_weather、get_forecast、...
+```
+
+### 5.6 AgentSkillLoader 双源加载
+
+```
+AgentSkillLoader
+    ├─ 静态源：assets/skills/*.md（编译时确定）
+    ├─ 动态源：dynamicSkills Map（运行时注册/注销）
+    │   ├─ registerDynamic(entry)  ← McpSkillGenerator 调用
+    │   ├─ unregisterDynamic(id)
+    │   └─ clearDynamic()
+    └─ loadAllSkillEntries() → 静态 + 动态（同 id 去重）
+```
+
+### 5.7 Skill 加载策略
 
 ```
 SubAgentPromptBuilder.loadSkillsForTask(task):
     ① 有 skillId → 精确加载该 Skill（优先路径）
-    ② 无 skillId → 从所有 appendable Skill 中按 triggerKeywords 匹配（回退路径）
+    ② 无 skillId → 从所有 appendable Skill 中按 triggerKeywords 匹配
+       → 按 priority 降序排列（回退路径）
     ③ 均未匹配 → 返回空列表（子代理使用全量工具）
 ```
 
-### 5.6 工具过滤机制
+### 5.8 工具过滤机制
 
 ```
 SubAgent 接收全量工具池（getAllToolDefinitions()）
@@ -273,6 +328,8 @@ SubAgent 接收全量工具池（getAllToolDefinitions()）
 SubAgentPromptBuilder 根据加载的 Skill 过滤：
     ├─ 收集所有已加载 Skill 的 toolNames
     ├─ 如果 toolNames 非空 → 仅注入白名单内的工具
+    │   ├─ 校验：缺失工具记 Log.w 警告
+    │   └─ 全空回退：所有声明工具都不存在时回退到全量工具
     └─ 如果 toolNames 为空 → 注入全部工具
     ↓
 条件注入无障碍状态上下文：
@@ -349,7 +406,8 @@ type, prompt, max_steps, tool, args, answer, skill_id, confidence
 ### 7.1 工具路由
 
 ```
-ToolExecutor.execute(toolName, args)
+ToolExecutor.execute(toolName, args, sessionId)
+    ├─ 熔断检查：ToolCircuitBreaker.canCall(sessionId, toolName)
     ├─ 本地工具 → LocalToolCenter.callByMethodNameSuspend()
     └─ MCP 工具 → MCPManager 调用
 ```
@@ -358,18 +416,22 @@ ToolExecutor.execute(toolName, args)
 
 ```
 ToolRegistry
-    ├─ getAllToolDefinitions()     → LOCAL + MCP 全量工具（SubAgent 使用）
-    ├─ getToolDefinitions(scope)  → 按 ToolScope 过滤（内部工具）
-    ├─ getLocalStatusContext()    → 无障碍服务状态描述
-    └─ getMcpServerGroupedSummary() → MCP 服务分组摘要（编排器使用）
+    ├─ getAllToolDefinitions()         → LOCAL + MCP 全量工具（SubAgent 使用）
+    ├─ getToolDefinitions(scope)      → 按 ToolScope 过滤（内部使用）
+    ├─ getLocalStatusContext()        → 无障碍服务状态描述
+    └─ getMcpServerGroupedSummary()   → MCP 服务分组摘要
 ```
 
 `ToolScope` 枚举（`LOCAL` / `MCP` / `ALL`）仅作为 `ToolRegistry` 内部实现，不暴露给 Agent 模型层。
 
-### 7.3 并发控制
+### 7.3 并发控制（读写分离）
 
-设备独占工具使用 `deviceMutex` 互斥锁串行化：
-- `captureScreen`、`tap`、`swipe`、`inputText`、`keyEvent`、`getUITree`
+设备工具按操作类型划分互斥级别：
+
+| 类型 | 工具 | 互斥策略 |
+|------|------|----------|
+| **写操作** | `tap`, `longPress`, `inputText`, `swipe`, `pressBack`, `pressHome` | `deviceMutex.withLock` 串行化 |
+| **读操作** | `captureScreen`, `getUITree`, `analyzeScreenshot` | **不加锁**，允许并发 |
 
 ### 7.4 超时策略
 
@@ -380,9 +442,11 @@ ToolRegistry
 
 ### 7.5 工具熔断器（ToolCircuitBreaker）
 
-跨 SubAgent 的全局工具级错误感知，防止对持续故障的工具反复调用：
+会话隔离的工具级错误感知，防止对持续故障的工具反复调用：
 
 ```
+Key 格式："{sessionId}:{toolName}"（不同会话的熔断状态互不干扰）
+
 状态流转：CLOSED → OPEN → HALF_OPEN → CLOSED/OPEN
 
 CLOSED（正常）：允许调用，连续失败 3 次 → 进入 OPEN
@@ -390,22 +454,29 @@ OPEN（熔断）：拒绝调用，冷却 30s 后 → 进入 HALF_OPEN
 HALF_OPEN（试探）：允许一次试探调用
     ├─ 成功 → 回到 CLOSED
     └─ 失败 → 回到 OPEN
+
+resetSession(sessionId)：清除指定会话的所有熔断记录
 ```
 
 ---
 
-## 八、容错机制
+## 八、基础设施层（infra）
 
-### 8.1 工具执行失败
+### 8.1 AgentLLMCaller
 
-```
-失败 → SubAgent 内置审查（reviewToolCall）
-    ├─ Retry（同一工具最多重试 1 次）
-    ├─ Replan（换策略重新规划）
-    └─ Continue（忽略继续）
-```
+公共 LLM 调用器，供 Orchestrator、SubAgent、AgentSummarizer、ContextCompressor 共享：
+- 自动读取当前 provider/model/apiKey 配置
+- 返回 `LLMCallResult(content, tokensUsed)`
 
-### 8.2 审查规则
+### 8.2 AgentSummarizer
+
+结果润色器，在编排器 Finish 时将原始答案注入角色风格：
+- 调用 `OrchestratorPromptBuilder.buildSummarizePrompt()` 构建润色 prompt
+- LLM 失败时回退到原始答案
+
+### 8.3 AgentReviewer
+
+工具执行结果审查器，规则驱动：
 
 | 规则 | 触发条件 | 决策 |
 |------|----------|------|
@@ -414,7 +485,9 @@ HALF_OPEN（试探）：允许一次试探调用
 | 需要授权 | 结果含 `需要授权` | Replan |
 | 超时 | 结果含 `超时` | Replan |
 
-### 8.3 上下文压缩（ContextCompressor）
+同一工具最多重试 1 次，之后转为 Replan。
+
+### 8.4 ContextCompressor
 
 当执行历史超过 5 步时自动压缩，防止 prompt 过长：
 
@@ -427,7 +500,17 @@ HALF_OPEN（试探）：允许一次试探调用
   ② 失败则回退到规则摘要：Step1:action→Step2:action→...
 ```
 
-### 8.4 动态终止检测（TerminationDetector）
+---
+
+## 九、容错机制
+
+### 9.1 LLM 调用重试
+
+编排器的 LLM 调用支持自动重试：
+- 最多重试 2 次，间隔 1s
+- 全部失败后返回默认答案
+
+### 9.2 动态终止检测（TerminationDetector）
 
 | 终止原因 | 条件 | 说明 |
 |----------|------|------|
@@ -435,18 +518,19 @@ HALF_OPEN（试探）：允许一次试探调用
 | `Stalled` | 连续 2 步相同动作摘要 | 检测到原地踏步 |
 | `MaxStepsReached` | 达到最大步数 | 硬性上限 |
 
-### 8.5 其他容错
+### 9.3 其他容错
 
 - LLM 调用超时 → 使用默认答案
 - Markdown 解析失败 → JSON 回退 → 自然文本 Fallback
 - 子代理超时 → 返回部分结果摘要
 - 代码围栏包裹 → `stripCodeFences()` 自动剥离
+- 并行子代理部分失败 → 标记成功/失败计数，不影响其他子代理
 
 ---
 
-## 九、回调与 UI 集成
+## 十、回调与 UI 集成
 
-### 9.1 AgentCallback 生命周期
+### 10.1 AgentCallback 生命周期
 
 ```
 onThought()           → UI 显示思考过程
@@ -458,32 +542,27 @@ onObservation()       → UI 显示观察结果
 onFinish()            → UI 显示最终结果
 ```
 
-### 9.2 灵动岛集成
+### 10.2 灵动岛集成
 
 编排器通过 `toolExecutionCallback` 实时通知灵动岛：
 
 ```
 spawn_agent 开始 → onToolStart("spawn_agent", {"prompt": "...", "skill_id": "..."})
 spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
-
-ToolDisplayInfo 根据 skill_id 显示中文标签：
-  device_control_agent → "设备操控"
-  app_manage_agent     → "应用管理"
-  reminder_agent       → "提醒定时"
-  info_query_agent     → "信息获取"
-  mcp_agent            → "扩展工具"
 ```
+
+`ToolDisplayInfo` 根据 skillId 动态查询 `AgentSkillLoader` 获取 Skill 的 `name` 字段显示中文标签，无需硬编码映射。新增 Skill 只需在 `.md` 文件中定义 `name` 即可自动生效。
 
 ---
 
-## 十、交互场景示例
+## 十一、交互场景示例
 
 ### 场景 1：简单闲聊
 
 ```
 用户: "你好"
   → Orchestrator: Finish("你好！") [confidence: 0.95]
-  → Summarizer: 注入角色风格
+  → AgentSummarizer: 注入角色风格
   → 返回
 ```
 
@@ -507,16 +586,17 @@ ToolDisplayInfo 根据 skill_id 显示中文标签：
   → Orchestrator: Finish(汇总结果) [confidence: 0.95]
 ```
 
-### 场景 3：并行查询
+### 场景 3：并行查询（MCP 动态 Skill）
 
 ```
 用户: "北京、上海、杭州的天气"
+  → McpSkillGenerator 刷新 → 生成 mcp_weather_id Skill
   → Orchestrator: SpawnParallel([
-       Agent1: (skillId="mcp_agent", prompt="查北京天气"),
-       Agent2: (skillId="mcp_agent", prompt="查上海天气"),
-       Agent3: (skillId="mcp_agent", prompt="查杭州天气")
+       Agent1: (skillId="mcp_weather_id", prompt="查北京天气"),
+       Agent2: (skillId="mcp_weather_id", prompt="查上海天气"),
+       Agent3: (skillId="mcp_weather_id", prompt="查杭州天气")
      ])
-  → 三个 SubAgent 并发执行
+  → 三个 SubAgent 并发执行，每个仅注入 Weather 服务的工具
   → Orchestrator: Finish(聚合结果) [confidence: 0.95]
 ```
 
@@ -533,17 +613,18 @@ ToolDisplayInfo 根据 skill_id 显示中文标签：
 
 ---
 
-## 十一、关键设计原则
+## 十二、关键设计原则
 
 | 原则 | 实现 |
 |------|------|
 | **渐进式披露** | 编排器仅见 `capabilitySummary`，子代理获取完整 Skill 内容 + 精确工具集 |
 | **Skill 驱动路由** | 编排器通过 `skillId` 指定 Skill，子代理按 `toolNames` 白名单过滤工具 |
+| **动态 MCP Skill** | 每个 MCP 服务器自动生成独立 Skill，编排器可按服务器粒度路由 |
 | **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
 | **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
 | **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
 | **动态终止** | 置信度评估 + 原地踏步检测，避免无效循环 |
 | **上下文压缩** | 步骤过多时压缩早期历史，控制 Token 用量 |
-| **工具熔断** | 跨 SubAgent 的全局熔断器，防止对故障工具的重复调用 |
-| **设备互斥** | 独占型设备工具通过 Mutex 防止并发冲突 |
-| **角色润色** | 最终答案通过 ReActSummarizer 注入角色风格 |
+| **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
+| **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
+| **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |
