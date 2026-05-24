@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.anno
+package com.example.chat.infra.cli.anno
 
 import android.Manifest
 

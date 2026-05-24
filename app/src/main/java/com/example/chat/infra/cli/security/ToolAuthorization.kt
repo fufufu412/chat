@@ -1,15 +1,14 @@
-package com.example.chat.infra.localtool.security
+package com.example.chat.infra.cli.security
 
 import android.Manifest
 import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.chat.R
-import com.example.chat.infra.localtool.anno.DANGEROUS_METHODS
-import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.cli.anno.DANGEROUS_METHODS
+import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.dialog.PermissionDialogActivity
 import kotlinx.coroutines.flow.MutableStateFlow

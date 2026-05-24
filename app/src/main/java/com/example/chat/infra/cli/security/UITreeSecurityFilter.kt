@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.security
+package com.example.chat.infra.cli.security
 
 /**
  * UI 树安全过滤器

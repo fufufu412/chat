@@ -1,7 +1,7 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
-import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.utils.NewsItem
 import com.example.chat.infra.utils.NewsUtils
 import kotlinx.coroutines.Dispatchers

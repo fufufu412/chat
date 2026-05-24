@@ -126,13 +126,13 @@ answer: 完成情况的简洁总结
             if (entry != null) return listOf(entry)
         }
 
-        // 回退：从所有 skill 中按关键词匹配（兼容未传 skillId 的场景）
+        // 回退：从所有 skill 中按关键词匹配，只取优先级最高的 1 个（避免多命中导致工具集合并）
         val allSkills = agentSkillLoader.loadAllSkillEntries()
         val matched = allSkills
             .filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
             .sortedByDescending { it.metadata.priority }
 
-        return matched.ifEmpty { emptyList() }
+        return if (matched.isNotEmpty()) listOf(matched.first()) else emptyList()
     }
 
     /**

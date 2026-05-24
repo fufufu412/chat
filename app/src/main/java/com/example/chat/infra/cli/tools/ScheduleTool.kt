@@ -1,11 +1,11 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.util.Log
 import com.example.chat.ChatApplication
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
-import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TriggerType

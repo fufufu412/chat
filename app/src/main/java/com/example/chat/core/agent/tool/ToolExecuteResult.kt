@@ -8,5 +8,6 @@ import com.example.chat.core.protocol.InvokeResult
 data class ToolExecuteResult(
     val text: String,
     val serverId: String? = null,
-    val invokeResult: InvokeResult? = null
+    val invokeResult: InvokeResult? = null,
+    val isError: Boolean = false
 )

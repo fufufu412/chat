@@ -33,7 +33,7 @@ import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
-import com.example.chat.infra.localtool.core.LocalToolProvider
+import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage

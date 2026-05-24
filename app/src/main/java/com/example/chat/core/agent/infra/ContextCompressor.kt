@@ -44,16 +44,23 @@ class ContextCompressor @Inject constructor() {
         const val ERROR_OBSERVATION_LENGTH = 1000
         /** 精简步骤中 thought 的截断长度 */
         const val CONDENSED_THOUGHT_LENGTH = 100
+        /** 默认字符总量预算（当调用方未指定时使用） */
+        const val DEFAULT_CHAR_BUDGET = 12000
     }
 
     /**
      * 将执行步骤分层压缩
      *
      * @param steps 完整的执行步骤列表
+     * @param charBudget 字符预算，超过时即使步数未达阈值也强制压缩（来自 AgentConfig.contextCharBudget）
      * @return 分层压缩后的上下文
      */
-    fun compress(steps: List<ReActStep>): CompressedContext {
-        if (steps.size <= CONDENSE_THRESHOLD) {
+    fun compress(steps: List<ReActStep>, charBudget: Int = DEFAULT_CHAR_BUDGET): CompressedContext {
+        // 字符预算检查：即使步数未达阈值，字符总量超预算也触发压缩
+        val totalChars = steps.sumOf { (it.thought.length) + (it.observation?.length ?: 0) }
+        val budgetExceeded = totalChars > charBudget && steps.size > KEEP_RECENT
+
+        if (steps.size <= CONDENSE_THRESHOLD && !budgetExceeded) {
             return CompressedContext(
                 summaryLine = null,
                 condensedSteps = emptyList(),
@@ -64,7 +71,7 @@ class ContextCompressor @Inject constructor() {
         val recentSteps = steps.takeLast(KEEP_RECENT)
         val earlierSteps = steps.dropLast(KEEP_RECENT)
 
-        if (steps.size <= SUMMARY_THRESHOLD) {
+        if (steps.size <= SUMMARY_THRESHOLD && !budgetExceeded) {
             // 6~10 步：中间步骤精简，无单行摘要
             return CompressedContext(
                 summaryLine = null,
@@ -103,7 +110,7 @@ class ContextCompressor @Inject constructor() {
 
     /**
      * 生成最早期步骤的单行摘要
-     * 格式：Step1:action(tool)→Step2:spawn_agent→...
+     * 格式：S1:tool()[obs前50字]→S2:spawn_agent()→...
      */
     private fun buildSummaryLine(steps: List<ReActStep>): String {
         return steps.joinToString("→") { step ->
@@ -114,7 +121,8 @@ class ContextCompressor @Inject constructor() {
                 is AgentAction.Finish -> "finish"
                 null -> "think"
             }
-            "S${step.index}:$actionDesc"
+            val obsBrief = step.observation?.take(50)?.let { "[${it}]" } ?: ""
+            "S${step.index}:$actionDesc$obsBrief"
         }
     }
 }

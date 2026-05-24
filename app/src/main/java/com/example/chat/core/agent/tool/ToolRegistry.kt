@@ -3,7 +3,7 @@ package com.example.chat.core.agent.tool
 import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.ToolDefinition
-import com.example.chat.infra.localtool.core.LocalToolProvider
+import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import javax.inject.Inject
 import javax.inject.Singleton

@@ -166,15 +166,21 @@ enrichPromptWithContext(prompt, input)
 
 当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。编排器通过 `subAgentStepsCache` 缓存子代理的完整执行步骤（按 skillId），`injectContinuationContext()` 自动检测此场景并注入分层压缩后的前次执行记录。
 
+**缓存策略**：仅在子代理**失败**时缓存步骤（`!result.success`），成功时清除缓存，防止跨任务污染。SpawnParallel 的子结果也按同样逻辑写入缓存。
+
+**失败模式检测**：注入续接上下文前，`detectFailurePattern()` 检查前次步骤是否存在重复失败模式（同一工具连续失败 ≥2 次或连续相同动作 ≥3 步）。若检测到，不注入原始步骤，而是注入"换策略"指令，避免新子代理重复相同的错误路径。
+
 **核心原则**：只保留工具调用（名称+参数+结果）和退出信息，**不保留 LLM thought**（对续接子代理无用）。
 
 ```
-subAgentStepsCache: Map<skillId, List<ReActStep>>  ← SpawnAgent 完成后缓存
+subAgentStepsCache: Map<skillId, List<ReActStep>>  ← SpawnAgent 失败时缓存，成功时清除
 
 injectContinuationContext(prompt, skillId, stepsCache)
     ├─ 从 stepsCache 查找同 skillId 的前次执行步骤
-    ├─ 找到 → compressStepsForContinuation() 分层压缩
-    └─ 未找到 → 返回原始 prompt（首次执行）
+    ├─ 找到 → detectFailurePattern() 检查重复失败
+    │   ├─ 有重复失败 → 注入"换策略"指令（不注入原始步骤）
+    │   └─ 无重复失败 → compressStepsForContinuation() 分层压缩
+    └─ 未找到 → 返回原始 prompt（首次执行或前次成功已清除）
 ```
 
 **续接压缩策略**（`compressStepsForContinuation`）：
@@ -246,7 +252,7 @@ data class SubAgentTask(
     val maxSteps: Int = 10,          // 最大执行步数
     val timeoutMs: Long = 180_000,   // 超时时间
     val skillId: String? = null,     // 指定 Skill ID（决定可用工具）
-    val sessionId: String = "default" // 会话标识（熔断器隔离）
+    val sessionId: String            // 会话标识（熔断器隔离，调用方必传）
 )
 ```
 
@@ -269,6 +275,10 @@ data class SubAgentTask(
 | `minSteps` | 2 | 最小步数约束（防止过早终止） |
 | `finishConfidenceThreshold` | 0.92 | **复合**置信度达标阈值 |
 | `stalledStepLimit` | 2 | 连续相同动作的阈值（原地踏步检测） |
+| `llmWeight` | 0.4 | 复合置信度中 LLM 自报分数的权重 |
+| `progressWeight` | 0.35 | 复合置信度中任务进展分数的权重 |
+| `diversityWeight` | 0.25 | 复合置信度中动作多样性分数的权重 |
+| `diversityWindow` | 5 | 动作多样性评估的滑动窗口大小 |
 
 ---
 
@@ -548,10 +558,10 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 |------|----------|------|
 | 错误结果 | 工具返回 `错误:` 前缀 | Retry → Replan |
 | 空结果 | 结果为空或少于 5 字符 | Replan |
-| 需要授权 | 结果含 `需要授权` | Replan |
-| 超时 | 结果含 `超时` | Replan |
+| 需要授权 | 含 `需要授权`/`unauthorized`/`forbidden`/`403` | Replan |
+| 超时 | 含 `超时`/`timeout`/`timed out` | Replan |
 
-同一工具最多重试 1 次，之后转为 Replan。
+同一工具最多重试 1 次，之后转为 Replan。错误检测优先使用 `ToolExecuteResult.isError` 结构化字段，文本匹配作为兜底。
 
 ### 8.4 上下文压缩体系
 
@@ -579,11 +589,13 @@ data class CompressedContext(
 | 6~10 | null | 前 N-3 步（精简） | 最近 3 步 |
 | > 10 | 前 N-6 步的单行摘要 | 中间 3 步（精简） | 最近 3 步 |
 
+**字符预算触发**：即使步数未达阈值，当 thought+observation 总字符数超过 `CHAR_BUDGET`（12000）时，也会触发更高级别的压缩。典型场景：4 步但每步都有大量 UI 树 observation。
+
 **精简规则**（condensedSteps）：
 - thought 截断 100 字符
 - observation 截断 500 字符（错误步骤保留 1000 字符）
 
-**单行摘要格式**：`S1:tool()→S2:spawn(device_control_agent)→S3:parallel(3)→...`
+**单行摘要格式**：`S1:tool()[obs前50字]→S2:spawn(device_control_agent)→S3:parallel(3)→...`（附带 observation 前 50 字符极简摘要，避免最早步骤信息完全丢失）
 
 #### 8.4.2 续接压缩 — 子代理续接时的前次执行记录压缩
 
@@ -781,8 +793,8 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
 | **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
 | **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
 | **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
-| **动态终止** | 复合行为评估（LLM×0.4 + 进展×0.35 + 多样性×0.25）+ 原地踏步检测 |
-| **上下文压缩** | 双压缩体系：TAO 循环内三级分层压缩（ContextCompressor）+ 子代理续接工具调用压缩（无 thought） |
+| **动态终止** | 复合行为评估（权重可配置，默认 LLM×0.4 + 进展×0.35 + 多样性×0.25，窗口=5）+ 原地踏步检测 |
+| **上下文压缩** | 双压缩体系：TAO 循环内三级分层压缩（ContextCompressor，含字符预算触发）+ 子代理续接工具调用压缩（无 thought，含失败模式检测） |
 | **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
 | **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
 | **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |

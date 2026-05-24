@@ -1,17 +1,17 @@
-package com.example.chat.infra.localtool.core.registry
+package com.example.chat.infra.cli.core.registry
 
 import android.content.Context
-import com.example.chat.infra.localtool.tools.DeviceTool
-import com.example.chat.infra.localtool.tools.SystemTool
-import com.example.chat.infra.localtool.tools.NetworkTool
-import com.example.chat.infra.localtool.tools.AppTool
-import com.example.chat.infra.localtool.tools.ScheduleTool
-import com.example.chat.infra.localtool.tools.NewsTool
-import com.example.chat.infra.localtool.tools.ScreenshotTool
-import com.example.chat.infra.localtool.tools.UITreeTool
-import com.example.chat.infra.localtool.tools.VisionTool
-import com.example.chat.infra.localtool.tools.LocationTool
-import com.example.chat.infra.localtool.tools.ShellTool
+import com.example.chat.infra.cli.tools.DeviceTool
+import com.example.chat.infra.cli.tools.SystemTool
+import com.example.chat.infra.cli.tools.NetworkTool
+import com.example.chat.infra.cli.tools.AppTool
+import com.example.chat.infra.cli.tools.ScheduleTool
+import com.example.chat.infra.cli.tools.NewsTool
+import com.example.chat.infra.cli.tools.ScreenshotTool
+import com.example.chat.infra.cli.tools.UITreeTool
+import com.example.chat.infra.cli.tools.VisionTool
+import com.example.chat.infra.cli.tools.LocationTool
+import com.example.chat.infra.cli.tools.ShellTool
 
 /**
  * Android工具注册中心

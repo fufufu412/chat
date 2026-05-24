@@ -85,25 +85,30 @@ class SubAgent(
                 toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
 
                 val timeoutMs = toolExecutor.getTimeoutMs(action.tool)
-                val observation = withTimeoutOrNull(timeoutMs) {
-                    val result = toolExecutor.execute(action.tool, action.args, task.sessionId)
-                    val isSuccess = !result.text.startsWith("错误:")
+                val toolResult = withTimeoutOrNull(timeoutMs) {
+                    toolExecutor.execute(action.tool, action.args, task.sessionId)
+                }
+                val observation: String
+                val isError: Boolean
+                if (toolResult != null) {
+                    observation = toolResult.text
+                    isError = toolResult.isError
                     allToolCalls.add(ResponseToolCall(
                         id = UUID.randomUUID().toString(),
                         name = action.tool,
                         arguments = gson.toJson(action.args),
-                        result = result.text,
-                        isSuccess = isSuccess
+                        result = observation,
+                        isSuccess = !isError
                     ))
-                    toolExecutionCallback?.onToolResult(action.tool, result.text, !isSuccess)
-                    result.text
-                } ?: run {
-                    toolExecutionCallback?.onToolResult(action.tool, "错误: 工具执行超时", true)
-                    "错误: 工具执行超时"
+                    toolExecutionCallback?.onToolResult(action.tool, observation, isError)
+                } else {
+                    observation = "错误: 工具执行超时"
+                    isError = true
+                    toolExecutionCallback?.onToolResult(action.tool, observation, true)
                 }
 
                 // 4. Review
-                val decision = reviewToolCall(action, observation, retriedTools)
+                val decision = reviewToolCall(action, observation, isError, retriedTools)
 
                 when (decision) {
                     is ReviewDecision.Continue -> {
@@ -116,21 +121,23 @@ class SubAgent(
                     is ReviewDecision.Retry -> {
                         Log.d(TAG, "SubAgent Retry: ${decision.reason}")
                         toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
-                        val retryObservation = withTimeoutOrNull(timeoutMs) {
-                            val result = toolExecutor.execute(action.tool, action.args, task.sessionId)
-                            val isSuccess = !result.text.startsWith("错误:")
+                        val retryResult = withTimeoutOrNull(timeoutMs) {
+                            toolExecutor.execute(action.tool, action.args, task.sessionId)
+                        }
+                        val retryObservation: String
+                        if (retryResult != null) {
+                            retryObservation = retryResult.text
                             allToolCalls.add(ResponseToolCall(
                                 id = UUID.randomUUID().toString(),
                                 name = action.tool,
                                 arguments = gson.toJson(action.args),
-                                result = result.text,
-                                isSuccess = isSuccess
+                                result = retryObservation,
+                                isSuccess = !retryResult.isError
                             ))
-                            toolExecutionCallback?.onToolResult(action.tool, result.text, !isSuccess)
-                            result.text
-                        } ?: run {
-                            toolExecutionCallback?.onToolResult(action.tool, "错误: 工具执行超时", true)
-                            "错误: 工具执行超时"
+                            toolExecutionCallback?.onToolResult(action.tool, retryObservation, retryResult.isError)
+                        } else {
+                            retryObservation = "错误: 工具执行超时"
+                            toolExecutionCallback?.onToolResult(action.tool, retryObservation, true)
                         }
                         val step = ReActStep(stepIndex, planResult.thought, action, retryObservation,
                             System.currentTimeMillis() - stepStart)
@@ -164,11 +171,16 @@ class SubAgent(
     private fun reviewToolCall(
         action: AgentAction.ToolCall,
         observation: String,
+        isError: Boolean,
         retriedTools: MutableSet<String>
     ): ReviewDecision {
         val toolKey = "sub:${action.tool}"
 
-        if (observation.startsWith("错误:") || observation.startsWith("错误：")) {
+        // 优先使用结构化 isError 字段，再用文本匹配兜底
+        val hasError = isError ||
+            observation.startsWith("错误:") || observation.startsWith("错误：")
+
+        if (hasError) {
             return if (toolKey !in retriedTools) {
                 retriedTools.add(toolKey)
                 ReviewDecision.Retry("工具执行出错，重试一次: $observation")
@@ -179,10 +191,14 @@ class SubAgent(
         if (observation.isBlank() || observation.length < 5) {
             return ReviewDecision.Replan("工具返回空结果，请换用其他方式")
         }
-        if (observation.contains("需要授权")) {
+        // 中英文双语匹配：授权 / 超时
+        val obsLower = observation.lowercase()
+        if (observation.contains("需要授权") || obsLower.contains("unauthorized") ||
+            obsLower.contains("forbidden") || obsLower.contains("403")) {
             return ReviewDecision.Replan("工具需要用户授权，请换用其他方式或直接回答")
         }
-        if (observation.contains("超时")) {
+        if (observation.contains("超时") || obsLower.contains("timeout") ||
+            obsLower.contains("timed out")) {
             return ReviewDecision.Replan("工具执行超时，请简化请求或换用其他方式")
         }
         return ReviewDecision.Continue

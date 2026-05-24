@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.core.cache
+package com.example.chat.infra.cli.core.cache
 
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
@@ -21,7 +21,7 @@ data class MethodInfo(
     val paramNames: List<String>,  // 参数名列表（按顺序）
     val paramTypes: List<Class<*>>,
     val hasDangerousAnnotation: Boolean,
-    val dangerousType: com.example.chat.infra.localtool.anno.DangerousOperation?,
+    val dangerousType: com.example.chat.infra.cli.anno.DangerousOperation?,
     val isSuspend: Boolean = false,  // 是否是 suspend 函数
     val filledArgs: Map<String, Any?>? = null  // 默认参数填充后的完整参数（仅当有默认参数填充时使用）
 )

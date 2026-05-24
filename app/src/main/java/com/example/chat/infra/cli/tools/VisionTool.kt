@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -8,7 +8,7 @@ import com.example.chat.infra.llm.DoubaoContent
 import com.example.chat.infra.llm.DoubaoInput
 import com.example.chat.infra.llm.DoubaoRequest
 import com.example.chat.infra.llm.DoubaoResponse
-import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson

@@ -9,7 +9,15 @@ data class TerminationPolicy(
     val maxSteps: Int = 25,
     val minSteps: Int = 2,
     val finishConfidenceThreshold: Float = 0.92f,
-    val stalledStepLimit: Int = 2
+    val stalledStepLimit: Int = 2,
+    /** 复合置信度中 LLM 自报分数的权重 */
+    val llmWeight: Float = 0.4f,
+    /** 复合置信度中任务进展分数的权重 */
+    val progressWeight: Float = 0.35f,
+    /** 复合置信度中动作多样性分数的权重 */
+    val diversityWeight: Float = 0.25f,
+    /** 动作多样性评估的滑动窗口大小 */
+    val diversityWindow: Int = 5
 )
 
 /**
@@ -97,11 +105,11 @@ class TerminationDetector(private val policy: TerminationPolicy) {
         }
 
         // 动作多样性：最近 N 步中不重复动作的比例（重复越多 = 越可能卡住）
-        val window = recentActions.takeLast(policy.stalledStepLimit + 1)
+        val window = recentActions.takeLast(policy.diversityWindow)
         val diversityScore = if (window.isEmpty()) 0f
         else window.distinct().size.toFloat() / window.size
 
-        return (0.4f * llmScore + 0.35f * progressScore + 0.25f * diversityScore)
+        return (policy.llmWeight * llmScore + policy.progressWeight * progressScore + policy.diversityWeight * diversityScore)
             .coerceIn(0f, 1f)
     }
 

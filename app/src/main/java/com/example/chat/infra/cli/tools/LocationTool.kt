@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.content.pm.PackageManager

@@ -1,9 +1,9 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.cli.anno.ToolParam
 import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine

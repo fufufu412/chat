@@ -1,7 +1,6 @@
 package com.example.chat.ui.official.fitness
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -13,9 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
-import com.example.chat.infra.localtool.core.LocalToolCenter
-import com.example.chat.infra.localtool.core.ToolResult
-import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.cli.core.LocalToolCenter
+import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig

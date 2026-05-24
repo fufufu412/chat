@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,10 +8,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import com.example.chat.infra.localtool.anno.DangerousOp
-import com.example.chat.infra.localtool.anno.DangerousOperation
-import com.example.chat.infra.localtool.anno.ToolParam
-import com.example.chat.infra.localtool.security.SecurityValidator
+import com.example.chat.infra.cli.anno.DangerousOp
+import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.infra.cli.security.SecurityValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext

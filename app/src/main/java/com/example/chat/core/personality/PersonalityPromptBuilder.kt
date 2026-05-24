@@ -11,8 +11,6 @@ import com.example.chat.core.memory.model.MemoryFragment
 import com.example.chat.core.memory.model.ToolExecutionRecord
 import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.memory.SlidingWindowMemory
-import com.example.chat.core.memory.Message
-import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.ToolContextManager
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.personality.model.*
@@ -22,7 +20,7 @@ import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
-import com.example.chat.infra.localtool.core.LocalToolProvider
+import com.example.chat.infra.cli.core.LocalToolProvider
 import com.google.gson.Gson
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter

@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.app.ActivityManager
 import android.content.Context
@@ -6,7 +6,7 @@ import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
-import com.example.chat.infra.localtool.anno.ToolParam
+import com.example.chat.infra.cli.anno.ToolParam
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader

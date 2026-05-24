@@ -239,11 +239,12 @@ for (tc in localToolCalls) {
         val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
         val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
         val resultText = when (toolResult) {
-            is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-            is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
-            is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+            is com.example.chat.infra.cli.core.ToolResult.Success -> toolResult.value?.toString()
+                ?: "执行成功"
+            is com.example.chat.infra.cli.core.ToolResult.Error -> "错误: ${toolResult.message}"
+            is com.example.chat.infra.cli.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
         }
-        val isSuccess = toolResult is com.example.chat.infra.localtool.core.ToolResult.Success
+        val isSuccess = toolResult is com.example.chat.infra.cli.core.ToolResult.Success
         executedTools.add(tc.copy(result = resultText, isSuccess = isSuccess))
 
         val isError = !isSuccess
@@ -298,30 +299,35 @@ if (isLocalTool) {
         // 使用 suspend 版本的调用，避免阻塞线程
         val toolResult = androidToolCenter.callByMethodNameSuspend(tc.function.name, args)
         val resultText = when (toolResult) {
-            is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-            is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
-            is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+            is com.example.chat.infra.cli.core.ToolResult.Success -> toolResult.value?.toString()
+                ?: "执行成功"
+            is com.example.chat.infra.cli.core.ToolResult.Error -> "错误: ${toolResult.message}"
+            is com.example.chat.infra.cli.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
         }
-        val isSuccess = toolResult is com.example.chat.infra.localtool.core.ToolResult.Success
-        executedTools.add(ResponseToolCall(
-            id = tc.id,
-            name = tc.function.name,
-            arguments = tc.function.arguments,
-            result = resultText,
-            isSuccess = isSuccess
-        ))
+        val isSuccess = toolResult is com.example.chat.infra.cli.core.ToolResult.Success
+        executedTools.add(
+            ResponseToolCall(
+                id = tc.id,
+                name = tc.function.name,
+                arguments = tc.function.arguments,
+                result = resultText,
+                isSuccess = isSuccess
+            )
+        )
         Log.d("ToolExecutionHandler", "LocalToolCenter executed ${tc.function.name}: $resultText")
         toolExecutionCallback?.onToolResult(tc.function.name, resultText, !isSuccess)
     } catch (e: Exception) {
         Log.e("ToolExecutionHandler", "LocalToolCenter execution failed: ${e.message}")
         val errorText = "错误: ${e.message}"
-        executedTools.add(ResponseToolCall(
-            id = tc.id,
-            name = tc.function.name,
-            arguments = tc.function.arguments,
-            result = errorText,
-            isSuccess = false
-        ))
+        executedTools.add(
+            ResponseToolCall(
+                id = tc.id,
+                name = tc.function.name,
+                arguments = tc.function.arguments,
+                result = errorText,
+                isSuccess = false
+            )
+        )
         toolExecutionCallback?.onToolResult(tc.function.name, errorText, true)
     }
 }
@@ -407,7 +413,8 @@ EOF
 
 ```kotlin
 // 执行本地工具
-val androidToolCenter = com.example.chat.infra.localtool.core.LocalToolCenter.getInstance(androidContext)
+val androidToolCenter =
+    com.example.chat.infra.localtool.core.LocalToolCenter.getInstance(androidContext)
 for (tc in localToolCalls) {
     toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
 
@@ -415,11 +422,12 @@ for (tc in localToolCalls) {
         val args = gson.fromJson(tc.arguments, Map::class.java) as Map<String, Any?>
         val toolResult = androidToolCenter.callByMethodNameSuspend(tc.name, args)
         val resultText = when (toolResult) {
-            is com.example.chat.infra.localtool.core.ToolResult.Success -> toolResult.value?.toString() ?: "执行成功"
-            is com.example.chat.infra.localtool.core.ToolResult.Error -> "错误: ${toolResult.message}"
-            is com.example.chat.infra.localtool.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
+            is com.example.chat.infra.cli.core.ToolResult.Success -> toolResult.value?.toString()
+                ?: "执行成功"
+            is com.example.chat.infra.cli.core.ToolResult.Error -> "错误: ${toolResult.message}"
+            is com.example.chat.infra.cli.core.ToolResult.PendingAuthorization -> "需要授权: ${toolResult.operation.name}"
         }
-        val isSuccess = toolResult is com.example.chat.infra.localtool.core.ToolResult.Success
+        val isSuccess = toolResult is com.example.chat.infra.cli.core.ToolResult.Success
         executedTools.add(tc.copy(result = resultText, isSuccess = isSuccess))
 
         val isError = !isSuccess

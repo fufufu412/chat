@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.databinding.ActivityDeviceInfoBinding
-import com.example.chat.infra.localtool.core.LocalToolCenter
+import com.example.chat.infra.cli.core.LocalToolCenter
 
 class DeviceInfoActivity : AppCompatActivity() {
 

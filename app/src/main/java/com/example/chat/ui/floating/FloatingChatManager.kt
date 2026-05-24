@@ -25,17 +25,12 @@ import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.ui.floating.model.FloatingChatUiState
-import com.example.chat.ui.floating.model.FloatingChatMessage
-import com.example.chat.ui.floating.model.FloatingChatEvent
-import com.example.chat.ui.floating.model.FloatingToolCallInfo
 import com.example.chat.ui.floating.model.AiStatus
 import com.example.chat.ui.floating.model.TimelineItem
 import com.example.chat.ui.floating.model.ToolCallStatus
-import com.example.chat.ui.floating.adapter.SidebarAdapter
 import com.example.chat.ui.floating.adapter.TimelineAdapter
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.ui.floating.auth.DeviceControlAuthActivity
-import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import com.example.chat.core.chat.ChatCoordinator
 import com.example.chat.core.media.MediaManager
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -45,7 +40,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.wakeword.WakeWordConfig
-import com.example.chat.infra.localtool.core.LocalToolCenter
+import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.service.capture.ScreenCaptureService

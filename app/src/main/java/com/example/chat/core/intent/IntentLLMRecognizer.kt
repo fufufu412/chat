@@ -8,13 +8,11 @@ import com.example.chat.core.prompt.PromptVariableResolver
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.llm.ChatCompletionRequest
-import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.infra.localtool.core.LocalToolProvider
+import com.example.chat.infra.cli.core.LocalToolProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

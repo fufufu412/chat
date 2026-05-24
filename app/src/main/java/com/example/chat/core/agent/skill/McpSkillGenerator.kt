@@ -25,6 +25,7 @@ class McpSkillGenerator @Inject constructor(
     /**
      * 刷新动态 MCP skill：清除旧的，为每个活跃服务器重新生成
      */
+    @Synchronized
     fun refreshMcpSkills() {
         agentSkillLoader.clearDynamic()
 

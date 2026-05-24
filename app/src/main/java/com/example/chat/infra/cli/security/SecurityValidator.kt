@@ -1,4 +1,4 @@
-package com.example.chat.infra.localtool.security
+package com.example.chat.infra.cli.security
 
 import android.content.Context
 import android.content.Intent
@@ -6,7 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Bundle
 import android.util.Patterns
-import com.example.chat.infra.localtool.anno.DangerousOperation
+import com.example.chat.infra.cli.anno.DangerousOperation
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.regex.Pattern

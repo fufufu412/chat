@@ -1,17 +1,16 @@
-package com.example.chat.infra.localtool.tools
+package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import com.example.chat.infra.localtool.anno.DangerousOp
-import com.example.chat.infra.localtool.anno.DangerousOperation
-import com.example.chat.infra.localtool.anno.ToolParam
-import com.example.chat.infra.localtool.security.SecurityValidator
+import com.example.chat.infra.cli.anno.DangerousOp
+import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.anno.ToolParam
+import com.example.chat.infra.cli.security.SecurityValidator
 import androidx.core.net.toUri
 
 /**

@@ -4,7 +4,6 @@ import android.util.Log
 import com.example.chat.core.intent.IntentLLMRecognizer
 import com.example.chat.core.intent.IntentRecognizer
 import com.example.chat.core.intent.IntentResult
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.intent.UserInput
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
@@ -23,12 +22,11 @@ import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
-import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
-import com.example.chat.infra.localtool.core.LocalToolProvider
+import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage

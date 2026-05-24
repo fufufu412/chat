@@ -68,7 +68,7 @@ class OrchestratorAgent @Inject constructor(
             val stepStart = System.currentTimeMillis()
 
             // 0. 上下文压缩：分层压缩执行记录
-            val compressedContext = contextCompressor.compress(scratchpad)
+            val compressedContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
 
             // 1. Plan（使用压缩后的上下文）
             val planResult = planner.plan(input, config, compressedContext, stepIndex)
@@ -151,9 +151,13 @@ class OrchestratorAgent @Inject constructor(
                     totalTokens += result.tokensUsed
                     allToolCalls.addAll(result.toolCalls)
 
-                    // 缓存子代理的完整执行步骤，供后续续接时分层压缩
-                    if (!action.skillId.isNullOrEmpty() && result.steps.isNotEmpty()) {
-                        subAgentStepsCache[action.skillId] = result.steps
+                    // 缓存子代理的完整执行步骤：失败时保留供续接，成功时清除防止跨任务污染
+                    if (!action.skillId.isNullOrEmpty()) {
+                        if (!result.success && result.steps.isNotEmpty()) {
+                            subAgentStepsCache[action.skillId] = result.steps
+                        } else {
+                            subAgentStepsCache.remove(action.skillId)
+                        }
                     }
 
                     // 记录执行结果用于复合置信度评估
@@ -195,9 +199,18 @@ class OrchestratorAgent @Inject constructor(
                     )))
 
                     val results = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
-                    for (result in results) {
+                    for ((index, result) in results.withIndex()) {
                         totalTokens += result.tokensUsed
                         allToolCalls.addAll(result.toolCalls)
+                        // 并行子代理也写入缓存：失败保留供续接，成功清除防污染
+                        val skillId = action.agents.getOrNull(index)?.skillId
+                        if (!skillId.isNullOrEmpty()) {
+                            if (!result.success && result.steps.isNotEmpty()) {
+                                subAgentStepsCache[skillId] = result.steps
+                            } else {
+                                subAgentStepsCache.remove(skillId)
+                            }
+                        }
                     }
 
                     // 记录执行结果用于复合置信度评估
@@ -302,13 +315,26 @@ class OrchestratorAgent @Inject constructor(
         val previousSteps = stepsCache[skillId] ?: return prompt
         if (previousSteps.isEmpty()) return prompt
 
+        // H2: 检测前次步骤中的重复失败模式，若检测到则注入"换策略"指令
+        val failurePattern = detectFailurePattern(previousSteps)
+        if (failurePattern != null) {
+            return buildString {
+                append(prompt)
+                appendLine("\n\n## 前次执行失败摘要")
+                appendLine("上一次子代理因重复失败未完成任务：$failurePattern")
+                appendLine("**重要**：之前的方法已失败，你必须换用不同的策略。")
+                appendLine("先用感知工具确认当前状态，再尝试新的操作路径。")
+            }
+        }
+
         val compressed = compressStepsForContinuation(previousSteps)
 
         return buildString {
             append(prompt)
             appendLine()
             appendLine()
-            appendLine("## 前次执行记录（同一任务的续接）")
+            appendLine("## 前次执行记录（同类型子代理的续接）")
+            appendLine("**注意**：以下是前次同类型子代理的执行记录。如果与你当前任务无关，请忽略并从头开始。")
             appendLine("上一次子代理已执行了以下操作但未完成（步数用尽），你需要基于当前屏幕状态继续，不要重复已完成的操作：")
             appendLine()
             appendLine(compressed)
@@ -437,6 +463,42 @@ class OrchestratorAgent @Inject constructor(
             is AgentAction.Finish -> "finish"
             null -> "think"
         }
+    }
+
+    /**
+     * 检测前次执行步骤中的重复失败模式
+     *
+     * 返回失败描述（非 null 表示检测到重复失败），调用方据此注入"换策略"指令。
+     * 检测规则：
+     * - 最后 3 步中 ≥2 步是同一工具的错误结果
+     * - 最后 3 步动作完全相同（重复循环）
+     */
+    private fun detectFailurePattern(steps: List<ReActStep>): String? {
+        if (steps.size < 2) return null
+        val recent = steps.takeLast(3)
+
+        // 检测同一工具连续失败
+        val errorSteps = recent.filter { step ->
+            val obs = step.observation ?: ""
+            obs.startsWith("错误:") || obs.startsWith("错误：") ||
+                obs.contains("Error") || obs.contains("error:")
+        }
+        if (errorSteps.size >= 2) {
+            val toolNames = errorSteps.mapNotNull { (it.action as? AgentAction.ToolCall)?.tool }
+            if (toolNames.isNotEmpty() && toolNames.distinct().size == 1) {
+                return "工具 ${toolNames.first()} 连续失败 ${errorSteps.size} 次"
+            }
+        }
+
+        // 检测完全相同的动作重复
+        if (recent.size >= 3) {
+            val actionDescs = recent.map { describeAction(it) }
+            if (actionDescs.distinct().size == 1) {
+                return "连续 ${recent.size} 步执行相同操作: ${actionDescs.first()}"
+            }
+        }
+
+        return null
     }
 
     private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {

@@ -1,11 +1,10 @@
-package com.example.chat.infra.localtool.core
+package com.example.chat.infra.cli.core
 
 import android.util.Log
 import com.example.chat.ChatApplication
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.protocol.FunctionDefinition
 import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 
 /**

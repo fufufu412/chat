@@ -3,9 +3,9 @@ package com.example.chat.core.agent.tool
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.protocol.MCPManager
-import com.example.chat.infra.localtool.core.LocalToolCenter
-import com.example.chat.infra.localtool.core.LocalToolProvider
-import com.example.chat.infra.localtool.core.ToolResult
+import com.example.chat.infra.cli.core.LocalToolCenter
+import com.example.chat.infra.cli.core.LocalToolProvider
+import com.example.chat.infra.cli.core.ToolResult
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,7 +47,8 @@ class ToolExecutor @Inject constructor(
                     is ToolResult.Error -> "错误: ${result.message}"
                     is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}"
                 }
-                ToolExecuteResult(text)
+                val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
+                ToolExecuteResult(text, isError = hasError)
             }
 
             // 写操作互斥（tap/swipe/输入等会修改设备状态）
@@ -63,7 +64,7 @@ class ToolExecutor @Inject constructor(
     suspend fun executeMcp(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
         return safeExecute(toolName) {
             val serverId = mcpManager.getServerIdByToolName(toolName)
-                ?: return@safeExecute ToolExecuteResult("错误: 未找到工具 '$toolName' 对应的MCP服务")
+                ?: return@safeExecute ToolExecuteResult("错误: 未找到工具 '$toolName' 对应的MCP服务", isError = true)
             val result = mcpManager.invokeTool(serverId, toolName, args)
             if (result.success) {
                 ToolExecuteResult(
@@ -75,7 +76,8 @@ class ToolExecutor @Inject constructor(
                 ToolExecuteResult(
                     text = "错误: ${result.error}",
                     serverId = serverId,
-                    invokeResult = result
+                    invokeResult = result,
+                    isError = true
                 )
             }
         }
@@ -85,7 +87,7 @@ class ToolExecutor @Inject constructor(
         // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
         if (!circuitBreaker.canCall(sessionId, toolName)) {
             Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
-            return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式")
+            return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式", isError = true)
         }
 
         val result = if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
@@ -116,7 +118,7 @@ class ToolExecutor @Inject constructor(
             block()
         } catch (e: Exception) {
             Log.e(TAG, "执行工具 $toolName 失败: ${e.message}", e)
-            ToolExecuteResult("错误: 执行失败 - ${e.message}")
+            ToolExecuteResult("错误: 执行失败 - ${e.message}", isError = true)
         }
     }
 }

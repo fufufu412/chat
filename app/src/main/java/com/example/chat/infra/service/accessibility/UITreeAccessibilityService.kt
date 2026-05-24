@@ -7,7 +7,7 @@ import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.example.chat.infra.localtool.security.UITreeSecurityFilter
+import com.example.chat.infra.cli.security.UITreeSecurityFilter
 
 class UITreeAccessibilityService : AccessibilityService() {
 

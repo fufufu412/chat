@@ -46,10 +46,6 @@ import androidx.core.net.toUri
 import androidx.transition.TransitionManager
 import androidx.transition.AutoTransition
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.components.scaleIn
-import com.example.chat.ui.components.scaleOut
-import com.example.chat.ui.components.slideUp
-import com.example.chat.ui.components.slideDown
 import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.MCPAppFloatingManager
@@ -240,7 +236,7 @@ class ChatActivity : AppCompatActivity() {
      * Set up LocalToolCenter authorization callback
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = com.example.chat.infra.localtool.core.LocalToolCenter.getInstance(this)
+        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(this)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
                 // Check if local tool is enabled in settings
@@ -256,7 +252,7 @@ class ChatActivity : AppCompatActivity() {
                 }
 
                 // 显示危险操作确认对话框（使用 context 而非 activity，支持后台显示）
-                com.example.chat.infra.localtool.security.DangerousOperationConfirmDialog.show(
+                com.example.chat.infra.cli.security.DangerousOperationConfirmDialog.show(
                     context = this@ChatActivity,
                     operation = operation,
                     targetPackage = targetPackage,
