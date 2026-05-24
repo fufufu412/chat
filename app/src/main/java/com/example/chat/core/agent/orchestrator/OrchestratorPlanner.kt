@@ -49,7 +49,7 @@ class OrchestratorPlanner @Inject constructor(
         )
 
         // 带重试的 LLM 调用
-        var llmResult: ReActLLMCaller.LLMResult? = null
+        var llmResult: ReActLLMCaller.LLMCallResult? = null
         for (attempt in 0..MAX_RETRIES) {
             llmResult = llmCaller.call(systemPrompt, userPrompt)
             if (llmResult != null) break
