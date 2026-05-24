@@ -61,6 +61,8 @@ class OrchestratorAgent @Inject constructor(
         val scratchpad = mutableListOf<ReActStep>()
         val maxSteps = config.terminationPolicy.maxSteps
         val terminationDetector = TerminationDetector(config.terminationPolicy)
+        // 缓存子代理的完整执行步骤，用于续接时做分层压缩（而非文本截断）
+        val subAgentStepsCache = mutableMapOf<String, List<ReActStep>>()
 
         for (stepIndex in 1..maxSteps) {
             val stepStart = System.currentTimeMillis()
@@ -129,7 +131,7 @@ class OrchestratorAgent @Inject constructor(
                     val enrichedPrompt = enrichPromptWithContext(action.prompt, input)
                     // 如果 scratchpad 中有同 skillId 的前次执行记录，注入续接上下文
                     val continuationPrompt = injectContinuationContext(
-                        enrichedPrompt, action.skillId, scratchpad
+                        enrichedPrompt, action.skillId, subAgentStepsCache
                     )
                     val task = SubAgentTask(
                         prompt = continuationPrompt,
@@ -148,6 +150,11 @@ class OrchestratorAgent @Inject constructor(
                     val result = spawner.spawn(task, stepIndex, agentCallback, toolExecutionCallback)
                     totalTokens += result.tokensUsed
                     allToolCalls.addAll(result.toolCalls)
+
+                    // 缓存子代理的完整执行步骤，供后续续接时分层压缩
+                    if (!action.skillId.isNullOrEmpty() && result.steps.isNotEmpty()) {
+                        subAgentStepsCache[action.skillId] = result.steps
+                    }
 
                     // 记录执行结果用于复合置信度评估
                     terminationDetector.recordOutcome(
@@ -276,28 +283,25 @@ class OrchestratorAgent @Inject constructor(
     }
 
     /**
-     * 注入续接上下文：当 scratchpad 中有同 skillId 的前次执行记录时，
-     * 将其执行摘要追加到新 SubAgent 的 prompt，避免新 SubAgent 从头开始。
+     * 注入续接上下文：当 subAgentStepsCache 中有同 skillId 的前次执行步骤时，
+     * 对其做分层压缩后追加到新 SubAgent 的 prompt，避免新 SubAgent 从头开始。
      *
-     * 典型场景：设备操控 SubAgent 步数用尽（success=false），编排器决定续接，
-     * 新 SubAgent 需要知道前次已完成的操作和当前屏幕状态。
+     * 压缩策略（基于步骤数量）：
+     * - ≤3 步：全部保留完整信息
+     * - 4~6 步：早期步骤精简（thought 80字符 + observation 200字符），最近2步完整
+     * - >6 步：最早步骤仅保留动作链摘要，中间步骤精简，最近2步完整
      */
     private fun injectContinuationContext(
         prompt: String,
         skillId: String?,
-        scratchpad: List<ReActStep>
+        stepsCache: Map<String, List<ReActStep>>
     ): String {
-        if (skillId.isNullOrEmpty() || scratchpad.isEmpty()) return prompt
+        if (skillId.isNullOrEmpty()) return prompt
 
-        // 查找最近一次同 skillId 的 SpawnAgent 结果
-        val previousResult = scratchpad.lastOrNull { step ->
-            val action = step.action
-            action is AgentAction.SpawnAgent
-                    && action.skillId == skillId
-                    && step.observation != null
-        } ?: return prompt
+        val previousSteps = stepsCache[skillId] ?: return prompt
+        if (previousSteps.isEmpty()) return prompt
 
-        val observation = previousResult.observation ?: return prompt
+        val compressed = compressStepsForContinuation(previousSteps)
 
         return buildString {
             append(prompt)
@@ -305,9 +309,94 @@ class OrchestratorAgent @Inject constructor(
             appendLine()
             appendLine("## 前次执行记录（同一任务的续接）")
             appendLine("上一次子代理已执行了以下操作但未完成（步数用尽），你需要基于当前屏幕状态继续，不要重复已完成的操作：")
-            appendLine(observation.take(3000))
+            appendLine()
+            appendLine(compressed)
             appendLine()
             appendLine("**重要**：请先调用感知工具（如 getUITree）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。")
+        }
+    }
+
+    /**
+     * 对子代理的执行步骤做分层压缩，生成续接摘要
+     *
+     * 三级压缩策略，确保新子代理既能看到完整操作链又不会过长：
+     * - 摘要层：最早期步骤压缩为动作链（如 "S1:launchApp()→S2:getUITree()→S3:tap()"）
+     * - 精简层：中间步骤保留关键信息（thought 80字符 + observation 200字符）
+     * - 完整层：最近步骤完整保留（observation 最多 1000 字符）
+     */
+    private fun compressStepsForContinuation(steps: List<ReActStep>): String {
+        val sb = StringBuilder()
+
+        if (steps.size <= 3) {
+            // 少量步骤：全部保留，observation 限制 1000 字符
+            for (step in steps) {
+                sb.appendLine("Step ${step.index}: ${step.thought}")
+                step.observation?.let { obs ->
+                    sb.appendLine("  结果: ${obs.take(1000)}")
+                }
+            }
+            return sb.toString().trimEnd()
+        }
+
+        val keepRecent = 2
+        val recentSteps = steps.takeLast(keepRecent)
+        val earlierSteps = steps.dropLast(keepRecent)
+
+        if (steps.size <= 6) {
+            // 中等步数：早期精简 + 最近完整
+            sb.appendLine("### 早期操作（已精简）")
+            for (step in earlierSteps) {
+                val actionDesc = describeAction(step)
+                sb.appendLine("- Step ${step.index}: ${step.thought.take(80)} → $actionDesc")
+                step.observation?.let { obs ->
+                    val isError = obs.startsWith("错误:") || obs.startsWith("错误：")
+                    val limit = if (isError) 400 else 200
+                    sb.appendLine("  结果: ${obs.take(limit)}")
+                }
+            }
+        } else {
+            // 大量步数：最早动作链 + 中间精简 + 最近完整
+            val toSummarize = earlierSteps.dropLast(2)
+            val middleSteps = earlierSteps.takeLast(2)
+
+            sb.appendLine("### 动作链摘要")
+            sb.appendLine(toSummarize.joinToString("→") { step ->
+                "S${step.index}:${describeAction(step)}"
+            })
+            sb.appendLine()
+            sb.appendLine("### 中间操作（已精简）")
+            for (step in middleSteps) {
+                sb.appendLine("- Step ${step.index}: ${step.thought.take(80)} → ${describeAction(step)}")
+                step.observation?.let { obs ->
+                    val isError = obs.startsWith("错误:") || obs.startsWith("错误：")
+                    val limit = if (isError) 400 else 200
+                    sb.appendLine("  结果: ${obs.take(limit)}")
+                }
+            }
+        }
+
+        sb.appendLine()
+        sb.appendLine("### 最近操作（完整）")
+        for (step in recentSteps) {
+            sb.appendLine("Step ${step.index}: ${step.thought}")
+            step.observation?.let { obs ->
+                sb.appendLine("  结果: ${obs.take(1000)}")
+            }
+        }
+
+        return sb.toString().trimEnd()
+    }
+
+    /**
+     * 描述步骤中的动作，用于摘要
+     */
+    private fun describeAction(step: ReActStep): String {
+        return when (val action = step.action) {
+            is AgentAction.ToolCall -> "${action.tool}()"
+            is AgentAction.SpawnAgent -> "spawn(${action.skillId ?: "auto"})"
+            is AgentAction.SpawnParallel -> "parallel(${action.agents.size})"
+            is AgentAction.Finish -> "finish"
+            null -> "think"
         }
     }
 
