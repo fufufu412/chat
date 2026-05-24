@@ -164,7 +164,9 @@ enrichPromptWithContext(prompt, input)
 
 ### 3.4 子代理续接机制
 
-当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。编排器通过 `subAgentStepsCache` 缓存子代理的完整执行步骤（按 skillId），`injectContinuationContext()` 自动检测此场景并注入分层压缩后的前次执行记录：
+当子代理步数用尽（maxSteps）但任务未完成时，编排器可能决定再次 spawn 同 skillId 的子代理继续执行。编排器通过 `subAgentStepsCache` 缓存子代理的完整执行步骤（按 skillId），`injectContinuationContext()` 自动检测此场景并注入分层压缩后的前次执行记录。
+
+**核心原则**：只保留工具调用（名称+参数+结果）和退出信息，**不保留 LLM thought**（对续接子代理无用）。
 
 ```
 subAgentStepsCache: Map<skillId, List<ReActStep>>  ← SpawnAgent 完成后缓存
@@ -172,15 +174,56 @@ subAgentStepsCache: Map<skillId, List<ReActStep>>  ← SpawnAgent 完成后缓�
 injectContinuationContext(prompt, skillId, stepsCache)
     ├─ 从 stepsCache 查找同 skillId 的前次执行步骤
     ├─ 找到 → compressStepsForContinuation() 分层压缩
-    │   ├─ ≤3 步：全部保留（observation 限 1000 字符）
-    │   ├─ 4~6 步：早期精简（thought 80字 + obs 200字），最近 2 步完整
-    │   └─ >6 步：最早动作链摘要（S1:tool()→S2:tool()→...）
-    │          + 中间 2 步精简 + 最近 2 步完整
-    │   错误步骤保留更多 observation（400 字符 vs 200）
     └─ 未找到 → 返回原始 prompt（首次执行）
 ```
 
-典型场景：设备操控子代理在 10 步内未完成复杂 UI 操作，编排器续接时新子代理能看到完整操作链（如 `S1:launchApp()→S2:getUITree()→S3:tap()→...`），结合最近步骤的详细结果，从当前屏幕状态继续而非从头开始。
+**续接压缩策略**（`compressStepsForContinuation`）：
+
+| 步骤数 | 压缩策略 | 内容 |
+|--------|----------|------|
+| ≤3 步 | 全部完整 | `tool(args)` + 结果（限 1000 字符） |
+| 4~6 步 | 早期精简 + 最近 2 步完整 | 精简：`tool(args摘要60字)` + 结果 200 字符 |
+| >6 步 | 动作链 + 中间精简 + 最近 2 步完整 | 动作链：`launchApp()→getUITree()→tap()→...` |
+
+**精简层与完整层输出格式**：
+
+```
+精简层（appendStepCondensed）：
+  - tap(x=540, y=88)
+    → 点击成功
+
+完整层（appendStepFull）：
+  - inputText(text="雪落下的声音")
+    → 已输入文本"雪落下的声音"到搜索框
+```
+
+**错误步骤**：精简层中错误步骤保留更多结果（400 字符 vs 200），确保错误信息不被过度截断。
+
+**注入到 prompt 的格式**：
+
+```
+## 前次执行记录（同一任务的续接）
+上一次子代理已执行了以下操作但未完成（步数用尽），你需要基于当前屏幕状态继续，不要重复已完成的操作：
+
+### 动作链
+launchApp()→getUITree()→tap()→inputText()→keyEvent()→getUITree()
+
+### 中间操作
+- tap(x=540, y=88)
+  → 点击成功
+- inputText(text="雪落下的声音")
+  → 已输入文本
+
+### 最近操作
+- keyEvent(key=66)
+  → 已发送回车键事件，搜索结果页加载中
+- getUITree()
+  → [完整 UI 树结果...]
+
+**重要**：请先调用感知工具（如 getUITree）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。
+```
+
+典型场景：设备操控子代理在 10 步内未完成复杂 UI 操作，编排器续接时新子代理能看到完整动作链（如 `launchApp()→getUITree()→tap()→...`），结合最近步骤的详细工具调用结果，从当前屏幕状态继续而非从头开始。
 
 ---
 
@@ -510,27 +553,71 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 
 同一工具最多重试 1 次，之后转为 Replan。
 
-### 8.4 ContextCompressor（分层压缩）
+### 8.4 上下文压缩体系
 
-输出结构化的 `CompressedContext`（summaryLine + condensedSteps + recentSteps），不调用 LLM：
+系统中有两套独立的上下文压缩机制，服务于不同场景，均为纯规则压缩（无 LLM 调用）：
 
-```
-CompressedContext {
-    summaryLine: String?          // 最早期步骤的单行摘要
-    condensedSteps: List<Step>    // 中间步骤（精简 observation）
-    recentSteps: List<Step>       // 最近步骤（完整保留）
-}
+#### 8.4.1 ContextCompressor — TAO 循环内执行历史压缩
 
-步数 ≤ 5  → 全部为 recentSteps（不压缩）
-步数 6~10 → condensedSteps=[精简的早期步骤], recentSteps=[最近3步]
-步数 > 10 → summaryLine="S1:action→S2:action→...", condensedSteps=[中间3步精简], recentSteps=[最近3步]
+**用途**：编排器和子代理的 TAO 循环中，压缩 scratchpad 供 PromptBuilder 构建用户 prompt，避免执行记录过长。
 
-精简规则：
-  - thought 截断 100 字符
-  - observation 截断 500 字符（错误步骤保留 1000 字符）
+**输出**：结构化的 `CompressedContext`，PromptBuilder 直接渲染三个层级（不再自行 `takeLast(3)` 截取）。
+
+```kotlin
+data class CompressedContext(
+    val summaryLine: String?,            // 最早期步骤的单行摘要
+    val condensedSteps: List<ReActStep>, // 中间步骤（精简 observation）
+    val recentSteps: List<ReActStep>     // 最近步骤（完整保留）
+)
 ```
 
-PromptBuilder 直接渲染 `CompressedContext` 的三个层级，不再自行 `takeLast(3)` 截取。
+**压缩规则**：
+
+| 步数 | summaryLine | condensedSteps | recentSteps |
+|------|-------------|----------------|-------------|
+| ≤ 5 | null | 空 | 全部步骤 |
+| 6~10 | null | 前 N-3 步（精简） | 最近 3 步 |
+| > 10 | 前 N-6 步的单行摘要 | 中间 3 步（精简） | 最近 3 步 |
+
+**精简规则**（condensedSteps）：
+- thought 截断 100 字符
+- observation 截断 500 字符（错误步骤保留 1000 字符）
+
+**单行摘要格式**：`S1:tool()→S2:spawn(device_control_agent)→S3:parallel(3)→...`
+
+#### 8.4.2 续接压缩 — 子代理续接时的前次执行记录压缩
+
+**用途**：编排器续接同 skillId 的子代理时（见 3.4），将前次子代理的完整执行步骤压缩后注入新子代理的 prompt。
+
+**核心区别**：
+- **不保留 thought**（LLM 思考过程对续接子代理无用）
+- **只保留工具调用信息**：工具名、参数、执行结果
+- **数据来源**：`subAgentStepsCache` 中缓存的子代理完整 `List<ReActStep>`（而非 scratchpad 中的文本 observation）
+
+**压缩规则**（`compressStepsForContinuation`）：
+
+| 步数 | 摘要层 | 精简层 | 完整层 |
+|------|--------|--------|--------|
+| ≤ 3 | — | — | 全部步骤：`tool(args)` + 结果 1000 字符 |
+| 4~6 | — | 前 N-2 步：`tool(args摘要60字)` + 结果 200 字符 | 最近 2 步完整 |
+| > 6 | 前 N-4 步动作链：`launchApp()→getUITree()→tap()` | 中间 2 步精简 | 最近 2 步完整 |
+
+**错误步骤**：精简层保留 400 字符结果（vs 普通 200 字符）。
+
+**参数格式化**（`formatArgs`）：
+- 完整层：`key="value"` 格式，参数限 200 字符，字符串值限 50 字符
+- 精简层：同上，但参数限 60 字符
+
+#### 8.4.3 两套压缩的对比
+
+| 维度 | ContextCompressor | 续接压缩 |
+|------|-------------------|----------|
+| 使用场景 | TAO 循环内构建 prompt | 子代理续接注入前次记录 |
+| 保留 thought | 是（截断 100 字符） | **否** |
+| 保留工具参数 | 否（仅在 observation 中） | **是**（结构化提取） |
+| 输出格式 | `CompressedContext` 数据类 | Markdown 文本（直接拼入 prompt） |
+| 数据来源 | scratchpad（编排器/子代理自身步骤） | subAgentStepsCache（前次子代理步骤） |
+| 调用方 | OrchestratorPlanner / SubAgentPlanner | OrchestratorAgent.injectContinuationContext() |
 
 ---
 
@@ -653,6 +740,35 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
   → Finish
 ```
 
+### 场景 5：长任务续接（续接压缩）
+
+```
+用户: "打开QQ音乐搜索《雪落下的声音》并播放"
+  → Orchestrator Step 1: SpawnAgent(skillId="device_control_agent", maxSteps=10)
+  → SubAgent 执行 10 步后步数耗尽（success=false）：
+     已完成：launchApp → getUITree → tap搜索框 → inputText → keyEvent回车 → ...
+     未完成：找到歌曲并点击播放
+  → subAgentStepsCache["device_control_agent"] = [10个完整步骤]
+
+  → Orchestrator Step 2: SpawnAgent(skillId="device_control_agent", maxSteps=10)
+  → injectContinuationContext 注入压缩后的前次记录：
+     ### 动作链
+     launchApp()→getUITree()→tap()→inputText()→keyEvent()→getUITree()
+     ### 中间操作
+     - tap(x=200, y=350)
+       → 点击成功
+     - getUITree()
+       → [精简的 UI 树结果...]
+     ### 最近操作
+     - tap(x=540, y=600)
+       → [完整结果: 点击了搜索结果第一项]
+     - getUITree()
+       → [完整 UI 树: 歌曲详情页已加载，播放按钮在...]
+  → 新 SubAgent 先调用 getUITree 确认当前屏幕状态
+  → 直接从歌曲详情页点击播放按钮，不重复打开 App
+  → Finish
+```
+
 ---
 
 ## 十二、关键设计原则
@@ -666,7 +782,7 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
 | **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
 | **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
 | **动态终止** | 复合行为评估（LLM×0.4 + 进展×0.35 + 多样性×0.25）+ 原地踏步检测 |
-| **上下文压缩** | 三级分层压缩（摘要/精简/完整），无 LLM 调用，PromptBuilder 直接渲染 |
+| **上下文压缩** | 双压缩体系：TAO 循环内三级分层压缩（ContextCompressor）+ 子代理续接工具调用压缩（无 thought） |
 | **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
 | **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
 | **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |
