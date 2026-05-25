@@ -36,5 +36,11 @@ enum class RoundType {
     TEXT_RESPONSE,
 
     /** 最终响应 */
-    FINAL_RESPONSE
+    FINAL_RESPONSE,
+
+    /** Agent Think 阶段 */
+    AGENT_THINK,
+
+    /** Agent Finish 输出最终回答 */
+    AGENT_FINISH
 }

@@ -1,7 +1,6 @@
 package com.example.chat.infra.logging
 
 import android.util.Log
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageLogEntity
@@ -60,7 +59,7 @@ class ChatLogger @Inject constructor(
         requestBody: String?,
         responseStatusCode: Int,
         responseBody: String?,
-        intentType: IntentType,
+        intentType: Any? = null,
         modelUsed: String,
         processingTimeMs: Long,
         tokensUsed: Int,
@@ -72,7 +71,7 @@ class ChatLogger @Inject constructor(
         Log.d(TAG, "========== saveCompleteLog called ==========")
         Log.d(TAG, "messageId: $messageId")
         Log.d(TAG, "requestUrl: $requestUrl")
-        Log.d(TAG, "intentType: ${intentType.name}")
+        Log.d(TAG, "intentType: ${intentType?.toString() ?: "null"}")
         Log.d(TAG, "modelUsed: $modelUsed")
         Log.d(TAG, "tokensUsed: $tokensUsed")
         Log.d(TAG, "processingTimeMs: $processingTimeMs")
@@ -115,7 +114,11 @@ class ChatLogger @Inject constructor(
                     toolCallSummary = toolCallSummary,
                     responseStatusCode = responseStatusCode,
                     responseSummary = finalResponseSummary,
-                    intentType = intentType.name,
+                    intentType = when (intentType) {
+                        is Enum<*> -> intentType.name
+                        is String -> intentType
+                        else -> intentType?.toString() ?: "UNKNOWN"
+                    },
                     modelUsed = modelUsed,
                     processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
@@ -341,7 +344,7 @@ class ChatLogger @Inject constructor(
         requestBody: String?,
         responseStatusCode: Int,
         responseBody: String?,
-        intentType: IntentType,
+        intentType: Any? = null,
         modelUsed: String,
         processingTimeMs: Long,
         tokensUsed: Int,
