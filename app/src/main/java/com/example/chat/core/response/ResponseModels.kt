@@ -5,19 +5,21 @@ import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.emotion.behavior.BehaviorParams
-import com.example.chat.core.intent.IntentResult
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.ToolDefinition
 
 /**
  * Response generation request
  *
  * 架构简化：
- * - 使用 BehaviorParams（连续参数）替代离散的 BehaviorState
- * - 单一事实源：BotEmotionState
+ * - intentName: 意图名称字符串（"CHAT"、"IMAGE_GENERATE" 等）
+ * - originalText: 用户原始输入文本
+ * - rawEntities: 附加数据（如 image_prompt）
  */
 data class GenerationRequest(
-    val intent: IntentResult,
+    val intentName: String = "CHAT",
+    val originalText: String = "",
+    val rawEntities: Map<String, String> = emptyMap(),
+    val confidence: Float = 1.0f,
     val context: com.example.chat.core.memory.ConversationContext,
     val role: com.example.chat.core.role.BotRole,
     val constraints: GenerationConstraints,
@@ -138,7 +140,7 @@ data class ResponseToolCall(
 data class ResponseMetadata(
     val model: String = "",
     val roleId: String = "",
-    val intent: IntentType = IntentType.CHAT,
+    val intent: String = "CHAT",
     val confidence: Float = 0f,
     val processingTimeMs: Long = 0,
     val tokensUsed: Int = 0,

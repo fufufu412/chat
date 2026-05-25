@@ -1,7 +1,6 @@
 package com.example.chat.core.memory
 
 import android.util.Log
-import com.example.chat.core.intent.IntentType
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import com.example.chat.core.memory.model.MemoryItem
@@ -292,7 +291,7 @@ class ContextManager @Inject constructor(
 
     /**
      * Add a message to the knowledge graph memory
-     * 仅当 IntentType 为 CHAT 时才提取记忆
+     * 仅当 intent 为 CHAT 时才提取记忆
      * 传递最近 N 条消息作为上下文，而非单条消息
      *
      * @param sessionId 会话ID
@@ -304,7 +303,7 @@ class ContextManager @Inject constructor(
     suspend fun rememberWithKG(
         sessionId: String,
         message: Message,
-        intent: IntentType,
+        intent: String,
         userName: String = "用户",
         botName: String = "助手"
     ) {
@@ -318,8 +317,8 @@ class ContextManager @Inject constructor(
             return
         }
 
-        // 仅当 IntentType 为 CHAT 时才提取记忆
-        if (intent != IntentType.CHAT) {
+        // 仅当意图为 CHAT 时才提取记忆
+        if (intent != "CHAT") {
             Log.d(TAG, "Intent is $intent, skipping memory extraction")
             return
         }

@@ -616,7 +616,7 @@ class ChatViewModel @Inject constructor(
         }
 
         // 仅对 CHAT 意图发送表情包
-        if (response.metadata.intent != com.example.chat.core.intent.IntentType.CHAT) {
+        if (response.metadata.intent != "CHAT") {
             Log.d(TAG, "Intent is not CHAT, skip auto emoji. Intent: ${response.metadata.intent}")
             return
         }

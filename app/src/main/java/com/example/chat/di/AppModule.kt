@@ -3,10 +3,6 @@ package com.example.chat.di
 import android.content.Context
 import androidx.room.Room
 import com.example.chat.core.chat.ChatCoordinator
-import com.example.chat.core.chat.DefaultChatCoordinator
-import com.example.chat.core.chat.IntentProcessorFactory
-import com.example.chat.core.chat.ChatIntentProcessor
-import com.example.chat.core.chat.NonChatIntentProcessor
 import com.example.chat.core.media.MediaManager
 import com.example.chat.core.media.DefaultMediaManager
 import com.example.chat.core.message.MessageManager
@@ -15,8 +11,7 @@ import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.DefaultMessageContextBuilder
 import com.example.chat.core.session.SessionManager
 import com.example.chat.core.session.DefaultSessionManager
-import com.example.chat.core.intent.IntentLLMRecognizer
-import com.example.chat.core.intent.IntentRecognizer
+import com.example.chat.core.chat.MessagePreprocessor
 import com.example.chat.core.emotion.analyzer.EmotionContextBuilder
 import com.example.chat.core.emotion.manager.EmpathyConversationManager
 import com.example.chat.core.emotion.manager.UserEmotionHistory
@@ -210,9 +205,6 @@ object AppModule {
         database.conversationExampleDao()
 
     // Core
-    @Provides
-    @Singleton
-    fun provideIntentRecognizer(): IntentRecognizer = IntentRecognizer()
 
     @Provides
     @Singleton
@@ -306,11 +298,10 @@ object AppModule {
         secureStorage: SecureStorage,
         preferencesStorage: PreferencesStorage,
         chatLogger: ChatLogger,
-        strategyFactory: com.example.chat.core.response.strategy.ResponseStrategyFactory,
         toolExecutionHandler: com.example.chat.core.response.ToolExecutionHandler
     ): ResponseGenerator = DefaultResponseGenerator(
         context, gson, secureStorage, preferencesStorage, chatLogger,
-        strategyFactory, toolExecutionHandler
+        toolExecutionHandler
     )
 
     @Provides
@@ -340,17 +331,14 @@ object AppModule {
         roleManager: RoleManager,
         messageDao: MessageDao,
         sessionDao: SessionDao,
-        intentRecognizer: IntentRecognizer,
-        intentLLMRecognizer: IntentLLMRecognizer,
         mcpManager: MCPManager,
         preferencesStorage: PreferencesStorage,
-        responseGenerator: ResponseGenerator,
         chatCoordinator: ChatCoordinator,
         gson: Gson
     ): TaskExecutor = TaskExecutor(
         context, roleManager, messageDao, sessionDao,
-        intentRecognizer, intentLLMRecognizer, mcpManager, preferencesStorage,
-        responseGenerator, chatCoordinator, gson
+        mcpManager, preferencesStorage,
+        chatCoordinator, gson
     )
 
     @Provides
@@ -498,50 +486,11 @@ object AppModule {
         preferencesStorage: PreferencesStorage
     ): MediaManager = DefaultMediaManager(context, asrService, ttsService, preferencesStorage)
 
-    // ==================== 意图处理器（策略模式） ====================
-
-    // ChatIntentProcessor - CHAT 意图处理器
-    @Provides
-    @Singleton
-    fun provideChatIntentProcessor(
-        emotionAnalyzer: com.example.chat.core.emotion.analyzer.EmotionAnalyzer,
-        userEmotionHistory: UserEmotionHistory,
-        botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
-        behaviorStateMachine: BehaviorStateMachine,
-        contextManager: ContextManager,
-        slidingWindowMemory: SlidingWindowMemory,
-        preferencesStorage: PreferencesStorage,
-        roleManager: RoleManager,
-        personalityParser: PersonalityParser
-    ): ChatIntentProcessor = ChatIntentProcessor(
-        emotionAnalyzer, userEmotionHistory, botEmotionManager,
-        behaviorStateMachine, contextManager, slidingWindowMemory,
-        preferencesStorage, roleManager, personalityParser
-    )
-
-    // NonChatIntentProcessor - 非 CHAT 意图处理器
-    @Provides
-    @Singleton
-    fun provideNonChatIntentProcessor(
-        slidingWindowMemory: SlidingWindowMemory
-    ): NonChatIntentProcessor = NonChatIntentProcessor(slidingWindowMemory)
-
-    // IntentProcessorFactory - 意图处理器工厂
-    @Provides
-    @Singleton
-    fun provideIntentProcessorFactory(
-        chatIntentProcessor: ChatIntentProcessor,
-        nonChatIntentProcessor: NonChatIntentProcessor
-    ): IntentProcessorFactory = IntentProcessorFactory(chatIntentProcessor, nonChatIntentProcessor)
-
     // ChatCoordinator - 聊天协调器（Orchestrator Agent 版本）
     @Provides
     @Singleton
     fun provideChatCoordinator(
-        responseGenerator: ResponseGenerator,
-        intentRecognizer: IntentRecognizer,
-        intentLLMRecognizer: IntentLLMRecognizer,
-        intentProcessorFactory: IntentProcessorFactory,
+        preprocessor: MessagePreprocessor,
         roleManager: RoleManager,
         mcpManager: MCPManager,
         preferencesStorage: PreferencesStorage,
@@ -554,8 +503,7 @@ object AppModule {
         orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
         agentSummarizer: com.example.chat.core.agent.infra.AgentSummarizer
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
-        responseGenerator, intentRecognizer, intentLLMRecognizer,
-        intentProcessorFactory, roleManager, mcpManager,
+        preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
         orchestratorAgent, agentSummarizer

@@ -2,19 +2,8 @@ package com.example.chat.core.task
 
 import android.content.Context
 import com.example.chat.core.chat.ChatCoordinator
-import com.example.chat.core.intent.IntentLLMRecognizer
-import com.example.chat.core.intent.IntentRecognizer
-import com.example.chat.core.intent.IntentResult
-import com.example.chat.core.intent.IntentType
-import com.example.chat.core.intent.Sentiment
-import com.example.chat.core.intent.UserInput
-import com.example.chat.core.memory.ContextMetadata
-import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.protocol.MCPManager
-import com.example.chat.core.response.GenerationConstraints
-import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.Response
-import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.notification.NotificationHelper
@@ -26,7 +15,6 @@ import com.example.chat.infra.storage.MessageEntity
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.TaskRuleEntity
-import com.example.chat.infra.storage.TriggerType
 import com.example.chat.ui.chat.ChatUiMessage
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,14 +33,11 @@ class TaskExecutor @Inject constructor(
     private val roleManager: RoleManager,
     private val messageDao: MessageDao,
     private val sessionDao: SessionDao,
-    private val intentRecognizer: IntentRecognizer,
-    private val intentLLMRecognizer: IntentLLMRecognizer,
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
-    private val responseGenerator: ResponseGenerator,
     private val chatCoordinator: ChatCoordinator,
     private val gson: Gson,
-    private val eventBus: EventBus? = null  // Optional - may be null if not injected
+    private val eventBus: EventBus? = null
 ) {
 
     /**
@@ -77,7 +62,7 @@ class TaskExecutor @Inject constructor(
                     Response.TextResponse(
                         text = result,
                         metadata = com.example.chat.core.response.ResponseMetadata(
-                            intent = IntentType.TOOL_CALL,
+                            intent = "TOOL_CALL",
                             logMessageId = UUID.randomUUID().toString()
                         )
                     )
@@ -200,7 +185,7 @@ class TaskExecutor @Inject constructor(
                 errorCode = -1,
                 message = "Error parsing action config: ${e.message}",
                 metadata = com.example.chat.core.response.ResponseMetadata(
-                    intent = IntentType.CHAT,
+                    intent = "CHAT",
                     logMessageId = UUID.randomUUID().toString()
                 )
             )
@@ -217,81 +202,41 @@ class TaskExecutor @Inject constructor(
             prompt = prompt.replace("{{$key}}", value)
         }
 
-        // 1. Intent recognition (key step for tool injection)
-        val userInput = UserInput(
-            text = prompt,
-            audioData = null,
-            imageData = null,
-            sessionId = "task_${rule.id}"
-        )
-        val intentResult = if (preferencesStorage.intentRecognitionEnabled) {
-            intentLLMRecognizer.recognize(userInput)
-        } else {
-            intentRecognizer.recognize(userInput)
-        }
-
-        // 2. Get enabled MCP tools
-        val enabledTools = mcpManager.getEnabledToolDefinitions()
-
-        // 3. Build context for LLM
-        val conversationContext = ConversationContext(
-            sessionId = "task_${rule.id}",
-            messages = emptyList(),
-            longTermSummary = prompt,
-            metadata = ContextMetadata()
-        )
-        val constraints = GenerationConstraints(
-            maxTokens = 1000,
-            temperature = 0.7f,
-            responseLength = com.example.chat.core.response.ResponseLength.MEDIUM
-        )
-
-        // 4. Build GenerationRequest with tools injected
-        val messageId = UUID.randomUUID().toString()
-        val request = GenerationRequest(
-            intent = intentResult,
-            context = conversationContext,
-            role = role,
-            constraints = constraints,
-            tools = enabledTools,  // Inject MCP tools
-            messageId = messageId
-        )
-
-        // 5. Call LLM using ResponseGenerator.generate (same as normal chat)
-        android.util.Log.d("TaskExecutor", "Calling ResponseGenerator.generate()...")
+        // 使用 ChatCoordinator 统一 Agent 路径生成响应
+        val sessionId = "task_${rule.id}"
+        android.util.Log.d("TaskExecutor", "Calling ChatCoordinator.processUserMessage()...")
         return try {
-            val response = responseGenerator.generate(request)
-            android.util.Log.d("TaskExecutor", "ResponseGenerator returned: ${response::class.simpleName}")
-
-            when (response) {
-                is Response.TextResponse -> {
-                    android.util.Log.d("TaskExecutor", "TextResponse text length: ${response.text.length}, first 100 chars: ${response.text.take(100)}")
+            val result = chatCoordinator.processUserMessage(
+                text = prompt,
+                sessionId = sessionId,
+                skipExtraProcessing = true,
+                saveLog = false
+            )
+            result.fold(
+                onSuccess = { response ->
+                    android.util.Log.d("TaskExecutor", "ChatCoordinator returned: ${response::class.simpleName}")
                     response
-                }
-                is Response.ErrorResponse -> {
-                    android.util.Log.e("TaskExecutor", "ErrorResponse: ${response.message}")
-                    response
-                }
-                else -> {
-                    android.util.Log.w("TaskExecutor", "Unexpected response type: ${response::class.simpleName}")
+                },
+                onFailure = { e ->
+                    android.util.Log.e("TaskExecutor", "ChatCoordinator failed: ${e.message}", e)
                     Response.ErrorResponse(
                         errorCode = -1,
-                        message = "无法解析响应",
+                        message = "调用大模型失败: ${e.message}",
                         metadata = com.example.chat.core.response.ResponseMetadata(
-                            intent = intentResult.intent,
-                            logMessageId = messageId
+                            intent = "CHAT",
+                            logMessageId = UUID.randomUUID().toString()
                         )
                     )
                 }
-            }
+            )
         } catch (e: Exception) {
             android.util.Log.e("TaskExecutor", "LLM call failed: ${e.message}", e)
             Response.ErrorResponse(
                 errorCode = -1,
                 message = "调用大模型失败: ${e.message}",
                 metadata = com.example.chat.core.response.ResponseMetadata(
-                    intent = intentResult.intent,
-                    logMessageId = messageId
+                    intent = "CHAT",
+                    logMessageId = UUID.randomUUID().toString()
                 )
             )
         }

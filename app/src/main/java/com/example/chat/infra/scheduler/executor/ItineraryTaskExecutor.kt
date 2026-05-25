@@ -331,9 +331,9 @@ class ItineraryTaskExecutor @Inject constructor(
                 // 构建图片上下文
                 val imageContext = imageResponseGenerator.prepareImageContext(
                     com.example.chat.core.response.GenerationRequest(
-                        intent = com.example.chat.core.intent.IntentResult.defaultChat(userPrompt).copy(
-                            rawEntities = mapOf("image_prompt" to userPrompt)
-                        ),
+                        intentName = "IMAGE_GENERATE",
+                        originalText = userPrompt,
+                        rawEntities = mapOf("image_prompt" to userPrompt),
                         context = com.example.chat.core.memory.ConversationContext(
                             sessionId = "selfie_${item.id}",
                             messages = emptyList(),

@@ -7,7 +7,6 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
@@ -302,7 +301,7 @@ class ReActChatCoordinator @Inject constructor(
         return Response.TextResponse(
             text = summarizedAnswer,
             metadata = ResponseMetadata(
-                intent = IntentType.CHAT,
+                intent = "CHAT",
                 tokensUsed = agentOutput.totalTokensUsed,
                 logMessageId = botMessageId
             ),
@@ -392,7 +391,7 @@ class ReActChatCoordinator @Inject constructor(
         Log.d(TAG, "ReAct log saved: messageId=$messageId, steps=${agentOutput.steps.size}, tools=${agentOutput.toolCalls.size}, time=${processingTimeMs}ms")
     }
 
-    private fun buildReActRequestSummary(userText: String, step: com.example.chat.core.agent.model.ReActStep?): String {
+    private fun buildReActRequestSummary(userText: String, step: com.example.chat.core.agent.model.action.ReActStep?): String {
         if (step == null) return userText
         val sb = StringBuilder()
         sb.appendLine("用户: $userText")
@@ -408,7 +407,7 @@ class ReActChatCoordinator @Inject constructor(
         return sb.toString()
     }
 
-    private fun buildStepSummary(step: com.example.chat.core.agent.model.ReActStep): String {
+    private fun buildStepSummary(step: com.example.chat.core.agent.model.action.ReActStep): String {
         val action = step.action
         return when (action) {
             is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.skillId ?: "auto"}) → ${step.observation?.take(100) ?: "无结果"}"

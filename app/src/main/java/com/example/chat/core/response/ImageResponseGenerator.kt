@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.core.net.toUri
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageParams
@@ -103,8 +102,8 @@ class ImageResponseGenerator @Inject constructor(
      * 返回增强提示词所需的全部信息
      */
     suspend fun prepareImageContext(request: GenerationRequest): ImageContext {
-        val userPrompt = request.intent.rawEntities["image_prompt"] as? String
-            ?: request.intent.originalText
+        val userPrompt = request.rawEntities["image_prompt"]
+            ?: request.originalText
 
         // 判断是否需要注入人物参考图
         val needsCharacter = needsCharacterImage(userPrompt)
@@ -206,7 +205,7 @@ class ImageResponseGenerator @Inject constructor(
                     errorCode = -1,
                     message = "未配置API Key，请在设置中配置图片生成模型",
                     metadata = ResponseMetadata(
-                        intent = IntentType.IMAGE_GENERATE,
+                        intent = "IMAGE_GENERATE",
                         logMessageId = messageId
                     )
                 )
@@ -250,7 +249,7 @@ class ImageResponseGenerator @Inject constructor(
                         requestBody = requestBody,
                         responseStatusCode = 200,
                         responseBody = responseBody,
-                        intentType = IntentType.IMAGE_GENERATE,
+                        intentType = "IMAGE_GENERATE",
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
@@ -262,7 +261,7 @@ class ImageResponseGenerator @Inject constructor(
                         imageUrl = imageUrl,
                         prompt = imageContext.userPrompt,
                         metadata = ResponseMetadata(
-                            intent = IntentType.IMAGE_GENERATE,
+                            intent = "IMAGE_GENERATE",
                             logMessageId = messageId
                         )
                     )
@@ -279,7 +278,7 @@ class ImageResponseGenerator @Inject constructor(
                         requestBody = requestBody,
                         responseStatusCode = 500,
                         responseBody = responseBody,
-                        intentType = IntentType.IMAGE_GENERATE,
+                        intentType = "IMAGE_GENERATE",
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
@@ -291,7 +290,7 @@ class ImageResponseGenerator @Inject constructor(
                         errorCode = -1,
                         message = "图片生成失败: ${error.message}",
                         metadata = ResponseMetadata(
-                            intent = IntentType.IMAGE_GENERATE,
+                            intent = "IMAGE_GENERATE",
                             logMessageId = messageId
                         )
                     )
@@ -310,7 +309,7 @@ class ImageResponseGenerator @Inject constructor(
                 requestBody = null,
                 responseStatusCode = 500,
                 responseBody = responseBody,
-                intentType = IntentType.IMAGE_GENERATE,
+                intentType = "IMAGE_GENERATE",
                 modelUsed = "",
                 processingTimeMs = processingTimeMs,
                 tokensUsed = 0,
@@ -322,7 +321,7 @@ class ImageResponseGenerator @Inject constructor(
                 errorCode = -1,
                 message = "图片生成异常: ${e.message}",
                 metadata = ResponseMetadata(
-                    intent = IntentType.IMAGE_GENERATE,
+                    intent = "IMAGE_GENERATE",
                     logMessageId = messageId
                 )
             )
@@ -388,8 +387,8 @@ class ImageResponseGenerator @Inject constructor(
         val messageId = request.messageId ?: java.util.UUID.randomUUID().toString()
 
         return try {
-            val userPrompt = request.intent.rawEntities["image_prompt"] as? String
-                ?: request.intent.originalText
+            val userPrompt = request.rawEntities["image_prompt"]
+                ?: request.originalText
 
             // 判断是否需要注入人物参考图
             val needsCharacter = needsCharacterImage(userPrompt)
@@ -425,10 +424,10 @@ class ImageResponseGenerator @Inject constructor(
                 emptyList()
             }
 
-            // Get explicitly provided reference images (URLs or Base64)
-            @Suppress("UNCHECKED_CAST")
-            val explicitReferenceImages = request.intent.rawEntities["reference_images"] as? List<String>
-                ?: request.intent.rawEntities["reference_image_url"]?.let { listOf(it as String) }
+            // Get explicitly provided reference images (URL or path as string)
+            val explicitReferenceImages = request.rawEntities["reference_images"]
+                ?.let { listOf(it) }
+                ?: request.rawEntities["reference_image_url"]?.let { listOf(it) }
                 ?: emptyList()
 
             // Merge: reference images first, then explicit references
@@ -494,7 +493,7 @@ class ImageResponseGenerator @Inject constructor(
                     errorCode = -1,
                     message = "未配置API Key，请在设置中配置图片生成模型",
                     metadata = ResponseMetadata(
-                        intent = IntentType.IMAGE_GENERATE,
+                        intent = "IMAGE_GENERATE",
                         logMessageId = messageId
                     )
                 )
@@ -540,7 +539,7 @@ class ImageResponseGenerator @Inject constructor(
                         requestBody = requestBody,
                         responseStatusCode = 200,
                         responseBody = responseBody,
-                        intentType = IntentType.IMAGE_GENERATE,
+                        intentType = "IMAGE_GENERATE",
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
@@ -552,7 +551,7 @@ class ImageResponseGenerator @Inject constructor(
                         imageUrl = imageUrl,
                         prompt = userPrompt,
                         metadata = ResponseMetadata(
-                            intent = IntentType.IMAGE_GENERATE,
+                            intent = "IMAGE_GENERATE",
                             logMessageId = messageId
                         )
                     )
@@ -570,7 +569,7 @@ class ImageResponseGenerator @Inject constructor(
                         requestBody = requestBody,
                         responseStatusCode = 500,
                         responseBody = responseBody,
-                        intentType = IntentType.IMAGE_GENERATE,
+                        intentType = "IMAGE_GENERATE",
                         modelUsed = params.model,
                         processingTimeMs = processingTimeMs,
                         tokensUsed = 0,
@@ -582,7 +581,7 @@ class ImageResponseGenerator @Inject constructor(
                         errorCode = -1,
                         message = "图片生成失败: ${error.message}",
                         metadata = ResponseMetadata(
-                            intent = IntentType.IMAGE_GENERATE,
+                            intent = "IMAGE_GENERATE",
                             logMessageId = messageId
                         )
                     )
@@ -602,7 +601,7 @@ class ImageResponseGenerator @Inject constructor(
                 requestBody = null,
                 responseStatusCode = 500,
                 responseBody = responseBody,
-                intentType = IntentType.IMAGE_GENERATE,
+                intentType = "IMAGE_GENERATE",
                 modelUsed = "",
                 processingTimeMs = processingTimeMs,
                 tokensUsed = 0,
@@ -614,7 +613,7 @@ class ImageResponseGenerator @Inject constructor(
                 errorCode = -1,
                 message = "图片生成异常: ${e.message}",
                 metadata = ResponseMetadata(
-                    intent = IntentType.IMAGE_GENERATE,
+                    intent = "IMAGE_GENERATE",
                     logMessageId = messageId
                 )
             )
@@ -710,9 +709,7 @@ class ImageResponseGenerator @Inject constructor(
         if (sortedImages.isEmpty()) return ""
 
         val descriptions = sortedImages.mapIndexed { index, image ->
-            val desc = if (image.description.isNotBlank()) {
-                image.description
-            } else {
+            val desc = image.description.ifBlank {
                 "参考图${index + 1}"
             }
             "图${index + 1}（$desc）"
@@ -729,9 +726,7 @@ class ImageResponseGenerator @Inject constructor(
         if (sortedImages.isEmpty()) return ""
 
         val descriptions = sortedImages.mapIndexed { index, image ->
-            val desc = if (image.description.isNotBlank()) {
-                image.description
-            } else {
+            val desc = image.description.ifBlank {
                 "参考图${index + 1}"
             }
             "图${index + 1}: $desc"

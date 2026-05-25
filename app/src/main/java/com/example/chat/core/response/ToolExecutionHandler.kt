@@ -1,7 +1,6 @@
 package com.example.chat.core.response
 
 import android.util.Log
-import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
@@ -108,7 +107,8 @@ class ToolExecutionHandler @Inject constructor(
     suspend fun generateWithToolResults(
         previousResponseId: String,
         toolResults: List<ResponseToolCall>,
-        intent: IntentResult,
+        intentName: String = "CHAT",
+        confidence: Float = 1.0f,
         role: BotRole,
         context: ConversationContext,
         tools: List<ToolDefinition>?,
@@ -135,7 +135,7 @@ class ToolExecutionHandler @Inject constructor(
                     return@withContext Response.ErrorResponse(
                         errorCode = -1,
                         message = "未配置API Key",
-                        metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
+                        metadata = ResponseMetadata(intent = intentName, logMessageId = messageId ?: "")
                     )
                 }
 
@@ -161,7 +161,7 @@ class ToolExecutionHandler @Inject constructor(
                 // Use passed-in tools if available, otherwise fetch from MCP manager
                 val allTools = tools ?: mcpManager.getEnabledToolDefinitions()
                 Log.d("ToolExecutionHandler", "generateWithToolResults: allTools count = ${allTools.size}")
-                Log.d("ToolExecutionHandler", "Intent: ${intent.intent}")
+                Log.d("ToolExecutionHandler", "Intent: $intentName")
 
                 // For TOOL_CALL intent, include both local and MCP tools
                 val filteredTools = allTools
@@ -202,7 +202,7 @@ class ToolExecutionHandler @Inject constructor(
                         return@withContext Response.ErrorResponse(
                             errorCode = -1,
                             message = "工具结果处理失败: ${result.exceptionOrNull()?.message}",
-                            metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
+                            metadata = ResponseMetadata(intent = intentName, logMessageId = messageId ?: "")
                         )
                     }
 
@@ -238,8 +238,8 @@ class ToolExecutionHandler @Inject constructor(
                         return@withContext Response.TextResponse(
                             text = responseText,
                             metadata = ResponseMetadata(
-                                intent = intent.intent,
-                                confidence = intent.confidence,
+                                intent = intentName,
+                                confidence = confidence,
                                 tokensUsed = currentResponse.usage.totalTokens,
                                 logMessageId = messageId ?: ""
                             )
@@ -372,14 +372,14 @@ class ToolExecutionHandler @Inject constructor(
                 Log.w("ToolExecutionHandler", "Max tool recursion ($maxRecursions) exceeded")
                 Response.TextResponse(
                     text = "哎呀，脑袋有点晕晕的 「ごめんなさい」",
-                    metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
+                    metadata = ResponseMetadata(intent = intentName, logMessageId = messageId ?: "")
                 )
             } catch (e: Exception) {
                 Log.e("ToolExecutionHandler", "generateWithToolResults failed: ${e.message}", e)
                 Response.ErrorResponse(
                     errorCode = -1,
                     message = "工具结果处理异常: ${e.message}",
-                    metadata = ResponseMetadata(intent = intent.intent, logMessageId = messageId ?: "")
+                    metadata = ResponseMetadata(intent = intentName, logMessageId = messageId ?: "")
                 )
             }
         }

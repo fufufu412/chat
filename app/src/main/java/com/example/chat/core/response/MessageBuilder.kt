@@ -2,7 +2,6 @@ package com.example.chat.core.response
 
 import android.util.Log
 import com.example.chat.core.emotion.model.UserEmotionState
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ContentBlock
 import com.example.chat.core.protocol.ImageUrlBlock
@@ -58,7 +57,7 @@ class MessageBuilder @Inject constructor(
         // 跳过最后一条用户消息（如果与当前输入相同且没有引用），避免重复
         // 注意：历史消息可能包含引用格式「引用者: 引用内容」\n用户输入
         // 如果历史消息包含引用格式且实际内容与当前输入相同，应该跳过添加当前用户输入
-        val currentInput = request.intent.originalText
+        val currentInput = request.originalText
         val historyMessages = request.context.messages.takeLast(10)
 
         // 检查消息是否包含引用格式
@@ -183,7 +182,7 @@ class MessageBuilder @Inject constructor(
                 val contentBlocks = mutableListOf<ContentBlock>()
 
                 // 添加文本内容
-                contentBlocks.add(ContentBlock(type = "text", text = request.intent.originalText))
+                contentBlocks.add(ContentBlock(type = "text", text = request.originalText))
 
                 // 添加引用图片
                 contentBlocks.add(
@@ -208,7 +207,7 @@ class MessageBuilder @Inject constructor(
             } else if (allImages.isNotEmpty()) {
                 // 构建包含多张图片的多模态消息
                 val contentBlocks = mutableListOf<ContentBlock>()
-                contentBlocks.add(ContentBlock(type = "text", text = request.intent.originalText))
+                contentBlocks.add(ContentBlock(type = "text", text = request.originalText))
 
                 allImages.forEach { imageData ->
                     contentBlocks.add(
@@ -222,8 +221,8 @@ class MessageBuilder @Inject constructor(
                 messages.add(MultimodalAPIMessage(role = "user", content = contentBlocks))
                 Log.d("MessageBuilder", "buildMessages: adding multimodal user input with ${allImages.size} images")
             } else {
-                Log.d("MessageBuilder", "buildMessages: adding user input: ${request.intent.originalText.take(50)}")
-                messages.add(APIMessage(role = "user", content = request.intent.originalText))
+                Log.d("MessageBuilder", "buildMessages: adding user input: ${request.originalText.take(50)}")
+                messages.add(APIMessage(role = "user", content = request.originalText))
             }
         }
 

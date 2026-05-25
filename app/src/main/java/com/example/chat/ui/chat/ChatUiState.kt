@@ -1,7 +1,6 @@
 package com.example.chat.ui.chat
 
 import com.example.chat.core.emotion.model.BotEmotionState
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.protocol.MCPToolWithEnabled
 import com.example.chat.core.role.BotRole
@@ -97,7 +96,7 @@ data class ChatUiMessage(
     val type: String,  // TEXT, VOICE, IMAGE, EMOJI, MULTI, VOICE_CALL, TTS_AUDIO, MCP_APP
     val content: String,
     val timestamp: Long,
-    val intent: IntentType? = null,
+    val intent: String? = null,
     val imageUrl: String? = null,      // Remote image URL (from AI response)
     val localImageUri: String? = null, // Local image URI (user attached) - 第一张图片用于显示
     val imageUris: List<String> = emptyList(),  // 所有图片URI列表（多图支持）

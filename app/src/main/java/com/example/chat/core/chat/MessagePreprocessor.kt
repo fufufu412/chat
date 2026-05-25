@@ -9,7 +9,6 @@ import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
@@ -108,7 +107,7 @@ class MessagePreprocessor @Inject constructor(
                 contextManager.rememberWithKG(
                     sessionId,
                     userMessage,
-                    IntentType.CHAT, // 统一使用 CHAT，后续删除 IntentType 时改为字符串
+                    "CHAT",
                     userNickname,
                     botName
                 )
@@ -144,7 +143,7 @@ class MessagePreprocessor @Inject constructor(
                 contextManager.rememberWithKG(
                     sessionId,
                     botMessage,
-                    IntentType.CHAT,
+                    "CHAT",
                     userNickname,
                     botName
                 )

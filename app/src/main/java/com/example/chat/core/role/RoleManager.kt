@@ -354,31 +354,32 @@ class SkillRouter @Inject constructor(
     /**
      * Route intent to appropriate skill
      */
-    fun route(intent: com.example.chat.core.intent.IntentResult): Skill? {
+    fun route(intentName: String, originalText: String): Skill? {
         val activeRole = roleManager.getActiveRole() ?: return null
 
         return activeRole.skills
             .filter { it.enabled }
             .find { skill ->
-                matchesIntentFilter(intent, skill.intentFilter)
+                matchesIntentFilter(intentName, originalText, skill.intentFilter)
             }
     }
 
     private fun matchesIntentFilter(
-        intent: com.example.chat.core.intent.IntentResult,
+        intentName: String,
+        originalText: String,
         filter: IntentFilter
     ): Boolean {
         // Check intent match
         if (filter.intents.isNotEmpty()) {
             val intentMatch = filter.intents.any {
-                it.equals(intent.intent.name, ignoreCase = true)
+                it.equals(intentName, ignoreCase = true)
             }
             if (!intentMatch) return false
         }
 
         // Check keyword inclusion
         if (filter.keywords.isNotEmpty()) {
-            val text = intent.originalText.lowercase()
+            val text = originalText.lowercase()
             val keywordMatch = filter.keywords.any {
                 text.contains(it.lowercase())
             }
@@ -387,7 +388,7 @@ class SkillRouter @Inject constructor(
 
         // Check keyword exclusion
         if (filter.excludeKeywords.isNotEmpty()) {
-            val text = intent.originalText.lowercase()
+            val text = originalText.lowercase()
             val excludeMatch = filter.excludeKeywords.any {
                 text.contains(it.lowercase())
             }

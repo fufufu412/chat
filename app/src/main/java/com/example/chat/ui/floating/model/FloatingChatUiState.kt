@@ -1,7 +1,6 @@
 package com.example.chat.ui.floating.model
 
 import com.example.chat.core.emotion.model.BotEmotionState
-import com.example.chat.core.intent.IntentType
 import com.example.chat.core.memory.Sender
 
 /**
@@ -66,7 +65,7 @@ data class FloatingChatMessage(
     val sender: Sender,
     val content: String,
     val timestamp: Long,
-    val intent: IntentType? = null,
+    val intent: String? = null,
     val imageUrl: String? = null,      // 远程图片 URL（AI 响应）
     val localImageUri: String? = null  // 本地图片 URI（用户发送）
 )
