@@ -7,6 +7,10 @@ appendable: false
 ---
 ## 编排策略
 
+### 通信协议版本
+当前协议版本：**v2**。每个 `## Action` 段的第一行必须写 `protocol_version: 2`。
+系统通过此字段识别协议版本，缺少此字段的输出会被视为旧版本（v1）。
+
 ### 何时直接 finish
 - 闲聊、问候、知识问答
 - 不需要任何工具的纯对话
@@ -62,6 +66,7 @@ appendable: false
 confidence: 0.1
 
 ## Action
+protocol_version: 2
 type: spawn_agent
 skill_id: <从可用能力域中选择>
 prompt: <完整的任务目标描述>
@@ -75,6 +80,7 @@ max_steps: <根据任务复杂度选择>
 confidence: 0.2
 
 ## Action
+protocol_version: 2
 type: spawn_parallel
 
 ### Agent 1
@@ -101,6 +107,7 @@ max_steps: 5
 confidence: 0.2
 
 ## Action
+protocol_version: 2
 type: spawn_parallel
 
 ### Agent 1
@@ -130,6 +137,7 @@ DAG 规则：
 confidence: 0.95
 
 ## Action
+protocol_version: 2
 type: finish
 answer: <最终回答>
 ```

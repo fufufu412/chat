@@ -2,6 +2,7 @@ package com.example.chat.core.agent.orchestrator
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.ProtocolVersion
 import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -24,7 +25,9 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
     data class ParsedOutput(
         val thought: String,
         val action: AgentAction?,
-        val confidence: Float? = null
+        val confidence: Float? = null,
+        /** 检测到的协议版本号（无版本字段时为 1） */
+        val protocolVersion: Int = ProtocolVersion.DEFAULT
     )
 
     fun parse(content: String): ParsedOutput {
@@ -48,10 +51,24 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         }
 
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
+
+        // 检测协议版本
+        val detectedVersion = MarkdownActionParser.detectVersion(kv)
+        if (detectedVersion != ProtocolVersion.DEFAULT) {
+            Log.i(TAG, "检测到协议版本: v$detectedVersion")
+        }
+
+        // 版本兼容性校验
+        val (isCompatible, diagnostic) = MarkdownActionParser.validateVersion(kv, detectedVersion)
+        if (!isCompatible) {
+            Log.w(TAG, "协议版本兼容性问题: $diagnostic")
+            // 不直接返回 null，仍尝试解析（宽容策略）
+        }
+
         // type 只取第一行，防止 YAML 列表内容被追加导致匹配失败
         val type = kv["type"]?.lines()?.firstOrNull()?.trim()
         if (type == null) {
-            Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}")
+            Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}, version=v$detectedVersion")
             return null
         }
 
@@ -93,10 +110,18 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 val ctx = kv["context"] ?: ""
                 AgentAction.AskUser(question, options, ctx)
             }
-            else -> null
+            else -> {
+                // 未知 type：根据版本给出不同诊断
+                if (detectedVersion > ProtocolVersion.CURRENT) {
+                    Log.w(TAG, "未知 type='$type'，可能来自更高版本协议 v$detectedVersion（当前支持到 v${ProtocolVersion.CURRENT}）")
+                } else {
+                    Log.w(TAG, "未知 type='$type'，协议版本 v$detectedVersion")
+                }
+                null
+            }
         }
 
-        return ParsedOutput(thought, action, confidence)
+        return ParsedOutput(thought, action, confidence, detectedVersion)
     }
 
     /**

@@ -1,0 +1,108 @@
+package com.example.chat.core.agent.gateway.handler
+
+import android.util.Log
+import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.SubAgentResult
+import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.protocol.AgentResponse
+import com.example.chat.core.agent.protocol.AgentResultEntry
+import com.example.chat.core.agent.protocol.RequestAction
+import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.agent.sub.SubAgentSpawner
+import com.example.chat.core.response.ResponseGenerator
+
+/**
+ * 处理 SpawnParallel 动作：纯并行或 DAG 模式
+ */
+class SpawnParallelHandler(
+    private val spawner: SubAgentSpawner,
+    private val dagExecutor: DAGExecutor
+) {
+    companion object {
+        private const val TAG = "SpawnParallelHandler"
+    }
+
+    /**
+     * @param action SpawnParallel 动作
+     * @param sessionId 会话 ID
+     * @param maxStepsPerAgent 每个 agent 的最大步数上限
+     * @param timeoutMs 每个 agent 的超时时间
+     * @param parentStepIndex 父步骤索引
+     * @param callback 回调接口
+     * @param toolExecutionCallback 工具执行回调
+     * @param enrichPrompt 可选的 prompt 增强函数
+     * @return 路由结果
+     */
+    suspend fun handle(
+        action: RequestAction.SpawnParallel,
+        sessionId: String,
+        maxStepsPerAgent: Int = 10,
+        timeoutMs: Long = 180_000,
+        parentStepIndex: Int = 0,
+        callback: AgentCallback? = null,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
+        enrichPrompt: (suspend (String) -> String)? = null
+    ): HandlerResult {
+        return try {
+            val hasDAG = action.agents.any { it.dependsOn.isNotEmpty() }
+
+            val results = if (!hasDAG) {
+                Log.d(TAG, "纯并行执行 ${action.agents.size} 个子代理")
+                val tasks = action.agents.map { agent ->
+                    val prompt = if (enrichPrompt != null) {
+                        enrichPrompt(agent.prompt)
+                    } else {
+                        agent.prompt
+                    }
+                    SubAgentTask(
+                        prompt = prompt,
+                        maxSteps = agent.maxSteps.coerceAtMost(maxStepsPerAgent),
+                        timeoutMs = timeoutMs,
+                        skillId = agent.skillId,
+                        sessionId = sessionId
+                    )
+                }
+                spawner.spawnParallel(tasks, parentStepIndex, callback, toolExecutionCallback)
+            } else {
+                Log.d(TAG, "DAG 模式执行 ${action.agents.size} 个子代理")
+                dagExecutor.execute(
+                    agents = action.agents,
+                    sessionId = sessionId,
+                    maxStepsPerAgent = maxStepsPerAgent,
+                    timeoutMs = timeoutMs,
+                    parentStepIndex = parentStepIndex,
+                    callback = callback,
+                    toolExecutionCallback = toolExecutionCallback,
+                    enrichPrompt = enrichPrompt
+                )
+            }
+
+            val entries = results.mapIndexed { index, result ->
+                val agent = action.agents.getOrNull(index)
+                AgentResultEntry(
+                    agentId = agent?.id,
+                    skillId = agent?.skillId ?: "",
+                    summary = result.summary,
+                    status = if (result.success) ResultStatus.SUCCESS else ResultStatus.FAILED
+                )
+            }
+
+            HandlerResult(
+                response = AgentResponse(
+                    success = entries.any { it.status == ResultStatus.SUCCESS },
+                    results = entries
+                ),
+                rawSubAgentResults = results
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "SpawnParallel 执行异常", e)
+            HandlerResult(
+                AgentResponse(
+                    success = false,
+                    results = emptyList(),
+                    error = "并行执行异常: ${e.message}"
+                )
+            )
+        }
+    }
+}

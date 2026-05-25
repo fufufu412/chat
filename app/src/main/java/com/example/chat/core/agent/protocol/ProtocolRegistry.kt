@@ -1,0 +1,53 @@
+package com.example.chat.core.agent.protocol
+
+import android.util.Log
+
+/**
+ * 协议注册表，支持多版本共存和自动检测
+ *
+ * autoDetect 按注册顺序（新版本优先）逐个尝试 decode，
+ * 返回第一个成功的。这解决了"无法区分旧格式和解析失败"的核心问题。
+ */
+object ProtocolRegistry {
+    private const val TAG = "ProtocolRegistry"
+
+    // 按注册顺序保存，新版本后注册
+    private val protocols = linkedMapOf<String, AgentProtocol>()
+
+    fun register(protocol: AgentProtocol) {
+        protocols[protocol.version] = protocol
+        Log.d(TAG, "注册协议: ${protocol.version}")
+    }
+
+    fun get(version: String): AgentProtocol? = protocols[version]
+
+    /** 获取最新注册的协议 */
+    fun current(): AgentProtocol {
+        return protocols.values.lastOrNull()
+            ?: throw IllegalStateException("没有注册任何协议")
+    }
+
+    /**
+     * 自动检测协议版本：新版本优先尝试 decode，返回第一个成功的
+     */
+    fun autoDetect(llmOutput: String): Pair<AgentProtocol, AgentRequest>? {
+        // 新版本优先
+        for (protocol in protocols.values.reversed()) {
+            try {
+                protocol.decode(llmOutput)?.let {
+                    Log.d(TAG, "协议自动检测命中: ${protocol.version}")
+                    return protocol to it
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "协议 ${protocol.version} 解码异常: ${e.message}")
+            }
+        }
+        Log.w(TAG, "所有协议均无法解析 LLM 输出")
+        return null
+    }
+
+    /** 清除所有注册（用于测试） */
+    fun clear() {
+        protocols.clear()
+    }
+}

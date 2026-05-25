@@ -2,6 +2,7 @@ package com.example.chat.core.agent.sub
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.ProtocolVersion
 import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -12,7 +13,12 @@ class SubAgentOutputParser(private val gson: Gson) {
         private const val TAG = "SubAgentOutputParser"
     }
 
-    data class ParsedOutput(val thought: String, val action: AgentAction?)
+    data class ParsedOutput(
+        val thought: String,
+        val action: AgentAction?,
+        /** 检测到的协议版本号 */
+        val protocolVersion: Int = ProtocolVersion.DEFAULT
+    )
 
     fun parse(content: String): ParsedOutput {
         // 优先 Markdown 格式
@@ -35,9 +41,16 @@ class SubAgentOutputParser(private val gson: Gson) {
         }
 
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
+
+        // 检测协议版本
+        val detectedVersion = MarkdownActionParser.detectVersion(kv)
+        if (detectedVersion != ProtocolVersion.DEFAULT) {
+            Log.d(TAG, "子代理输出协议版本: v$detectedVersion")
+        }
+
         val type = kv["type"]
         if (type == null) {
-            Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}")
+            Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}, version=v$detectedVersion")
             return null
         }
 
@@ -51,10 +64,15 @@ class SubAgentOutputParser(private val gson: Gson) {
                 val answer = kv["answer"] ?: thought
                 AgentAction.Finish(answer)
             }
-            else -> null
+            else -> {
+                if (detectedVersion > ProtocolVersion.CURRENT) {
+                    Log.w(TAG, "子代理未知 type='$type'，可能来自更高版本协议 v$detectedVersion")
+                }
+                null
+            }
         }
 
-        return ParsedOutput(thought, action)
+        return ParsedOutput(thought, action, detectedVersion)
     }
 
     // ── JSON 回退（保留原逻辑） ──

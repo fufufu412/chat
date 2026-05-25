@@ -602,7 +602,41 @@ SubAgent 同样在循环中检查停止信号，
 
 ## 九、通信协议
 
-### 9.1 Markdown 格式（主协议）
+### 9.0 协议版本化
+
+系统采用**检测 + fallback**的版本化策略（LLM 无法进行真正的协议握手）。
+
+#### 版本标识
+
+每个 `## Action` 段的第一个字段为 `protocol_version: N`，解析器据此路由到版本相关逻辑。
+
+#### 版本注册表（ProtocolVersion.kt）
+
+| 版本 | 描述 | 新增字段 |
+|------|------|----------|
+| v1 | 初始版本（Markdown/JSON 双通道） | `type`, `prompt`, `max_steps`, `tool`, `args`, `answer`, `skill_id`, `confidence` |
+| v2 | DAG 并行 + 版本标识 + ask_user | `protocol_version`, `id`, `depends_on`, `question`, `options`, `context` |
+
+#### 版本检测规则
+
+```
+解析 ## Action 段 key-value
+    ├─ 有 protocol_version 字段 → 使用声明的版本号
+    └─ 无 protocol_version 字段 → 降级为 v1（向后兼容）
+
+版本兼容性校验：
+    ├─ v1 输出出现 v2 特有的 type（如 ask_user）→ 记录警告，仍尝试解析
+    ├─ v1 输出出现 DAG 字段（id/depends_on）→ 按 v2 兼容处理
+    └─ 未知版本号（> 当前最大版本）→ 使用最新版本的字段集尝试解析
+```
+
+#### 演进规则
+
+- **新增字段**：注册新版本到 `VERSION_CHANGELOG`，添加到 KNOWN_KEYS，更新 prompt 模板
+- **修改字段语义**：升级版本号，在解析器中按版本分支处理
+- **废弃字段**：保留在旧版本的 `fields` 集中，新版本不再包含
+
+### 9.1 Markdown 格式（主协议，v2）
 
 **编排器输出格式：**
 ```markdown
@@ -611,6 +645,7 @@ SubAgent 同样在循环中检查停止信号，
 confidence: 0.1
 
 ## Action
+protocol_version: 2
 type: spawn_agent
 skill_id: reminder_agent
 prompt: 设置一个明天早上8点的一次性提醒
@@ -624,6 +659,7 @@ max_steps: 5
 confidence: 0.1
 
 ## Action
+protocol_version: 2
 type: spawn_parallel
 
 ### Agent 1
@@ -647,9 +683,10 @@ max_steps: 5
 confidence: 0.3
 
 ## Action
+protocol_version: 2
 type: ask_user
 question: 您希望用哪种方式提醒？
-options: ["闹钟", "通知", "弹窗"]
+options: 闹钟,通知,弹窗
 ```
 
 **子代理输出格式：**
@@ -670,6 +707,7 @@ args: {"dateTime": "2026-05-25T08:00:00", "message": "提醒"}
 confidence: 0.95
 
 ## Action
+protocol_version: 2
 type: finish
 answer: 已成功设置明天早上8点的提醒。
 ```
@@ -682,7 +720,13 @@ answer: 已成功设置明天早上8点的提醒。
 
 ```
 剥离代码围栏 → Markdown 格式检测 → Markdown 解析
-                                     ↓ 失败
+                                     ↓
+                                  版本检测（protocol_version 字段）
+                                     ↓
+                                  版本兼容性校验
+                                     ↓
+                                  按版本路由解析逻辑
+                                     ↓ Markdown 失败
                                   JSON 解析（嵌套/扁平）
                                      ↓ 失败
                                   自然文本 Fallback → Finish
@@ -690,10 +734,28 @@ answer: 已成功设置明天早上8点的提醒。
 
 ### 9.4 关键字段白名单
 
-MarkdownActionParser 仅识别以下 key：
+MarkdownActionParser 识别的完整字段集（v2）：
 ```
-type, prompt, max_steps, tool, args, answer, skill_id, confidence
+protocol_version, type, prompt, max_steps, tool, args, answer,
+skill_id, confidence, id, depends_on, question, options, context
 ```
+
+| 字段 | 引入版本 | 说明 |
+|------|----------|------|
+| `protocol_version` | v2 | 协议版本标识 |
+| `type` | v1 | 动作类型（必须） |
+| `prompt` | v1 | 子代理任务描述 |
+| `max_steps` | v1 | 最大步数 |
+| `tool` | v1 | 工具名称 |
+| `args` | v1 | 工具参数（JSON） |
+| `answer` | v1 | 完成时的回答 |
+| `skill_id` | v1 | Skill ID |
+| `confidence` | v1 | 置信度 |
+| `id` | v2 | DAG 节点 ID |
+| `depends_on` | v2 | DAG 依赖列表 |
+| `question` | v2 | ask_user 问题 |
+| `options` | v2 | ask_user 选项 |
+| `context` | v2 | 执行上下文 |
 
 ---
 
