@@ -330,6 +330,45 @@ class ImageResponseGenerator @Inject constructor(
     }
 
     /**
+     * 简化的图片生成方法 — 供 Agent 工具调用
+     * 不依赖 GenerationRequest，直接接收增强后的 prompt
+     * @return 生成的图片本地路径，失败返回 null
+     */
+    suspend fun generateImageDirect(enhancedPrompt: String): String? {
+        return withContext(Dispatchers.IO) {
+            try {
+                val imageGenConfig = secureStorage.getImageGenModelConfig()
+                val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
+                if (apiKey.isBlank()) {
+                    Log.e("ImageResponseGenerator", "generateImageDirect: API Key is empty")
+                    return@withContext null
+                }
+
+                val params = ImageParams(
+                    model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                    apiKey = apiKey,
+                    baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+                )
+
+                val result = imageService.generateImage(enhancedPrompt, params, emptyList())
+                result.fold(
+                    onSuccess = { generatedImage ->
+                        val localPath = downloadAndSaveImage(generatedImage.url)
+                        localPath ?: generatedImage.url
+                    },
+                    onFailure = { error ->
+                        Log.e("ImageResponseGenerator", "generateImageDirect failed: ${error.message}")
+                        null
+                    }
+                )
+            } catch (e: Exception) {
+                Log.e("ImageResponseGenerator", "generateImageDirect exception: ${e.message}", e)
+                null
+            }
+        }
+    }
+
+    /**
      * 图片生成上下文
      */
     data class ImageContext(

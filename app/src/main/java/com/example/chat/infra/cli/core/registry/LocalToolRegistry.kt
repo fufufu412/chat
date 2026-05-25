@@ -13,6 +13,7 @@ import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
 import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.HumanAssistTool
+import com.example.chat.infra.cli.tools.ImageGenerateTool
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 
@@ -55,6 +56,7 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("ShellTool", ShellTool(context))
         register("AccessibilityTool", AccessibilityTool(context))
         register("HumanAssistTool", HumanAssistTool(context))
+        register("ImageGenerateTool", ImageGenerateTool(context))
     }
 
     /**
