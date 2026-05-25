@@ -1,6 +1,5 @@
 package com.example.chat.core.agent.tool
 
-import com.example.chat.core.agent.model.ToolScope
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.infra.cli.core.LocalToolProvider
@@ -13,14 +12,6 @@ class ToolRegistry @Inject constructor(
     private val mcpManager: MCPManager,
     private val toolExecutor: ToolExecutor
 ) {
-    fun getToolDefinitions(scope: ToolScope): List<ToolDefinition> {
-        return when (scope) {
-            ToolScope.LOCAL -> LocalToolProvider.getLocalTools()
-            ToolScope.MCP -> mcpManager.getEnabledToolDefinitions()
-            ToolScope.ALL -> LocalToolProvider.getLocalTools() + mcpManager.getEnabledToolDefinitions()
-        }
-    }
-
     /**
      * 获取全量工具定义（LOCAL + MCP），用于 skillId 场景下按 toolNames 精确过滤
      */

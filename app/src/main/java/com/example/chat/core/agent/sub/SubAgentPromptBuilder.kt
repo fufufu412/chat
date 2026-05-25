@@ -1,8 +1,8 @@
 package com.example.chat.core.agent.sub
 
-import com.example.chat.core.agent.model.AgentAction
-import com.example.chat.core.agent.model.ReActStep
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry

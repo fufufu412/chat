@@ -319,7 +319,7 @@ class ChatActivity : AppCompatActivity() {
     // 音量下键拦截：Agent 执行时按音量下键触发停止
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
         if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (com.example.chat.core.agent.AgentStopSignal.requestStop()) {
+            if (com.example.chat.core.agent.infra.AgentStopSignal.requestStop()) {
                 android.util.Log.i("ChatActivity", "音量下键触发 Agent 停止")
                 return true
             }

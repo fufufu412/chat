@@ -34,11 +34,15 @@ abstract class OpenAICompatibleProvider(
         val result = connector.complete(extRequest)
         result.onSuccess { response ->
             val content = response.choices.firstOrNull()?.message?.content ?: ""
-            val toolCalls = response.choices.firstOrNull()?.toolCalls
+            val toolCalls = response.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }
             val finishReason = response.choices.firstOrNull()?.finishReason
             android.util.Log.d(tag, "========== LLM Response ==========")
             android.util.Log.d(tag, "finishReason=$finishReason, toolCalls=${toolCalls?.size ?: 0}")
             android.util.Log.d(tag, "content:\n$content")
+            // tool_calls 详细日志
+            toolCalls?.forEachIndexed { i, tc ->
+                android.util.Log.d(tag, "tool_call[$i]: id=${tc.id}, function=${tc.function.name}, args=${tc.function.arguments.take(500)}")
+            }
             android.util.Log.d(tag, "==================================")
         }.onFailure { e ->
             android.util.Log.e(tag, "complete failed: ${e.message}")

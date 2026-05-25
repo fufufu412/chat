@@ -2,8 +2,8 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.SubAgentResult
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.AgentResultEntry
 import com.example.chat.core.agent.protocol.RequestAction

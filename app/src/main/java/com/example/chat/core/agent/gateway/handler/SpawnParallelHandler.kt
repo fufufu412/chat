@@ -2,21 +2,23 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.SubAgentResult
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.AgentResultEntry
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
+import com.google.gson.Gson
 
 /**
  * 处理 SpawnParallel 动作：纯并行或 DAG 模式
  */
 class SpawnParallelHandler(
     private val spawner: SubAgentSpawner,
-    private val dagExecutor: DAGExecutor
+    private val dagExecutor: DAGExecutor,
+    private val gson: Gson
 ) {
     companion object {
         private const val TAG = "SpawnParallelHandler"
@@ -79,10 +81,17 @@ class SpawnParallelHandler(
 
             val entries = results.mapIndexed { index, result ->
                 val agent = action.agents.getOrNull(index)
+                val output = OutputExtractor.extract(result.summary, gson)
                 AgentResultEntry(
                     agentId = agent?.id,
                     skillId = agent?.skillId ?: "",
                     summary = result.summary,
+                    output = output,
+                    metadata = mapOf(
+                        "success" to result.success,
+                        "tokensUsed" to result.tokensUsed,
+                        "stepCount" to result.steps.size
+                    ),
                     status = if (result.success) ResultStatus.SUCCESS else ResultStatus.FAILED
                 )
             }

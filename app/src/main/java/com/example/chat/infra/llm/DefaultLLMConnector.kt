@@ -84,7 +84,7 @@ class DefaultLLMConnector @Inject constructor(
                 val completionResponse = gson.fromJson(responseBody, ChatCompletionResponse::class.java)
 
                 val content = completionResponse.choices.firstOrNull()?.message?.content
-                val toolCalls = completionResponse.choices.firstOrNull()?.toolCalls
+                val toolCalls = completionResponse.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }
                 android.util.Log.d(TAG, "Parsed: content=${content?.length ?: 0} chars, toolCalls=${toolCalls?.size ?: 0}, usage=${completionResponse.usage}")
                 android.util.Log.d(TAG, "========== complete END ==========")
 

@@ -13,7 +13,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.example.chat.core.agent.AgentStopSignal
+import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import kotlinx.coroutines.suspendCancellableCoroutine

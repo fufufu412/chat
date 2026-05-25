@@ -2,7 +2,7 @@ package com.example.chat.core.agent.gateway
 
 import com.example.chat.core.agent.gateway.handler.HandlerResult
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
@@ -68,10 +68,7 @@ class AgentGateway(
         enrichPrompt: (suspend (String) -> String)? = null
     ): GatewayResult {
         // 1. 协议自动检测 + 解码
-        val detected = ProtocolRegistry.autoDetect(llmOutput)
-        if (detected == null) {
-            return fallbackParse(llmOutput)
-        }
+        val detected = ProtocolRegistry.autoDetect(llmOutput) ?: return fallbackParse(llmOutput)
 
         val (protocol, request) = detected
         observer.onRequestReceived(llmOutput.length, protocol.version)

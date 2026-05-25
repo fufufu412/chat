@@ -1,8 +1,8 @@
 package com.example.chat.core.agent.sub
 
 import android.util.Log
-import com.example.chat.core.agent.model.AgentAction
-import com.example.chat.core.agent.model.ProtocolVersion
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.config.ProtocolVersion
 import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.google.gson.Gson
 import com.google.gson.JsonObject

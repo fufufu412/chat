@@ -1,8 +1,8 @@
 package com.example.chat.core.agent.sub
 
 import android.util.Log
-import com.example.chat.core.agent.model.PlanResult
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.action.PlanResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.protocol.ToolDefinition

@@ -29,6 +29,8 @@ OrchestratorAgent（主编排器）
 | **DAG 并行** | 支持带依赖关系的子代理 DAG 拓扑排序分层并行执行 |
 | **人工协助** | 内置安全策略管控的 AskUser 机制，子代理卡死时自动请求人工介入 |
 | **全局停止** | 音量键触发的全局取消信号，含冷却期防误触 |
+| **协议网关** | Gateway 统一入口：协议自动检测 → Schema 验证 → Handler 路由 → 响应格式化 |
+| **双协议模式** | Markdown V1（文本解析）+ ToolCall V2（function calling），自动检测 + 优雅降级 |
 
 ---
 
@@ -36,24 +38,51 @@ OrchestratorAgent（主编排器）
 
 ```
 core/agent/
-├── BaseAgent.kt                     # Agent 抽象基类
-├── AgentStopSignal.kt               # 全局停止信号（音量键触发，SharedFlow 广播）
 ├── model/                           # 数据模型
-│   ├── AgentModels.kt               # 核心数据结构（Input/Output/Action/Step）
+│   ├── AgentModels.kt               # 核心数据结构（Input/Output/Action/Step/PlanResult）
 │   ├── AgentConfig.kt               # 全局配置
 │   ├── AgentCallback.kt             # 回调接口
+│   ├── BaseAgent.kt                 # Agent 抽象基类（id/name/description/生命周期/日志）
+│   ├── ProtocolVersion.kt           # 协议版本定义与注册表（VERSION_CHANGELOG/字段白名单）
 │   ├── ToolScope.kt                 # 工具池枚举（仅 ToolRegistry 内部使用）
 │   ├── SubAgentTask.kt              # 子代理任务定义
 │   ├── SubAgentResult.kt            # 子代理执行结果
 │   └── TerminationPolicy.kt         # 动态终止策略
 ├── orchestrator/                    # 编排器系统
-│   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + 上下文富化 + DAG 并行）
-│   ├── OrchestratorPlanner.kt       # 编排规划器（带重试）
-│   ├── OrchestratorPromptBuilder.kt # 编排提示词构建（渐进式披露）
-│   └── OrchestratorOutputParser.kt  # 编排输出解析（含 DAG id/depends_on）
+│   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + Gateway 分发 + 上下文富化 + 续接）
+│   ├── OrchestratorPlanner.kt       # 编排规划器（双协议：Tool Call + Markdown，带重试）
+│   ├── OrchestratorPromptBuilder.kt # 编排提示词构建（渐进式披露 + 协议格式切换）
+│   └── OrchestratorOutputParser.kt  # 编排 Markdown 输出解析（含 DAG id/depends_on）
+├── gateway/                         # 协议网关系统
+│   ├── AgentGateway.kt              # 网关入口（协议检测 → 验证 → 路由 → 格式化）
+│   ├── ActionRouter.kt              # 动作路由器（按 RequestAction 分发到 Handler）
+│   ├── RequestValidator.kt          # 请求 Schema 验证器（字段完整性 + DAG 环检测）
+│   ├── GatewayObserver.kt           # 可观测性接口（LogGatewayObserver 默认实现）
+│   ├── ResponseFormatter.kt         # 响应格式化器（委托协议 encodeResponse）
+│   └── handler/                     # 动作处理器
+│       ├── HandlerResult.kt         # Handler 统一返回类型（AgentResponse + rawSubAgentResults）
+│       ├── SpawnAgentHandler.kt     # SpawnAgent 处理（创建单个子代理）
+│       ├── SpawnParallelHandler.kt  # SpawnParallel 处理（纯并行/DAG 模式分发）
+│       ├── DAGExecutor.kt           # DAG 拓扑执行引擎（从 OrchestratorAgent 提取，Kahn 算法）
+│       ├── FinishHandler.kt         # Finish 处理（包装 answer 为 AgentResponse）
+│       └── AskUserHandler.kt        # AskUser 处理（转发到 HumanAssistManager）
+├── protocol/                        # 可插拔协议系统
+│   ├── AgentProtocol.kt             # 协议接口（decode/decodeToolCalls/formatInstructions/toolDefinitions/encodeResponse）
+│   ├── AgentRequest.kt              # 统一请求体（protocolVersion/thought/confidence/RequestAction）
+│   ├── AgentResponse.kt             # 统一响应体（success/results/error + AgentResultEntry/ResultStatus）
+│   ├── ProtocolRegistry.kt          # 协议注册表（多版本共存 + autoDetect 新版本优先）
+│   ├── markdown/                    # Markdown V1 协议
+│   │   └── MarkdownV1Protocol.kt    # V1 适配器（封装 OrchestratorOutputParser，AgentAction→RequestAction 映射）
+│   └── toolcall/                    # ToolCall V2 协议
+│       ├── OrchestratorTool.kt      # 编排器工具接口（definition + decode）
+│       ├── SpawnAgentTool.kt        # spawn_agent 工具（OpenAI function calling 定义 + JSON 解码）
+│       ├── SpawnParallelTool.kt     # spawn_parallel 工具（含 DAG id/depends_on 参数）
+│       ├── FinishTool.kt            # finish 工具
+│       ├── AskUserTool.kt           # ask_user 工具（含安全限制描述）
+│       └── ToolCallV2Protocol.kt    # V2 协议实现（decodeToolCalls 解码 + formatInstructions 动态加载）
 ├── sub/                             # 子代理系统
 │   ├── SubAgent.kt                  # 子代理核心（TAO 循环 + 内置审查 + 失败检测）
-│   ├── SubAgentSpawner.kt           # 子代理生成器（单任务 + 并行 + DAG）
+│   ├── SubAgentSpawner.kt           # 子代理生成器（单任务 + 并行）
 │   ├── SubAgentPlanner.kt           # 子代理规划器
 │   ├── SubAgentPromptBuilder.kt     # 子代理提示词构建（工具过滤 + Skill 注入）
 │   └── SubAgentOutputParser.kt      # 子代理输出解析
@@ -69,7 +98,8 @@ core/agent/
 │   ├── HumanAssistModels.kt         # 人工协助数据模型（AskUserReason/Request/Response）
 │   └── FailureDetector.kt           # 失败模式检测器（循环/Token 溢出）
 ├── infra/                           # Agent 公共基础设施
-│   ├── AgentLLMCaller.kt            # LLM 调用器
+│   ├── AgentLLMCaller.kt            # LLM 调用器（支持 tools 参数 + toolCalls 返回）
+│   ├── AgentStopSignal.kt           # 全局停止信号（音量键触发，SharedFlow 广播，冷却期防误触）
 │   ├── AgentReviewer.kt             # 执行审查器（规则驱动）
 │   ├── AgentSummarizer.kt           # 结果润色器
 │   └── ContextCompressor.kt         # 执行历史压缩器
@@ -1189,3 +1219,374 @@ max_steps: 5
 模板要求 LLM 在每次 Thought 中声明 `confidence: 0.X`，用于：
 - 编排器提前终止判断（compositeConfidence ≥ 0.92）
 - 快速路径决策（confidence ≥ 0.8 → 直接 Finish）
+
+---
+
+## 十七、协议网关系统（Gateway）
+
+### 17.1 概述
+
+AgentGateway 是编排器动作分发的统一入口，将原有 OrchestratorAgent 内部的 action 分发逻辑提取为独立的 Gateway 层。处理流程：协议自动检测 → Schema 验证 → Handler 路由 → 响应格式化。
+
+**设计目标**：
+- **协议解耦**：编排器不关心 LLM 输出的格式（Markdown/ToolCall），Gateway 统一处理
+- **前置验证**：在执行层之前拦截非法请求，避免无效操作浪费资源
+- **可观测性**：GatewayObserver 提供协议级别、验证结果、Handler 耗时等诊断信息
+- **Fallback 机制**：当所有协议都无法解析时，将无格式文本包装为 Finish
+
+### 17.2 Gateway 处理流程
+
+```
+OrchestratorAgent.run()
+    ↓ TAO 循环中每步执行：
+    ① OrchestratorPlanner.plan() → PlanResult
+       ├─ Tool Call 模式：PlanResult.request = AgentRequest（含 RequestAction）
+       └─ Markdown 模式：PlanResult.action = AgentAction
+    ② 构建 AgentRequest：
+       ├─ Tool Call 模式：直接使用 PlanResult.request
+       └─ Markdown 模式：actionToRequest(action) 转换
+    ③ 构建 enrichPrompt lambda（上下文富化 + 续接注入）
+    ④ Gateway 分发：
+       gateway.processRequest(request, sessionId, ...)
+           ├─ 1. Schema 验证 → RequestValidator.validate()
+           │   ├─ 字段完整性：skillId/prompt/answer/question 非空
+           │   ├─ 范围校验：maxSteps ∈ [1,50]
+           │   └─ DAG 环检测：Kahn 算法检测循环依赖
+           ├─ 2. Handler 路由 → ActionRouter.route()
+           │   ├─ SpawnAgent → SpawnAgentHandler → SubAgentSpawner.spawn()
+           │   ├─ SpawnParallel → SpawnParallelHandler
+           │   │   ├─ 纯并行 → SubAgentSpawner.spawnParallel()
+           │   │   └─ DAG 模式 → DAGExecutor.execute()
+           │   ├─ Finish → FinishHandler → 包装 answer
+           │   └─ AskUser → AskUserHandler → HumanAssistManager.askUser()
+           └─ 3. 响应格式化 → ResponseFormatter.format()
+               └─ 委托当前协议的 encodeResponse()
+    ⑤ 结果处理：
+       ├─ GatewayResult.Success → formattedObservation + rawSubAgentResults
+       ├─ GatewayResult.ValidationError → 观察记录为验证失败信息
+       └─ GatewayResult.ParseError → 观察记录为解析失败信息
+```
+
+### 17.3 GatewayResult（网关返回类型）
+
+```kotlin
+sealed class GatewayResult {
+    data class Success(
+        val request: AgentRequest,          // 原始请求（含协议版本和动作）
+        val response: AgentResponse,        // 统一响应（success/results/error）
+        val formattedObservation: String,   // 格式化后的 observation 文本
+        val rawSubAgentResults: List<SubAgentResult> = emptyList() // 原始子代理结果
+    ) : GatewayResult()
+
+    data class ParseError(val message: String) : GatewayResult()
+    data class ValidationError(val errors: List<String>) : GatewayResult()
+}
+```
+
+### 17.4 双入口设计
+
+Gateway 提供两个入口方法：
+
+| 方法 | 用途 | 协议检测 |
+|------|------|----------|
+| `process(llmOutput)` | 接收 LLM 原始输出文本 | 自动检测（ProtocolRegistry.autoDetect） |
+| `processRequest(request)` | 接收已解析的 AgentRequest | 跳过协议检测，直接验证+路由 |
+
+当前 OrchestratorAgent 使用 `processRequest()`，因为 Planner 已完成协议检测和解析。`process()` 方法为未来 Phase 2 预留，届时可直接从 LLM 输出文本进入 Gateway。
+
+### 17.5 Fallback 机制
+
+当所有协议都无法解析 LLM 输出时，`fallbackParse()` 检查文本是否符合直接回答条件：
+- 文本长度 > 10 字符
+- 不包含 `## Thought` 或 `## Action` 标记
+→ 包装为 `RequestAction.Finish(answer=trimmed)`，避免解析失败阻塞编排循环
+
+---
+
+## 十八、可插拔协议系统（Protocol）
+
+### 18.1 概述
+
+可插拔协议系统将 LLM 输出解析从编排器核心逻辑中解耦。每个协议版本负责：解码 LLM 输出、生成格式说明、编码响应为 observation。Gateway 通过 ProtocolRegistry 自动检测并选择匹配的协议实现。
+
+### 18.2 AgentProtocol 接口
+
+```kotlin
+interface AgentProtocol {
+    val version: String                        // 如 "markdown-v1" / "toolcall-v2"
+    fun decode(llmOutput: String): AgentRequest?  // 解码文本输出
+    fun decodeToolCalls(toolCalls: List<ToolCall>, thought: String?): AgentRequest? // 解码结构化输出
+    fun formatInstructions(): String           // 注入 system prompt 的格式说明
+    fun toolDefinitions(): List<ToolDefinition>?  // ToolCall 模式的工具定义
+    fun encodeResponse(response: AgentResponse): String // 编码响应为 observation
+}
+```
+
+### 18.3 协议注册与自动检测
+
+```
+ProtocolRegistry（全局单例 object）
+    ├─ protocols: linkedMapOf<String, AgentProtocol>  ← 按注册顺序保存
+    ├─ register(protocol)                    ← 注册协议（幂等）
+    ├─ get(version): AgentProtocol?          ← 查找指定版本
+    ├─ current(): AgentProtocol              ← 最新注册的协议
+    ├─ autoDetect(llmOutput): Pair<AgentProtocol, AgentRequest>?
+    │   └─ 按注册顺序逆序（新版本优先）逐个尝试 decode
+    │   └─ 返回第一个成功的
+    └─ clear()                               ← 清除注册（测试用）
+
+OrchestratorAgent.run() 初始化时：
+    ensureProtocolsRegistered()
+        ├─ 注册 MarkdownV1Protocol（封装 OrchestratorOutputParser）
+        └─ 注册 ToolCallV2Protocol（含可用 skillIds + formatSkillContent）
+```
+
+### 18.4 Markdown V1 协议（MarkdownV1Protocol）
+
+适配器模式，封装现有 `OrchestratorOutputParser`：
+
+```
+MarkdownV1Protocol
+    ├─ version = "markdown-v1"
+    ├─ decode(llmOutput) → OrchestratorOutputParser.parse() → mapAction()
+    │   └─ 将 AgentAction 映射为 RequestAction
+    │       ├─ SpawnAgent → RequestAction.SpawnAgent（skillId 必填）
+    │       ├─ SpawnParallel → RequestAction.SpawnParallel（agents → AgentSpec 列表）
+    │       ├─ Finish → RequestAction.Finish
+    │       ├─ AskUser → RequestAction.AskUser
+    │       └─ ToolCall → null（编排器不应产出 ToolCall）
+    ├─ decodeToolCalls() → null（V1 不支持结构化输出）
+    ├─ formatInstructions() → ""（Phase 1 由模板提供）
+    ├─ toolDefinitions() → null（V1 不提供工具定义）
+    └─ encodeResponse() → 格式化 AgentResponse 为文本
+```
+
+### 18.5 ToolCall V2 协议（ToolCallV2Protocol）
+
+使用 OpenAI function calling 格式，LLM 直接输出结构化 tool_calls：
+
+```
+ToolCallV2Protocol
+    ├─ version = "toolcall-v2"
+    ├─ 参数：availableSkillIds（注入到 spawn_agent 的参数描述）
+    │        formatSkillContent（从 orchestrator_toolcall_format.md 加载）
+    ├─ tools: Map<String, OrchestratorTool>  ← 注册的工具列表
+    │   ├─ SpawnAgentTool(availableSkillIds)
+    │   ├─ SpawnParallelTool
+    │   ├─ FinishTool
+    │   └─ AskUserTool
+    ├─ decode(llmOutput) → null（V2 不解析文本）
+    ├─ decodeToolCalls(toolCalls, thought) → 取第一个 tool_call
+    │   └─ 查找对应的 OrchestratorTool.decode(argsJson)
+    │   └─ 返回 AgentRequest(protocolVersion="toolcall-v2", action=decodedAction)
+    ├─ formatInstructions()
+    │   ├─ 优先使用 formatSkillContent（从 skill 文件加载）
+    │   └─ 回退到 DEFAULT_FORMAT_INSTRUCTIONS
+    │   └─ 动态追加可用 skill ID 列表
+    ├─ toolDefinitions() → tools.values.map { it.definition() }
+    └─ encodeResponse() → 格式化 AgentResponse 为文本
+```
+
+### 18.6 OrchestratorTool 接口与工具定义
+
+```kotlin
+interface OrchestratorTool {
+    val name: String                           // function.name
+    fun definition(): ToolDefinition           // OpenAI 格式的工具定义
+    fun decode(argsJson: String): RequestAction // 将 arguments JSON 解码为 RequestAction
+}
+```
+
+| 工具 | name | 参数 | 说明 |
+|------|------|------|------|
+| SpawnAgentTool | `spawn_agent` | `skill_id`(必填), `prompt`(必填), `max_steps`(默认10) | skill_id 描述动态注入可用技能列表 |
+| SpawnParallelTool | `spawn_parallel` | `agents`(必填, 数组) | 每个元素含 `id`, `skill_id`, `prompt`, `max_steps`, `depends_on` |
+| FinishTool | `finish` | `answer`(必填) | 返回最终答案 |
+| AskUserTool | `ask_user` | `question`(必填), `options`(可选), `context`(可选) | 含安全限制描述："仅在所有可用技能都无法获取所需信息时才使用" |
+
+### 18.7 统一请求体与响应体
+
+**AgentRequest** — Gateway 唯一接收的数据结构：
+
+```kotlin
+data class AgentRequest(
+    val protocolVersion: String,   // "markdown-v1" / "toolcall-v2" / "fallback"
+    val thought: String?,          // LLM 思考（V2 从 content 提取）
+    val confidence: Float?,        // 置信度（V1 从 thought 解析）
+    val action: RequestAction      // 统一动作类型
+)
+
+sealed class RequestAction {
+    data class SpawnAgent(val skillId: String, val prompt: String, val maxSteps: Int = 10)
+    data class SpawnParallel(val agents: List<AgentSpec>)
+    data class Finish(val answer: String)
+    data class AskUser(val question: String, val options: List<String>? = null, val context: String? = null)
+}
+
+data class AgentSpec(   // 并行/DAG 模式下的单个 Agent 规格
+    val id: String? = null, val skillId: String, val prompt: String,
+    val maxSteps: Int = 10, val dependsOn: List<String> = emptyList()
+)
+```
+
+**AgentResponse** — Handler 统一返回：
+
+```kotlin
+data class AgentResponse(
+    val success: Boolean,
+    val results: List<AgentResultEntry>,
+    val error: String? = null
+)
+
+data class AgentResultEntry(
+    val agentId: String?, val skillId: String, val summary: String, val status: ResultStatus
+)
+
+enum class ResultStatus { SUCCESS, FAILED, TIMEOUT }
+```
+
+### 18.8 协议版本化演进
+
+**ProtocolVersion.kt** 定义版本注册表：
+
+| 版本 | 描述 | 字段集 |
+|------|------|--------|
+| v1 | Markdown/JSON 双通道 | `type`, `prompt`, `max_steps`, `tool`, `args`, `answer`, `skill_id`, `confidence` |
+| v2 | DAG 并行 + 版本标识 + ask_user | v1 字段 + `protocol_version`, `id`, `depends_on`, `question`, `options`, `context` |
+
+**版本检测规则**：
+- 无 `protocol_version` 字段 → 降级为 v1
+- 有 `protocol_version` 字段 → 使用声明的版本号
+- 未知版本号 → 使用最新版本的字段集尝试解析
+
+---
+
+## 十九、编排器双协议模式
+
+### 19.1 OrchestratorPlanner 双模式规划
+
+OrchestratorPlanner 根据 Gateway 当前协议自动选择 LLM 调用模式：
+
+```
+OrchestratorPlanner.plan(input, config, compressedContext, stepIndex, protocol):
+    ├─ protocol = ProtocolRegistry.current()（默认为 ToolCallV2）
+    ├─ 检测协议类型：
+    │   ├─ protocol.toolDefinitions() != null → Tool Call 模式
+    │   └─ protocol.toolDefinitions() == null → Markdown 模式
+    │
+    ├─ Tool Call 模式：
+    │   ├─ 构建 systemPrompt 时注入 protocol.formatInstructions()
+    │   │   （替换 Markdown 输出格式说明）
+    │   ├─ 调用 LLM 时携带 tools 参数（protocol.toolDefinitions()）
+    │   ├─ 解析 LLM 响应：
+    │   │   ├─ toolCalls 非空 → protocol.decodeToolCalls()
+    │   │   │   └─ 成功 → PlanResult(thought, action=null, request=AgentRequest)
+    │   │   │   └─ 失败 → 回退到 Markdown 解析
+    │   │   └─ toolCalls 为空 → 回退到 Markdown 解析
+    │   └─ PlanResult.request 字段承载结构化请求
+    │
+    └─ Markdown 模式（原有逻辑不变）：
+    │   ├─ 构建 systemPrompt 时追加 orchestrator_markdown_format.md
+    │   ├─ 调用 LLM 时无 tools 参数
+    │   ├─ 解析 LLM 响应 → OrchestratorOutputParser.parse()
+    │   └─ PlanResult.action 字段承载 AgentAction
+```
+
+### 19.2 OrchestratorPromptBuilder 协议格式切换
+
+```
+OrchestratorPromptBuilder.buildSystemPrompt(toolCallFormatInstructions):
+    ├─ 基础 prompt（orchestrator_system_template 模板）
+    ├─ 共享策略：orchestrator_agent.md
+    ├─ Tool Call 模式：追加 toolCallFormatInstructions（协议提供的格式说明）
+    │   └─ 已从 orchestrator_toolcall_format.md skill 文件加载
+    └─ Markdown 模式：追加 orchestrator_markdown_format.md skill 内容
+```
+
+### 19.3 OrchestratorAgent 双模式执行
+
+```
+OrchestratorAgent TAO 循环中的双模式处理：
+    ├─ PlanResult 返回后判断模式：
+    │   ├─ planResult.request != null → Tool Call 模式
+    │   │   ├─ 直接使用 request 作为 AgentRequest
+    │   │   ├─ 灵动岛通知使用 requestActionToAgentAction() 转换
+    │   │   └─ 终止检测使用 request.action 提取摘要
+    │   └─ planResult.request == null → Markdown 模式
+    │       ├─ actionToRequest(action) 转换为 AgentRequest
+    │       └─ 灵动岛通知直接使用 AgentAction
+    │
+    ├─ 构建 enrichPrompt lambda（两种模式共用）
+    │   └─ enrichPromptWithContext + injectContinuationContext
+    │
+    └─ Gateway 分发（两种模式统一入口）
+        gateway.processRequest(request, ..., enrichPrompt)
+```
+
+### 19.4 AgentLLMCaller 增强
+
+AgentLLMCaller 现在支持携带 tools 参数的 LLM 调用：
+
+```kotlin
+data class LLMCallResult(
+    val content: String,           // LLM 文本输出
+    val tokensUsed: Int,
+    val toolCalls: List<ToolCall>? = null, // V2 协议下的结构化工具调用
+    val finishReason: String? = null       // 如 "tool_calls"、"stop"
+)
+
+// 双模式调用：
+suspend fun call(systemPrompt, userPrompt): LLMCallResult?  // 无 tools
+suspend fun call(systemPrompt, userPrompt, tools: List<ToolDefinition>?): LLMCallResult?  // 带 tools
+```
+
+**Connector 缓存**：按 `provider|modelId|baseUrl` 缓存 LLMConnector 实例，避免重复创建。
+
+---
+
+## 二十、新增 Skill 文件
+
+### 20.1 协议格式 Skill
+
+| 文件 | ID | 用途 |
+|------|----|------|
+| `orchestrator_markdown_format.md` | `orchestrator_markdown_format` | Markdown 模式的输出格式说明（注入编排器 system prompt） |
+| `orchestrator_toolcall_format.md` | `orchestrator_toolcall_format` | Tool Call 模式的输出格式说明（由 ToolCallV2Protocol 加载） |
+
+这两个 Skill 文件不声明 `toolNames`，仅作为 prompt 内容注入。编排器根据当前协议模式自动选择注入哪一个。
+
+---
+
+## 二十一、文件移动记录
+
+| 原位置 | 新位置 | 说明 |
+|--------|--------|------|
+| `core/agent/BaseAgent.kt` | `core/agent/model/BaseAgent.kt` | Agent 抽象基类移入 model 目录 |
+| `core/agent/AgentStopSignal.kt` | `core/agent/infra/AgentStopSignal.kt` | 全局停止信号移入 infra 目录 |
+
+移动后的文件职责不变，仅归属更合理的子目录。`AgentStopSignal` 新增 `requestStop()` 方法（返回 Boolean 表示信号是否发出），替代原有的 `emitStop()`。
+
+---
+
+## 二十二、设计原则更新
+
+| 原则 | 实现 |
+|------|------|
+| **渐进式披露** | 编排器仅见 `capabilitySummary`，子代理获取完整 Skill 内容 + 精确工具集 |
+| **Skill 驱动路由** | 编排器通过 `skillId` 指定 Skill，子代理按 `toolNames` 白名单过滤工具 |
+| **动态 MCP Skill** | 每个 MCP 服务器自动生成独立 Skill，编排器可按服务器粒度路由 |
+| **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
+| **分层设计** | 编排层做全局规划，Gateway 层做验证+路由，执行层做工具调用，职责严格分离 |
+| **双协议模式** | Markdown V1 + ToolCall V2 自动检测，Tool Call 失败时优雅降级到 Markdown |
+| **可插拔协议** | AgentProtocol 接口 + ProtocolRegistry 注册表，新增协议只需实现接口并注册 |
+| **Gateway 统一入口** | 协议检测 → Schema 验证 → Handler 路由 → 响应格式化，编排器不关心 LLM 输出格式 |
+| **动态终止** | 复合行为评估（权重可配置）+ 原地踏步检测 |
+| **上下文压缩** | 双压缩体系：TAO 循环三级分层 + 子代理续接工具调用压缩 |
+| **DAG 并行** | 拓扑排序分层执行，依赖注入自动替换 `{{agentId.result}}` 占位符 |
+| **人工协助** | AskUser 主动询问 + FailureDetector 自动介入，安全策略管控 |
+| **全局制动** | 音量键停止信号 + 冷却期防误触，可中断任意层级执行 |
+| **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
+| **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
+| **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |
+| **前置验证** | RequestValidator 在 Gateway 层拦截非法请求，避免无效操作浪费资源 |
+| **Fallback 机制** | 无格式文本自动包装为 Finish，防止解析失败阻塞编排循环 |

@@ -2,8 +2,8 @@ package com.example.chat.core.chat
 
 import android.util.Log
 import com.example.chat.core.agent.infra.AgentSummarizer
-import com.example.chat.core.agent.model.AgentAction
-import com.example.chat.core.agent.model.AgentConfig
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent

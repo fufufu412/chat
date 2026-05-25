@@ -1,4 +1,4 @@
-package com.example.chat.core.agent
+package com.example.chat.core.agent.infra
 
 import android.util.Log
 import kotlinx.coroutines.flow.MutableSharedFlow

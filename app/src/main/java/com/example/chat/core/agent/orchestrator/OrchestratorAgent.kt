@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.orchestrator
 
 import android.content.Context
-import com.example.chat.core.agent.BaseAgent
+import com.example.chat.core.agent.model.BaseAgent
 import com.example.chat.core.agent.gateway.ActionRouter
 import com.example.chat.core.agent.gateway.AgentGateway
 import com.example.chat.core.agent.gateway.GatewayResult
@@ -12,22 +12,24 @@ import com.example.chat.core.agent.gateway.handler.DAGExecutor
 import com.example.chat.core.agent.gateway.handler.FinishHandler
 import com.example.chat.core.agent.gateway.handler.SpawnAgentHandler
 import com.example.chat.core.agent.gateway.handler.SpawnParallelHandler
-import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.AgentConfig
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
-import com.example.chat.core.agent.model.ReActStep
-import com.example.chat.core.agent.model.SubAgentResult
-import com.example.chat.core.agent.model.TerminateReason
-import com.example.chat.core.agent.model.TerminationDetector
+import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.config.TerminateReason
+import com.example.chat.core.agent.model.config.TerminationDetector
 import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentSpec
 import com.example.chat.core.agent.protocol.ProtocolRegistry
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.markdown.MarkdownV1Protocol
+import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import com.example.chat.core.agent.sub.SubAgentSpawner
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.McpSkillGenerator
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.response.ResponseGenerator
@@ -53,6 +55,7 @@ class OrchestratorAgent @Inject constructor(
     private val planner: OrchestratorPlanner,
     private val spawner: SubAgentSpawner,
     private val contextCompressor: ContextCompressor,
+    private val agentSkillLoader: AgentSkillLoader,
     private val mcpSkillGenerator: McpSkillGenerator,
     private val gson: Gson
 ) : BaseAgent() {
@@ -61,19 +64,33 @@ class OrchestratorAgent @Inject constructor(
     override val name: String = "编排器Agent"
     override val description: String = "主编排器，通过委派子Agent完成复杂任务"
 
-    /** Gateway 基础设施：协议注册 + 网关构建 */
-    private val gateway: AgentGateway by lazy {
-        // 注册 MarkdownV1 协议
-        val parser = OrchestratorOutputParser(gson)
-        val protocol = MarkdownV1Protocol(parser)
-        if (ProtocolRegistry.get(protocol.version) == null) {
-            ProtocolRegistry.register(protocol)
+    /** 确保协议已注册（幂等） */
+    private fun ensureProtocolsRegistered() {
+        if (ProtocolRegistry.get("markdown-v1") == null) {
+            val parser = OrchestratorOutputParser(gson)
+            ProtocolRegistry.register(MarkdownV1Protocol(parser))
         }
+        if (ProtocolRegistry.get("toolcall-v2") == null) {
+            val skillIds = agentSkillLoader.loadAllSkillEntries().map { it.metadata.id }
+            val formatContent = agentSkillLoader.loadSkill("orchestrator_toolcall_format")
+            ProtocolRegistry.register(
+                ToolCallV2Protocol(
+                    availableSkillIds = skillIds,
+                    gson = gson,
+                    formatSkillContent = formatContent
+                )
+            )
+        }
+    }
+
+    /** Gateway 基础设施 */
+    private val gateway: AgentGateway by lazy {
+        ensureProtocolsRegistered()
 
         // 构建 Gateway 及其依赖
-        val dagExecutor = DAGExecutor(spawner)
+        val dagExecutor = DAGExecutor(spawner, gson)
         val spawnAgentHandler = SpawnAgentHandler(spawner)
-        val spawnParallelHandler = SpawnParallelHandler(spawner, dagExecutor)
+        val spawnParallelHandler = SpawnParallelHandler(spawner, dagExecutor, gson)
         val finishHandler = FinishHandler()
         val askUserHandler = AskUserHandler()
         val router = ActionRouter(spawnAgentHandler, spawnParallelHandler, finishHandler, askUserHandler)
@@ -93,8 +110,15 @@ class OrchestratorAgent @Inject constructor(
         var totalTokens = 0
 
         try {
+        // 确保协议已注册
+        ensureProtocolsRegistered()
+
         // 刷新动态 MCP skill，确保与当前服务器状态同步
         mcpSkillGenerator.refreshMcpSkills()
+
+        // 获取当前协议（优先使用最新注册的 ToolCallV2）
+        val currentProtocol = ProtocolRegistry.current()
+        logD("当前协议: ${currentProtocol.version}")
 
         val scratchpad = mutableListOf<ReActStep>()
         val maxSteps = config.terminationPolicy.maxSteps
@@ -111,26 +135,39 @@ class OrchestratorAgent @Inject constructor(
             // 0. 上下文压缩：分层压缩执行记录
             val compressedContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
 
-            // 1. Plan（使用压缩后的上下文）
-            val planResult = planner.plan(input, config, compressedContext, stepIndex)
+            // 1. Plan（使用压缩后的上下文，传入当前协议）
+            val planResult = planner.plan(input, config, compressedContext, stepIndex, currentProtocol)
             totalTokens += planResult.tokensUsed
             agentCallback?.onThought(stepIndex, planResult.thought)
 
             val action = planResult.action
+            val toolCallRequest = planResult.request
 
             // 1.5 动态终止检测
-            val actionSummary = when (action) {
-                is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.take(30)}"
-                is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
-                is AgentAction.AskUser -> "ask_user:${action.question.take(30)}"
-                is AgentAction.Finish -> "finish"
-                is AgentAction.ToolCall -> "tool:${action.tool}"
-                null -> "null"
+            val actionSummary = if (toolCallRequest != null) {
+                // Tool Call 模式：从 request.action 提取摘要
+                when (val reqAction = toolCallRequest.action) {
+                    is RequestAction.SpawnAgent -> "spawn:${reqAction.skillId}:${reqAction.prompt.take(30)}"
+                    is RequestAction.SpawnParallel -> "parallel:${reqAction.agents.size}"
+                    is RequestAction.AskUser -> "ask_user:${reqAction.question.take(30)}"
+                    is RequestAction.Finish -> "finish"
+                }
+            } else {
+                // Markdown 模式
+                when (action) {
+                    is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.take(30)}"
+                    is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
+                    is AgentAction.AskUser -> "ask_user:${action.question.take(30)}"
+                    is AgentAction.Finish -> "finish"
+                    is AgentAction.ToolCall -> "tool:${action.tool}"
+                    null -> "null"
+                }
             }
             terminationDetector.recordAction(actionSummary)
 
+            val isFinish = (toolCallRequest?.action is RequestAction.Finish) || (action is AgentAction.Finish)
             val terminateReason = terminationDetector.shouldTerminate(stepIndex, planResult.confidence)
-            if (terminateReason != null && action !is AgentAction.Finish) {
+            if (terminateReason != null && !isFinish) {
                 val reason = when (terminateReason) {
                     is TerminateReason.ConfidenceReached ->
                         "置信度达标(${terminateReason.confidence})"
@@ -150,13 +187,22 @@ class OrchestratorAgent @Inject constructor(
                 return@withContext output
             }
 
-            // 2. Finish 或无法解析
-            if (action == null || action is AgentAction.Finish) {
+            // 2. Finish 处理（两种模式统一）
+            if (toolCallRequest?.action is RequestAction.Finish) {
+                val answer = (toolCallRequest.action as RequestAction.Finish).answer
+                val step = ReActStep(stepIndex, planResult.thought, AgentAction.Finish(answer), null,
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+                val finalAnswer = ToolExecutor.stripEmojis(answer)
+                val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+                agentCallback?.onFinish(output)
+                return@withContext output
+            }
+            if (action == null && toolCallRequest == null || action is AgentAction.Finish) {
                 val answer = (action as? AgentAction.Finish)?.answer ?: planResult.thought
                 val step = ReActStep(stepIndex, planResult.thought, action, null,
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
-
                 val finalAnswer = ToolExecutor.stripEmojis(answer)
                 val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
                 agentCallback?.onFinish(output)
@@ -164,32 +210,40 @@ class OrchestratorAgent @Inject constructor(
             }
 
             // 3. Execute: 通过 Gateway 分发执行
-            agentCallback?.onActionStart(stepIndex, action)
-
-            // 转换为 Gateway 请求
-            val request = actionToRequest(action)
-            if (request == null) {
-                logW("Unexpected action type in orchestrator: ${action::class.simpleName}")
-                val step = ReActStep(stepIndex, planResult.thought, action, "错误: 不支持的动作类型",
-                    System.currentTimeMillis() - stepStart)
-                steps.add(step)
-                scratchpad.add(step)
-                continue
+            // 构建 Gateway 请求：Tool Call 模式直接使用，Markdown 模式转换
+            val request: AgentRequest
+            if (toolCallRequest != null) {
+                request = toolCallRequest
+                // Tool Call 模式：从 request 推导 action 用于灵动岛通知
+                val inferredAction = requestActionToAgentAction(toolCallRequest.action)
+                agentCallback?.onActionStart(stepIndex, inferredAction)
+                notifyDynamicIslandStart(inferredAction, toolExecutionCallback)
+            } else {
+                val converted = actionToRequest(action!!)
+                if (converted == null) {
+                    logW("Unexpected action type in orchestrator: ${action::class.simpleName}")
+                    val step = ReActStep(stepIndex, planResult.thought, action, "错误: 不支持的动作类型",
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                    continue
+                }
+                request = converted
+                agentCallback?.onActionStart(stepIndex, action)
+                notifyDynamicIslandStart(action, toolExecutionCallback)
             }
 
             // Prompt 增强 lambda：捕获当前 input 和 stepsCache
+            val isSpawnAgent = request.action is RequestAction.SpawnAgent
+            val spawnSkillId = (request.action as? RequestAction.SpawnAgent)?.skillId
             val enrichPrompt: suspend (String) -> String = { prompt ->
                 val enriched = enrichPromptWithContext(prompt, input)
-                // 仅 SpawnAgent 注入续接上下文，与原有行为一致
-                if (action is AgentAction.SpawnAgent) {
-                    injectContinuationContext(enriched, action.skillId, subAgentStepsCache)
+                if (isSpawnAgent) {
+                    injectContinuationContext(enriched, spawnSkillId, subAgentStepsCache)
                 } else {
                     enriched
                 }
             }
-
-            // 灵动岛通知：开始
-            notifyDynamicIslandStart(action, toolExecutionCallback)
 
             // Gateway 分发
             val gatewayResult = gateway.processRequest(
@@ -214,7 +268,10 @@ class OrchestratorAgent @Inject constructor(
                     }
 
                     // 更新子代理步骤缓存
-                    updateStepsCache(action, gatewayResult.rawSubAgentResults, subAgentStepsCache)
+                    val effectiveAction = action ?: toolCallRequest?.let { requestActionToAgentAction(it.action) }
+                    if (effectiveAction != null) {
+                        updateStepsCache(effectiveAction, gatewayResult.rawSubAgentResults, subAgentStepsCache)
+                    }
 
                     // 记录执行结果用于复合置信度评估
                     terminationDetector.recordOutcome(
@@ -235,11 +292,14 @@ class OrchestratorAgent @Inject constructor(
             }
 
             // 灵动岛通知：完成
-            notifyDynamicIslandResult(action, observation, gatewayResult, toolExecutionCallback)
+            val effectiveAction = action ?: toolCallRequest?.let { requestActionToAgentAction(it.action) }
+            if (effectiveAction != null) {
+                notifyDynamicIslandResult(effectiveAction, observation, gatewayResult, toolExecutionCallback)
+            }
 
             agentCallback?.onObservation(stepIndex, observation)
 
-            val step = ReActStep(stepIndex, planResult.thought, action, observation,
+            val step = ReActStep(stepIndex, planResult.thought, effectiveAction, observation,
                 System.currentTimeMillis() - stepStart)
             steps.add(step)
             scratchpad.add(step)
@@ -292,6 +352,39 @@ class OrchestratorAgent @Inject constructor(
             confidence = null,
             action = requestAction
         )
+    }
+
+    /**
+     * RequestAction → AgentAction 反向映射
+     *
+     * Tool Call 模式下，PlanResult 只有 request 没有 action，
+     * 灵动岛通知和步骤缓存需要 AgentAction，此方法做转换。
+     */
+    private fun requestActionToAgentAction(requestAction: RequestAction): AgentAction {
+        return when (requestAction) {
+            is RequestAction.SpawnAgent -> AgentAction.SpawnAgent(
+                prompt = requestAction.prompt,
+                maxSteps = requestAction.maxSteps,
+                skillId = requestAction.skillId
+            )
+            is RequestAction.SpawnParallel -> AgentAction.SpawnParallel(
+                agents = requestAction.agents.map { spec ->
+                    AgentAction.SpawnAgent(
+                        prompt = spec.prompt,
+                        maxSteps = spec.maxSteps,
+                        skillId = spec.skillId,
+                        agentId = spec.id,
+                        dependsOn = spec.dependsOn
+                    )
+                }
+            )
+            is RequestAction.Finish -> AgentAction.Finish(answer = requestAction.answer)
+            is RequestAction.AskUser -> AgentAction.AskUser(
+                question = requestAction.question,
+                options = requestAction.options ?: emptyList(),
+                context = requestAction.context ?: ""
+            )
+        }
     }
 
     /**

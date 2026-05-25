@@ -2,8 +2,8 @@ package com.example.chat.core.agent.sub
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.SubAgentResult
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader

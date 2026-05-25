@@ -2,24 +2,31 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
-import com.example.chat.core.agent.model.SubAgentResult
-import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentSpec
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
+import com.google.gson.Gson
 
 /**
  * DAG 拓扑执行引擎
- * 从 OrchestratorAgent.executeDAGParallel() 提取
  *
  * 职责：
  * 1. Kahn 算法拓扑排序得到执行层级
  * 2. 逐层并行执行 SubAgent
- * 3. 每层完成后将结果注入下层 prompt 的 {{agentId.result}} 占位符
+ * 3. 每层完成后将结果注入下层 prompt 的占位符（支持结构化点路径访问）
  * 4. 结果按原始顺序保序返回
+ *
+ * 占位符语法（借鉴 Dify VariablePool）：
+ * - {{nodeId.result}} / {{nodeId}} → summary 全文（向后兼容）
+ * - {{nodeId.output}} → 结构化输出完整 JSON
+ * - {{nodeId.output.field}} → 点路径访问具体字段
+ * - {{nodeId.metadata.field}} → 访问执行元信息
  */
 class DAGExecutor(
-    private val spawner: SubAgentSpawner
+    private val spawner: SubAgentSpawner,
+    private val gson: Gson
 ) {
     companion object {
         private const val TAG = "DAGExecutor"
@@ -102,23 +109,17 @@ class DAGExecutor(
 
         Log.i(TAG, "DAG 分层结果: ${layers.size} 层, 分布: ${layers.map { it.size }}")
 
-        // 5. 逐层执行，收集结果
+        // 5. 逐层执行，收集结果（NodeOutput 存储借鉴 Dify VariablePool）
         val resultArray = arrayOfNulls<SubAgentResult>(agents.size)
-        val resultMap = mutableMapOf<String, String>() // agentId → result summary
+        val nodeOutputs = mutableMapOf<String, NodeOutput>()
 
         for ((layerIndex, layer) in layers.withIndex()) {
             Log.i(TAG, "DAG 执行第 ${layerIndex + 1}/${layers.size} 层, 包含 ${layer.size} 个 agent")
 
             val tasks = layer.map { agentIndex ->
                 val agent = agents[agentIndex]
-                // 替换 prompt 中的依赖占位符
-                var prompt = agent.prompt
-                for (depId in agent.dependsOn) {
-                    val depResult = resultMap[depId] ?: ""
-                    prompt = prompt.replace("{{${depId}.result}}", depResult)
-                    // 兼容无 .result 后缀的写法
-                    prompt = prompt.replace("{{${depId}}}", depResult)
-                }
+                // 替换 prompt 中的依赖占位符（支持结构化点路径访问）
+                val prompt = resolvePromptPlaceholders(agent.prompt, agent.dependsOn, nodeOutputs)
 
                 // 可选的 prompt 增强
                 val finalPrompt = if (enrichPrompt != null) {
@@ -145,15 +146,78 @@ class DAGExecutor(
                 )
                 resultArray[agentIndex] = result
 
-                // 存入 resultMap 供下游使用
+                // 存入 nodeOutputs 供下游节点引用
                 val agentId = agents[agentIndex].id
                 if (agentId != null) {
-                    resultMap[agentId] = result.summary
+                    val output = OutputExtractor.extract(result.summary, gson)
+                    nodeOutputs[agentId] = NodeOutput(
+                        summary = result.summary,
+                        output = output,
+                        metadata = mapOf(
+                            "success" to result.success,
+                            "tokensUsed" to result.tokensUsed,
+                            "stepCount" to result.steps.size
+                        )
+                    )
+                    if (output.isNotEmpty()) {
+                        Log.d(TAG, "节点 '$agentId' 提取到结构化输出: ${output.keys}")
+                    }
                 }
             }
         }
 
         // 6. 按原始顺序返回
         return resultArray.map { it ?: SubAgentResult(summary = "未执行", success = false) }
+    }
+
+    /**
+     * 解析 prompt 中的占位符，支持结构化点路径访问
+     *
+     * 支持的占位符格式：
+     * - {{depId}} / {{depId.result}} → summary（向后兼容）
+     * - {{depId.output}} → 完整 output JSON
+     * - {{depId.output.field.subfield}} → 点路径深层访问
+     * - {{depId.metadata.field}} → 元信息字段访问
+     */
+    private fun resolvePromptPlaceholders(
+        prompt: String,
+        dependsOn: List<String>,
+        nodeOutputs: Map<String, NodeOutput>
+    ): String {
+        var resolved = prompt
+        for (depId in dependsOn) {
+            val nodeOutput = nodeOutputs[depId] ?: continue
+
+            // 用正则匹配所有 {{depId...}} 占位符（支持点路径）
+            val pattern = Regex("\\{\\{${Regex.escape(depId)}(?:\\.([^}]+))?\\}\\}")
+            resolved = pattern.replace(resolved) { match ->
+                val path = match.groupValues[1] // result / output.temp / 空
+                resolvePath(path, nodeOutput)
+            }
+        }
+        return resolved
+    }
+
+    /**
+     * 根据路径从 NodeOutput 中取值
+     */
+    private fun resolvePath(path: String, nodeOutput: NodeOutput): String {
+        return when {
+            path.isEmpty() || path == "result" -> nodeOutput.summary
+            path == "output" -> {
+                if (nodeOutput.output.isEmpty()) nodeOutput.summary
+                else gson.toJson(nodeOutput.output)
+            }
+            path.startsWith("output.") -> {
+                val subPath = path.removePrefix("output.")
+                val value = DotPathResolver.resolveAsString(subPath, nodeOutput.output, gson)
+                value.ifEmpty { nodeOutput.summary }
+            }
+            path.startsWith("metadata.") -> {
+                val subPath = path.removePrefix("metadata.")
+                DotPathResolver.resolveAsString(subPath, nodeOutput.metadata, gson)
+            }
+            else -> nodeOutput.summary // 未知路径降级到 summary
+        }
     }
 }

@@ -1,5 +1,9 @@
 package com.example.chat.core.agent.model
 
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentTask
+
 interface AgentCallback {
     fun onThought(stepIndex: Int, thought: String)
     fun onActionStart(stepIndex: Int, action: AgentAction)

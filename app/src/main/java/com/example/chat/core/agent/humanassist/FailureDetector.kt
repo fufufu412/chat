@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.humanassist
 
 import android.util.Log
-import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.model.action.ReActStep
 
 /**
  * 失败检测器

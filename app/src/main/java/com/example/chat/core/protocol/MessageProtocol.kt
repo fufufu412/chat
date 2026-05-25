@@ -127,7 +127,8 @@ data class ImageUrlBlock(
 data class APIMessage(
     @SerializedName("role") val role: String, // "system", "user", "assistant"
     @SerializedName("content") val content: String, // For simple text messages
-    @SerializedName("name") val name: String? = null
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("tool_calls") val toolCalls: List<ToolCall>? = null
 )
 
 /**

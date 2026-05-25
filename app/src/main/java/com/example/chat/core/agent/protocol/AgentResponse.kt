@@ -13,6 +13,8 @@ data class AgentResultEntry(
     val agentId: String?,
     val skillId: String,
     val summary: String,
+    val output: Map<String, Any?> = emptyMap(),
+    val metadata: Map<String, Any?> = emptyMap(),
     val status: ResultStatus
 )
 

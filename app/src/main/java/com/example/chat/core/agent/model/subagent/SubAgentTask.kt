@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.model
+package com.example.chat.core.agent.model.subagent
 
 data class SubAgentTask(
     val prompt: String,

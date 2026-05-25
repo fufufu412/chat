@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.protocol.markdown
 
-import com.example.chat.core.agent.model.AgentAction
+import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.orchestrator.OrchestratorOutputParser
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
@@ -9,6 +9,8 @@ import com.example.chat.core.agent.protocol.AgentResultEntry
 import com.example.chat.core.agent.protocol.AgentSpec
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.protocol.ToolCall
+import com.example.chat.core.protocol.ToolDefinition
 
 /**
  * V1 Markdown 协议实现
@@ -42,7 +44,9 @@ class MarkdownV1Protocol(
         return ""
     }
 
-    override fun toolDefinitions(): List<Map<String, Any>>? = null
+    override fun decodeToolCalls(toolCalls: List<ToolCall>, thought: String?): AgentRequest? = null
+
+    override fun toolDefinitions(): List<ToolDefinition>? = null
 
     override fun encodeResponse(response: AgentResponse): String {
         if (!response.success && response.error != null) {

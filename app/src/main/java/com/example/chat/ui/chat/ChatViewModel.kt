@@ -2,7 +2,7 @@ package com.example.chat.ui.chat
 
 import android.content.Context
 import android.util.Log
-import com.example.chat.core.agent.AgentStopSignal
+import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.mcp.McpController

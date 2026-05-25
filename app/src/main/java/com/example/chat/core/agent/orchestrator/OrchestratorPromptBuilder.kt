@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.orchestrator
 
-import com.example.chat.core.agent.model.AgentAction
-import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
@@ -30,14 +30,22 @@ class OrchestratorPromptBuilder @Inject constructor(
     /**
      * 构建主 agent 的 system prompt
      *
-     * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数
+     * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数。
+     *
+     * 根据协议模式自动组装 skill 内容：
+     * - 共享策略：orchestrator_agent.md（何时 finish/spawn/置信度等）
+     * - Tool Call 模式：追加 orchestrator_toolcall_format.md（由协议提供 formatInstructions）
+     * - Markdown 模式：追加 orchestrator_markdown_format.md
+     *
+     * @param toolCallFormatInstructions 非 null 时启用 Tool Call 模式
      */
     fun buildSystemPrompt(
         role: BotRole,
         maxSteps: Int,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        toolRecords: List<Map<String, String>> = emptyList()
+        toolRecords: List<Map<String, String>> = emptyList(),
+        toolCallFormatInstructions: String? = null
     ): String {
         val capabilityDescriptions = buildCapabilityDescriptions()
         val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
@@ -51,11 +59,25 @@ class OrchestratorPromptBuilder @Inject constructor(
             toolRecords = toolRecords
         )
 
-        return if (orchestratorSkill != null) {
-            "$systemPrompt\n\n$orchestratorSkill"
-        } else {
-            systemPrompt
+        // 组装：基础 prompt + 共享策略 + 协议格式
+        val sb = StringBuilder(systemPrompt)
+
+        if (orchestratorSkill != null) {
+            sb.append("\n\n").append(orchestratorSkill)
         }
+
+        if (toolCallFormatInstructions != null) {
+            // Tool Call 模式：追加协议提供的格式说明（已从 skill 文件加载）
+            sb.append("\n\n").append(toolCallFormatInstructions)
+        } else {
+            // Markdown 模式：追加 Markdown 输出格式 skill
+            val markdownFormat = agentSkillLoader.loadSkill("orchestrator_markdown_format")
+            if (markdownFormat != null) {
+                sb.append("\n\n").append(markdownFormat)
+            }
+        }
+
+        return sb.toString()
     }
 
     /**

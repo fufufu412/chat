@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.model
+package com.example.chat.core.agent.model.config
 
 /**
  * Agent 通信协议版本定义与注册表

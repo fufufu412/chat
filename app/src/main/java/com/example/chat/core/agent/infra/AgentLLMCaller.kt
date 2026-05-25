@@ -2,6 +2,8 @@ package com.example.chat.core.agent.infra
 
 import android.util.Log
 import com.example.chat.core.role.ModelConfig
+import com.example.chat.core.protocol.ToolCall
+import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
@@ -25,7 +27,12 @@ class AgentLLMCaller @Inject constructor(
         private const val TAG = "AgentLLMCaller"
     }
 
-    data class LLMCallResult(val content: String, val tokensUsed: Int)
+    data class LLMCallResult(
+        val content: String,
+        val tokensUsed: Int,
+        val toolCalls: List<ToolCall>? = null,
+        val finishReason: String? = null
+    )
 
     // 缓存 provider 实例，避免重复创建（同一 provider+model+baseUrl 复用）
     private var cachedConnector: LLMConnector? = null
@@ -42,7 +49,23 @@ class AgentLLMCaller @Inject constructor(
         return connector
     }
 
+    /**
+     * 基础调用（无 tools），兼容现有调用方
+     */
     suspend fun call(systemPrompt: String, userPrompt: String): LLMCallResult? {
+        return call(systemPrompt, userPrompt, tools = null)
+    }
+
+    /**
+     * 带 tools 参数的 LLM 调用
+     *
+     * @param tools 工具定义列表，非 null 时 LLM 可能返回 tool_calls
+     */
+    suspend fun call(
+        systemPrompt: String,
+        userPrompt: String,
+        tools: List<ToolDefinition>?
+    ): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
             val currentModelId = preferencesStorage.currentModelId ?: ""
@@ -70,22 +93,29 @@ class AgentLLMCaller @Inject constructor(
                 com.example.chat.core.protocol.APIMessage(role = "user", content = userPrompt)
             )
 
+            if (tools != null) {
+                Log.d(TAG, "携带 ${tools.size} 个工具定义调用 LLM")
+            }
+
             val request = ChatCompletionRequest(
                 model = modelConfig.modelId,
                 messages = messages,
                 stream = false,
                 temperature = 0.3f,
                 maxTokens = 2000,
-                tools = null,
+                tools = tools,
                 apiKey = modelConfig.apiKey ?: "",
                 url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
             )
 
             val result = connector.complete(request)
             result.getOrNull()?.let { response ->
+                val choice = response.choices.firstOrNull()
                 LLMCallResult(
-                    content = response.choices.firstOrNull()?.message?.content ?: "",
-                    tokensUsed = response.usage.totalTokens
+                    content = choice?.message?.content ?: "",
+                    tokensUsed = response.usage.totalTokens,
+                    toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
+                    finishReason = choice?.finishReason
                 )
             }
         } catch (e: Exception) {

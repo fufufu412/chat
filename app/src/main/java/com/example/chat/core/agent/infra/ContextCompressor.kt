@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.infra
 
-import com.example.chat.core.agent.model.AgentAction
-import com.example.chat.core.agent.model.ReActStep
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.ReActStep
 import javax.inject.Inject
 import javax.inject.Singleton
 

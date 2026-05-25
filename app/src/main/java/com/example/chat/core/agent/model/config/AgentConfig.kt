@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.model
+package com.example.chat.core.agent.model.config
 
 data class AgentConfig(
     val globalMaxSteps: Int = 25,

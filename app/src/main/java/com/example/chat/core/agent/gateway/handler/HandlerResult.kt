@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.gateway.handler
 
-import com.example.chat.core.agent.model.SubAgentResult
+import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.protocol.AgentResponse
 
 /**
