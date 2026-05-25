@@ -45,7 +45,10 @@ class OrchestratorPromptBuilder @Inject constructor(
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
         toolRecords: List<Map<String, String>> = emptyList(),
-        toolCallFormatInstructions: String? = null
+        toolCallFormatInstructions: String? = null,
+        emotionContext: String? = null,
+        behaviorDescription: String? = null,
+        kgEnhancedContext: String? = null
     ): String {
         val capabilityDescriptions = buildCapabilityDescriptions()
         val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
@@ -59,8 +62,20 @@ class OrchestratorPromptBuilder @Inject constructor(
             toolRecords = toolRecords
         )
 
-        // 组装：基础 prompt + 共享策略 + 协议格式
+        // 组装：基础 prompt + 情感/KG 上下文 + 共享策略 + 协议格式
         val sb = StringBuilder(systemPrompt)
+
+        // 注入情感和行为上下文
+        val emotionSection = buildEmotionSection(emotionContext, behaviorDescription)
+        if (emotionSection.isNotBlank()) {
+            sb.append("\n\n").append(emotionSection)
+        }
+
+        // 注入知识图谱增强上下文
+        val kgSection = buildKGSection(kgEnhancedContext)
+        if (kgSection.isNotBlank()) {
+            sb.append("\n\n").append(kgSection)
+        }
 
         if (orchestratorSkill != null) {
             sb.append("\n\n").append(orchestratorSkill)
@@ -78,6 +93,24 @@ class OrchestratorPromptBuilder @Inject constructor(
         }
 
         return sb.toString()
+    }
+
+    /** 构建情感/行为上下文段落 */
+    private fun buildEmotionSection(emotionContext: String?, behaviorDescription: String?): String {
+        val parts = mutableListOf<String>()
+        if (!emotionContext.isNullOrBlank()) {
+            parts.add("## 用户情感状态\n$emotionContext")
+        }
+        if (!behaviorDescription.isNullOrBlank()) {
+            parts.add("## 行为模式\n$behaviorDescription")
+        }
+        return parts.joinToString("\n\n")
+    }
+
+    /** 构建知识图谱增强上下文段落 */
+    private fun buildKGSection(kgEnhancedContext: String?): String {
+        if (kgEnhancedContext.isNullOrBlank()) return ""
+        return "## 对话上下文（知识图谱）\n$kgEnhancedContext"
     }
 
     /**

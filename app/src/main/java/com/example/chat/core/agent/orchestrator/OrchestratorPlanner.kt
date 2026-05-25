@@ -56,7 +56,10 @@ class OrchestratorPlanner @Inject constructor(
             role = input.role,
             maxSteps = config.globalMaxSteps,
             locationInfo = input.locationInfo,
-            toolCallFormatInstructions = toolCallFormatInstructions
+            toolCallFormatInstructions = toolCallFormatInstructions,
+            emotionContext = input.emotionContext,
+            behaviorDescription = input.behaviorDescription,
+            kgEnhancedContext = input.kgEnhancedContext
         )
         val userPrompt = promptBuilder.buildUserPrompt(
             userMessage = input.userMessage,
