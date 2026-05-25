@@ -7,11 +7,7 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent
-import com.example.chat.core.intent.IntentLLMRecognizer
-import com.example.chat.core.intent.IntentRecognizer
-import com.example.chat.core.intent.IntentResult
 import com.example.chat.core.intent.IntentType
-import com.example.chat.core.intent.UserInput
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
@@ -24,8 +20,6 @@ import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
-import com.example.chat.core.response.GenerationConstraints
-import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
@@ -45,20 +39,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ReAct 聊天协调器
- * 替代 DefaultChatCoordinator
+ * 聊天协调器
  *
- * 路由策略：
- * - CHAT + 高 confidence → FastPath（现有 ResponseGenerator）
- * - IMAGE_GENERATE / ROLE_SWITCH / MODEL_SWITCH / SYSTEM_COMMAND / VOICE_INPUT → FastPath
- * - TOOL_CALL / UNKNOWN / 低 confidence → ReAct 循环
+ * 统一 Agent 路径：所有消息通过 OrchestratorAgent 处理。
+ * MessagePreprocessor 负责情感分析、KG 存储等预处理（无 LLM 调用）。
  */
 @Singleton
 class ReActChatCoordinator @Inject constructor(
-    private val responseGenerator: ResponseGenerator,
-    private val intentRecognizer: IntentRecognizer,
-    private val intentLLMRecognizer: IntentLLMRecognizer,
-    private val intentProcessorFactory: IntentProcessorFactory,
+    private val preprocessor: MessagePreprocessor,
     private val roleManager: RoleManager,
     private val mcpManager: MCPManager,
     private val preferencesStorage: PreferencesStorage,
@@ -74,32 +62,12 @@ class ReActChatCoordinator @Inject constructor(
 
     companion object {
         private const val TAG = "ReActCoordinator"
-        private const val FAST_PATH_CONFIDENCE_THRESHOLD = 0.8f
-        private val FAST_PATH_INTENTS = setOf(
-            IntentType.IMAGE_GENERATE,
-            IntentType.ROLE_SWITCH,
-            IntentType.MODEL_SWITCH,
-            IntentType.SYSTEM_COMMAND,
-            IntentType.VOICE_INPUT
-        )
     }
 
     private val gson = Gson()
 
     /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
     private val emittedMcpAppTools = mutableSetOf<String>()
-
-    /**
-     * 判断是否走快速通道
-     */
-    private fun shouldUseFastPath(intentResult: IntentResult): Boolean {
-        if (intentResult.intent in FAST_PATH_INTENTS) return true
-        if (intentResult.intent == IntentType.CHAT
-            && intentResult.confidence > FAST_PATH_CONFIDENCE_THRESHOLD) {
-            return true
-        }
-        return false
-    }
 
     // ============================================================
     // processUserMessage: 步骤 1-7 与 DefaultChatCoordinator 相同
@@ -170,59 +138,50 @@ class ReActChatCoordinator @Inject constructor(
                 slidingWindowMemory.remember(userMessage)
             }
 
-            // 5. 意图识别
-            val intentResult = recognizeIntent(text, sessionId)
-            Log.d(TAG, "Intent: ${intentResult.intent}, confidence: ${intentResult.confidence}")
-
-            // 6. 获取对应的意图处理器
-            val processor = intentProcessorFactory.getProcessor(intentResult.intent)
-
-            // 7. 构建初始上下文并执行预处理
-            val initialContext = IntentProcessContext(
-                sessionId = sessionId,
-                userMessage = userMessage,
-                intentResult = intentResult,
-                userEmotionState = null,
-                botEmotionState = null,
-                emotionHistory = null,
-                conversationContext = ConversationContext(
-                    sessionId = sessionId,
-                    messages = emptyList(),
-                    longTermSummary = "",
-                    metadata = ContextMetadata()
-                )
-            )
-
-            val processedContext = if (skipExtraProcessing) {
+            // 5. 预处理（情感分析、KG 存储，替代意图识别）
+            val preprocessResult = if (skipExtraProcessing) {
                 Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
-                initialContext
+                MessagePreprocessor.PreprocessResult()
             } else {
-                processor.preprocess(initialContext)
-                    ?: return Result.failure(IllegalStateException("Preprocess failed unexpectedly"))
+                preprocessor.preprocess(sessionId, userMessage)
             }
 
-            // 8. 获取角色
+            // 6. 获取角色
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
 
-            // ============================================================
-            // 9. 路由判断 —— 这是与 DefaultChatCoordinator 的核心区别
-            // ============================================================
+            // 7. 获取对话上下文
+            val conversationContext = preprocessResult.enhancedContext
+                ?: if (sessionId.isNotEmpty()) {
+                    ConversationContext(
+                        sessionId = sessionId,
+                        messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
+                        longTermSummary = "",
+                        metadata = ContextMetadata()
+                    )
+                } else {
+                    ConversationContext(
+                        sessionId = sessionId,
+                        messages = emptyList(),
+                        longTermSummary = "",
+                        metadata = ContextMetadata()
+                    )
+                }
 
-            val response = if (shouldUseFastPath(intentResult)) {
-                Log.d(TAG, "FastPath: ${intentResult.intent}")
-                generateViaFastPath(
-                    intentResult, processedContext, role, imageBase64List,
-                    quotedImageBase64, sessionId, skipExtraProcessing,
-                    processor, toolExecutionCallback, saveLog
-                )
-            } else {
-                Log.d(TAG, "ReAct: ${intentResult.intent}")
-                generateViaReAct(
-                    text, processedContext, role, imageBase64List,
-                    quotedImageBase64, sessionId, toolExecutionCallback
-                )
+            // 8. 构建情感/行为上下文描述
+            val emotionContext = preprocessResult.userEmotionState?.let { emotion ->
+                "情感: ${emotion.getEmotionLabel()}, 强度: ${emotion.intensity}"
             }
+            val behaviorDescription = preprocessResult.behaviorParams?.behaviorDescription
+
+            // 9. 统一走 Agent 路径
+            Log.d(TAG, "Agent path: unified")
+            val response = generateViaAgent(
+                text, conversationContext, role, imageBase64List,
+                quotedImageBase64, sessionId, toolExecutionCallback,
+                emotionContext, behaviorDescription,
+                preprocessResult.enhancedContext?.longTermSummary
+            )
 
             Result.success(response)
         } catch (e: Exception) {
@@ -232,90 +191,34 @@ class ReActChatCoordinator @Inject constructor(
     }
 
     /**
-     * FastPath: 复用现有 ResponseGenerator + 策略模式
-     * 逻辑与 DefaultChatCoordinator 步骤 9-12 相同
+     * 统一 Agent 路径
+     * 所有消息通过 OrchestratorAgent 处理
      */
-    private suspend fun generateViaFastPath(
-        intentResult: IntentResult,
-        processedContext: IntentProcessContext,
-        role: BotRole,
-        imageBase64List: List<String>,
-        quotedImageBase64: String?,
-        sessionId: String,
-        skipExtraProcessing: Boolean,
-        processor: IntentProcessor,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
-        saveLog: Boolean
-    ): Response {
-        val locationInfo: LocationInfo? = locationCache.getCachedLocation()
-        if (locationInfo != null) {
-            Log.d(TAG, "Using cached location: ${locationInfo.address}, lat=${locationInfo.latitude}, lng=${locationInfo.longitude}")
-        }
-
-        val botMessageId = UUID.randomUUID().toString()
-        val enabledTools = mcpManager.getEnabledToolDefinitions()
-        val (userEmotion, botEmotion, emotionHistory) = if (skipExtraProcessing) {
-            Triple(null, null, null)
-        } else {
-            processor.getEmotionData(processedContext)
-        }
-
-        val behaviorParams = if (!skipExtraProcessing && processor is ChatIntentProcessor) {
-            processor.getBehaviorParams(processedContext)
-        } else {
-            null
-        }
-
-        val request = GenerationRequest(
-            intent = intentResult,
-            context = processedContext.conversationContext,
-            role = role,
-            constraints = GenerationConstraints(
-                maxTokens = preferencesStorage.maxTokens,
-                temperature = preferencesStorage.temperature
-            ),
-            imageDataList = imageBase64List,
-            quotedImageData = quotedImageBase64,
-            tools = enabledTools,
-            userEmotionState = userEmotion,
-            botEmotionState = botEmotion,
-            emotionHistory = emotionHistory,
-            behaviorParams = behaviorParams,
-            botEmotionHistory = processedContext.botEmotionHistory,
-            messageId = botMessageId,
-            locationInfo = locationInfo,
-            serverSessionContext = mcpManager.getServerSessionContext()
-        )
-
-        Log.d(TAG, "FastPath: Calling generate for messageId: $botMessageId")
-        val response = responseGenerator.generateAndLog(request, botMessageId, toolExecutionCallback, saveLog)
-        Log.d(TAG, "FastPath: Response type: ${response::class.simpleName}")
-        return response
-    }
-
-    /**
-     * ReAct: 进入 ReAct 循环
-     * 由 ReActAgent 执行思考-行动-观察循环
-     */
-    private suspend fun generateViaReAct(
+    private suspend fun generateViaAgent(
         userText: String,
-        processedContext: IntentProcessContext,
+        conversationContext: ConversationContext,
         role: BotRole,
         imageBase64List: List<String>,
         quotedImageBase64: String?,
         sessionId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        emotionContext: String? = null,
+        behaviorDescription: String? = null,
+        kgEnhancedContext: String? = null
     ): Response {
         val locationInfo = locationCache.getCachedLocation()
 
         val agentInput = AgentInput(
             userMessage = userText,
-            conversationContext = processedContext.conversationContext,
+            conversationContext = conversationContext,
             role = role,
             sessionId = sessionId,
             imageBase64List = imageBase64List,
             quotedImageBase64 = quotedImageBase64,
-            locationInfo = locationInfo
+            locationInfo = locationInfo,
+            emotionContext = emotionContext,
+            behaviorDescription = behaviorDescription,
+            kgEnhancedContext = kgEnhancedContext
         )
 
         // 每次调用时实时构建 config，确保读到最新设置值
@@ -433,13 +336,13 @@ class ReActChatCoordinator @Inject constructor(
                 requestBody = buildReActRequestSummary(userText, step),
                 responseStatusCode = 200,
                 responseBody = agentOutput.finalAnswer,
-                intentType = IntentType.TOOL_CALL,
+                intentType = "AGENT",
                 modelUsed = modelUsed,
                 processingTimeMs = processingTimeMs,
                 tokensUsed = agentOutput.totalTokensUsed,
                 toolCalls = agentOutput.toolCalls.ifEmpty { null },
                 responseSummary = agentOutput.finalAnswer.take(200),
-                roundType = "REACT_SINGLE",
+                roundType = "AGENT_SINGLE",
                 roundIndex = 0
             )
         } else {
@@ -456,13 +359,13 @@ class ReActChatCoordinator @Inject constructor(
                     requestBody = buildReActRequestSummary(userText, step),
                     responseStatusCode = 200,
                     responseBody = step.observation ?: step.thought,
-                    intentType = IntentType.TOOL_CALL,
+                    intentType = "AGENT",
                     modelUsed = modelUsed,
                     processingTimeMs = step.durationMs,
                     tokensUsed = 0,
                     toolCalls = stepToolCalls.ifEmpty { null },
                     responseSummary = buildStepSummary(step),
-                    roundType = "REACT_STEP",
+                    roundType = "AGENT_STEP",
                     roundIndex = index
                 )
             }
@@ -475,13 +378,13 @@ class ReActChatCoordinator @Inject constructor(
                 requestBody = userText,
                 responseStatusCode = 200,
                 responseBody = agentOutput.finalAnswer,
-                intentType = IntentType.TOOL_CALL,
+                intentType = "AGENT",
                 modelUsed = modelUsed,
                 processingTimeMs = processingTimeMs,
                 tokensUsed = agentOutput.totalTokensUsed,
                 toolCalls = agentOutput.toolCalls.ifEmpty { null },
-                responseSummary = "ReAct ${agentOutput.steps.size}步完成, ${agentOutput.toolCalls.size}次工具调用",
-                roundType = "REACT_SUMMARY",
+                responseSummary = "Agent ${agentOutput.steps.size}步完成, ${agentOutput.toolCalls.size}次工具调用",
+                roundType = "AGENT_SUMMARY",
                 roundIndex = agentOutput.steps.size
             )
         }
@@ -541,54 +444,23 @@ class ReActChatCoordinator @Inject constructor(
 
             Log.d(TAG, "Proactive prompt: ${prompt.take(200)}...")
 
-            val systemMessage = Message(
-                id = UUID.randomUUID().toString(),
+            // 通过 Agent 路径生成主动消息
+            val conversationContext = ConversationContext(
                 sessionId = sessionId,
-                sender = Sender.BOT,
-                type = MessageType.TEXT,
-                content = prompt,
-                timestamp = System.currentTimeMillis()
+                messages = emptyList(),
+                longTermSummary = "",
+                metadata = ContextMetadata()
             )
 
-            val intentResult = IntentResult.defaultChat(prompt)
-            val enabledTools = mcpManager.getEnabledToolDefinitions()
-            val locationInfo: LocationInfo? = locationCache.getCachedLocation()
-            val botMessageId = UUID.randomUUID().toString()
-
-            val request = GenerationRequest(
-                intent = intentResult,
-                context = ConversationContext(
-                    sessionId = sessionId,
-                    messages = listOf(systemMessage),
-                    longTermSummary = "",
-                    metadata = ContextMetadata()
-                ),
+            val response = generateViaAgent(
+                userText = prompt,
+                conversationContext = conversationContext,
                 role = role,
-                constraints = GenerationConstraints(
-                    maxTokens = 500,
-                    temperature = 0.7f
-                ),
-                imageDataList = emptyList(),
-                quotedImageData = null,
-                tools = enabledTools,
-                userEmotionState = null,
-                botEmotionState = null,
-                emotionHistory = null,
-                behaviorParams = null,
-                botEmotionHistory = null,
-                messageId = botMessageId,
-                locationInfo = locationInfo,
-                serverSessionContext = mcpManager.getServerSessionContext()
+                imageBase64List = emptyList(),
+                quotedImageBase64 = null,
+                sessionId = sessionId,
+                toolExecutionCallback = toolExecutionCallback
             )
-
-            Log.d(TAG, "Generating proactive response for messageId: $botMessageId")
-            val response = responseGenerator.generateAndLog(
-                request,
-                botMessageId,
-                toolExecutionCallback,
-                saveLog = true
-            )
-            Log.d(TAG, "Proactive response type: ${response::class.simpleName}")
 
             Result.success(response)
         } catch (e: Exception) {
@@ -665,8 +537,6 @@ class ReActChatCoordinator @Inject constructor(
         return try {
             val messages = mutableListOf<ChatUiMessage>()
 
-            val processor = intentProcessorFactory.getProcessor(response.metadata.intent)
-
             when (response) {
                 is Response.TextResponse -> {
                     val baseTimestamp = System.currentTimeMillis()
@@ -723,13 +593,8 @@ class ReActChatCoordinator @Inject constructor(
                             )
                             slidingWindowMemory.remember(botMsg)
 
-                            if (processor.shouldStoreToKnowledgeGraph()) {
-                                processor.storeBotResponseToKnowledgeGraph(
-                                    sessionId,
-                                    botMsg,
-                                    response.metadata.intent
-                                )
-                            }
+                            // 存储 Bot 回复到知识图谱
+                            preprocessor.postprocess(sessionId, botMsg)
                         }
                     }
                 }
@@ -1134,39 +999,6 @@ class ReActChatCoordinator @Inject constructor(
             ToolType.LOCAL
         } else {
             ToolType.MCP
-        }
-    }
-
-    private suspend fun recognizeIntent(text: String, sessionId: String): IntentResult {
-        val historyMessages = if (sessionId.isNotEmpty()) {
-            slidingWindowMemory.getRecentMessages(sessionId, 6)
-                .filterNot { it.sender == Sender.USER && it.content == text &&
-                    System.currentTimeMillis() - it.timestamp < 5000 }
-        } else {
-            emptyList()
-        }
-
-        Log.d(TAG, "Intent recognition with ${historyMessages.size} history messages")
-
-        return if (preferencesStorage.intentRecognitionEnabled) {
-            intentLLMRecognizer.recognize(
-                UserInput(
-                    text = text,
-                    audioData = null,
-                    imageData = null,
-                    sessionId = sessionId
-                ),
-                historyMessages
-            )
-        } else {
-            intentRecognizer.recognize(
-                UserInput(
-                    text = text,
-                    audioData = null,
-                    imageData = null,
-                    sessionId = sessionId
-                )
-            )
         }
     }
 
