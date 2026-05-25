@@ -24,11 +24,6 @@ class ModelConfigHelper(
     private var currentBaseUrl: String = ""
     private var currentModelId: String = ""
 
-    // 意图识别模型配置
-    private var intentProvider: String = "openai"
-    private var intentBaseUrl: String = ""
-    private var intentModelId: String = ""
-
     // 情感识别模型配置
     private var emotionProvider: String = "openai"
     private var emotionBaseUrl: String = ""
@@ -49,7 +44,6 @@ class ModelConfigHelper(
      */
     fun loadSettings() {
         loadMainModelSettings()
-        loadIntentRecognitionSettings()
         loadEmotionSettings()
         loadItinerarySettings()
         loadImageGenerationSettings()
@@ -112,31 +106,6 @@ class ModelConfigHelper(
 
             binding.textCurrentModel.text = "$newModelId @ $newBaseUrl"
             showToast("模型配置已保存")
-        }
-    }
-
-    /**
-     * 显示意图识别模型配置弹窗
-     */
-    fun showIntentLLMConfigDialog() {
-        val providers = LLMProviderFactory.supportedProviders()
-
-        ModernDialogHelper.showProviderDialog(
-            context = activity,
-            title = "选择意图识别提供商",
-            providers = providers
-        ) { selected ->
-            intentProvider = selected.id
-            val savedConfig = secureStorage.getIntentModelConfig()
-            if (savedConfig != null && savedConfig.provider == selected.id) {
-                intentBaseUrl = savedConfig.baseUrl
-                intentModelId = savedConfig.modelId
-            } else {
-                intentBaseUrl = selected.defaultBaseUrl
-                intentModelId = getDefaultModelId(selected.id)
-            }
-
-            showIntentModelConfigDialog()
         }
     }
 
@@ -224,21 +193,6 @@ class ModelConfigHelper(
         binding.textCurrentModel.text = "$currentModelId @ ${getProviderDisplayName(currentProvider)}"
     }
 
-    private fun loadIntentRecognitionSettings() {
-        val config = secureStorage.getIntentModelConfig()
-        if (config != null) {
-            intentProvider = config.provider
-            intentBaseUrl = config.baseUrl
-            intentModelId = config.modelId
-            binding.textIntentProvider.text = "${config.modelId} @ ${config.provider}"
-        } else {
-            intentProvider = "openai"
-            intentBaseUrl = getDefaultBaseUrl(intentProvider)
-            intentModelId = getDefaultModelId(intentProvider)
-            binding.textIntentProvider.text = intentModelId
-        }
-    }
-
     private fun loadEmotionSettings() {
         val config = secureStorage.getEmotionModelConfig()
         if (config != null) {
@@ -281,27 +235,6 @@ class ModelConfigHelper(
             imageGenBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
             imageGenModelId = "doubao-seedream-4-5-251128"
             binding.textImageGenProvider.text = imageGenModelId
-        }
-    }
-
-    private fun showIntentModelConfigDialog() {
-        val existingApiKey = secureStorage.getModelApiKey(intentProvider)
-            ?: secureStorage.getApiKey()
-
-        ModernDialogHelper.showModelConfigDialog(
-            context = activity,
-            title = "意图识别模型配置",
-            baseUrl = intentBaseUrl,
-            modelId = intentModelId,
-            apiKey = existingApiKey ?: ""
-        ) { newBaseUrl, newModelId, newApiKey ->
-            secureStorage.storeIntentModelConfig(intentProvider, newApiKey, newBaseUrl, newModelId)
-
-            intentBaseUrl = newBaseUrl
-            intentModelId = newModelId
-
-            binding.textIntentProvider.text = "$newModelId @ $intentProvider"
-            showToast("意图识别模型配置已保存")
         }
     }
 

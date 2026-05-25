@@ -121,7 +121,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // Load switch states and update status text
         binding.apply {
-            textIntentLLMStatus.text = if (preferencesStorage.intentRecognitionEnabled) "已开启" else "已关闭"
             textEmotionLLMStatus.text = if (preferencesStorage.emotionRecognitionEnabled) "已开启" else "已关闭"
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
@@ -142,10 +141,6 @@ class SettingsActivity : AppCompatActivity() {
 
             btnSelectProvider.setOnClickListener {
                 modelConfigHelper.showProviderSelectionDialog()
-            }
-
-            btnConfigIntentLLM.setOnClickListener {
-                modelConfigHelper.showIntentLLMConfigDialog()
             }
 
             btnConfigEmotionLLM.setOnClickListener {
@@ -179,17 +174,6 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 开关设置（改为底部弹窗） ====================
-            btnIntentLLM.setOnClickListener {
-                showToggleDialog(
-                    title = "意图识别",
-                    currentEnabled = preferencesStorage.intentRecognitionEnabled,
-                    onToggle = { enabled ->
-                        preferencesStorage.intentRecognitionEnabled = enabled
-                        textIntentLLMStatus.text = if (enabled) "已开启" else "已关闭"
-                    }
-                )
-            }
-
             btnEmotionLLM.setOnClickListener {
                 showToggleDialog(
                     title = "情感识别",

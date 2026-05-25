@@ -82,34 +82,7 @@ class SecureStorage @Inject constructor(
         } else null
     }
 
-    // Intent Recognition Model Config
-    fun storeIntentModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
-        encryptedPrefs.edit()
-            .putString("${KEY_INTENT_PREFIX}provider", provider)
-            .putString("${KEY_INTENT_PREFIX}api_key", apiKey)
-            .putString("${KEY_INTENT_PREFIX}base_url", baseUrl)
-            .putString("${KEY_INTENT_PREFIX}model_id", modelId)
-            .apply()
-    }
-
-    fun getIntentModelConfig(): IntentModelConfigStorage? {
-        val provider = encryptedPrefs.getString("${KEY_INTENT_PREFIX}provider", null) ?: return null
-        val apiKey = encryptedPrefs.getString("${KEY_INTENT_PREFIX}api_key", null)
-        val baseUrl = encryptedPrefs.getString("${KEY_INTENT_PREFIX}base_url", null)
-        val modelId = encryptedPrefs.getString("${KEY_INTENT_PREFIX}model_id", null)
-        return if (baseUrl != null && modelId != null) {
-            IntentModelConfigStorage(provider, apiKey, baseUrl, modelId)
-        } else null
-    }
-
     data class ModelConfigStorage(val apiKey: String?, val baseUrl: String, val modelId: String)
-
-    data class IntentModelConfigStorage(
-        val provider: String,
-        val apiKey: String?,
-        val baseUrl: String,
-        val modelId: String
-    )
 
     // Emotion Recognition Model Config
     fun storeEmotionModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
@@ -315,7 +288,6 @@ class SecureStorage @Inject constructor(
         private const val KEY_API_KEY = "api_key"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_MODEL_PREFIX = "model_api_key_"
-        private const val KEY_INTENT_PREFIX = "intent_model_"
         private const val KEY_EMOTION_PREFIX = "emotion_model_"
         private const val KEY_ITINERARY_PREFIX = "itinerary_model_"
         private const val KEY_IMAGE_GEN_PREFIX = "image_gen_model_"
@@ -539,15 +511,6 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getInt(KEY_MAX_TOKENS, 1000)
         set(value) = prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
 
-    // Intent Recognition Settings
-    var intentRecognitionEnabled: Boolean
-        get() = prefs.getBoolean(KEY_INTENT_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_INTENT_ENABLED, value).apply()
-
-    var intentRecognitionProvider: String
-        get() = prefs.getString(KEY_INTENT_PROVIDER, "openai") ?: "openai"
-        set(value) = prefs.edit().putString(KEY_INTENT_PROVIDER, value).apply()
-
     // Emotion Recognition Settings
     var emotionRecognitionEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMOTION_ENABLED, false)
@@ -649,8 +612,6 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TEMPERATURE = "temperature"
         private const val KEY_MAX_TOKENS = "max_tokens"
         private const val KEY_SESSION_ID = "session_id"
-        private const val KEY_INTENT_ENABLED = "intent_enabled"
-        private const val KEY_INTENT_PROVIDER = "intent_provider"
         private const val KEY_EMOTION_ENABLED = "emotion_enabled"
         private const val KEY_EMOTION_PROVIDER = "emotion_provider"
         private const val KEY_TTS_VOICE = "tts_voice"

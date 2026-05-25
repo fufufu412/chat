@@ -27,34 +27,6 @@ class PromptVariableResolver @Inject constructor() {
     }
 
     /**
-     * 解析意图识别上下文
-     *
-     * @param inputText 用户输入文本
-     * @param availableTools 可用工具列表
-     * @param historyMessages 历史对话消息（短期记忆）
-     */
-    fun resolveIntentContext(
-        inputText: String,
-        availableTools: List<String> = emptyList(),
-        historyMessages: List<Message> = emptyList()
-    ): Map<String, Any> {
-        val hasHistory = historyMessages.isNotEmpty()
-        val conversationHistory = if (hasHistory) {
-            buildConversationHistory(historyMessages)
-        } else {
-            ""
-        }
-
-        return mutableMapOf<String, Any>(
-            "inputText" to inputText,
-            "availableTools" to availableTools,
-            "toolsInfo" to buildToolsInfo(availableTools),
-            "hasHistory" to hasHistory,
-            "conversationHistory" to conversationHistory
-        )
-    }
-
-    /**
      * 构建对话历史字符串
      * 格式：用户: xxx\n助手: xxx
      */
@@ -221,14 +193,6 @@ class PromptVariableResolver @Inject constructor() {
             "currentMonth" to now.monthValue,
             "currentDay" to now.dayOfMonth
         )
-    }
-
-    /**
-     * 构建工具信息字符串
-     */
-    private fun buildToolsInfo(tools: List<String>): String {
-        if (tools.isEmpty()) return ""
-        return tools.joinToString("\n") { "- $it" }
     }
 
     /**

@@ -28,7 +28,6 @@ class PromptRuntime @Inject constructor(
         private const val TAG = "PromptRuntime"
 
         // 预定义的模板 ID
-        const val INTENT_RECOGNITION = "intent_recognition"
         const val EMOTION_ANALYSIS = "emotion_analysis"
         const val IMAGE_ENHANCE = "image_enhance"
         const val CHAT_SYSTEM = "chat_system"
@@ -133,21 +132,6 @@ class PromptRuntime @Inject constructor(
             Log.w(TAG, "PromptRuntime not initialized! Templates may not be loaded. " +
                 "Call initialize() at app startup for best performance.")
         }
-    }
-
-    /**
-     * 渲染意图识别 Prompt
-     */
-    fun renderIntentPrompt(
-        inputText: String,
-        availableTools: List<String> = emptyList()
-    ): RenderResult {
-        ensureInitializedSync()
-        val template = templateLoader.getTemplate(INTENT_RECOGNITION)
-            ?: return RenderResult(false, "", listOf("模板不存在: $INTENT_RECOGNITION"))
-
-        val context = variableResolver.resolveIntentContext(inputText, availableTools)
-        return templateEngine.render(template, context)
     }
 
     /**
