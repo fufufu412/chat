@@ -132,6 +132,15 @@ $reactResult"""
         val sections = mutableMapOf<String, Any>()
         val errors = mutableListOf<String>()
 
+        // 0. 核心身份部分（角色人格、说话风格）
+        val identityContext = variableResolver.resolveRoleContext(role)
+        val identityResult = promptRuntime.render(PromptRuntime.CHAT_CORE_IDENTITY, identityContext)
+        if (identityResult.success) {
+            sections["coreIdentitySection"] = identityResult.result
+        } else {
+            errors.addAll(identityResult.errors)
+        }
+
         // 1. 位置时间部分
         val locationTimeContext = if (locationInfo != null) {
             variableResolver.resolveLocationContext(locationInfo)

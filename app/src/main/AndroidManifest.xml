@@ -234,6 +234,13 @@
             android:exported="false"
             android:foregroundServiceType="health" />
 
+        <!-- Human Assist Overlay Service (人工协助弹窗服务) -->
+        <service
+            android:name=".infra.service.humanassist.HumanAssistOverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- UI Tree Accessibility Service (UI 树无障碍服务) -->
         <service
             android:name=".infra.service.accessibility.UITreeAccessibilityService"

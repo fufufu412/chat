@@ -316,6 +316,17 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // 音量下键拦截：Agent 执行时按音量下键触发停止
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (com.example.chat.core.agent.AgentStopSignal.requestStop()) {
+                android.util.Log.i("ChatActivity", "音量下键触发 Agent 停止")
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onResume() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
@@ -687,6 +698,24 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun updateSendButtonState() {
+        val state = viewModel.uiState.value
+        val isGenerating = state.isLoading || state.isTyping
+
+        if (isGenerating) {
+            // Agent 执行中：显示停止按钮
+            binding.btnSend.visibility = View.VISIBLE
+            binding.btnSend.isEnabled = true
+            binding.btnSend.setImageResource(R.drawable.ic_stop)
+            binding.btnSend.setOnClickListener {
+                viewModel.onEvent(ChatUiEvent.StopGeneration)
+            }
+            binding.voiceSpeakerContainer.visibility = View.GONE
+            return
+        }
+
+        // 正常状态：显示发送按钮
+        binding.btnSend.setImageResource(R.drawable.ic_send)
+        binding.btnSend.setOnClickListener { sendMessage() }
         val hasText = !binding.editTextInput.text.isNullOrBlank()
         val hasImages = pendingImageUris.isNotEmpty()
         val shouldShow = hasText || hasImages
@@ -848,6 +877,9 @@ class ChatActivity : AppCompatActivity() {
 
         // 思考时隐藏昵称，不思考时显示昵称
         binding.textRoleName.isVisible = !state.isTyping
+
+        // 更新发送/停止按钮状态
+        updateSendButtonState()
 
         // Input - 只在输入框没有焦点时才从状态更新，避免覆盖用户正在输入的内容
         if (!binding.editTextInput.hasFocus()) {
@@ -1306,10 +1338,8 @@ class ChatActivity : AppCompatActivity() {
 
         // O版本实时语音音色列表（注意：不是TTS的Moon版本）
         val voices = arrayOf(
-            com.example.chat.infra.storage.SecureStorage.VOICE_VV to "VV - 活泼灵动女声",
-            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOHE to "小荷 - 甜美活泼台湾口音女声",
-            com.example.chat.infra.storage.SecureStorage.VOICE_YUNZHOU to "云舟 - 清爽沉稳男声",
-            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOTIAN to "小天 - 清爽磁性男声"
+            com.example.chat.infra.storage.SecureStorage.VOICE_VV to "活泼灵动女声",
+            com.example.chat.infra.storage.SecureStorage.VOICE_XIAOHE to "甜美活泼台湾口音女声",
         )
 
         val currentVoice = secureStorage.getRoleRealtimeVoice(role.id)

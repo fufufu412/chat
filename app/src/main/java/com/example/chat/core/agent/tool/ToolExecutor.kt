@@ -21,7 +21,7 @@ class ToolExecutor @Inject constructor(
     companion object {
         private const val TAG = "ToolExecutor"
         const val DEFAULT_TIMEOUT_MS = 30_000L
-        private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot")
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot", "askUser")
         private const val LONG_TIMEOUT_MS = 120_000L
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
@@ -82,6 +82,7 @@ class ToolExecutor @Inject constructor(
             val serverId = mcpManager.getServerIdByToolName(toolName)
                 ?: return@safeExecute ToolExecuteResult("错误: 未找到工具 '$toolName' 对应的MCP服务", isError = true)
             val result = mcpManager.invokeTool(serverId, toolName, args)
+            Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
                 ToolExecuteResult(
                     text = result.result?.toString() ?: "执行成功",

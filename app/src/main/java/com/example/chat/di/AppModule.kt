@@ -551,13 +551,14 @@ object AppModule {
         locationCache: LocationCache,
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
-        orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent
+        orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
+        agentSummarizer: com.example.chat.core.agent.infra.AgentSummarizer
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         responseGenerator, intentRecognizer, intentLLMRecognizer,
         intentProcessorFactory, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent
+        orchestratorAgent, agentSummarizer
     )
 
     // ==================== 新架构组件 ====================

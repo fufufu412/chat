@@ -118,6 +118,7 @@ class ContextCompressor @Inject constructor() {
                 is AgentAction.ToolCall -> "${step.action.tool}()"
                 is AgentAction.SpawnAgent -> "spawn(${step.action.skillId ?: "auto"})"
                 is AgentAction.SpawnParallel -> "parallel(${step.action.agents.size})"
+                is AgentAction.AskUser -> "ask_user()"
                 is AgentAction.Finish -> "finish"
                 null -> "think"
             }

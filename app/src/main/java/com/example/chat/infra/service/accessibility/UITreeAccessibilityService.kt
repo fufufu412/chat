@@ -2,15 +2,18 @@ package com.example.chat.infra.service.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.chat.core.agent.AgentStopSignal
 import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -47,7 +50,29 @@ class UITreeAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        Log.i(TAG, "UI 树无障碍服务已连接")
+
+        // 动态设置 flagRequestFilterKeyEvents，确保 onKeyEvent 回调生效
+        // （XML 配置可能被系统缓存，动态设置更可靠）
+        val info = serviceInfo
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        serviceInfo = info
+
+        Log.i(TAG, "UI 树无障碍服务已连接, flags=0x${Integer.toHexString(info.flags)}")
+    }
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null) return false
+        // 调试：记录所有按键事件，帮助排查误触发
+        Log.d(TAG, "onKeyEvent: keyCode=${event.keyCode}, action=${event.action}, " +
+                "device=${event.device?.name}, source=0x${Integer.toHexString(event.source)}")
+        // 只处理音量下键按下事件，且仅在 Agent 执行中时拦截
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+            if (AgentStopSignal.requestStop()) {
+                Log.i(TAG, "音量下键触发 Agent 停止")
+                return true // 消费事件，不触发系统音量调节
+            }
+        }
+        return false // 不拦截，交给系统处理
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -654,8 +679,7 @@ class UITreeAccessibilityService : AccessibilityService() {
      * 获取当前页面基本信息（不需要解析完整 UI 树）
      */
     fun getPageInfo(): String {
-        val rootNode = rootInActiveWindow
-        if (rootNode == null) return "无法获取当前窗口（可能是锁屏或无障碍服务未连接）"
+        val rootNode = rootInActiveWindow ?: return "无法获取当前窗口（可能是锁屏或无障碍服务未连接）"
         try {
             val packageName = rootNode.packageName?.toString() ?: "unknown"
             val activityName = cachedActivityName

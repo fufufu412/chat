@@ -6,7 +6,7 @@ priority: 10
 appendable: true
 triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开, 启动, 搜索, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作, launchApp]
 capabilitySummary: 设备操控专家（视觉模式）：通过截图+视觉分析感知→操作→验证循环完成设备交互，如打开应用搜索内容、点击按钮、填写表单、导航页面、滑动浏览
-toolNames: [launchApp, captureScreen, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand]
+toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand, askUser]
 ---
 # 设备操控 Agent 工作指南（视觉模式）
 
@@ -18,7 +18,8 @@ toolNames: [launchApp, captureScreen, analyzeScreenshot, tap, longPress, swipe, 
 
 ### 执行步骤
 1. **理解意图**：明确要打开什么应用、搜索什么内容、点击哪个按钮
-2. **感知屏幕**：调用 `captureScreen` 截图，再用 `analyzeScreenshot` 分析
+2. **确认包名**：如果不确定应用包名，先用 `searchApp("应用名")` 搜索获取正确包名
+3. **感知屏幕**：调用 `captureScreen` 截图，再用 `analyzeScreenshot` 分析
 3. **定位目标**：从视觉分析结果中找到目标元素的坐标
 4. **执行操作**：根据坐标调用 `tap`/`swipe`/`inputText`/`keyEvent`
 5. **验证结果**：再次截图+分析确认操作是否生效

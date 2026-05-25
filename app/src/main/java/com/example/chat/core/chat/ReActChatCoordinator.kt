@@ -1,6 +1,7 @@
 package com.example.chat.core.chat
 
 import android.util.Log
+import com.example.chat.core.agent.infra.AgentSummarizer
 import com.example.chat.core.agent.model.AgentAction
 import com.example.chat.core.agent.model.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
@@ -67,7 +68,8 @@ class ReActChatCoordinator @Inject constructor(
     private val locationCache: LocationCache,
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
-    private val orchestratorAgent: OrchestratorAgent
+    private val orchestratorAgent: OrchestratorAgent,
+    private val agentSummarizer: AgentSummarizer
 ) : ChatCoordinator {
 
     companion object {
@@ -387,9 +389,15 @@ class ReActChatCoordinator @Inject constructor(
         }
 
         // 转换为 Response
+        // 使用 AgentSummarizer 注入角色风格润色
+        val summarizedAnswer = agentSummarizer.summarize(
+            rawAnswer = agentOutput.finalAnswer,
+            role = role,
+            locationInfo = locationInfo
+        )
         val botMessageId = UUID.randomUUID().toString()
         return Response.TextResponse(
-            text = agentOutput.finalAnswer,
+            text = summarizedAnswer,
             metadata = ResponseMetadata(
                 intent = IntentType.CHAT,
                 tokensUsed = agentOutput.totalTokensUsed,
@@ -490,6 +498,7 @@ class ReActChatCoordinator @Inject constructor(
             is AgentAction.SpawnAgent -> sb.appendLine("Action: spawn_agent(skill=${action.skillId ?: "auto"})")
             is AgentAction.SpawnParallel -> sb.appendLine("Action: spawn_parallel(${action.agents.size} agents)")
             is AgentAction.ToolCall -> sb.appendLine("Action: tool_call(${action.tool})")
+            is AgentAction.AskUser -> sb.appendLine("Action: ask_user(${action.question.take(30)})")
             is AgentAction.Finish -> sb.appendLine("Action: finish")
             null -> sb.appendLine("Action: none")
         }
@@ -502,6 +511,7 @@ class ReActChatCoordinator @Inject constructor(
             is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.skillId ?: "auto"}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.SpawnParallel -> "Step${step.index}: parallel(${action.agents.size}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.ToolCall -> "Step${step.index}: ${action.tool} → ${step.observation?.take(100) ?: "无结果"}"
+            is AgentAction.AskUser -> "Step${step.index}: ask_user(${action.question.take(30)}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.Finish -> "Step${step.index}: finish → ${action.answer.take(100)}"
             null -> "Step${step.index}: ${step.thought.take(100)}"
         }

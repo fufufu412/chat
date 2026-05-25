@@ -224,4 +224,50 @@
     <color name="morandi_error">#C79B9B</color>
     <color name="morandi_accent">#C4A484</color>
     <color name="morandi_accent_light">#D9C4A8</color>
+
+    <!-- ============================================
+         Overlay Human Assist - 莫兰迪雾绿色系
+         整体色调：低饱和暖灰底，雾绿主色调，柔和文字层次
+         ============================================ -->
+
+    <!-- 背景层 -->
+    <color name="morandi_bg">#F2EDE8</color>
+    <color name="morandi_surface">#EDE7E0</color>
+    <color name="morandi_card">#E8E1D9</color>
+
+    <!-- 分割线 / 描边 -->
+    <color name="morandi_divider">#40A0948A</color>
+    <color name="morandi_border_mid">#72A0948A</color>
+
+    <!-- 文字 -->
+    <color name="morandi_text_primary">#4A4540</color>
+    <color name="morandi_text_secondary">#8C8078</color>
+    <color name="morandi_text_hint">#B0A89E</color>
+
+    <!-- 强调色（雾绿系） -->
+    <color name="morandi_accent_bg">#E6EDE6</color>
+    <color name="morandi_accent_text">#5A7060</color>
+    <color name="morandi_accent_border">#66A0B4A0</color>
+
+    <!-- 按钮 -->
+    <color name="morandi_btn_text">#FFFFFF</color>
+    <color name="morandi_btn_primary">#8C9E8E</color>
+
+    <!-- 选中态 -->
+    <color name="morandi_selected_bg">#E6EDE6</color>
+    <color name="morandi_selected_text">#4A6050</color>
+    <color name="morandi_tag_bg">#EAE5DF</color>
+
+    <!-- Dark mode 对应值 -->
+    <color name="morandi_bg_dark">#2E2A27</color>
+    <color name="morandi_surface_dark">#363129</color>
+    <color name="morandi_card_dark">#3D3830</color>
+    <color name="morandi_text_primary_dark">#D8D0C6</color>
+    <color name="morandi_text_secondary_dark">#9C9088</color>
+    <color name="morandi_text_hint_dark">#6E6660</color>
+    <color name="morandi_accent_dark">#7A9080</color>
+    <color name="morandi_accent_bg_dark">#2E3C30</color>
+    <color name="morandi_accent_text_dark">#9AB89E</color>
+    <color name="morandi_btn_primary_dark">#7A9080</color>
+    <color name="morandi_btn_text_dark">#F2EDE8</color>
 </resources>

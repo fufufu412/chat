@@ -48,7 +48,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         }
 
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
-        val type = kv["type"]
+        // type 只取第一行，防止 YAML 列表内容被追加导致匹配失败
+        val type = kv["type"]?.lines()?.firstOrNull()?.trim()
         if (type == null) {
             Log.w(TAG, "Markdown 解析失败: Action 段缺少 type 字段, keys=${kv.keys}")
             return null
@@ -79,6 +80,12 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             "finish" -> {
                 val answer = kv["answer"] ?: thought
                 AgentAction.Finish(answer)
+            }
+            "ask_user" -> {
+                val question = kv["question"] ?: ""
+                val options = kv["options"]?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+                val ctx = kv["context"] ?: ""
+                AgentAction.AskUser(question, options, ctx)
             }
             else -> null
         }
@@ -191,6 +198,12 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 val answer = actionObj.get("answer")?.asString ?: thought
                 AgentAction.Finish(answer)
             }
+            "ask_user" -> {
+                val question = actionObj.get("question")?.asString ?: ""
+                val options = actionObj.getAsJsonArray("options")?.map { it.asString } ?: emptyList()
+                val ctx = actionObj.get("context")?.asString ?: ""
+                AgentAction.AskUser(question, options, ctx)
+            }
             else -> null
         }
     }
@@ -245,6 +258,13 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             "finish" -> {
                 val answer = getString("answer", "Answer") ?: thought
                 AgentAction.Finish(answer)
+            }
+            "ask_user" -> {
+                val question = getString("question", "Question") ?: ""
+                val optionsStr = getString("options", "Options") ?: ""
+                val options = optionsStr.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                val ctx = getString("context", "Context") ?: ""
+                AgentAction.AskUser(question, options, ctx)
             }
             else -> null
         }

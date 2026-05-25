@@ -1,0 +1,95 @@
+package com.example.chat.core.agent.humanassist
+
+import android.util.Log
+import com.example.chat.core.agent.model.ReActStep
+
+/**
+ * 失败检测器
+ *
+ * 检测 Agent 执行过程中的异常模式：
+ * - 同一工具连续调用 ≥3 次（循环检测）
+ * - 同一动作重复执行 ≥3 次
+ * - Token 消耗超过阈值
+ */
+object FailureDetector {
+
+    private const val TAG = "FailureDetector"
+
+    // 同一工具连续调用次数阈值
+    private const val REPEATED_TOOL_THRESHOLD = 3
+    // Token 消耗阈值
+    private const val TOKEN_OVERFLOW_THRESHOLD = 100000
+
+    data class DetectionResult(
+        val detected: Boolean,
+        val reason: AskUserReason? = null,
+        val message: String = ""
+    )
+
+    /**
+     * 检测是否需要人工介入
+     */
+    fun detect(steps: List<ReActStep>, totalTokens: Int): DetectionResult {
+        // 检测同一工具连续调用
+        val loopResult = detectToolLoop(steps)
+        if (loopResult.detected) return loopResult
+
+        // 检测 Token 溢出
+        if (totalTokens > TOKEN_OVERFLOW_THRESHOLD) {
+            Log.w(TAG, "Token 消耗过高: $totalTokens")
+            return DetectionResult(
+                detected = true,
+                reason = AskUserReason.TOKEN_OVERFLOW,
+                message = "已消耗 $totalTokens tokens，任务可能陷入困境。请告诉我接下来应该怎么做？"
+            )
+        }
+
+        return DetectionResult(detected = false)
+    }
+
+    private fun detectToolLoop(steps: List<ReActStep>): DetectionResult {
+        if (steps.size < REPEATED_TOOL_THRESHOLD) {
+            return DetectionResult(detected = false)
+        }
+
+        // 检查最近 N 步是否使用了同一个工具
+        val recentSteps = steps.takeLast(REPEATED_TOOL_THRESHOLD)
+        val toolNames = recentSteps.mapNotNull { step ->
+            (step.action as? com.example.chat.core.agent.model.AgentAction.ToolCall)?.tool
+        }
+
+        if (toolNames.size == REPEATED_TOOL_THRESHOLD && toolNames.distinct().size == 1) {
+            val toolName = toolNames.first()
+            // 检查是否都是失败的
+            val allFailed = recentSteps.all { step ->
+                val obs = step.observation ?: ""
+                obs.startsWith("错误:") || obs.startsWith("错误：") || obs.contains("失败")
+            }
+
+            if (allFailed) {
+                Log.w(TAG, "检测到工具循环: $toolName 连续失败 $REPEATED_TOOL_THRESHOLD 次")
+                return DetectionResult(
+                    detected = true,
+                    reason = AskUserReason.LOOP_DETECTED,
+                    message = "工具「$toolName」连续执行 $REPEATED_TOOL_THRESHOLD 次都失败了。请检查当前屏幕状态并告诉我应该怎么操作？"
+                )
+            }
+
+            // 即使没全部失败，重复调用也可能有问题
+            val allSameArgs = recentSteps.mapNotNull { step ->
+                (step.action as? com.example.chat.core.agent.model.AgentAction.ToolCall)?.args?.toString()
+            }.distinct().size == 1
+
+            if (allSameArgs) {
+                Log.w(TAG, "检测到重复操作: $toolName 相同参数连续 $REPEATED_TOOL_THRESHOLD 次")
+                return DetectionResult(
+                    detected = true,
+                    reason = AskUserReason.LOOP_DETECTED,
+                    message = "我在重复执行同一个操作（$toolName），似乎没有效果。请告诉我应该怎么做？"
+                )
+            }
+        }
+
+        return DetectionResult(detected = false)
+    }
+}

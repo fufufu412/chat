@@ -50,6 +50,12 @@ sealed class AgentAction {
     data class Finish(
         val answer: String
     ) : AgentAction()
+
+    data class AskUser(
+        val question: String,
+        val options: List<String> = emptyList(),
+        val context: String = ""
+    ) : AgentAction()
 }
 
 /**

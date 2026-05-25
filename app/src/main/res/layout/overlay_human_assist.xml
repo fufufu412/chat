@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<LinearLayout
+    android:id="@+id/cardContainer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="10dp"
+    android:background="@drawable/morandi_sheet_bg"
+    android:orientation="vertical">
+
+    <!-- 拖拽条 -->
+    <View
+        android:layout_width="36dp"
+        android:layout_height="3dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/drag_handle_morandi" />
+
+    <!-- 标题栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="12dp">
+
+        <FrameLayout
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/icon_bg_morandi">
+
+            <ImageView
+                android:id="@+id/imageReasonIcon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_sparkles"
+                app:tint="@color/morandi_accent_text" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/textReasonTag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/badge_morandi"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.01"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="AI 需要帮助"
+            android:textColor="@color/morandi_accent_text"
+            android:textSize="11.5sp" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/btnDismiss"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/close_btn_morandi"
+            android:contentDescription="关闭"
+            android:padding="6dp"
+            android:src="@drawable/ic_close"
+            app:tint="@color/morandi_text_secondary" />
+    </LinearLayout>
+
+    <!-- 分割线 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0.5dp"
+        android:layout_marginHorizontal="20dp"
+        android:background="@color/morandi_divider" />
+
+    <!-- 问题文本 -->
+    <TextView
+        android:id="@+id/textQuestion"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:lineSpacingMultiplier="1.55"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="18dp"
+        android:textColor="@color/morandi_text_primary"
+        android:textSize="16.5sp" />
+
+    <!-- 上下文信息（可选） -->
+    <TextView
+        android:id="@+id/textContext"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/context_card_morandi"
+        android:fontFamily="monospace"
+        android:lineSpacingMultiplier="1.6"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/morandi_text_secondary"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
+
+    <!-- 选项区域（动态添加） -->
+    <LinearLayout
+        android:id="@+id/layoutOptions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="12dp"
+        android:visibility="gone" />
+
+    <!-- 文本输入框 -->
+    <EditText
+        android:id="@+id/editUserInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/input_bg_morandi"
+        android:fontFamily="sans-serif"
+        android:hint="或输入自定义内容..."
+        android:inputType="text|textMultiLine"
+        android:maxLines="4"
+        android:minHeight="48dp"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp"
+        android:textColor="@color/morandi_text_primary"
+        android:textColorHint="@color/morandi_text_hint"
+        android:textSize="13.5sp" />
+
+    <!-- 底部按钮：左侧"跳过"，右侧"提交" -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="22dp">
+
+        <!-- 左侧：跳过 -->
+        <TextView
+            android:id="@+id/btnSkip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_ghost_morandi"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.01"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="9dp"
+            android:text="跳过"
+            android:textColor="@color/morandi_text_secondary"
+            android:textSize="13.5sp" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- 右侧：提交 -->
+        <TextView
+            android:id="@+id/btnSubmit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_primary_morandi_disabled"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:letterSpacing="0.01"
+            android:paddingHorizontal="22dp"
+            android:paddingVertical="9dp"
+            android:text="提交"
+            android:textColor="@color/morandi_text_hint"
+            android:textSize="13.5sp" />
+    </LinearLayout>
+
+</LinearLayout>
+
+</FrameLayout>

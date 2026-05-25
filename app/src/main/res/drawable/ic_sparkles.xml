@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 大星星（左上） -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,2 L10.39,6.26 L15,7 L10.39,7.74 L9,12 L7.61,7.74 L3,7 L7.61,6.26 Z" />
+
+    <!-- 小星星（右下） -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M17,13 L17.93,15.52 L21,16 L17.93,16.48 L17,19 L16.07,16.48 L13,16 L16.07,15.52 Z" />
+
+    <!-- 微型星星（右上角） -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M19,3 L19.6,4.4 L21,5 L19.6,5.6 L19,7 L18.4,5.6 L17,5 L18.4,4.4 Z" />
+
+</vector>

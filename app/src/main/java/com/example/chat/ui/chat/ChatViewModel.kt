@@ -2,6 +2,7 @@ package com.example.chat.ui.chat
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.agent.AgentStopSignal
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.mcp.McpController
@@ -18,6 +19,7 @@ import com.example.chat.infra.tts.TTSService
 import com.example.chat.ui.chat.player.AudioPlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,9 @@ class ChatViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    // 当前正在执行的生成任务 Job，用于支持"停止生成"
+    private var currentGenerationJob: Job? = null
 
     // 音频播放控制器
     private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)
@@ -106,6 +111,14 @@ class ChatViewModel @Inject constructor(
         // 观察状态
         observeMediaStates()
         observeMcpTools()
+
+        // 监听硬件按键停止信号（音量键）
+        viewModelScope.launch {
+            AgentStopSignal.stopFlow.collect {
+                Log.d(TAG, "Received stop signal from AgentStopSignal, calling stopGeneration()")
+                stopGeneration()
+            }
+        }
     }
 
     /**
@@ -247,6 +260,25 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.RemoveQuote -> removeQuote()
             is ChatUiEvent.UpdateInputText -> updateInputText(event.text)
             ChatUiEvent.SaveDraft -> saveDraft()
+            ChatUiEvent.StopGeneration -> stopGeneration()
+        }
+    }
+
+    // ==================== 停止生成 ====================
+
+    private fun stopGeneration() {
+        Log.d(TAG, "stopGeneration: cancelling current generation job")
+        currentGenerationJob?.cancel()
+        currentGenerationJob = null
+        AgentStopSignal.isAgentRunning = false
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isTyping = false,
+                isGeneratingImage = false,
+                currentToolCalls = emptyList(),
+                isWaitingForToolResults = false
+            )
         }
     }
 
@@ -391,7 +423,8 @@ class ChatViewModel @Inject constructor(
         val roleId = role?.id ?: ""
 
         // 使用后台任务执行器处理消息，确保 Activity 进入后台时任务不会被取消
-        backgroundTaskExecutor.processMessageInBackground(
+        AgentStopSignal.isAgentRunning = true
+        currentGenerationJob = backgroundTaskExecutor.processMessageInBackground(
             chatOrchestrator = orchestrator,
             text = text,
             imageUris = imageUris,
@@ -414,6 +447,8 @@ class ChatViewModel @Inject constructor(
                         handleMessagesReady(messages, response, sessionId, botMessageId)
                     },
                     onComplete = {
+                        AgentStopSignal.isAgentRunning = false
+                        currentGenerationJob = null
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -424,6 +459,8 @@ class ChatViewModel @Inject constructor(
                         }
                     },
                     onFailure = { error ->
+                        AgentStopSignal.isAgentRunning = false
+                        currentGenerationJob = null
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -436,6 +473,8 @@ class ChatViewModel @Inject constructor(
                 )
             },
             onFailure = { error ->
+                AgentStopSignal.isAgentRunning = false
+                currentGenerationJob = null
                 _uiState.update {
                     it.copy(
                         isLoading = false,

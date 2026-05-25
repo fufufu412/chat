@@ -146,4 +146,5 @@ sealed class ChatUiEvent {
     data object RemoveQuote : ChatUiEvent()  // 取消引用
     data class UpdateInputText(val text: String) : ChatUiEvent()  // 更新输入框文本
     data object SaveDraft : ChatUiEvent()  // 保存草稿
+    data object StopGeneration : ChatUiEvent()  // 停止 Agent 生成
 }

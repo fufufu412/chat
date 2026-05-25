@@ -4,9 +4,9 @@ name: 应用管理
 domain: local
 priority: 5
 appendable: true
-triggerKeywords: [应用, 安装, 卸载, 包名, 权限, 已安装, 应用信息, 版本, 应用列表, 应用设置, app]
-capabilitySummary: 应用管理：启动/查询/卸载应用、查看应用信息与权限、打开应用设置页
-toolNames: [launchApp, openAppSettings, getInstalledApps, getAppInfo, uninstallApp, isAppInstalled, getAppPermissions]
+triggerKeywords: [应用, 安装, 卸载, 包名, 权限, 已安装, 应用信息, 版本, 应用列表, 应用设置, app, 搜索应用, 查包名]
+capabilitySummary: 应用管理：搜索应用包名、启动/查询/卸载应用、查看应用信息与权限、打开应用设置页
+toolNames: [launchApp, searchApp, openAppSettings, getInstalledApps, getAppInfo, uninstallApp, isAppInstalled, getAppPermissions]
 ---
 # 应用管理 Agent 工作指南
 
@@ -16,6 +16,7 @@ toolNames: [launchApp, openAppSettings, getInstalledApps, getAppInfo, uninstallA
 
 ## 能力范围
 
+- **搜索应用** (`searchApp`)：根据应用名关键词模糊搜索包名，不确定包名时先用此工具查询
 - **启动应用** (`launchApp`)：通过包名启动已安装的应用
 - **应用信息** (`getAppInfo`)：查询应用版本、名称等详细信息
 - **应用列表** (`getInstalledApps`)：获取设备上所有已安装应用
@@ -28,7 +29,7 @@ toolNames: [launchApp, openAppSettings, getInstalledApps, getAppInfo, uninstallA
 
 ### 参数处理
 - 包名必须是完整的 Android 包名格式（如 `com.tencent.mm`）
-- 用户说应用名时，需要转换为对应包名
+- 用户说应用名时，如果不确定包名，使用 `searchApp` 搜索对应包名
 
 ### 常见包名映射
 

@@ -6,7 +6,7 @@ priority: 10
 appendable: true
 triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开, 启动, 搜索, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作, launchApp]
 capabilitySummary: 设备操控专家（无障碍模式）：通过 UI 树感知→无障碍操作→验证循环完成设备交互，如打开应用搜索内容、点击按钮、填写表单、导航页面、滑动浏览
-toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, keyEvent, startActivity, executeCommand, globalAction, clickByText, waitForElement, scrollToFind, getCurrentPageInfo]
+toolNames: [launchApp, searchApp, captureScreen, getUITree, analyzeScreenshot, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, keyEvent, startActivity, executeCommand, globalAction, clickByText, waitForElement, scrollToFind, getCurrentPageInfo, askUser]
 ---
 # 设备操控 Agent 工作指南（无障碍模式）
 
@@ -18,7 +18,8 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, a11yTap, a11
 
 ### 执行步骤
 1. **理解意图**：明确要打开什么应用、搜索什么内容、点击哪个按钮
-2. **感知屏幕**：调用 `getUITree()` 获取精确的 UI 元素列表和坐标
+2. **确认包名**：如果不确定应用包名，先用 `searchApp("应用名")` 搜索获取正确包名
+3. **感知屏幕**：调用 `getUITree()` 获取精确的 UI 元素列表和坐标
 3. **定位目标**：从返回的元素列表中找到目标元素，获取 `tap(x,y)` 坐标
 4. **执行操作**：根据坐标调用 `a11yTap`/`a11ySwipe`/`a11yInputText`/`keyEvent`
 5. **验证结果**：再次 `getUITree()` 确认操作是否生效
@@ -169,3 +170,14 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, a11yTap, a11
 - 密码字段和隐私数据（银行卡号/手机号/身份证号）会自动脱敏
 - 禁止主动进行支付、转账等不可逆操作
 - 不要主动执行用户未请求的破坏性操作
+
+## 请求用户协助
+
+当你遇到以下情况时，使用 `askUser` 工具向用户请求帮助：
+
+- **操作失败**：连续多次操作同一元素无效，需要用户手动确认屏幕状态
+- **不确定性**：界面上有多个相似元素，无法确定应该操作哪一个
+- **需要确认**：即将执行不可逆操作（如删除、提交订单）前请求用户确认
+- **信息不足**：需要用户提供搜索关键词、选择项等额外信息
+
+**注意**：每个任务最多请求 3 次用户协助，禁止询问密码、支付等敏感信息。

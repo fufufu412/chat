@@ -138,6 +138,56 @@ class AppTool(private val context: Context) {
     }
 
     /**
+     * 根据应用名搜索包名
+     * 从已安装应用中模糊匹配，返回最相关的结果
+     */
+    @ToolMethod(title = "搜索应用包名", description = "根据应用名称关键词搜索已安装应用的包名，支持模糊匹配")
+    fun searchApp(@ToolParam("keyword", description = "应用名称关键词，如\"微信\"、\"wechat\"、\"QQ音乐\"") keyword: String): String {
+        if (keyword.isBlank()) return "搜索关键词不能为空"
+
+        val pm = context.packageManager
+        val packages = pm.getInstalledPackages(0)
+        val lowerKeyword = keyword.lowercase()
+
+        data class MatchResult(val appName: String, val packageName: String, val score: Int)
+
+        val results = packages.mapNotNull { packageInfo ->
+            val appName = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(packageInfo.packageName, 0)).toString()
+            } catch (e: Exception) {
+                return@mapNotNull null
+            }
+            val pkgName = packageInfo.packageName
+            val lowerAppName = appName.lowercase()
+            val lowerPkgName = pkgName.lowercase()
+
+            // 评分：精确匹配 > 包含匹配 > 包名匹配
+            val score = when {
+                lowerAppName == lowerKeyword -> 100           // 应用名精确匹配
+                lowerAppName.startsWith(lowerKeyword) -> 80   // 应用名前缀匹配
+                lowerAppName.contains(lowerKeyword) -> 60     // 应用名包含匹配
+                lowerPkgName.contains(lowerKeyword) -> 40     // 包名包含匹配
+                // 逐字符匹配（处理"微信"匹配"微信读书"等场景）
+                lowerKeyword.all { c -> lowerAppName.contains(c) } && lowerKeyword.length >= 2 -> 20
+                else -> 0
+            }
+
+            if (score > 0) MatchResult(appName, pkgName, score) else null
+        }
+            .sortedByDescending { it.score }
+            .take(5)
+
+        if (results.isEmpty()) return "未找到与\"$keyword\"匹配的已安装应用"
+
+        val sb = StringBuilder("搜索\"$keyword\"的结果：\n")
+        results.forEachIndexed { index, r ->
+            sb.append("${index + 1}. ${r.appName} -> ${r.packageName}")
+            if (index < results.size - 1) sb.append("\n")
+        }
+        return sb.toString()
+    }
+
+    /**
      * 获取所有已安装应用列表
      * 注意：此操作需要用户授权
      */

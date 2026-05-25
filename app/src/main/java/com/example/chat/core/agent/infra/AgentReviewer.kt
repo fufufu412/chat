@@ -45,6 +45,7 @@ class AgentReviewer @Inject constructor() {
             is AgentAction.ToolCall -> "tool:${action.tool}"
             is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}"
             is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
+            is AgentAction.AskUser -> "ask_user"
             is AgentAction.Finish -> "finish"
         }
 

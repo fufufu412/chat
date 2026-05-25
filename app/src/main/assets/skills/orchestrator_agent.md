@@ -62,6 +62,32 @@ prompt: <完整的任务目标描述>
 max_steps: <根据任务复杂度选择>
 ```
 
+#### spawn_parallel（并行委派，必须用 ### Agent N 子段）
+```
+## Thought
+这些任务互不依赖，可以并行执行。
+confidence: 0.2
+
+## Action
+type: spawn_parallel
+
+### Agent 1
+skill_id: <skill_id>
+prompt: 任务1描述
+max_steps: 5
+
+### Agent 2
+skill_id: <skill_id>
+prompt: 任务2描述
+max_steps: 5
+
+### Agent 3
+skill_id: <skill_id>
+prompt: 任务3描述
+max_steps: 5
+```
+**注意：每个 agent 必须用 `### Agent N` 作为子段标题，不要用 YAML 列表格式（如 `- skill_id: xxx`）**
+
 #### finish
 ```
 ## Thought

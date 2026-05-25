@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
+    implementation("androidx.asynclayoutinflater:asynclayoutinflater:1.0.0")
 
     // Lifecycle
     implementation(libs.bundles.lifecycle)

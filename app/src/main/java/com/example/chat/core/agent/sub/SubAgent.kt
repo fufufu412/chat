@@ -7,6 +7,8 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.ReviewDecision
 import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.humanassist.FailureDetector
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.parser.MarkdownActionParser
 import com.example.chat.core.agent.tool.ToolExecutor
@@ -15,6 +17,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -51,6 +54,9 @@ class SubAgent(
         val retriedTools = mutableSetOf<String>()
 
         for (stepIndex in 1..task.maxSteps) {
+            // 取消检查：用户点击停止时快速退出
+            ensureActive()
+
             val stepStart = System.currentTimeMillis()
 
             // 0. 上下文压缩
@@ -167,6 +173,26 @@ class SubAgent(
                         steps.add(step)
                         scratchpad.add(step)
                     }
+                }
+            }
+
+            // 5. 失败检测：检测循环/Token溢出，触发人工协助
+            val detection = FailureDetector.detect(steps, totalTokens)
+            if (detection.detected && detection.reason != null) {
+                Log.w(TAG, "失败检测触发: ${detection.reason}, ${detection.message}")
+                val userInput = HumanAssistManager.askUser(
+                    sessionId = task.sessionId,
+                    reason = detection.reason,
+                    question = detection.message
+                )
+                if (userInput != null) {
+                    val assistStep = ReActStep(
+                        stepIndex, "用户协助介入", null,
+                        "[用户协助] $userInput",
+                        0
+                    )
+                    scratchpad.add(assistStep)
+                    steps.add(assistStep)
                 }
             }
         }

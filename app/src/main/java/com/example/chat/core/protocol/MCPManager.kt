@@ -539,6 +539,7 @@ class MCPManager @Inject constructor(
                 )
 
                 val response = sendRequest(transport, request)
+                Log.d(TAG, "invokeTool[$toolName] HTTP status=${response.status}")
 
                 // 流式阈值：超过 1MB 使用流式处理，避免 OOM
                 val streamingThreshold = 1 * 1024 * 1024L  // 1MB
@@ -553,14 +554,22 @@ class MCPManager @Inject constructor(
                     response.bodyAsText()
                 }
 
+                Log.d(TAG, "invokeTool[$toolName] rawBody(${body.length}chars): ${body.take(2000)}")
+
                 // Handle empty response (204 No Content)
                 if (body.isBlank()) {
+                    Log.w(TAG, "invokeTool[$toolName] body is blank, returning null result")
                     return@withContext InvokeResult(true, null, null)
                 }
 
                 // Parse SSE JSON if needed
                 val jsonBody = parseSSEJSON(body)
+                if (jsonBody != body) {
+                    Log.d(TAG, "invokeTool[$toolName] parsedSSE(${jsonBody.length}chars): ${jsonBody.take(2000)}")
+                }
+
                 val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
+                Log.d(TAG, "invokeTool[$toolName] parsed: error=${mcpResponse.error}, result=${mcpResponse.result?.toString()?.take(500)}")
 
                 if (mcpResponse.error != null) {
                     InvokeResult(false, null, mcpResponse.error.message)

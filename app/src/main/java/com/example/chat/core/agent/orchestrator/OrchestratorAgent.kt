@@ -11,9 +11,9 @@ import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
 import com.example.chat.core.agent.model.TerminateReason
 import com.example.chat.core.agent.model.TerminationDetector
-import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.infra.ContextCompressor
-import com.example.chat.core.agent.infra.AgentSummarizer
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.agent.skill.McpSkillGenerator
 import com.example.chat.core.agent.tool.ToolExecutor
@@ -21,7 +21,9 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,7 +38,6 @@ import javax.inject.Singleton
 class OrchestratorAgent @Inject constructor(
     @ApplicationContext private val context: Context,
     private val planner: OrchestratorPlanner,
-    private val summarizer: AgentSummarizer,
     private val spawner: SubAgentSpawner,
     private val contextCompressor: ContextCompressor,
     private val mcpSkillGenerator: McpSkillGenerator,
@@ -53,12 +54,14 @@ class OrchestratorAgent @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
         agentCallback: AgentCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
-        // 刷新动态 MCP skill，确保与当前服务器状态同步
-        mcpSkillGenerator.refreshMcpSkills()
-
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0
+
+        try {
+        // 刷新动态 MCP skill，确保与当前服务器状态同步
+        mcpSkillGenerator.refreshMcpSkills()
+
         val scratchpad = mutableListOf<ReActStep>()
         val maxSteps = config.terminationPolicy.maxSteps
         val terminationDetector = TerminationDetector(config.terminationPolicy)
@@ -66,6 +69,9 @@ class OrchestratorAgent @Inject constructor(
         val subAgentStepsCache = mutableMapOf<String, List<ReActStep>>()
 
         for (stepIndex in 1..maxSteps) {
+            // 取消检查：用户点击停止时快速退出
+            ensureActive()
+
             val stepStart = System.currentTimeMillis()
 
             // 0. 上下文压缩：分层压缩执行记录
@@ -82,6 +88,7 @@ class OrchestratorAgent @Inject constructor(
             val actionSummary = when (action) {
                 is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.take(30)}"
                 is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
+                is AgentAction.AskUser -> "ask_user:${action.question.take(30)}"
                 is AgentAction.Finish -> "finish"
                 is AgentAction.ToolCall -> "tool:${action.tool}"
                 null -> "null"
@@ -103,8 +110,7 @@ class OrchestratorAgent @Inject constructor(
                 val step = ReActStep(stepIndex, "[$reason] $answer", AgentAction.Finish(answer), null,
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
-                val completionContext = buildCompletionContext(scratchpad, answer)
-                val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+                val finalAnswer = ToolExecutor.stripEmojis(answer)
                 val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
                 agentCallback?.onFinish(output)
                 return@withContext output
@@ -117,8 +123,7 @@ class OrchestratorAgent @Inject constructor(
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
 
-                val completionContext = buildCompletionContext(scratchpad, answer)
-                val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+                val finalAnswer = ToolExecutor.stripEmojis(answer)
                 val output = AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
                 agentCallback?.onFinish(output)
                 return@withContext output
@@ -248,6 +253,34 @@ class OrchestratorAgent @Inject constructor(
                     scratchpad.add(step)
                 }
 
+                is AgentAction.AskUser -> {
+                    toolExecutionCallback?.onToolStart("ask_user", gson.toJson(mapOf(
+                        "question" to action.question.take(80)
+                    )))
+
+                    val userResponse = HumanAssistManager.askUser(
+                        sessionId = input.sessionId,
+                        reason = AskUserReason.AGENT_ASK,
+                        question = action.question,
+                        options = action.options,
+                        context = action.context
+                    )
+
+                    val observation = if (userResponse != null) {
+                        "用户回复: $userResponse"
+                    } else {
+                        "用户未回复（超时或跳过）"
+                    }
+
+                    toolExecutionCallback?.onToolResult("ask_user", observation.take(100), userResponse == null)
+                    agentCallback?.onObservation(stepIndex, observation)
+
+                    val step = ReActStep(stepIndex, planResult.thought, action, observation,
+                        System.currentTimeMillis() - stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                }
+
                 else -> {
                     logW("Unexpected action type in orchestrator: ${action::class.simpleName}")
                     val step = ReActStep(stepIndex, planResult.thought, action, "错误: 不支持的动作类型",
@@ -260,9 +293,12 @@ class OrchestratorAgent @Inject constructor(
 
         logW("超过最大步数 $maxSteps")
         val lastThought = steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
-        val completionContext = buildCompletionContext(scratchpad, lastThought)
-        val finalAnswer = summarizer.summarize(completionContext, input.role, input.locationInfo)
+        val finalAnswer = ToolExecutor.stripEmojis(lastThought)
         AgentOutput(finalAnswer, allToolCalls, steps, totalTokens)
+        } catch (e: CancellationException) {
+            logW("编排器被用户取消")
+            AgentOutput("任务已取消", allToolCalls, steps, totalTokens)
+        }
     }
 
     /**
@@ -280,18 +316,18 @@ class OrchestratorAgent @Inject constructor(
         val dayOfWeek = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.CHINESE)
         contextParts.add("当前时间：${now.format(formatter)} $dayOfWeek")
 
-        // 注入位置信息
-        input.locationInfo?.let { loc ->
-            val parts = mutableListOf<String>()
-            if (!loc.city.isNullOrEmpty()) parts.add("城市: ${loc.city}")
-            if (!loc.address.isNullOrEmpty()) parts.add("地址: ${loc.address}")
-            if (loc.latitude != 0.0 && loc.longitude != 0.0) {
-                parts.add("经纬度: ${loc.latitude}, ${loc.longitude}")
-            }
-            if (parts.isNotEmpty()) {
-                contextParts.add("用户当前位置：${parts.joinToString("，")}")
-            }
-        }
+        // 注入位置信息（暂时禁用，测试 askUser 集成）
+        // input.locationInfo?.let { loc ->
+        //     val parts = mutableListOf<String>()
+        //     if (!loc.city.isNullOrEmpty()) parts.add("城市: ${loc.city}")
+        //     if (!loc.address.isNullOrEmpty()) parts.add("地址: ${loc.address}")
+        //     if (loc.latitude != 0.0 && loc.longitude != 0.0) {
+        //         parts.add("经纬度: ${loc.latitude}, ${loc.longitude}")
+        //     }
+        //     if (parts.isNotEmpty()) {
+        //         contextParts.add("用户当前位置：${parts.joinToString("，")}")
+        //     }
+        // }
 
         return "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
     }
@@ -461,6 +497,7 @@ class OrchestratorAgent @Inject constructor(
             is AgentAction.ToolCall -> "${action.tool}()"
             is AgentAction.SpawnAgent -> "spawn(${action.skillId ?: "auto"})"
             is AgentAction.SpawnParallel -> "parallel(${action.agents.size})"
+            is AgentAction.AskUser -> "ask_user()"
             is AgentAction.Finish -> "finish"
             null -> "think"
         }
@@ -500,15 +537,5 @@ class OrchestratorAgent @Inject constructor(
         }
 
         return null
-    }
-
-    /**
-     * 构建润色上下文：只传递 finish answer，不传执行步骤
-     *
-     * finish answer 已包含关键结果数据（由 prompt 约束保证），
-     * summarizer 只需对其做角色风格润色，无需看完整执行过程。
-     */
-    private fun buildCompletionContext(scratchpad: List<ReActStep>, finishAnswer: String): String {
-        return ToolExecutor.stripEmojis(finishAnswer)
     }
 }

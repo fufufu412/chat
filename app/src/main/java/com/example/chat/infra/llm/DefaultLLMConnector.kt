@@ -3,6 +3,7 @@ package com.example.chat.infra.llm
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
@@ -52,7 +53,19 @@ class DefaultLLMConnector @Inject constructor(
                     .build()
 
                 val startTime = System.currentTimeMillis()
-                val response = client.newCall(httpRequest).execute()
+                val call = client.newCall(httpRequest)
+                val response = suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation {
+                        call.cancel()
+                        android.util.Log.d(TAG, "HTTP call cancelled by coroutine")
+                    }
+                    try {
+                        val resp = call.execute()
+                        continuation.resumeWith(Result.success(resp))
+                    } catch (e: Exception) {
+                        continuation.resumeWith(Result.failure(e))
+                    }
+                }
                 val elapsed = System.currentTimeMillis() - startTime
 
                 if (!response.isSuccessful) {

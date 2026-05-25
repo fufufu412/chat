@@ -179,6 +179,9 @@ class OrchestratorPromptBuilder @Inject constructor(
             is AgentAction.SpawnParallel -> {
                 sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")
             }
+            is AgentAction.AskUser -> {
+                sb.appendLine("Action: ask_user(question=${step.action.question.take(50)})")
+            }
             else -> {}
         }
     }

@@ -22,6 +22,9 @@ object MarkdownActionParser {
 
     private val KEY_PATTERN = Regex("^(${KNOWN_KEYS.joinToString("|")}):\\s*(.*)", RegexOption.IGNORE_CASE)
 
+    /** 匹配 YAML 列表项格式："- known_key: value"，用于区分 YAML agent 列表和普通 markdown 列表 */
+    private val YAML_LIST_ITEM_PATTERN = Regex("^-\\s+(${KNOWN_KEYS.joinToString("|")}):\\s*(.*)", RegexOption.IGNORE_CASE)
+
     /**
      * 检测内容是否为 Markdown 格式
      * 先剥离代码围栏，避免被 ```markdown ... ``` 包裹时漏检
@@ -99,6 +102,13 @@ object MarkdownActionParser {
                 currentKey = match.groupValues[1].lowercase()
                 currentValue = StringBuilder(match.groupValues[2])
             } else if (currentKey != null && trimmed.isNotEmpty()) {
+                // 遇到 YAML section header（如 "agents:"），停止多行值追加
+                // 避免 spawn_parallel 的 agents 列表头被当作 type 的多行值
+                if (trimmed.matches(Regex("^\\w+:\\s*$"))) break
+                // 遇到 YAML 列表项（"- known_key: value"），停止 key-value 解析
+                // 避免 spawn_parallel 的 agents 列表被当作多行值消费
+                // 注意：只匹配 "- known_key:" 格式，不影响 markdown 列表（如 "- **天津**："）
+                if (trimmed.startsWith("- ") && YAML_LIST_ITEM_PATTERN.matches(trimmed)) break
                 // 多行值追加
                 currentValue.append("\n").append(trimmed)
             }
@@ -113,23 +123,97 @@ object MarkdownActionParser {
     }
 
     /**
-     * 解析 spawn_parallel 的 ### Agent N 子段
+     * 解析 spawn_parallel 的子 agent 列表
+     *
+     * 支持两种格式：
+     * 1. ### Agent N 子段格式（Markdown 风格）
+     * 2. YAML 列表格式（agents: + - key: value）
      *
      * @return 每个子 agent 的 key-value 列表
      */
     fun parseSubSections(section: String): List<Map<String, String>> {
+        // 优先尝试 ### 子段格式
         val subSectionPattern = Regex("(?:^|\\n)###\\s*", RegexOption.MULTILINE)
         val parts = subSectionPattern.split(section)
 
-        return parts
-            .drop(1) // 第一段是 ### 之前的内容（type: spawn_parallel 等）
-            .filter { it.trim().isNotEmpty() }
-            .map { part ->
-                // 跳过子段标题行（如 "Agent 1"）
-                val contentAfterTitle = part.substringAfter("\n", part).trim()
-                parseKeyValues(contentAfterTitle)
+        if (parts.size > 1) {
+            // 存在 ### 子段
+            return parts
+                .drop(1)
+                .filter { it.trim().isNotEmpty() }
+                .map { part ->
+                    val contentAfterTitle = part.substringAfter("\n", part).trim()
+                    parseKeyValues(contentAfterTitle)
+                }
+                .filter { it.isNotEmpty() }
+        }
+
+        // 回退：尝试 YAML 列表格式
+        // agents:
+        //   - skill_id: xxx
+        //     prompt: "yyy"
+        //     max_steps: 5
+        return parseYamlAgentList(section)
+    }
+
+    /**
+     * 解析 YAML 风格的 agent 列表
+     *
+     * 格式：以 "- " 开头的行标记新 agent 条目，
+     * 后续缩进行为该条目的属性。
+     */
+    private fun parseYamlAgentList(section: String): List<Map<String, String>> {
+        val agents = mutableListOf<Map<String, String>>()
+        var currentAgent: MutableMap<String, String>? = null
+
+        for (rawLine in section.lines()) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) continue
+
+            // 检测 YAML 列表项开头："- key: value"
+            if (trimmed.startsWith("- ")) {
+                // 保存上一个 agent
+                currentAgent?.let { if (it.isNotEmpty()) agents.add(it) }
+                currentAgent = mutableMapOf()
+
+                // 解析 "- key: value" 中的第一个 key-value
+                val itemContent = trimmed.removePrefix("- ").trim()
+                parseYamlKeyValue(itemContent)?.let { (k, v) ->
+                    currentAgent?.put(k, v)
+                }
+            } else if (currentAgent != null) {
+                // 当前 agent 的后续属性行
+                parseYamlKeyValue(trimmed)?.let { (k, v) ->
+                    currentAgent?.put(k, v)
+                }
             }
-            .filter { it.isNotEmpty() }
+        }
+
+        // 保存最后一个 agent
+        currentAgent?.let { if (it.isNotEmpty()) agents.add(it) }
+
+        return agents
+    }
+
+    /**
+     * 解析单个 YAML key: value 对
+     * 支持带引号和不带引号的值
+     */
+    private fun parseYamlKeyValue(line: String): Pair<String, String>? {
+        val colonIndex = line.indexOf(':')
+        if (colonIndex <= 0) return null
+
+        val key = line.substring(0, colonIndex).trim().lowercase()
+        if (key !in KNOWN_KEYS) return null
+
+        var value = line.substring(colonIndex + 1).trim()
+        // 去除引号包裹
+        if ((value.startsWith("\"") && value.endsWith("\"")) ||
+            (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.substring(1, value.length - 1)
+        }
+
+        return Pair(key, value)
     }
 
     /** 参数解析失败时的错误标记 key */

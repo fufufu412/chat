@@ -3,6 +3,8 @@ package com.example.chat.core.agent.skill
 import android.util.Log
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.MCPServerConfig
+import com.example.chat.core.protocol.MCPTool
+import com.google.gson.JsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,9 +45,17 @@ class McpSkillGenerator @Inject constructor(
     }
 
     private fun buildSkillEntry(server: MCPServerConfig): SkillEntry {
-        val toolNames = server.tools.map { it.name }
-        val toolNameStr = toolNames.joinToString("、")
+        val toolNames = server.tools.map { it.name } + "askUser"
         val skillId = "mcp_${server.id}"
+
+        val toolSummaries = server.tools.joinToString("；") { tool ->
+            val params = extractParamSummaries(tool)
+            if (params.isNotEmpty()) {
+                "${tool.name}(${params.joinToString(", ")})"
+            } else {
+                tool.name
+            }
+        }
 
         val metadata = SkillMetadata(
             id = skillId,
@@ -54,9 +64,12 @@ class McpSkillGenerator @Inject constructor(
             triggerKeywords = toolNames,
             priority = 0,
             appendable = false,
-            capabilitySummary = "MCP服务 ${server.name}（${toolNames.size}个工具）：$toolNameStr",
+            capabilitySummary = "MCP服务 ${server.name}（${toolNames.size}个工具）：$toolSummaries",
             toolNames = toolNames
         )
+
+        Log.d(TAG, "metadata: $metadata")
+
 
         val content = buildPromptContent(server)
         return SkillEntry(metadata, content)
@@ -69,12 +82,6 @@ class McpSkillGenerator @Inject constructor(
             appendLine("## 角色定位")
             appendLine()
             appendLine("你是 MCP 服务 **${server.name}** 的执行代理，负责调用该服务提供的工具。")
-            appendLine()
-            appendLine("## 可用工具概览")
-            appendLine()
-            for (tool in server.tools) {
-                appendLine("- **${tool.name}**：${tool.description}")
-            }
             appendLine()
             appendLine("## 执行规范")
             appendLine()
@@ -93,6 +100,31 @@ class McpSkillGenerator @Inject constructor(
             appendLine("- 不要传递用户未明确提供的敏感信息")
             appendLine("- 如果工具操作具有破坏性（如删除数据），应在 thought 中说明风险")
             appendLine("- 遵循最小权限原则，只传递工具所需的必要参数")
+            appendLine()
+            appendLine("### 请求用户协助")
+            appendLine("- 当缺少必要信息（如城市、关键词等）时，使用 `askUser` 工具向用户提问")
+            appendLine("- 当工具连续调用失败时，使用 `askUser` 请求用户帮助")
+            appendLine("- 每个任务最多请求 3 次，禁止询问密码、支付等敏感信息")
         }.trimEnd()
+    }
+
+    /**
+     * 提取参数摘要：name(type, 必填/可选): description
+     */
+    private fun extractParamSummaries(tool: MCPTool): List<String> {
+        val schema = tool.inputSchema
+        val properties = schema.getAsJsonObject("properties") ?: return emptyList()
+        if (properties.size() == 0) return emptyList()
+
+        val required = schema.getAsJsonArray("required")
+            ?.map { it.asString }?.toSet() ?: emptySet()
+
+        return properties.entrySet().mapNotNull { (name, element) ->
+            val prop = element as? JsonObject ?: return@mapNotNull null
+            val type = prop.get("type")?.asString ?: "any"
+            val desc = prop.get("description")?.asString ?: ""
+            val tag = if (name in required) "必填" else "可选"
+            if (desc.isNotEmpty()) "$name($type,$tag):$desc" else "$name($type,$tag)"
+        }
     }
 }

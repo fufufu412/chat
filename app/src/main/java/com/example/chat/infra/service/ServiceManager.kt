@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.service.fitness.FitnessNotificationService
+import com.example.chat.infra.service.humanassist.HumanAssistOverlayService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ class ServiceManager @Inject constructor(
     fun startService() {
         Log.d(TAG, "Starting background service")
         ChatBackgroundService.start(context)
+        HumanAssistOverlayService.start(context)
     }
 
     /**
@@ -40,6 +42,7 @@ class ServiceManager @Inject constructor(
     fun stopService() {
         Log.d(TAG, "Stopping background service")
         ChatBackgroundService.stop(context)
+        HumanAssistOverlayService.stop(context)
     }
 
     /**
@@ -98,5 +101,21 @@ class ServiceManager @Inject constructor(
      */
     fun updateFitnessNotification() {
         FitnessNotificationService.updateNotification(context)
+    }
+
+    /**
+     * Start the human assist overlay service
+     */
+    fun startHumanAssistService() {
+        Log.d(TAG, "Starting human assist overlay service")
+        HumanAssistOverlayService.start(context)
+    }
+
+    /**
+     * Stop the human assist overlay service
+     */
+    fun stopHumanAssistService() {
+        Log.d(TAG, "Stopping human assist overlay service")
+        HumanAssistOverlayService.stop(context)
     }
 }
