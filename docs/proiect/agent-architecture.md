@@ -10,9 +10,11 @@
 OrchestratorAgent（主编排器）
     │  仅可见：各 Skill 的 capabilitySummary
     │
-    ├─→ SpawnAgent(skillId)    → SubAgent 加载对应 Skill + 精确工具集
-    ├─→ SpawnParallel          → 多个 SubAgent 并行执行
-    └─→ Finish                 → 返回最终答案
+    ├─→ SpawnAgent(skillId)         → SubAgent 加载对应 Skill + 精确工具集
+    ├─→ SpawnParallel               → 多个 SubAgent 并行执行
+    ├─→ DAG SpawnParallel           → 带依赖的 DAG 拓扑排序分层并行
+    ├─→ AskUser                     → 人工协助（安全策略管控）
+    └─→ Finish                      → 返回最终答案
 ```
 
 ### 核心设计理念
@@ -24,6 +26,9 @@ OrchestratorAgent（主编排器）
 | **动态 MCP Skill** | 每个 MCP 服务器自动生成独立 Skill，按服务器粒度路由 |
 | **上下文富化** | 编排器自动注入时间/位置等上下文到子代理 prompt |
 | **动态终止** | 基于置信度 + 原地踏步检测的智能终止策略 |
+| **DAG 并行** | 支持带依赖关系的子代理 DAG 拓扑排序分层并行执行 |
+| **人工协助** | 内置安全策略管控的 AskUser 机制，子代理卡死时自动请求人工介入 |
+| **全局停止** | 音量键触发的全局取消信号，含冷却期防误触 |
 
 ---
 
@@ -32,6 +37,7 @@ OrchestratorAgent（主编排器）
 ```
 core/agent/
 ├── BaseAgent.kt                     # Agent 抽象基类
+├── AgentStopSignal.kt               # 全局停止信号（音量键触发，SharedFlow 广播）
 ├── model/                           # 数据模型
 │   ├── AgentModels.kt               # 核心数据结构（Input/Output/Action/Step）
 │   ├── AgentConfig.kt               # 全局配置
@@ -41,32 +47,36 @@ core/agent/
 │   ├── SubAgentResult.kt            # 子代理执行结果
 │   └── TerminationPolicy.kt         # 动态终止策略
 ├── orchestrator/                    # 编排器系统
-│   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + 上下文富化）
+│   ├── OrchestratorAgent.kt         # 主编排器（TAO 循环 + 上下文富化 + DAG 并行）
 │   ├── OrchestratorPlanner.kt       # 编排规划器（带重试）
 │   ├── OrchestratorPromptBuilder.kt # 编排提示词构建（渐进式披露）
-│   └── OrchestratorOutputParser.kt  # 编排输出解析
+│   └── OrchestratorOutputParser.kt  # 编排输出解析（含 DAG id/depends_on）
 ├── sub/                             # 子代理系统
-│   ├── SubAgent.kt                  # 子代理核心（TAO 循环）
-│   ├── SubAgentSpawner.kt           # 子代理生成器
+│   ├── SubAgent.kt                  # 子代理核心（TAO 循环 + 内置审查 + 失败检测）
+│   ├── SubAgentSpawner.kt           # 子代理生成器（单任务 + 并行 + DAG）
 │   ├── SubAgentPlanner.kt           # 子代理规划器
 │   ├── SubAgentPromptBuilder.kt     # 子代理提示词构建（工具过滤 + Skill 注入）
 │   └── SubAgentOutputParser.kt      # 子代理输出解析
 ├── parser/                          # 解析工具
-│   └── MarkdownActionParser.kt      # Markdown 格式解析器（含代码围栏剥离）
+│   └── MarkdownActionParser.kt      # Markdown 格式解析器（含代码围栏剥离 + DAG 子段解析）
 ├── tool/                            # 工具执行
 │   ├── ToolRegistry.kt              # 工具注册表
 │   ├── ToolExecutor.kt              # 工具执行器（读写分离互斥）
 │   ├── ToolExecuteResult.kt         # 工具执行结果
 │   └── ToolCircuitBreaker.kt        # 工具级熔断器（会话隔离）
+├── humanassist/                     # 人工协助系统
+│   ├── HumanAssistManager.kt        # 人工协助管理器（安全策略 + SharedFlow 通信）
+│   ├── HumanAssistModels.kt         # 人工协助数据模型（AskUserReason/Request/Response）
+│   └── FailureDetector.kt           # 失败模式检测器（循环/Token 溢出）
 ├── infra/                           # Agent 公共基础设施
 │   ├── AgentLLMCaller.kt            # LLM 调用器
-│   ├── AgentReviewer.kt             # 执行审查器
+│   ├── AgentReviewer.kt             # 执行审查器（规则驱动）
 │   ├── AgentSummarizer.kt           # 结果润色器
 │   └── ContextCompressor.kt         # 执行历史压缩器
 └── skill/                           # Skill 系统
-    ├── Skill.kt                     # Skill 接口
+    ├── Skill.kt                     # Skill 接口（旧版，保留兼容）
     ├── SkillMetadata.kt             # Skill 元数据（domain / toolNames / capabilitySummary）
-    ├── SkillRegistry.kt             # Skill 注册表
+    ├── SkillRegistry.kt             # Skill 注册表（旧版，保留兼容）
     ├── AgentSkillLoader.kt          # Skill 加载器（静态 + 动态注册）
     └── McpSkillGenerator.kt         # MCP Skill 动态生成器
 ```
@@ -239,10 +249,11 @@ launchApp()→getUITree()→tap()→inputText()→keyEvent()→getUITree()
 
 | 类型 | 字段 | 使用场景 |
 |------|------|----------|
-| `SpawnAgent` | `prompt`, `maxSteps`, `skillId?` | 编排器委派单个子代理执行任务 |
-| `SpawnParallel` | `agents: List<SpawnAgent>` | 编排器并行委派多个子代理 |
+| `SpawnAgent` | `prompt`, `maxSteps`, `skillId?`, `agentId?`, `dependsOn?` | 编排器委派单个子代理执行任务；DAG 模式下 `agentId`/`dependsOn` 用于依赖声明 |
+| `SpawnParallel` | `agents: List<SpawnAgent>` | 编排器并行委派多个子代理；支持 DAG 依赖 |
 | `ToolCall` | `tool`, `args` | 子代理内部的具体工具调用 |
 | `Finish` | `answer` | 返回最终答案 |
+| `AskUser` | `question`, `options?`, `context?` | 编排器/子代理向用户提问获取信息 |
 
 ### 4.2 SubAgentTask（子代理任务）
 
@@ -336,7 +347,8 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 | 文件 | ID | domain | 作用 |
 |------|----|--------|------|
 | `orchestrator_agent.md` | `orchestrator_agent` | system | 编排策略指导 |
-| `device_control_agent.md` | `device_control_agent` | local | 设备操控（屏幕感知+交互） |
+| `device_control_a11y_agent.md` | `device_control_a11y_agent` | local | 设备操控（无障碍服务 + UI 树感知） |
+| `device_control_vision_agent.md` | `device_control_vision_agent` | local | 设备操控（视觉截图 + 图像分析） |
 | `app_manage_agent.md` | `app_manage_agent` | local | 应用管理 |
 | `reminder_agent.md` | `reminder_agent` | local | 提醒与定时任务 |
 | `info_query_agent.md` | `info_query_agent` | local | 信息获取 |
@@ -415,9 +427,182 @@ SubAgentPromptBuilder 根据加载的 Skill 过滤：
 
 ---
 
-## 六、通信协议
+## 六、DAG 并行执行系统
 
-### 6.1 Markdown 格式（主协议）
+### 6.1 概述
+
+DAG（有向无环图）并行执行是 `SpawnParallel` 的高级模式。当子代理之间存在依赖关系时，编排器通过拓扑排序将任务分层，同层并行、层间串行执行，并自动注入上游结果到下游 prompt。
+
+### 6.2 DAG 模式判定
+
+```
+OrchestratorAgent 处理 SpawnParallel 时：
+    ├─ 所有 agent 的 dependsOn 均为空 → 全并行模式
+    │   └─ SubAgentSpawner.spawnParallel() 直接并发执行
+    └─ 任一 agent 的 dependsOn 非空 → DAG 模式
+    └─ executeDAGParallel() 拓扑排序分层执行
+```
+
+### 6.3 拓扑排序（Kahn 算法）
+
+```
+executeDAGParallel(agents):
+    1. ID→索引映射：将每个 agent 的 agentId 映射到列表位置
+    2. 计算入度：每个 agent 的 dependsOn 列表长度
+    3. 构建依赖图：dependsOn → dependents 反向映射
+    4. 初始就绪层：入度为 0 的所有节点
+    5. 逐层处理：
+       a. 执行当前层所有 agent（并行）
+       b. 收集结果到 resultMap 和 resultArray
+       c. 对每个已完成的 agent，减少其下游的入度
+       d. 入度降为 0 的下游节点进入下一就绪层
+    6. 环检测：若存在未访问节点 → 强制加入最后一层
+```
+
+### 6.4 依赖注入
+
+DAG 执行时，下游 agent 的 prompt 中可使用 `{{agentId.result}}` 占位符引用上游结果：
+
+```
+结果注入（每层执行完成后）：
+    ├─ 遍历当前层的所有 agent
+    ├─ 将执行结果存入 resultMap[agentId]
+    ├─ 对下一层 agent 的 prompt 执行替换：
+    │   ├─ {{agentId.result}} → 替换为上游 agent 的 summary
+    │   └─ {{agentId}} → 同 .result 后缀效果
+    └─ 替换在创建 SubAgentTask 前完成
+```
+
+### 6.5 执行流程图
+
+```
+OrchestratorAgent
+    ↓
+SpawnParallel([
+    Agent1: id=task_a, dependsOn=[]
+    Agent2: id=task_b, dependsOn=[task_a]
+    Agent3: id=task_c, dependsOn=[task_a]
+    Agent4: id=task_d, dependsOn=[task_b, task_c]
+])
+    ↓
+拓扑排序分层：
+    Layer 0: [task_a]                    ← 无依赖，立即执行
+    Layer 1: [task_b, task_c]            ← 依赖 task_a，并行执行
+    Layer 2: [task_d]                    ← 依赖 task_b + task_c，最后执行
+    ↓
+逐层执行：
+    Layer 0: task_a → result_a
+        ↓ 注入 {{task_a.result}} 到 task_b/c 的 prompt
+    Layer 1: task_b + task_c 并行 → result_b, result_c
+        ↓ 注入 {{task_b.result}} + {{task_c.result}} 到 task_d 的 prompt
+    Layer 2: task_d → result_d
+    ↓
+结果按原始输入顺序排列返回
+```
+
+### 6.6 结果保序
+
+最终 `resultArray` 按 `agents` 列表的原始顺序排列，而非执行顺序。编排器看到的子代理结果顺序与声明顺序一致，不受 DAG 拓扑影响。
+
+---
+
+## 七、人工协助系统
+
+### 7.1 概述
+
+人工协助系统允许 Agent 在执行过程中向用户提问或请求确认，由 `HumanAssistManager` 统一管控，内置安全策略防止敏感信息泄露。
+
+### 7.2 触发路径
+
+人工协助有两个触发路径：
+
+| 路径 | 触发方 | 场景 |
+|------|--------|------|
+| **主动询问** | 编排器输出 `AskUser` 动作 | 编排器需要用户补充信息才能继续 |
+| **自动介入** | 子代理 `FailureDetector` 检测卡死 | 子代理陷入循环/UI 无变化/Token 溢出时自动请求人工指导 |
+
+### 7.3 AskUserReason 枚举
+
+| 值 | 说明 |
+|----|------|
+| `AGENT_ASK` | Agent 主动提问 |
+| `LOOP_DETECTED` | 同一工具相同参数调用 ≥3 次 |
+| `UI_UNCHANGED` | 操作后 UI 无变化（由子代理判断） |
+| `TOKEN_OVERFLOW` | Token 使用量超过 100k |
+
+### 7.4 HumanAssistManager 安全策略
+
+```
+安全管控：
+    ├─ 单会话最大询问次数：3 次
+    ├─ 最小询问间隔：30 秒
+    ├─ 禁止关键词：密码、支付、银行卡、身份证、验证码
+    │   └─ 含禁止关键词 → 返回拒绝提示，不发送给用户
+    └─ 用户响应超时：120 秒 → 返回超时提示
+```
+
+### 7.5 通信机制
+
+```
+HumanAssistManager（全局单例 object）
+    ├─ SharedFlow<HumanAssistRequest>   ← UI 层监听，弹出覆盖层
+    ├─ askUser(reason, question, options?) → suspend 函数
+    │   ├─ 安全策略检查
+    │   ├─ 发射请求到 SharedFlow
+    │   └─ 挂起等待 UI 层响应（SharedFlow 回传）
+    └─ respond(requestId, response)     ← UI 层调用，恢复挂起
+```
+
+### 7.6 子代理失败检测与人工介入
+
+```
+SubAgent 执行循环中：
+    ① 每步工具调用后 → FailureDetector.detect(steps, tokensUsed)
+       ├─ 检测循环：同一工具相同参数 ≥3 次 → LOOP_DETECTED
+       └─ 检测溢出：tokensUsed > 100k → TOKEN_OVERFLOW
+    ② 检测到失败模式 → HumanAssistManager.askUser(reason, "检测到卡死，是否继续？")
+    ③ 用户选择：
+       ├─ 继续并提供建议 → 将建议注入后续 prompt
+       └─ 取消 → 返回部分结果
+```
+
+---
+
+## 八、全局停止信号
+
+### 8.1 概述
+
+`AgentStopSignal` 是全局单例对象，允许用户通过硬件音量键取消正在执行的 Agent 任务，提供紧急制动能力。
+
+### 8.2 机制
+
+```
+AgentStopSignal（object）
+    ├─ SharedFlow<Unit>          ← 广播停止信号
+    ├─ emitStop()                ← 音量键监听器调用
+    ├─ 1.5 秒冷却期              ← 防止 Agent 启动瞬间误触
+    │   └─ isCooldownActive      ← Agent 启动后 1.5s 内忽略信号
+    └─ reset()                   ← 新 Agent 执行开始时调用
+```
+
+### 8.3 集成方式
+
+```
+OrchestratorAgent TAO 循环中：
+    每步开始前 → ensureActive()
+        ├─ 收集 AgentStopSignal 的 SharedFlow
+        ├─ 检查冷却期
+        └─ 收到信号 → 抛出 CancellationException → 优雅退出
+
+SubAgent 同样在循环中检查停止信号，
+确保音量键可以中断任何层级的 Agent 执行。
+```
+
+---
+
+## 九、通信协议
+
+### 9.1 Markdown 格式（主协议）
 
 **编排器输出格式：**
 ```markdown
@@ -430,6 +615,41 @@ type: spawn_agent
 skill_id: reminder_agent
 prompt: 设置一个明天早上8点的一次性提醒
 max_steps: 5
+```
+
+**DAG 并行输出格式：**
+```markdown
+## Thought
+三个任务有依赖关系，需要 DAG 模式执行。
+confidence: 0.1
+
+## Action
+type: spawn_parallel
+
+### Agent 1
+id: task_a
+skill_id: info_query_agent
+prompt: 查询北京今日天气
+max_steps: 5
+
+### Agent 2
+id: task_b
+skill_id: reminder_agent
+depends_on: task_a
+prompt: 根据 {{task_a.result}} 设置穿衣提醒
+max_steps: 5
+```
+
+**AskUser 输出格式：**
+```markdown
+## Thought
+需要确认用户偏好的提醒方式。
+confidence: 0.3
+
+## Action
+type: ask_user
+question: 您希望用哪种方式提醒？
+options: ["闹钟", "通知", "弹窗"]
 ```
 
 **子代理输出格式：**
@@ -454,11 +674,11 @@ type: finish
 answer: 已成功设置明天早上8点的提醒。
 ```
 
-### 6.2 代码围栏容错
+### 9.2 代码围栏容错
 
 `MarkdownActionParser.isMarkdownFormat()` 会先调用 `stripCodeFences()` 剥离 `` ```markdown ... ``` `` 包裹，再检测 `## Thought` / `## Action` 标记，避免 LLM 输出被代码围栏包裹时解析失败。
 
-### 6.3 解析优先级
+### 9.3 解析优先级
 
 ```
 剥离代码围栏 → Markdown 格式检测 → Markdown 解析
@@ -468,7 +688,7 @@ answer: 已成功设置明天早上8点的提醒。
                                   自然文本 Fallback → Finish
 ```
 
-### 6.4 关键字段白名单
+### 9.4 关键字段白名单
 
 MarkdownActionParser 仅识别以下 key：
 ```
@@ -477,9 +697,9 @@ type, prompt, max_steps, tool, args, answer, skill_id, confidence
 
 ---
 
-## 七、工具执行
+## 十、工具执行
 
-### 7.1 工具路由
+### 10.1 工具路由
 
 ```
 ToolExecutor.execute(toolName, args, sessionId)
@@ -488,7 +708,7 @@ ToolExecutor.execute(toolName, args, sessionId)
     └─ MCP 工具 → MCPManager 调用
 ```
 
-### 7.2 工具池架构
+### 10.2 工具池架构
 
 ```
 ToolRegistry
@@ -536,21 +756,21 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 
 ---
 
-## 八、基础设施层（infra）
+## 十一、基础设施层（infra）
 
-### 8.1 AgentLLMCaller
+### 11.1 AgentLLMCaller
 
 公共 LLM 调用器，供 Orchestrator、SubAgent、AgentSummarizer、ContextCompressor 共享：
 - 自动读取当前 provider/model/apiKey 配置
 - 返回 `LLMCallResult(content, tokensUsed)`
 
-### 8.2 AgentSummarizer
+### 11.2 AgentSummarizer
 
 结果润色器，在编排器 Finish 时将原始答案注入角色风格：
 - 调用 `OrchestratorPromptBuilder.buildSummarizePrompt()` 构建润色 prompt
 - LLM 失败时回退到原始答案
 
-### 8.3 AgentReviewer
+### 11.3 AgentReviewer
 
 工具执行结果审查器，规则驱动：
 
@@ -563,11 +783,11 @@ resetSession(sessionId)：清除指定会话的所有熔断记录
 
 同一工具最多重试 1 次，之后转为 Replan。错误检测优先使用 `ToolExecuteResult.isError` 结构化字段，文本匹配作为兜底。
 
-### 8.4 上下文压缩体系
+### 11.4 上下文压缩体系
 
 系统中有两套独立的上下文压缩机制，服务于不同场景，均为纯规则压缩（无 LLM 调用）：
 
-#### 8.4.1 ContextCompressor — TAO 循环内执行历史压缩
+#### 11.4.1 ContextCompressor — TAO 循环内执行历史压缩
 
 **用途**：编排器和子代理的 TAO 循环中，压缩 scratchpad 供 PromptBuilder 构建用户 prompt，避免执行记录过长。
 
@@ -597,7 +817,7 @@ data class CompressedContext(
 
 **单行摘要格式**：`S1:tool()[obs前50字]→S2:spawn(device_control_agent)→S3:parallel(3)→...`（附带 observation 前 50 字符极简摘要，避免最早步骤信息完全丢失）
 
-#### 8.4.2 续接压缩 — 子代理续接时的前次执行记录压缩
+#### 11.4.2 续接压缩 — 子代理续接时的前次执行记录压缩
 
 **用途**：编排器续接同 skillId 的子代理时（见 3.4），将前次子代理的完整执行步骤压缩后注入新子代理的 prompt。
 
@@ -620,7 +840,7 @@ data class CompressedContext(
 - 完整层：`key="value"` 格式，参数限 200 字符，字符串值限 50 字符
 - 精简层：同上，但参数限 60 字符
 
-#### 8.4.3 两套压缩的对比
+#### 11.4.3 两套压缩的对比
 
 | 维度 | ContextCompressor | 续接压缩 |
 |------|-------------------|----------|
@@ -633,15 +853,15 @@ data class CompressedContext(
 
 ---
 
-## 九、容错机制
+## 十二、容错机制
 
-### 9.1 LLM 调用重试
+### 12.1 LLM 调用重试
 
 编排器的 LLM 调用支持自动重试：
 - 最多重试 2 次，间隔 1s
 - 全部失败后返回默认答案
 
-### 9.2 动态终止检测（TerminationDetector）
+### 12.2 动态终止检测（TerminationDetector）
 
 采用**复合行为评估**，不单纯依赖 LLM 自报置信度：
 
@@ -659,19 +879,23 @@ diversityScore  = 最近 N 步中不重复动作的比例（动作多样性）
 | `Stalled` | 连续 2 步相同动作摘要 | 检测到原地踏步 |
 | `MaxStepsReached` | 达到最大步数 | 硬性上限 |
 
-### 9.3 其他容错
+### 12.3 其他容错
 
 - LLM 调用超时 → 使用默认答案
 - Markdown 解析失败 → JSON 回退 → 自然文本 Fallback
 - 子代理超时 → 返回部分结果摘要
 - 代码围栏包裹 → `stripCodeFences()` 自动剥离
 - 并行子代理部分失败 → 标记成功/失败计数，不影响其他子代理
+- DAG 环检测 → 强制未访问节点加入最后一层，不会阻塞执行
+- DAG 依赖注入占位符未替换 → 保留原始 `{{agentId.result}}` 文本，子代理自行忽略
+- 子代理失败检测 → `FailureDetector` 自动触发 `HumanAssistManager`，安全策略过滤敏感词
+- 用户超时未响应 AskUser → 120 秒后返回超时提示，不阻塞编排循环
 
 ---
 
-## 十、回调与 UI 集成
+## 十三、回调与 UI 集成
 
-### 10.1 AgentCallback 生命周期
+### 13.1 AgentCallback 生命周期
 
 ```
 onThought()           → UI 显示思考过程
@@ -683,7 +907,7 @@ onObservation()       → UI 显示观察结果
 onFinish()            → UI 显示最终结果
 ```
 
-### 10.2 灵动岛集成
+### 13.2 灵动岛集成
 
 编排器通过 `toolExecutionCallback` 实时通知灵动岛：
 
@@ -696,7 +920,7 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
 
 ---
 
-## 十一、交互场景示例
+## 十四、交互场景示例
 
 ### 场景 1：简单闲聊
 
@@ -781,9 +1005,54 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
   → Finish
 ```
 
+### 场景 6：DAG 并行依赖执行
+
+```
+用户: "查一下北京今天的天气，然后根据天气给我设置一个穿衣提醒"
+  → Orchestrator: SpawnParallel([
+       Agent1: id=weather, skillId="info_query_agent",
+               prompt="查询北京今天天气", depends_on=[]
+       Agent2: id=reminder, skillId="reminder_agent",
+               prompt="根据 {{weather.result}} 设置穿衣提醒", depends_on=[weather]
+     ])
+  → DAG 拓扑排序：Layer 0=[weather], Layer 1=[reminder]
+  → Layer 0: weather SubAgent 执行 → "北京今天晴，25°C"
+     ↓ 注入 {{weather.result}} = "北京今天晴，25°C"
+  → Layer 1: reminder SubAgent 收到 prompt "根据 北京今天晴，25°C 设置穿衣提醒"
+     → createOneTimeReminder({dateTime: "2026-05-25T08:00", message: "今天晴25°C，穿轻薄衣物"})
+  → Orchestrator: Finish(聚合结果) [confidence: 0.95]
+```
+
+### 场景 7：AskUser 人工协助
+
+```
+用户: "帮我发一条微信消息"
+  → Orchestrator: AskUser(question="您要发送给谁？内容是什么？", options=["指定联系人", "发送到群聊"])
+  → 用户选择 "指定联系人"，输入 "妈妈，周末回家吃饭"
+  → Orchestrator 将用户回答注入 SpawnAgent prompt
+  → SubAgent: launchApp(微信) → searchContact("妈妈") → sendMessage("周末回家吃饭")
+  → Finish
+```
+
+### 场景 8：子代理卡死自动介入
+
+```
+SubAgent 执行设备操控时陷入循环：
+  Step 5: tap(x=100, y=200) → "点击成功"
+  Step 6: tap(x=100, y=200) → "点击成功" (UI 未变化)
+  Step 7: tap(x=100, y=200) → "点击成功" (UI 未变化)
+  → FailureDetector.detect() → LOOP_DETECTED
+  → HumanAssistManager.askUser(reason=LOOP_DETECTED,
+      question="检测到重复操作，是否继续？",
+      options=["换个操作", "取消任务"])
+  → 用户选择 "换个操作"，输入 "试试滑动屏幕"
+  → SubAgent 将用户建议注入后续 prompt → 执行 swipe()
+  → 继续正常执行
+```
+
 ---
 
-## 十二、关键设计原则
+## 十五、关键设计原则
 
 | 原则 | 实现 |
 |------|------|
@@ -793,8 +1062,68 @@ spawn_agent 完成 → onToolResult("spawn_agent", "结果摘要", isError)
 | **上下文富化** | 编排器自动注入时间/位置到子代理 prompt，解决跨 Skill 信息依赖 |
 | **分层设计** | 编排层做全局规划，执行层做工具调用，职责严格分离 |
 | **Markdown 优先** | 比 JSON 容错性更强，支持代码围栏剥离和多行值 |
-| **动态终止** | 复合行为评估（权重可配置，默认 LLM×0.4 + 进展×0.35 + 多样性×0.25，窗口=5）+ 原地踏步检测 |
-| **上下文压缩** | 双压缩体系：TAO 循环内三级分层压缩（ContextCompressor，含字符预算触发）+ 子代理续接工具调用压缩（无 thought，含失败模式检测） |
+| **动态终止** | 复合行为评估（权重可配置）+ 原地踏步检测 |
+| **上下文压缩** | 双压缩体系：TAO 循环三级分层 + 子代理续接工具调用压缩 |
+| **DAG 并行** | 拓扑排序分层执行，依赖注入自动替换 `{{agentId.result}}` 占位符 |
+| **人工协助** | AskUser 主动询问 + FailureDetector 自动介入，安全策略管控 |
+| **全局制动** | 音量键停止信号 + 冷却期防误触，可中断任意层级执行 |
 | **会话隔离熔断** | 按 `sessionId:toolName` 隔离熔断状态，不同会话互不干扰 |
 | **读写分离互斥** | 设备写操作串行化，读操作允许并发 |
 | **UI 标签动态化** | 灵动岛从 Skill 元数据动态获取名称，无需硬编码映射 |
+
+---
+
+## 十六、编排器系统提示词模板
+
+### 16.1 模板位置
+
+`assets/prompts/agent/orchestrator_system_template.json` — Mustache 风格变量注入模板，由 `OrchestratorPromptBuilder` 加载并填充。
+
+### 16.2 模板结构
+
+模板定义了编排器可输出的 5 种动作格式：
+
+| 动作 | 格式 | 关键字段 |
+|------|------|----------|
+| `spawn_agent` | 单个子代理委派 | `skill_id`, `prompt`, `max_steps` |
+| `spawn_parallel` | 多个并行子代理 | `### Agent N` 子段，含 `id` 和 `depends_on` |
+| `ask_user` | 向用户提问 | `question`, `options` |
+| `finish` | 返回最终答案 | `answer` |
+| `spawn_agent`（DAG 简写） | 单个带 ID 的子代理 | `id`, `depends_on`, `skill_id`, `prompt` |
+
+### 16.3 变量注入
+
+```
+{{skills_summary}}      → 各 Skill 的 capabilitySummary 汇总
+{{orchestrator_guide}}   → orchestrator_agent.md 内容
+```
+
+### 16.4 DAG 输出引导
+
+模板明确指导 LLM 如何声明依赖关系：
+
+```markdown
+### Agent 1
+id: task_a
+skill_id: <skill_id>
+prompt: Execute task A
+max_steps: 5
+
+### Agent 2
+id: task_b
+depends_on: task_a
+prompt: Based on {{task_a.result}} execute task B
+max_steps: 5
+```
+
+模板要求 LLM：
+- 每个 agent 声明唯一 `id`
+- 下游 agent 使用 `depends_on` 指定上游依赖
+- prompt 中使用 `{{agentId.result}}` 引用上游结果
+- 无依赖的 agent 不需声明 `id` 和 `depends_on`
+
+### 16.5 Confidence 跟踪
+
+模板要求 LLM 在每次 Thought 中声明 `confidence: 0.X`，用于：
+- 编排器提前终止判断（compositeConfidence ≥ 0.92）
+- 快速路径决策（confidence ≥ 0.8 → 直接 Finish）

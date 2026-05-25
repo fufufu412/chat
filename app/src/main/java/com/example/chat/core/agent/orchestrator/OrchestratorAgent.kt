@@ -9,6 +9,7 @@ import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.ReActStep
 import com.example.chat.core.agent.model.SubAgentTask
+import com.example.chat.core.agent.model.SubAgentResult
 import com.example.chat.core.agent.model.TerminateReason
 import com.example.chat.core.agent.model.TerminationDetector
 import com.example.chat.core.agent.infra.ContextCompressor
@@ -187,29 +188,43 @@ class OrchestratorAgent @Inject constructor(
                 }
 
                 is AgentAction.SpawnParallel -> {
-                    val tasks = action.agents.map { spawnAction ->
-                        SubAgentTask(
-                            prompt = enrichPromptWithContext(spawnAction.prompt, input),
-                            maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
-                            timeoutMs = config.subAgentTimeoutMs,
-                            skillId = spawnAction.skillId,
-                            sessionId = input.sessionId
+                    // DAG 分层执行：按依赖关系拓扑排序，分层并行执行
+                    val agents = action.agents
+                    val hasDAG = agents.any { it.dependsOn.isNotEmpty() }
+
+                    // 通知灵动岛：并行任务开始
+                    val parallelPrompts = agents.map { it.prompt.take(40) }
+                    toolExecutionCallback?.onToolStart("spawn_parallel", gson.toJson(mapOf(
+                        "count" to agents.size,
+                        "prompts" to parallelPrompts,
+                        "has_dag" to hasDAG
+                    )))
+
+                    val results: List<SubAgentResult>
+                    if (!hasDAG) {
+                        // 无依赖关系，保持原有全并行逻辑
+                        val tasks = agents.map { spawnAction ->
+                            SubAgentTask(
+                                prompt = enrichPromptWithContext(spawnAction.prompt, input),
+                                maxSteps = spawnAction.maxSteps.coerceAtMost(config.subAgentMaxSteps),
+                                timeoutMs = config.subAgentTimeoutMs,
+                                skillId = spawnAction.skillId,
+                                sessionId = input.sessionId
+                            )
+                        }
+                        results = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
+                    } else {
+                        // DAG 模式：拓扑排序分层执行
+                        results = executeDAGParallel(
+                            agents, input, config, stepIndex, agentCallback, toolExecutionCallback
                         )
                     }
 
-                    // 通知灵动岛：并行任务开始
-                    val parallelPrompts = action.agents.map { it.prompt.take(40) }
-                    toolExecutionCallback?.onToolStart("spawn_parallel", gson.toJson(mapOf(
-                        "count" to tasks.size,
-                        "prompts" to parallelPrompts
-                    )))
-
-                    val results = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
                     for ((index, result) in results.withIndex()) {
                         totalTokens += result.tokensUsed
                         allToolCalls.addAll(result.toolCalls)
                         // 并行子代理也写入缓存：失败保留供续接，成功清除防污染
-                        val skillId = action.agents.getOrNull(index)?.skillId
+                        val skillId = agents.getOrNull(index)?.skillId
                         if (!skillId.isNullOrEmpty()) {
                             if (!result.success && result.steps.isNotEmpty()) {
                                 subAgentStepsCache[skillId] = result.steps
@@ -233,9 +248,13 @@ class OrchestratorAgent @Inject constructor(
                         if (failCount > 0) {
                             appendLine("[并行结果] $successCount/${results.size} 成功，$failCount 失败")
                         }
+                        if (hasDAG) {
+                            appendLine("[DAG模式] 按依赖关系分层执行")
+                        }
                         results.forEachIndexed { index, result ->
                             val status = if (result.success) "成功" else "失败"
-                            appendLine("[${status} 子agent ${index + 1}] ${result.summary}")
+                            val agentId = agents.getOrNull(index)?.agentId ?: "#${index + 1}"
+                            appendLine("[${status} 子agent $agentId] ${result.summary}")
                         }
                     }.trimEnd()
 
@@ -299,6 +318,126 @@ class OrchestratorAgent @Inject constructor(
             logW("编排器被用户取消")
             AgentOutput("任务已取消", allToolCalls, steps, totalTokens)
         }
+    }
+
+    /**
+     * DAG 分层执行：对有依赖关系的 spawn_parallel 进行拓扑排序，按层并行执行。
+     *
+     * 执行流程：
+     * 1. 拓扑排序，将 agents 分为多层（同层内无依赖可并行）
+     * 2. 逐层执行：每层并行 spawn，完成后收集结果
+     * 3. 下游 agent 的 prompt 中 {{agentId.result}} 占位符被替换为上游结果
+     *
+     * 返回结果的顺序与输入 agents 的顺序一致。
+     */
+    private suspend fun executeDAGParallel(
+        agents: List<AgentAction.SpawnAgent>,
+        input: AgentInput,
+        config: AgentConfig,
+        stepIndex: Int,
+        agentCallback: AgentCallback?,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+    ): List<SubAgentResult> {
+        // 构建 ID → 索引映射
+        val idToIndex = mutableMapOf<String, Int>()
+        agents.forEachIndexed { index, agent ->
+            agent.agentId?.let { idToIndex[it] = index }
+        }
+
+        // 拓扑排序（Kahn 算法）
+        val inDegree = IntArray(agents.size)
+        val dependents = Array(agents.size) { mutableListOf<Int>() } // dependents[i] = 被 i 阻塞的节点列表
+
+        agents.forEachIndexed { index, agent ->
+            for (depId in agent.dependsOn) {
+                val depIndex = idToIndex[depId]
+                if (depIndex != null) {
+                    inDegree[index]++
+                    dependents[depIndex].add(index)
+                } else {
+                    logW("DAG 依赖 '$depId' 未找到对应 agent，忽略")
+                }
+            }
+        }
+
+        // 分层
+        val layers = mutableListOf<List<Int>>()
+        val ready = mutableListOf<Int>()
+        for (i in agents.indices) {
+            if (inDegree[i] == 0) ready.add(i)
+        }
+
+        val visited = mutableSetOf<Int>()
+        while (ready.isNotEmpty()) {
+            val layer = ready.toList()
+            layers.add(layer)
+            ready.clear()
+            visited.addAll(layer)
+
+            for (nodeIndex in layer) {
+                for (dep in dependents[nodeIndex]) {
+                    inDegree[dep]--
+                    if (inDegree[dep] == 0) ready.add(dep)
+                }
+            }
+        }
+
+        // 检测循环依赖
+        if (visited.size < agents.size) {
+            val unvisited = agents.indices.filter { it !in visited }
+            logW("DAG 检测到循环依赖，涉及节点: ${unvisited.map { agents[it].agentId ?: "#$it" }}")
+            // 将循环节点放入最后一层强制执行
+            layers.add(unvisited)
+        }
+
+        logI("DAG 分层结果: ${layers.size} 层, 分布: ${layers.map { it.size }}")
+
+        // 逐层执行，收集结果
+        val resultArray = arrayOfNulls<SubAgentResult>(agents.size)
+        val resultMap = mutableMapOf<String, String>() // agentId → result summary
+
+        for ((layerIndex, layer) in layers.withIndex()) {
+            logI("DAG 执行第 ${layerIndex + 1}/${layers.size} 层, 包含 ${layer.size} 个 agent")
+
+            val tasks = layer.map { agentIndex ->
+                val agent = agents[agentIndex]
+                // 替换 prompt 中的依赖占位符
+                var prompt = agent.prompt
+                for (depId in agent.dependsOn) {
+                    val depResult = resultMap[depId] ?: ""
+                    prompt = prompt.replace("{{${depId}.result}}", depResult)
+                    // 兼容无 .result 后缀的写法
+                    prompt = prompt.replace("{{${depId}}}", depResult)
+                }
+
+                SubAgentTask(
+                    prompt = enrichPromptWithContext(prompt, input),
+                    maxSteps = agent.maxSteps.coerceAtMost(config.subAgentMaxSteps),
+                    timeoutMs = config.subAgentTimeoutMs,
+                    skillId = agent.skillId,
+                    sessionId = input.sessionId
+                )
+            }
+
+            val layerResults = spawner.spawnParallel(tasks, stepIndex, agentCallback, toolExecutionCallback)
+
+            // 收集本层结果
+            for ((i, agentIndex) in layer.withIndex()) {
+                val result = layerResults.getOrNull(i) ?: SubAgentResult(
+                    summary = "子 agent 结果缺失", success = false
+                )
+                resultArray[agentIndex] = result
+
+                // 存入 resultMap 供下游使用
+                val agentId = agents[agentIndex].agentId
+                if (agentId != null) {
+                    resultMap[agentId] = result.summary
+                }
+            }
+        }
+
+        // 按原始顺序返回
+        return resultArray.map { it ?: SubAgentResult(summary = "未执行", success = false) }
     }
 
     /**

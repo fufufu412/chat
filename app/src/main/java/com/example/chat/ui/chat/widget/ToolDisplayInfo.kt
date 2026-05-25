@@ -60,7 +60,10 @@ object ToolDisplayInfo {
             }
             "spawn_parallel" -> {
                 val count = extractJsonField(arguments, "count")
-                if (count != null) "并行 ${count} 个子任务" else getTitle(toolName)
+                val hasDAG = extractJsonField(arguments, "has_dag") == "true"
+                if (count != null) {
+                    if (hasDAG) "依赖编排 ${count} 个子任务" else "并行 ${count} 个子任务"
+                } else getTitle(toolName)
             }
             else -> getTitle(toolName)
         }
@@ -82,7 +85,10 @@ object ToolDisplayInfo {
             }
             "spawn_parallel" -> {
                 val count = extractJsonField(arguments, "count")
-                if (count != null) "▸ 并行执行 ${count} 个子任务" else ""
+                val hasDAG = extractJsonField(arguments, "has_dag") == "true"
+                if (count != null) {
+                    if (hasDAG) "▸ 依赖编排 ${count} 个子任务" else "▸ 并行执行 ${count} 个子任务"
+                } else ""
             }
             else -> ""
         }
@@ -158,15 +164,15 @@ object ToolDisplayInfo {
      */
     private fun extractJsonField(json: String, field: String): String? {
         return try {
-            // 匹配 "field":"value" 或 "field":number
+            // 匹配 "field":"value"
             val pattern = Regex(""""$field"\s*:\s*"([^"]*?)"""")
             val match = pattern.find(json)
             if (match != null) {
                 match.groupValues[1]
             } else {
-                // 尝试匹配数字值
-                val numPattern = Regex(""""$field"\s*:\s*(\d+)""")
-                numPattern.find(json)?.groupValues?.get(1)
+                // 尝试匹配数字值或布尔值
+                val literalPattern = Regex(""""$field"\s*:\s*(\w+)""")
+                literalPattern.find(json)?.groupValues?.get(1)
             }
         } catch (e: Exception) {
             null

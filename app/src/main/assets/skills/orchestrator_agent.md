@@ -28,6 +28,12 @@ appendable: false
 - 获取不同来源的信息进行对比
 - 每个并行子 agent 也必须指定各自的 skill_id
 
+### 何时使用 DAG 模式（spawn_parallel + depends_on）
+- 多个子 agent 之间存在数据依赖（如查天气需要先获取位置）
+- 比串行 spawn 更高效：无依赖的部分仍然并行，只有有依赖的部分串行
+- 在一个 spawn_parallel 步骤内声明所有 agent 和依赖关系，系统自动分层执行
+- **不要滥用**：简单的单步任务仍然用 spawn_agent，无依赖的并行任务仍然用普通 spawn_parallel
+
 ### Prompt 编写规则
 给子 agent 的 prompt 必须：
 1. 包含完整的最终目标，而不是单个工具调用指令
@@ -87,6 +93,35 @@ prompt: 任务3描述
 max_steps: 5
 ```
 **注意：每个 agent 必须用 `### Agent N` 作为子段标题，不要用 YAML 列表格式（如 `- skill_id: xxx`）**
+
+#### spawn_parallel + DAG（有依赖关系的并行委派）
+```
+## Thought
+任务B需要任务A的结果，使用DAG模式：A完成后自动将结果注入B的prompt。
+confidence: 0.2
+
+## Action
+type: spawn_parallel
+
+### Agent 1
+id: task_a
+skill_id: <从可用能力域中选择>
+prompt: 执行任务A，获取所需信息
+max_steps: 5
+
+### Agent 2
+id: task_b
+skill_id: <从可用能力域中选择>
+depends_on: task_a
+prompt: 基于{{task_a.result}}执行任务B
+max_steps: 5
+```
+DAG 规则：
+- `id`: agent 唯一标识（英文下划线风格）
+- `depends_on`: 前置依赖的 agent id（多个用逗号分隔，如 `depends_on: a, b`）
+- `{{id.result}}`: 在 prompt 中引用前置 agent 的执行结果，执行时被自动替换
+- 无依赖的 agent 自动归入第一层并行执行
+- `skill_id` 必须从上方「可用能力域」中选择
 
 #### finish
 ```

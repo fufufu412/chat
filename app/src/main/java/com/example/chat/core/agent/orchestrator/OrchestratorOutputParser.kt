@@ -69,10 +69,16 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             "spawn_parallel" -> {
                 val subSections = MarkdownActionParser.parseSubSections(actionSection)
                 val agents = subSections.map { sub ->
+                    val dependsOnRaw = sub["depends_on"]?.trim() ?: ""
+                    val dependsOn = if (dependsOnRaw.isNotEmpty()) {
+                        dependsOnRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    } else emptyList()
                     AgentAction.SpawnAgent(
                         prompt = sub["prompt"] ?: "",
                         maxSteps = sub["max_steps"]?.toIntOrNull() ?: 10,
-                        skillId = sub["skill_id"]
+                        skillId = sub["skill_id"],
+                        agentId = sub["id"]?.trim(),
+                        dependsOn = dependsOn
                     )
                 }
                 AgentAction.SpawnParallel(agents)
@@ -186,10 +192,14 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 val agentsArray = actionObj.getAsJsonArray("agents")
                 val agents = agentsArray?.map { elem ->
                     val obj = elem.asJsonObject
+                    val dependsOnArr = obj.getAsJsonArray("depends_on")
+                    val dependsOn = dependsOnArr?.map { it.asString } ?: emptyList()
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         maxSteps = obj.get("max_steps")?.asInt ?: 10,
-                        skillId = obj.get("skill_id")?.asString
+                        skillId = obj.get("skill_id")?.asString,
+                        agentId = obj.get("id")?.asString,
+                        dependsOn = dependsOn
                     )
                 } ?: emptyList()
                 AgentAction.SpawnParallel(agents)
@@ -247,10 +257,14 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     ?: params?.getAsJsonArray("agents")
                 val agents = agentsArray?.map { elem ->
                     val obj = elem.asJsonObject
+                    val dependsOnArr = try { obj.getAsJsonArray("depends_on") } catch (_: Exception) { null }
+                    val dependsOn = dependsOnArr?.map { it.asString } ?: emptyList()
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
                         maxSteps = obj.get("max_steps")?.asInt ?: 10,
-                        skillId = obj.get("skill_id")?.asString
+                        skillId = obj.get("skill_id")?.asString,
+                        agentId = obj.get("id")?.asString,
+                        dependsOn = dependsOn
                     )
                 } ?: emptyList()
                 AgentAction.SpawnParallel(agents)

@@ -17,7 +17,8 @@ object MarkdownActionParser {
     private val KNOWN_KEYS = setOf(
         "type", "prompt", "max_steps",
         "tool", "args", "answer",
-        "skill_id", "confidence"
+        "skill_id", "confidence",
+        "id", "depends_on"
     )
 
     private val KEY_PATTERN = Regex("^(${KNOWN_KEYS.joinToString("|")}):\\s*(.*)", RegexOption.IGNORE_CASE)
@@ -45,8 +46,8 @@ object MarkdownActionParser {
     fun extractSections(content: String): Pair<String, String?> {
         val cleaned = stripCodeFences(content)
 
-        // 用正则分割 ## 头部
-        val sectionPattern = Regex("(?:^|\\n)##\\s*", RegexOption.MULTILINE)
+        // 用正则分割 ## 头部（负前瞻排除 ### 子段，避免 ### Agent N 被误切割）
+        val sectionPattern = Regex("(?:^|\\n)##(?!#)\\s*", RegexOption.MULTILINE)
         val parts = sectionPattern.split(cleaned)
 
         var thought = ""
