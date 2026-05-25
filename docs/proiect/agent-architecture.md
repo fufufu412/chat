@@ -17,6 +17,25 @@ OrchestratorAgent（主编排器）
     └─→ Finish                      → 返回最终答案
 ```
 
+### 消息处理路径（统一 Agent 路径）
+
+所有用户消息均通过统一的 Agent 路径处理，不存在独立的意图识别层：
+
+```
+用户消息
+    ↓
+ReActChatCoordinator.processUserMessage()
+    ├─ MessagePreprocessor.preprocess()    ← 情感分析 + KG 记忆（可选）
+    ├─ OrchestratorAgent.run()             ← 统一 Agent 路径
+    └─ AgentSummarizer.summarize()         ← 角色风格润色
+```
+
+`MessagePreprocessor` 承接原有的情感/KG 预处理逻辑（从旧 `ChatIntentProcessor` 迁移），不做意图识别，仅负责：
+- 情感分析（`EmotionAnalyzer`）
+- 知识图谱记忆写入（`ContextManager.rememberWithKG()`）
+
+图片生成、设备操控、提醒等能力均通过 Skill 驱动，编排器根据用户请求自动路由到对应 Skill。
+
 ### 核心设计理念
 
 | 理念 | 说明 |
@@ -382,6 +401,7 @@ toolNames: [launchApp, captureScreen, getUITree, analyzeScreenshot, tap, longPre
 | `app_manage_agent.md` | `app_manage_agent` | local | 应用管理 |
 | `reminder_agent.md` | `reminder_agent` | local | 提醒与定时任务 |
 | `info_query_agent.md` | `info_query_agent` | local | 信息获取 |
+| `image_generate_agent.md` | `image_generate_agent` | local | 图片生成（文生图 + 图生图） |
 
 **动态 Skill（McpSkillGenerator 运行时生成）：**
 
