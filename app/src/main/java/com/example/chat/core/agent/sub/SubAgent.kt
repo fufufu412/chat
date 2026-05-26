@@ -25,6 +25,7 @@ import java.util.UUID
 class SubAgent(
     private val task: SubAgentTask,
     private val planner: SubAgentPlanner,
+    private val planGenerator: SubAgentPlanGenerator,
     private val toolExecutor: ToolExecutor,
     private val toolRegistry: ToolRegistry,
     private val contextCompressor: ContextCompressor,
@@ -35,53 +36,75 @@ class SubAgent(
 ) {
     companion object {
         private const val TAG = "SubAgent"
+        /** 连续失败触发 Replan 的阈值 */
+        private const val REPLAN_FAILURE_THRESHOLD = 2
     }
 
     suspend fun run(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null
     ): SubAgentResult = withContext(Dispatchers.IO) {
-        // 从全量工具池取工具，由 SubAgentPromptBuilder 根据 skill 的 toolNames 过滤
         val tools = toolRegistry.getAllToolDefinitions()
-        // 状态上下文由 SubAgentPromptBuilder 根据 skill 是否需要设备操控工具来决定注入
         val statusContext = toolRegistry.getLocalStatusContext()
 
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0
         val scratchpad = mutableListOf<ReActStep>()
-
-        // 跟踪已重试的工具
         val retriedTools = mutableSetOf<String>()
-
-        // UI 状态签名：用于检测交替操作但界面无变化的死循环
         val stateSignatures = mutableListOf<FailureDetector.StateSignature>()
 
-        for (stepIndex in 1..task.maxSteps) {
-            // 取消检查：用户点击停止时快速退出
-            ensureActive()
+        // 决定执行模式：Plan-Execute 或纯 ReAct
+        val usePlanMode = task.maxSteps >= SubAgentPlanGenerator.PLAN_MODE_THRESHOLD
+        val memory = WorkingMemory()
 
+        if (usePlanMode) {
+            // Phase 1: 生成计划（消耗 1 步配额）
+            val plan = planGenerator.generatePlan(task, tools)
+            if (plan.isNotEmpty()) {
+                memory.plan.addAll(plan)
+                memory.stateSummary = "计划已生成，共 ${plan.size} 步"
+                totalTokens += 200 // 估算 plan 生成的 token 消耗
+                Log.d(TAG, "Plan-Execute 模式启动，计划 ${plan.size} 步")
+            } else {
+                Log.d(TAG, "计划生成失败，回退到纯 ReAct 模式")
+            }
+        }
+
+        // Phase 2: 执行循环
+        for (stepIndex in 1..task.maxSteps) {
+            ensureActive()
             val stepStart = System.currentTimeMillis()
 
-            // 0. 上下文压缩
+            // 上下文压缩
             val compressedContext = contextCompressor.compress(scratchpad)
 
-            // 1. Plan（使用压缩后的上下文）
-            val planResult = planner.plan(task, tools, compressedContext, stepIndex, statusContext)
+            // 确定当前 PlanStep（Plan-Execute 模式）
+            val currentPlanStep = if (memory.plan.isNotEmpty()) {
+                memory.nextPendingStep()?.also { it.status = PlanStepStatus.IN_PROGRESS }
+            } else null
+
+            // 规划：根据模式选择 prompt 构建方式
+            val planResult = if (memory.plan.isNotEmpty() && currentPlanStep != null) {
+                planner.planWithMemory(
+                    task, tools, compressedContext, stepIndex,
+                    memory, currentPlanStep, statusContext
+                )
+            } else {
+                planner.plan(task, tools, compressedContext, stepIndex, statusContext)
+            }
             totalTokens += planResult.tokensUsed
             callback?.onSubAgentProgress(parentStepIndex, stepIndex, planResult.thought)
 
             val action = planResult.action
 
-            // 2. Finish
+            // Finish 处理
             if (action is AgentAction.Finish) {
-                val answer = action.answer
                 val step = ReActStep(stepIndex, planResult.thought, action, null,
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
-
                 return@withContext SubAgentResult(
-                    summary = answer,
+                    summary = action.answer,
                     toolCalls = allToolCalls,
                     steps = steps,
                     tokensUsed = totalTokens,
@@ -90,106 +113,33 @@ class SubAgent(
                 )
             }
 
-            // 3. Execute tool_call
+            // ToolCall 执行
             if (action is AgentAction.ToolCall) {
-                // 拦截参数解析错误：避免用错误参数真正调用工具
-                val argsError = action.args[ArgsJsonParser.ARGS_PARSE_ERROR_KEY] as? String
-                if (argsError != null) {
-                    Log.w(TAG, "参数解析错误，跳过工具调用: ${action.tool}, $argsError")
-                    // 给 LLM 简洁的正确示例，不回显原始错误内容（避免自我否定循环）
-                    val errorObs = "参数格式不正确，请直接用以下格式重试：\n" +
-                        "## Action\n" +
-                        "type: tool_call\n" +
-                        "tool: ${action.tool}\n" +
-                        "args: {\"参数名\": 值}"
-                    toolExecutionCallback?.onToolStart(action.tool, "{}")
-                    toolExecutionCallback?.onToolResult(action.tool, errorObs, true)
-                    val step = ReActStep(stepIndex, planResult.thought, action, errorObs,
-                        System.currentTimeMillis() - stepStart)
-                    steps.add(step)
-                    scratchpad.add(step)
-                    continue
+                val observation = executeToolCall(
+                    action, task, planResult, stepIndex, stepStart,
+                    steps, scratchpad, allToolCalls, retriedTools,
+                    stateSignatures, callback, parentStepIndex
+                )
+
+                // Phase 3: Reflect — 更新 WorkingMemory
+                if (currentPlanStep != null && observation != null) {
+                    reflectOnStep(currentPlanStep, action, observation, memory)
                 }
 
-                callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
-                toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
-
-                val timeoutMs = toolExecutor.getTimeoutMs(action.tool)
-                val toolResult = withTimeoutOrNull(timeoutMs) {
-                    toolExecutor.execute(action.tool, action.args, task.sessionId)
-                }
-                val observation: String
-                val isError: Boolean
-                if (toolResult != null) {
-                    observation = toolResult.text
-                    isError = toolResult.isError
-                    allToolCalls.add(ResponseToolCall(
-                        id = UUID.randomUUID().toString(),
-                        name = action.tool,
-                        arguments = gson.toJson(action.args),
-                        result = observation,
-                        isSuccess = !isError
-                    ))
-                    toolExecutionCallback?.onToolResult(action.tool, observation, isError)
-                } else {
-                    observation = "错误: 工具执行超时"
-                    isError = true
-                    toolExecutionCallback?.onToolResult(action.tool, observation, true)
-                }
-
-                // 4. Review
-                val decision = reviewToolCall(action, observation, isError, retriedTools)
-
-                when (decision) {
-                    is ReviewDecision.Continue -> {
-                        Log.d(TAG, "SubAgent Observation: ${observation.take(200)}")
-                        val step = ReActStep(stepIndex, planResult.thought, action, observation,
-                            System.currentTimeMillis() - stepStart)
-                        steps.add(step)
-                        scratchpad.add(step)
-                    }
-                    is ReviewDecision.Retry -> {
-                        Log.d(TAG, "SubAgent Retry: ${decision.reason}")
-                        toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
-                        val retryResult = withTimeoutOrNull(timeoutMs) {
-                            toolExecutor.execute(action.tool, action.args, task.sessionId)
-                        }
-                        val retryObservation: String
-                        if (retryResult != null) {
-                            retryObservation = retryResult.text
-                            allToolCalls.add(ResponseToolCall(
-                                id = UUID.randomUUID().toString(),
-                                name = action.tool,
-                                arguments = gson.toJson(action.args),
-                                result = retryObservation,
-                                isSuccess = !retryResult.isError
-                            ))
-                            toolExecutionCallback?.onToolResult(action.tool, retryObservation, retryResult.isError)
-                        } else {
-                            retryObservation = "错误: 工具执行超时"
-                            toolExecutionCallback?.onToolResult(action.tool, retryObservation, true)
-                        }
-                        val step = ReActStep(stepIndex, planResult.thought, action, retryObservation,
-                            System.currentTimeMillis() - stepStart)
-                        steps.add(step)
-                        scratchpad.add(step)
-                    }
-                    is ReviewDecision.Replan -> {
-                        Log.d(TAG, "SubAgent Replan: ${decision.feedback}")
-                        val step = ReActStep(stepIndex, planResult.thought, action,
-                            "${observation}\n[审查反馈] ${decision.feedback}",
-                            System.currentTimeMillis() - stepStart)
-                        steps.add(step)
-                        scratchpad.add(step)
+                // Replan 检查
+                if (memory.plan.isNotEmpty() && memory.consecutiveFailures() >= REPLAN_FAILURE_THRESHOLD) {
+                    Log.d(TAG, "连续失败 ${memory.consecutiveFailures()} 次，触发 Replan")
+                    val newPlan = planGenerator.replan(task, tools, memory)
+                    if (newPlan.isNotEmpty()) {
+                        memory.plan.removeAll { it.status == PlanStepStatus.PENDING }
+                        memory.plan.addAll(newPlan)
+                        memory.stateSummary = "已重新规划，新增 ${newPlan.size} 步"
+                        totalTokens += 200
                     }
                 }
-
-                // 收集状态签名（用于 UI 状态循环检测）
-                val finalObs = steps.last().observation
-                stateSignatures.add(FailureDetector.extractSignature(finalObs))
             }
 
-            // 5. 失败检测：检测循环/Token溢出，触发人工协助
+            // 失败检测
             val detection = FailureDetector.detect(steps, totalTokens, stateSignatures, tokenOverflowAskEnabled)
             if (detection.detected && detection.reason != null) {
                 Log.w(TAG, "失败检测触发: ${detection.reason}, ${detection.message}")
@@ -199,14 +149,24 @@ class SubAgent(
                     question = detection.message
                 )
                 if (userInput != null) {
-                    val assistStep = ReActStep(
-                        stepIndex, "用户协助介入", null,
-                        "[用户协助] $userInput",
-                        0
-                    )
+                    val assistStep = ReActStep(stepIndex, "用户协助介入", null, "[用户协助] $userInput", 0)
                     scratchpad.add(assistStep)
                     steps.add(assistStep)
                 }
+            }
+
+            // Plan-Execute 模式：所有步骤完成则提前结束
+            if (memory.allStepsCompleted()) {
+                Log.d(TAG, "所有计划步骤已完成")
+                val summary = buildPlanSummary(memory)
+                return@withContext SubAgentResult(
+                    summary = summary,
+                    toolCalls = allToolCalls,
+                    steps = steps,
+                    tokensUsed = totalTokens,
+                    success = true,
+                    agentIndex = agentIndex
+                )
             }
         }
 
@@ -222,6 +182,143 @@ class SubAgent(
         )
     }
 
+    /**
+     * 执行单个 ToolCall 并返回 observation（用于 Reflect）
+     */
+    private suspend fun executeToolCall(
+        action: AgentAction.ToolCall,
+        task: SubAgentTask,
+        planResult: com.example.chat.core.agent.model.action.PlanResult,
+        stepIndex: Int,
+        stepStart: Long,
+        steps: MutableList<ReActStep>,
+        scratchpad: MutableList<ReActStep>,
+        allToolCalls: MutableList<ResponseToolCall>,
+        retriedTools: MutableSet<String>,
+        stateSignatures: MutableList<FailureDetector.StateSignature>,
+        callback: AgentCallback?,
+        parentStepIndex: Int
+    ): String? {
+        // 拦截参数解析错误
+        val argsError = action.args[ArgsJsonParser.ARGS_PARSE_ERROR_KEY] as? String
+        if (argsError != null) {
+            Log.w(TAG, "参数解析错误，跳过工具调用: ${action.tool}")
+            val errorObs = "参数格式不正确，请直接用以下格式重试：\n" +
+                "## Action\ntype: tool_call\ntool: ${action.tool}\nargs: {\"参数名\": 值}"
+            toolExecutionCallback?.onToolStart(action.tool, "{}")
+            toolExecutionCallback?.onToolResult(action.tool, errorObs, true)
+            val step = ReActStep(stepIndex, planResult.thought, action, errorObs,
+                System.currentTimeMillis() - stepStart)
+            steps.add(step)
+            scratchpad.add(step)
+            return errorObs
+        }
+
+        callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
+        toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
+
+        val timeoutMs = toolExecutor.getTimeoutMs(action.tool)
+        val toolResult = withTimeoutOrNull(timeoutMs) {
+            toolExecutor.execute(action.tool, action.args, task.sessionId)
+        }
+        val observation: String
+        val isError: Boolean
+        if (toolResult != null) {
+            observation = toolResult.text
+            isError = toolResult.isError
+            allToolCalls.add(ResponseToolCall(
+                id = UUID.randomUUID().toString(),
+                name = action.tool,
+                arguments = gson.toJson(action.args),
+                result = observation,
+                isSuccess = !isError
+            ))
+            toolExecutionCallback?.onToolResult(action.tool, observation, isError)
+        } else {
+            observation = "错误: 工具执行超时"
+            isError = true
+            toolExecutionCallback?.onToolResult(action.tool, observation, true)
+        }
+
+        // Review
+        val decision = reviewToolCall(action, observation, isError, retriedTools)
+        when (decision) {
+            is ReviewDecision.Continue -> {
+                val step = ReActStep(stepIndex, planResult.thought, action, observation,
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+                scratchpad.add(step)
+            }
+            is ReviewDecision.Retry -> {
+                toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
+                val retryResult = withTimeoutOrNull(timeoutMs) {
+                    toolExecutor.execute(action.tool, action.args, task.sessionId)
+                }
+                val retryObs = retryResult?.text ?: "错误: 工具执行超时"
+                if (retryResult != null) {
+                    allToolCalls.add(ResponseToolCall(
+                        id = UUID.randomUUID().toString(),
+                        name = action.tool,
+                        arguments = gson.toJson(action.args),
+                        result = retryObs,
+                        isSuccess = !retryResult.isError
+                    ))
+                    toolExecutionCallback?.onToolResult(action.tool, retryObs, retryResult.isError)
+                } else {
+                    toolExecutionCallback?.onToolResult(action.tool, retryObs, true)
+                }
+                val step = ReActStep(stepIndex, planResult.thought, action, retryObs,
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+                scratchpad.add(step)
+            }
+            is ReviewDecision.Replan -> {
+                val step = ReActStep(stepIndex, planResult.thought, action,
+                    "${observation}\n[审查反馈] ${decision.feedback}",
+                    System.currentTimeMillis() - stepStart)
+                steps.add(step)
+                scratchpad.add(step)
+            }
+        }
+
+        // 收集状态签名
+        stateSignatures.add(FailureDetector.extractSignature(steps.last().observation))
+        return steps.last().observation
+    }
+
+    /**
+     * Reflect 阶段：根据工具执行结果更新 WorkingMemory
+     */
+    private fun reflectOnStep(
+        planStep: PlanStep,
+        action: AgentAction.ToolCall,
+        observation: String,
+        memory: WorkingMemory
+    ) {
+        val isError = observation.startsWith("错误:") || observation.startsWith("错误：")
+                || observation.contains("[审查反馈]")
+
+        if (isError) {
+            planStep.status = PlanStepStatus.FAILED
+            planStep.result = "失败: ${observation.take(100)}"
+            memory.failedAttempts.add(FailedAttempt(
+                stepId = planStep.id,
+                tool = action.tool,
+                reason = observation.take(200)
+            ))
+        } else {
+            planStep.status = PlanStepStatus.COMPLETED
+            planStep.result = observation.take(150)
+            // 将关键结果存入 findings
+            memory.addFinding(planStep.id, observation.take(200))
+        }
+
+        // 更新状态摘要
+        val completed = memory.plan.count { it.status == PlanStepStatus.COMPLETED }
+        val total = memory.plan.size
+        memory.stateSummary = "进度 $completed/$total，当前完成: ${planStep.description}"
+    }
+
     private fun reviewToolCall(
         action: AgentAction.ToolCall,
         observation: String,
@@ -230,7 +327,6 @@ class SubAgent(
     ): ReviewDecision {
         val toolKey = "sub:${action.tool}"
 
-        // 优先使用结构化 isError 字段，再用文本匹配兜底
         val hasError = isError ||
             observation.startsWith("错误:") || observation.startsWith("错误：")
 
@@ -242,11 +338,9 @@ class SubAgent(
                 ReviewDecision.Replan("工具执行失败: $observation")
             }
         }
-        // 空结果检查：仅 isBlank 判定，不使用长度阈值（避免误判合法短回复如"成功"）
         if (observation.isBlank()) {
             return ReviewDecision.Replan("工具返回空结果，请换用其他方式")
         }
-        // 中英文双语匹配：授权 / 超时
         val obsLower = observation.lowercase()
         if (observation.contains("需要授权") || obsLower.contains("unauthorized") ||
             obsLower.contains("forbidden") || obsLower.contains("403")) {
@@ -257,6 +351,14 @@ class SubAgent(
             return ReviewDecision.Replan("工具执行超时，请简化请求或换用其他方式")
         }
         return ReviewDecision.Continue
+    }
+
+    private fun buildPlanSummary(memory: WorkingMemory): String {
+        val sb = StringBuilder()
+        for (step in memory.plan.filter { it.status == PlanStepStatus.COMPLETED }) {
+            sb.appendLine("- ${step.description}: ${step.result?.take(100) ?: "完成"}")
+        }
+        return sb.toString().ifBlank { "任务已完成" }
     }
 
     private fun buildPartialSummary(steps: List<ReActStep>, lastThought: String): String {

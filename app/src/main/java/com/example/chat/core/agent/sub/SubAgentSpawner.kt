@@ -45,10 +45,12 @@ class SubAgentSpawner @Inject constructor(
         val outputParser = SubAgentOutputParser(gson)
         val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader)
         val planner = SubAgentPlanner(promptBuilder, llmCaller, outputParser)
+        val planGenerator = SubAgentPlanGenerator(llmCaller, gson)
 
         val subAgent = SubAgent(
             task = task,
             planner = planner,
+            planGenerator = planGenerator,
             toolExecutor = toolExecutor,
             toolRegistry = toolRegistry,
             contextCompressor = contextCompressor,
@@ -84,10 +86,12 @@ class SubAgentSpawner @Inject constructor(
                     val outputParser = SubAgentOutputParser(gson)
                     val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader)
                     val planner = SubAgentPlanner(promptBuilder, llmCaller, outputParser)
+                    val planGenerator = SubAgentPlanGenerator(llmCaller, gson)
 
                     val subAgent = SubAgent(
                         task = task,
                         planner = planner,
+                        planGenerator = planGenerator,
                         toolExecutor = toolExecutor,
                         toolRegistry = toolRegistry,
                         contextCompressor = contextCompressor,

@@ -193,6 +193,86 @@ args: $exampleArgs""".trimStart())
         return metadata.triggerKeywords.any { prompt.contains(it, ignoreCase = true) }
     }
 
+    /**
+     * Plan-Execute 模式：构建带 WorkingMemory 的 user prompt
+     * 聚焦于当前正在执行的 PlanStep，注入工作记忆上下文
+     */
+    fun buildExecuteUserPrompt(
+        compressedContext: CompressedContext,
+        stepIndex: Int,
+        memory: WorkingMemory,
+        currentPlanStep: PlanStep?
+    ): String {
+        val sb = StringBuilder()
+
+        // 注入工作记忆
+        sb.appendLine(memory.formatForPrompt())
+        sb.appendLine()
+
+        // 当前聚焦步骤
+        if (currentPlanStep != null) {
+            sb.appendLine("## 当前执行步骤")
+            sb.appendLine("**${currentPlanStep.id}**: ${currentPlanStep.description}")
+            if (currentPlanStep.toolsHint.isNotEmpty()) {
+                sb.appendLine("建议工具: ${currentPlanStep.toolsHint.joinToString(", ")}")
+            }
+            sb.appendLine()
+        }
+
+        // 复用已有的步骤历史渲染逻辑
+        val historyPart = buildStepHistory(compressedContext)
+        if (historyPart.isNotBlank()) {
+            sb.append(historyPart)
+        }
+
+        sb.appendLine("请输出第 $stepIndex 步：")
+        return sb.toString()
+    }
+
+    /** 提取步骤历史渲染为独立方法，供两种模式复用 */
+    private fun buildStepHistory(compressedContext: CompressedContext): String {
+        val sb = StringBuilder()
+        val hasSteps = compressedContext.summaryLine != null
+                || compressedContext.condensedSteps.isNotEmpty()
+                || compressedContext.recentSteps.isNotEmpty()
+
+        if (!hasSteps) return ""
+
+        sb.appendLine("## 已执行的步骤")
+        compressedContext.summaryLine?.let {
+            sb.appendLine("[早期摘要] $it")
+            sb.appendLine()
+        }
+        for (step in compressedContext.condensedSteps) {
+            appendStepToPrompt(sb, step, false)
+        }
+        for (step in compressedContext.recentSteps) {
+            appendStepToPrompt(sb, step, true)
+        }
+        return sb.toString()
+    }
+
+    private fun appendStepToPrompt(sb: StringBuilder, step: ReActStep, full: Boolean) {
+        sb.appendLine("### Step ${step.index}")
+        sb.appendLine("## Thought")
+        sb.appendLine(step.thought)
+        if (step.action is AgentAction.ToolCall) {
+            sb.appendLine("## Action")
+            sb.appendLine("type: tool_call")
+            sb.appendLine("tool: ${step.action.tool}")
+            sb.appendLine("args: ${step.action.args}")
+        } else if (step.action is AgentAction.Finish) {
+            sb.appendLine("## Action")
+            sb.appendLine("type: finish")
+            sb.appendLine("answer: ${step.action.answer}")
+        }
+        if (step.observation != null) {
+            val obs = if (full) step.observation.take(MAX_OBSERVATION_LENGTH) else step.observation
+            sb.appendLine("Observation: $obs")
+        }
+        sb.appendLine()
+    }
+
     fun buildUserPrompt(
         compressedContext: CompressedContext,
         stepIndex: Int
