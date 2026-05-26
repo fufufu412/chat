@@ -24,16 +24,42 @@ class DefaultLLMConnector @Inject constructor(
         private const val TAG = "LLMConnector"
     }
 
-    private val client = SharedHttpClient.instance
+    private val client = SharedHttpClient.client
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
+        val maxRetries = 2
+        var lastException: Exception? = null
+
+        for (attempt in 1..maxRetries) {
+            val result = doComplete(request)
+            if (result.isSuccess) return result
+
+            val exception = result.exceptionOrNull() as? Exception ?: Exception(result.exceptionOrNull()?.message ?: "Unknown error")
+            lastException = exception
+
+            // 仅对超时和连接失败重试
+            val isRetryable = exception is java.net.SocketTimeoutException ||
+                    exception is java.net.ConnectException ||
+                    exception is okhttp3.internal.http2.StreamResetException ||
+                    (exception.message?.contains("timeout", ignoreCase = true) == true) ||
+                    (exception.message?.contains("connection", ignoreCase = true) == true)
+
+            if (!isRetryable || attempt >= maxRetries) break
+
+            android.util.Log.w(TAG, "请求失败，${500L}ms 后重试 (attempt $attempt/$maxRetries): ${exception.message}")
+            kotlinx.coroutines.delay(500)
+        }
+
+        return Result.failure(lastException ?: Exception("Unknown error"))
+    }
+
+    private suspend fun doComplete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return withContext(Dispatchers.IO) {
             try {
                 android.util.Log.d(TAG, "========== complete START ==========")
                 android.util.Log.d(TAG, "URL: ${request.url}")
                 android.util.Log.d(TAG, "Model: ${request.model}, messages: ${request.messages.size}, temperature: ${request.temperature}")
 
-                // Log tools being sent
                 if (!request.tools.isNullOrEmpty()) {
                     android.util.Log.d(TAG, "Tools (${request.tools.size}):")
                     request.tools.forEachIndexed { index, tool ->

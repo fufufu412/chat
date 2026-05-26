@@ -53,6 +53,9 @@ class PromptRuntime @Inject constructor(
         const val SCHEDULER_AI_DAILY_GENERATE = "scheduler_ai_daily_generate" // AI每日行程生成
         const val SCHEDULER_SELFIE_PROMPT = "scheduler_selfie_prompt"       // 自拍照片生成
 
+        // SubAgent 模板 ID
+        const val SUBAGENT_SYSTEM = "subagent_system"
+
         // 静态子模板（不依赖动态变量，可跨会话缓存）
         val STATIC_TEMPLATES = setOf(
             CHAT_STYLE_GUIDANCE,

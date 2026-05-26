@@ -24,6 +24,8 @@ class ToolExecutor @Inject constructor(
         const val DEFAULT_TIMEOUT_MS = 30_000L
         private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot", "askUser", "generateImage", "enhanceImagePrompt")
         private const val LONG_TIMEOUT_MS = 120_000L
+        /** 设备写操作后等待 UI 稳定的延迟时间 */
+        private const val DEVICE_ACTION_DELAY_MS = 800L
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
         private val EMOJI_REGEX = Regex(
@@ -126,6 +128,11 @@ class ToolExecutor @Inject constructor(
             executeLocal(toolName, args)
         } else {
             executeMcp(toolName, args)
+        }
+
+        // 设备写操作执行后等待 UI 稳定，避免连续操作导致误触
+        if (toolName in deviceWriteTools && !result.isError) {
+            kotlinx.coroutines.delay(DEVICE_ACTION_DELAY_MS)
         }
 
         // 记录成功/失败到熔断器

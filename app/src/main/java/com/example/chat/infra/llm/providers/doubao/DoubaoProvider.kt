@@ -30,7 +30,7 @@ class DoubaoProvider(private val config: ModelConfig) : LLMConnector {
     private val tag = "DoubaoProvider"
 
     // 使用全局共享的 OkHttpClient，复用连接池
-    private val sharedClient = SharedHttpClient.instance
+    private val sharedClient = SharedHttpClient.client
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         return withContext(Dispatchers.IO) {

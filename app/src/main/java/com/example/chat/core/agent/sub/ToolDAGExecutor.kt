@@ -1,0 +1,252 @@
+package com.example.chat.core.agent.sub
+
+import android.util.Log
+import com.example.chat.core.agent.gateway.handler.DotPathResolver
+import com.example.chat.core.agent.gateway.handler.OutputExtractor
+import com.example.chat.core.agent.sub.model.ToolCallNode
+import com.example.chat.core.agent.sub.model.ToolDAGResult
+import com.example.chat.core.agent.sub.model.ToolNodeOutput
+import com.example.chat.core.agent.tool.ToolExecutor
+import com.example.chat.core.response.ResponseGenerator
+import com.google.gson.Gson
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 工具级 DAG 执行器
+ *
+ * 与 gateway/handler/DAGExecutor（SubAgent 级）的区别：
+ * - DAGExecutor 执行 SubAgentTask（通过 SubAgentSpawner）
+ * - ToolDAGExecutor 执行 ToolCallNode（通过 ToolExecutor）
+ *
+ * 共享逻辑：Kahn 拓扑排序、DotPathResolver、OutputExtractor
+ */
+class ToolDAGExecutor(
+    private val toolExecutor: ToolExecutor,
+    private val gson: Gson
+) {
+    companion object {
+        private const val TAG = "ToolDAGExecutor"
+    }
+
+    /**
+     * 执行工具 DAG
+     */
+    suspend fun execute(
+        nodes: List<ToolCallNode>,
+        sessionId: String,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
+    ): ToolDAGResult {
+        if (nodes.isEmpty()) {
+            return ToolDAGResult(emptyMap(), allSuccess = true)
+        }
+
+        // 1. 构建 id → index 映射
+        val idToIndex = mutableMapOf<String, Int>()
+        nodes.forEachIndexed { index, node ->
+            idToIndex[node.id] = index
+        }
+
+        // 2. Kahn 拓扑排序
+        val layers = kahnTopologicalSort(nodes, idToIndex)
+        Log.i(TAG, "DAG 分层: ${layers.size} 层, 分布: ${layers.map { it.size }}")
+
+        // 3. 逐层执行
+        val nodeOutputs = mutableMapOf<String, ToolNodeOutput>()
+        val executionOrder = mutableListOf<List<String>>()
+
+        for ((layerIndex, layer) in layers.withIndex()) {
+            Log.d(TAG, "执行第 ${layerIndex + 1}/${layers.size} 层: ${layer.map { nodes[it].id }}")
+            executionOrder.add(layer.map { nodes[it].id })
+
+            val layerOutputs = coroutineScope {
+                layer.map { nodeIndex ->
+                    async {
+                        val node = nodes[nodeIndex]
+                        executeNode(node, nodeOutputs, sessionId, toolExecutionCallback)
+                    }
+                }.awaitAll()
+            }
+
+            for (output in layerOutputs) {
+                nodeOutputs[output.nodeId] = output
+            }
+        }
+
+        val allSuccess = nodeOutputs.values.all { !it.isError }
+        return ToolDAGResult(nodeOutputs, allSuccess, executionOrder)
+    }
+
+    /**
+     * Kahn 算法拓扑排序，返回分层索引
+     */
+    private fun kahnTopologicalSort(
+        nodes: List<ToolCallNode>,
+        idToIndex: Map<String, Int>
+    ): List<List<Int>> {
+        val inDegree = IntArray(nodes.size)
+        val dependents = Array(nodes.size) { mutableListOf<Int>() }
+
+        nodes.forEachIndexed { index, node ->
+            for (depId in node.dependsOn) {
+                val depIndex = idToIndex[depId]
+                if (depIndex != null) {
+                    inDegree[index]++
+                    dependents[depIndex].add(index)
+                } else {
+                    Log.w(TAG, "依赖 '$depId' 未找到对应节点，忽略")
+                }
+            }
+        }
+
+        val layers = mutableListOf<List<Int>>()
+        val ready = mutableListOf<Int>()
+        for (i in nodes.indices) {
+            if (inDegree[i] == 0) ready.add(i)
+        }
+
+        val visited = mutableSetOf<Int>()
+        while (ready.isNotEmpty()) {
+            val layer = ready.toList()
+            layers.add(layer)
+            ready.clear()
+            visited.addAll(layer)
+
+            for (nodeIndex in layer) {
+                for (dep in dependents[nodeIndex]) {
+                    inDegree[dep]--
+                    if (inDegree[dep] == 0) ready.add(dep)
+                }
+            }
+        }
+
+        // 循环依赖检测：强制加入未处理的节点
+        if (visited.size < nodes.size) {
+            val unvisited = nodes.indices.filter { it !in visited }
+            Log.w(TAG, "检测到循环依赖，涉及节点: ${unvisited.map { nodes[it].id }}")
+            layers.add(unvisited)
+        }
+
+        return layers
+    }
+
+    /**
+     * 执行单个工具节点
+     */
+    private suspend fun executeNode(
+        node: ToolCallNode,
+        previousOutputs: Map<String, ToolNodeOutput>,
+        sessionId: String,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+    ): ToolNodeOutput {
+        val startTime = System.currentTimeMillis()
+
+        // 解析 args 中的占位符
+        val resolvedArgs = resolveArgsPlaceholders(node.args, node.dependsOn, previousOutputs)
+
+        toolExecutionCallback?.onToolStart(node.tool, gson.toJson(resolvedArgs))
+
+        val timeoutMs = toolExecutor.getTimeoutMs(node.tool)
+        val toolResult = withTimeoutOrNull(timeoutMs) {
+            toolExecutor.execute(node.tool, resolvedArgs, sessionId)
+        }
+
+        val result: String
+        val isError: Boolean
+        if (toolResult != null) {
+            result = toolResult.text
+            isError = toolResult.isError
+        } else {
+            result = "错误: 工具执行超时"
+            isError = true
+        }
+
+        toolExecutionCallback?.onToolResult(node.tool, result, isError)
+
+        val output = OutputExtractor.extract(result, gson)
+        val durationMs = System.currentTimeMillis() - startTime
+        Log.d(TAG, "[${node.id}] ${node.tool} ${if (isError) "失败" else "成功"} (${durationMs}ms)")
+
+        return ToolNodeOutput(
+            nodeId = node.id,
+            result = result,
+            isError = isError,
+            output = output,
+            durationMs = durationMs
+        )
+    }
+
+    /**
+     * 解析 args Map 中的占位符引用
+     *
+     * 支持：{{nodeId}}, {{nodeId.output.field}}, {{nodeId.result}}
+     * 遍历所有 String 值做正则替换
+     */
+    private fun resolveArgsPlaceholders(
+        args: Map<String, Any?>,
+        dependsOn: List<String>,
+        nodeOutputs: Map<String, ToolNodeOutput>
+    ): Map<String, Any?> {
+        if (dependsOn.isEmpty() || nodeOutputs.isEmpty()) return args
+
+        val depIds = dependsOn.toSet()
+        return args.mapValues { (_, value) ->
+            resolveValue(value, depIds, nodeOutputs)
+        }
+    }
+
+    private fun resolveValue(
+        value: Any?,
+        depIds: Set<String>,
+        nodeOutputs: Map<String, ToolNodeOutput>
+    ): Any? {
+        return when (value) {
+            is String -> resolveStringPlaceholders(value, depIds, nodeOutputs)
+            is Map<*, *> -> {
+                @Suppress("UNCHECKED_CAST")
+                (value as Map<String, Any?>).mapValues { (_, v) ->
+                    resolveValue(v, depIds, nodeOutputs)
+                }
+            }
+            is List<*> -> value.map { resolveValue(it, depIds, nodeOutputs) }
+            else -> value
+        }
+    }
+
+    private fun resolveStringPlaceholders(
+        text: String,
+        depIds: Set<String>,
+        nodeOutputs: Map<String, ToolNodeOutput>
+    ): String {
+        if (!text.contains("{{")) return text
+
+        var resolved = text
+        for (depId in depIds) {
+            val nodeOutput = nodeOutputs[depId] ?: continue
+            val pattern = Regex("\\{\\{${Regex.escape(depId)}(?:\\.([^}]+))?\\}\\}")
+            resolved = pattern.replace(resolved) { match ->
+                val path = match.groupValues[1]
+                resolvePath(path, nodeOutput)
+            }
+        }
+        return resolved
+    }
+
+    private fun resolvePath(path: String, nodeOutput: ToolNodeOutput): String {
+        return when {
+            path.isEmpty() || path == "result" -> nodeOutput.result
+            path == "output" -> {
+                if (nodeOutput.output.isEmpty()) nodeOutput.result
+                else gson.toJson(nodeOutput.output)
+            }
+            path.startsWith("output.") -> {
+                val subPath = path.removePrefix("output.")
+                val value = DotPathResolver.resolveAsString(subPath, nodeOutput.output, gson)
+                value.ifEmpty { nodeOutput.result }
+            }
+            else -> nodeOutput.result
+        }
+    }
+}

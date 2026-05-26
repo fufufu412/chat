@@ -136,7 +136,8 @@ enum class PromptCategory {
     MEMORY,          // 记忆相关
     PERSONALITY,     // 人格设定
     SYSTEM,          // 系统指令
-    SCHEDULER        // 行程调度
+    SCHEDULER,       // 行程调度
+    AGENT            // Agent 相关（子代理、计划生成等）
 }
 
 /**

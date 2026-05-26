@@ -4,13 +4,12 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
-import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.ResponseGenerator
-import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,9 +24,8 @@ class SubAgentSpawner @Inject constructor(
     private val toolExecutor: ToolExecutor,
     private val llmCaller: AgentLLMCaller,
     private val agentSkillLoader: AgentSkillLoader,
-    private val contextCompressor: ContextCompressor,
     private val gson: Gson,
-    private val preferencesStorage: PreferencesStorage
+    private val promptRuntime: PromptRuntime
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
@@ -42,21 +40,20 @@ class SubAgentSpawner @Inject constructor(
         Log.d(TAG, "Spawning sub-agent: skill=${task.skillId ?: "none"}, maxSteps=${task.maxSteps}")
         callback?.onSubAgentStart(parentStepIndex, task)
 
-        val outputParser = SubAgentOutputParser(gson)
-        val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader)
-        val planner = SubAgentPlanner(promptBuilder, llmCaller, outputParser)
-        val planGenerator = SubAgentPlanGenerator(llmCaller, gson)
+        val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
+        val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
+        val reviewer = SubAgentReviewer()
 
         val subAgent = SubAgent(
             task = task,
-            planner = planner,
-            planGenerator = planGenerator,
+            promptBuilder = promptBuilder,
+            llmCaller = llmCaller,
             toolExecutor = toolExecutor,
             toolRegistry = toolRegistry,
-            contextCompressor = contextCompressor,
+            toolDAGExecutor = toolDAGExecutor,
+            reviewer = reviewer,
             gson = gson,
-            toolExecutionCallback = toolExecutionCallback,
-            tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled
+            toolExecutionCallback = toolExecutionCallback
         )
 
         val result = withTimeoutOrNull(task.timeoutMs) {
@@ -83,22 +80,21 @@ class SubAgentSpawner @Inject constructor(
         val results = coroutineScope {
             tasks.mapIndexed { index, task ->
                 async {
-                    val outputParser = SubAgentOutputParser(gson)
-                    val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader)
-                    val planner = SubAgentPlanner(promptBuilder, llmCaller, outputParser)
-                    val planGenerator = SubAgentPlanGenerator(llmCaller, gson)
+                    val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
+                    val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
+                    val reviewer = SubAgentReviewer()
 
                     val subAgent = SubAgent(
                         task = task,
-                        planner = planner,
-                        planGenerator = planGenerator,
+                        promptBuilder = promptBuilder,
+                        llmCaller = llmCaller,
                         toolExecutor = toolExecutor,
                         toolRegistry = toolRegistry,
-                        contextCompressor = contextCompressor,
+                        toolDAGExecutor = toolDAGExecutor,
+                        reviewer = reviewer,
                         gson = gson,
                         agentIndex = index,
-                        toolExecutionCallback = toolExecutionCallback,
-                        tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled
+                        toolExecutionCallback = toolExecutionCallback
                     )
 
                     try {

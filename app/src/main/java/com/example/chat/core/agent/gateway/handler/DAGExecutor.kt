@@ -178,6 +178,9 @@ class DAGExecutor(
      * - {{depId.output}} → 完整 output JSON
      * - {{depId.output.field.subfield}} → 点路径深层访问
      * - {{depId.metadata.field}} → 元信息字段访问
+     *
+     * 兜底机制：如果 prompt 中没有任何依赖节点的占位符，
+     * 自动将依赖结果追加到 prompt 末尾，确保下游 agent 能获取上游信息。
      */
     private fun resolvePromptPlaceholders(
         prompt: String,
@@ -185,16 +188,39 @@ class DAGExecutor(
         nodeOutputs: Map<String, NodeOutput>
     ): String {
         var resolved = prompt
+        val unresolvedDeps = mutableListOf<String>()
+
         for (depId in dependsOn) {
             val nodeOutput = nodeOutputs[depId] ?: continue
 
             // 用正则匹配所有 {{depId...}} 占位符（支持点路径）
             val pattern = Regex("\\{\\{${Regex.escape(depId)}(?:\\.([^}]+))?\\}\\}")
-            resolved = pattern.replace(resolved) { match ->
-                val path = match.groupValues[1] // result / output.temp / 空
-                resolvePath(path, nodeOutput)
+            val hasPlaceholder = pattern.containsMatchIn(resolved)
+
+            if (hasPlaceholder) {
+                resolved = pattern.replace(resolved) { match ->
+                    val path = match.groupValues[1]
+                    resolvePath(path, nodeOutput)
+                }
+            } else {
+                // 没有占位符，记录为未解析的依赖
+                unresolvedDeps.add(depId)
             }
         }
+
+        // 兜底：自动注入未通过占位符引用的依赖结果
+        if (unresolvedDeps.isNotEmpty()) {
+            val injections = unresolvedDeps.mapNotNull { depId ->
+                val nodeOutput = nodeOutputs[depId] ?: return@mapNotNull null
+                val summary = nodeOutput.summary.trim()
+                if (summary.isNotEmpty()) "[$depId 的结果]: $summary" else null
+            }
+            if (injections.isNotEmpty()) {
+                Log.d(TAG, "自动注入 ${injections.size} 个依赖结果到下游 prompt（未使用占位符）")
+                resolved = resolved.trimEnd() + "\n\n## 上游节点结果\n" + injections.joinToString("\n")
+            }
+        }
+
         return resolved
     }
 

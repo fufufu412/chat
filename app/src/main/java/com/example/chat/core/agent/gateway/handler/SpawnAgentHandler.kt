@@ -19,6 +19,13 @@ class SpawnAgentHandler(
 ) {
     companion object {
         private const val TAG = "SpawnAgentHandler"
+        /** 禁止被委派的 system 域 skill（防止编排器自委派） */
+        private val BLOCKED_SKILL_IDS = setOf(
+            "orchestrator_agent",
+            "orchestrator_markdown_output",
+            "orchestrator_toolcall_format",
+            "subagent_plan_format"
+        )
     }
 
     /**
@@ -42,6 +49,25 @@ class SpawnAgentHandler(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
         enrichPrompt: (suspend (String) -> String)? = null
     ): HandlerResult {
+        // 拦截自委派：禁止编排器委派给 system 域 skill
+        if (action.skillId in BLOCKED_SKILL_IDS) {
+            Log.w(TAG, "拦截自委派: skill_id=${action.skillId}，返回错误提示")
+            return HandlerResult(
+                AgentResponse(
+                    success = false,
+                    results = listOf(
+                        AgentResultEntry(
+                            agentId = null,
+                            skillId = action.skillId,
+                            summary = "错误: ${action.skillId} 是系统内部 skill，不可作为委派目标。请从可用能力域中选择正确的 skill_id（如 info_query_agent、app_manage_agent 等）",
+                            status = ResultStatus.FAILED
+                        )
+                    ),
+                    error = "skill_id 无效: ${action.skillId} 不可委派"
+                )
+            )
+        }
+
         return try {
             val prompt = if (enrichPrompt != null) {
                 enrichPrompt(action.prompt)

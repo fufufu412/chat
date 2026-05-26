@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.infra
 
 import android.util.Log
+import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ContentBlock
 import com.example.chat.core.protocol.ImageUrlBlock
 import com.example.chat.core.protocol.MultimodalAPIMessage
@@ -71,6 +72,42 @@ class AgentLLMCaller @Inject constructor(
         tools: List<ToolDefinition>?,
         imageBase64List: List<String> = emptyList()
     ): LLMCallResult? {
+        val messages: List<Any> = if (imageBase64List.isNotEmpty()) {
+            Log.d(TAG, "构建多模态消息，图片数量: ${imageBase64List.size}")
+            val contentBlocks = mutableListOf<ContentBlock>()
+            for (base64 in imageBase64List) {
+                contentBlocks.add(ContentBlock(
+                    type = "image_url",
+                    imageUrl = ImageUrlBlock(
+                        url = "data:image/png;base64,$base64",
+                        detail = "low"
+                    )
+                ))
+            }
+            contentBlocks.add(ContentBlock(type = "text", text = userPrompt))
+            listOf(
+                APIMessage(role = "system", content = systemPrompt),
+                MultimodalAPIMessage(role = "user", content = contentBlocks)
+            )
+        } else {
+            listOf(
+                APIMessage(role = "system", content = systemPrompt),
+                APIMessage(role = "user", content = userPrompt)
+            )
+        }
+        return callWithMessages(messages, tools)
+    }
+
+    /**
+     * 多轮消息 LLM 调用
+     *
+     * 支持完整的多轮对话，包括 assistant(tool_calls) + tool(result) 消息。
+     * 用于 SubAgent 的 tool_call 迭代循环。
+     */
+    suspend fun callWithMessages(
+        messages: List<Any>,
+        tools: List<ToolDefinition>?
+    ): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
             val currentModelId = preferencesStorage.currentModelId ?: ""
@@ -93,33 +130,8 @@ class AgentLLMCaller @Inject constructor(
             )
             val connector = getOrCreateConnector(currentProvider, modelConfig)
 
-            // 构建消息列表：有图片时使用多模态消息
-            val messages: List<Any> = if (imageBase64List.isNotEmpty()) {
-                Log.d(TAG, "构建多模态消息，图片数量: ${imageBase64List.size}")
-                val contentBlocks = mutableListOf<ContentBlock>()
-                for (base64 in imageBase64List) {
-                    contentBlocks.add(ContentBlock(
-                        type = "image_url",
-                        imageUrl = ImageUrlBlock(
-                            url = "data:image/png;base64,$base64",
-                            detail = "low"
-                        )
-                    ))
-                }
-                contentBlocks.add(ContentBlock(type = "text", text = userPrompt))
-                listOf(
-                    com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
-                    MultimodalAPIMessage(role = "user", content = contentBlocks)
-                )
-            } else {
-                listOf(
-                    com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
-                    com.example.chat.core.protocol.APIMessage(role = "user", content = userPrompt)
-                )
-            }
-
             if (tools != null) {
-                Log.d(TAG, "携带 ${tools.size} 个工具定义调用 LLM")
+                Log.d(TAG, "携带 ${tools.size} 个工具定义，${messages.size} 条消息调用 LLM")
             }
 
             val request = ChatCompletionRequest(

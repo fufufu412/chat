@@ -125,10 +125,11 @@ data class ImageUrlBlock(
  * API Message format - supports both text and multimodal content
  */
 data class APIMessage(
-    @SerializedName("role") val role: String, // "system", "user", "assistant"
+    @SerializedName("role") val role: String, // "system", "user", "assistant", "tool"
     @SerializedName("content") val content: String, // For simple text messages
     @SerializedName("name") val name: String? = null,
-    @SerializedName("tool_calls") val toolCalls: List<ToolCall>? = null
+    @SerializedName("tool_calls") val toolCalls: List<ToolCall>? = null,
+    @SerializedName("tool_call_id") val toolCallId: String? = null // For role="tool" response messages
 )
 
 /**
