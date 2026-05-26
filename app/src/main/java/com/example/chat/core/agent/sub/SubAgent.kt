@@ -4,6 +4,8 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.sub.model.DAGIterationRecord
 import com.example.chat.core.agent.sub.model.SubAgentAction
 import com.example.chat.core.agent.sub.model.ToolCallNode
@@ -69,6 +71,7 @@ class SubAgent(
 
         val maxIterations = task.maxSteps
         val history = mutableListOf<DAGIterationRecord>()
+        val reActSteps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0
 
@@ -102,6 +105,7 @@ class SubAgent(
                         summary = action.answer,
                         output = aggregateStructuredOutput(history),
                         toolCalls = allToolCalls,
+                        steps = reActSteps,
                         tokensUsed = totalTokens,
                         success = true,
                         agentIndex = agentIndex
@@ -161,6 +165,15 @@ class SubAgent(
                         nodes = listOf(ToolCallNode("single", action.tool, action.args)),
                         results = mapOf("single" to nodeOutput)
                     ))
+
+                    // 记录 ReActStep 供续接使用
+                    reActSteps.add(ReActStep(
+                        index = iteration,
+                        thought = llmResult.content ?: "",
+                        action = AgentAction.ToolCall(action.tool, action.args),
+                        observation = resultText,
+                        durationMs = 0
+                    ))
                 }
 
                 is SubAgentAction.ExecuteDAG -> {
@@ -217,6 +230,19 @@ class SubAgent(
                         results = dagResult.nodeOutputs
                     ))
 
+                    // 记录 ReActStep 供续接使用（DAG 整体作为一步）
+                    val dagObservation = dagSummary
+                    reActSteps.add(ReActStep(
+                        index = iteration,
+                        thought = llmResult.content ?: "",
+                        action = AgentAction.ToolCall(
+                            "execute_tools",
+                            mapOf("tools" to action.nodes.map { it.tool })
+                        ),
+                        observation = dagObservation,
+                        durationMs = 0
+                    ))
+
                     // 4. REVIEW
                     when (val verdict = reviewer.review(dagResult, history, iteration)) {
                         is ReviewVerdict.Replan -> {
@@ -250,6 +276,7 @@ class SubAgent(
         SubAgentResult(
             summary = buildPartialSummary(history),
             toolCalls = allToolCalls,
+            steps = reActSteps,
             tokensUsed = totalTokens,
             success = false,
             agentIndex = agentIndex

@@ -47,7 +47,7 @@ class SpawnParallelTool(
                                     ),
                                     "max_steps" to mapOf(
                                         "type" to "integer",
-                                        "description" to "最大执行步数，默认 10",
+                                        "description" to "最大执行步数。简单查询=5, 中等操作=10, 设备自动化=20",
                                         "default" to 10
                                     ),
                                     "depends_on" to mapOf(

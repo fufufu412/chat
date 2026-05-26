@@ -14,6 +14,7 @@ import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.security.SecurityValidator
 import androidx.core.net.toUri
+import kotlinx.coroutines.delay
 
 /**
  * 应用相关工具类
@@ -248,7 +249,7 @@ class AppTool(private val context: Context) {
      */
     @ToolMethod(title = "正在启动应用", description = "启动已安装的应用程序")
     @DangerousOp(DangerousOperation.LAUNCH_APP)
-    fun launchApp(@ToolParam("packageName", description = "应用包名") packageName: String): String {
+    suspend fun launchApp(@ToolParam("packageName", description = "应用包名") packageName: String): String {
         android.util.Log.d("AppTool", "launchApp start: $packageName")
 
         // 安全验证：检查包名格式
@@ -295,6 +296,7 @@ class AppTool(private val context: Context) {
                 android.util.Log.d("AppTool", "Method 1 success: getLaunchIntentForPackage")
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
+                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
                 return "已成功启动应用: $appName ($packageName)"
             }
             android.util.Log.d("AppTool", "Method 1 failed: getLaunchIntentForPackage returned null")
@@ -320,6 +322,7 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
+                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
                 return "已成功启动应用: $appName ($packageName)"
             }
 
@@ -343,6 +346,7 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
+                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
                 return "已成功启动应用: $appName ($packageName)"
             }
 

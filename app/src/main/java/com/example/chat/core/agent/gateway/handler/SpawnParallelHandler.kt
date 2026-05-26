@@ -56,9 +56,10 @@ class SpawnParallelHandler(
                     } else {
                         agent.prompt
                     }
+                    val effectiveMaxSteps = SpawnAgentHandler.resolveMaxSteps(agent.skillId, maxStepsPerAgent)
                     SubAgentTask(
                         prompt = prompt,
-                        maxSteps = agent.maxSteps.coerceAtMost(maxStepsPerAgent),
+                        maxSteps = effectiveMaxSteps,
                         timeoutMs = timeoutMs,
                         skillId = agent.skillId,
                         sessionId = sessionId

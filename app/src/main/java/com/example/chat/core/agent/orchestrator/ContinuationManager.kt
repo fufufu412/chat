@@ -30,7 +30,7 @@ class ContinuationManager {
     fun enrichPrompt(prompt: String, action: AgentAction, input: AgentInput): String {
         val enriched = enrichPromptWithContext(prompt, input)
         if (action is AgentAction.SpawnAgent && !action.skillId.isNullOrEmpty()) {
-            return injectContinuationContext(enriched, action.skillId, action.prompt)
+            return injectContinuationContext(enriched, action.skillId)
         }
         return enriched
     }
@@ -39,12 +39,15 @@ class ContinuationManager {
      * 执行后更新缓存：
      * - 失败时保留 steps 供续接
      * - 成功时缓存完整 SubAgentResult（含结构化 output），供后续步骤精确引用
+     *
+     * 缓存以 skillId 为 key，同一 skill 只保留最新一次记录。
+     * 这样编排器重试时即使 prompt 不同，也能命中续接缓存。
      */
     fun updateCache(action: AgentAction, results: List<SubAgentResult>) {
         when (action) {
             is AgentAction.SpawnAgent -> {
                 if (!action.skillId.isNullOrEmpty()) {
-                    val key = cacheKey(action.skillId, action.prompt)
+                    val key = action.skillId
                     val result = results.firstOrNull()
                     if (result != null && !result.success && result.steps.isNotEmpty()) {
                         stepsCache[key] = result.steps
@@ -62,7 +65,7 @@ class ContinuationManager {
                     val agent = action.agents.getOrNull(index) ?: continue
                     val skillId = agent.skillId
                     if (!skillId.isNullOrEmpty()) {
-                        val key = cacheKey(skillId, agent.prompt)
+                        val key = skillId
                         if (!result.success && result.steps.isNotEmpty()) {
                             stepsCache[key] = result.steps
                             resultCache.remove(key)
@@ -81,19 +84,12 @@ class ContinuationManager {
 
     /**
      * 查询已缓存的成功子代理结果
-     *
-     * 供 DAGExecutor 等组件在构建 NodeOutput 时优先使用子代理自身聚合的结构化 output，
-     * 而不是依赖 OutputExtractor 从 summary 文本中猜测提取。
      */
     fun getCachedResult(skillId: String, prompt: String): SubAgentResult? {
-        return resultCache[cacheKey(skillId, prompt)]
+        return resultCache[skillId]
     }
 
     // ---- 内部方法 ----
-
-    private fun cacheKey(skillId: String, prompt: String): String {
-        return "$skillId:${prompt.hashCode()}"
-    }
 
     private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
         val contextParts = mutableListOf<String>()
@@ -108,11 +104,9 @@ class ContinuationManager {
 
     private fun injectContinuationContext(
         prompt: String,
-        skillId: String,
-        taskPrompt: String
+        skillId: String
     ): String {
-        val key = cacheKey(skillId, taskPrompt)
-        val previousSteps = stepsCache[key] ?: return prompt
+        val previousSteps = stepsCache[skillId] ?: return prompt
         if (previousSteps.isEmpty()) return prompt
 
         val failurePattern = detectFailurePattern(previousSteps)
@@ -138,7 +132,7 @@ class ContinuationManager {
             appendLine()
             appendLine(compressed)
             appendLine()
-            appendLine("**重要**：请先调用感知工具（如 getUITree）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。")
+            appendLine("**重要**：请先调用感知工具（如 getPageSummary）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。")
         }
     }
 

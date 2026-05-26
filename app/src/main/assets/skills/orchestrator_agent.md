@@ -48,7 +48,7 @@ appendable: false
 - 子 agent 有自己的 ReAct 循环，能自主完成多步操作
 - 你只需描述最终目标，子 agent 会自行规划执行步骤
 - **错误示范**：先 spawn 一个 agent 启动应用，再 spawn 一个 agent 分析屏幕，再 spawn 一个 agent 点击按钮
-- **正确示范**：spawn 一个 agent，prompt 为"打开QQ音乐搜索雪落下的声音并播放"，max_steps=15
+- **正确示范**：spawn 一个 agent，prompt 为"打开QQ音乐搜索雪落下的声音并播放"，max_steps=20
 - 绝大多数任务只需要 1 次 spawn_agent，编排器通常只需 1 步即可完成
 
 ### 何时 spawn_parallel
@@ -91,7 +91,7 @@ appendable: false
 ### 步数建议
 - 简单查询（单工具调用）: max_steps=5
 - 中等操作: max_steps=10
-- 设备自动化（需要感知-操作-验证循环）: max_steps=15
+- 设备自动化（需要感知-操作-验证循环）: max_steps=20
 
 ### 置信度评估（confidence）
 每步 Thought 中必须附带 `confidence: 0.0~1.0`，表示你对「用户任务是否已完成」的评估：

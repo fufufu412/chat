@@ -49,6 +49,15 @@ class SpawnAgentHandler(
                 else -> AgentLLMCaller.DEFAULT_MAX_TOKENS  // 2000，未知 skill 用默认值
             }
         }
+
+        /** 根据 skillId 确定合适的 maxSteps（设备操控需要更多步数） */
+        fun resolveMaxSteps(skillId: String?, defaultMax: Int): Int {
+            return when (skillId) {
+                in DEVICE_CONTROL_SKILL_IDS -> 20.coerceAtMost(defaultMax.coerceAtLeast(20))
+                in SIMPLE_SKILL_IDS -> 6.coerceAtMost(defaultMax)
+                else -> defaultMax
+            }
+        }
     }
 
     /**
@@ -100,7 +109,7 @@ class SpawnAgentHandler(
 
             val task = SubAgentTask(
                 prompt = prompt,
-                maxSteps = action.maxSteps.coerceAtMost(maxSteps),
+                maxSteps = resolveMaxSteps(action.skillId, maxSteps),
                 timeoutMs = timeoutMs,
                 skillId = action.skillId,
                 sessionId = sessionId,

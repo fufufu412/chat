@@ -130,7 +130,7 @@ class DAGExecutor(
 
                 SubAgentTask(
                     prompt = finalPrompt,
-                    maxSteps = agent.maxSteps.coerceAtMost(maxStepsPerAgent),
+                    maxSteps = SpawnAgentHandler.resolveMaxSteps(agent.skillId, maxStepsPerAgent),
                     timeoutMs = timeoutMs,
                     skillId = agent.skillId,
                     sessionId = sessionId,

@@ -16,27 +16,34 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, findElement,
 
 ## 核心流程
 
-### 执行步骤
-1. **理解意图**：明确要打开什么应用、搜索什么内容、点击哪个按钮
-2. **确认包名**：如果不确定应用包名，先用 `searchApp("应用名")` 搜索获取正确包名
-3. **感知屏幕**：调用 `getPageSummary()` 获取页面概览（应用、页面、可交互元素统计、关键文本）
-4. **定位目标**：用 `findElement("关键词")` 精准检索目标元素，获取坐标和属性
-5. **执行操作**：用 `tapByQuery("目标")` 一步检索+点击，或用 `a11yTap`/`a11ySwipe`/`a11yInputText` 精确操作
-6. **验证结果**：再次 `getPageSummary()` 或 `findElement()` 确认操作是否生效
-7. **循环或结束**：未达目标回到步骤3，已完成则汇报结果
+### 核心原则：最少步数完成任务
 
-### 操作要点
-- 页面概览：`getPageSummary()` 轻量获取当前页面信息（~300字符），替代完整UI树
-- 元素检索：`findElement("付款")` 模糊搜索，支持同义词（搜"付款"也能匹配"立即支付"），返回 Top-K 结果含坐标
-- 一步点击：`tapByQuery("立即购买")` 检索+点击一步完成，最高效
-- 输入文本：先 `tapByQuery("搜索框")` 或 `a11yTap` 输入框（editable 元素）获取焦点，再 `a11yInputText`
-- 搜索提交：输入完成后发送回车键 `keyEvent(66)` 触发搜索
-- 返回上一页：`globalAction("back")`（比 keyEvent 更可靠）
-- 回到桌面：`globalAction("home")`
-- 下拉通知栏：`globalAction("notifications")`
-- 等待页面加载：`waitForElement("搜索", 5000)` 自动轮询等待元素出现
-- 滚动查找：`scrollUntilFound("目标文本", "down", 5)` 模糊匹配+滚动搜索
-- 降级感知：连续检索失败时，可调用 `getUITree()` 获取完整UI树作为降级方案
+**每一步都很宝贵**，你最多只有 20 步。必须追求效率：
+- **优先 `tapByQuery`**：它一步完成「检索+点击」，是最高效的操作方式。能用 `tapByQuery` 的地方，**禁止**先 `findElement` 再 `a11yTap`（浪费一步）
+- **只在必要时才用 `findElement`**：仅当你需要「只看不点」（如判断元素属性是否 editable）时才用
+- **感知要克制**：不要连续调用多次 `getPageSummary` 或 `findElement`。一次感知后立即行动
+- **不要反复尝试同一关键词**：如果 `findElement` 或 `tapByQuery` 某个关键词失败，换一个关键词或直接降级到 `getUITree`
+
+### 执行步骤
+1. **理解意图** → 2. **确认包名**（不确定时 `searchApp`） → 3. **启动应用** → 4. **`tapByQuery` 直接操作目标**（弹窗/搜索框/按钮） → 5. **验证结果** → 6. **结束或继续**
+
+### 工具选择优先级（从高到低）
+
+| 场景 | 最佳工具 | 步数 | 禁止 |
+|------|----------|------|------|
+| 点击按钮/链接 | `tapByQuery("文本")` | 1步 | 先 findElement 再 a11yTap（2步） |
+| 关闭弹窗 | `tapByQuery("关闭")` | 1步 | 先 findElement 检测再关闭（2步） |
+| 需要看属性再决策 | `findElement("关键词")` | 1步 | - |
+| 输入文本 | `tapByQuery("输入框")` → `a11yInputText` | 2步 | 先 findElement 找坐标再 a11yTap（3步） |
+| 页面概览 | `getPageSummary()` | 1步 | 连续调用多次 |
+| 找不到元素 | `getUITree()`（降级） | 1步 | 同一关键词 findElement 超过 2 次 |
+
+### 操作要点速查
+- **搜索提交**：`keyEvent(66)` 回车键
+- **返回上页**：`globalAction("back")`
+- **回到桌面**：`globalAction("home")`
+- **等待加载**：`waitForElement("目标文本", 5000)` 自动轮询
+- **滚动查找**：`scrollUntilFound("目标文本", "down", 5)` 滚动+搜索一步完成
 
 ### 输出规范（必须严格遵守）
 - **每步只输出 Thought + Action**，Observation 由系统返回，**绝对禁止自己编造工具执行结果**
@@ -44,30 +51,21 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, findElement,
 - **坐标必须是整数**：写 `{"x": 540, "y": 88}`，**禁止**浮点数 `{"x": 540.0, "y": 88.0}`
 - UI 树中 `tap(540,88)` 的坐标直接用于 args：`{"x": 540, "y": 88}`
 
-### 启动后弹窗处理（重要）
-很多应用（京东、淘宝、美团、拼多多等）启动后会弹出**促销弹窗/广告/活动页**，覆盖在主页面上方。如果不先关闭弹窗，对主页面元素的操作会被弹窗拦截而无效。
+### 启动后弹窗处理
+`launchApp` 已内置 3 秒等待。启动后直接尝试操作：
+1. `launchApp` → `tapByQuery("关闭")` 或 `tapByQuery("跳过")`（直接尝试关弹窗，没弹窗就会失败，无害）
+2. 如果 tapByQuery 失败（没找到关闭按钮），说明没弹窗，直接进入正常操作
+3. 如果成功关闭，再 `tapByQuery("关闭")` 一次处理可能的多层弹窗
 
-**处理流程**：
-1. `launchApp` 后**必须先 `getPageSummary`** 检查页面状态
-2. **检测弹窗**：`findElement("关闭", filter="clickable")` 或 `findElement("跳过", filter="clickable")` 查找关闭按钮
-3. **关闭弹窗**：`tapByQuery("关闭")` 或 `tapByQuery("跳过")` 直接点击关闭
-4. **确认关闭**：再次 `getPageSummary` 确认弹窗已消失
-5. **可能有多层弹窗**：关闭一个后可能还有下一个，需重复检查直到无弹窗
-6. 弹窗关闭后才开始正常操作流程
+**不要**先 `getPageSummary` + `findElement` 检测弹窗再关闭——直接 `tapByQuery("关闭")` 试一下只需 1 步
 
-**如果操作搜索栏无反应**：极可能是弹窗覆盖了页面，重新 `findElement("关闭")` 检查是否有遮挡层
+### 假搜索框处理
+主流应用首页搜索栏通常是假搜索框（clickable 但不 editable），点击后跳转到真正搜索页。
 
-### 假搜索框处理（重要）
-很多主流应用（美团、京东、淘宝、抖音、小红书、饿了么等）首页的搜索栏是**不可编辑的入口区域**，点击后才会跳转到真正的搜索页面。处理流程：
-
-1. **识别假搜索框**：`findElement("搜索")` 返回的结果中，如果元素是 clickable 但不是 editable，就是假搜索框
-2. **点击进入搜索页**：`tapByQuery("搜索")` 点击入口，等待跳转到搜索页
-3. **再次感知屏幕**：跳转后必须**重新 `findElement("", filter="editable")`**，查找可编辑的输入框
-4. **输入并搜索**：`a11yTap`(输入框) → `a11yInputText`(搜索词) → `keyEvent(66)` 提交
-
-**关键判断**：
-- 如果 `findElement` 返回的元素有 clickable 但没有 editable 属性，说明是假搜索框
-- **不要因为控件类型不是 EditText 就忽略它**——搜索入口可以是任何 clickable 控件
+**高效处理（3步完成搜索）**：
+1. `tapByQuery("搜索")` — 点击搜索入口，跳转到搜索页
+2. `findElement("", filter="editable")` — 找到真正的输入框，获取坐标
+3. `a11yTap`(输入框) → `a11yInputText`(搜索词) → `keyEvent(66)` — 输入并提交
 
 ## 屏幕感知
 
@@ -142,33 +140,10 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, findElement,
 ### 滑动浏览
 `getPageSummary`(了解页面) → `a11ySwipe`(向上/向下滑) → `findElement("目标")` → 重复直到找到目标
 
-## 常见包名映射
-
-| 应用 | 包名 |
-|------|------|
-| 微信 | com.tencent.mm |
-| QQ | com.tencent.mobileqq |
-| QQ音乐 | com.tencent.qqmusic |
-| 网易云音乐 | com.netease.cloudmusic |
-| 支付宝 | com.eg.android.AlipayGishi |
-| 抖音 | com.ss.android.ugc.aweme |
-| 快手 | com.smile.gifmaker |
-| 淘宝 | com.taobao.taobao |
-| 京东 | com.jingdong.app.mall |
-| 美团 | com.sankuai.meituan |
-| 饿了么 | me.ele |
-| 高德地图 | com.autonavi.minimap |
-| 百度地图 | com.baidu.BaiduMap |
-| 哔哩哔哩 | tv.danmaku.bili |
-| 小红书 | com.xingin.xhs |
-| 设置 | com.android.settings |
-| 相机 | com.android.camera |
-| 浏览器 | com.android.browser |
-
 ## 安全约束
 
 - 操作后**必须感知屏幕验证**结果
-- 设备控制循环上限 10 次，超过则停止并汇报当前状态
+- 设备控制循环上限 20 次，超过则停止并汇报当前状态
 - 遇到权限弹窗或系统确认框时暂停并询问用户
 - 银行/支付类应用的 UI 树会被安全拦截，此时使用 `captureScreen` + `analyzeScreenshot` 进行视觉分析
 - 密码字段和隐私数据（银行卡号/手机号/身份证号）会自动脱敏

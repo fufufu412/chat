@@ -5,7 +5,7 @@ data class AgentConfig(
     val thoughtTimeoutMs: Long = 15_000,
     val enableFastPath: Boolean = true,
     val fastPathConfidenceThreshold: Float = 0.8f,
-    val subAgentMaxSteps: Int = 10,
+    val subAgentMaxSteps: Int = 20,
     val subAgentTimeoutMs: Long = 180_000,
     val terminationPolicy: TerminationPolicy = TerminationPolicy(),
     /** 上下文压缩的字符预算，超过时触发更高级别压缩 */
