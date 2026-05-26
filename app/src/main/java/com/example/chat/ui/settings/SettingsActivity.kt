@@ -125,6 +125,7 @@ class SettingsActivity : AppCompatActivity() {
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
+            textTokenOverflowAskStatus.text = if (preferencesStorage.tokenOverflowAskEnabled) "已开启" else "已关闭"
             updateUITreeBlacklistCount()
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
@@ -303,6 +304,17 @@ class SettingsActivity : AppCompatActivity() {
 
             btnUITreeBlacklist.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, UITreeBlacklistActivity::class.java))
+            }
+
+            btnTokenOverflowAsk.setOnClickListener {
+                showToggleDialog(
+                    title = "Token消耗过高询问",
+                    currentEnabled = preferencesStorage.tokenOverflowAskEnabled,
+                    onToggle = { enabled ->
+                        preferencesStorage.tokenOverflowAskEnabled = enabled
+                        textTokenOverflowAskStatus.text = if (enabled) "已开启" else "已关闭"
+                    }
+                )
             }
 
             // ==================== 用户头像 ====================

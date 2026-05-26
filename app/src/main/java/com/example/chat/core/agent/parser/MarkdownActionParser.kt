@@ -1,18 +1,14 @@
 package com.example.chat.core.agent.parser
 
-import android.util.Log
 import com.example.chat.core.agent.model.config.ProtocolVersion
-import com.google.gson.Gson
 
 /**
  * Markdown 格式的 Agent 输出解析工具
  *
  * 解析 LLM 输出的 Markdown 结构化内容（## Thought / ## Action），
- * 替代 JSON 格式，提高容错性。
+ * 包括 key-value 对和子段（### Agent N / YAML 列表）。
  */
 object MarkdownActionParser {
-
-    private const val TAG = "MarkdownActionParser"
 
     /** 已知的 Action 段 key 白名单（v2 全量字段集） */
     private val KNOWN_KEYS = setOf(
@@ -107,11 +103,8 @@ object MarkdownActionParser {
                 currentValue = StringBuilder(match.groupValues[2])
             } else if (currentKey != null && trimmed.isNotEmpty()) {
                 // 遇到 YAML section header（如 "agents:"），停止多行值追加
-                // 避免 spawn_parallel 的 agents 列表头被当作 type 的多行值
                 if (trimmed.matches(Regex("^\\w+:\\s*$"))) break
                 // 遇到 YAML 列表项（"- known_key: value"），停止 key-value 解析
-                // 避免 spawn_parallel 的 agents 列表被当作多行值消费
-                // 注意：只匹配 "- known_key:" 格式，不影响 markdown 列表（如 "- **天津**："）
                 if (trimmed.startsWith("- ") && YAML_LIST_ITEM_PATTERN.matches(trimmed)) break
                 // 多行值追加
                 currentValue.append("\n").append(trimmed)
@@ -153,10 +146,6 @@ object MarkdownActionParser {
         }
 
         // 回退：尝试 YAML 列表格式
-        // agents:
-        //   - skill_id: xxx
-        //     prompt: "yyy"
-        //     max_steps: 5
         return parseYamlAgentList(section)
     }
 
@@ -218,68 +207,6 @@ object MarkdownActionParser {
         }
 
         return Pair(key, value)
-    }
-
-    /**
-     * 从 Action 段的 key-value 中检测协议版本
-     *
-     * @return 版本号（无 protocol_version 字段时返回 DEFAULT = 1）
-     */
-    fun detectVersion(kvMap: Map<String, String>): Int {
-        return ProtocolVersion.detect(kvMap)
-    }
-
-    /**
-     * 检查解析出的字段是否与检测到的版本兼容
-     *
-     * 当出现当前版本不认识的 type 或字段组合时，可用于区分：
-     * - "旧格式合法输出"（v1 输出无 DAG 字段 → 正常）
-     * - "新格式解析失败"（v2 输出缺少必要字段 → 需要报错）
-     *
-     * @return Pair(isCompatible, diagnosticMessage)
-     */
-    fun validateVersion(kvMap: Map<String, String>, detectedVersion: Int): Pair<Boolean, String> {
-        val type = kvMap["type"]?.lines()?.firstOrNull()?.trim()
-        if (type == null) {
-            return Pair(false, "Action 段缺少 type 字段")
-        }
-
-        // v2 特有的 type 在 v1 中出现 → 版本不匹配
-        val v2OnlyTypes = setOf("ask_user")
-        if (detectedVersion == 1 && type in v2OnlyTypes) {
-            return Pair(false, "type=$type 属于 v2 协议，但输出未声明 protocol_version")
-        }
-
-        // DAG 字段在无版本声明时出现 → 警告但兼容
-        if (detectedVersion == 1 && type == "spawn_parallel") {
-            val hasDAGFields = kvMap.containsKey("id") || kvMap.containsKey("depends_on")
-            if (hasDAGFields) {
-                Log.w(TAG, "v1 输出中出现 DAG 字段（id/depends_on），按 v2 兼容处理")
-                // 兼容处理：不报错，但记录日志
-            }
-        }
-
-        return Pair(true, "版本 $detectedVersion 兼容")
-    }
-
-    /** 参数解析失败时的错误标记 key */
-    const val ARGS_PARSE_ERROR_KEY = "__args_parse_error__"
-
-    /**
-     * 安全解析 args JSON 字符串为 Map
-     * 解析失败时返回含 ARGS_PARSE_ERROR_KEY 标记的 Map，而非空 Map，
-     * 让上层能区分"无参数"和"参数格式错误"
-     */
-    fun parseArgs(argsJson: String, gson: Gson): Map<String, Any?> {
-        if (argsJson.isBlank()) return emptyMap()
-        val trimmed = argsJson.trim()
-        return try {
-            @Suppress("UNCHECKED_CAST")
-            gson.fromJson(trimmed, Map::class.java) as? Map<String, Any?> ?: emptyMap()
-        } catch (e: Exception) {
-            Log.w(TAG, "args JSON 解析失败: ${e.message}, raw: ${trimmed.take(200)}")
-            mapOf(ARGS_PARSE_ERROR_KEY to "参数格式错误，原始内容: ${trimmed.take(100)}")
-        }
     }
 
     /**

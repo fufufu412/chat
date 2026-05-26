@@ -415,6 +415,23 @@ class ChatViewModel @Inject constructor(
                     orchestrator.saveMessage(mcpAppMessage, sessionId)
                 }
             }
+
+            override fun onImageGenerated(imagePath: String) {
+                Log.d(TAG, "Image generated: path=$imagePath")
+                val imageMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = com.example.chat.core.memory.Sender.BOT,
+                    type = "IMAGE",
+                    content = "图片",
+                    timestamp = System.currentTimeMillis(),
+                    imageUrl = imagePath,
+                    intent = "IMAGE"
+                )
+                // 保存到数据库，observeMessages Flow 会自动更新 UI，实现即时渲染
+                viewModelScope.launch {
+                    orchestrator.saveMessage(imageMessage, sessionId)
+                }
+            }
         }
 
         // 获取当前状态用于后台处理

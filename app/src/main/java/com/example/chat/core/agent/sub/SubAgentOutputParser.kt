@@ -3,7 +3,9 @@ package com.example.chat.core.agent.sub
 import android.util.Log
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.ProtocolVersion
+import com.example.chat.core.agent.parser.ArgsJsonParser
 import com.example.chat.core.agent.parser.MarkdownActionParser
+import com.example.chat.core.agent.parser.ProtocolVersionDetector
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 
@@ -43,7 +45,7 @@ class SubAgentOutputParser(private val gson: Gson) {
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
 
         // 检测协议版本
-        val detectedVersion = MarkdownActionParser.detectVersion(kv)
+        val detectedVersion = ProtocolVersionDetector.detectVersion(kv)
         if (detectedVersion != ProtocolVersion.DEFAULT) {
             Log.d(TAG, "子代理输出协议版本: v$detectedVersion")
         }
@@ -57,7 +59,7 @@ class SubAgentOutputParser(private val gson: Gson) {
         val action = when (type) {
             "tool_call" -> {
                 val tool = kv["tool"] ?: ""
-                val args = MarkdownActionParser.parseArgs(kv["args"] ?: "", gson)
+                val args = ArgsJsonParser.parseArgs(kv["args"] ?: "", gson)
                 AgentAction.ToolCall(tool, args)
             }
             "finish" -> {

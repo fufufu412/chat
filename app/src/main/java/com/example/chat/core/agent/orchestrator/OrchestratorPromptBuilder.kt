@@ -3,6 +3,7 @@ package com.example.chat.core.agent.orchestrator
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.infra.CompressedContext
+import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.core.memory.ConversationContext
@@ -32,20 +33,19 @@ class OrchestratorPromptBuilder @Inject constructor(
      *
      * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数。
      *
-     * 根据协议模式自动组装 skill 内容：
+     * 根据协议策略自动组装 skill 内容：
      * - 共享策略：orchestrator_agent.md（何时 finish/spawn/置信度等）
-     * - Tool Call 模式：追加 orchestrator_toolcall_format.md（由协议提供 formatInstructions）
-     * - Markdown 模式：追加 orchestrator_markdown_format.md
+     * - 协议通过 [AgentProtocol] 统一提供格式内容和模板段落
      *
-     * @param toolCallFormatInstructions 非 null 时启用 Tool Call 模式
+     * @param protocol 当前协议实例，提供 formatOutputSection / promptContribution
      */
     fun buildSystemPrompt(
         role: BotRole,
         maxSteps: Int,
+        protocol: AgentProtocol,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
         toolRecords: List<Map<String, String>> = emptyList(),
-        toolCallFormatInstructions: String? = null,
         emotionContext: String? = null,
         behaviorDescription: String? = null,
         kgEnhancedContext: String? = null
@@ -53,25 +53,29 @@ class OrchestratorPromptBuilder @Inject constructor(
         val capabilityDescriptions = buildCapabilityDescriptions()
         val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
 
+        // 协议决定模板的 outputFormatSection：
+        // Markdown 模式：从 skill 文件动态加载完整格式说明
+        // Tool Call 模式：返回空字符串，避免 Markdown 格式指令干扰 function calling
+        val outputFormatSection = protocol.formatOutputSection(maxSteps)
+
         val systemPrompt = reactPromptRuntime.renderOrchestratorPrompt(
             role = role,
             capabilityDescriptions = capabilityDescriptions,
             maxSteps = maxSteps,
             locationInfo = locationInfo,
             memoryFragments = memoryFragments,
-            toolRecords = toolRecords
+            toolRecords = toolRecords,
+            outputFormatSection = outputFormatSection
         )
 
         // 组装：基础 prompt + 情感/KG 上下文 + 共享策略 + 协议格式
         val sb = StringBuilder(systemPrompt)
 
-        // 注入情感和行为上下文
         val emotionSection = buildEmotionSection(emotionContext, behaviorDescription)
         if (emotionSection.isNotBlank()) {
             sb.append("\n\n").append(emotionSection)
         }
 
-        // 注入知识图谱增强上下文
         val kgSection = buildKGSection(kgEnhancedContext)
         if (kgSection.isNotBlank()) {
             sb.append("\n\n").append(kgSection)
@@ -81,15 +85,9 @@ class OrchestratorPromptBuilder @Inject constructor(
             sb.append("\n\n").append(orchestratorSkill)
         }
 
-        if (toolCallFormatInstructions != null) {
-            // Tool Call 模式：追加协议提供的格式说明（已从 skill 文件加载）
-            sb.append("\n\n").append(toolCallFormatInstructions)
-        } else {
-            // Markdown 模式：追加 Markdown 输出格式 skill
-            val markdownFormat = agentSkillLoader.loadSkill("orchestrator_markdown_format")
-            if (markdownFormat != null) {
-                sb.append("\n\n").append(markdownFormat)
-            }
+        val promptContribution = protocol.promptContribution()
+        if (promptContribution.isNotBlank()) {
+            sb.append("\n\n").append(promptContribution)
         }
 
         return sb.toString()
@@ -107,7 +105,9 @@ class OrchestratorPromptBuilder @Inject constructor(
         return parts.joinToString("\n\n")
     }
 
-    /** 构建知识图谱增强上下文段落 */
+    /**
+     * 构建知识图谱增强上下文段落
+     */
     private fun buildKGSection(kgEnhancedContext: String?): String {
         if (kgEnhancedContext.isNullOrBlank()) return ""
         return "## 对话上下文（知识图谱）\n$kgEnhancedContext"

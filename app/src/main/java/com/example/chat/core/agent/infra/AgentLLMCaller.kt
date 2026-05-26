@@ -1,6 +1,9 @@
 package com.example.chat.core.agent.infra
 
 import android.util.Log
+import com.example.chat.core.protocol.ContentBlock
+import com.example.chat.core.protocol.ImageUrlBlock
+import com.example.chat.core.protocol.MultimodalAPIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
@@ -60,11 +63,13 @@ class AgentLLMCaller @Inject constructor(
      * 带 tools 参数的 LLM 调用
      *
      * @param tools 工具定义列表，非 null 时 LLM 可能返回 tool_calls
+     * @param imageBase64List 用户发送的图片 Base64 列表，非空时构建多模态消息
      */
     suspend fun call(
         systemPrompt: String,
         userPrompt: String,
-        tools: List<ToolDefinition>?
+        tools: List<ToolDefinition>?,
+        imageBase64List: List<String> = emptyList()
     ): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
@@ -88,10 +93,30 @@ class AgentLLMCaller @Inject constructor(
             )
             val connector = getOrCreateConnector(currentProvider, modelConfig)
 
-            val messages = listOf(
-                com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
-                com.example.chat.core.protocol.APIMessage(role = "user", content = userPrompt)
-            )
+            // 构建消息列表：有图片时使用多模态消息
+            val messages: List<Any> = if (imageBase64List.isNotEmpty()) {
+                Log.d(TAG, "构建多模态消息，图片数量: ${imageBase64List.size}")
+                val contentBlocks = mutableListOf<ContentBlock>()
+                for (base64 in imageBase64List) {
+                    contentBlocks.add(ContentBlock(
+                        type = "image_url",
+                        imageUrl = ImageUrlBlock(
+                            url = "data:image/png;base64,$base64",
+                            detail = "low"
+                        )
+                    ))
+                }
+                contentBlocks.add(ContentBlock(type = "text", text = userPrompt))
+                listOf(
+                    com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
+                    MultimodalAPIMessage(role = "user", content = contentBlocks)
+                )
+            } else {
+                listOf(
+                    com.example.chat.core.protocol.APIMessage(role = "system", content = systemPrompt),
+                    com.example.chat.core.protocol.APIMessage(role = "user", content = userPrompt)
+                )
+            }
 
             if (tools != null) {
                 Log.d(TAG, "携带 ${tools.size} 个工具定义调用 LLM")

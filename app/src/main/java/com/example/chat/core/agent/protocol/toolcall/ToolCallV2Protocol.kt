@@ -1,10 +1,13 @@
 package com.example.chat.core.agent.protocol.toolcall
 
 import android.util.Log
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.DecodeResult
+import com.example.chat.core.agent.model.action.toAgentAction
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
-import com.example.chat.core.agent.protocol.AgentResultEntry
+import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
@@ -16,16 +19,13 @@ import com.google.gson.Gson
  * 使用 OpenAI function calling 格式，LLM 直接输出结构化 tool_calls。
  * 消除 Markdown 解析的脆弱性，提供精确的参数校验。
  *
- * 工具定义和解码逻辑拆分到独立的 OrchestratorTool 实现类中，
- * 参照 infra/cli/tools 的组织方式，每个工具一个文件。
- *
  * @param availableSkillIds 当前可用的 skill ID 列表，注入到 spawn_agent 的参数描述中
- * @param formatSkillContent 从 assets/skills/orchestrator_toolcall_format.md 加载的格式说明内容
+ * @param toolCallFormatContent 从 orchestrator_toolcall_format.md 加载的格式说明内容
  */
 class ToolCallV2Protocol(
     private val availableSkillIds: List<String> = emptyList(),
     private val gson: Gson = Gson(),
-    private val formatSkillContent: String? = null
+    private val toolCallFormatContent: String = ""
 ) : AgentProtocol {
 
     companion object {
@@ -97,12 +97,28 @@ class ToolCallV2Protocol(
      * 可用技能列表动态追加。
      */
     override fun formatInstructions(): String {
-        val base = formatSkillContent ?: DEFAULT_FORMAT_INSTRUCTIONS
+        val base = toolCallFormatContent.ifEmpty { DEFAULT_FORMAT_INSTRUCTIONS }
         return if (availableSkillIds.isNotEmpty()) {
             "$base\n\n## 可用技能 (skill_id)\n${availableSkillIds.joinToString("\n") { "- $it" }}"
         } else {
             base
         }
+    }
+
+    override fun promptContribution(): String = formatInstructions()
+
+    /** Tool Call 模式不需要模板内的 Markdown 格式说明 */
+    override fun formatOutputSection(maxSteps: Int): String = ""
+
+    override fun decodeToResult(toolCalls: List<ToolCall>?, content: String): DecodeResult? {
+        if (toolCalls.isNullOrEmpty()) return null
+        val request = decodeToolCalls(toolCalls, null) ?: return null
+        val agentAction = request.action.toAgentAction()
+        return DecodeResult(
+            action = agentAction,
+            thought = request.thought ?: content.ifEmpty { "" },
+            confidence = request.confidence
+        )
     }
 
     /**

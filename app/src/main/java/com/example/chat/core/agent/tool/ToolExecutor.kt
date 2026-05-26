@@ -6,6 +6,7 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,7 +22,7 @@ class ToolExecutor @Inject constructor(
     companion object {
         private const val TAG = "ToolExecutor"
         const val DEFAULT_TIMEOUT_MS = 30_000L
-        private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot", "askUser")
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeScreenshot", "askUser", "generateImage", "enhanceImagePrompt")
         private const val LONG_TIMEOUT_MS = 120_000L
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
@@ -105,6 +106,20 @@ class ToolExecutor @Inject constructor(
         if (!circuitBreaker.canCall(sessionId, toolName)) {
             Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
             return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式", isError = true)
+        }
+
+        // 风险评估：设备写操作前检查页面上下文
+        val pageContext = UITreeAccessibilityService.getInstance()?.getPageContext()
+        val risk = ToolRiskAssessor.assess(toolName, args, pageContext)
+        if (risk.level == RiskLevel.CRITICAL) {
+            Log.w(TAG, "高风险操作被阻断: $toolName, 原因: ${risk.reason}")
+            return ToolExecuteResult(
+                "错误: 检测到高风险操作（${risk.reason}），已自动阻断。请使用 askUser 工具向用户确认后再执行，或换用其他方式完成任务。",
+                isError = true
+            )
+        }
+        if (risk.level == RiskLevel.HIGH) {
+            Log.i(TAG, "敏感上下文操作: $toolName, ${risk.reason}")
         }
 
         val result = if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {

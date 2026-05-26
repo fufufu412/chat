@@ -92,38 +92,71 @@ class SubAgentPromptBuilder(
 
         sb.appendLine()
         sb.appendLine("""## 输出格式
-每步严格按以下 Markdown 格式输出（不要用 JSON）：
+每步按以下格式输出：
 
-### 调用工具时
 ## Thought
-分析当前状态，决定下一步操作
+（你的分析）
 
 ## Action
 type: tool_call
 tool: 工具名称
-args: {"参数": "值"}
+args: {"参数名": 值}
 
-### 任务完成时
+任务完成时：
+
 ## Thought
-任务已完成
+（完成总结）
 
 ## Action
 type: finish
-answer: 完成情况的简洁总结
+answer: 结果描述""")
 
-## 严格禁止（违反将导致执行失败）
-1. **禁止编造 Observation**：每步只输出 Thought + Action，Observation 由系统自动返回。绝对不要自己编写或预测工具执行结果！
-2. **args 必须是合法 JSON**：使用冒号分隔键值 `{"x": 540, "y": 88}`，禁止用等号 `{x=540, y=88}`
-3. **坐标参数必须是整数**：写 `{"x": 540, "y": 88}`，禁止写浮点数 `{"x": 540.0, "y": 88.0}`
-4. **禁止使用 emoji**：回复和 answer 中只能使用纯文字和标准标点符号，禁止使用任何 emoji、表情符号、图标（如😉😊🎮❤️等）
+        // 动态生成 few-shot 示例：从实际工具列表中取前两个生成具体例子
+        sb.appendLine()
+        sb.appendLine("## 示例")
+        val exampleTools = filteredTools.take(2)
+        for ((i, tool) in exampleTools.withIndex()) {
+            val exampleArgs = generateExampleArgs(tool)
+            sb.appendLine("""
+### 示例${i + 1}
+## Thought
+需要调用 ${tool.function.name} 完成操作
 
-## 要求
-1. 每步操作后观察结果，决定下一步
-2. 遇到错误时尝试替代方案
-3. 任务完成后立即 finish，不要执行多余操作
-4. finish 的 answer 要包含关键结果数据，因为调用方依赖你的返回值""")
+## Action
+type: tool_call
+tool: ${tool.function.name}
+args: $exampleArgs""".trimStart())
+        }
+
+        sb.appendLine()
+        sb.appendLine("""## 规则
+1. 每步只输出 Thought + Action，禁止编造 Observation（由系统返回）
+2. args 是 JSON 格式：`{"key": "value"}`
+3. 坐标参数用整数：`{"x": 540, "y": 88}`
+4. 任务完成后立即 finish，answer 包含关键结果数据
+5. 禁止使用 emoji""")
 
         return sb.toString()
+    }
+
+    /**
+     * 从工具 schema 生成示例 args
+     */
+    private fun generateExampleArgs(tool: ToolDefinition): String {
+        val params = tool.function.parameters
+        val properties = (params["properties"] as? Map<*, *>) ?: return "{}"
+        val result = mutableMapOf<String, Any>()
+        for ((key, schema) in properties) {
+            val keyStr = key as? String ?: continue
+            val schemaMap = schema as? Map<*, *> ?: continue
+            val type = schemaMap["type"] as? String
+            result[keyStr] = when (type) {
+                "integer", "number" -> 100
+                "boolean" -> true
+                else -> "示例值"
+            }
+        }
+        return if (result.isEmpty()) "{}" else gson.toJson(result)
     }
 
     /**

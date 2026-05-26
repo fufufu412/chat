@@ -10,7 +10,7 @@ import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.humanassist.FailureDetector
 import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.infra.ContextCompressor
-import com.example.chat.core.agent.parser.MarkdownActionParser
+import com.example.chat.core.agent.parser.ArgsJsonParser
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.response.ResponseGenerator
@@ -30,7 +30,8 @@ class SubAgent(
     private val contextCompressor: ContextCompressor,
     private val gson: Gson,
     private val agentIndex: Int? = null,
-    private val toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
+    private val toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
+    private val tokenOverflowAskEnabled: Boolean = true
 ) {
     companion object {
         private const val TAG = "SubAgent"
@@ -53,6 +54,9 @@ class SubAgent(
         // 跟踪已重试的工具
         val retriedTools = mutableSetOf<String>()
 
+        // UI 状态签名：用于检测交替操作但界面无变化的死循环
+        val stateSignatures = mutableListOf<FailureDetector.StateSignature>()
+
         for (stepIndex in 1..task.maxSteps) {
             // 取消检查：用户点击停止时快速退出
             ensureActive()
@@ -69,9 +73,9 @@ class SubAgent(
 
             val action = planResult.action
 
-            // 2. Finish 或无法解析
-            if (action == null || action is AgentAction.Finish) {
-                val answer = (action as? AgentAction.Finish)?.answer ?: planResult.thought
+            // 2. Finish
+            if (action is AgentAction.Finish) {
+                val answer = action.answer
                 val step = ReActStep(stepIndex, planResult.thought, action, null,
                     System.currentTimeMillis() - stepStart)
                 steps.add(step)
@@ -89,10 +93,15 @@ class SubAgent(
             // 3. Execute tool_call
             if (action is AgentAction.ToolCall) {
                 // 拦截参数解析错误：避免用错误参数真正调用工具
-                val argsError = action.args[MarkdownActionParser.ARGS_PARSE_ERROR_KEY] as? String
+                val argsError = action.args[ArgsJsonParser.ARGS_PARSE_ERROR_KEY] as? String
                 if (argsError != null) {
                     Log.w(TAG, "参数解析错误，跳过工具调用: ${action.tool}, $argsError")
-                    val errorObs = "错误: $argsError。请使用合法 JSON 格式，例如 {\"x\": 100, \"y\": 200}"
+                    // 给 LLM 简洁的正确示例，不回显原始错误内容（避免自我否定循环）
+                    val errorObs = "参数格式不正确，请直接用以下格式重试：\n" +
+                        "## Action\n" +
+                        "type: tool_call\n" +
+                        "tool: ${action.tool}\n" +
+                        "args: {\"参数名\": 值}"
                     toolExecutionCallback?.onToolStart(action.tool, "{}")
                     toolExecutionCallback?.onToolResult(action.tool, errorObs, true)
                     val step = ReActStep(stepIndex, planResult.thought, action, errorObs,
@@ -174,10 +183,14 @@ class SubAgent(
                         scratchpad.add(step)
                     }
                 }
+
+                // 收集状态签名（用于 UI 状态循环检测）
+                val finalObs = steps.last().observation
+                stateSignatures.add(FailureDetector.extractSignature(finalObs))
             }
 
             // 5. 失败检测：检测循环/Token溢出，触发人工协助
-            val detection = FailureDetector.detect(steps, totalTokens)
+            val detection = FailureDetector.detect(steps, totalTokens, stateSignatures, tokenOverflowAskEnabled)
             if (detection.detected && detection.reason != null) {
                 Log.w(TAG, "失败检测触发: ${detection.reason}, ${detection.message}")
                 val userInput = HumanAssistManager.askUser(

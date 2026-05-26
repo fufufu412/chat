@@ -4,8 +4,8 @@ name: 设备操控
 domain: local
 priority: 10
 appendable: true
-triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开, 启动, 搜索, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作, launchApp]
-capabilitySummary: 设备操控专家（无障碍模式）：通过 UI 树感知→无障碍操作→验证循环完成设备交互，如打开应用搜索内容、点击按钮、填写表单、导航页面、滑动浏览
+triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
+capabilitySummary: 设备操控专家（无障碍模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage_agent
 toolNames: [launchApp, searchApp, captureScreen, getUITree, analyzeScreenshot, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, keyEvent, startActivity, executeCommand, globalAction, clickByText, waitForElement, scrollToFind, getCurrentPageInfo, askUser]
 ---
 # 设备操控 Agent 工作指南（无障碍模式）

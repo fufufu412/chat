@@ -331,9 +331,10 @@ class ImageResponseGenerator @Inject constructor(
     /**
      * 简化的图片生成方法 — 供 Agent 工具调用
      * 不依赖 GenerationRequest，直接接收增强后的 prompt
+     * @param needsCharacter 是否需要人物参考图
      * @return 生成的图片本地路径，失败返回 null
      */
-    suspend fun generateImageDirect(enhancedPrompt: String): String? {
+    suspend fun generateImageDirect(enhancedPrompt: String, needsCharacter: Boolean = false): String? {
         return withContext(Dispatchers.IO) {
             try {
                 val imageGenConfig = secureStorage.getImageGenModelConfig()
@@ -349,7 +350,15 @@ class ImageResponseGenerator @Inject constructor(
                     baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
                 )
 
-                val result = imageService.generateImage(enhancedPrompt, params, emptyList())
+                // 加载角色参考图（与完整版逻辑一致）
+                val referenceImageBase64List = if (needsCharacter) {
+                    loadRoleReferenceImages()
+                } else {
+                    emptyList()
+                }
+                Log.d("ImageResponseGenerator", "generateImageDirect: needsCharacter=$needsCharacter, referenceImages=${referenceImageBase64List.size}")
+
+                val result = imageService.generateImage(enhancedPrompt, params, referenceImageBase64List)
                 result.fold(
                     onSuccess = { generatedImage ->
                         val localPath = downloadAndSaveImage(generatedImage.url)
@@ -365,6 +374,38 @@ class ImageResponseGenerator @Inject constructor(
                 null
             }
         }
+    }
+
+    /**
+     * 获取当前角色的参考图描述 — 供 Agent 工具调用
+     */
+    fun getReferenceImageDescription(): String? {
+        val activeRole = roleManager.getActiveRole() ?: return null
+        if (activeRole.referenceImagesJson.isNullOrEmpty()) return null
+        val config = try {
+            gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
+        } catch (e: Exception) {
+            return null
+        }
+        if (config.images.isEmpty()) return null
+        return buildDynamicReferenceImageDescription(config)
+    }
+
+    /**
+     * 加载当前角色的参考图 Base64 列表
+     */
+    private fun loadRoleReferenceImages(): List<String> {
+        val activeRole = roleManager.getActiveRole() ?: return emptyList()
+        if (activeRole.referenceImagesJson.isNullOrEmpty()) return emptyList()
+        val config = try {
+            gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        if (config.images.isEmpty()) return emptyList()
+        val localPaths = config.getSortedImages().map { it.localPath }
+        Log.d("ImageResponseGenerator", "loadRoleReferenceImages: ${localPaths.size} images")
+        return imageService.localImagesToBase64List(localPaths)
     }
 
     /**

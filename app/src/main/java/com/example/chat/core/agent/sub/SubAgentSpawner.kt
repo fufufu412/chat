@@ -10,6 +10,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,7 +26,8 @@ class SubAgentSpawner @Inject constructor(
     private val llmCaller: AgentLLMCaller,
     private val agentSkillLoader: AgentSkillLoader,
     private val contextCompressor: ContextCompressor,
-    private val gson: Gson
+    private val gson: Gson,
+    private val preferencesStorage: PreferencesStorage
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
@@ -51,7 +53,8 @@ class SubAgentSpawner @Inject constructor(
             toolRegistry = toolRegistry,
             contextCompressor = contextCompressor,
             gson = gson,
-            toolExecutionCallback = toolExecutionCallback
+            toolExecutionCallback = toolExecutionCallback,
+            tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled
         )
 
         val result = withTimeoutOrNull(task.timeoutMs) {
@@ -90,7 +93,8 @@ class SubAgentSpawner @Inject constructor(
                         contextCompressor = contextCompressor,
                         gson = gson,
                         agentIndex = index,
-                        toolExecutionCallback = toolExecutionCallback
+                        toolExecutionCallback = toolExecutionCallback,
+                        tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled
                     )
 
                     try {

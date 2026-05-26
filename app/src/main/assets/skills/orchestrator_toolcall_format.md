@@ -7,7 +7,6 @@ appendable: false
 ---
 ## 输出方式：Tool Calling（强制）
 你必须通过调用工具（function calling）来执行操作，不要在文本中输出 ## Action 或 Markdown 格式的指令。
-每一步只调用一个工具。在 content 中输出你的分析思考（Thought），然后调用对应的工具。
 
 ## 工具使用策略
 - 闲聊、问候、知识问答 → 调用 `finish` 直接回答

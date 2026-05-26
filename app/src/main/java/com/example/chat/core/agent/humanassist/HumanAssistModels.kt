@@ -11,7 +11,9 @@ enum class AskUserReason {
     /** UI 状态无变化（连续操作后屏幕未变化 ≥5 次） */
     UI_UNCHANGED,
     /** Token 消耗过高（单任务 >10000） */
-    TOKEN_OVERFLOW
+    TOKEN_OVERFLOW,
+    /** 高风险操作被风险评估层阻断 */
+    RISK_BLOCKED
 }
 
 /**

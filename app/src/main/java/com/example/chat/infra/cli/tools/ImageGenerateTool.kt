@@ -52,10 +52,17 @@ class ImageGenerateTool(private val context: Context) {
         @ToolParam("needCharacterRef", description = "是否需要人物参考图（用户说看看你、你长什么样等场景设为true）", defaultValue = "false") needCharacterRef: String
     ): String = withContext(Dispatchers.IO) {
         Log.d(TAG, "enhanceImagePrompt: userPrompt=$userPrompt, needCharacterRef=$needCharacterRef")
+        // 需要人物参考时，从角色配置中获取参考图描述
+        val referenceImageDesc = if (needCharacterRef.toBoolean()) {
+            imageGenerator.getReferenceImageDescription()
+        } else {
+            null
+        }
+        Log.d(TAG, "referenceImageDesc: ${referenceImageDesc?.take(50)}")
         val result = promptEnhancer.enhancePrompt(
             userPrompt = userPrompt,
             conversationContext = emptyList(),
-            referenceImageDesc = null
+            referenceImageDesc = referenceImageDesc
         )
         result.getOrDefault(userPrompt)
     }
@@ -66,10 +73,12 @@ class ImageGenerateTool(private val context: Context) {
         description = "根据增强后的提示词调用图片生成API，返回生成的图片本地路径。"
     )
     suspend fun generateImage(
-        @ToolParam("prompt", description = "增强后的图片提示词") prompt: String
+        @ToolParam("prompt", description = "增强后的图片提示词") prompt: String,
+        @ToolParam("needCharacterRef", description = "是否需要人物参考图", defaultValue = "false") needCharacterRef: String
     ): String = withContext(Dispatchers.IO) {
-        Log.d(TAG, "generateImage: prompt=${prompt.take(100)}...")
-        val result = imageGenerator.generateImageDirect(prompt)
+        val needsCharacter = needCharacterRef.toBoolean()
+        Log.d(TAG, "generateImage: prompt=${prompt.take(100)}..., needsCharacter=$needsCharacter")
+        val result = imageGenerator.generateImageDirect(prompt, needsCharacter)
         result ?: "图片生成失败"
     }
 }

@@ -83,7 +83,10 @@ class ReActPromptRuntime @Inject constructor(
             }
         }
 
-        // 5. ReAct 结果
+        // 5-7. 跳过代词语义说明、回复风格指导、对话示例
+        // 这些对完整对话有用，但 Summarizer 只需角色身份 + 工具结果即可润色，注入过多反而增加无效 token
+
+        // 8. ReAct 结果
         sections["reactResult"] = reactResult
 
         // 6. 对话上下文
@@ -127,32 +130,18 @@ $reactResult"""
         maxSteps: Int,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        toolRecords: List<Map<String, String>> = emptyList()
+        toolRecords: List<Map<String, String>> = emptyList(),
+        outputFormatSection: String = ""
     ): String {
         val sections = mutableMapOf<String, Any>()
         val errors = mutableListOf<String>()
 
-        // 0. 核心身份部分（角色人格、说话风格）
-        val identityContext = variableResolver.resolveRoleContext(role)
-        val identityResult = promptRuntime.render(PromptRuntime.CHAT_CORE_IDENTITY, identityContext)
-        if (identityResult.success) {
-            sections["coreIdentitySection"] = identityResult.result
-        } else {
-            errors.addAll(identityResult.errors)
-        }
+        // 0. 核心身份（仅名称，编排器不需要完整人设）
+        sections["coreIdentitySection"] = "你的名字是${role.name}。"
 
-        // 1. 位置时间部分
-        val locationTimeContext = if (locationInfo != null) {
-            variableResolver.resolveLocationContext(locationInfo)
-        } else {
-            variableResolver.resolveTimeContext()
-        }
-        val locationTimeResult = promptRuntime.render(PromptRuntime.CHAT_LOCATION_TIME, locationTimeContext)
-        if (locationTimeResult.success) {
-            sections["locationTimeSection"] = locationTimeResult.result
-        } else {
-            errors.addAll(locationTimeResult.errors)
-        }
+        // 1. 时间部分（编排器只需时间，不需位置）
+        val now = java.time.LocalDateTime.now()
+        sections["locationTimeSection"] = "当前时间：${now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm EEEE", java.util.Locale.CHINESE))}"
 
         // 2. 记忆线索部分
         if (memoryFragments.isNotEmpty()) {
@@ -174,11 +163,7 @@ $reactResult"""
 
         // 4. 能力域描述
         sections["capabilityDescriptions"] = capabilityDescriptions
-        sections["maxSteps"] = maxSteps.toString()
-
-        if (errors.isNotEmpty()) {
-            Log.w(TAG, "Orchestrator system prompt render errors: $errors")
-        }
+        sections["outputFormatSection"] = outputFormatSection
 
         val result = promptRuntime.render(ORCHESTRATOR_SYSTEM, sections)
         if (result.success) {
@@ -186,12 +171,18 @@ $reactResult"""
         }
 
         // 降级 fallback
-        Log.w(TAG, "Orchestrator system template render failed, using fallback")
-        return buildFallbackOrchestratorPrompt(capabilityDescriptions, maxSteps)
+        Log.w(TAG, "Orchestrator system template render failed: errors=${result.errors}, sections=${sections.keys}")
+        return buildFallbackOrchestratorPrompt(role, capabilityDescriptions, maxSteps)
     }
 
-    private fun buildFallbackOrchestratorPrompt(capabilityDescriptions: String, maxSteps: Int): String {
-        return """你是一个任务编排器。你的职责是理解用户需求，将任务分解并委派给子 agent 执行。
+    private fun buildFallbackOrchestratorPrompt(
+        role: BotRole,
+        capabilityDescriptions: String,
+        maxSteps: Int
+    ): String {
+        return """你的名字是${role.name}。
+
+你是一个任务编排器。你的职责是理解用户需求，将任务分解并委派给子 agent 执行。
 
 ## 可用能力域
 $capabilityDescriptions

@@ -23,6 +23,9 @@ interface ResponseGenerator {
 
         /** MCP App 工具执行成功后立即回调，供 UI 层即时渲染 WebView */
         fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {}
+
+        /** 图片生成完成后立即回调，供 UI 层即时显示图片消息 */
+        fun onImageGenerated(imagePath: String) {}
     }
 
     suspend fun saveHttpLog(

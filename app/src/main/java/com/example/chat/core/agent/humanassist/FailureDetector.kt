@@ -9,6 +9,7 @@ import com.example.chat.core.agent.model.action.ReActStep
  * 检测 Agent 执行过程中的异常模式：
  * - 同一工具连续调用 ≥3 次（循环检测）
  * - 同一动作重复执行 ≥3 次
+ * - UI 状态循环（交替操作但界面无实质变化）
  * - Token 消耗超过阈值
  */
 object FailureDetector {
@@ -19,6 +20,9 @@ object FailureDetector {
     private const val REPEATED_TOOL_THRESHOLD = 3
     // Token 消耗阈值
     private const val TOKEN_OVERFLOW_THRESHOLD = 100000
+    // 状态循环检测：最近 N 步中状态种类 ≤2 视为卡住
+    private const val STATE_LOOP_WINDOW = 6
+    private const val STATE_LOOP_MAX_DISTINCT = 2
 
     data class DetectionResult(
         val detected: Boolean,
@@ -27,20 +31,72 @@ object FailureDetector {
     )
 
     /**
+     * UI 状态签名：从 observation 中提取的轻量状态指纹
+     */
+    data class StateSignature(
+        val activityName: String?,
+        val observationHash: Int
+    )
+
+    private val ACTIVITY_REGEX = Regex("Activity:\\s*(\\S+)")
+
+    /**
+     * 从工具 observation 中提取状态签名
+     */
+    fun extractSignature(observation: String?): StateSignature {
+        if (observation.isNullOrBlank()) return StateSignature(null, 0)
+        val activityMatch = ACTIVITY_REGEX.find(observation)
+        val activity = activityMatch?.groupValues?.get(1)
+        return StateSignature(activity, observation.hashCode())
+    }
+
+    /**
      * 检测是否需要人工介入
      */
-    fun detect(steps: List<ReActStep>, totalTokens: Int): DetectionResult {
+    fun detect(
+        steps: List<ReActStep>,
+        totalTokens: Int,
+        stateSignatures: List<StateSignature> = emptyList(),
+        tokenOverflowAskEnabled: Boolean = true
+    ): DetectionResult {
         // 检测同一工具连续调用
         val loopResult = detectToolLoop(steps)
         if (loopResult.detected) return loopResult
 
-        // 检测 Token 溢出
-        if (totalTokens > TOKEN_OVERFLOW_THRESHOLD) {
+        // 检测 UI 状态循环（交替操作但界面无变化）
+        val stateLoopResult = detectStateLoop(stateSignatures)
+        if (stateLoopResult.detected) return stateLoopResult
+
+        // 检测 Token 溢出（可通过设置关闭）
+        if (tokenOverflowAskEnabled && totalTokens > TOKEN_OVERFLOW_THRESHOLD) {
             Log.w(TAG, "Token 消耗过高: $totalTokens")
             return DetectionResult(
                 detected = true,
                 reason = AskUserReason.TOKEN_OVERFLOW,
                 message = "已消耗 $totalTokens tokens，任务可能陷入困境。请告诉我接下来应该怎么做？"
+            )
+        }
+
+        return DetectionResult(detected = false)
+    }
+
+    /**
+     * 检测 UI 状态循环：最近 N 步中只出现 ≤2 种状态签名，说明界面卡在循环中
+     *
+     * 典型模式：tap → getUITree → tap → getUITree（工具交替但状态不变）
+     */
+    private fun detectStateLoop(signatures: List<StateSignature>): DetectionResult {
+        if (signatures.size < STATE_LOOP_WINDOW) return DetectionResult(detected = false)
+
+        val recent = signatures.takeLast(STATE_LOOP_WINDOW)
+        val distinct = recent.distinct()
+
+        if (distinct.size <= STATE_LOOP_MAX_DISTINCT) {
+            Log.w(TAG, "检测到 UI 状态循环: 最近 $STATE_LOOP_WINDOW 步仅 ${distinct.size} 种状态")
+            return DetectionResult(
+                detected = true,
+                reason = AskUserReason.UI_UNCHANGED,
+                message = "操作了多次但界面状态没有变化，可能卡住了。请查看当前屏幕并告诉我应该怎么做？"
             )
         }
 
@@ -55,7 +111,7 @@ object FailureDetector {
         // 检查最近 N 步是否使用了同一个工具
         val recentSteps = steps.takeLast(REPEATED_TOOL_THRESHOLD)
         val toolNames = recentSteps.mapNotNull { step ->
-            (step.action as? com.example.chat.core.agent.model.AgentAction.ToolCall)?.tool
+            (step.action as? com.example.chat.core.agent.model.action.AgentAction.ToolCall)?.tool
         }
 
         if (toolNames.size == REPEATED_TOOL_THRESHOLD && toolNames.distinct().size == 1) {
@@ -77,7 +133,7 @@ object FailureDetector {
 
             // 即使没全部失败，重复调用也可能有问题
             val allSameArgs = recentSteps.mapNotNull { step ->
-                (step.action as? com.example.chat.core.agent.model.AgentAction.ToolCall)?.args?.toString()
+                (step.action as? com.example.chat.core.agent.model.action.AgentAction.ToolCall)?.args?.toString()
             }.distinct().size == 1
 
             if (allSameArgs) {

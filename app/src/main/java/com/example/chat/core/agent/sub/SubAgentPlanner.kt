@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub
 
 import android.util.Log
+import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.PlanResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.infra.AgentLLMCaller
@@ -34,8 +35,8 @@ class SubAgentPlanner(
         if (llmResult == null) {
             Log.e(TAG, "LLM 调用失败")
             return@withContext PlanResult(
-                thought = "工具执行遇到问题",
-                action = null,
+                action = AgentAction.Finish("工具执行遇到问题"),
+                thought = "LLM 调用失败",
                 tokensUsed = 0
             )
         }
@@ -44,8 +45,8 @@ class SubAgentPlanner(
         Log.d(TAG, "SubAgent Thought: ${parsed.thought}")
 
         PlanResult(
+            action = parsed.action ?: AgentAction.Finish(parsed.thought),
             thought = parsed.thought,
-            action = parsed.action,
             tokensUsed = llmResult.tokensUsed
         )
     }

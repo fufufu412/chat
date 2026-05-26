@@ -4,8 +4,8 @@ name: 设备操控
 domain: local
 priority: 10
 appendable: true
-triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 打开, 启动, 搜索, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作, launchApp]
-capabilitySummary: 设备操控专家（视觉模式）：通过截图+视觉分析感知→操作→验证循环完成设备交互，如打开应用搜索内容、点击按钮、填写表单、导航页面、滑动浏览
+triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
+capabilitySummary: 设备操控专家（视觉模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage_agent
 toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand, askUser]
 ---
 # 设备操控 Agent 工作指南（视觉模式）

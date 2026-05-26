@@ -27,7 +27,7 @@ toolNames: [enhanceImagePrompt, generateImage]
 
 3. **生成图片** — 调用 `generateImage` 工具：
    - 传入增强后的提示词
-   - 如有参考图路径，传入 `referenceImagePath`
+   - 如果涉及人物请求，设置 `needCharacterRef=true`（系统会自动加载角色参考图）
 
 4. **输出回复** — finish 时包含：
    - 图片 URL 或路径

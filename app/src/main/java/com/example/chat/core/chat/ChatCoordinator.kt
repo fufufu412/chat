@@ -1,7 +1,6 @@
 package com.example.chat.core.chat
 
 import com.example.chat.core.response.Response
-import com.example.chat.core.response.GenerationRequest
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.ui.chat.ChatUiMessage

@@ -261,7 +261,7 @@ class DoubaoImageService @Inject constructor(
             // Use zip entry access via APK's resource jar
             val resourceZipPath = "res/drawable/$resourceName"
             val zipFile = java.util.zip.ZipFile(apkPath)
-            try {
+            zipFile.use { zipFile ->
                 val entry = zipFile.getEntry(resourceZipPath)
                 if (entry != null) {
                     val inputStream = zipFile.getInputStream(entry)
@@ -269,8 +269,6 @@ class DoubaoImageService @Inject constructor(
                     inputStream.close()
                     return base64FromBytes(resourceName, bytes)
                 }
-            } finally {
-                zipFile.close()
             }
 
             Log.w(tag, "Resource not found: $resourceName (tried raw and res/drawable/)")

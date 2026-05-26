@@ -1,0 +1,232 @@
+package com.example.chat.core.agent.orchestrator
+
+import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.subagent.SubAgentResult
+
+/**
+ * 子代理续接管理 + Prompt 增强组件
+ *
+ * 从 OrchestratorAgent 主循环中提取，负责：
+ * - 管理 subAgentStepsCache（失败步骤缓存，用于续接）
+ * - enrichPromptWithContext（注入时间等上下文信息）
+ * - injectContinuationContext（注入前次失败记录）
+ * - 续接步骤压缩（compressStepsForContinuation 等）
+ */
+class ContinuationManager {
+
+    private val stepsCache = mutableMapOf<String, List<ReActStep>>()
+
+    /**
+     * Prompt 增强入口：注入上下文信息 + 续接信息
+     *
+     * @param prompt 原始 prompt
+     * @param action 当前动作（用于提取 skillId 和 taskPrompt）
+     * @param input 编排器输入（用于提取上下文信息）
+     */
+    fun enrichPrompt(prompt: String, action: AgentAction, input: AgentInput): String {
+        val enriched = enrichPromptWithContext(prompt, input)
+        if (action is AgentAction.SpawnAgent && !action.skillId.isNullOrEmpty()) {
+            return injectContinuationContext(enriched, action.skillId, action.prompt)
+        }
+        return enriched
+    }
+
+    /**
+     * 执行后更新缓存：失败时保留供续接，成功时清除防止跨任务污染
+     */
+    fun updateCache(action: AgentAction, results: List<SubAgentResult>) {
+        when (action) {
+            is AgentAction.SpawnAgent -> {
+                if (!action.skillId.isNullOrEmpty()) {
+                    val key = cacheKey(action.skillId, action.prompt)
+                    val result = results.firstOrNull()
+                    if (result != null && !result.success && result.steps.isNotEmpty()) {
+                        stepsCache[key] = result.steps
+                    } else {
+                        stepsCache.remove(key)
+                    }
+                }
+            }
+            is AgentAction.SpawnParallel -> {
+                for ((index, result) in results.withIndex()) {
+                    val agent = action.agents.getOrNull(index) ?: continue
+                    val skillId = agent.skillId
+                    if (!skillId.isNullOrEmpty()) {
+                        val key = cacheKey(skillId, agent.prompt)
+                        if (!result.success && result.steps.isNotEmpty()) {
+                            stepsCache[key] = result.steps
+                        } else {
+                            stepsCache.remove(key)
+                        }
+                    }
+                }
+            }
+            else -> {}
+        }
+    }
+
+    // ---- 内部方法 ----
+
+    private fun cacheKey(skillId: String, prompt: String): String {
+        return "$skillId:${prompt.hashCode()}"
+    }
+
+    private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
+        val contextParts = mutableListOf<String>()
+
+        val now = java.time.LocalDateTime.now()
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+        val dayOfWeek = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.CHINESE)
+        contextParts.add("当前时间：${now.format(formatter)} $dayOfWeek")
+
+        return "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
+    }
+
+    private fun injectContinuationContext(
+        prompt: String,
+        skillId: String,
+        taskPrompt: String
+    ): String {
+        val key = cacheKey(skillId, taskPrompt)
+        val previousSteps = stepsCache[key] ?: return prompt
+        if (previousSteps.isEmpty()) return prompt
+
+        val failurePattern = detectFailurePattern(previousSteps)
+        if (failurePattern != null) {
+            return buildString {
+                append(prompt)
+                appendLine("\n\n## 前次执行失败摘要")
+                appendLine("上一次子代理因重复失败未完成任务：$failurePattern")
+                appendLine("**重要**：之前的方法已失败，你必须换用不同的策略。")
+                appendLine("先用感知工具确认当前状态，再尝试新的操作路径。")
+            }
+        }
+
+        val compressed = compressStepsForContinuation(previousSteps)
+
+        return buildString {
+            append(prompt)
+            appendLine()
+            appendLine()
+            appendLine("## 前次执行记录（同类型子代理的续接）")
+            appendLine("**注意**：以下是前次同类型子代理的执行记录。如果与你当前任务无关，请忽略并从头开始。")
+            appendLine("上一次子代理已执行了以下操作但未完成（步数用尽），你需要基于当前屏幕状态继续，不要重复已完成的操作：")
+            appendLine()
+            appendLine(compressed)
+            appendLine()
+            appendLine("**重要**：请先调用感知工具（如 getUITree）确认当前屏幕状态，再决定下一步操作。不要假设需要从头开始。")
+        }
+    }
+
+    private fun compressStepsForContinuation(steps: List<ReActStep>): String {
+        val sb = StringBuilder()
+
+        if (steps.size <= 3) {
+            for (step in steps) { appendStepFull(sb, step) }
+            return sb.toString().trimEnd()
+        }
+
+        val keepRecent = 2
+        val recentSteps = steps.takeLast(keepRecent)
+        val earlierSteps = steps.dropLast(keepRecent)
+
+        if (steps.size <= 6) {
+            sb.appendLine("### 早期操作")
+            for (step in earlierSteps) { appendStepCondensed(sb, step) }
+        } else {
+            val toSummarize = earlierSteps.dropLast(2)
+            val middleSteps = earlierSteps.takeLast(2)
+
+            sb.appendLine("### 动作链")
+            sb.appendLine(toSummarize.joinToString("→") { describeAction(it) })
+            sb.appendLine()
+            sb.appendLine("### 中间操作")
+            for (step in middleSteps) { appendStepCondensed(sb, step) }
+        }
+
+        sb.appendLine()
+        sb.appendLine("### 最近操作")
+        for (step in recentSteps) { appendStepFull(sb, step) }
+
+        return sb.toString().trimEnd()
+    }
+
+    private fun appendStepFull(sb: StringBuilder, step: ReActStep) {
+        when (val action = step.action) {
+            is AgentAction.ToolCall -> {
+                sb.appendLine("- ${action.tool}(${formatArgs(action.args)})")
+                step.observation?.let { obs -> sb.appendLine("  → ${obs.take(1000)}") }
+            }
+            is AgentAction.Finish -> sb.appendLine("- finish: ${action.answer}")
+            else -> {
+                sb.appendLine("- ${describeAction(step)}")
+                step.observation?.let { obs -> sb.appendLine("  → ${obs.take(1000)}") }
+            }
+        }
+    }
+
+    private fun appendStepCondensed(sb: StringBuilder, step: ReActStep) {
+        when (val action = step.action) {
+            is AgentAction.ToolCall -> {
+                sb.appendLine("- ${action.tool}(${formatArgs(action.args, maxLength = 60)})")
+                step.observation?.let { obs ->
+                    val isError = obs.startsWith("错误:") || obs.startsWith("错误：")
+                    val limit = if (isError) 400 else 200
+                    sb.appendLine("  → ${obs.take(limit)}")
+                }
+            }
+            is AgentAction.Finish -> sb.appendLine("- finish: ${action.answer.take(200)}")
+            else -> sb.appendLine("- ${describeAction(step)}")
+        }
+    }
+
+    private fun formatArgs(args: Map<String, Any?>, maxLength: Int = 200): String {
+        val str = args.entries.joinToString(", ") { (k, v) ->
+            val value = when (v) {
+                is String -> "\"${v.take(50)}\""
+                else -> v.toString()
+            }
+            "$k=$value"
+        }
+        return if (str.length > maxLength) str.take(maxLength) + "..." else str
+    }
+
+    private fun describeAction(step: ReActStep): String {
+        return when (val action = step.action) {
+            is AgentAction.ToolCall -> "${action.tool}()"
+            is AgentAction.SpawnAgent -> "spawn(${action.skillId ?: "auto"})"
+            is AgentAction.SpawnParallel -> "parallel(${action.agents.size})"
+            is AgentAction.AskUser -> "ask_user()"
+            is AgentAction.Finish -> "finish"
+            null -> "think"
+        }
+    }
+
+    private fun detectFailurePattern(steps: List<ReActStep>): String? {
+        if (steps.size < 2) return null
+        val recent = steps.takeLast(3)
+
+        val errorSteps = recent.filter { step ->
+            val obs = step.observation ?: ""
+            obs.startsWith("错误:") || obs.startsWith("错误：") ||
+                obs.contains("Error") || obs.contains("error:")
+        }
+        if (errorSteps.size >= 2) {
+            val toolNames = errorSteps.mapNotNull { (it.action as? AgentAction.ToolCall)?.tool }
+            if (toolNames.isNotEmpty() && toolNames.distinct().size == 1) {
+                return "工具 ${toolNames.first()} 连续失败 ${errorSteps.size} 次"
+            }
+        }
+
+        if (recent.size >= 3) {
+            val actionDescs = recent.map { describeAction(it) }
+            if (actionDescs.distinct().size == 1) {
+                return "连续 ${recent.size} 步执行相同操作: ${actionDescs.first()}"
+            }
+        }
+
+        return null
+    }
+}

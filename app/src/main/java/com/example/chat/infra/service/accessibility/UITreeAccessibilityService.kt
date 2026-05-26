@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.chat.core.agent.infra.AgentStopSignal
+import com.example.chat.core.agent.tool.PageContext
 import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -340,6 +341,45 @@ class UITreeAccessibilityService : AccessibilityService() {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("\n", "&#10;")
+    }
+
+    // ========== 页面上下文（供 ToolRiskAssessor 风险评估） ==========
+
+    /**
+     * 获取轻量级页面上下文（不构建完整 UI 树）
+     * 供 ToolRiskAssessor 在工具执行前快速评估风险
+     */
+    fun getPageContext(): PageContext? {
+        val rootNode = rootInActiveWindow ?: return null
+        try {
+            val pkg = rootNode.packageName?.toString() ?: return null
+            val texts = mutableListOf<String>()
+            collectTextsShallow(rootNode, texts, maxDepth = 2, maxTexts = 20)
+            return PageContext(pkg, cachedActivityName, texts)
+        } finally {
+            rootNode.recycle()
+        }
+    }
+
+    private fun collectTextsShallow(
+        node: AccessibilityNodeInfo,
+        output: MutableList<String>,
+        maxDepth: Int,
+        maxTexts: Int,
+        depth: Int = 0
+    ) {
+        if (depth > maxDepth || output.size >= maxTexts) return
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { output.add(it) }
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { output.add(it) }
+        for (i in 0 until node.childCount) {
+            if (output.size >= maxTexts) break
+            val child = node.getChild(i) ?: continue
+            try {
+                collectTextsShallow(child, output, maxDepth, maxTexts, depth + 1)
+            } finally {
+                child.recycle()
+            }
+        }
     }
 
     // ========== 手势操作 (dispatchGesture API 24+) ==========

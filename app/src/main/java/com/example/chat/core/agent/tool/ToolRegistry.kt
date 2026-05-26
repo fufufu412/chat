@@ -27,40 +27,4 @@ class ToolRegistry @Inject constructor(
             "无障碍服务状态: 未启用。请使用 captureScreen 截图后调用 analyzeScreenshot 进行视觉分析。"
         }
     }
-
-    fun getLocalToolSummary(): String {
-        val tools = LocalToolProvider.getLocalTools()
-        val toolNames = tools.joinToString("、") { it.function.name }
-        return "能力概览：$toolNames\n工具数量：${tools.size}个"
-    }
-
-    fun getMcpToolSummary(): String {
-        val tools = mcpManager.getEnabledToolDefinitions()
-        if (tools.isEmpty()) return "当前无已启用的MCP服务"
-        val toolNames = tools.joinToString("、") { it.function.name }
-        return "可用工具：$toolNames\n工具数量：${tools.size}个"
-    }
-
-    /**
-     * 按 MCP 服务器分组的能力摘要（用于编排器渐进式披露）
-     *
-     * 返回格式：
-     * - **Tetris**（已连接，6个工具）：tetris_start、tetris_move_left、...
-     * - **Weather**（已连接，3个工具）：query_weather、get_forecast、...
-     */
-    fun getMcpServerGroupedSummary(): String {
-        val connectedServers = mcpManager.servers.value.filter { server ->
-            server.enabled && server.lastConnectSuccess && server.tools.isNotEmpty()
-        }
-        if (connectedServers.isEmpty()) return "当前无已连接的MCP服务"
-
-        return buildString {
-            for (server in connectedServers) {
-                val toolNames = server.tools.joinToString("、") { it.name }
-                appendLine("- **${server.name}**（已连接，${server.tools.size}个工具）：$toolNames")
-            }
-        }.trimEnd()
-    }
-
-    fun getToolExecutor(): ToolExecutor = toolExecutor
 }

@@ -5,7 +5,7 @@ domain: local
 priority: 5
 appendable: true
 triggerKeywords: [提醒, 闹钟, 定时, 定点, 每天, 每日, 间隔, 重复, 取消提醒, reminder, 到时候, 别忘了, 记得]
-capabilitySummary: 提醒与定时：创建一次性/每日/间隔提醒，取消已有提醒
+capabilitySummary: 提醒与定时任务：创建一次性/每日/间隔提醒，取消已有提醒
 toolNames: [createOneTimeReminder, createDailyReminder, createIntervalReminder, cancelReminder]
 ---
 # 提醒与定时 Agent 工作指南

@@ -68,11 +68,6 @@ class ReActChatCoordinator @Inject constructor(
     /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
     private val emittedMcpAppTools = mutableSetOf<String>()
 
-    // ============================================================
-    // processUserMessage: 步骤 1-7 与 DefaultChatCoordinator 相同
-    // 步骤 8 新增路由判断：FastPath vs ReAct
-    // ============================================================
-
     override suspend fun processUserMessage(
         text: String,
         imageUris: List<String>,
@@ -246,11 +241,20 @@ class ReActChatCoordinator @Inject constructor(
                             emittedMcpAppTools.add(toolName)
                             original.onMcpAppReady(uiUri, sid, sName)
                         }
+
+                        // 图片生成完成后即时通知 UI
+                        if (toolName == "generateImage" && result.isNotBlank() && result != "图片生成失败") {
+                            original.onImageGenerated(result)
+                        }
                     }
                 }
 
                 override fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {
                     original.onMcpAppReady(mcpAppUri, serverId, serverName)
+                }
+
+                override fun onImageGenerated(imagePath: String) {
+                    original.onImageGenerated(imagePath)
                 }
             }
         }
@@ -291,20 +295,42 @@ class ReActChatCoordinator @Inject constructor(
         }
 
         // 转换为 Response
+        // 清理 finalAnswer 中可能残留的图片路径（图片消息已通过 onImageGenerated 即时推送）
+        val imageToolCall = agentOutput.toolCalls.firstOrNull { tc ->
+            tc.name == "generateImage" && tc.isSuccess && !tc.result.isNullOrBlank()
+                && tc.result != "图片生成失败"
+        }
+        val rawAnswer = if (imageToolCall != null) {
+            agentOutput.finalAnswer.replace(imageToolCall.result!!, "").trim()
+        } else {
+            agentOutput.finalAnswer
+        }
+
+        val botMessageId = UUID.randomUUID().toString()
+        val metadata = ResponseMetadata(
+            intent = "CHAT",
+            tokensUsed = agentOutput.totalTokensUsed,
+            logMessageId = botMessageId
+        )
+
+        if (rawAnswer.isBlank()) {
+            // 纯图片场景，文字部分为空，图片已通过回调发送
+            return Response.TextResponse(
+                text = "",
+                metadata = metadata,
+                toolCalls = agentOutput.toolCalls.ifEmpty { null }
+            )
+        }
+
         // 使用 AgentSummarizer 注入角色风格润色
         val summarizedAnswer = agentSummarizer.summarize(
-            rawAnswer = agentOutput.finalAnswer,
+            rawAnswer = rawAnswer,
             role = role,
             locationInfo = locationInfo
         )
-        val botMessageId = UUID.randomUUID().toString()
         return Response.TextResponse(
             text = summarizedAnswer,
-            metadata = ResponseMetadata(
-                intent = "CHAT",
-                tokensUsed = agentOutput.totalTokensUsed,
-                logMessageId = botMessageId
-            ),
+            metadata = metadata,
             toolCalls = agentOutput.toolCalls.ifEmpty { null }
         )
     }

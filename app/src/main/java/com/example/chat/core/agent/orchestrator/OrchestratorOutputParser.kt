@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.ProtocolVersion
 import com.example.chat.core.agent.parser.MarkdownActionParser
+import com.example.chat.core.agent.parser.ProtocolVersionDetector
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import javax.inject.Inject
@@ -53,13 +54,13 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         val kv = MarkdownActionParser.parseKeyValues(actionSection)
 
         // 检测协议版本
-        val detectedVersion = MarkdownActionParser.detectVersion(kv)
+        val detectedVersion = ProtocolVersionDetector.detectVersion(kv)
         if (detectedVersion != ProtocolVersion.DEFAULT) {
             Log.i(TAG, "检测到协议版本: v$detectedVersion")
         }
 
         // 版本兼容性校验
-        val (isCompatible, diagnostic) = MarkdownActionParser.validateVersion(kv, detectedVersion)
+        val (isCompatible, diagnostic) = ProtocolVersionDetector.validateVersion(kv, detectedVersion)
         if (!isCompatible) {
             Log.w(TAG, "协议版本兼容性问题: $diagnostic")
             // 不直接返回 null，仍尝试解析（宽容策略）
