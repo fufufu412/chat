@@ -43,9 +43,8 @@ class PromptRuntime @Inject constructor(
         const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
         const val CHAT_TOOL_CONTEXT = "chat_tool_context"
 
-        // ReAct 模板 ID
-        const val REACT_SYSTEM = "react_system"           // ReAct 系统模板（世界知识）
-        const val REACT_SUMMARIZE = "react_summarize"     // ReAct 结果归纳模板（角色润色）
+        // Agent 模板 ID
+        const val AGENT_SUMMARIZE = "agent_summarize"     // Agent 结果归纳模板（角色润色）
 
         // 行程调度模板 ID
         const val SCHEDULER_USER_REMINDER = "scheduler_user_reminder"       // 用户行程提醒

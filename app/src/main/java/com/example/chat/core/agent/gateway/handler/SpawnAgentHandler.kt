@@ -8,6 +8,7 @@ import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.AgentResultEntry
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
 
@@ -26,6 +27,28 @@ class SpawnAgentHandler(
             "orchestrator_toolcall_format",
             "subagent_plan_format"
         )
+
+        /** 设备操控类 skill，需要更大 token 预算规划多步操作 */
+        private val DEVICE_CONTROL_SKILL_IDS = setOf(
+            "device_control_a11y_agent",
+            "device_control_vision_agent"
+        )
+
+        /** 简单 skill，通常 1-2 个工具调用即可完成 */
+        private val SIMPLE_SKILL_IDS = setOf(
+            "info_query_agent",
+            "reminder_agent",
+            "app_manage_agent"
+        )
+
+        /** 根据 skillId 确定合适的 maxTokens */
+        fun resolveMaxTokens(skillId: String?): Int {
+            return when (skillId) {
+                in DEVICE_CONTROL_SKILL_IDS -> AgentLLMCaller.DEFAULT_MAX_TOKENS  // 2000
+                in SIMPLE_SKILL_IDS -> AgentLLMCaller.SIMPLE_SUBAGENT_MAX_TOKENS  // 1200
+                else -> AgentLLMCaller.DEFAULT_MAX_TOKENS  // 2000，未知 skill 用默认值
+            }
+        }
     }
 
     /**
@@ -80,7 +103,8 @@ class SpawnAgentHandler(
                 maxSteps = action.maxSteps.coerceAtMost(maxSteps),
                 timeoutMs = timeoutMs,
                 skillId = action.skillId,
-                sessionId = sessionId
+                sessionId = sessionId,
+                maxTokens = resolveMaxTokens(action.skillId)
             )
 
             val result = spawner.spawn(task, parentStepIndex, callback, toolExecutionCallback)

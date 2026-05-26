@@ -82,8 +82,8 @@ class SubAgent(
         for (iteration in 1..maxIterations) {
             ensureActive()
 
-            // 1. LLM 调用（传入完整多轮消息）
-            val llmResult = llmCaller.callWithMessages(messages, toolDefs)
+            // 1. LLM 调用（传入完整多轮消息，按 skill 分级的 maxTokens）
+            val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens)
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败，迭代 $iteration")
                 break
@@ -100,6 +100,7 @@ class SubAgent(
                     Log.d(TAG, "任务完成: ${action.answer.take(100)}")
                     return@withContext SubAgentResult(
                         summary = action.answer,
+                        output = aggregateStructuredOutput(history),
                         toolCalls = allToolCalls,
                         tokensUsed = totalTokens,
                         success = true,
@@ -358,6 +359,31 @@ class SubAgent(
             sb.appendLine("[${node.id}] ${node.tool} → $status: ${output?.result ?: "无结果"}")
         }
         return sb.toString()
+    }
+
+    /**
+     * 聚合所有迭代中成功工具调用的结构化输出
+     *
+     * 以工具名为 key，如果同一工具被调用多次，后者覆盖前者。
+     * 这样下游通过 {{nodeId.output.getLatestNews}} 就能精确引用工具原始结构化数据，
+     * 而不是靠 OutputExtractor 从 summary 文本里猜测。
+     */
+    private fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> {
+        val aggregated = mutableMapOf<String, Any?>()
+        for (record in history) {
+            for ((nodeId, output) in record.results) {
+                if (output.isError) continue
+                val node = record.nodes.find { it.id == nodeId }
+                val key = node?.tool ?: nodeId
+                // 优先使用已提取的结构化 output，否则保留原始 result 文本
+                if (output.output.isNotEmpty()) {
+                    aggregated[key] = output.output
+                } else if (output.result.isNotBlank()) {
+                    aggregated[key] = output.result
+                }
+            }
+        }
+        return aggregated
     }
 
     private fun buildPartialSummary(history: List<DAGIterationRecord>): String {

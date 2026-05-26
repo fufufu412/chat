@@ -29,6 +29,14 @@ class AgentLLMCaller @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentLLMCaller"
+        /** 默认最大输出 token 数 */
+        const val DEFAULT_MAX_TOKENS = 2000
+        /** 编排器规划用：需要输出 thought + 完整 agent spec */
+        const val ORCHESTRATOR_MAX_TOKENS = 3500
+        /** 简单子代理：通常 1-2 个工具调用 + finish */
+        const val SIMPLE_SUBAGENT_MAX_TOKENS = 1200
+        /** 摘要/压缩等辅助调用 */
+        const val SUMMARIZER_MAX_TOKENS = 800
     }
 
     data class LLMCallResult(
@@ -56,8 +64,12 @@ class AgentLLMCaller @Inject constructor(
     /**
      * 基础调用（无 tools），兼容现有调用方
      */
-    suspend fun call(systemPrompt: String, userPrompt: String): LLMCallResult? {
-        return call(systemPrompt, userPrompt, tools = null)
+    suspend fun call(
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int = DEFAULT_MAX_TOKENS
+    ): LLMCallResult? {
+        return call(systemPrompt, userPrompt, tools = null, maxTokens = maxTokens)
     }
 
     /**
@@ -65,12 +77,14 @@ class AgentLLMCaller @Inject constructor(
      *
      * @param tools 工具定义列表，非 null 时 LLM 可能返回 tool_calls
      * @param imageBase64List 用户发送的图片 Base64 列表，非空时构建多模态消息
+     * @param maxTokens 最大输出 token 数
      */
     suspend fun call(
         systemPrompt: String,
         userPrompt: String,
         tools: List<ToolDefinition>?,
-        imageBase64List: List<String> = emptyList()
+        imageBase64List: List<String> = emptyList(),
+        maxTokens: Int = DEFAULT_MAX_TOKENS
     ): LLMCallResult? {
         val messages: List<Any> = if (imageBase64List.isNotEmpty()) {
             Log.d(TAG, "构建多模态消息，图片数量: ${imageBase64List.size}")
@@ -95,7 +109,7 @@ class AgentLLMCaller @Inject constructor(
                 APIMessage(role = "user", content = userPrompt)
             )
         }
-        return callWithMessages(messages, tools)
+        return callWithMessages(messages, tools, maxTokens)
     }
 
     /**
@@ -103,10 +117,14 @@ class AgentLLMCaller @Inject constructor(
      *
      * 支持完整的多轮对话，包括 assistant(tool_calls) + tool(result) 消息。
      * 用于 SubAgent 的 tool_call 迭代循环。
+     *
+     * @param maxTokens 最大输出 token 数，不同调用方按角色传入：
+     *   编排器 3500、设备操控子代理 2000、简单子代理 1200、摘要生成 800
      */
     suspend fun callWithMessages(
         messages: List<Any>,
-        tools: List<ToolDefinition>?
+        tools: List<ToolDefinition>?,
+        maxTokens: Int = DEFAULT_MAX_TOKENS
     ): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
@@ -139,7 +157,7 @@ class AgentLLMCaller @Inject constructor(
                 messages = messages,
                 stream = false,
                 temperature = 0.3f,
-                maxTokens = 2000,
+                maxTokens = maxTokens,
                 tools = tools,
                 apiKey = modelConfig.apiKey ?: "",
                 url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"

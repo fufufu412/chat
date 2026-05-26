@@ -17,6 +17,8 @@ import com.example.chat.core.agent.model.subagent.SubAgentResult
 class ContinuationManager {
 
     private val stepsCache = mutableMapOf<String, List<ReActStep>>()
+    /** 成功的子代理结果缓存（含结构化 output），供下游步骤精确引用 */
+    private val resultCache = mutableMapOf<String, SubAgentResult>()
 
     /**
      * Prompt 增强入口：注入上下文信息 + 续接信息
@@ -34,7 +36,9 @@ class ContinuationManager {
     }
 
     /**
-     * 执行后更新缓存：失败时保留供续接，成功时清除防止跨任务污染
+     * 执行后更新缓存：
+     * - 失败时保留 steps 供续接
+     * - 成功时缓存完整 SubAgentResult（含结构化 output），供后续步骤精确引用
      */
     fun updateCache(action: AgentAction, results: List<SubAgentResult>) {
         when (action) {
@@ -44,8 +48,12 @@ class ContinuationManager {
                     val result = results.firstOrNull()
                     if (result != null && !result.success && result.steps.isNotEmpty()) {
                         stepsCache[key] = result.steps
+                        resultCache.remove(key)
                     } else {
                         stepsCache.remove(key)
+                        if (result != null && result.success) {
+                            resultCache[key] = result
+                        }
                     }
                 }
             }
@@ -57,14 +65,28 @@ class ContinuationManager {
                         val key = cacheKey(skillId, agent.prompt)
                         if (!result.success && result.steps.isNotEmpty()) {
                             stepsCache[key] = result.steps
+                            resultCache.remove(key)
                         } else {
                             stepsCache.remove(key)
+                            if (result.success) {
+                                resultCache[key] = result
+                            }
                         }
                     }
                 }
             }
             else -> {}
         }
+    }
+
+    /**
+     * 查询已缓存的成功子代理结果
+     *
+     * 供 DAGExecutor 等组件在构建 NodeOutput 时优先使用子代理自身聚合的结构化 output，
+     * 而不是依赖 OutputExtractor 从 summary 文本中猜测提取。
+     */
+    fun getCachedResult(skillId: String, prompt: String): SubAgentResult? {
+        return resultCache[cacheKey(skillId, prompt)]
     }
 
     // ---- 内部方法 ----

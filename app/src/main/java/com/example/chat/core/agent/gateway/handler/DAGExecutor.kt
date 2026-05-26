@@ -133,7 +133,8 @@ class DAGExecutor(
                     maxSteps = agent.maxSteps.coerceAtMost(maxStepsPerAgent),
                     timeoutMs = timeoutMs,
                     skillId = agent.skillId,
-                    sessionId = sessionId
+                    sessionId = sessionId,
+                    maxTokens = SpawnAgentHandler.resolveMaxTokens(agent.skillId)
                 )
             }
 
@@ -147,9 +148,15 @@ class DAGExecutor(
                 resultArray[agentIndex] = result
 
                 // 存入 nodeOutputs 供下游节点引用
+                // 优先使用 SubAgentResult 自身聚合的结构化 output，
+                // 仅在 output 为空时才 fallback 到 OutputExtractor 从 summary 猜测提取
                 val agentId = agents[agentIndex].id
                 if (agentId != null) {
-                    val output = OutputExtractor.extract(result.summary, gson)
+                    val output = if (result.output.isNotEmpty()) {
+                        result.output
+                    } else {
+                        OutputExtractor.extract(result.summary, gson)
+                    }
                     nodeOutputs[agentId] = NodeOutput(
                         summary = result.summary,
                         output = output,
@@ -160,7 +167,8 @@ class DAGExecutor(
                         )
                     )
                     if (output.isNotEmpty()) {
-                        Log.d(TAG, "节点 '$agentId' 提取到结构化输出: ${output.keys}")
+                        val source = if (result.output.isNotEmpty()) "SubAgent 聚合" else "OutputExtractor"
+                        Log.d(TAG, "节点 '$agentId' 结构化输出(来源:$source): ${output.keys}")
                     }
                 }
             }

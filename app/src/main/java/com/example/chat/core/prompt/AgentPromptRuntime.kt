@@ -7,28 +7,27 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * ReAct 专用 Prompt 运行时
+ * Agent 专用 Prompt 运行时
  *
- * 负责渲染 ReAct 流程中的两类模板：
- * 1. react_system - ReAct 推理循环的系统 Prompt（注入世界知识，不注入行为方式）
- * 2. react_summarize - ReAct 结果归纳 Prompt（注入角色行为方式，润色最终回复）
+ * 负责渲染 Agent 流程中的模板：
+ * 1. orchestrator_system - 编排器系统 Prompt（能力域摘要 + 世界知识）
+ * 2. agent_summarize - 结果归纳 Prompt（注入角色行为方式，润色最终回复）
  */
 @Singleton
-class ReActPromptRuntime @Inject constructor(
+class AgentPromptRuntime @Inject constructor(
     private val promptRuntime: PromptRuntime,
     private val variableResolver: PromptVariableResolver
 ) {
     companion object {
-        private const val TAG = "ReActPromptRuntime"
-        const val REACT_SYSTEM = "react_system"
-        const val REACT_SUMMARIZE = "react_summarize"
+        private const val TAG = "AgentPromptRuntime"
+        const val AGENT_SUMMARIZE = "agent_summarize"
         const val ORCHESTRATOR_SYSTEM = "orchestrator_system"
     }
 
     /**
-     * 渲染 ReAct 结果归纳模板
+     * 渲染结果归纳模板
      *
-     * 注入角色行为方式和对话风格，将 ReAct 的 finalAnswer 润色为符合角色设定的自然回复
+     * 注入角色行为方式和对话风格，将 Agent 的 finalAnswer 润色为符合角色设定的自然回复
      */
     fun renderSummarizePrompt(
         role: BotRole,
@@ -86,24 +85,24 @@ class ReActPromptRuntime @Inject constructor(
         // 5-7. 跳过代词语义说明、回复风格指导、对话示例
         // 这些对完整对话有用，但 Summarizer 只需角色身份 + 工具结果即可润色，注入过多反而增加无效 token
 
-        // 8. ReAct 结果
+        // 8. Agent 执行结果
         sections["reactResult"] = reactResult
 
         // 6. 对话上下文
         sections["conversationContext"] = conversationContext
 
         if (errors.isNotEmpty()) {
-            Log.w(TAG, "ReAct summarize prompt render errors: $errors")
+            Log.w(TAG, "Agent summarize prompt render errors: $errors")
         }
 
         // 渲染主模板
-        val result = promptRuntime.render(REACT_SUMMARIZE, sections)
+        val result = promptRuntime.render(AGENT_SUMMARIZE, sections)
         if (result.success) {
             return result.result
         }
 
         // 降级：使用简单 fallback
-        Log.w(TAG, "ReAct summarize template render failed, using fallback")
+        Log.w(TAG, "Agent summarize template render failed, using fallback")
         return buildFallbackSummarizePrompt(role, reactResult)
     }
 

@@ -8,7 +8,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
-import com.example.chat.core.prompt.ReActPromptRuntime
+import com.example.chat.core.prompt.AgentPromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import javax.inject.Inject
@@ -21,7 +21,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class OrchestratorPromptBuilder @Inject constructor(
-    private val reactPromptRuntime: ReActPromptRuntime,
+    private val agentPromptRuntime: AgentPromptRuntime,
     private val agentSkillLoader: AgentSkillLoader
 ) {
     companion object {
@@ -58,7 +58,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         // Tool Call 模式：返回空字符串，避免 Markdown 格式指令干扰 function calling
         val outputFormatSection = protocol.formatOutputSection(maxSteps)
 
-        val systemPrompt = reactPromptRuntime.renderOrchestratorPrompt(
+        val systemPrompt = agentPromptRuntime.renderOrchestratorPrompt(
             role = role,
             capabilityDescriptions = capabilityDescriptions,
             maxSteps = maxSteps,
@@ -252,7 +252,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         memoryFragments: List<String> = emptyList(),
         behaviorParams: Map<String, Any> = emptyMap()
     ): String {
-        return reactPromptRuntime.renderSummarizePrompt(
+        return agentPromptRuntime.renderSummarizePrompt(
             role = role,
             reactResult = reactResult,
             conversationContext = conversationContext,

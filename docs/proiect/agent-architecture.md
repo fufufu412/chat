@@ -871,8 +871,7 @@ PromptRuntime.render(templateId, variables)
 | 模板 ID | 文件路径 | 说明 |
 |---------|----------|------|
 | `orchestrator_system` | `prompts/agent/orchestrator_system_template.json` | 编排器系统 Prompt |
-| `react_system` | `prompts/agent/react_system_template.json` | ReAct 推理循环系统 Prompt |
-| `react_summarize` | `prompts/agent/react_summarize_template.json` | ReAct 结果归纳润色模板 |
+| `agent_summarize` | `prompts/agent/agent_summarize_template.json` | Agent 结果归纳润色模板 |
 | `subagent_system` | `prompts/agent/subagent_system_template.json` | 子代理系统 Prompt |
 
 #### 编排器系统 Prompt 结构
@@ -1641,8 +1640,7 @@ app/src/main/assets/
 └── prompts/
     └── agent/
         ├── orchestrator_system_template.json  # 编排器系统 Prompt 模板
-        ├── react_system_template.json        # ReAct 推理系统 Prompt 模板
-        ├── react_summarize_template.json     # ReAct 结果润色模板
+        ├── agent_summarize_template.json      # Agent 结果归纳润色模板
         └── subagent_system_template.json     # 子代理系统 Prompt 模板
 ```
 
@@ -1735,7 +1733,7 @@ app/src/main/assets/
 OrchestratorAgent.run(AgentInput)
   │
   ├─ OrchestratorPromptBuilder.buildSystemPrompt()
-  │   → ReActPromptRuntime.renderOrchestratorPrompt()
+  │   → AgentPromptRuntime.renderOrchestratorPrompt()
   │   → + emotionSection + kgSection + orchestratorSkill + protocol.promptContribution()
   │
   ├─ OrchestratorPromptBuilder.buildUserPrompt()

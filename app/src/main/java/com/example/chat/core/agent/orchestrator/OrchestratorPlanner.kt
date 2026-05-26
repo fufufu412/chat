@@ -68,7 +68,10 @@ class OrchestratorPlanner @Inject constructor(
         val imageBase64List = if (stepIndex == 1) input.imageBase64List else emptyList()
         var llmResult: AgentLLMCaller.LLMCallResult? = null
         for (attempt in 0..MAX_RETRIES) {
-            llmResult = llmCaller.call(systemPrompt, userPrompt, tools, imageBase64List)
+            llmResult = llmCaller.call(
+                systemPrompt, userPrompt, tools, imageBase64List,
+                maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS
+            )
             if (llmResult != null) break
             if (attempt < MAX_RETRIES) {
                 Log.w(TAG, "LLM 调用失败，第 ${attempt + 1} 次重试...")
