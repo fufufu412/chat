@@ -8,6 +8,7 @@ import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 import com.example.chat.infra.service.accessibility.UITree
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import com.example.chat.infra.service.accessibility.retrieval.UIRetriever
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -349,5 +350,219 @@ class AccessibilityTool(private val context: Context) {
             Log.e(TAG, "获取页面信息失败", e)
             "错误: 获取页面信息失败 - ${e.message}"
         }
+    }
+
+    // ========== UI 检索工具（语义检索层） ==========
+
+    /**
+     * 搜索 UI 元素（语义检索）
+     * 通过同义词扩展 + BM25 模糊匹配检索页面元素，替代 getUITree 全量注入。
+     * 返回 Top-K 匹配元素（含坐标、属性、匹配分数），token 消耗降低 99%+。
+     *
+     * @param query 搜索关键词，如 "付款按钮"、"搜索框"、"购物车"
+     * @param filter 属性过滤：clickable/scrollable/editable/all，默认 all
+     * @param topK 返回数量（1-10），默认 5
+     */
+    @ToolMethod(title = "搜索UI元素", description = "通过关键词模糊搜索页面UI元素，返回匹配的元素列表（含坐标和属性）。比 getUITree 更高效，token 消耗极低", category = "屏幕感知")
+    suspend fun findElement(
+        @ToolParam("query", description = "搜索关键词，如\"付款\"、\"搜索框\"、\"购物车\"") query: String,
+        @ToolParam("filter", defaultValue = "all", description = "属性过滤: clickable/scrollable/editable/all") filter: String,
+        @ToolParam("topK", defaultValue = "5", description = "返回数量(1-10)") topK: Int
+    ): String = withContext(Dispatchers.IO) {
+        try {
+            val retriever = withContext(Dispatchers.Main) {
+                UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+            } ?: return@withContext "错误: 无障碍服务未启用或 UI 树为空"
+
+            val results = retriever.search(
+                query = query,
+                filter = UIRetriever.Filter.fromString(filter),
+                topK = topK.coerceIn(1, 10)
+            )
+
+            if (results.isEmpty()) {
+                return@withContext "未找到匹配\"$query\"的元素。建议：1) 换关键词重试 2) 调用 getUITree 查看完整页面"
+            }
+
+            val sb = StringBuilder()
+            sb.appendLine("找到 ${results.size} 个匹配元素：")
+            for (r in results) {
+                sb.appendLine(r.toFormattedString())
+            }
+            sb.toString().trimEnd()
+        } catch (e: Exception) {
+            Log.e(TAG, "findElement 失败", e)
+            "错误: findElement 失败 - ${e.message}"
+        }
+    }
+
+    /**
+     * 获取页面概览（语义检索层）
+     * 返回轻量级页面摘要：应用、页面、可交互元素统计、关键文本。
+     * 替代 getUITree 作为"观察页面"的第一步，token 消耗约 300 字符。
+     */
+    @ToolMethod(title = "获取页面概览", description = "获取当前页面的轻量级摘要，包含应用信息、可交互元素统计和关键文本列表。比 getUITree 更轻量高效", category = "屏幕感知")
+    suspend fun getPageSummary(): String = withContext(Dispatchers.IO) {
+        try {
+            val retriever = withContext(Dispatchers.Main) {
+                UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+            } ?: return@withContext "错误: 无障碍服务未启用或 UI 树为空"
+
+            retriever.getPageSummary()
+        } catch (e: Exception) {
+            Log.e(TAG, "getPageSummary 失败", e)
+            "错误: getPageSummary 失败 - ${e.message}"
+        }
+    }
+
+    /**
+     * 搜索并点击元素（一步完成）
+     * 合并 findElement + a11yTap：先用 BM25 检索匹配元素，再自动点击。
+     * 减少工具调用轮次，适合明确知道要点击什么的场景。
+     *
+     * @param query 搜索关键词
+     * @param index 匹配到多个时选第几个（0-based，默认 0）
+     */
+    @ToolMethod(title = "搜索并点击", description = "搜索匹配关键词的可点击元素并直接点击，一步完成检索+点击")
+    suspend fun tapByQuery(
+        @ToolParam("query", description = "搜索关键词，如\"立即购买\"、\"搜索\"") query: String,
+        @ToolParam("index", defaultValue = "0", description = "匹配到多个时选第几个(从0开始)") index: Int
+    ): String {
+        try {
+            // 检索 clickable 元素
+            val results = withContext(Dispatchers.IO) {
+                val retriever = withContext(Dispatchers.Main) {
+                    UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+                } ?: return@withContext null
+
+                retriever.search(
+                    query = query,
+                    filter = UIRetriever.Filter.CLICKABLE,
+                    topK = 5
+                )
+            } ?: return "错误: 无障碍服务未启用或 UI 树为空"
+
+            if (results.isEmpty()) {
+                return "未找到匹配\"$query\"的可点击元素。建议：1) 换关键词重试 2) 用 findElement 查看所有匹配"
+            }
+
+            val targetIndex = index.coerceIn(0, results.size - 1)
+            val target = results[targetIndex]
+            val x = target.element.centerX
+            val y = target.element.centerY
+
+            // 执行点击
+            val clickResult = withContext(Dispatchers.Main) {
+                val service = UITreeAccessibilityService.getInstance()
+                    ?: return@withContext "错误: 无障碍服务未启用"
+                val gestureResult = service.gestureClick(x, y)
+                if (gestureResult) {
+                    "点击成功: ${target.toFormattedString()} [共${results.size}个匹配]"
+                } else {
+                    val nodeResult = service.performClick(x, y)
+                    if (nodeResult) {
+                        "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配]"
+                    } else {
+                        "点击失败: ${target.toFormattedString()}"
+                    }
+                }
+            }
+            return clickResult
+        } catch (e: Exception) {
+            Log.e(TAG, "tapByQuery 失败", e)
+            return "错误: tapByQuery 失败 - ${e.message}"
+        }
+    }
+
+    /**
+     * 滚动检索（语义检索版）
+     * 每次滚动后用 BM25 模糊匹配检索目标元素，替代简单 contains 匹配。
+     * 支持同义词扩展，如搜索 "付款" 也能匹配到 "立即支付"。
+     *
+     * @param query 搜索关键词
+     * @param direction 滚动方向：down/up，默认 down
+     * @param maxScrolls 最大滚动次数（1-15），默认 5
+     */
+    @ToolMethod(title = "滚动搜索", description = "在可滚动区域中滚动并用模糊匹配搜索目标元素，支持同义词扩展")
+    suspend fun scrollUntilFound(
+        @ToolParam("query", description = "搜索关键词") query: String,
+        @ToolParam("direction", defaultValue = "down", description = "滚动方向: down/up") direction: String,
+        @ToolParam("maxScrolls", defaultValue = "5", description = "最大滚动次数(1-15)") maxScrolls: Int
+    ): String {
+        try {
+            val scrollLimit = maxScrolls.coerceIn(1, 15)
+
+            // 先在当前页面检索
+            val initialResults = withContext(Dispatchers.IO) {
+                val retriever = withContext(Dispatchers.Main) {
+                    UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+                }
+                retriever?.search(query, UIRetriever.Filter.ALL, 3)
+            }
+            if (!initialResults.isNullOrEmpty()) {
+                return "已找到: ${initialResults.first().toFormattedString()}"
+            }
+
+            // 滚动查找
+            val forward = direction.lowercase() != "up"
+            for (i in 1..scrollLimit) {
+                // 执行滚动
+                val scrolled = withContext(Dispatchers.Main) {
+                    val service = UITreeAccessibilityService.getInstance()
+                        ?: return@withContext false
+                    val rootNode = service.rootInActiveWindow ?: return@withContext false
+                    try {
+                        val scrollable = findScrollableInTree(rootNode) ?: return@withContext false
+                        try {
+                            val action = if (forward)
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                            else
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                            scrollable.performAction(action)
+                        } finally {
+                            scrollable.recycle()
+                        }
+                    } finally {
+                        rootNode.recycle()
+                    }
+                }
+
+                if (!scrolled) {
+                    return "滚动到底，未找到匹配\"$query\"的元素（已滚动${i - 1}次）"
+                }
+
+                delay(500) // 等待内容加载
+
+                // 重新检索
+                val results = withContext(Dispatchers.IO) {
+                    val retriever = withContext(Dispatchers.Main) {
+                        UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+                    }
+                    retriever?.search(query, UIRetriever.Filter.ALL, 3)
+                }
+                if (!results.isNullOrEmpty()) {
+                    return "滚动${i}次后找到: ${results.first().toFormattedString()}"
+                }
+            }
+
+            return "滚动${scrollLimit}次后仍未找到匹配\"$query\"的元素"
+        } catch (e: Exception) {
+            Log.e(TAG, "scrollUntilFound 失败", e)
+            return "错误: scrollUntilFound 失败 - ${e.message}"
+        }
+    }
+
+    /**
+     * 在节点树中查找第一个可滚动节点（供 scrollUntilFound 使用）
+     */
+    private fun findScrollableInTree(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+        if (node.isScrollable) return android.view.accessibility.AccessibilityNodeInfo.obtain(node)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val result = findScrollableInTree(child)
+            child.recycle()
+            if (result != null) return result
+        }
+        return null
     }
 }

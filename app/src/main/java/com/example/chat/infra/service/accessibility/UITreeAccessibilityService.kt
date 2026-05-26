@@ -17,6 +17,9 @@ import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.agent.tool.PageContext
 import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
+import com.example.chat.infra.service.accessibility.retrieval.UIIndex
+import com.example.chat.infra.service.accessibility.retrieval.UIIndexBuilder
+import com.example.chat.infra.service.accessibility.retrieval.UIRetriever
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -39,6 +42,10 @@ class UITreeAccessibilityService : AccessibilityService() {
     private var cachedUITree: UITree? = null
     private var lastCacheTime: Long = 0
     private val CACHE_TTL = 500L // 500ms 缓存有效期
+
+    // UI 索引缓存（跟随 UITree 同步失效，懒构建）
+    private var cachedUIIndex: UIIndex? = null
+    private var indexSourceTimestamp: Long = 0
 
     // 缓存失效节流：200ms 内只响应一次 CONTENT_CHANGED
     private var lastInvalidateTime: Long = 0
@@ -82,6 +89,7 @@ class UITreeAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                     // 窗口切换：立即清缓存，并更新 activityName
                     cachedUITree = null
+                    cachedUIIndex = null
                     cachedActivityName = it.text?.firstOrNull()?.toString()
                         ?: it.className?.toString() ?: ""
                 }
@@ -90,6 +98,7 @@ class UITreeAccessibilityService : AccessibilityService() {
                     val now = System.currentTimeMillis()
                     if (now - lastInvalidateTime >= INVALIDATE_DEBOUNCE) {
                         cachedUITree = null
+                        cachedUIIndex = null
                         lastInvalidateTime = now
                     }
                 }
@@ -104,6 +113,7 @@ class UITreeAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         cachedUITree = null
+        cachedUIIndex = null
         super.onDestroy()
     }
 
@@ -763,5 +773,33 @@ class UITreeAccessibilityService : AccessibilityService() {
     fun getCondensedUITree(forceRefresh: Boolean = false): String? {
         val uiTree = getUITree(forceRefresh) ?: return null
         return uiTree.toFormattedString(onlyInteractive = true)
+    }
+
+    // ========== UI 检索层 ==========
+
+    /**
+     * 获取或构建 UI 索引（懒构建，跟随 UITree 缓存同步失效）
+     * @return UIIndex 或 null（UITree 不可用时）
+     */
+    fun getOrBuildIndex(forceRefresh: Boolean = false): UIIndex? {
+        val uiTree = getUITree(forceRefresh) ?: return null
+        val cached = cachedUIIndex
+        if (cached != null && indexSourceTimestamp == uiTree.timestamp) {
+            return cached
+        }
+        val index = UIIndexBuilder.build(uiTree)
+        cachedUIIndex = index
+        indexSourceTimestamp = uiTree.timestamp
+        Log.d(TAG, "UI 索引构建完成: ${index.docCount} 个元素, ${index.bigramIndex.size} 个 bigram")
+        return index
+    }
+
+    /**
+     * 获取 UIRetriever 实例（每次基于最新索引创建）
+     * @return UIRetriever 或 null（UITree 不可用时）
+     */
+    fun getUIRetriever(forceRefresh: Boolean = false): UIRetriever? {
+        val index = getOrBuildIndex(forceRefresh) ?: return null
+        return UIRetriever(index)
     }
 }
