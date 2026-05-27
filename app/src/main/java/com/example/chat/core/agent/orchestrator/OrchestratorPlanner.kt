@@ -70,7 +70,8 @@ class OrchestratorPlanner @Inject constructor(
         for (attempt in 0..MAX_RETRIES) {
             llmResult = llmCaller.call(
                 systemPrompt, userPrompt, tools, imageBase64List,
-                maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS
+                maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                callerTag = "orchestrator"
             )
             if (llmResult != null) break
             if (attempt < MAX_RETRIES) {

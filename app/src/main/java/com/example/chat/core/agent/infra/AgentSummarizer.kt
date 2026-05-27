@@ -45,7 +45,8 @@ class AgentSummarizer @Inject constructor(
                 Log.d(TAG, "======================================")
                 val llmResult = llmCaller.call(
                     summarizePrompt, userPrompt,
-                    maxTokens = AgentLLMCaller.SUMMARIZER_MAX_TOKENS
+                    maxTokens = AgentLLMCaller.SUMMARIZER_MAX_TOKENS,
+                    callerTag = "summarizer"
                 )
                 if (llmResult == null) {
                     Log.w(TAG, "Summarize LLM call failed, using raw answer")

@@ -90,7 +90,8 @@ class SubAgent(
             ensureActive()
 
             // 1. LLM 调用（传入完整多轮消息，按 skill 分级的 maxTokens）
-            val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens)
+            val callerTag = "subagent:${task.skillId ?: "general"}"
+            val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens, callerTag)
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败，迭代 $iteration")
                 break
