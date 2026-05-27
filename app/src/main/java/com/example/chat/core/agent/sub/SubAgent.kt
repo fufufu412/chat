@@ -53,11 +53,13 @@ class SubAgent(
     companion object {
         private const val TAG = "SubAgent"
         /** 保留最近 N 轮完整交互（每轮 = assistant + tool） */
-        private const val KEEP_RECENT_ITERATIONS = 3
+        private const val KEEP_RECENT_ITERATIONS = 2
         /** 早期工具结果截断长度 */
-        private const val TRUNCATED_RESULT_LENGTH = 300
+        private const val TRUNCATED_RESULT_LENGTH = 200
         /** 压缩后的历史摘要最大长度 */
-        private const val HISTORY_SUMMARY_MAX_LENGTH = 600
+        private const val HISTORY_SUMMARY_MAX_LENGTH = 400
+        /** 触发压缩的消息阈值 */
+        private const val COMPRESS_THRESHOLD = 6  // 超过6条消息就开始压缩
     }
 
     /** 元工具注册表 */
@@ -452,18 +454,38 @@ class SubAgent(
      * @param currentIteration 当前迭代号
      */
     private fun compressMessagesIfNeeded(messages: MutableList<Any>, currentIteration: Int) {
-        // 保留：system(1) + user(1) + 最近N轮(每轮2条: assistant + tool)
-        val minKeepCount = 2 + KEEP_RECENT_ITERATIONS * 2
+        // 每轮迭代增加 2 条消息（assistant + tool）
+        // 超过阈值时开始压缩
+        if (messages.size <= COMPRESS_THRESHOLD) {
+            Log.d(TAG, "压缩检查: 迭代$currentIteration, 消息数=${messages.size} <= 阈值$COMPRESS_THRESHOLD，跳过")
+            return
+        }
 
-        if (messages.size <= minKeepCount) return
+        // 保留最近 N 轮（每轮 2 条）+ system + user + 可能的摘要
+        val keepRecentCount = KEEP_RECENT_ITERATIONS * 2
 
-        // 从 index 2（user 之后）开始压缩
-        val compressStart = 2
-        val compressEnd = messages.size - (KEEP_RECENT_ITERATIONS * 2)
+        // 找到压缩的起始位置：跳过 system, user, 和已有的摘要
+        var compressStart = 2
+        // 检查是否有旧的摘要消息（跳过它）
+        while (compressStart < messages.size) {
+            val msg = messages.getOrNull(compressStart)
+            if (msg is APIMessage && msg.role == "user" && msg.content?.contains("早期执行摘要") == true) {
+                compressStart++
+            } else {
+                break
+            }
+        }
 
-        if (compressEnd <= compressStart) return
+        // 压缩结束位置：保留最近 N 轮
+        val compressEnd = messages.size - keepRecentCount
 
-        Log.d(TAG, "消息压缩: 迭代$currentIteration, 消息数=${messages.size}, 压缩范围=$compressStart..$compressEnd")
+        // 确保有足够的内容需要压缩（至少 2 条，即一轮）
+        if (compressEnd - compressStart < 2) {
+            Log.d(TAG, "压缩范围太小: compressEnd=$compressEnd, compressStart=$compressStart, 跳过")
+            return
+        }
+
+        Log.i(TAG, "消息压缩: 迭代$currentIteration, 消息数=${messages.size}, 压缩范围=$compressStart..$compressEnd")
 
         // 提取早期消息，生成摘要
         val earlyMessages = messages.subList(compressStart, compressEnd).toList()
@@ -474,13 +496,24 @@ class SubAgent(
             messages.removeAt(i)
         }
 
+        // 移除旧的摘要消息（如果存在）
+        var insertPos = 2
+        while (insertPos < messages.size) {
+            val msg = messages.getOrNull(insertPos)
+            if (msg is APIMessage && msg.role == "user" && msg.content?.contains("早期执行摘要") == true) {
+                messages.removeAt(insertPos)
+            } else {
+                break
+            }
+        }
+
         // 在 user 之后插入摘要
         messages.add(2, APIMessage(
             role = "user",
             content = "## 早期执行摘要\n$summary\n\n请继续执行任务。"
         ))
 
-        Log.d(TAG, "消息压缩完成: 压缩前${messages.size + (compressEnd - compressStart - 1)}条 → 压缩后${messages.size}条")
+        Log.i(TAG, "消息压缩完成: 压缩后${messages.size}条")
     }
 
     /**
