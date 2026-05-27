@@ -80,8 +80,11 @@ class DefaultLLMConnector @Inject constructor(
 
                 val startTime = System.currentTimeMillis()
                 val call = client.newCall(httpRequest)
-                val response = suspendCancellableCoroutine { continuation ->
+
+                // 使用 use {} 自动关闭 response，防止连接池泄漏
+                val response = suspendCancellableCoroutine<okhttp3.Response> { continuation ->
                     continuation.invokeOnCancellation {
+                        // 协程取消时，取消 HTTP call
                         call.cancel()
                         android.util.Log.d(TAG, "HTTP call cancelled by coroutine")
                     }
@@ -92,29 +95,33 @@ class DefaultLLMConnector @Inject constructor(
                         continuation.resumeWith(Result.failure(e))
                     }
                 }
-                val elapsed = System.currentTimeMillis() - startTime
 
-                if (!response.isSuccessful) {
-                    val errorBody = response.body?.string() ?: "Empty error body"
-                    android.util.Log.e(TAG, "HTTP ${response.code} (${elapsed}ms): $errorBody")
-                    return@withContext Result.failure(
-                        Exception("HTTP ${response.code}: $errorBody")
-                    )
+                // use {} 确保 response 在使用后关闭
+                response.use { resp ->
+                    val elapsed = System.currentTimeMillis() - startTime
+
+                    if (!resp.isSuccessful) {
+                        val errorBody = resp.body?.string() ?: "Empty error body"
+                        android.util.Log.e(TAG, "HTTP ${resp.code} (${elapsed}ms): $errorBody")
+                        return@withContext Result.failure(
+                            Exception("HTTP ${resp.code}: $errorBody")
+                        )
+                    }
+
+                    val responseBody = resp.body?.string()
+                        ?: return@withContext Result.failure(Exception("Empty response"))
+
+                    android.util.Log.d(TAG, "Response (${elapsed}ms, ${responseBody.length} chars): ${responseBody.take(500)}")
+
+                    val completionResponse = gson.fromJson(responseBody, ChatCompletionResponse::class.java)
+
+                    val content = completionResponse.choices.firstOrNull()?.message?.content
+                    val toolCalls = completionResponse.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }
+                    android.util.Log.d(TAG, "Parsed: content=${content?.length ?: 0} chars, toolCalls=${toolCalls?.size ?: 0}, usage=${completionResponse.usage}")
+                    android.util.Log.d(TAG, "========== complete END ==========")
+
+                    Result.success(completionResponse)
                 }
-
-                val responseBody = response.body?.string()
-                    ?: return@withContext Result.failure(Exception("Empty response"))
-
-                android.util.Log.d(TAG, "Response (${elapsed}ms, ${responseBody.length} chars): ${responseBody.take(500)}")
-
-                val completionResponse = gson.fromJson(responseBody, ChatCompletionResponse::class.java)
-
-                val content = completionResponse.choices.firstOrNull()?.message?.content
-                val toolCalls = completionResponse.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }
-                android.util.Log.d(TAG, "Parsed: content=${content?.length ?: 0} chars, toolCalls=${toolCalls?.size ?: 0}, usage=${completionResponse.usage}")
-                android.util.Log.d(TAG, "========== complete END ==========")
-
-                Result.success(completionResponse)
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "complete failed: ${e.message}", e)
                 Result.failure(e)
