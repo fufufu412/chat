@@ -35,9 +35,11 @@ import kotlinx.parcelize.Parcelize
         // 行程实体
         com.example.chat.infra.scheduler.data.ItineraryEntity::class,
         // 对话示例实体
-        ConversationExampleEntity::class
+        ConversationExampleEntity::class,
+        // Token 用量统计
+        TokenUsageEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -64,6 +66,8 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun itineraryDao(): com.example.chat.infra.scheduler.data.ItineraryDao
     // 对话示例 DAO
     abstract fun conversationExampleDao(): ConversationExampleDao
+    // Token 用量统计 DAO
+    abstract fun tokenUsageDao(): TokenUsageDao
 }
 
 /**
