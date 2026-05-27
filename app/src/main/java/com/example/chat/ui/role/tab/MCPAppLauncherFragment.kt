@@ -474,6 +474,9 @@ class MCPAppLauncherFragment : Fragment() {
     }
 
     private fun handleToolResult(shortcut: MCPAppShortcut, result: InvokeResult) {
+        // 通知 renderer 初始工具结果，使 WebView 能接收到 sessionId 等会话信息
+        mcpAppsRenderer.notifyToolResult(shortcut.serverId, result)
+
         val server = mcpManager.servers.value.find { it.id == shortcut.serverId }
         val tool = server?.tools?.find { it.name == shortcut.toolName }
         val uiUri = tool?.meta?.ui?.resourceUri

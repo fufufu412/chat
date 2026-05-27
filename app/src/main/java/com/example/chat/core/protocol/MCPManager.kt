@@ -1263,18 +1263,53 @@ class MCPManager @Inject constructor(
     }
 
     /**
-     * 从工具结果中提取游戏级 sessionId（位于 structuredContent._sessionId）
+     * 从工具结果中提取游戏级 sessionId，依次检查：
+     * 1. structuredContent._sessionId（首选，MCP Apps 标准位置）
+     * 2. result 根级 sessionId 字段
+     * 3. content[] 数组中 text 块解析为 JSON 后的 sessionId 字段
      * 存储后用于同一服务器的后续工具调用自动注入
      */
     private fun extractGameSessionId(serverId: String, result: JsonObject) {
         try {
-            val sessionId = result.getAsJsonObject("structuredContent")?.get("_sessionId")?.asString
-            if (!sessionId.isNullOrBlank()) {
-                gameSessions[serverId] = sessionId
-                Log.d(TAG, "Stored game sessionId for server=$serverId: $sessionId")
+            // 1. structuredContent._sessionId（标准位置）
+            val fromStructured = result.getAsJsonObject("structuredContent")
+                ?.get("_sessionId")?.asString
+            if (!fromStructured.isNullOrBlank()) {
+                gameSessions[serverId] = fromStructured
+                Log.d(TAG, "Stored game sessionId (structuredContent) for server=$serverId: $fromStructured")
+                return
+            }
+
+            // 2. result 根级 sessionId
+            val fromRoot = result.get("sessionId")?.asString
+            if (!fromRoot.isNullOrBlank()) {
+                gameSessions[serverId] = fromRoot
+                Log.d(TAG, "Stored game sessionId (root) for server=$serverId: $fromRoot")
+                return
+            }
+
+            // 3. content[] text 块中解析 JSON 的 sessionId
+            val contentArray = result.getAsJsonArray("content")
+            if (contentArray != null) {
+                for (element in contentArray) {
+                    val obj = element?.asJsonObject ?: continue
+                    if (obj.get("type")?.asString != "text") continue
+                    val text = obj.get("text")?.asString ?: continue
+                    try {
+                        val parsed = gson.fromJson(text, JsonObject::class.java)
+                        val fromContent = parsed?.get("sessionId")?.asString
+                        if (!fromContent.isNullOrBlank()) {
+                            gameSessions[serverId] = fromContent
+                            Log.d(TAG, "Stored game sessionId (content text) for server=$serverId: $fromContent")
+                            return
+                        }
+                    } catch (_: Exception) {
+                        // text 不是有效 JSON，跳过
+                    }
+                }
             }
         } catch (e: Exception) {
-            // 不是所有工具结果都有 _sessionId，忽略解析错误
+            // 不是所有工具结果都有 sessionId，忽略解析错误
         }
     }
 }
