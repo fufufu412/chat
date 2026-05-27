@@ -52,10 +52,12 @@ class SubAgent(
 ) {
     companion object {
         private const val TAG = "SubAgent"
-        /** 保留最近 N 条消息不压缩（约 3 轮完整交互） */
-        private const val KEEP_RECENT_MESSAGES = 8
-        /** 早期 tool response 截断长度 */
-        private const val TRUNCATED_TOOL_RESPONSE_LENGTH = 300
+        /** 保留最近 N 轮完整交互（每轮 = assistant + tool） */
+        private const val KEEP_RECENT_ITERATIONS = 3
+        /** 早期工具结果截断长度 */
+        private const val TRUNCATED_RESULT_LENGTH = 300
+        /** 压缩后的历史摘要最大长度 */
+        private const val HISTORY_SUMMARY_MAX_LENGTH = 600
     }
 
     /** 元工具注册表 */
@@ -180,6 +182,9 @@ class SubAgent(
                         observation = resultText,
                         durationMs = 0
                     ))
+
+                    // 消息压缩：防止 token 爆炸
+                    compressMessagesIfNeeded(messages, iteration)
                 }
 
                 is SubAgentAction.ExecuteDAG -> {
@@ -274,6 +279,9 @@ class SubAgent(
                             }
                         }
                     }
+
+                    // 消息压缩：防止 token 爆炸
+                    compressMessagesIfNeeded(messages, iteration)
                 }
             }
         }
@@ -431,5 +439,81 @@ class SubAgent(
             }
         }
         return sb.toString()
+    }
+
+    /**
+     * 消息压缩：防止 token 爆炸
+     *
+     * 策略：
+     * - 保留 system + user + 最近 N 轮完整交互
+     * - 早期消息压缩为摘要，替换为单条 user 消息
+     *
+     * @param messages 当前消息列表
+     * @param currentIteration 当前迭代号
+     */
+    private fun compressMessagesIfNeeded(messages: MutableList<Any>, currentIteration: Int) {
+        // 保留：system(1) + user(1) + 最近N轮(每轮2条: assistant + tool)
+        val minKeepCount = 2 + KEEP_RECENT_ITERATIONS * 2
+
+        if (messages.size <= minKeepCount) return
+
+        // 从 index 2（user 之后）开始压缩
+        val compressStart = 2
+        val compressEnd = messages.size - (KEEP_RECENT_ITERATIONS * 2)
+
+        if (compressEnd <= compressStart) return
+
+        Log.d(TAG, "消息压缩: 迭代$currentIteration, 消息数=${messages.size}, 压缩范围=$compressStart..$compressEnd")
+
+        // 提取早期消息，生成摘要
+        val earlyMessages = messages.subList(compressStart, compressEnd).toList()
+        val summary = buildEarlyHistorySummary(earlyMessages)
+
+        // 移除早期消息（从后往前移除，避免索引变化）
+        for (i in compressEnd - 1 downTo compressStart) {
+            messages.removeAt(i)
+        }
+
+        // 在 user 之后插入摘要
+        messages.add(2, APIMessage(
+            role = "user",
+            content = "## 早期执行摘要\n$summary\n\n请继续执行任务。"
+        ))
+
+        Log.d(TAG, "消息压缩完成: 压缩前${messages.size + (compressEnd - compressStart - 1)}条 → 压缩后${messages.size}条")
+    }
+
+    /**
+     * 从早期消息构建摘要
+     */
+    private fun buildEarlyHistorySummary(earlyMessages: List<Any>): String {
+        val sb = StringBuilder()
+        var iterationNum = 0
+        var pendingTool: String? = null
+        var pendingArgs: String? = null
+
+        for (msg in earlyMessages) {
+            when {
+                msg is APIMessage && msg.role == "assistant" && msg.toolCalls?.isNotEmpty() == true -> {
+                    iterationNum++
+                    pendingTool = msg.toolCalls.first().function.name
+                    pendingArgs = msg.toolCalls.first().function.arguments.take(80)
+                }
+                msg is APIMessage && msg.role == "tool" && pendingTool != null -> {
+                    val content = msg.content ?: ""
+                    val isError = content.startsWith("错误") || content.startsWith("错误：")
+                    val status = if (isError) "失败" else "成功"
+                    val resultPreview = content.take(TRUNCATED_RESULT_LENGTH)
+                    sb.append("$iterationNum. $pendingTool($pendingArgs) → $status: $resultPreview\n")
+                    pendingTool = null
+                    pendingArgs = null
+                }
+                msg is APIMessage && msg.role == "user" && msg.content?.contains("审阅反馈") == true -> {
+                    sb.append("   反馈: ${msg.content?.take(100)}\n")
+                }
+            }
+        }
+
+        return sb.toString().take(HISTORY_SUMMARY_MAX_LENGTH)
     }
 }

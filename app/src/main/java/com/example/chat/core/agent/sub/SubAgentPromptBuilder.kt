@@ -94,17 +94,24 @@ ${task.prompt}
 $timeContext$statusSection$skillSections## 可用工具
 $toolDescriptions
 
-## 工具调用说明
-你可以通过以下方式调用工具：
-1. 直接调用单个工具
-2. 使用 execute_tools 批量调用多个工具（支持依赖关系）
-3. 调用 finish 完成任务
+## 工具调用策略（重要）
+**优先使用 execute_tools 批量调用多个工具**，这能大幅提高效率：
+
+1. 适合批量调用的场景：
+   - 无依赖的工具（如同时 getUITree + captureScreen）
+   - 有依赖但可用 dependsOn 声明（如先截图再分析）
+2. **避免逐个调用**：每轮只调用一个工具效率极低，浪费 token
+3. 只有需要根据前一步结果决定下一步时，才单独调用
+
+## 可用操作
+1. execute_tools: 批量调用多个工具
+2. finish: 任务完成，answer 包含关键结果
+3. 直接调用单个工具：仅当需要等待结果再决定时使用
 
 ## 规则
-1. 每轮使用 tool_call 调用工具，系统自动执行并返回结果
-2. 可在一轮中通过 execute_tools 调用多个工具，提高效率
-3. 任务完成后立即调用 finish，answer 包含关键结果数据
-4. 禁止使用 emoji"""
+- 尽量在一轮内通过 execute_tools 完成多个操作
+- 任务完成后立即调用 finish
+- 禁止使用 emoji"""
     }
 
     /**
