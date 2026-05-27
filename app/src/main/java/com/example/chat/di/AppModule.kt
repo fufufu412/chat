@@ -44,6 +44,8 @@ import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.core.agent.interceptor.LLMCallInterceptorChain
+import com.example.chat.core.agent.interceptor.impl.TokenTrackingInterceptor
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.ConversationExampleDao
@@ -66,6 +68,7 @@ import com.example.chat.core.task.TaskExecutor
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.infra.tts.DoubaoTTSService
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.infra.wakeword.WakeWordService
@@ -203,6 +206,27 @@ object AppModule {
     @Singleton
     fun provideConversationExampleDao(database: ChatDatabase): ConversationExampleDao =
         database.conversationExampleDao()
+
+    // Token 用量统计
+    @Provides
+    @Singleton
+    fun provideTokenUsageDao(database: ChatDatabase): TokenUsageDao =
+        database.tokenUsageDao()
+
+    @Provides
+    @Singleton
+    fun provideTokenTrackingInterceptor(dao: TokenUsageDao): TokenTrackingInterceptor =
+        TokenTrackingInterceptor(dao)
+
+    @Provides
+    @Singleton
+    fun provideLLMCallInterceptorChain(
+        tokenTrackingInterceptor: TokenTrackingInterceptor
+    ): LLMCallInterceptorChain {
+        val chain = LLMCallInterceptorChain()
+        chain.addInterceptor(tokenTrackingInterceptor)
+        return chain
+    }
 
     // Core
 
