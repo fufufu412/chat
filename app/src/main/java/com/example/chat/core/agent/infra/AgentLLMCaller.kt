@@ -11,6 +11,8 @@ import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.core.agent.interceptor.LLMCallContext
+import com.example.chat.core.agent.interceptor.LLMCallInterceptorChain
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import javax.inject.Inject
@@ -25,7 +27,8 @@ import javax.inject.Singleton
 @Singleton
 class AgentLLMCaller @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val interceptorChain: LLMCallInterceptorChain
 ) {
     companion object {
         private const val TAG = "AgentLLMCaller"
@@ -67,9 +70,10 @@ class AgentLLMCaller @Inject constructor(
     suspend fun call(
         systemPrompt: String,
         userPrompt: String,
-        maxTokens: Int = DEFAULT_MAX_TOKENS
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        callerTag: String = "unknown"
     ): LLMCallResult? {
-        return call(systemPrompt, userPrompt, tools = null, maxTokens = maxTokens)
+        return call(systemPrompt, userPrompt, tools = null, maxTokens = maxTokens, callerTag = callerTag)
     }
 
     /**
@@ -84,7 +88,8 @@ class AgentLLMCaller @Inject constructor(
         userPrompt: String,
         tools: List<ToolDefinition>?,
         imageBase64List: List<String> = emptyList(),
-        maxTokens: Int = DEFAULT_MAX_TOKENS
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        callerTag: String = "unknown"
     ): LLMCallResult? {
         val messages: List<Any> = if (imageBase64List.isNotEmpty()) {
             Log.d(TAG, "构建多模态消息，图片数量: ${imageBase64List.size}")
@@ -109,7 +114,7 @@ class AgentLLMCaller @Inject constructor(
                 APIMessage(role = "user", content = userPrompt)
             )
         }
-        return callWithMessages(messages, tools, maxTokens)
+        return callWithMessages(messages, tools, maxTokens, callerTag)
     }
 
     /**
@@ -118,13 +123,35 @@ class AgentLLMCaller @Inject constructor(
      * 支持完整的多轮对话，包括 assistant(tool_calls) + tool(result) 消息。
      * 用于 SubAgent 的 tool_call 迭代循环。
      *
+     * @param callerTag 调用方标识，用于拦截器链中的分类统计
      * @param maxTokens 最大输出 token 数，不同调用方按角色传入：
      *   编排器 3500、设备操控子代理 2000、简单子代理 1200、摘要生成 800
      */
     suspend fun callWithMessages(
         messages: List<Any>,
         tools: List<ToolDefinition>?,
-        maxTokens: Int = DEFAULT_MAX_TOKENS
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        callerTag: String = "unknown"
+    ): LLMCallResult? {
+        val context = LLMCallContext(
+            callerTag = callerTag,
+            model = preferencesStorage.currentModelId ?: "",
+            messageCount = messages.size,
+            toolCount = tools?.size ?: 0,
+            maxTokens = maxTokens
+        )
+        return interceptorChain.execute(context) {
+            doCallWithMessages(messages, tools, maxTokens)
+        }
+    }
+
+    /**
+     * 实际 LLM 调用逻辑（从原 callWithMessages 提取）
+     */
+    private suspend fun doCallWithMessages(
+        messages: List<Any>,
+        tools: List<ToolDefinition>?,
+        maxTokens: Int
     ): LLMCallResult? {
         return try {
             val currentProvider = preferencesStorage.currentProvider
