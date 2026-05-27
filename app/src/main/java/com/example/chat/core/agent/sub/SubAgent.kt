@@ -52,6 +52,10 @@ class SubAgent(
 ) {
     companion object {
         private const val TAG = "SubAgent"
+        /** 保留最近 N 条消息不压缩（约 3 轮完整交互） */
+        private const val KEEP_RECENT_MESSAGES = 8
+        /** 早期 tool response 截断长度 */
+        private const val TRUNCATED_TOOL_RESPONSE_LENGTH = 300
     }
 
     /** 元工具注册表 */
@@ -132,13 +136,14 @@ class SubAgent(
 
                     // 执行工具
                     callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
-                    toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args))
 
                     val toolResult = toolExecutor.execute(action.tool, action.args, task.sessionId)
                     val isError = toolResult?.isError ?: true
                     val resultText = toolResult?.text ?: "错误: 工具执行失败"
 
-                    toolExecutionCallback?.onToolResult(action.tool, resultText, isError)
+                    // 传递 serverId 和 invokeResult，确保 MCP App WebView 能收到后续工具结果
+                    toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), toolResult?.serverId)
+                    toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
                     allToolCalls.add(ResponseToolCall(
                         id = callId,
                         name = action.tool,

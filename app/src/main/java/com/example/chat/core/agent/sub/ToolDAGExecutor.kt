@@ -146,8 +146,6 @@ class ToolDAGExecutor(
         // 解析 args 中的占位符
         val resolvedArgs = resolveArgsPlaceholders(node.args, node.dependsOn, previousOutputs)
 
-        toolExecutionCallback?.onToolStart(node.tool, gson.toJson(resolvedArgs))
-
         val timeoutMs = toolExecutor.getTimeoutMs(node.tool)
         val toolResult = withTimeoutOrNull(timeoutMs) {
             toolExecutor.execute(node.tool, resolvedArgs, sessionId)
@@ -163,7 +161,9 @@ class ToolDAGExecutor(
             isError = true
         }
 
-        toolExecutionCallback?.onToolResult(node.tool, result, isError)
+        // 传递 serverId 和 invokeResult，确保 MCP App WebView 能收到后续工具结果
+        toolExecutionCallback?.onToolStart(node.tool, gson.toJson(resolvedArgs), toolResult?.serverId)
+        toolExecutionCallback?.onToolResult(node.tool, result, isError, toolResult?.serverId, toolResult?.invokeResult)
 
         val output = OutputExtractor.extract(result, gson)
         val durationMs = System.currentTimeMillis() - startTime
