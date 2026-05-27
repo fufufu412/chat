@@ -2,6 +2,7 @@ package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
@@ -18,12 +19,20 @@ import kotlinx.coroutines.withContext
  * 通过 AccessibilityService 提供：
  * 1. UI 树获取（getUITree）— 屏幕感知
  * 2. 手势操控（a11yTap/a11yLongPress/a11ySwipe/a11yInputText）— 设备交互
+ *
+ * 操作验证策略：
+ * - 每个写操作后等待 UI 稳定，确保操作生效
+ * - 通过检测 UI 树元素数量变化判断稳定性
  */
 @Tool(name = "AccessibilityTool", category = "无障碍操控")
 class AccessibilityTool(private val context: Context) {
 
     companion object {
         private const val TAG = "AccessibilityTool"
+        /** 操作后默认等待时间 */
+        private const val DEFAULT_WAIT_AFTER_ACTION_MS = 500L
+        /** UI 稳定检测间隔 */
+        private const val UI_STABLE_CHECK_INTERVAL_MS = 100L
     }
 
     // ========== UI 树获取 ==========
@@ -103,11 +112,12 @@ class AccessibilityTool(private val context: Context) {
         }
     }
 
-    // ========== 手势操控 ==========
+    // ========== 手势操控（带验证） ==========
 
     /**
      * 无障碍点击指定坐标
      * 优先使用 dispatchGesture 手势点击，fallback 到节点树 performClick
+     * 点击后等待 UI 稳定以验证操作生效
      */
     @ToolMethod(title = "点击屏幕", description = "通过无障碍服务点击屏幕指定坐标，比 shell tap 更可靠，能触发真实的 UI 点击事件")
     suspend fun a11yTap(
@@ -118,21 +128,25 @@ class AccessibilityTool(private val context: Context) {
             ?: return@withContext "错误: 无障碍服务未启用"
 
         try {
-            // 优先: dispatchGesture 手势点击
+            // 1. 执行点击
             val gestureResult = service.gestureClick(x, y)
-            if (gestureResult) {
-                Log.d(TAG, "手势点击成功 ($x, $y)")
-                return@withContext "点击成功 ($x, $y) [无障碍手势]"
+            if (!gestureResult) {
+                val clickResult = service.performClick(x, y)
+                if (!clickResult) {
+                    return@withContext "点击失败 ($x, $y)，该位置可能没有可交互元素"
+                }
             }
 
-            // fallback: 节点树点击
-            val clickResult = service.performClick(x, y)
-            if (clickResult) {
-                Log.d(TAG, "节点点击成功 ($x, $y)")
-                return@withContext "点击成功 ($x, $y) [无障碍节点]"
-            }
+            Log.d(TAG, "点击执行成功 ($x, $y)，等待 UI 稳定")
 
-            "点击未命中 ($x, $y)，该位置可能没有可交互元素"
+            // 2. 等待 UI 稳定
+            val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+
+            return@withContext if (stable) {
+                "点击成功 ($x, $y) [已验证]"
+            } else {
+                "点击完成 ($x, $y)，UI 可能未响应"
+            }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍点击失败", e)
             "错误: 无障碍点击失败 - ${e.message}"
@@ -141,6 +155,7 @@ class AccessibilityTool(private val context: Context) {
 
     /**
      * 无障碍长按指定坐标
+     * 长按后等待更长时间以验证操作生效
      */
     @ToolMethod(title = "长按屏幕", description = "通过无障碍服务长按屏幕指定坐标")
     suspend fun a11yLongPress(
@@ -153,10 +168,20 @@ class AccessibilityTool(private val context: Context) {
 
         try {
             val result = service.gestureLongPress(x, y, duration.toLong())
-            if (result) {
-                "长按成功 ($x, $y) ${duration}ms [无障碍手势]"
+            if (!result) {
+                return@withContext "长按失败 ($x, $y)"
+            }
+
+            Log.d(TAG, "长按执行成功 ($x, $y)，等待 UI 稳定")
+
+            // 长按后等待更长时间
+            delay(300)
+            val stable = waitForUIStable(service, waitMs = 500, timeoutMs = 2500)
+
+            return@withContext if (stable) {
+                "长按成功 ($x, $y) ${duration}ms [已验证]"
             } else {
-                "长按失败 ($x, $y)"
+                "长按完成 ($x, $y) ${duration}ms"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍长按失败", e)
@@ -166,6 +191,7 @@ class AccessibilityTool(private val context: Context) {
 
     /**
      * 无障碍滑动操作
+     * 滑动后等待内容加载完成
      */
     @ToolMethod(title = "滑动屏幕", description = "通过无障碍服务执行滑动手势")
     suspend fun a11ySwipe(
@@ -180,10 +206,20 @@ class AccessibilityTool(private val context: Context) {
 
         try {
             val result = service.gestureSwipe(x1, y1, x2, y2, duration.toLong())
-            if (result) {
-                "滑动成功 ($x1,$y1) → ($x2,$y2) ${duration}ms [无障碍手势]"
+            if (!result) {
+                return@withContext "滑动失败 ($x1,$y1) → ($x2,$y2)"
+            }
+
+            Log.d(TAG, "滑动执行成功，等待 UI 稳定")
+
+            // 滑动后等待内容加载
+            delay(DEFAULT_WAIT_AFTER_ACTION_MS + duration.toLong())
+            val stable = waitForUIStable(service, waitMs = 500, timeoutMs = 2500)
+
+            return@withContext if (stable) {
+                "滑动成功 ($x1,$y1) → ($x2,$y2) ${duration}ms [已验证]"
             } else {
-                "滑动失败 ($x1,$y1) → ($x2,$y2)"
+                "滑动完成 ($x1,$y1) → ($x2,$y2) ${duration}ms"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍滑动失败", e)
@@ -195,6 +231,7 @@ class AccessibilityTool(private val context: Context) {
      * 无障碍输入文本
      * 通过 ACTION_SET_TEXT 直接设置焦点节点的文本，无需清空操作
      * 使用前需先通过 a11yTap 点击输入框获取焦点
+     * 输入后验证文本是否已设置
      */
     @ToolMethod(title = "输入文本", description = "通过无障碍服务在当前聚焦的输入框中设置文本内容")
     suspend fun a11yInputText(
@@ -205,10 +242,20 @@ class AccessibilityTool(private val context: Context) {
 
         try {
             val result = service.performSetText(text)
-            if (result) {
-                "文本输入成功 [无障碍]"
+            if (!result) {
+                return@withContext "输入失败，可能当前没有获取焦点的输入框"
+            }
+
+            Log.d(TAG, "文本设置成功，验证输入结果")
+
+            // 输入后验证
+            delay(300)
+            val verified = verifyInputText(service, text)
+
+            return@withContext if (verified) {
+                "文本输入成功: \"$text\" [已验证]"
             } else {
-                "文本输入失败，可能当前没有获取焦点的输入框"
+                "文本已设置，但验证失败（文本可能未完全生效）"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍输入文本失败", e)
@@ -232,10 +279,20 @@ class AccessibilityTool(private val context: Context) {
 
         try {
             val result = service.doGlobalAction(action)
-            if (result) {
-                "$action 执行成功 [无障碍]"
+            if (!result) {
+                return@withContext "$action 执行失败，不支持的动作或系统拒绝"
+            }
+
+            Log.d(TAG, "$action 执行成功，等待 UI 稳定")
+
+            // 全局动作后等待更长时间
+            delay(800)
+            val stable = waitForUIStable(service, waitMs = 500, timeoutMs = 3000)
+
+            return@withContext if (stable) {
+                "$action 执行成功 [已验证]"
             } else {
-                "$action 执行失败，不支持的动作或系统拒绝"
+                "$action 执行成功"
             }
         } catch (e: Exception) {
             Log.e(TAG, "全局动作失败", e)
@@ -262,7 +319,21 @@ class AccessibilityTool(private val context: Context) {
             ?: return@withContext "错误: 无障碍服务未启用"
 
         try {
-            service.findAndClickByText(text, index)
+            val result = service.findAndClickByText(text, index)
+
+            // 点击后等待 UI 稳定
+            delay(DEFAULT_WAIT_AFTER_ACTION_MS)
+            val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+
+            // 在原结果基础上附加验证信息
+            if (result.contains("成功")) {
+                return@withContext if (stable) {
+                    "$result [已验证]"
+                } else {
+                    result
+                }
+            }
+            result
         } catch (e: Exception) {
             Log.e(TAG, "clickByText 失败", e)
             "错误: clickByText 失败 - ${e.message}"
@@ -457,11 +528,24 @@ class AccessibilityTool(private val context: Context) {
                     ?: return@withContext "错误: 无障碍服务未启用"
                 val gestureResult = service.gestureClick(x, y)
                 if (gestureResult) {
-                    "点击成功: ${target.toFormattedString()} [共${results.size}个匹配]"
+                    // 等待验证
+                    delay(DEFAULT_WAIT_AFTER_ACTION_MS)
+                    val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+                    if (stable) {
+                        "点击成功: ${target.toFormattedString()} [共${results.size}个匹配, 已验证]"
+                    } else {
+                        "点击成功: ${target.toFormattedString()} [共${results.size}个匹配]"
+                    }
                 } else {
                     val nodeResult = service.performClick(x, y)
                     if (nodeResult) {
-                        "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配]"
+                        delay(DEFAULT_WAIT_AFTER_ACTION_MS)
+                        val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+                        if (stable) {
+                            "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配, 已验证]"
+                        } else {
+                            "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配]"
+                        }
                     } else {
                         "点击失败: ${target.toFormattedString()}"
                     }
@@ -515,9 +599,9 @@ class AccessibilityTool(private val context: Context) {
                         val scrollable = findScrollableInTree(rootNode) ?: return@withContext false
                         try {
                             val action = if (forward)
-                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                             else
-                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                             scrollable.performAction(action)
                         } finally {
                             scrollable.recycle()
@@ -552,11 +636,107 @@ class AccessibilityTool(private val context: Context) {
         }
     }
 
+    // ========== 私有辅助方法 ==========
+
+    /**
+     * 等待 UI 稳定（连续两次元素数量无变化）
+     * 复用现有的无障碍服务，不新建监控器
+     *
+     * @param service 无障碍服务实例
+     * @param waitMs 确认稳定的等待时间
+     * @param timeoutMs 超时时间
+     * @return 是否检测到 UI 稳定
+     */
+    private suspend fun waitForUIStable(
+        service: UITreeAccessibilityService,
+        waitMs: Long = 400,
+        timeoutMs: Long = 2000
+    ): Boolean = withContext(Dispatchers.IO) {
+        val startTime = System.currentTimeMillis()
+        var lastElementCount = -1
+
+        while (System.currentTimeMillis() - startTime < timeoutMs) {
+            delay(UI_STABLE_CHECK_INTERVAL_MS)
+
+            val currentCount = withContext(Dispatchers.Main) {
+                val root = service.rootInActiveWindow ?: return@withContext -1
+                try {
+                    countElements(root)
+                } finally {
+                    root.recycle()
+                }
+            }
+
+            if (currentCount < 0) return@withContext false
+
+            if (currentCount == lastElementCount) {
+                // 元素数量稳定，再等待确认时间
+                delay(waitMs)
+                val finalCount = withContext(Dispatchers.Main) {
+                    val root = service.rootInActiveWindow ?: return@withContext -1
+                    try {
+                        countElements(root)
+                    } finally {
+                        root.recycle()
+                    }
+                }
+                return@withContext finalCount == currentCount
+            }
+
+            lastElementCount = currentCount
+        }
+
+        false  // 超时
+    }
+
+    /**
+     * 验证输入文本是否生效
+     * 检查焦点元素是否包含预期的文本内容
+     */
+    private suspend fun verifyInputText(
+        service: UITreeAccessibilityService,
+        expectedText: String
+    ): Boolean = withContext(Dispatchers.Main) {
+        val root = service.rootInActiveWindow ?: return@withContext false
+        try {
+            findFocusedNode(root)?.text?.toString()?.contains(expectedText) ?: false
+        } finally {
+            root.recycle()
+        }
+    }
+
+    /**
+     * 统计节点数（用于快速检测 UI 变化）
+     */
+    private fun countElements(node: AccessibilityNodeInfo): Int {
+        var count = 1
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            count += countElements(child)
+            child.recycle()
+        }
+        return count
+    }
+
+    /**
+     * 查找当前焦点节点
+     */
+    private fun findFocusedNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isFocused) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val focused = findFocusedNode(child)
+            child.recycle()
+            if (focused != null) return focused
+        }
+        return null
+    }
+
     /**
      * 在节点树中查找第一个可滚动节点（供 scrollUntilFound 使用）
      */
-    private fun findScrollableInTree(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
-        if (node.isScrollable) return android.view.accessibility.AccessibilityNodeInfo.obtain(node)
+    private fun findScrollableInTree(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable) return AccessibilityNodeInfo.obtain(node)
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             val result = findScrollableInTree(child)

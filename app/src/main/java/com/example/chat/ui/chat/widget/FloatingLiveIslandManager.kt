@@ -18,6 +18,11 @@ import javax.inject.Singleton
  * 将 LiveIslandView 以 TYPE_APPLICATION_OVERLAY 悬浮窗方式显示，
  * 保证在设备控制等操作时始终可见。
  * 提供 setVisible 控制截屏时临时隐藏。
+ *
+ * 状态队列策略（替代原直接覆盖）：
+ * - 每个状态保证最小展示时间，避免 DAG 并行工具快速完成时 UI 被吞掉
+ * - Hidden 状态立即执行并清空队列
+ * - 相邻同类型 Loading 状态合并，队列满时压缩中间 Success 状态
  */
 @Singleton
 class FloatingLiveIslandManager @Inject constructor(
@@ -25,6 +30,10 @@ class FloatingLiveIslandManager @Inject constructor(
 ) {
     companion object {
         private const val TAG = "FloatingLiveIsland"
+        /** 每个状态最小展示时间 */
+        private const val MIN_DISPLAY_TIME_MS = 1200L
+        /** 状态队列最大长度 */
+        private const val MAX_QUEUE_SIZE = 6
     }
 
     private var windowManager: WindowManager? = null
@@ -33,9 +42,20 @@ class FloatingLiveIslandManager @Inject constructor(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentState: LiveIslandView.State = LiveIslandView.State.Hidden
 
+    // === 状态队列 ===
+    private val stateQueue = mutableListOf<QueuedState>()
+    private var isProcessingQueue = false
+
+    /** 队列中的状态项 */
+    private data class QueuedState(
+        val state: LiveIslandView.State,
+        val enqueueTime: Long
+    )
+
     /**
-     * 设置灵动岛状态，非 Hidden 状态时自动创建悬浮窗
-     * 线程安全：非主线程调用会自动切到主线程
+     * 设置灵动岛状态（队列模式）
+     * - Hidden 状态立即执行并清空队列
+     * - 其他状态入队，保证最小展示时间
      */
     fun setState(state: LiveIslandView.State) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -43,12 +63,92 @@ class FloatingLiveIslandManager @Inject constructor(
             return
         }
 
-        currentState = state
+        // Hidden 状态立即执行，清空队列
+        if (state is LiveIslandView.State.Hidden) {
+            stateQueue.clear()
+            isProcessingQueue = false
+            mainHandler.removeCallbacks(processQueueRunnable)
+            applyState(state)
+            Log.d(TAG, "Hidden 状态立即执行，队列已清空")
+            return
+        }
 
+        // 入队前尝试压缩或合并
+        synchronized(stateQueue) {
+            // 队列满时压缩：移除中间的 Success 状态
+            if (stateQueue.size >= MAX_QUEUE_SIZE) {
+                val toRemove = stateQueue.mapIndexedNotNull { index, queued ->
+                    if (index > 0 && index < stateQueue.lastIndex &&
+                        queued.state is LiveIslandView.State.Success) index else null
+                }
+                toRemove.reversed().forEach { stateQueue.removeAt(it) }
+                Log.d(TAG, "队列压缩: 移除 ${toRemove.size} 个中间 Success 状态")
+            }
+
+            // 尝试与队尾合并（同类型 Loading）
+            val last = stateQueue.lastOrNull()
+            if (last?.state is LiveIslandView.State.Loading &&
+                state is LiveIslandView.State.Loading &&
+                last.state.title == state.title) {
+                stateQueue[stateQueue.lastIndex] = QueuedState(state, System.currentTimeMillis())
+                Log.d(TAG, "合并 Loading 状态: ${state.title}")
+            } else {
+                stateQueue.add(QueuedState(state, System.currentTimeMillis()))
+                Log.d(TAG, "状态入队: ${state.javaClass.simpleName}, 队列长度=${stateQueue.size}")
+            }
+        }
+
+        // 启动队列处理
+        if (!isProcessingQueue) {
+            processQueue()
+        }
+    }
+
+    /** 队列处理 Runnable */
+    private val processQueueRunnable = object : Runnable {
+        override fun run() {
+            val next: QueuedState?
+            synchronized(stateQueue) {
+                next = stateQueue.firstOrNull()
+            }
+
+            if (next == null) {
+                isProcessingQueue = false
+                Log.d(TAG, "队列处理完成")
+                return
+            }
+
+            // 应用状态
+            applyState(next.state)
+
+            // 从队列移除
+            synchronized(stateQueue) {
+                if (stateQueue.isNotEmpty()) stateQueue.removeAt(0)
+            }
+
+            // 等待最小展示时间后处理下一个
+            mainHandler.postDelayed(this, MIN_DISPLAY_TIME_MS)
+        }
+    }
+
+    /**
+     * 启动队列处理
+     */
+    private fun processQueue() {
+        if (isProcessingQueue) return
+        isProcessingQueue = true
+        Log.d(TAG, "开始处理状态队列")
+        mainHandler.post(processQueueRunnable)
+    }
+
+    /**
+     * 应用状态到视图
+     */
+    private fun applyState(state: LiveIslandView.State) {
+        currentState = state
         if (state !is LiveIslandView.State.Hidden && liveIslandView == null) {
             createWindow()
         }
-
         liveIslandView?.setState(state)
     }
 
@@ -97,6 +197,8 @@ class FloatingLiveIslandManager @Inject constructor(
         }
 
         mainHandler.removeCallbacksAndMessages(null)
+        stateQueue.clear()
+        isProcessingQueue = false
         liveIslandView?.let { view ->
             try {
                 windowManager?.removeViewImmediate(view)

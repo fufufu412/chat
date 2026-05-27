@@ -135,15 +135,15 @@ class SubAgent(
                         ))
                     ))
 
-                    // 执行工具
+                    // 先通知工具开始执行（灵动岛显示 Loading）
+                    toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), null)
                     callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
 
                     val toolResult = toolExecutor.execute(action.tool, action.args, task.sessionId)
                     val isError = toolResult?.isError ?: true
                     val resultText = toolResult?.text ?: "错误: 工具执行失败"
 
-                    // 传递 serverId 和 invokeResult，确保 MCP App WebView 能收到后续工具结果
-                    toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), toolResult?.serverId)
+                    // 通知工具执行结果（灵动岛显示 Success/Error）
                     toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
                     allToolCalls.add(ResponseToolCall(
                         id = callId,
