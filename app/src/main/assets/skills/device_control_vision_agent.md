@@ -91,29 +91,6 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPre
 ### 滑动浏览
 `captureScreen` → `analyzeScreenshot`(分析当前页面) → `swipe`(向上/向下滑) → `captureScreen` → `analyzeScreenshot`(查看新内容) → 重复直到找到目标
 
-## 常见包名映射
-
-| 应用 | 包名 |
-|------|------|
-| 微信 | com.tencent.mm |
-| QQ | com.tencent.mobileqq |
-| QQ音乐 | com.tencent.qqmusic |
-| 网易云音乐 | com.netease.cloudmusic |
-| 支付宝 | com.eg.android.AlipayGishi |
-| 抖音 | com.ss.android.ugc.aweme |
-| 快手 | com.smile.gifmaker |
-| 淘宝 | com.taobao.taobao |
-| 京东 | com.jingdong.app.mall |
-| 美团 | com.sankuai.meituan |
-| 饿了么 | me.ele |
-| 高德地图 | com.autonavi.minimap |
-| 百度地图 | com.baidu.BaiduMap |
-| 哔哩哔哩 | tv.danmaku.bili |
-| 小红书 | com.xingin.xhs |
-| 设置 | com.android.settings |
-| 相机 | com.android.camera |
-| 浏览器 | com.android.browser |
-
 ## 安全约束
 
 - 每次操作后**必须截图验证**结果

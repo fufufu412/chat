@@ -60,6 +60,13 @@ class SubAgent(
         private const val HISTORY_SUMMARY_MAX_LENGTH = 400
         /** 触发压缩的消息阈值 */
         private const val COMPRESS_THRESHOLD = 6  // 超过6条消息就开始压缩
+        /** 简单 skill：通常 1-2 个工具调用即可完成，不需要 DAG/batch */
+        private val SIMPLE_SKILL_IDS = setOf(
+            "info_query_agent",
+            "reminder_agent",
+            "app_manage_agent",
+            "image_generate_agent"
+        )
     }
 
     /** 元工具注册表 */
@@ -300,12 +307,24 @@ class SubAgent(
     }
 
     /**
-     * 构建完整工具定义：skill 过滤后的真实工具 + 元工具（execute_tools, finish）
+     * 构建完整工具定义：skill 过滤后的真实工具 + 元工具
+     *
+     * 简单 skill（info_query_agent 等）只添加 finish 元工具，跳过 execute_tools 以节省 token。
      */
     private fun buildToolDefinitions(allTools: List<ToolDefinition>): List<ToolDefinition> {
         val filteredTools = promptBuilder.getFilteredTools(task, allTools)
-        val metaDefs = metaTools.values.map { it.definition() }
+        val metaDefs = if (isSimpleSkill()) {
+            // 简单 skill 只需 finish，不需要 DAG 批量调用
+            listOfNotNull(metaTools["finish"]?.definition())
+        } else {
+            metaTools.values.map { it.definition() }
+        }
         return filteredTools + metaDefs
+    }
+
+    /** 判断当前 task 是否为简单 skill（通常 1-2 个工具调用即可完成） */
+    private fun isSimpleSkill(): Boolean {
+        return task.skillId in SIMPLE_SKILL_IDS
     }
 
     private fun buildMetaTools(): Map<String, SubAgentTool> {

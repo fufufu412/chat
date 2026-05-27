@@ -45,6 +45,8 @@ class AgentLLMCaller @Inject constructor(
     data class LLMCallResult(
         val content: String,
         val tokensUsed: Int,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
         val toolCalls: List<ToolCall>? = null,
         val finishReason: String? = null
     )
@@ -196,6 +198,8 @@ class AgentLLMCaller @Inject constructor(
                 LLMCallResult(
                     content = choice?.message?.content ?: "",
                     tokensUsed = response.usage.totalTokens,
+                    promptTokens = response.usage.promptTokens,
+                    completionTokens = response.usage.completionTokens,
                     toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
                     finishReason = choice?.finishReason
                 )

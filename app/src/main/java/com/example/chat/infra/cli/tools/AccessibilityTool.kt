@@ -142,10 +142,13 @@ class AccessibilityTool(private val context: Context) {
             // 2. 等待 UI 稳定
             val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
 
+            // 3. 附带页面摘要，减少 Agent 额外感知调用
+            val pageSummary = getPostActionSummary()
+
             return@withContext if (stable) {
-                "点击成功 ($x, $y) [已验证]"
+                "点击成功 ($x, $y) [已验证]$pageSummary"
             } else {
-                "点击完成 ($x, $y)，UI 可能未响应"
+                "点击完成 ($x, $y)，UI 可能未响应$pageSummary"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍点击失败", e)
@@ -252,10 +255,13 @@ class AccessibilityTool(private val context: Context) {
             delay(300)
             val verified = verifyInputText(service, text)
 
+            // 附带页面摘要
+            val pageSummary = getPostActionSummary()
+
             return@withContext if (verified) {
-                "文本输入成功: \"$text\" [已验证]"
+                "文本输入成功: \"$text\" [已验证]$pageSummary"
             } else {
-                "文本已设置，但验证失败（文本可能未完全生效）"
+                "文本已设置，但验证失败（文本可能未完全生效）$pageSummary"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍输入文本失败", e)
@@ -289,10 +295,13 @@ class AccessibilityTool(private val context: Context) {
             delay(800)
             val stable = waitForUIStable(service, waitMs = 500, timeoutMs = 3000)
 
+            // 附带页面摘要
+            val pageSummary = getPostActionSummary()
+
             return@withContext if (stable) {
-                "$action 执行成功 [已验证]"
+                "$action 执行成功 [已验证]$pageSummary"
             } else {
-                "$action 执行成功"
+                "$action 执行成功$pageSummary"
             }
         } catch (e: Exception) {
             Log.e(TAG, "全局动作失败", e)
@@ -528,30 +537,23 @@ class AccessibilityTool(private val context: Context) {
                     ?: return@withContext "错误: 无障碍服务未启用"
                 val gestureResult = service.gestureClick(x, y)
                 if (gestureResult) {
-                    // 等待验证
                     delay(DEFAULT_WAIT_AFTER_ACTION_MS)
-                    val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
-                    if (stable) {
-                        "点击成功: ${target.toFormattedString()} [共${results.size}个匹配, 已验证]"
-                    } else {
-                        "点击成功: ${target.toFormattedString()} [共${results.size}个匹配]"
-                    }
+                    waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+                    "点击成功: ${target.toFormattedString()} [共${results.size}个匹配]"
                 } else {
                     val nodeResult = service.performClick(x, y)
                     if (nodeResult) {
                         delay(DEFAULT_WAIT_AFTER_ACTION_MS)
-                        val stable = waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
-                        if (stable) {
-                            "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配, 已验证]"
-                        } else {
-                            "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配]"
-                        }
+                        waitForUIStable(service, waitMs = 400, timeoutMs = 2000)
+                        "点击成功: ${target.toFormattedString()} [节点点击, 共${results.size}个匹配]"
                     } else {
                         "点击失败: ${target.toFormattedString()}"
                     }
                 }
             }
-            return clickResult
+            // 附带页面摘要，减少 Agent 额外感知调用
+            val pageSummary = getPostActionSummary()
+            return "$clickResult$pageSummary"
         } catch (e: Exception) {
             Log.e(TAG, "tapByQuery 失败", e)
             return "错误: tapByQuery 失败 - ${e.message}"
@@ -636,7 +638,112 @@ class AccessibilityTool(private val context: Context) {
         }
     }
 
+    // ========== 复合操作 ==========
+
+    /**
+     * 应用内搜索：一步完成 点击搜索入口 → 聚焦输入框 → 输入文本 → 按回车提交
+     * 替代 Agent 手动执行 tapByQuery→findElement→a11yTap→a11yInputText→keyEvent 的 5-7 步流程
+     */
+    @ToolMethod(title = "应用内搜索", description = "一步完成应用内搜索：点击搜索入口→输入关键词→提交搜索。适用于大多数应用的搜索流程")
+    suspend fun searchInApp(
+        @ToolParam("keyword", description = "要搜索的关键词") keyword: String,
+        @ToolParam("searchEntryText", defaultValue = "搜索", description = "搜索入口的文本，如\"搜索\"、\"Search\"") searchEntryText: String
+    ): String {
+        val steps = StringBuilder()
+
+        try {
+            // 1. 点击搜索入口
+            val tapResult = tapByQuery(searchEntryText, 0)
+            if (tapResult.contains("失败") || tapResult.contains("错误") || tapResult.contains("未找到")) {
+                return "搜索入口点击失败: $tapResult"
+            }
+            steps.appendLine("1. 点击搜索入口: 成功")
+            delay(500)
+
+            // 2. 查找可编辑的输入框
+            val retriever = withContext(Dispatchers.Main) {
+                UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+            } ?: return "错误: 无障碍服务未启用"
+
+            val editables = retriever.search("", UIRetriever.Filter.EDITABLE, 3)
+            if (editables.isEmpty()) {
+                // 可能还在加载，等待后重试
+                delay(800)
+                val retriever2 = withContext(Dispatchers.Main) {
+                    UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+                } ?: return "错误: 无障碍服务未启用"
+                val editables2 = retriever2.search("", UIRetriever.Filter.EDITABLE, 3)
+                if (editables2.isEmpty()) {
+                    return "搜索页面无可编辑输入框，可能搜索入口点击未生效。${steps}建议: 手动用 findElement + a11yTap 定位"
+                }
+            }
+
+            // 3. 点击输入框获取焦点
+            val targetInput = (editables.ifEmpty {
+                val r = withContext(Dispatchers.Main) {
+                    UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+                }
+                r?.search("", UIRetriever.Filter.EDITABLE, 3) ?: emptyList()
+            }).firstOrNull() ?: return "未找到输入框"
+
+            val inputX = targetInput.element.centerX
+            val inputY = targetInput.element.centerY
+
+            withContext(Dispatchers.Main) {
+                val service = UITreeAccessibilityService.getInstance()
+                    ?: return@withContext
+                service.gestureClick(inputX, inputY)
+            }
+            delay(300)
+            steps.appendLine("2. 聚焦输入框: 成功 (${inputX},${inputY})")
+
+            // 4. 输入文本
+            val inputSuccess = withContext(Dispatchers.Main) {
+                val service = UITreeAccessibilityService.getInstance()
+                    ?: return@withContext false
+                service.performSetText(keyword)
+            }
+            if (!inputSuccess) {
+                return "${steps}3. 输入文本失败: 当前无焦点输入框"
+            }
+            steps.appendLine("3. 输入关键词: \"$keyword\"")
+            delay(300)
+
+            // 5. 发送回车键提交搜索
+            withContext(Dispatchers.IO) {
+                Runtime.getRuntime().exec(arrayOf("input", "keyevent", "66")).waitFor()
+            }
+            steps.appendLine("4. 提交搜索: 已发送回车")
+            delay(1000)
+
+            // 6. 返回搜索结果页面状态
+            val pageSummary = getPostActionSummary()
+            return "${steps}搜索完成$pageSummary"
+
+        } catch (e: Exception) {
+            Log.e(TAG, "searchInApp 失败", e)
+            return "${steps}搜索失败: ${e.message}"
+        }
+    }
+
     // ========== 私有辅助方法 ==========
+
+    /**
+     * 操作后获取轻量页面摘要，附加到操作结果后
+     * 让 Agent 无需额外调用 getPageSummary 即可感知操作后的页面状态
+     */
+    private suspend fun getPostActionSummary(): String {
+        return try {
+            val retriever = withContext(Dispatchers.Main) {
+                UITreeAccessibilityService.getInstance()?.getUIRetriever(forceRefresh = true)
+            } ?: return ""
+            val summary = retriever.getPageSummary()
+            "\n\n--- 当前页面 ---\n$summary"
+        } catch (e: Exception) {
+            Log.w(TAG, "获取操作后页面摘要失败: ${e.message}")
+            ""
+        }
+    }
 
     /**
      * 等待 UI 稳定（连续两次元素数量无变化）

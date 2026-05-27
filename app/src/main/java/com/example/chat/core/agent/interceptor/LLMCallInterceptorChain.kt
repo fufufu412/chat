@@ -59,6 +59,8 @@ class LLMCallInterceptorChain {
 
         // 3. 填充 context 响应字段
         if (result != null) {
+            context.promptTokens = result.promptTokens
+            context.completionTokens = result.completionTokens
             context.totalTokens = result.tokensUsed
             context.durationMs = System.currentTimeMillis() - context.startTimeMs
             context.success = true

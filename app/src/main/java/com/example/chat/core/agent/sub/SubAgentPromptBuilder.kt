@@ -25,23 +25,34 @@ class SubAgentPromptBuilder(
             "tap", "longPress", "swipe",
             "a11yTap", "a11yLongPress", "a11ySwipe", "a11yInputText"
         )
+        /** 简单 skill：使用精简 prompt，跳过 DAG/batch 策略 */
+        private val SIMPLE_SKILL_IDS = setOf(
+            "info_query_agent",
+            "reminder_agent",
+            "app_manage_agent",
+            "image_generate_agent"
+        )
     }
 
     /**
-     * 构建系统提示词（tool_call DAG 模式）
-     * 不再包含 ReAct 输出格式和 few-shot 示例，改为简洁的 tool_call 使用说明
+     * 构建系统提示词
+     *
+     * 根据 skill 类型选择不同策略：
+     * - 简单 skill：精简 prompt，无 DAG/batch 策略，节省 token
+     * - 复杂 skill：完整 prompt，包含 DAG/batch 策略
      */
     fun buildSystemPrompt(
         task: SubAgentTask,
         tools: List<ToolDefinition>,
         statusContext: String? = null
     ): String {
+        val isSimple = task.skillId in SIMPLE_SKILL_IDS
         val loadedSkills = loadSkillsForTask(task)
 
         // 注入当前时间上下文
-        val timeContext = "## 上下文信息\n当前时间：${getCurrentTimeString()}\n\n"
+        val timeContext = "当前时间：${getCurrentTimeString()}\n\n"
 
-        // 预渲染状态上下文
+        // 预渲染状态上下文（仅设备操控类 skill 需要）
         val statusSection = if (statusContext != null && loadedSkills.any { hasDeviceControlTools(it) }) {
             "## 当前状态\n$statusContext\n\n"
         } else ""
@@ -55,14 +66,23 @@ class SubAgentPromptBuilder(
         // 根据 skill 声明的 toolNames 过滤工具列表
         val filteredTools = filterToolsBySkills(tools, loadedSkills, task)
 
-        // 预渲染工具描述（仅描述真实工具，元工具 execute_tools/finish 由 tool_definitions 自动提供）
+        // 简单 skill 使用精简的工具描述（仅名称+描述，不含参数 schema）
         val toolDescriptions = if (filteredTools.isEmpty()) {
             "暂无可用工具"
+        } else if (isSimple) {
+            filteredTools.joinToString("\n") { tool ->
+                "- ${tool.function.name}: ${tool.function.description}"
+            }
         } else {
             filteredTools.joinToString("\n") { tool ->
                 val params = gson.toJson(tool.function.parameters)
                 "- ${tool.function.name}: ${tool.function.description}\n  参数: $params"
             }
+        }
+
+        // 简单 skill 使用精简模板，跳过 DAG/batch 策略
+        if (isSimple) {
+            return buildSimpleSystemPrompt(task, timeContext, skillSectionsWithTrailing, toolDescriptions)
         }
 
         val context = mapOf<String, Any>(
@@ -77,6 +97,29 @@ class SubAgentPromptBuilder(
 
         Log.w(TAG, "模板渲染失败: ${renderResult.errors}, 使用 fallback")
         return buildFallbackSystemPrompt(task, timeContext, statusSection, skillSectionsWithTrailing, toolDescriptions)
+    }
+
+    /**
+     * 简单 skill 的精简 system prompt
+     * 不含 DAG/batch 策略、execute_tools 说明，大幅减少 token
+     */
+    private fun buildSimpleSystemPrompt(
+        task: SubAgentTask,
+        timeContext: String,
+        skillSections: String,
+        toolDescriptions: String
+    ): String {
+        return """你是一个任务执行 agent。调用工具完成任务，完成后调用 finish。
+
+## 任务
+${task.prompt}
+
+$timeContext$skillSections## 可用工具
+$toolDescriptions
+
+## 规则
+- 调用合适的工具获取结果
+- 完成后立即调用 finish，answer 包含关键结果"""
     }
 
     private fun buildFallbackSystemPrompt(
