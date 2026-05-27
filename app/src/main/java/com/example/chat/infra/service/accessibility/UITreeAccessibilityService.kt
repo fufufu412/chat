@@ -17,9 +17,6 @@ import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.agent.tool.PageContext
 import com.example.chat.infra.cli.security.SecurityResult
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
-import com.example.chat.infra.service.accessibility.retrieval.UIIndex
-import com.example.chat.infra.service.accessibility.retrieval.UIIndexBuilder
-import com.example.chat.infra.service.accessibility.retrieval.UIRetriever
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -43,9 +40,9 @@ class UITreeAccessibilityService : AccessibilityService() {
     private var lastCacheTime: Long = 0
     private val CACHE_TTL = 500L // 500ms 缓存有效期
 
-    // UI 索引缓存（跟随 UITree 同步失效，懒构建）
-    private var cachedUIIndex: UIIndex? = null
-    private var indexSourceTimestamp: Long = 0
+    // 元素索引 → AccessibilityNodeInfo 引用映射（随 UI 树同步刷新）
+    // 保留节点引用使得 tapByIndex 等操作可直接用 ACTION_CLICK，无需坐标
+    private val elementIndexMap = mutableMapOf<Int, AccessibilityNodeInfo>()
 
     // 缓存失效节流：200ms 内只响应一次 CONTENT_CHANGED
     private var lastInvalidateTime: Long = 0
@@ -88,8 +85,7 @@ class UITreeAccessibilityService : AccessibilityService() {
             when (it.eventType) {
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                     // 窗口切换：立即清缓存，并更新 activityName
-                    cachedUITree = null
-                    cachedUIIndex = null
+                    clearAllCache()
                     cachedActivityName = it.text?.firstOrNull()?.toString()
                         ?: it.className?.toString() ?: ""
                 }
@@ -97,8 +93,7 @@ class UITreeAccessibilityService : AccessibilityService() {
                     // 内容变化：节流，200ms 内只清一次
                     val now = System.currentTimeMillis()
                     if (now - lastInvalidateTime >= INVALIDATE_DEBOUNCE) {
-                        cachedUITree = null
-                        cachedUIIndex = null
+                        clearAllCache()
                         lastInvalidateTime = now
                     }
                 }
@@ -112,9 +107,26 @@ class UITreeAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
-        cachedUITree = null
-        cachedUIIndex = null
+        clearAllCache()
         super.onDestroy()
+    }
+
+    /**
+     * 清除所有缓存：UI 树、节点引用
+     */
+    private fun clearAllCache() {
+        cachedUITree = null
+        clearNodeCache()
+    }
+
+    /**
+     * 释放 elementIndexMap 中的节点引用
+     */
+    private fun clearNodeCache() {
+        elementIndexMap.values.forEach { node ->
+            try { node.recycle() } catch (_: Exception) {}
+        }
+        elementIndexMap.clear()
     }
 
     /**
@@ -150,6 +162,8 @@ class UITreeAccessibilityService : AccessibilityService() {
             val screenBounds = Rect(0, 0, screenSize.x, screenSize.y)
 
             val elements = mutableListOf<UIElement>()
+            // 与 elements 平行的节点引用列表，用于排序后构建 elementIndexMap
+            val nodeRefs = mutableListOf<AccessibilityNodeInfo?>()
             val boundsIndexMap = HashMap<String, Int>(MAX_ELEMENTS) // boundsKey → elements 中的索引
             var indexCounter = 0
 
@@ -221,6 +235,9 @@ class UITreeAccessibilityService : AccessibilityService() {
                                 isEnabled = existing.isEnabled,
                                 depth = existing.depth
                             )
+                            // 替换节点引用
+                            nodeRefs[existingIdx]?.recycle()
+                            nodeRefs[existingIdx] = AccessibilityNodeInfo.obtain(node)
                         }
                     } else {
                         boundsIndexMap[boundsKey] = elements.size
@@ -243,6 +260,8 @@ class UITreeAccessibilityService : AccessibilityService() {
                                 depth = depth
                             )
                         )
+                        // 保存节点引用副本
+                        nodeRefs.add(AccessibilityNodeInfo.obtain(node))
                     }
                 }
 
@@ -259,14 +278,23 @@ class UITreeAccessibilityService : AccessibilityService() {
 
             parseNode(rootNode, 0)
 
-            // 按 Y 坐标排序，让顶部元素（如搜索栏）排在前面，并原地重写索引
-            elements.sortWith(compareBy({ it.bounds.top }, { it.bounds.left }))
-            for (i in elements.indices) {
-                elements[i].index = i
+            // 按 Y 坐标排序，让顶部元素（如搜索栏）排在前面
+            // 同时保持 elements 和 nodeRefs 的对应关系
+            val sortedIndices = elements.indices.sortedWith(
+                compareBy({ elements[it].bounds.top }, { elements[it].bounds.left })
+            )
+            val sortedElements = sortedIndices.map { elements[it] }.toMutableList()
+            val sortedNodeRefs = sortedIndices.map { nodeRefs[it] }
+
+            // 重写索引并构建 elementIndexMap
+            clearNodeCache()
+            for (i in sortedElements.indices) {
+                sortedElements[i].index = i
+                sortedNodeRefs[i]?.let { elementIndexMap[i] = it }
             }
 
             val uiTree = UITree(
-                elements = elements,
+                elements = sortedElements,
                 packageName = currentPackage,
                 activityName = cachedActivityName
             )
@@ -274,7 +302,7 @@ class UITreeAccessibilityService : AccessibilityService() {
             cachedUITree = uiTree
             lastCacheTime = now
 
-            Log.d(TAG, "UI 树解析完成: ${elements.size} 个有效元素")
+            Log.d(TAG, "UI 树解析完成: ${sortedElements.size} 个有效元素, ${elementIndexMap.size} 个节点引用")
             return uiTree
 
         } catch (e: Exception) {
@@ -390,6 +418,177 @@ class UITreeAccessibilityService : AccessibilityService() {
                 child.recycle()
             }
         }
+    }
+
+    // ========== 索引操作（优先节点 ACTION，降级到手势） ==========
+
+    /**
+     * 根据索引点击元素
+     * 策略：节点 ACTION_CLICK → 父节点 ACTION_CLICK → 手势点击坐标
+     */
+    fun tapByIndex(index: Int): Boolean {
+        val node = elementIndexMap[index]
+        if (node == null) {
+            Log.w(TAG, "tapByIndex: 索引 $index 不存在")
+            return false
+        }
+        return try {
+            // 优先直接点击节点
+            if (node.isClickable) {
+                val result = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                Log.d(TAG, "tapByIndex($index) ACTION_CLICK: $result")
+                if (result) return true
+            }
+
+            // 向上查找可点击父节点
+            var parent = node.parent
+            var depth = 0
+            while (parent != null && depth < 5) {
+                if (parent.isClickable) {
+                    val result = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    parent.recycle()
+                    Log.d(TAG, "tapByIndex($index) 父节点 ACTION_CLICK: $result")
+                    if (result) return true
+                    break
+                }
+                val temp = parent.parent
+                parent.recycle()
+                parent = temp
+                depth++
+            }
+            parent?.recycle()
+
+            // 最后降级到手势点击坐标
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            val dispatched = dispatchGesture(
+                GestureDescription.Builder().addStroke(
+                    GestureDescription.StrokeDescription(
+                        Path().apply { moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat()) },
+                        0, 50
+                    )
+                ).build(), null, null
+            )
+            Log.d(TAG, "tapByIndex($index) 手势降级: $dispatched")
+            dispatched
+        } catch (e: Exception) {
+            Log.e(TAG, "tapByIndex($index) 失败", e)
+            false
+        }
+    }
+
+    /**
+     * 根据索引长按元素
+     */
+    fun longPressByIndex(index: Int, duration: Long = 1000): Boolean {
+        val node = elementIndexMap[index]
+        if (node == null) {
+            Log.w(TAG, "longPressByIndex: 索引 $index 不存在")
+            return false
+        }
+        return try {
+            if (node.isLongClickable) {
+                val result = node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                Log.d(TAG, "longPressByIndex($index) ACTION_LONG_CLICK: $result")
+                if (result) return true
+            }
+            // 降级到手势长按
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            val dispatched = dispatchGesture(
+                GestureDescription.Builder().addStroke(
+                    GestureDescription.StrokeDescription(
+                        Path().apply { moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat()) },
+                        0, duration
+                    )
+                ).build(), null, null
+            )
+            Log.d(TAG, "longPressByIndex($index) 手势降级: $dispatched")
+            dispatched
+        } catch (e: Exception) {
+            Log.e(TAG, "longPressByIndex($index) 失败", e)
+            false
+        }
+    }
+
+    /**
+     * 根据索引向元素输入文本
+     * 先聚焦节点，可选清除已有文本，然后 ACTION_SET_TEXT
+     */
+    fun inputTextByIndex(index: Int, text: String, clear: Boolean = false): Boolean {
+        val node = elementIndexMap[index]
+        if (node == null) {
+            Log.w(TAG, "inputTextByIndex: 索引 $index 不存在")
+            return false
+        }
+        return try {
+            // 聚焦
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+
+            // 清除已有文本
+            if (clear) {
+                val selectArgs = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, node.text?.length ?: 0)
+                }
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectArgs)
+            }
+
+            // 设置文本
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            val result = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            Log.d(TAG, "inputTextByIndex($index) ACTION_SET_TEXT: $result")
+            result
+        } catch (e: Exception) {
+            Log.e(TAG, "inputTextByIndex($index) 失败", e)
+            false
+        }
+    }
+
+    /**
+     * 根据索引滚动元素
+     */
+    fun scrollByIndex(index: Int, forward: Boolean = true): Boolean {
+        val node = elementIndexMap[index]
+        if (node == null) {
+            Log.w(TAG, "scrollByIndex: 索引 $index 不存在")
+            return false
+        }
+        val action = if (forward)
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        else
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        return try {
+            val result = node.performAction(action)
+            Log.d(TAG, "scrollByIndex($index, forward=$forward): $result")
+            result
+        } catch (e: Exception) {
+            Log.e(TAG, "scrollByIndex($index) 失败", e)
+            false
+        }
+    }
+
+    /**
+     * 通过坐标在 elementIndexMap 中查找最匹配的节点索引
+     * 找到包含该坐标的、面积最小的（最精确的）元素
+     */
+    fun findIndexByCoordinate(x: Int, y: Int): Int? {
+        var bestIndex: Int? = null
+        var bestArea = Int.MAX_VALUE
+        for ((index, node) in elementIndexMap) {
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.contains(x, y)) {
+                val area = bounds.width() * bounds.height()
+                if (area < bestArea) {
+                    bestArea = area
+                    bestIndex = index
+                }
+            }
+        }
+        return bestIndex
     }
 
     // ========== 手势操作 (dispatchGesture API 24+) ==========
@@ -757,49 +956,5 @@ class UITreeAccessibilityService : AccessibilityService() {
         } finally {
             rootNode.recycle()
         }
-    }
-
-    /**
-     * 获取格式化的 UI 树文本（供 LLM 使用）
-     */
-    fun getFormattedUITree(forceRefresh: Boolean = false): String? {
-        val uiTree = getUITree(forceRefresh) ?: return null
-        return uiTree.toFormattedString(onlyInteractive = false)
-    }
-
-    /**
-     * 获取精简版 UI 树文本（只含可交互和有文字的元素，适合作为补充上下文）
-     */
-    fun getCondensedUITree(forceRefresh: Boolean = false): String? {
-        val uiTree = getUITree(forceRefresh) ?: return null
-        return uiTree.toFormattedString(onlyInteractive = true)
-    }
-
-    // ========== UI 检索层 ==========
-
-    /**
-     * 获取或构建 UI 索引（懒构建，跟随 UITree 缓存同步失效）
-     * @return UIIndex 或 null（UITree 不可用时）
-     */
-    fun getOrBuildIndex(forceRefresh: Boolean = false): UIIndex? {
-        val uiTree = getUITree(forceRefresh) ?: return null
-        val cached = cachedUIIndex
-        if (cached != null && indexSourceTimestamp == uiTree.timestamp) {
-            return cached
-        }
-        val index = UIIndexBuilder.build(uiTree)
-        cachedUIIndex = index
-        indexSourceTimestamp = uiTree.timestamp
-        Log.d(TAG, "UI 索引构建完成: ${index.docCount} 个元素, ${index.bigramIndex.size} 个 bigram")
-        return index
-    }
-
-    /**
-     * 获取 UIRetriever 实例（每次基于最新索引创建）
-     * @return UIRetriever 或 null（UITree 不可用时）
-     */
-    fun getUIRetriever(forceRefresh: Boolean = false): UIRetriever? {
-        val index = getOrBuildIndex(forceRefresh) ?: return null
-        return UIRetriever(index)
     }
 }
