@@ -277,6 +277,9 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 数据管理 ====================
+            btnTokenUsage.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, TokenUsageActivity::class.java))
+            }
             btnClearChat.setOnClickListener {
                 dataManagementHelper.showClearChatDialog()
             }
