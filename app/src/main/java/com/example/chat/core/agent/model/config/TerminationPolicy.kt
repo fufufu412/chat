@@ -30,6 +30,8 @@ class TerminationDetector(private val policy: TerminationPolicy) {
 
     private val recentActions = mutableListOf<String>()
     private val stepOutcomes = mutableListOf<StepOutcome>()
+    /** 上一步子 agent 是否执行失败（用于置信度惩罚） */
+    private var lastStepFailed = false
 
     /**
      * 单步执行结果
@@ -51,6 +53,7 @@ class TerminationDetector(private val policy: TerminationPolicy) {
      */
     fun recordOutcome(outcome: StepOutcome) {
         stepOutcomes.add(outcome)
+        lastStepFailed = outcome.hasObservation && !outcome.isSuccess
     }
 
     /**
@@ -110,12 +113,17 @@ class TerminationDetector(private val policy: TerminationPolicy) {
         else window.distinct().size.toFloat() / window.size
 
         return (policy.llmWeight * llmScore + policy.progressWeight * progressScore + policy.diversityWeight * diversityScore)
+            .let { raw ->
+                // 上一步子 agent 失败时，大幅降低置信度，阻止弱模型跳过重规划直接终止
+                if (lastStepFailed) (raw - 0.3f) else raw
+            }
             .coerceIn(0f, 1f)
     }
 
     fun reset() {
         recentActions.clear()
         stepOutcomes.clear()
+        lastStepFailed = false
     }
 }
 

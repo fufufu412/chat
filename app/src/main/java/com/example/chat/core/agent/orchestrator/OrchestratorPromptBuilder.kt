@@ -121,10 +121,6 @@ class OrchestratorPromptBuilder @Inject constructor(
      */
     private fun buildCapabilityDescriptions(): String {
         val sb = StringBuilder()
-
-        // LOCAL 能力域：列出各 skill 的 ID 和能力摘要
-        sb.appendLine("### local — 本地设备操作")
-
         val localSkills = agentSkillLoader.findSkills("local")
         // 根据无障碍服务状态过滤设备操控 skill，只保留匹配当前状态的那个
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
@@ -142,10 +138,6 @@ class OrchestratorPromptBuilder @Inject constructor(
                 sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
             }
         }
-
-        // MCP 能力域：从动态生成的 MCP skill 中获取
-        sb.appendLine()
-        sb.appendLine("### mcp — 外部MCP服务")
         val mcpSkills = agentSkillLoader.findSkills("mcp")
         if (mcpSkills.isNotEmpty()) {
             sb.appendLine()

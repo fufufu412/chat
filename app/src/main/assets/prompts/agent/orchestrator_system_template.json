@@ -4,9 +4,8 @@
   "description": "主编排器的系统 Prompt，注入能力域摘要而非具体工具参数",
   "category": "CHAT",
   "version": "2.0.0",
-  "template": "{{coreIdentitySection}}\n\n{{locationTimeSection}}\n\n现在你的任务是，将任务分解并委派给子 agent 执行。\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n## 可用能力域\n{{capabilityDescriptions}}\n\n{{outputFormatSection}}",
+  "template": "{{locationTimeSection}}\n\n现在你的任务是，将任务分解并委派给子 agent 执行。\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n## 可用能力域\n{{capabilityDescriptions}}\n\n{{outputFormatSection}}",
   "variables": [
-    {"name": "coreIdentitySection", "type": "STRING", "required": false, "defaultValue": "", "description": "角色核心身份（人格、说话风格）"},
     {"name": "locationTimeSection", "type": "STRING", "required": false, "defaultValue": "", "description": "位置和时间信息"},
     {"name": "memorySection", "type": "STRING", "required": false, "defaultValue": "", "description": "记忆线索"},
     {"name": "toolContextSection", "type": "STRING", "required": false, "defaultValue": "", "description": "工具执行记录"},

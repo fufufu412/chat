@@ -64,24 +64,23 @@ class OrchestratorAgent @Inject constructor(
     override val name: String = "编排器Agent"
     override val description: String = "主编排器，通过委派子Agent完成复杂任务"
 
-    /** 确保协议已注册（幂等） */
+    /** 确保协议已注册：markdown-v1 幂等，toolcall-v2 每次刷新以同步动态 skill */
     private fun ensureProtocolsRegistered() {
         if (ProtocolRegistry.get("markdown-v1") == null) {
             val parser = OrchestratorOutputParser(gson)
             val markdownFormat = agentSkillLoader.loadSkill("orchestrator_markdown_output")
             ProtocolRegistry.register(MarkdownV1Protocol(parser, markdownFormat ?: ""))
         }
-        if (ProtocolRegistry.get("toolcall-v2") == null) {
-            val skillIds = agentSkillLoader.loadAllSkillEntries().map { it.metadata.id }
-            val formatContent = agentSkillLoader.loadSkill("orchestrator_toolcall_format")
-            ProtocolRegistry.register(
-                ToolCallV2Protocol(
-                    availableSkillIds = skillIds,
-                    gson = gson,
-                    toolCallFormatContent = formatContent ?: ""
-                )
+        // 每次重新注册 toolcall-v2，确保 availableSkillIds 包含最新的动态 MCP skills
+        val skillIds = agentSkillLoader.loadAllSkillEntries().map { it.metadata.id }
+        val formatContent = agentSkillLoader.loadSkill("orchestrator_toolcall_format")
+        ProtocolRegistry.register(
+            ToolCallV2Protocol(
+                availableSkillIds = skillIds,
+                gson = gson,
+                toolCallFormatContent = formatContent ?: ""
             )
-        }
+        )
     }
 
     /** Gateway 基础设施 */
@@ -110,8 +109,8 @@ class OrchestratorAgent @Inject constructor(
         var totalTokens = 0
 
         try {
-        ensureProtocolsRegistered()
         mcpSkillGenerator.refreshMcpSkills()
+        ensureProtocolsRegistered()
 
         val currentProtocol = ProtocolRegistry.current()
         logD("当前协议: ${currentProtocol.version}")
@@ -153,8 +152,27 @@ class OrchestratorAgent @Inject constructor(
                 return@withContext output
             }
 
-            // 3. Finish 处理
+            // 3. Finish 处理 — 拦截"失败后直接 finish"（最多拦截 1 次）
             if (isFinish) {
+                // 如果上一步子 agent 刚失败，不允许立即 finish，强制重规划
+                if (stepIndex > 1) {
+                    val lastStep = scratchpad.lastOrNull()
+                    val lastWasAgentAction = lastStep?.action is AgentAction.SpawnAgent
+                            || lastStep?.action is AgentAction.SpawnParallel
+                    val lastFailed = lastWasAgentAction
+                            && lastStep?.observation?.contains("失败") == true
+
+                    if (lastFailed) {
+                        logW("拦截失败后直接 finish，强制重规划 (step=$stepIndex)")
+                        val step = ReActStep(stepIndex, planResult.thought, action,
+                            "系统拦截：子代理刚刚失败，不允许直接结束。请分析失败原因，尝试替代方案或向用户清楚说明原因后再结束。",
+                            System.currentTimeMillis() - stepStart)
+                        steps.add(step)
+                        scratchpad.add(step)
+                        continue
+                    }
+                }
+
                 val answer = (action as AgentAction.Finish).answer
                 val step = ReActStep(stepIndex, planResult.thought, action, null,
                     System.currentTimeMillis() - stepStart)
@@ -220,7 +238,17 @@ class OrchestratorAgent @Inject constructor(
                         hasObservation = true,
                         isSuccess = gatewayResult.response.success
                     )
-                    observation = gatewayResult.formattedObservation
+                    observation = if (!gatewayResult.response.success) {
+                        // 子 agent 失败 → 注入强制重规划提示，引导弱模型分析原因
+                        "${gatewayResult.formattedObservation}\n\n" +
+                        "⚠️ 子代理执行失败。你必须：\n" +
+                        "1. 分析失败原因\n" +
+                        "2. 如果是 skill 选择错误，换用其他 skill 重试\n" +
+                        "3. 如果没有合适的 skill，用 finish 向用户清楚解释原因\n" +
+                        "**禁止不加解释直接 finish**"
+                    } else {
+                        gatewayResult.formattedObservation
+                    }
                 }
                 is GatewayResult.ValidationError -> {
                     observation = "请求验证失败: ${gatewayResult.errors.joinToString("; ")}"

@@ -49,9 +49,9 @@ class McpSkillGenerator @Inject constructor(
         val skillId = "mcp_${server.id}"
 
         val toolSummaries = server.tools.joinToString("；") { tool ->
-            val params = extractParamSummaries(tool)
-            if (params.isNotEmpty()) {
-                "${tool.name}(${params.joinToString(", ")})"
+            val desc = tool.description.takeIf { it.isNotBlank() }
+            if (desc != null) {
+                "${tool.name}: $desc"
             } else {
                 tool.name
             }
