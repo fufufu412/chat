@@ -144,8 +144,18 @@ class SubmitExecutionPlanTool(
             throw IllegalArgumentException("Invalid JSON: ${e.message}", e)
         }
 
-        val stepsArray = json.getAsJsonArray("steps")
-            ?: throw IllegalArgumentException("steps is required")
+        // 兼容处理：steps 可能是 JsonArray，也可能是 JSON 字符串
+        val stepsArray = when (val stepsElement = json.get("steps")) {
+            is com.google.gson.JsonArray -> stepsElement
+            is com.google.gson.JsonPrimitive -> {
+                // LLM 有时会将 steps 作为字符串返回，需要二次解析
+                val stepsString = stepsElement.asString
+                Log.d(TAG, "steps is string, parsing: ${stepsString.take(100)}...")
+                gson.fromJson(stepsString, com.google.gson.JsonArray::class.java)
+            }
+            null -> throw IllegalArgumentException("steps is required")
+            else -> throw IllegalArgumentException("steps must be array or string, got ${stepsElement.javaClass.simpleName}")
+        }
 
         val steps = stepsArray.mapIndexed { index, element ->
             val stepObj = element.asJsonObject
