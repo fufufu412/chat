@@ -40,8 +40,10 @@ class SubAgentStateMachine(
             ),
             SubAgentState.EXECUTING to setOf(
                 SubAgentState.REVIEWING,
+                SubAgentState.PLANNING,    // Continue (直接跳过 REVIEWING)
+                SubAgentState.CHECKPOINTED, // Replan
                 SubAgentState.FAILED,
-                SubAgentState.TERMINATED  // 超时/取消
+                SubAgentState.TERMINATED  // 超时/取消/Finish
             ),
             SubAgentState.REVIEWING to setOf(
                 SubAgentState.PLANNING,    // Continue
@@ -173,8 +175,9 @@ class SubAgentStateMachine(
             currentState == SubAgentState.EXECUTING && event is SubAgentEvent.ToolExecutionFailed ->
                 SubAgentState.REVIEWING
 
-            // 审阅事件
-            currentState == SubAgentState.REVIEWING && event is SubAgentEvent.ReviewComplete ->
+            // 审阅事件（可在 EXECUTING 或 REVIEWING 状态触发）
+            (currentState == SubAgentState.EXECUTING || currentState == SubAgentState.REVIEWING)
+                && event is SubAgentEvent.ReviewComplete ->
                 when (event.verdict) {
                     is ReviewDecision.Continue -> SubAgentState.PLANNING
                     is ReviewDecision.Replan -> SubAgentState.CHECKPOINTED
