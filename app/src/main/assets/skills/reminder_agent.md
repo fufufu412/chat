@@ -35,6 +35,6 @@ toolNames: [createOneTimeReminder, createDailyReminder, createIntervalReminder, 
 - "取消刚才的提醒" → `cancelReminder`
 
 ### 注意事项
-- 创建提醒后，返回提醒 ID 和确认信息给用户
-- 如果用户未指定具体时间，需要询问或做合理推断
+- 创建提醒后，返回提醒信息和确认信息给用户
+- 如果用户未指定具体时间，需要询问
 - 取消提醒需要提醒 ID，如果用户未提供，说明无法定位具体提醒

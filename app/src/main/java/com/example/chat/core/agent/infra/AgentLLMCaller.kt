@@ -40,6 +40,8 @@ class AgentLLMCaller @Inject constructor(
         const val SIMPLE_SUBAGENT_MAX_TOKENS = 1200
         /** 摘要/压缩等辅助调用 */
         const val SUMMARIZER_MAX_TOKENS = 800
+        /** 剥离 <think>...</think> 标签的正则（部分模型如 DeepSeek 会输出思考标签，浪费 token 并干扰解析） */
+        private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
     }
 
     data class LLMCallResult(
@@ -52,18 +54,27 @@ class AgentLLMCaller @Inject constructor(
     )
 
     // 缓存 provider 实例，避免重复创建（同一 provider+model+baseUrl 复用）
-    private var cachedConnector: LLMConnector? = null
-    private var cachedConnectorKey: String? = null
+    // 并行子代理（SpawnParallel）可能并发调用，需要线程安全保护
+    @Volatile private var cachedConnector: LLMConnector? = null
+    @Volatile private var cachedConnectorKey: String? = null
+    private val connectorLock = Any()
 
     private fun getOrCreateConnector(provider: String, modelConfig: ModelConfig): LLMConnector {
         val key = "${provider}|${modelConfig.modelId}|${modelConfig.baseUrl}"
-        if (cachedConnectorKey == key && cachedConnector != null) {
-            return cachedConnector!!
+        // 快路径：无锁读取（double-check locking）
+        if (cachedConnectorKey == key) {
+            cachedConnector?.let { return it }
         }
-        val connector = LLMProviderFactory.create(provider, modelConfig)
-        cachedConnector = connector
-        cachedConnectorKey = key
-        return connector
+        synchronized(connectorLock) {
+            // 二次检查，防止并发创建
+            if (cachedConnectorKey == key && cachedConnector != null) {
+                return cachedConnector!!
+            }
+            val connector = LLMProviderFactory.create(provider, modelConfig)
+            cachedConnector = connector
+            cachedConnectorKey = key
+            return connector
+        }
     }
 
     /**
@@ -195,8 +206,11 @@ class AgentLLMCaller @Inject constructor(
             val result = connector.complete(request)
             result.getOrNull()?.let { response ->
                 val choice = response.choices.firstOrNull()
+                // 剥离 <think>...</think> 标签：避免思考内容浪费后续轮次的 prompt token
+                val rawContent = choice?.message?.content ?: ""
+                val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
                 LLMCallResult(
-                    content = choice?.message?.content ?: "",
+                    content = cleanContent,
                     tokensUsed = response.usage.totalTokens,
                     promptTokens = response.usage.promptTokens,
                     completionTokens = response.usage.completionTokens,

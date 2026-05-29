@@ -52,7 +52,7 @@ data class RolePersonalityConfig(
     // ========== 行为偏好 ==========
     val careStyle: CareStyleType = CareStyleType.MODERATE,
     val responseLength: ResponseLengthType = ResponseLengthType.MEDIUM,
-    val useEmoji: Boolean = true,
+    val useEmoji: Boolean = false,
     val toneKeywords: List<String> = emptyList()
 ) {
     /**
@@ -149,7 +149,9 @@ data class RolePersonalityConfig(
         })
 
         // Emoji 使用
-        if (!useEmoji) {
+        if (useEmoji) {
+            sb.appendLine("可以使用 emoji 或图标")
+        } else {
             sb.appendLine("不使用 emoji 或图标")
         }
 

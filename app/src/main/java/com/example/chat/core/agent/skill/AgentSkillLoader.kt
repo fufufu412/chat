@@ -109,16 +109,14 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 加载所有可用的 skill 文件（向后兼容）
+     * 加载可用的 SkillEntry（排除 domain: system 的内部 skill）
      */
-    fun loadAllSkills(): Map<String, String> {
-        return loadAllSkillEntries().associate { it.metadata.id to it.content }
+    fun loadAvailableSkillEntries(): List<SkillEntry> {
+        val entries = loadAllSkillEntries().filter { it.metadata.domain != "system" }
+        Log.d(TAG, "available.skills=${entries.joinToString { "${it.metadata.id}:${it.metadata.domain}" }}")
+        return entries
     }
 
-    fun clearCache() {
-        contentCache.clear()
-        entryCache.clear()
-    }
 
     private fun loadRawContent(agentId: String): String? {
         contentCache[agentId]?.let { return it }
@@ -140,7 +138,9 @@ class AgentSkillLoader @Inject constructor(
      * 手动解析简易 YAML，不引入外部库。
      */
     private fun parseFrontmatter(rawContent: String, agentId: String): SkillEntry {
-        val trimmed = rawContent.trimStart()
+        val trimmed = rawContent
+            .removePrefix("\uFEFF")
+            .trimStart()
         if (!trimmed.startsWith(FRONTMATTER_DELIMITER)) {
             return SkillEntry(
                 metadata = SkillMetadata(id = agentId),

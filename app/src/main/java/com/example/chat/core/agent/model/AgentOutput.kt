@@ -7,5 +7,9 @@ data class AgentOutput(
     val finalAnswer: String,
     val toolCalls: List<ResponseToolCall> = emptyList(),
     val steps: List<ReActStep> = emptyList(),
-    val totalTokensUsed: Int = 0
+    val totalTokensUsed: Int = 0,
+    /** Planner 阶段消耗的 token 数 */
+    val plannerTokensUsed: Int = 0,
+    /** Executor 阶段消耗的 token 数 */
+    val executorTokensUsed: Int = 0
 )

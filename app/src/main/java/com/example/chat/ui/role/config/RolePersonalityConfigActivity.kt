@@ -386,6 +386,9 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             ResponseLengthType.LONG -> dialogBinding.radioLong.isChecked = true
         }
 
+        // Emoji 全局开关
+        dialogBinding.switchUseEmoji.isChecked = currentConfig.useEmoji
+
         dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
         dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
 
@@ -400,9 +403,12 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 else -> ResponseLengthType.MEDIUM
             }
 
+            val useEmoji = dialogBinding.switchUseEmoji.isChecked
+
             currentConfig = currentConfig.copy(
                 toneKeywords = toneKeywords,
-                responseLength = responseLength
+                responseLength = responseLength,
+                useEmoji = useEmoji
             )
             updateConfigDescriptions()
             saveCurrentConfig()
@@ -580,10 +586,18 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         if (currentConfig.canExpressVulnerability) emotions.add("脆弱")
         binding.textEmotionBoundaryDesc.text = if (emotions.isEmpty()) "点击设置可表达的情绪" else emotions.joinToString("、")
 
-        val styleDesc = when (currentConfig.responseLength) {
-            ResponseLengthType.SHORT -> "简短回复"
-            ResponseLengthType.LONG -> "详细回复"
-            else -> "适中回复"
+        val styleDesc = buildString {
+            append(when (currentConfig.responseLength) {
+                ResponseLengthType.SHORT -> "简短回复"
+                ResponseLengthType.LONG -> "详细回复"
+                else -> "适中回复"
+            })
+            if (currentConfig.toneKeywords.isNotEmpty()) {
+                append(" · ")
+                append(currentConfig.toneKeywords.take(3).joinToString("、"))
+            }
+            append(" · ")
+            append(if (currentConfig.useEmoji) "Emoji开启" else "Emoji关闭")
         }
         binding.textSpeakingStyleDesc.text = styleDesc
 

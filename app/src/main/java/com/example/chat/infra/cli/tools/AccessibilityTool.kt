@@ -192,22 +192,48 @@ class AccessibilityTool(private val context: Context) {
 
     /**
      * 无障碍输入文本
-     * 通过 ACTION_SET_TEXT 直接设置焦点节点的文本，无需清空操作
-     * 使用前需先通过 a11yTap 点击输入框获取焦点
+     * 先点击指定坐标的输入框获取焦点，然后通过 ACTION_SET_TEXT 设置文本内容
+     * 复合操作：点击 + 输入，无需手动分两步调用
      */
-    @ToolMethod(title = "输入文本", description = "通过无障碍服务在当前聚焦的输入框中设置文本内容")
+    @ToolMethod(title = "输入文本", description = "点击指定坐标的输入框并输入文本内容，自动处理焦点获取")
     suspend fun a11yInputText(
+        @ToolParam("x", description = "输入框的横坐标(像素)") x: Int,
+        @ToolParam("y", description = "输入框的纵坐标(像素)") y: Int,
         @ToolParam("text", description = "要输入的文本内容") text: String
     ): String = withContext(Dispatchers.Main) {
         val service = UITreeAccessibilityService.getInstance()
             ?: return@withContext "错误: 无障碍服务未启用"
 
         try {
+            // 第一步：点击输入框获取焦点
+            val gestureResult = service.gestureClick(x, y)
+            val clickSuccess = if (gestureResult) {
+                Log.d(TAG, "手势点击输入框成功 ($x, $y)")
+                true
+            } else {
+                // fallback: 节点树点击
+                val clickResult = service.performClick(x, y)
+                if (clickResult) {
+                    Log.d(TAG, "节点点击输入框成功 ($x, $y)")
+                    true
+                } else {
+                    false
+                }
+            }
+
+            if (!clickSuccess) {
+                return@withContext "点击输入框失败 ($x, $y)，该位置可能没有可交互元素"
+            }
+
+            // 第二步：等待焦点获取（短暂延迟）
+            delay(150)
+
+            // 第三步：输入文本
             val result = service.performSetText(text)
             if (result) {
-                "文本输入成功 [无障碍]"
+                "文本输入成功: \"$text\" [无障碍]"
             } else {
-                "文本输入失败，可能当前没有获取焦点的输入框"
+                "点击成功但文本输入失败，输入框可能未获取焦点或不可编辑"
             }
         } catch (e: Exception) {
             Log.e(TAG, "无障碍输入文本失败", e)
@@ -239,32 +265,6 @@ class AccessibilityTool(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "全局动作失败", e)
             "错误: 全局动作失败 - ${e.message}"
-        }
-    }
-
-    // ========== 按文本点击 ==========
-
-    /**
-     * 按文本查找并点击元素
-     * 通过无障碍服务搜索包含指定文本的可点击节点，直接执行 ACTION_CLICK
-     * 无需坐标，比 getUITree + a11yTap 更高效
-     *
-     * @param text 要搜索的文本（模糊匹配）
-     * @param index 匹配到多个可点击元素时选择第几个（0-based，默认0即第一个）
-     */
-    @ToolMethod(title = "按文本点击", description = "查找包含指定文本的元素并点击，支持模糊匹配，自动查找父级可点击节点")
-    suspend fun clickByText(
-        @ToolParam("text", description = "要查找的文本") text: String,
-        @ToolParam("index", defaultValue = "0", description = "匹配到多个元素时选择第几个(从0开始)") index: Int
-    ): String = withContext(Dispatchers.Main) {
-        val service = UITreeAccessibilityService.getInstance()
-            ?: return@withContext "错误: 无障碍服务未启用"
-
-        try {
-            service.findAndClickByText(text, index)
-        } catch (e: Exception) {
-            Log.e(TAG, "clickByText 失败", e)
-            "错误: clickByText 失败 - ${e.message}"
         }
     }
 

@@ -4,7 +4,7 @@
   "description": "编排器执行完成后的归纳润色模板，注入角色行为方式和对话风格，将 Agent 的 finalAnswer 转化为符合角色设定的自然回复",
   "category": "CHAT",
   "version": "1.0.0",
-  "template": "{{coreIdentitySection}}\n\n{{behaviorParamsSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n{{examplesSection}}\n\n{{locationTimeSection}}\n\n{{memorySection}}\n\n## 任务\n以下是 AI 助手通过工具调用获取到的结果，请根据你的角色设定和对话风格，将其转化为自然、亲切的回复。\n\n注意：\n- 保持角色语气和说话方式\n- 适当使用角色特有的表达习惯\n- 信息要准确，不要编造工具未返回的内容\n- **必须完整保留所有数据和信息点，不得省略任何查询结果**（例如查询了3个城市的天气，就必须回复3个城市的天气）\n- 回复要自然，不要生硬地复述工具结果，但不能以简洁为由丢弃数据\n- 严禁使用任何emoji、表情符号、图标（如😉😊❤️等），只能使用纯文字，用语气助词（如呢、呀、哦、啦、嘛）来表达心情和语气\n## 工具调用结果\n{{reactResult}}\n\n## 对话上下文\n{{conversationContext}}",
+  "template": "{{coreIdentitySection}}\n\n{{behaviorParamsSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n{{examplesSection}}\n\n{{locationTimeSection}}\n\n{{memorySection}}",
   "variables": [
     {
       "name": "coreIdentitySection",

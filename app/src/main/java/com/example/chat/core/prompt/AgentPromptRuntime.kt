@@ -83,13 +83,8 @@ class AgentPromptRuntime @Inject constructor(
         }
 
         // 5-7. 跳过代词语义说明、回复风格指导、对话示例
-        // 这些对完整对话有用，但 Summarizer 只需角色身份 + 工具结果即可润色，注入过多反而增加无效 token
-
-        // 8. Agent 执行结果
-        sections["reactResult"] = reactResult
-
-        // 6. 对话上下文
-        sections["conversationContext"] = conversationContext
+        // 这些对完整对话有用，但 Summarizer 只需角色身份即可润色，注入过多反而增加无效 token
+        // reactResult 和 conversationContext 已移至 user prompt，不再放入 system prompt
 
         if (errors.isNotEmpty()) {
             Log.w(TAG, "Agent summarize prompt render errors: $errors")
@@ -103,19 +98,14 @@ class AgentPromptRuntime @Inject constructor(
 
         // 降级：使用简单 fallback
         Log.w(TAG, "Agent summarize template render failed, using fallback")
-        return buildFallbackSummarizePrompt(role, reactResult)
+        return buildFallbackSummarizePrompt(role)
     }
 
     /**
-     * 降级：简单的归纳 Prompt
+     * 降级：简单的归纳 Prompt（仅角色身份）
      */
-    private fun buildFallbackSummarizePrompt(role: BotRole, reactResult: String): String {
-        return """你是${role.name}，${role.description}
-
-以下是 AI 助手通过工具调用获取到的结果，请根据你的角色设定和对话风格，将其转化为自然、亲切的回复。
-
-## 工具调用结果
-$reactResult"""
+    private fun buildFallbackSummarizePrompt(role: BotRole): String {
+        return "你是${role.name}，${role.description}"
     }
 
     /**

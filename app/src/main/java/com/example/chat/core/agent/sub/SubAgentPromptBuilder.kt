@@ -74,9 +74,10 @@ class SubAgentPromptBuilder(
                 "- ${tool.function.name}: ${tool.function.description}"
             }
         } else {
+            // tool_call 模式下 API 的 tools 参数已传完整 schema，
+            // system prompt 只需列出工具名称和描述，避免双重描述浪费 token
             filteredTools.joinToString("\n") { tool ->
-                val params = gson.toJson(tool.function.parameters)
-                "- ${tool.function.name}: ${tool.function.description}\n  参数: $params"
+                "- ${tool.function.name}: ${tool.function.description}"
             }
         }
 
@@ -93,7 +94,10 @@ class SubAgentPromptBuilder(
             "toolDescriptions" to toolDescriptions
         )
         val renderResult = promptRuntime.render(PromptRuntime.SUBAGENT_SYSTEM, context)
-        if (renderResult.success) return renderResult.result
+        if (renderResult.success) {
+            Log.i(TAG,"${renderResult}")
+            return renderResult.result
+        }
 
         Log.w(TAG, "模板渲染失败: ${renderResult.errors}, 使用 fallback")
         return buildFallbackSystemPrompt(task, timeContext, statusSection, skillSectionsWithTrailing, toolDescriptions)
@@ -141,8 +145,8 @@ $toolDescriptions
 **优先使用 execute_tools 批量调用多个工具**，这能大幅提高效率：
 
 1. 适合批量调用的场景：
-   - 无依赖的工具（如同时 getUITree + captureScreen）
-   - 有依赖但可用 dependsOn 声明（如先截图再分析）
+   - 无依赖的工具
+   - 有依赖但可用 dependsOn
 2. **避免逐个调用**：每轮只调用一个工具效率极低，浪费 token
 3. 只有需要根据前一步结果决定下一步时，才单独调用
 
@@ -230,7 +234,7 @@ $toolDescriptions
             val entry = agentSkillLoader.loadSkillEntry(task.skillId)
             if (entry != null) return listOf(entry)
         }
-        val allSkills = agentSkillLoader.loadAllSkillEntries()
+        val allSkills = agentSkillLoader.loadAvailableSkillEntries()
         val matched = allSkills
             .filter { it.metadata.appendable && matchesTask(task.prompt, it.metadata) }
             .sortedByDescending { it.metadata.priority }

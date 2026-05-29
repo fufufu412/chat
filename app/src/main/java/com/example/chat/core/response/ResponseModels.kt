@@ -176,3 +176,24 @@ class RoundLogCollector {
         _logs.add(log)
     }
 }
+
+/**
+ * 统一响应出口的处理结果
+ *
+ * 包含经过情感/人格增强润色后的文本、可选贴纸、更新后的 Bot 情绪状态。
+ */
+data class ProcessedResponse(
+    val text: String,
+    val stickerFileName: String? = null,
+    val botEmotionState: BotEmotionState? = null,
+    val metadata: ProcessingMetadata = ProcessingMetadata()
+)
+
+/**
+ * 响应处理过程的元数据
+ */
+data class ProcessingMetadata(
+    val wasSummarized: Boolean = false,
+    val emotionApplied: Boolean = false,
+    val processingTimeMs: Long = 0
+)

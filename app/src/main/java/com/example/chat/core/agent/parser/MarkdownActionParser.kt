@@ -25,16 +25,16 @@ object MarkdownActionParser {
     /** 匹配 YAML 列表项格式："- known_key: value"，用于区分 YAML agent 列表和普通 markdown 列表 */
     private val YAML_LIST_ITEM_PATTERN = Regex("^-\\s+(${KNOWN_KEYS.joinToString("|")}):\\s*(.*)", RegexOption.IGNORE_CASE)
 
+    /** 大小写不敏感检测 ## Thought / ## Action 标记 */
+    private val MARKDOWN_HEADER_PATTERN = Regex("##\\s*(Thought|Action)", RegexOption.IGNORE_CASE)
+
     /**
      * 检测内容是否为 Markdown 格式
      * 先剥离代码围栏，避免被 ```markdown ... ``` 包裹时漏检
      */
     fun isMarkdownFormat(content: String): Boolean {
         val cleaned = stripCodeFences(content)
-        return cleaned.contains("## Thought") ||
-                cleaned.contains("##Thought") ||
-                cleaned.contains("## Action") ||
-                cleaned.contains("##Action")
+        return MARKDOWN_HEADER_PATTERN.containsMatchIn(cleaned)
     }
 
     /**

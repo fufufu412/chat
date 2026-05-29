@@ -60,6 +60,8 @@ class SubAgent(
         private const val HISTORY_SUMMARY_MAX_LENGTH = 400
         /** 触发压缩的消息阈值 */
         private const val COMPRESS_THRESHOLD = 6  // 超过6条消息就开始压缩
+        /** 摘要消息的 name 标记，用于精确识别（避免字符串内容匹配误删） */
+        private const val HISTORY_SUMMARY_NAME = "history_summary"
         /** 简单 skill：通常 1-2 个工具调用即可完成，不需要 DAG/batch */
         private val SIMPLE_SKILL_IDS = setOf(
             "info_query_agent",
@@ -94,13 +96,13 @@ class SubAgent(
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
         val messages = mutableListOf<Any>(
             APIMessage(role = "system", content = systemPrompt),
-            APIMessage(role = "user", content = "请开始执行任务。根据任务目标，调用合适的工具。")
+            APIMessage(role = "user", content = "执行任务。")
         )
 
         for (iteration in 1..maxIterations) {
             ensureActive()
 
-            // 1. LLM 调用（传入完整多轮消息，按 skill 分级的 maxTokens）
+            // 1. LLM 调用（底层 DefaultLLMConnector 已有超时重试，此处不叠加，避免阻塞放大）
             val callerTag = "subagent:${task.skillId ?: "general"}"
             val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens, callerTag)
             if (llmResult == null) {
@@ -485,10 +487,10 @@ class SubAgent(
 
         // 找到压缩的起始位置：跳过 system, user, 和已有的摘要
         var compressStart = 2
-        // 检查是否有旧的摘要消息（跳过它）
+        // 检查是否有旧的摘要消息（通过 name 字段精确识别）
         while (compressStart < messages.size) {
             val msg = messages.getOrNull(compressStart)
-            if (msg is APIMessage && msg.role == "user" && msg.content?.contains("早期执行摘要") == true) {
+            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) {
                 compressStart++
             } else {
                 break
@@ -515,21 +517,22 @@ class SubAgent(
             messages.removeAt(i)
         }
 
-        // 移除旧的摘要消息（如果存在）
+        // 移除旧的摘要消息（通过 name 字段精确识别）
         var insertPos = 2
         while (insertPos < messages.size) {
             val msg = messages.getOrNull(insertPos)
-            if (msg is APIMessage && msg.role == "user" && msg.content?.contains("早期执行摘要") == true) {
+            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) {
                 messages.removeAt(insertPos)
             } else {
                 break
             }
         }
 
-        // 在 user 之后插入摘要
+        // 在 user 之后插入摘要（带 name 标记便于后续精确识别）
         messages.add(2, APIMessage(
             role = "user",
-            content = "## 早期执行摘要\n$summary\n\n请继续执行任务。"
+            content = "## 早期执行摘要\n$summary\n\n请继续执行任务。",
+            name = HISTORY_SUMMARY_NAME
         ))
 
         Log.i(TAG, "消息压缩完成: 压缩后${messages.size}条")

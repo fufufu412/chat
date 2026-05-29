@@ -1,14 +1,15 @@
 package com.example.chat.ui.role.common
 
+import android.app.Dialog
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.core.role.BotRole
-import com.example.chat.core.role.RoleManager
 import com.example.chat.databinding.ItemContactBinding
 import com.example.chat.databinding.ItemContactSectionHeaderBinding
 import com.example.chat.infra.cache.ContactItem
+import com.example.chat.ui.components.ModernDialogHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -23,31 +24,9 @@ class ContactsAdapter(
     private val onOfficialAccountClick: (ContactListItem.OfficialAccount) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    // 当前展开的 ViewHolder，用于在滑动其他项时关闭
-    var currentSwipedHolder: ContactViewHolder? = null
-
     private val viewTypeHeader = 0
     private val viewTypeContact = 1
     private val viewTypeOfficialAccount = 2
-
-    // 关闭当前展开的项
-    fun closeCurrentSwiped() {
-        currentSwipedHolder?.resetSwipe()
-        currentSwipedHolder = null
-    }
-
-    // 设置当前展开的项
-    fun setSwipedHolder(holder: ContactViewHolder) {
-        if (currentSwipedHolder != null && currentSwipedHolder != holder) {
-            currentSwipedHolder?.resetSwipe()
-        }
-        currentSwipedHolder = holder
-    }
-
-    // 清除展开状态
-    fun clearSwipedHolder() {
-        currentSwipedHolder = null
-    }
 
     override fun getItemViewType(position: Int): Int {
         return when (items[position]) {
@@ -111,14 +90,7 @@ class ContactsAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        private val swipeThreshold: Float
-        private var isSwipedOpen = false
         private var currentRole: BotRole? = null
-
-        init {
-            val density = itemView.context.resources.displayMetrics.density
-            swipeThreshold = 160f * density
-        }
 
         fun bind(item: ContactItem, showMessageInfo: Boolean = true) {
             val role = item.role
@@ -165,113 +137,41 @@ class ContactsAdapter(
                 binding.imageAvatar.setImageResource(R.drawable.icon)
             }
 
-            resetSwipeInternal()
-            setupSwipeGesture()
+            // 隐藏背景操作按钮层（不再使用左滑）
+            binding.backgroundActions.visibility = android.view.View.GONE
+            binding.foregroundContent.translationX = 0f
 
-            binding.btnEdit.setOnClickListener {
-                resetSwipe()
-                onEditRole(role)
-            }
-
-            binding.btnDelete.setOnClickListener {
-                resetSwipe()
-                onDeleteRole(role)
-            }
-        }
-
-        // 检查是否处于展开状态
-        fun isSwipedOpen(): Boolean = isSwipedOpen
-
-        private fun setupSwipeGesture() {
-            var startX = 0f
-            var lastX = 0f
-            var isDragging = false
-
-            binding.foregroundContent.setOnTouchListener { view, event ->
-                when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        startX = event.rawX
-                        lastX = event.rawX
-                        isDragging = false
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        val deltaX = event.rawX - lastX
-                        lastX = event.rawX
-
-                        if (Math.abs(deltaX) > 3) {
-                            isDragging = true
-                        }
-
-                        val currentTranslation = binding.foregroundContent.translationX
-                        val newTranslation = Math.max(-swipeThreshold, Math.min(0f, currentTranslation + deltaX))
-                        binding.foregroundContent.translationX = newTranslation
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        val currentTranslation = binding.foregroundContent.translationX
-
-                        // 降低触发阈值：从 1/2 改为 1/4，更容易触发
-                        when {
-                            currentTranslation < -swipeThreshold / 4 -> {
-                                binding.foregroundContent.animate()
-                                    .translationX(-swipeThreshold)
-                                    .setDuration(150)
-                                    .start()
-                                isSwipedOpen = true
-                                val recyclerView = itemView.parent as? RecyclerView
-                                (recyclerView?.adapter as? ContactsAdapter)?.setSwipedHolder(this)
-                            }
-                            else -> {
-                                resetSwipe()
-                            }
-                        }
-
-                        if (!isDragging) {
-                            if (isSwipedOpen) {
-                                resetSwipe()
-                            } else {
-                                currentRole?.let { role ->
-                                    onRoleClick(role)
-                                }
-                            }
-                            view.performClick()
-                        }
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        // 降低触发阈值
-                        if (binding.foregroundContent.translationX < -swipeThreshold / 4) {
-                            binding.foregroundContent.animate()
-                                .translationX(-swipeThreshold)
-                                .setDuration(150)
-                                .start()
-                            isSwipedOpen = true
-                            val recyclerView = itemView.parent as? RecyclerView
-                            (recyclerView?.adapter as? ContactsAdapter)?.setSwipedHolder(this)
-                        } else {
-                            resetSwipe()
-                        }
-                        true
-                    }
-                    else -> false
+            // 点击进入聊天
+            binding.foregroundContent.setOnClickListener {
+                currentRole?.let { role ->
+                    onRoleClick(role)
                 }
             }
+
+            // 长按显示操作弹窗
+            binding.foregroundContent.setOnLongClickListener {
+                currentRole?.let { role ->
+                    showRoleActionDialog(role)
+                }
+                true
+            }
         }
 
-        private fun resetSwipeInternal() {
-            binding.foregroundContent.translationX = 0f
-            isSwipedOpen = false
-        }
-
-        fun resetSwipe() {
-            binding.foregroundContent.animate()
-                .translationX(0f)
-                .setDuration(150)
-                .start()
-            isSwipedOpen = false
-            val recyclerView = itemView.parent as? RecyclerView
-            (recyclerView?.adapter as? ContactsAdapter)?.clearSwipedHolder()
+        /**
+         * 显示角色操作底部弹窗
+         */
+        private fun showRoleActionDialog(role: BotRole) {
+            ModernDialogHelper.showListDialog(
+                context = itemView.context,
+                title = role.name,
+                items = arrayOf("编辑角色", "删除角色"),
+                selectedIndex = -1
+            ) { position ->
+                when (position) {
+                    0 -> onEditRole(role)
+                    1 -> onDeleteRole(role)
+                }
+            }
         }
 
         private fun formatTime(timestamp: Long): String {

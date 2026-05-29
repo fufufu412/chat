@@ -525,7 +525,7 @@ object AppModule {
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
         orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
-        agentSummarizer: com.example.chat.core.agent.infra.AgentSummarizer
+        agentSummarizer: com.example.chat.core.response.AgentSummarizer
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,

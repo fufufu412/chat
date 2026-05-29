@@ -62,7 +62,7 @@ class TerminationChecker(policy: TerminationPolicy) {
     companion object {
         fun buildActionSummary(action: AgentAction): String {
             return when (action) {
-                is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.take(30)}"
+                is AgentAction.SpawnAgent -> "spawn:${action.skillId ?: "unknown"}:${action.prompt.hashCode()}"
                 is AgentAction.SpawnParallel -> "parallel:${action.agents.size}"
                 is AgentAction.AskUser -> "ask_user:${action.question.take(30)}"
                 is AgentAction.Finish -> "finish"

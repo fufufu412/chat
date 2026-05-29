@@ -21,14 +21,16 @@ class ContinuationManager {
     private val resultCache = mutableMapOf<String, SubAgentResult>()
 
     /**
-     * Prompt 增强入口：注入上下文信息 + 续接信息
+     * Prompt 增强入口：注入上下文信息 + 前序步骤结果 + 续接信息
      *
      * @param prompt 原始 prompt
      * @param action 当前动作（用于提取 skillId 和 taskPrompt）
      * @param input 编排器输入（用于提取上下文信息）
      */
     fun enrichPrompt(prompt: String, action: AgentAction, input: AgentInput): String {
-        val enriched = enrichPromptWithContext(prompt, input)
+        var enriched = enrichPromptWithContext(prompt, input)
+        // 注入前序步骤的成功结果，让当前子代理知道之前步骤完成了什么
+        enriched = injectPriorStepResults(enriched)
         if (action is AgentAction.SpawnAgent && !action.skillId.isNullOrEmpty()) {
             return injectContinuationContext(enriched, action.skillId)
         }
@@ -90,6 +92,20 @@ class ContinuationManager {
     }
 
     // ---- 内部方法 ----
+
+    /**
+     * 注入前序步骤的成功结果摘要，让当前子代理了解之前步骤已完成的工作
+     */
+    private fun injectPriorStepResults(prompt: String): String {
+        if (resultCache.isEmpty()) return prompt
+        val sb = StringBuilder(prompt)
+        sb.appendLine("\n\n## 前序步骤结果")
+        sb.appendLine("以下是之前步骤已完成的结果，请直接使用这些信息，不要重复获取：")
+        for ((skillId, result) in resultCache) {
+            sb.appendLine("- [$skillId] ${result.summary.take(500)}")
+        }
+        return sb.toString()
+    }
 
     private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
         val contextParts = mutableListOf<String>()

@@ -98,24 +98,6 @@ class MessageListFragment : Fragment() {
             onRefresh()
         }
 
-        // RecyclerView 触摸监听 - 点击空白区域或任何项时关闭展开的滑动项
-        recyclerView.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
-            override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean {
-                if (e.action == android.view.MotionEvent.ACTION_DOWN) {
-                    // 获取当前 Adapter
-                    val adapter = rv.adapter as? ContactsAdapter ?: return false
-                    // 如果有展开的项，关闭它
-                    if (adapter.currentSwipedHolder != null) {
-                        adapter.closeCurrentSwiped()
-                    }
-                }
-                return false
-            }
-
-            override fun onTouchEvent(rv: RecyclerView, e: android.view.MotionEvent) {}
-            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
-        })
-
         loadContactsForMessage()
     }
 

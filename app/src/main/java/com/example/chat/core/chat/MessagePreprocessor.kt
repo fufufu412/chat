@@ -20,7 +20,7 @@ import javax.inject.Singleton
 
 /**
  * 消息预处理器
- * 在 Agent 执行前完成本地预处理（无 LLM 调用）
+ * 在 Agent 执行前完成预处理；情绪分析可使用独立 LLM 情绪层。
  *
  * 职责：
  * - 情感分析（本地规则）

@@ -1,7 +1,6 @@
 package com.example.chat.core.chat
 
 import android.util.Log
-import com.example.chat.core.agent.infra.AgentSummarizer
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
@@ -21,6 +20,7 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
+import com.example.chat.core.response.AgentSummarizer
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.response.ResponseToolCall
@@ -41,7 +41,7 @@ import javax.inject.Singleton
  * 聊天协调器
  *
  * 统一 Agent 路径：所有消息通过 OrchestratorAgent 处理。
- * MessagePreprocessor 负责情感分析、KG 存储等预处理（无 LLM 调用）。
+ * MessagePreprocessor 负责情感分析、KG 存储等预处理；情绪分析可使用独立 LLM 情绪层。
  */
 @Singleton
 class ReActChatCoordinator @Inject constructor(
@@ -174,7 +174,8 @@ class ReActChatCoordinator @Inject constructor(
                 text, conversationContext, role, imageBase64List,
                 quotedImageBase64, sessionId, toolExecutionCallback,
                 emotionContext, behaviorDescription,
-                preprocessResult.enhancedContext?.longTermSummary
+                preprocessResult.enhancedContext?.longTermSummary,
+                preprocessResult
             )
 
             Result.success(response)
@@ -198,7 +199,8 @@ class ReActChatCoordinator @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
         emotionContext: String? = null,
         behaviorDescription: String? = null,
-        kgEnhancedContext: String? = null
+        kgEnhancedContext: String? = null,
+        preprocessResult: MessagePreprocessor.PreprocessResult? = null
     ): Response {
         val locationInfo = locationCache.getCachedLocation()
 
@@ -324,9 +326,19 @@ class ReActChatCoordinator @Inject constructor(
 
         // 使用 AgentSummarizer 注入角色风格润色
         val summarizedAnswer = agentSummarizer.summarize(
-            rawAnswer = rawAnswer,
-            role = role,
-            locationInfo = locationInfo
+            AgentSummarizer.SummaryContext(
+                rawAnswer = rawAnswer,
+                role = role,
+                conversationContext = conversationContext,
+                locationInfo = locationInfo,
+                userEmotionState = preprocessResult?.userEmotionState,
+                botEmotionState = preprocessResult?.botEmotionState,
+                emotionHistory = preprocessResult?.emotionHistory,
+                botEmotionHistory = preprocessResult?.botEmotionHistory,
+                behaviorParams = preprocessResult?.behaviorParams,
+                crisisDetected = preprocessResult?.crisisDetected == true,
+                kgEnhancedContext = kgEnhancedContext
+            )
         )
         return Response.TextResponse(
             text = summarizedAnswer,

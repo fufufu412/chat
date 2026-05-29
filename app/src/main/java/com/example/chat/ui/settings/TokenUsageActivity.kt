@@ -7,13 +7,16 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.R
 import com.example.chat.databinding.ActivityTokenUsageBinding
 import com.example.chat.infra.storage.TokenCategorySummary
 import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Calendar
@@ -37,7 +40,7 @@ class TokenUsageActivity : AppCompatActivity() {
 
         setupToolbar()
         setupListeners()
-        loadData()
+        observeData()
     }
 
     private fun setupToolbar() {
@@ -58,57 +61,92 @@ class TokenUsageActivity : AppCompatActivity() {
             ) {
                 lifecycleScope.launch {
                     tokenUsageDao.deleteAll()
-                    loadData()
                 }
             }
         }
     }
 
-    private fun loadData() {
+    @Suppress("UNCHECKED_CAST")
+    private fun observeData() {
+        val todayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
         lifecycleScope.launch {
-            val totalTokens = tokenUsageDao.getTotalTokens()
-            val totalCalls = tokenUsageDao.getTotalCallCount()
-
-            val todayStart = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            val todayTokens = tokenUsageDao.getTodayTokens(todayStart)
-
-            val categories = tokenUsageDao.getUsageByCategory()
-            val subAgentDetails = tokenUsageDao.getSubAgentUsageBySkill()
-
-            // 更新汇总
-            binding.textTotalTokens.text = "总计: ${numberFormat.format(totalTokens)} tokens"
-            binding.textTotalCalls.text = "调用: ${numberFormat.format(totalCalls)}次"
-            binding.textTodayTokens.text = "今日: ${numberFormat.format(todayTokens)}"
-
-            // 空状态
-            if (totalTokens == 0L) {
-                binding.textEmptyState.visibility = View.VISIBLE
-                binding.layoutCategories.visibility = View.GONE
-                binding.layoutSubAgentSection.visibility = View.GONE
-                binding.btnClearTokenUsage.visibility = View.GONE
-                return@launch
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(
+                    tokenUsageDao.observeTotalTokens(),
+                    tokenUsageDao.observeTotalCallCount(),
+                    tokenUsageDao.observeTodayTokens(todayStart),
+                    tokenUsageDao.observeUsageByCategory(),
+                    tokenUsageDao.observeOrchestratorUsageByStage(),
+                    tokenUsageDao.observeSubAgentUsageBySkill()
+                ) { values ->
+                    TokenUsageState(
+                        totalTokens = values[0] as Long,
+                        totalCalls = values[1] as Int,
+                        todayTokens = values[2] as Long,
+                        categories = values[3] as List<TokenCategorySummary>,
+                        orchestratorDetails = values[4] as List<TokenCategorySummary>,
+                        subAgentDetails = values[5] as List<TokenCategorySummary>
+                    )
+                }.collect { state ->
+                    updateUI(state)
+                }
             }
+        }
+    }
 
-            binding.textEmptyState.visibility = View.GONE
-            binding.layoutCategories.visibility = View.VISIBLE
-            binding.btnClearTokenUsage.visibility = View.VISIBLE
+    private data class TokenUsageState(
+        val totalTokens: Long,
+        val totalCalls: Int,
+        val todayTokens: Long,
+        val categories: List<TokenCategorySummary>,
+        val orchestratorDetails: List<TokenCategorySummary>,
+        val subAgentDetails: List<TokenCategorySummary>
+    )
 
-            // 渲染分类
-            renderCategories(categories, totalTokens)
+    private fun updateUI(state: TokenUsageState) {
+        // 更新汇总
+        binding.textTotalTokens.text = "总计: ${numberFormat.format(state.totalTokens)} tokens"
+        binding.textTotalCalls.text = "调用: ${numberFormat.format(state.totalCalls)}次"
+        binding.textTodayTokens.text = "今日: ${numberFormat.format(state.todayTokens)}"
 
-            // 渲染子Agent明细
-            if (subAgentDetails.isNotEmpty()) {
-                binding.layoutSubAgentSection.visibility = View.VISIBLE
-                val subAgentTotal = categories.find { it.category == "subagent" }?.total ?: 1L
-                renderSubAgentDetails(subAgentDetails, subAgentTotal)
-            } else {
-                binding.layoutSubAgentSection.visibility = View.GONE
-            }
+        // 空状态
+        if (state.totalTokens == 0L) {
+            binding.textEmptyState.visibility = View.VISIBLE
+            binding.layoutCategories.visibility = View.GONE
+            binding.layoutOrchestratorSection.visibility = View.GONE
+            binding.layoutSubAgentSection.visibility = View.GONE
+            binding.btnClearTokenUsage.visibility = View.GONE
+            return
+        }
+
+        binding.textEmptyState.visibility = View.GONE
+        binding.layoutCategories.visibility = View.VISIBLE
+        binding.btnClearTokenUsage.visibility = View.VISIBLE
+
+        // 渲染分类
+        renderCategories(state.categories, state.totalTokens)
+
+        if (state.orchestratorDetails.isNotEmpty()) {
+            binding.layoutOrchestratorSection.visibility = View.VISIBLE
+            val orchestratorTotal = state.categories.find { it.category == "orchestrator" }?.total ?: 1L
+            renderOrchestratorDetails(state.orchestratorDetails, orchestratorTotal)
+        } else {
+            binding.layoutOrchestratorSection.visibility = View.GONE
+        }
+
+        // 渲染子Agent明细
+        if (state.subAgentDetails.isNotEmpty()) {
+            binding.layoutSubAgentSection.visibility = View.VISIBLE
+            val subAgentTotal = state.categories.find { it.category == "subagent" }?.total ?: 1L
+            renderSubAgentDetails(state.subAgentDetails, subAgentTotal)
+        } else {
+            binding.layoutSubAgentSection.visibility = View.GONE
         }
     }
 
@@ -117,7 +155,7 @@ class TokenUsageActivity : AppCompatActivity() {
         container.removeAllViews()
 
         val categoryNames = mapOf(
-            "orchestrator" to "编排器",
+            "orchestrator" to "编排器（总计）",
             "subagent" to "子Agent",
             "summarizer" to "摘要器",
             "compressor" to "压缩器"
@@ -137,6 +175,23 @@ class TokenUsageActivity : AppCompatActivity() {
         for (detail in details) {
             val percentage = if (subAgentTotal > 0) (detail.total * 100 / subAgentTotal).toInt() else 0
             addCategoryRow(container, detail.category, detail.total, detail.callCount, percentage)
+        }
+    }
+
+    private fun renderOrchestratorDetails(details: List<TokenCategorySummary>, orchestratorTotal: Long) {
+        val container = binding.layoutOrchestratorDetails
+        container.removeAllViews()
+
+        val stageNames = mapOf(
+            "planner" to "规划器 Planner",
+            "executor" to "执行器 Executor",
+            "reviewer" to "审查器 Reviewer",
+            "legacy" to "历史未拆分"
+        )
+
+        for (detail in details) {
+            val percentage = if (orchestratorTotal > 0) (detail.total * 100 / orchestratorTotal).toInt() else 0
+            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.callCount, percentage)
         }
     }
 
