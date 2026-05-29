@@ -353,7 +353,17 @@ data class SubAgentContext(
     /** 当前状态 */
     val currentState: SubAgentState,
 
-    /** 当前迭代数 */
+    /**
+     * 当前迭代数（0-based）
+     *
+     * 语义：表示"已完成的完整迭代数"
+     * - iteration = 0: 第 1 次迭代进行中
+     * - iteration = 1: 第 1 次迭代完成，第 2 次迭代进行中
+     * - iteration = N: 第 N 次迭代完成，第 N+1 次迭代进行中
+     *
+     * 边界检查：iteration >= maxIterations 表示已达上限
+     * 例如：maxIterations = 10 时，允许 iteration = 0..9（共 10 次迭代）
+     */
     val iteration: Int,
 
     /** 已消耗 token */
@@ -379,6 +389,11 @@ data class SubAgentContext(
 
     /**
      * 检查是否达到最大迭代数
+     *
+     * 边界检查：iteration >= maxIterations
+     * 例如：maxIterations = 10 时
+     * - iteration = 9: 返回 false（第 10 次迭代进行中，未达上限）
+     * - iteration = 10: 返回 true（已完成 10 次迭代，达到上限）
      */
     fun isMaxIterationsReached(): Boolean = iteration >= maxIterations
 

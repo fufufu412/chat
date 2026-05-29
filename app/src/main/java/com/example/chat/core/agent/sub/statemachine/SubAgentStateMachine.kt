@@ -232,9 +232,12 @@ class SubAgentStateMachine(
     ): SubAgentContext {
         return ctx.copy(
             currentState = newState,
-            iteration = when (event) {
-                is SubAgentEvent.LLMCallComplete -> ctx.iteration + 1
-                is SubAgentEvent.CheckpointRestored -> event.checkpoint.iteration
+            iteration = when {
+                // 完成一轮迭代（Continue 回到 PLANNING）时增加计数
+                event is SubAgentEvent.ReviewComplete && event.verdict is ReviewDecision.Continue -> ctx.iteration + 1
+                // 从检查点恢复时使用检查点的 iteration
+                event is SubAgentEvent.CheckpointRestored -> event.checkpoint.iteration
+                // 其他情况保持不变
                 else -> ctx.iteration
             },
             tokensUsed = when (event) {

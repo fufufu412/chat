@@ -128,6 +128,11 @@ class BudgetController(
      *
      * @param context 执行上下文
      * @return 是否达到最大迭代次数
+     *
+     * 边界检查：iteration >= maxIterations
+     * 例如：maxIterations = 10 时
+     * - iteration = 9: 返回 false（第 10 次迭代进行中）
+     * - iteration = 10: 返回 true（已完成 10 次迭代）
      */
     fun checkMaxIterations(context: SubAgentContext): Boolean {
         return context.isMaxIterationsReached()
@@ -136,7 +141,7 @@ class BudgetController(
     /**
      * 检查是否达到最大迭代次数（简化版）
      *
-     * @param iteration 当前迭代数
+     * @param iteration 当前迭代数（0-based）
      * @return 是否达到最大迭代次数
      */
     fun checkMaxIterations(iteration: Int): Boolean {

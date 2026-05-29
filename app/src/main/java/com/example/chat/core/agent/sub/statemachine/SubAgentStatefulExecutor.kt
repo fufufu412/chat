@@ -117,14 +117,6 @@ class SubAgentStatefulExecutor(
         while (stateMachine.currentState.canAcceptEvent()) {
             ensureActive()
 
-            // 检查终止条件
-            val shouldTerminate = checkTerminationConditions()
-            if (shouldTerminate != null) {
-                terminationReason = shouldTerminate
-                handleTermination(shouldTerminate)
-                break
-            }
-
             // 根据当前状态执行动作
             when (stateMachine.currentState) {
                 SubAgentState.CREATED -> {
@@ -132,7 +124,17 @@ class SubAgentStatefulExecutor(
                 }
 
                 SubAgentState.PLANNING -> {
-                    executePlanningPhase(parentStepIndex, stateMachine.getContext().iteration + 1, callback)
+                    // 在 PLANNING 开始前检查终止条件
+                    val shouldTerminate = checkTerminationConditions()
+                    if (shouldTerminate != null) {
+                        terminationReason = shouldTerminate
+                        handleTermination(shouldTerminate)
+                        break
+                    }
+
+                    // 使用当前 iteration（0-based，表示"第 N+1 次迭代"）
+                    val currentIteration = stateMachine.getContext().iteration
+                    executePlanningPhase(parentStepIndex, currentIteration, callback)
                 }
 
                 SubAgentState.EXECUTING,
@@ -219,7 +221,8 @@ class SubAgentStatefulExecutor(
         val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens, callerTag)
 
         if (llmResult == null) {
-            Log.e(TAG, "LLM 调用失败，迭代 $iteration")
+            // iteration 是 0-based，显示时 +1 更友好
+            Log.e(TAG, "LLM 调用失败，迭代 ${iteration + 1}")
             stateMachine.transition(SubAgentEvent.LLMCallFailed(
                 error = RuntimeException("LLM 调用返回 null"),
                 isRetryable = true
@@ -237,7 +240,8 @@ class SubAgentStatefulExecutor(
         checkBudgetAndWarn()
 
         val action = decodeToolCalls(llmResult.toolCalls, llmResult.content, realToolNames)
-        callback?.onSubAgentProgress(parentStepIndex, iteration, describeAction(action))
+        // 回调使用 1-based 显示（用户友好）
+        callback?.onSubAgentProgress(parentStepIndex, iteration + 1, describeAction(action))
 
         executeAction(action, iteration, llmResult, parentStepIndex, callback)
     }
@@ -274,7 +278,8 @@ class SubAgentStatefulExecutor(
         parentStepIndex: Int,
         callback: AgentCallback?
     ) {
-        Log.d(TAG, "迭代 $iteration: 单工具 ${action.tool}")
+        // iteration 是 0-based，显示时 +1 更友好
+        Log.d(TAG, "迭代 ${iteration + 1}: 单工具 ${action.tool}")
 
         val callId = "call_${UUID.randomUUID().toString().take(8)}"
 
@@ -330,7 +335,8 @@ class SubAgentStatefulExecutor(
         parentStepIndex: Int,
         callback: AgentCallback?
     ) {
-        Log.d(TAG, "迭代 $iteration: DAG ${action.nodes.size} 节点")
+        // iteration 是 0-based，显示时 +1 更友好
+        Log.d(TAG, "迭代 ${iteration + 1}: DAG ${action.nodes.size} 节点")
 
         val callId = "call_${UUID.randomUUID().toString().take(8)}"
         val originalToolCalls = llmResult.toolCalls
