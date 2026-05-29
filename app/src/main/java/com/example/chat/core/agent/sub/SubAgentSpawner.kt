@@ -42,7 +42,7 @@ class SubAgentSpawner @Inject constructor(
         private const val TAG = "SubAgentSpawner"
 
         /** 默认执行模式（可通过配置修改） */
-        var defaultExecutionMode: ExecutionMode = ExecutionMode.LEGACY
+        var defaultExecutionMode: ExecutionMode = ExecutionMode.STATE_MACHINE
 
         /** 是否启用检查点功能（状态机模式下生效） */
         var enableCheckpoint: Boolean = false
