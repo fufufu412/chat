@@ -40,12 +40,14 @@ class SubAgentStateMachine(
             ),
             SubAgentState.EXECUTING to setOf(
                 SubAgentState.REVIEWING,
-                SubAgentState.FAILED  // 工具执行严重错误
+                SubAgentState.FAILED,
+                SubAgentState.TERMINATED  // 超时/取消
             ),
             SubAgentState.REVIEWING to setOf(
                 SubAgentState.PLANNING,    // Continue
                 SubAgentState.CHECKPOINTED, // Replan
-                SubAgentState.TERMINATED   // Finish/Escalate
+                SubAgentState.FAILED,
+                SubAgentState.TERMINATED   // Finish/Escalate/Timeout
             ),
             SubAgentState.CHECKPOINTED to setOf(
                 SubAgentState.RECOVERING,
@@ -54,7 +56,8 @@ class SubAgentStateMachine(
             ),
             SubAgentState.RECOVERING to setOf(
                 SubAgentState.PLANNING,
-                SubAgentState.FAILED
+                SubAgentState.FAILED,
+                SubAgentState.TERMINATED  // 超时/取消
             ),
             SubAgentState.WAITING_USER to setOf(
                 SubAgentState.PLANNING,
