@@ -13,6 +13,7 @@ import com.example.chat.databinding.ItemMessageVoiceCallBinding
 import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.databinding.ItemMessageFileBinding
+import com.example.chat.databinding.ItemMessageFileUserBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
@@ -119,7 +120,8 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_TTS_AUDIO = 6  // TTS 音频消息
         private const val VIEW_TYPE_TTS_AUDIO_LOADING = 7  // TTS 音频加载中
         private const val VIEW_TYPE_MCP_APP = 8  // MCP App 消息
-        private const val VIEW_TYPE_FILE = 9  // 文件消息
+        private const val VIEW_TYPE_FILE = 9  // 文件消息（AI/bot）
+        private const val VIEW_TYPE_FILE_USER = 10  // 文件消息（用户）
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -131,6 +133,7 @@ class ChatMessageAdapter(
             message.type == "TTS_AUDIO" -> VIEW_TYPE_TTS_AUDIO
             message.type == "TTS_AUDIO_LOADING" -> VIEW_TYPE_TTS_AUDIO_LOADING  // 加载中状态
             message.type == "MCP_APP" -> VIEW_TYPE_MCP_APP
+            message.type == "FILE" && message.sender == Sender.USER -> VIEW_TYPE_FILE_USER
             message.type == "FILE" -> VIEW_TYPE_FILE
             message.sender == Sender.USER -> VIEW_TYPE_USER
             message.sender == Sender.BOT -> VIEW_TYPE_BOT
@@ -214,6 +217,14 @@ class ChatMessageAdapter(
                 )
                 FileMessageViewHolder(binding, onFileClick, onFileLongPress)
             }
+            VIEW_TYPE_FILE_USER -> {
+                val binding = ItemMessageFileUserBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                UserFileMessageViewHolder(binding, onFileClick, onFileLongPress)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -238,6 +249,7 @@ class ChatMessageAdapter(
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
             is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer, mcpManager, onMCPAppReload, onMCPAppTtlRenew)
             is FileMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
+            is UserFileMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
         }
     }
 

@@ -58,6 +58,7 @@ import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.adapter.FilePreviewAdapter
 import com.example.chat.ui.chat.manager.FilePreviewManager
 import com.example.chat.ui.chat.model.PendingFile
+import com.example.chat.ui.chat.AttachedFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.LiveIslandView
@@ -809,13 +810,15 @@ class ChatActivity : AppCompatActivity() {
 
         if (hasFiles) {
             val llmText = filePreviewManager.buildLLMText(text)   // 用户文字 + 附件全文 → LLM
-            val fileNames = filePreviewManager.files.joinToString("、") { it.fileName }
-            val bubble = if (text.isBlank()) "[附件] $fileNames" else "$text\n[附件] $fileNames"
+            val attachedFiles = filePreviewManager.files
+                .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
+                .map { AttachedFile(it.uri.toString(), it.fileName, it.fileType, it.fileSize) }
             viewModel.onEvent(
-                ChatUiEvent.SendMessage(
-                    text = llmText,
-                    imageUris = imageUris,
-                    bubbleTextOverride = bubble
+                ChatUiEvent.SendMessageWithFiles(
+                    text = text,
+                    llmText = llmText,
+                    files = attachedFiles,
+                    imageUris = imageUris
                 )
             )
         } else {
@@ -1324,7 +1327,6 @@ class ChatActivity : AppCompatActivity() {
             return
         }
 
-        val content = file.readText(Charsets.UTF_8)
         val dialog = Dialog(this, R.style.FilePreviewDialog)
         dialog.setContentView(R.layout.dialog_file_preview)
         dialog.setCancelable(true)
@@ -1351,15 +1353,32 @@ class ChatActivity : AppCompatActivity() {
         }
 
         webView.loadUrl("file:///android_asset/file_preview/preview.html")
-        webView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                val escaped = content
-                    .replace("\\", "\\\\")
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\r", "\\r")
-                    .replace("\t", "\\t")
-                webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
+
+        // 异步加载内容：二进制类型（PDF/Office）用 FileParser 解析，文本类型直接读取
+        lifecycleScope.launch {
+            val content = try {
+                val uri = android.net.Uri.fromFile(file)
+                when (fileType.lowercase()) {
+                    "pdf", "docx", "xlsx", "pptx" -> {
+                        val parsed = com.example.chat.infra.file.FileParser.parse(applicationContext, uri, fileType)
+                        parsed.content
+                    }
+                    else -> file.readText(Charsets.UTF_8)
+                }
+            } catch (e: Exception) {
+                "文件解析失败：${e.message}"
+            }
+
+            webView.webViewClient = object : android.webkit.WebViewClient() {
+                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                    val escaped = content
+                        .replace("\\", "\\\\")
+                        .replace("\"", "\\\"")
+                        .replace("\n", "\\n")
+                        .replace("\r", "\\r")
+                        .replace("\t", "\\t")
+                    webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
+                }
             }
         }
 

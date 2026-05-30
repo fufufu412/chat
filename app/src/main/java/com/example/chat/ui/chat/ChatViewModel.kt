@@ -237,7 +237,8 @@ class ChatViewModel @Inject constructor(
      */
     fun onEvent(event: ChatUiEvent) {
         when (event) {
-            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble, event.bubbleTextOverride)
+            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble)
+            is ChatUiEvent.SendMessageWithFiles -> sendMessageWithFiles(event.text, event.llmText, event.files, event.imageUris)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
@@ -302,7 +303,13 @@ class ChatViewModel @Inject constructor(
 
     // ==================== 消息发送 ====================
 
-    private fun sendMessage(text: String, imageUris: List<String> = emptyList(), hideTextInBubble: Boolean = false, bubbleTextOverride: String? = null) {
+    private fun sendMessage(
+        text: String,
+        imageUris: List<String> = emptyList(),
+        hideTextInBubble: Boolean = false,
+        llmText: String = text,
+        fileMessages: List<ChatUiMessage> = emptyList()
+    ) {
         val sessionId = _uiState.value.sessionId
         if (sessionId.isEmpty()) {
             Log.w(TAG, "Session not initialized")
@@ -324,18 +331,21 @@ class ChatViewModel @Inject constructor(
         val quotedMessage = _uiState.value.quotedMessage
         Log.d(TAG, "sendMessage: quotedMessage=$quotedMessage, imageBase64=${quotedMessage?.imageBase64?.length ?: "null"}")
 
-        // 使用 Orchestrator 创建用户消息（支持多图）
-        val userMessage = orchestrator.createUserUiMessage(
-            text = bubbleTextOverride ?: text,
-            imageUris = imageUris,
-            quotedMessage = quotedMessage,
-            hideTextInBubble = hideTextInBubble
-        )
+        // 文本气泡：仅当有文本或图片时创建；纯文件（无文本无图）时不建空气泡
+        val userMessage = if (text.isNotBlank() || imageUris.isNotEmpty()) {
+            orchestrator.createUserUiMessage(
+                text = text,
+                imageUris = imageUris,
+                quotedMessage = quotedMessage,
+                hideTextInBubble = hideTextInBubble
+            )
+        } else null
 
-        // 更新 UI
+        // 更新 UI（文本气泡在前，文件卡片在后）
+        val newMessages = listOfNotNull(userMessage) + fileMessages
         _uiState.update {
             it.copy(
-                messages = it.messages + userMessage,
+                messages = it.messages + newMessages,
                 inputText = "",
                 quotedMessage = null,
                 isLoading = true,
@@ -460,7 +470,7 @@ class ChatViewModel @Inject constructor(
         AgentStopSignal.isAgentRunning = true
         currentGenerationJob = backgroundTaskExecutor.processMessageInBackground(
             chatOrchestrator = orchestrator,
-            text = text,
+            text = llmText,
             imageUris = imageUris,
             quotedMessage = quotedMessage,
             sessionId = sessionId,
@@ -520,9 +530,43 @@ class ChatViewModel @Inject constructor(
             }
         )
 
-        // 在后台保存用户消息
-        backgroundTaskExecutor.saveMessageInBackground(orchestrator, userMessage, sessionId)
+        // 在后台保存用户消息（文本气泡可能为空）+ 文件卡片消息
+        userMessage?.let { backgroundTaskExecutor.saveMessageInBackground(orchestrator, it, sessionId) }
+        fileMessages.forEach { backgroundTaskExecutor.saveMessageInBackground(orchestrator, it, sessionId) }
     }
+
+    /**
+     * 发送带附件文件的消息：每个文件生成一张 FILE 卡片（用户侧），LLM 收到完整解析文本。
+     */
+    private fun sendMessageWithFiles(
+        text: String,
+        llmText: String,
+        files: List<AttachedFile>,
+        imageUris: List<String>
+    ) {
+        val fileMessages = files.map { createFileUiMessage(it) }
+        sendMessage(
+            text = text,
+            imageUris = imageUris,
+            llmText = llmText,
+            fileMessages = fileMessages
+        )
+    }
+
+    /**
+     * 创建用户侧文件卡片消息（type=FILE, sender=USER）。
+     */
+    private fun createFileUiMessage(file: AttachedFile): ChatUiMessage = ChatUiMessage(
+        id = java.util.UUID.randomUUID().toString(),
+        sender = com.example.chat.core.memory.Sender.USER,
+        type = "FILE",
+        content = file.fileName,
+        timestamp = System.currentTimeMillis(),
+        filePath = file.filePath,
+        fileName = file.fileName,
+        fileType = file.fileType,
+        fileSize = file.fileSize
+    )
 
     /**
      * 处理消息准备好的回调（UI 更新）

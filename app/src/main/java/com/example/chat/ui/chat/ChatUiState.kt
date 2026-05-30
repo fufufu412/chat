@@ -125,10 +125,26 @@ data class ChatUiMessage(
 )
 
 /**
+ * 用户发送的附件文件（已复制到本地、已解析）
+ */
+data class AttachedFile(
+    val filePath: String,
+    val fileName: String,
+    val fileType: String,
+    val fileSize: Long
+)
+
+/**
  * UI Event
  */
 sealed class ChatUiEvent {
-    data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false, val bubbleTextOverride: String? = null) : ChatUiEvent()
+    data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false) : ChatUiEvent()
+    data class SendMessageWithFiles(
+        val text: String,
+        val llmText: String,
+        val files: List<AttachedFile>,
+        val imageUris: List<String> = emptyList()
+    ) : ChatUiEvent()
     data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
     data class SendImage(val imageUri: String) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()

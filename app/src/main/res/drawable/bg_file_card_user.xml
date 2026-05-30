@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用户发送的文件卡片背景：区别于 AI 文件卡片，呼应用户气泡配色 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#D4DEC6" />
+    <corners android:radius="12dp" />
+</shape>
