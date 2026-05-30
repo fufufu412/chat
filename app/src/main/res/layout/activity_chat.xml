@@ -302,6 +302,28 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
+            <!-- File Preview Container -->
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/filePreviewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/miku_bg"
+                android:padding="10dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerFilePreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
             <!-- Input Container -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/inputContainer"
@@ -533,6 +555,33 @@
                         android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif-medium"
                         android:text="通话"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnSelectFile"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@null"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_file"
+                        app:tint="#000000" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="文件"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp" />
                 </LinearLayout>
