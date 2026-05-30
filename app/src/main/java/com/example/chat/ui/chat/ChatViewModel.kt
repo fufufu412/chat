@@ -237,7 +237,7 @@ class ChatViewModel @Inject constructor(
      */
     fun onEvent(event: ChatUiEvent) {
         when (event) {
-            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble)
+            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble, event.bubbleTextOverride)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
@@ -302,7 +302,7 @@ class ChatViewModel @Inject constructor(
 
     // ==================== 消息发送 ====================
 
-    private fun sendMessage(text: String, imageUris: List<String> = emptyList(), hideTextInBubble: Boolean = false) {
+    private fun sendMessage(text: String, imageUris: List<String> = emptyList(), hideTextInBubble: Boolean = false, bubbleTextOverride: String? = null) {
         val sessionId = _uiState.value.sessionId
         if (sessionId.isEmpty()) {
             Log.w(TAG, "Session not initialized")
@@ -326,7 +326,7 @@ class ChatViewModel @Inject constructor(
 
         // 使用 Orchestrator 创建用户消息（支持多图）
         val userMessage = orchestrator.createUserUiMessage(
-            text = text,
+            text = bubbleTextOverride ?: text,
             imageUris = imageUris,
             quotedMessage = quotedMessage,
             hideTextInBubble = hideTextInBubble

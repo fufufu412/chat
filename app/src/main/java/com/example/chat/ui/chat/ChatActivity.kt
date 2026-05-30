@@ -55,6 +55,9 @@ import com.example.chat.ui.chat.adapter.ChatMessageAdapter
 import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
 import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
+import com.example.chat.ui.chat.adapter.FilePreviewAdapter
+import com.example.chat.ui.chat.manager.FilePreviewManager
+import com.example.chat.ui.chat.model.PendingFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.LiveIslandView
@@ -91,6 +94,10 @@ class ChatActivity : AppCompatActivity() {
     private val pendingImageUris = mutableListOf<Uri>()
     private lateinit var imagePreviewAdapter: ImagePreviewAdapter
 
+    // 文件上传
+    private val filePreviewManager by lazy { FilePreviewManager(applicationContext) }
+    private lateinit var filePreviewAdapter: FilePreviewAdapter
+
     // Voice recording overlay state
     private var isVoiceRecordingVisible = false
     private var voiceRecordingDuration = 0
@@ -125,6 +132,13 @@ class ChatActivity : AppCompatActivity() {
                 Snackbar.make(binding.root, "图片读取失败", Snackbar.LENGTH_SHORT).show()
             }
         }
+    }
+
+    // 文件选择 launcher（SAF，多选，任意 MIME）
+    private val filePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        uris.forEach { uri -> handleSelectedFile(uri) }
     }
 
     /**
@@ -221,6 +235,16 @@ class ChatActivity : AppCompatActivity() {
         binding.recyclerImagePreview.apply {
             layoutManager = LinearLayoutManager(this@ChatActivity, LinearLayoutManager.HORIZONTAL, false)
             adapter = imagePreviewAdapter
+        }
+
+        // 文件预览适配器
+        filePreviewAdapter = FilePreviewAdapter { uri ->
+            filePreviewManager.removeAt(uri)
+            updateFilePreview()
+        }
+        binding.recyclerFilePreview.apply {
+            layoutManager = LinearLayoutManager(this@ChatActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = filePreviewAdapter
         }
 
         setupWindowInsets()
@@ -520,6 +544,13 @@ class ChatActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
         }
 
+        // Expand menu - select file
+        binding.btnSelectFile.setOnClickListener {
+            hideExpandMenu()
+            // OpenMultipleDocuments 接受 MIME 数组；用 */* 放开，由解析阶段判定是否支持
+            filePickerLauncher.launch(arrayOf("*/*"))
+        }
+
         // Remove quote button
         binding.btnRemoveQuote.setOnClickListener {
             viewModel.onEvent(ChatUiEvent.RemoveQuote)
@@ -605,6 +636,39 @@ class ChatActivity : AppCompatActivity() {
         val newList = pendingImageUris.toList()
         imagePreviewAdapter.submitList(newList)
         binding.imagePreviewContainer.isVisible = newList.isNotEmpty()
+        updateSendButtonState()
+    }
+
+    private fun handleSelectedFile(uri: Uri) {
+        lifecycleScope.launch {
+            when (val result = filePreviewManager.addFile(uri)) {
+                is FilePreviewManager.AddResult.Rejected -> {
+                    val msg = when {
+                        result.unsupported -> "不支持解析该文件类型"
+                        result.reason is FilePreviewManager.ValidationResult.TooMany -> "最多只能选择3个文件"
+                        result.reason is FilePreviewManager.ValidationResult.FileTooLarge -> "文件过大，最大支持5MB"
+                        result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
+                        else -> "无法添加该文件"
+                    }
+                    Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                }
+                FilePreviewManager.AddResult.CopyFailed -> {
+                    Snackbar.make(binding.root, "文件读取失败", Snackbar.LENGTH_SHORT).show()
+                }
+                is FilePreviewManager.AddResult.Added -> {
+                    updateFilePreview()
+                    // 异步解析，完成后刷新该卡片
+                    filePreviewManager.parse(result.file)
+                    updateFilePreview()
+                }
+            }
+        }
+    }
+
+    private fun updateFilePreview() {
+        val list = filePreviewManager.files
+        filePreviewAdapter.submitList(list)
+        binding.filePreviewContainer.isVisible = list.isNotEmpty()
         updateSendButtonState()
     }
 
@@ -724,7 +788,8 @@ class ChatActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener { sendMessage() }
         val hasText = !binding.editTextInput.text.isNullOrBlank()
         val hasImages = pendingImageUris.isNotEmpty()
-        val shouldShow = hasText || hasImages
+        val hasFiles = !filePreviewManager.isEmpty()
+        val shouldShow = hasText || hasImages || hasFiles
         binding.btnSend.isEnabled = shouldShow
         binding.btnSend.visibility = if (shouldShow) View.VISIBLE else View.GONE
         // 发送按钮显示时隐藏语音和扬声器按钮容器
@@ -734,14 +799,34 @@ class ChatActivity : AppCompatActivity() {
     private fun sendMessage() {
         val text = binding.editTextInput.text?.toString() ?: ""
         val imageUris = pendingImageUris.map { it.toString() }
+        val hasFiles = !filePreviewManager.isEmpty()
 
-        if (text.isNotBlank() || imageUris.isNotEmpty()) {
-            // 将所有图片作为一个请求发送
-            viewModel.onEvent(ChatUiEvent.SendMessage(text, imageUris))
-            binding.editTextInput.text?.clear()
-            pendingImageUris.clear()
-            updateImagePreview()
+        if (text.isBlank() && imageUris.isEmpty() && !hasFiles) return
+        if (hasFiles && filePreviewManager.hasFailed()) {
+            Snackbar.make(binding.root, "文件解析失败，请移除或重新选择", Snackbar.LENGTH_SHORT).show()
+            return
         }
+
+        if (hasFiles) {
+            val llmText = filePreviewManager.buildLLMText(text)   // 用户文字 + 附件全文 → LLM
+            val fileNames = filePreviewManager.files.joinToString("、") { it.fileName }
+            val bubble = if (text.isBlank()) "[附件] $fileNames" else "$text\n[附件] $fileNames"
+            viewModel.onEvent(
+                ChatUiEvent.SendMessage(
+                    text = llmText,
+                    imageUris = imageUris,
+                    bubbleTextOverride = bubble
+                )
+            )
+        } else {
+            viewModel.onEvent(ChatUiEvent.SendMessage(text, imageUris))
+        }
+
+        binding.editTextInput.text?.clear()
+        pendingImageUris.clear()
+        updateImagePreview()
+        filePreviewManager.clear()
+        updateFilePreview()
     }
 
     private fun observeState() {

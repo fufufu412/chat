@@ -128,7 +128,7 @@ data class ChatUiMessage(
  * UI Event
  */
 sealed class ChatUiEvent {
-    data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false) : ChatUiEvent()
+    data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false, val bubbleTextOverride: String? = null) : ChatUiEvent()
     data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
     data class SendImage(val imageUri: String) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()
