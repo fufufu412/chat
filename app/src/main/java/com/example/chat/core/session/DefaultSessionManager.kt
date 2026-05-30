@@ -136,6 +136,11 @@ class DefaultSessionManager @Inject constructor(
                 val mcpAppServerId = metadata["mcpAppServerId"]
                 val mcpAppToolName = metadata["mcpAppToolName"]
                 val mcpAppTtlExpiresAt = metadata["mcpAppTtlExpiresAt"]?.toLongOrNull() ?: 0L
+                // 读取文件消息信息
+                val filePath = metadata["filePath"]
+                val fileName = metadata["fileName"]
+                val fileType = metadata["fileType"]
+                val fileSize = metadata["fileSize"]?.toLongOrNull() ?: 0L
                 // 读取图片 URI 列表（多图支持）
                 val imageUris = try {
                     metadata["imageUris"]?.let { json ->
@@ -164,7 +169,11 @@ class DefaultSessionManager @Inject constructor(
                     mcpAppUri = mcpAppUri,  // 读取 MCP App URI
                     mcpAppServerId = mcpAppServerId,  // 读取 MCP App Server ID
                     mcpAppToolName = mcpAppToolName,  // 读取 MCP App Tool Name
-                    mcpAppTtlExpiresAt = mcpAppTtlExpiresAt  // 读取 MCP App TTL 过期时间
+                    mcpAppTtlExpiresAt = mcpAppTtlExpiresAt,  // 读取 MCP App TTL 过期时间
+                    filePath = filePath,  // 读取文件路径
+                    fileName = fileName,  // 读取文件名
+                    fileType = fileType,  // 读取文件类型
+                    fileSize = fileSize   // 读取文件大小
                 )
             }
         }

@@ -52,7 +52,8 @@ class BotMessageViewHolder(
         val isEmojiMessage = message.type == "EMOJI"
         Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
         binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
-        binding.textMessage.text = message.content
+        // 使用 Markwon 渲染 Markdown / LaTeX（标题、代码块、公式、表格等）
+        MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
         // Enable URL clicking but allow touch events to pass through to parent for long press
         binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
         binding.textMessage.setOnTouchListener { v, event ->

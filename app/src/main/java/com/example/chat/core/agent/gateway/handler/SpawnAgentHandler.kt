@@ -2,24 +2,31 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.AgentResultEntry
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
-import com.example.chat.core.agent.infra.AgentLLMCaller
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
 
 /**
  * 处理 SpawnAgent 动作：创建单个子代理
+ *
+ * Token 预算管理：
+ * - 上下文预算由 AgentConfig.subAgentContextWindowBudget 统一配置（100K）
+ * - 单次输出由 AgentConfig.subAgentMaxOutputTokens 统一配置（4096）
+ * - MessageHistoryManager 负责上下文压缩
  */
 class SpawnAgentHandler(
-    private val spawner: SubAgentSpawner
+    private val spawner: SubAgentSpawner,
+    private val config: AgentConfig = AgentConfig()
 ) {
     companion object {
         private const val TAG = "SpawnAgentHandler"
+
         /** 禁止被委派的 system 域 skill（防止编排器自委派） */
         private val BLOCKED_SKILL_IDS = setOf(
             "orchestrator_agent",
@@ -28,33 +35,16 @@ class SpawnAgentHandler(
             "subagent_plan_format"
         )
 
-        /** 设备操控类 skill，需要更大 token 预算规划多步操作 */
+        /** 设备操控类 skill，需要更多迭代步数 */
         private val DEVICE_CONTROL_SKILL_IDS = setOf(
             "device_control_a11y_agent",
             "device_control_vision_agent"
         )
 
-        /** 简单 skill，通常 1-2 个工具调用即可完成 */
-        private val SIMPLE_SKILL_IDS = setOf(
-            "info_query_agent",
-            "reminder_agent",
-            "app_manage_agent"
-        )
-
-        /** 根据 skillId 确定合适的 maxTokens */
-        fun resolveMaxTokens(skillId: String?): Int {
-            return when (skillId) {
-                in DEVICE_CONTROL_SKILL_IDS -> AgentLLMCaller.DEFAULT_MAX_TOKENS  // 2000
-                in SIMPLE_SKILL_IDS -> AgentLLMCaller.SIMPLE_SUBAGENT_MAX_TOKENS  // 1200
-                else -> AgentLLMCaller.DEFAULT_MAX_TOKENS  // 2000，未知 skill 用默认值
-            }
-        }
-
         /** 根据 skillId 确定合适的 maxSteps（设备操控需要更多步数） */
         fun resolveMaxSteps(skillId: String?, defaultMax: Int): Int {
             return when (skillId) {
                 in DEVICE_CONTROL_SKILL_IDS -> 20.coerceAtMost(defaultMax.coerceAtLeast(20))
-                in SIMPLE_SKILL_IDS -> 6.coerceAtMost(defaultMax)
                 else -> defaultMax
             }
         }
@@ -113,7 +103,9 @@ class SpawnAgentHandler(
                 timeoutMs = timeoutMs,
                 skillId = action.skillId,
                 sessionId = sessionId,
-                maxTokens = resolveMaxTokens(action.skillId)
+                // 使用统一配置的上下文预算和输出限制
+                contextBudget = config.subAgentContextWindowBudget,
+                maxOutputTokens = config.subAgentMaxOutputTokens
             )
 
             val result = spawner.spawn(task, parentStepIndex, callback, toolExecutionCallback)

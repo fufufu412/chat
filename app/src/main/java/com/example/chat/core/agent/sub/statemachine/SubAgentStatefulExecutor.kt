@@ -60,23 +60,18 @@ class SubAgentStatefulExecutor(
     private val agentIndex: Int? = null,
     private val toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
     /** 是否启用检查点 */
-    private val enableCheckpoint: Boolean = false,
+    private val enableCheckpoint: Boolean = true,
     /** Token 预算百分比警告阈值 */
     private val budgetWarningThreshold: Int = 80
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
-
-        /** 保留最近 N 轮完整交互 */
-        private const val KEEP_RECENT_ITERATIONS = 2
-        /** 早期工具结果截断长度 */
-        private const val TRUNCATED_RESULT_LENGTH = 200
-        /** 压缩后的历史摘要最大长度 */
-        private const val HISTORY_SUMMARY_MAX_LENGTH = 400
-        /** 触发压缩的消息阈值 */
-        private const val COMPRESS_THRESHOLD = 6
-        /** 摘要消息的 name 标记 */
-        private const val HISTORY_SUMMARY_NAME = "history_summary"
+        /** 检查最近 N 步是否有进展 */
+        private const val PROGRESS_WINDOW = 3
+        /** 每次扩展的步数 */
+        private const val EXTENSION_STEPS = 3
+        /** 最大扩展次数 */
+        private const val MAX_EXTENSIONS = 2
     }
 
     // 状态机组件
@@ -84,15 +79,16 @@ class SubAgentStatefulExecutor(
     private lateinit var taskId: String  // 生成的任务 ID
     private val checkpointManager = CheckpointManager()
     private val budgetController = BudgetController(
-        tokenBudget = task.maxTokens,
+        tokenBudget = task.contextBudget,
         maxIterations = task.maxSteps
     )
+    private var extensionCount = 0
 
     // 执行状态
     private val history = mutableListOf<DAGIterationRecord>()
     private val reActSteps = mutableListOf<ReActStep>()
     private val allToolCalls = mutableListOf<ResponseToolCall>()
-    private val messages = mutableListOf<Any>()
+    private lateinit var messageHistory: MessageHistoryManager
     private var totalTokens = 0
     private var terminationReason: TerminationReason? = null
     private var realToolNames: Set<String> = emptySet()
@@ -171,7 +167,7 @@ class SubAgentStatefulExecutor(
             skillId = task.skillId,
             sessionId = task.sessionId,
             maxIterations = task.maxSteps,
-            maxTokens = task.maxTokens,
+            maxTokens = task.contextBudget,
             timeoutMs = 60_000L,
             startTime = System.currentTimeMillis(),
             currentState = SubAgentState.CREATED,
@@ -193,9 +189,14 @@ class SubAgentStatefulExecutor(
         val statusContext = toolRegistry.getLocalStatusContext()
 
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
-        messages.clear()
-        messages.add(APIMessage(role = "system", content = systemPrompt))
-        messages.add(APIMessage(role = "user", content = "执行任务。"))
+
+        // 使用 MessageHistoryManager 管理消息历史（自动压缩）
+        messageHistory = MessageHistoryManager(
+            tokenBudget = task.contextBudget,
+            keepRecentRounds = 3
+        )
+        messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)
+        messageHistory.addMessage(APIMessage(role = "user", content = "执行任务。"), autoCompress = false)
 
         realToolNames = tools.map { it.function.name }.toSet()
 
@@ -205,6 +206,7 @@ class SubAgentStatefulExecutor(
         totalTokens = 0
         terminationReason = null
         finishAnswer = null
+        extensionCount = 0
     }
 
     private suspend fun executePlanningPhase(
@@ -218,7 +220,7 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.LLMCallStart)
 
         val callerTag = "subagent:${task.skillId ?: "general"}"
-        val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens, callerTag)
+        val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag)
 
         if (llmResult == null) {
             // iteration 是 0-based，显示时 +1 更友好
@@ -283,7 +285,7 @@ class SubAgentStatefulExecutor(
 
         val callId = "call_${UUID.randomUUID().toString().take(8)}"
 
-        messages.add(APIMessage(
+        messageHistory.addMessage(APIMessage(
             role = "assistant",
             content = llmResult.content,
             toolCalls = listOf(ToolCall(
@@ -306,7 +308,10 @@ class SubAgentStatefulExecutor(
             result = resultText, isSuccess = !isError
         ))
 
-        messages.add(APIMessage(role = "tool", content = resultText, toolCallId = callId))
+        messageHistory.addMessage(APIMessage(role = "tool", content = resultText, toolCallId = callId))
+
+        // 快照去重：新 UI 树/截图使旧的过期，节省上下文 token
+        messageHistory.invalidateOlderSnapshots(action.tool)
 
         history.add(DAGIterationRecord(
             iteration = iteration,
@@ -320,8 +325,6 @@ class SubAgentStatefulExecutor(
             observation = resultText,
             durationMs = 0
         ))
-
-        compressMessagesIfNeeded(messages, iteration)
 
         stateMachine.transition(SubAgentEvent.ReviewComplete(
             ReviewDecision.Continue(if (isError) "工具执行失败: $resultText" else "")
@@ -341,7 +344,7 @@ class SubAgentStatefulExecutor(
         val callId = "call_${UUID.randomUUID().toString().take(8)}"
         val originalToolCalls = llmResult.toolCalls
 
-        messages.add(APIMessage(
+        messageHistory.addMessage(APIMessage(
             role = "assistant", content = llmResult.content,
             toolCalls = originalToolCalls ?: listOf(ToolCall(
                 id = callId, type = "function",
@@ -363,7 +366,7 @@ class SubAgentStatefulExecutor(
         }
 
         val dagSummary = buildDAGResultSummary(action.nodes, dagResult.nodeOutputs)
-        messages.add(APIMessage(
+        messageHistory.addMessage(APIMessage(
             role = "tool", content = dagSummary,
             toolCallId = originalToolCalls?.firstOrNull()?.id ?: callId
         ))
@@ -381,14 +384,14 @@ class SubAgentStatefulExecutor(
         val reviewDecision = when (verdict) {
             is com.example.chat.core.agent.sub.ReviewVerdict.Continue -> ReviewDecision.Continue(verdict.feedback)
             is com.example.chat.core.agent.sub.ReviewVerdict.Replan -> {
-                messages.add(APIMessage(role = "user", content = "审阅反馈: ${verdict.reason}\n请调整策略重试。"))
+                messageHistory.addMessage(APIMessage(role = "user", content = "审阅反馈: ${verdict.reason}\n请调整策略重试。"))
                 history.lastOrNull()?.let { record ->
                     history[history.lastIndex] = record.copy(reviewFeedback = verdict.reason)
                 }
                 if (enableCheckpoint) {
                     checkpointManager.saveCheckpoint(
                         taskId = taskId, iteration = iteration, state = stateMachine.currentState,
-                        messageHistory = messages.filterIsInstance<APIMessage>(),
+                        messageHistory = messageHistory.getMessages(),
                         toolResults = dagResult.nodeOutputs, tokensUsed = totalTokens
                     )
                 }
@@ -396,11 +399,55 @@ class SubAgentStatefulExecutor(
             }
         }
 
-        compressMessagesIfNeeded(messages, iteration)
         stateMachine.transition(SubAgentEvent.ReviewComplete(reviewDecision))
     }
 
-    private fun checkTerminationConditions(): TerminationReason? = stateMachine.checkShouldTerminate()
+    private fun checkTerminationConditions(): TerminationReason? {
+        val reason = stateMachine.checkShouldTerminate()
+
+        // 只对 MAX_ITERATIONS 做弹性扩展，TIMEOUT 直接终止
+        // 注意：BUDGET_EXHAUSTED 不再由 shouldTerminate() 返回（上下文由 MessageHistoryManager 压缩管理）
+        if (reason != TerminationReason.MAX_ITERATIONS) return reason
+
+        // 检查是否还能扩展
+        if (extensionCount >= MAX_EXTENSIONS) return reason
+
+        // 检查最近步骤是否有进展
+        if (hasRecentProgress()) {
+            extensionCount++
+            extendBudget(EXTENSION_STEPS)
+            Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
+            return null  // 不终止，继续执行
+        }
+
+        return reason  // 无进展，正常终止
+    }
+
+    /**
+     * 检查最近 PROGRESS_WINDOW 步是否有有效进展
+     *
+     * 进展定义：至少有 1 个成功的工具调用
+     */
+    private fun hasRecentProgress(): Boolean {
+        val recent = reActSteps.takeLast(PROGRESS_WINDOW)
+        if (recent.isEmpty()) return false
+
+        return recent.any { step ->
+            val obs = step.observation ?: ""
+            val isError = obs.startsWith("错误:") || obs.startsWith("错误：") ||
+                obs.contains("Error:") || obs.contains("error:")
+            !isError && obs.isNotBlank()
+        }
+    }
+
+    /**
+     * 扩展预算
+     */
+    private fun extendBudget(additionalSteps: Int) {
+        val ctx = stateMachine.getContext()
+        val newMax = ctx.maxIterations + additionalSteps
+        stateMachine.updateMaxIterations(newMax)
+    }
 
     private fun checkBudgetAndWarn() {
         val context = stateMachine.getContext()
@@ -411,7 +458,7 @@ class SubAgentStatefulExecutor(
     private fun handleTermination(reason: TerminationReason) {
         val event = when (reason) {
             TerminationReason.MAX_ITERATIONS -> SubAgentEvent.MaxIterationsReached(stateMachine.getContext().iteration)
-            TerminationReason.BUDGET_EXHAUSTED -> SubAgentEvent.BudgetExhausted(totalTokens, task.maxTokens)
+            TerminationReason.BUDGET_EXHAUSTED -> SubAgentEvent.BudgetExhausted(totalTokens, task.contextBudget)
             TerminationReason.TIMEOUT -> SubAgentEvent.Timeout(System.currentTimeMillis() - stateMachine.getContext().startTime, 60_000L)
             else -> SubAgentEvent.Cancel
         }
@@ -430,8 +477,8 @@ class SubAgentStatefulExecutor(
     private fun handleRecoveryState() {
         val latestCheckpoint = checkpointManager.getLatestCheckpoint(taskId)
         if (latestCheckpoint != null) {
-            messages.clear()
-            messages.addAll(latestCheckpoint.messageHistory)
+            messageHistory.clear()
+            messageHistory.addMessages(latestCheckpoint.messageHistory, autoCompress = false)
             totalTokens = latestCheckpoint.tokensUsed
             stateMachine.transition(SubAgentEvent.CheckpointRestored(latestCheckpoint))
         } else {
@@ -441,7 +488,9 @@ class SubAgentStatefulExecutor(
 
     private fun buildFinalResult(startTime: Long): SubAgentResult {
         val durationMs = System.currentTimeMillis() - startTime
-        val success = terminationReason == TerminationReason.FINISHED || (terminationReason == null && history.isNotEmpty())
+        val success = terminationReason == TerminationReason.FINISHED
+
+        val termination = classifyTermination()
 
         return SubAgentResult(
             summary = finishAnswer ?: buildPartialSummary(history),
@@ -450,8 +499,34 @@ class SubAgentStatefulExecutor(
             steps = reActSteps,
             tokensUsed = totalTokens,
             success = success,
-            agentIndex = agentIndex
+            agentIndex = agentIndex,
+            termination = termination
         )
+    }
+
+    /**
+     * 分类终止类型
+     */
+    private fun classifyTermination(): SubAgentTermination {
+        return when (terminationReason) {
+            TerminationReason.FINISHED -> SubAgentTermination.SUCCEEDED
+            TerminationReason.MAX_ITERATIONS -> {
+                // 步数耗尽 + 已达最大扩展 → 判断是 NEEDS_MORE 还是 STUCK
+                if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
+                else SubAgentTermination.STUCK
+            }
+            TerminationReason.BUDGET_EXHAUSTED -> {
+                if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
+                else SubAgentTermination.STUCK
+            }
+            TerminationReason.TIMEOUT -> SubAgentTermination.STUCK
+            TerminationReason.ERROR, TerminationReason.CANCELLED -> SubAgentTermination.FAILED
+            TerminationReason.ESCALATED -> SubAgentTermination.NEEDS_MORE_STEPS
+            null -> {
+                if (history.isNotEmpty()) SubAgentTermination.SUCCEEDED
+                else SubAgentTermination.FAILED
+            }
+        }
     }
 
     // === 辅助方法 ===
@@ -552,53 +627,4 @@ class SubAgentStatefulExecutor(
         }
     }
 
-    private fun compressMessagesIfNeeded(messages: MutableList<Any>, currentIteration: Int) {
-        if (messages.size <= COMPRESS_THRESHOLD) return
-
-        val keepRecentCount = KEEP_RECENT_ITERATIONS * 2
-        var compressStart = 2
-
-        while (compressStart < messages.size) {
-            val msg = messages.getOrNull(compressStart)
-            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) compressStart++ else break
-        }
-
-        val compressEnd = messages.size - keepRecentCount
-        if (compressEnd - compressStart < 2) return
-
-        val earlyMessages = messages.subList(compressStart, compressEnd).toList()
-        val summary = buildEarlyHistorySummary(earlyMessages)
-
-        for (i in compressEnd - 1 downTo compressStart) messages.removeAt(i)
-
-        var insertPos = 2
-        while (insertPos < messages.size) {
-            val msg = messages.getOrNull(insertPos)
-            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) messages.removeAt(insertPos) else break
-        }
-
-        messages.add(2, APIMessage(role = "user", content = "## 早期执行摘要\n$summary\n\n请继续执行任务。", name = HISTORY_SUMMARY_NAME))
-    }
-
-    private fun buildEarlyHistorySummary(earlyMessages: List<Any>): String = buildString {
-        var iterationNum = 0
-        var pendingTool: String? = null
-        var pendingArgs: String? = null
-
-        for (msg in earlyMessages) {
-            when {
-                msg is APIMessage && msg.role == "assistant" && msg.toolCalls?.isNotEmpty() == true -> {
-                    iterationNum++
-                    pendingTool = msg.toolCalls.first().function.name
-                    pendingArgs = msg.toolCalls.first().function.arguments.take(80)
-                }
-                msg is APIMessage && msg.role == "tool" && pendingTool != null -> {
-                    val content = msg.content ?: ""
-                    append("$iterationNum. $pendingTool($pendingArgs) → ${if (content.startsWith("错误")) "失败" else "成功"}: ${content.take(TRUNCATED_RESULT_LENGTH)}\n")
-                    pendingTool = null
-                    pendingArgs = null
-                }
-            }
-        }
-    }.take(HISTORY_SUMMARY_MAX_LENGTH)
 }

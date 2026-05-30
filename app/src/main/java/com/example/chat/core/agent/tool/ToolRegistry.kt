@@ -24,7 +24,7 @@ class ToolRegistry @Inject constructor(
         return if (a11yEnabled) {
             "无障碍服务状态: 已启用。请优先使用 getUITree 获取精确的 UI 元素列表和坐标，无需先截图。"
         } else {
-            "无障碍服务状态: 未启用。请使用 captureScreen 截图后调用 analyzeScreenshot 进行视觉分析。"
+            "无障碍服务状态: 未启用。请使用 captureScreen 截图后调用 analyzeImage 进行视觉分析。"
         }
     }
 }

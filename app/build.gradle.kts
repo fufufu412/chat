@@ -125,6 +125,9 @@ dependencies {
     // Java-WebSocket for realtime voice
     implementation(libs.java.websocket)
 
+    // Markwon (Markdown + LaTeX/tables rendering for chat bubbles)
+    implementation(libs.bundles.markwon)
+
     // Retrofit for V2 Memory API
     implementation(libs.retrofit)
 

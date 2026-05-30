@@ -273,6 +273,24 @@ enum class TerminationReason {
 }
 
 /**
+ * SubAgent 终止分类（面向 orchestrator 的语义分类）
+ *
+ * 与 TerminationReason 的区别：
+ * - TerminationReason 描述"为什么停了"（内部原因）
+ * - SubAgentTermination 描述"结果怎么样"（外部语义）
+ */
+enum class SubAgentTermination {
+    /** 任务成功完成 */
+    SUCCEEDED,
+    /** 在推进中但步数/预算用尽，值得继续 */
+    NEEDS_MORE_STEPS,
+    /** 陷入循环或连续失败，继续无意义 */
+    STUCK,
+    /** 发生不可恢复错误 */
+    FAILED
+}
+
+/**
  * 检查点数据
  *
  * 用于保存任务执行状态，支持从失败点恢复
@@ -399,11 +417,14 @@ data class SubAgentContext(
 
     /**
      * 检查是否应该终止
+     *
+     * 注意：不再检查 isBudgetExhausted()。
+     * 累计 API token 消耗不应导致终止 — 上下文大小由 MessageHistoryManager 负责压缩管理。
+     * 真正的执行边界由迭代次数和超时控制。
      */
     fun shouldTerminate(currentTime: Long = System.currentTimeMillis()): TerminationReason? {
         return when {
             isMaxIterationsReached() -> TerminationReason.MAX_ITERATIONS
-            isBudgetExhausted() -> TerminationReason.BUDGET_EXHAUSTED
             isTimedOut(currentTime) -> TerminationReason.TIMEOUT
             else -> null
         }

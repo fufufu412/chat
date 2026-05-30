@@ -18,6 +18,7 @@ import com.example.chat.core.agent.model.action.toRequestAction
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.RequestAction
+import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
@@ -115,18 +116,36 @@ class OrchestratorExecutor @Inject constructor(
                 continuationManager.updateCache(action, gatewayResult.rawSubAgentResults)
                 val toolCalls = gatewayResult.rawSubAgentResults.flatMap { it.toolCalls }
                 val tokensUsed = gatewayResult.rawSubAgentResults.sumOf { it.tokensUsed }
-                val observation = if (!gatewayResult.response.success) {
-                    gatewayResult.formattedObservation + "\n\n" + FAILURE_REPLAN_HINT
-                } else {
-                    gatewayResult.formattedObservation
+
+                // 使用 termination 精确判断
+                val hasNeedsMoreSteps = gatewayResult.rawSubAgentResults.any {
+                    it.termination == SubAgentTermination.NEEDS_MORE_STEPS
                 }
-                Log.d(TAG, "execute.success responseSuccess=${gatewayResult.response.success} subAgents=${gatewayResult.rawSubAgentResults.size} tokens=$tokensUsed tools=${toolCalls.size}")
+
+                val observation = when {
+                    hasNeedsMoreSteps ->
+                        gatewayResult.formattedObservation + "\n\n[注意：子代理步数用尽但仍在推进中]"
+                    !gatewayResult.response.success ->
+                        gatewayResult.formattedObservation + "\n\n" + FAILURE_REPLAN_HINT
+                    else ->
+                        gatewayResult.formattedObservation
+                }
+
+                // success 判断也考虑 NEEDS_MORE_STEPS（视为部分成功，不触发 replan）
+                val effectiveSuccess = gatewayResult.response.success ||
+                    gatewayResult.rawSubAgentResults.all {
+                        it.termination == SubAgentTermination.NEEDS_MORE_STEPS ||
+                        it.termination == SubAgentTermination.SUCCEEDED ||
+                        it.termination == null // 向后兼容
+                    }
+
+                Log.d(TAG, "execute.success responseSuccess=${gatewayResult.response.success} effectiveSuccess=$effectiveSuccess subAgents=${gatewayResult.rawSubAgentResults.size} tokens=$tokensUsed tools=${toolCalls.size}")
                 ExecutionResult(
                     gatewayResult = gatewayResult,
                     observation = observation,
                     toolCalls = toolCalls,
                     tokensUsed = tokensUsed,
-                    success = gatewayResult.response.success
+                    success = effectiveSuccess
                 )
             }
             is GatewayResult.ValidationError -> {

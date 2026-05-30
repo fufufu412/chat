@@ -9,7 +9,7 @@ data class AgentInput(
     val conversationContext: ConversationContext,
     val role: BotRole,
     val sessionId: String,
-    val imageBase64List: List<String> = emptyList(),
+    val imageFilePaths: List<String> = emptyList(),
     val quotedImageBase64: String? = null,
     val locationInfo: LocationInfo? = null,
     // 预处理结果：情感/行为/KG 上下文

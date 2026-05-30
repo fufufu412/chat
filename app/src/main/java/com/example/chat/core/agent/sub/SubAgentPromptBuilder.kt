@@ -21,7 +21,7 @@ class SubAgentPromptBuilder(
     companion object {
         private const val TAG = "SubAgentPromptBuilder"
         private val DEVICE_CONTROL_TOOLS = setOf(
-            "captureScreen", "getUITree", "analyzeScreenshot",
+            "captureScreen", "getUITree", "analyzeImage",
             "tap", "longPress", "swipe",
             "a11yTap", "a11yLongPress", "a11ySwipe", "a11yInputText"
         )

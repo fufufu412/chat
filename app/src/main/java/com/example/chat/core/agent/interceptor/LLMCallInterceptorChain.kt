@@ -27,7 +27,7 @@ class LLMCallInterceptorChain {
     }
 
     suspend fun execute(
-        context: LLMCallContext,
+        request: LLMCallRequest,
         actualCall: suspend () -> AgentLLMCaller.LLMCallResult?
     ): AgentLLMCaller.LLMCallResult? {
         val executed = mutableListOf<LLMCallInterceptor>()
@@ -36,14 +36,14 @@ class LLMCallInterceptorChain {
         // 1. preHandle 正序
         for (interceptor in interceptors) {
             try {
-                if (!interceptor.preHandle(context)) {
+                if (!interceptor.preHandle(request)) {
                     Log.d(TAG, "preHandle 中断: ${interceptor::class.simpleName}")
-                    triggerAfterCompletion(executed, context, null)
+                    triggerAfterCompletion(executed, request, null, null)
                     return null
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "preHandle 异常: ${e.message}")
-                triggerAfterCompletion(executed, context, e)
+                triggerAfterCompletion(executed, request, null, e)
                 return null
             }
             executed.add(interceptor)
@@ -57,20 +57,24 @@ class LLMCallInterceptorChain {
             null
         }
 
-        // 3. 填充 context 响应字段
-        if (result != null) {
-            context.promptTokens = result.promptTokens
-            context.completionTokens = result.completionTokens
-            context.totalTokens = result.tokensUsed
-            context.durationMs = System.currentTimeMillis() - context.startTimeMs
-            context.success = true
+        // 3. 构建 response（仅成功时）
+        val response = if (result != null) {
+            LLMCallResponse(
+                promptTokens = result.promptTokens,
+                completionTokens = result.completionTokens,
+                totalTokens = result.tokensUsed,
+                durationMs = System.currentTimeMillis() - request.startTimeMs,
+                success = true
+            )
+        } else {
+            null
         }
 
         // 4. postHandle 逆序（仅成功时）
-        if (exception == null && result != null) {
+        if (exception == null && response != null) {
             for (interceptor in executed.reversed()) {
                 try {
-                    interceptor.postHandle(context)
+                    interceptor.postHandle(request, response)
                 } catch (e: Throwable) {
                     Log.e(TAG, "postHandle 异常: ${e.message}")
                 }
@@ -78,7 +82,7 @@ class LLMCallInterceptorChain {
         }
 
         // 5. afterCompletion 逆序（始终执行）
-        triggerAfterCompletion(executed, context, exception)
+        triggerAfterCompletion(executed, request, response, exception)
 
         // 如果有异常，重新抛出
         if (exception != null) throw exception
@@ -88,12 +92,13 @@ class LLMCallInterceptorChain {
 
     private suspend fun triggerAfterCompletion(
         executed: List<LLMCallInterceptor>,
-        context: LLMCallContext,
+        request: LLMCallRequest,
+        response: LLMCallResponse?,
         exception: Throwable?
     ) {
         for (interceptor in executed.reversed()) {
             try {
-                interceptor.afterCompletion(context, exception)
+                interceptor.afterCompletion(request, response, exception)
             } catch (e: Throwable) {
                 Log.e(TAG, "afterCompletion 异常: ${e.message}")
             }

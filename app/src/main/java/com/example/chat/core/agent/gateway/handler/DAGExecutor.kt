@@ -2,6 +2,7 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentSpec
@@ -18,6 +19,10 @@ import com.google.gson.Gson
  * 3. 每层完成后将结果注入下层 prompt 的占位符（支持结构化点路径访问）
  * 4. 结果按原始顺序保序返回
  *
+ * Token 预算管理：
+ * - 上下文预算由 AgentConfig.subAgentContextWindowBudget 统一配置（100K）
+ * - MessageHistoryManager 负责上下文压缩
+ *
  * 占位符语法（借鉴 Dify VariablePool）：
  * - {{nodeId.result}} / {{nodeId}} → summary 全文（向后兼容）
  * - {{nodeId.output}} → 结构化输出完整 JSON
@@ -26,7 +31,8 @@ import com.google.gson.Gson
  */
 class DAGExecutor(
     private val spawner: SubAgentSpawner,
-    private val gson: Gson
+    private val gson: Gson,
+    private val config: AgentConfig = AgentConfig()
 ) {
     companion object {
         private const val TAG = "DAGExecutor"
@@ -134,7 +140,9 @@ class DAGExecutor(
                     timeoutMs = timeoutMs,
                     skillId = agent.skillId,
                     sessionId = sessionId,
-                    maxTokens = SpawnAgentHandler.resolveMaxTokens(agent.skillId)
+                    // 使用统一配置的上下文预算和输出限制
+                    contextBudget = config.subAgentContextWindowBudget,
+                    maxOutputTokens = config.subAgentMaxOutputTokens
                 )
             }
 

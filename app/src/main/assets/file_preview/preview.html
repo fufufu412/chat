@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0">
+<script src="file:///android_asset/file_preview/marked.min.js"></script>
+<script src="file:///android_asset/file_preview/highlight.min.js"></script>
+<link rel="stylesheet" href="file:///android_asset/file_preview/highlight.css">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    font-family: -apple-system, 'Noto Sans SC', sans-serif;
+    color: #4A4A4A;
+    background: #FAFAFA;
+    padding: 16px;
+    line-height: 1.7;
+    font-size: 14px;
+    word-wrap: break-word;
+}
+h1, h2, h3, h4 { color: #3A3A3A; margin: 16px 0 8px; }
+h1 { font-size: 22px; border-bottom: 1px solid #E0DCD8; padding-bottom: 8px; }
+h2 { font-size: 18px; }
+h3 { font-size: 16px; }
+p { margin: 8px 0; }
+code {
+    background: #F0EDE9;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+pre { margin: 12px 0; }
+pre code { display: block; padding: 16px; background: #F5F2EF; border-radius: 8px; overflow-x: auto; }
+blockquote {
+    border-left: 3px solid #C4A69A;
+    padding: 8px 16px;
+    margin: 12px 0;
+    background: #F9F6F3;
+    color: #6A6A6A;
+}
+ul, ol { padding-left: 24px; margin: 8px 0; }
+li { margin: 4px 0; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #DDD8D3; padding: 8px 12px; text-align: left; font-size: 13px; }
+th { background: #F2EDE8; font-weight: 500; }
+a { color: #9AA4C4; text-decoration: none; }
+hr { border: none; border-top: 1px solid #E0DCD8; margin: 16px 0; }
+img { max-width: 100%; border-radius: 8px; }
+.plain-text {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: #F5F2EF;
+    padding: 16px;
+    border-radius: 8px;
+}
+</style>
+</head>
+<body>
+<div id="content"></div>
+<script>
+function renderContent(content, fileType) {
+    var el = document.getElementById('content');
+    switch (fileType) {
+        case 'md':
+        case 'markdown':
+            el.innerHTML = marked.parse(content);
+            el.querySelectorAll('pre code').forEach(function(block) {
+                hljs.highlightElement(block);
+            });
+            break;
+        case 'json':
+            try {
+                var formatted = JSON.stringify(JSON.parse(content), null, 2);
+                el.innerHTML = '<pre><code class="language-json">' + escapeHtml(formatted) + '</code></pre>';
+            } catch(e) {
+                el.innerHTML = '<pre><code class="language-json">' + escapeHtml(content) + '</code></pre>';
+            }
+            el.querySelectorAll('pre code').forEach(function(block) {
+                hljs.highlightElement(block);
+            });
+            break;
+        case 'txt':
+        case 'csv':
+        case 'text':
+            el.innerHTML = '<div class="plain-text">' + escapeHtml(content) + '</div>';
+            break;
+        default:
+            var langMap = {
+                'kt': 'kotlin', 'java': 'java', 'py': 'python',
+                'js': 'javascript', 'ts': 'typescript', 'xml': 'xml',
+                'html': 'html', 'htm': 'html', 'css': 'css',
+                'c': 'c', 'cpp': 'cpp', 'go': 'go', 'rs': 'rust',
+                'swift': 'swift', 'sh': 'bash', 'yaml': 'yaml', 'yml': 'yaml'
+            };
+            var lang = langMap[fileType] || '';
+            var langClass = lang ? 'language-' + lang : '';
+            el.innerHTML = '<pre><code class="' + langClass + '">' + escapeHtml(content) + '</code></pre>';
+            el.querySelectorAll('pre code').forEach(function(block) {
+                hljs.highlightElement(block);
+            });
+            break;
+    }
+}
+
+function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+</body>
+</html>

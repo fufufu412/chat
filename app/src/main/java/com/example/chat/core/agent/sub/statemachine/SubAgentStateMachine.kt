@@ -310,6 +310,14 @@ class SubAgentStateMachine(
     }
 
     /**
+     * 动态扩展最大迭代数（预算弹性扩展用）
+     */
+    fun updateMaxIterations(newMax: Int) {
+        context = context.copy(maxIterations = newMax)
+        Log.i(TAG, "最大迭代数更新: $newMax")
+    }
+
+    /**
      * 创建检查点
      */
     fun createCheckpoint(

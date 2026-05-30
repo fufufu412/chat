@@ -6,6 +6,8 @@ import java.util.concurrent.TimeUnit
 
 object SharedHttpClient {
 
+    private val connectionPool = ConnectionPool(10, 3, TimeUnit.MINUTES)
+
     /**
      * 共享 OkHttpClient 实例
      *
@@ -16,8 +18,7 @@ object SharedHttpClient {
      */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            // 连接池：最多 10 个空闲连接，保持 3 分钟
-            .connectionPool(ConnectionPool(10, 3, TimeUnit.MINUTES))
+            .connectionPool(connectionPool)
             // 整体调用超时（包含所有阶段）- 略大于业务层 30s 超时
             .callTimeout(60, TimeUnit.SECONDS)
             // 连接超时
@@ -29,5 +30,15 @@ object SharedHttpClient {
             // 失败时重试
             .retryOnConnectionFailure(true)
             .build()
+    }
+
+    /**
+     * 清理连接池中所有空闲连接
+     *
+     * 当用户切换 API provider/baseUrl 时调用，
+     * 立即释放旧地址的空闲连接，避免无效连接占用池容量。
+     */
+    fun evictAll() {
+        connectionPool.evictAll()
     }
 }

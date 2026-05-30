@@ -110,12 +110,10 @@ class TokenUsageActivity : AppCompatActivity() {
     )
 
     private fun updateUI(state: TokenUsageState) {
-        // 更新汇总
         binding.textTotalTokens.text = "总计: ${numberFormat.format(state.totalTokens)} tokens"
         binding.textTotalCalls.text = "调用: ${numberFormat.format(state.totalCalls)}次"
         binding.textTodayTokens.text = "今日: ${numberFormat.format(state.todayTokens)}"
 
-        // 空状态
         if (state.totalTokens == 0L) {
             binding.textEmptyState.visibility = View.VISIBLE
             binding.layoutCategories.visibility = View.GONE
@@ -129,7 +127,6 @@ class TokenUsageActivity : AppCompatActivity() {
         binding.layoutCategories.visibility = View.VISIBLE
         binding.btnClearTokenUsage.visibility = View.VISIBLE
 
-        // 渲染分类
         renderCategories(state.categories, state.totalTokens)
 
         if (state.orchestratorDetails.isNotEmpty()) {
@@ -140,7 +137,6 @@ class TokenUsageActivity : AppCompatActivity() {
             binding.layoutOrchestratorSection.visibility = View.GONE
         }
 
-        // 渲染子Agent明细
         if (state.subAgentDetails.isNotEmpty()) {
             binding.layoutSubAgentSection.visibility = View.VISIBLE
             val subAgentTotal = state.categories.find { it.category == "subagent" }?.total ?: 1L
@@ -164,7 +160,7 @@ class TokenUsageActivity : AppCompatActivity() {
         for (summary in categories) {
             val displayName = categoryNames[summary.category] ?: summary.category
             val percentage = if (total > 0) (summary.total * 100 / total).toInt() else 0
-            addCategoryRow(container, displayName, summary.total, summary.callCount, percentage)
+            addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage)
         }
     }
 
@@ -174,7 +170,7 @@ class TokenUsageActivity : AppCompatActivity() {
 
         for (detail in details) {
             val percentage = if (subAgentTotal > 0) (detail.total * 100 / subAgentTotal).toInt() else 0
-            addCategoryRow(container, detail.category, detail.total, detail.callCount, percentage)
+            addCategoryRow(container, detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
 
@@ -191,7 +187,7 @@ class TokenUsageActivity : AppCompatActivity() {
 
         for (detail in details) {
             val percentage = if (orchestratorTotal > 0) (detail.total * 100 / orchestratorTotal).toInt() else 0
-            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.callCount, percentage)
+            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
 
@@ -199,6 +195,8 @@ class TokenUsageActivity : AppCompatActivity() {
         container: LinearLayout,
         name: String,
         tokens: Long,
+        promptTokens: Long,
+        completionTokens: Long,
         callCount: Int,
         percentage: Int
     ) {
@@ -208,6 +206,8 @@ class TokenUsageActivity : AppCompatActivity() {
         row.findViewById<TextView>(R.id.textTokenCount).text =
             "${numberFormat.format(tokens)} ($percentage%)"
         row.findViewById<TextView>(R.id.textCallCount).text = "${callCount}次调用"
+        row.findViewById<TextView>(R.id.textPromptCompletion).text =
+            "输入:${numberFormat.format(promptTokens)} 输出:${numberFormat.format(completionTokens)}"
 
         val progressBar = row.findViewById<ProgressBar>(R.id.progressCategory)
         progressBar.max = 100

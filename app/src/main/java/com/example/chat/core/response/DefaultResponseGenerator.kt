@@ -26,6 +26,9 @@ interface ResponseGenerator {
 
         /** 图片生成完成后立即回调，供 UI 层即时显示图片消息 */
         fun onImageGenerated(imagePath: String) {}
+
+        /** 文件创建完成后立即回调，供 UI 层即时显示文件卡片 */
+        fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {}
     }
 
     suspend fun saveHttpLog(

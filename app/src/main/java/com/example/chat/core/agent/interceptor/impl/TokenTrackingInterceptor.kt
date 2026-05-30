@@ -1,8 +1,9 @@
 package com.example.chat.core.agent.interceptor.impl
 
 import android.util.Log
-import com.example.chat.core.agent.interceptor.LLMCallContext
 import com.example.chat.core.agent.interceptor.LLMCallInterceptor
+import com.example.chat.core.agent.interceptor.LLMCallRequest
+import com.example.chat.core.agent.interceptor.LLMCallResponse
 import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.infra.storage.TokenUsageEntity
 import java.util.UUID
@@ -24,17 +25,17 @@ class TokenTrackingInterceptor(
 
     override fun getOrder(): Int = 100
 
-    override suspend fun postHandle(context: LLMCallContext) {
+    override suspend fun postHandle(request: LLMCallRequest, response: LLMCallResponse) {
         try {
             tokenUsageDao.insert(
                 TokenUsageEntity(
                     id = UUID.randomUUID().toString(),
-                    callerTag = context.callerTag,
-                    model = context.model,
-                    promptTokens = context.promptTokens,
-                    completionTokens = context.completionTokens,
-                    totalTokens = context.totalTokens,
-                    durationMs = context.durationMs,
+                    callerTag = request.callerTag,
+                    model = request.model,
+                    promptTokens = response.promptTokens,
+                    completionTokens = response.completionTokens,
+                    totalTokens = response.totalTokens,
+                    durationMs = response.durationMs,
                     timestamp = System.currentTimeMillis()
                 )
             )

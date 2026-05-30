@@ -87,15 +87,15 @@ class ReActChatCoordinator @Inject constructor(
                 text
             }
 
-            // 2. 处理多张图片数据（转换为Base64）
-            val imageBase64List = mutableListOf<String>()
+            // 2. 提取图片文件路径（不再转换为 Base64，由 VisionTool 按需分析）
+            val imageFilePaths = mutableListOf<String>()
             imageUris.forEach { imageUri ->
-                val imageResult = messageContextBuilder.processImageToBase64(imageUri)
-                imageResult.onSuccess { base64 ->
-                    imageBase64List.add(base64)
-                    Log.d(TAG, "Image converted to Base64, size: ${base64.length}")
-                }.onFailure { error ->
-                    Log.w(TAG, "Failed to process image: ${error.message}")
+                val path = android.net.Uri.parse(imageUri).path
+                if (!path.isNullOrBlank()) {
+                    imageFilePaths.add(path)
+                    Log.d(TAG, "Image file path extracted: $path")
+                } else {
+                    Log.w(TAG, "Failed to extract path from URI: $imageUri")
                 }
             }
 
@@ -112,9 +112,9 @@ class ReActChatCoordinator @Inject constructor(
                 userMessageMetadata["quotedSender"] = quotedMessage.sender
                 userMessageMetadata["quotedContent"] = quotedMessage.content
             }
-            if (imageBase64List.isNotEmpty()) {
-                userMessageMetadata["imageBase64List"] = imageBase64List
-                Log.d(TAG, "User images Base64 added to metadata, count: ${imageBase64List.size}")
+            if (imageFilePaths.isNotEmpty()) {
+                userMessageMetadata["imageFilePaths"] = imageFilePaths
+                Log.d(TAG, "User image file paths added to metadata, count: ${imageFilePaths.size}")
             }
 
             val userMessage = Message(
@@ -171,7 +171,7 @@ class ReActChatCoordinator @Inject constructor(
             // 9. 统一走 Agent 路径
             Log.d(TAG, "Agent path: unified")
             val response = generateViaAgent(
-                text, conversationContext, role, imageBase64List,
+                text, conversationContext, role, imageFilePaths,
                 quotedImageBase64, sessionId, toolExecutionCallback,
                 emotionContext, behaviorDescription,
                 preprocessResult.enhancedContext?.longTermSummary,
@@ -193,7 +193,7 @@ class ReActChatCoordinator @Inject constructor(
         userText: String,
         conversationContext: ConversationContext,
         role: BotRole,
-        imageBase64List: List<String>,
+        imageFilePaths: List<String>,
         quotedImageBase64: String?,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
@@ -209,7 +209,7 @@ class ReActChatCoordinator @Inject constructor(
             conversationContext = conversationContext,
             role = role,
             sessionId = sessionId,
-            imageBase64List = imageBase64List,
+            imageFilePaths = imageFilePaths,
             quotedImageBase64 = quotedImageBase64,
             locationInfo = locationInfo,
             emotionContext = emotionContext,
@@ -248,6 +248,19 @@ class ReActChatCoordinator @Inject constructor(
                         if (toolName == "generateImage" && result.isNotBlank() && result != "图片生成失败") {
                             original.onImageGenerated(result)
                         }
+
+                        // 文件创建完成后即时通知 UI
+                        if (toolName == "createFile" && result.isNotBlank() && !isError) {
+                            try {
+                                val json = org.json.JSONObject(result)
+                                original.onFileCreated(
+                                    json.getString("filePath"),
+                                    json.getString("fileName"),
+                                    json.getString("fileType"),
+                                    json.getLong("size")
+                                )
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
 
@@ -257,6 +270,10 @@ class ReActChatCoordinator @Inject constructor(
 
                 override fun onImageGenerated(imagePath: String) {
                     original.onImageGenerated(imagePath)
+                }
+
+                override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
+                    original.onFileCreated(filePath, fileName, fileType, fileSize)
                 }
             }
         }
@@ -271,12 +288,16 @@ class ReActChatCoordinator @Inject constructor(
 
         val processingTimeMs = System.currentTimeMillis() - startTime
 
+        // 先生成 botMessageId，确保日志和 UI 消息使用同一个 ID
+        val botMessageId = UUID.randomUUID().toString()
+
         // 通过 ChatLogger 记录 ReAct 执行日志
         logReActExecution(
             agentOutput = agentOutput,
             userText = userText,
             sessionId = sessionId,
-            processingTimeMs = processingTimeMs
+            processingTimeMs = processingTimeMs,
+            messageId = botMessageId
         )
 
         // 记录工具执行到 ToolContextManager
@@ -308,7 +329,6 @@ class ReActChatCoordinator @Inject constructor(
             agentOutput.finalAnswer
         }
 
-        val botMessageId = UUID.randomUUID().toString()
         val metadata = ResponseMetadata(
             intent = "CHAT",
             tokensUsed = agentOutput.totalTokensUsed,
@@ -358,9 +378,9 @@ class ReActChatCoordinator @Inject constructor(
         agentOutput: AgentOutput,
         userText: String,
         sessionId: String,
-        processingTimeMs: Long
+        processingTimeMs: Long,
+        messageId: String
     ) {
-        val messageId = UUID.randomUUID().toString()
         val modelUsed = preferencesStorage.currentModelId ?: preferencesStorage.currentProvider
 
         if (agentOutput.steps.size <= 1) {
@@ -493,7 +513,7 @@ class ReActChatCoordinator @Inject constructor(
                 userText = prompt,
                 conversationContext = conversationContext,
                 role = role,
-                imageBase64List = emptyList(),
+                imageFilePaths = emptyList(),
                 quotedImageBase64 = null,
                 sessionId = sessionId,
                 toolExecutionCallback = toolExecutionCallback
@@ -620,13 +640,26 @@ class ReActChatCoordinator @Inject constructor(
 
                         if (sessionId.isNotEmpty() && sentences.isNotEmpty()) {
                             val fullContent = sentences.joinToString("")
+
+                            // 提取视觉分析结果，存入 bot 消息 metadata，供后续对话引用
+                            val botMetadata = mutableMapOf<String, Any>()
+                            val visionResults = response.toolCalls
+                                ?.filter { it.name == "analyzeImage" && it.isSuccess && !it.result.isNullOrBlank() }
+                                ?.map { it.result!! }
+                                ?: emptyList()
+                            if (visionResults.isNotEmpty()) {
+                                botMetadata["visionAnalysis"] = visionResults
+                                Log.d(TAG, "Stored ${visionResults.size} vision analysis results in bot message metadata")
+                            }
+
                             val botMsg = Message(
                                 id = messageId,
                                 sessionId = sessionId,
                                 sender = Sender.BOT,
                                 type = MessageType.TEXT,
                                 content = fullContent,
-                                timestamp = System.currentTimeMillis()
+                                timestamp = System.currentTimeMillis(),
+                                metadata = botMetadata.toMap()
                             )
                             slidingWindowMemory.remember(botMsg)
 

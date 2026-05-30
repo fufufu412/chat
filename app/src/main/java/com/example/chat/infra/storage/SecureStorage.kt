@@ -185,6 +185,33 @@ class SecureStorage @Inject constructor(
         val modelId: String
     )
 
+    // Vision Model Config
+    fun storeVisionModelConfig(provider: String, apiKey: String?, baseUrl: String, modelId: String) {
+        encryptedPrefs.edit()
+            .putString("${KEY_VISION_PREFIX}provider", provider)
+            .putString("${KEY_VISION_PREFIX}api_key", apiKey)
+            .putString("${KEY_VISION_PREFIX}base_url", baseUrl)
+            .putString("${KEY_VISION_PREFIX}model_id", modelId)
+            .apply()
+    }
+
+    fun getVisionModelConfig(): VisionModelConfigStorage? {
+        val provider = encryptedPrefs.getString("${KEY_VISION_PREFIX}provider", null) ?: return null
+        val apiKey = encryptedPrefs.getString("${KEY_VISION_PREFIX}api_key", null)
+        val baseUrl = encryptedPrefs.getString("${KEY_VISION_PREFIX}base_url", null)
+        val modelId = encryptedPrefs.getString("${KEY_VISION_PREFIX}model_id", null)
+        return if (baseUrl != null && modelId != null) {
+            VisionModelConfigStorage(provider, apiKey, baseUrl, modelId)
+        } else null
+    }
+
+    data class VisionModelConfigStorage(
+        val provider: String,
+        val apiKey: String?,
+        val baseUrl: String,
+        val modelId: String
+    )
+
     fun storeAuthToken(token: String) {
         encryptedPrefs.edit().putString(KEY_AUTH_TOKEN, token).apply()
     }
@@ -291,6 +318,7 @@ class SecureStorage @Inject constructor(
         private const val KEY_EMOTION_PREFIX = "emotion_model_"
         private const val KEY_ITINERARY_PREFIX = "itinerary_model_"
         private const val KEY_IMAGE_GEN_PREFIX = "image_gen_model_"
+        private const val KEY_VISION_PREFIX = "vision_model_"
         private const val KEY_IMAGE_GEN_REFERENCE_RESOURCES = "image_gen_reference_resources"
         private const val KEY_MCP_SERVERS = "mcp_servers"
         private const val KEY_IFLYTEK_APP_ID = "iflytek_app_id"

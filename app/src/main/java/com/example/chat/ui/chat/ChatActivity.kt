@@ -201,6 +201,12 @@ class ChatActivity : AppCompatActivity() {
             onMCPAppTtlRenew = { messageId ->
                 // TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
                 viewModel.renewMCPAppTtl(messageId)
+            },
+            onFileClick = { filePath, fileName, fileType ->
+                showFilePreviewDialog(filePath, fileName, fileType)
+            },
+            onFileLongPress = { filePath, fileName, fileType ->
+                shareFile(filePath, fileName, fileType)
             }
         )
 
@@ -1224,6 +1230,86 @@ class ChatActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
+    }
+
+    private fun showFilePreviewDialog(filePath: String, fileName: String, fileType: String) {
+        val file = java.io.File(filePath)
+        if (!file.exists()) {
+            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
+            return
+        }
+
+        val content = file.readText(Charsets.UTF_8)
+        val dialog = Dialog(this, R.style.FilePreviewDialog)
+        dialog.setContentView(R.layout.dialog_file_preview)
+        dialog.setCancelable(true)
+
+        val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
+        val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
+        val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
+
+        textFileName.text = fileName
+        btnClose.setOnClickListener { dialog.dismiss() }
+
+        // 给顶部栏添加状态栏高度的 paddingTop，避免与系统状态栏重叠
+        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (statusBarResId > 0) {
+            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
+            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
+        }
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = true
+            defaultTextEncodingName = "UTF-8"
+        }
+
+        webView.loadUrl("file:///android_asset/file_preview/preview.html")
+        webView.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                val escaped = content
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\r", "\\r")
+                    .replace("\t", "\\t")
+                webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
+            }
+        }
+
+        dialog.window?.setDimAmount(0.85f)
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    private fun shareFile(filePath: String, fileName: String, fileType: String) {
+        val file = java.io.File(filePath)
+        if (!file.exists()) {
+            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
+            return
+        }
+
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            this, "${packageName}.fileprovider", file
+        )
+        val mimeType = when (fileType.lowercase()) {
+            "json" -> "application/json"
+            "xml" -> "application/xml"
+            "html", "htm" -> "text/html"
+            "csv" -> "text/csv"
+            "md", "markdown" -> "text/markdown"
+            else -> "text/plain"
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(android.content.Intent.createChooser(intent, "分享文件"))
     }
 
     private fun downloadImageToGallery(imageUrl: String?) {

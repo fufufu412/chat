@@ -49,14 +49,15 @@ class OrchestratorPlanner @Inject constructor(
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
-            stepIndex = 1
+            stepIndex = 1,
+            imageFilePaths = input.imageFilePaths
         )
 
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
         val llmResult = llmCaller.call(
-            systemPrompt, userPrompt, tools, input.imageBase64List,
+            systemPrompt, userPrompt, tools,
             maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS,
             callerTag = "orchestrator:planner:batch"
         )
@@ -122,20 +123,20 @@ class OrchestratorPlanner @Inject constructor(
             behaviorDescription = input.behaviorDescription,
             kgEnhancedContext = input.kgEnhancedContext
         )
+        val imageFilePaths = if (stepIndex == 1) input.imageFilePaths else emptyList()
         val userPrompt = promptBuilder.buildUserPrompt(
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
-            stepIndex = stepIndex
+            stepIndex = stepIndex,
+            imageFilePaths = imageFilePaths
         )
 
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
-        // Planner only receives submit_plan_to_executor; Executor owns real dispatch tools.
-        val imageBase64List = if (stepIndex == 1) input.imageBase64List else emptyList()
         val llmResult = llmCaller.call(
-            systemPrompt, userPrompt, tools, imageBase64List,
+            systemPrompt, userPrompt, tools,
             maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS,
             callerTag = "orchestrator:planner"
         )

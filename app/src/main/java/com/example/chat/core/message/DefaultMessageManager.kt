@@ -75,6 +75,19 @@ class DefaultMessageManager @Inject constructor(
             if (message.isAudioLoading) {
                 metadataMap["isAudioLoading"] = "true"
             }
+            // 保存文件消息信息
+            if (!message.filePath.isNullOrBlank()) {
+                metadataMap["filePath"] = message.filePath
+            }
+            if (!message.fileName.isNullOrBlank()) {
+                metadataMap["fileName"] = message.fileName
+            }
+            if (!message.fileType.isNullOrBlank()) {
+                metadataMap["fileType"] = message.fileType
+            }
+            if (message.fileSize > 0) {
+                metadataMap["fileSize"] = message.fileSize.toString()
+            }
             // 保存 MCP App 信息
             if (!message.mcpAppUri.isNullOrBlank()) {
                 metadataMap["mcpAppUri"] = message.mcpAppUri

@@ -115,7 +115,19 @@ class ContinuationManager {
         val dayOfWeek = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.CHINESE)
         contextParts.add("当前时间：${now.format(formatter)} $dayOfWeek")
 
-        return "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
+        var enriched = "$prompt\n\n## 上下文信息\n${contextParts.joinToString("\n")}"
+
+        if (input.imageFilePaths.isNotEmpty()) {
+            val sb = StringBuilder("\n\n## 用户附带的图片\n")
+            sb.appendLine("用户发送了 ${input.imageFilePaths.size} 张图片，文件路径如下：")
+            input.imageFilePaths.forEachIndexed { index, path ->
+                sb.appendLine("${index + 1}. $path")
+            }
+            sb.appendLine("请使用 analyzeImage 工具并传入上述路径来分析图片内容。")
+            enriched += sb.toString()
+        }
+
+        return enriched
     }
 
     private fun injectContinuationContext(

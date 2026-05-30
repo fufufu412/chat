@@ -159,7 +159,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         userMessage: String,
         conversationHistory: ConversationContext,
         compressedContext: CompressedContext,
-        stepIndex: Int
+        stepIndex: Int,
+        imageFilePaths: List<String> = emptyList()
     ): String {
         val sb = StringBuilder()
 
@@ -169,7 +170,36 @@ class OrchestratorPromptBuilder @Inject constructor(
             for (msg in recentMessages) {
                 val sender = if (msg.sender == Sender.USER) "用户" else "助手"
                 sb.appendLine("$sender: ${msg.content}")
+
+                // 渲染用户消息中的图片信息
+                if (msg.sender == Sender.USER) {
+                    @Suppress("UNCHECKED_CAST")
+                    val paths = msg.metadata["imageFilePaths"] as? List<String>
+                    if (!paths.isNullOrEmpty()) {
+                        sb.appendLine("  [用户附带了 ${paths.size} 张图片]")
+                    }
+                }
+
+                // 渲染助手消息中保存的视觉分析结果
+                if (msg.sender == Sender.BOT) {
+                    @Suppress("UNCHECKED_CAST")
+                    val visionResults = msg.metadata["visionAnalysis"] as? List<String>
+                    if (!visionResults.isNullOrEmpty()) {
+                        sb.appendLine("  [图片分析结果: ${visionResults.joinToString("; ") { it.take(500) }}]")
+                    }
+                }
             }
+            sb.appendLine()
+        }
+
+        // 注入用户附带的图片文件路径，引导 Planner 使用 analyzeImage 工具
+        if (imageFilePaths.isNotEmpty()) {
+            sb.appendLine("## 用户附带的图片")
+            sb.appendLine("用户发送了 ${imageFilePaths.size} 张图片，文件路径如下：")
+            imageFilePaths.forEachIndexed { index, path ->
+                sb.appendLine("${index + 1}. $path")
+            }
+            sb.appendLine("请使用 analyzeImage 工具分析这些图片内容后再回答用户问题。")
             sb.appendLine()
         }
 

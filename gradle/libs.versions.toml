@@ -26,6 +26,7 @@ okhttp = "4.12.0"
 retrofit = "2.9.0"
 work = "2.9.0"
 playServicesLocation = "21.3.0"
+markwon = "4.6.2"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -109,6 +110,14 @@ retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", ver
 # Java-WebSocket (for realtime voice)
 java-websocket = { group = "org.java-websocket", name = "Java-WebSocket", version = "1.5.3" }
 
+# Markwon (Markdown rendering for TextView, + LaTeX/tables/strikethrough)
+markwon-core = { group = "io.noties.markwon", name = "core", version.ref = "markwon" }
+markwon-ext-latex = { group = "io.noties.markwon", name = "ext-latex", version.ref = "markwon" }
+markwon-ext-tables = { group = "io.noties.markwon", name = "ext-tables", version.ref = "markwon" }
+markwon-ext-strikethrough = { group = "io.noties.markwon", name = "ext-strikethrough", version.ref = "markwon" }
+markwon-linkify = { group = "io.noties.markwon", name = "linkify", version.ref = "markwon" }
+markwon-inline-parser = { group = "io.noties.markwon", name = "inline-parser", version.ref = "markwon" }
+
 # Security
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 
@@ -133,3 +142,4 @@ coroutines = ["kotlinx-coroutines-core", "kotlinx-coroutines-android"]
 lifecycle = ["androidx-lifecycle-runtime-ktx", "androidx-lifecycle-viewmodel-ktx", "androidx-lifecycle-viewmodel-compose", "androidx-lifecycle-process"]
 compose = ["androidx-ui", "androidx-ui-graphics", "androidx-ui-tooling-preview", "androidx-material3", "androidx-material-icons-extended"]
 compose-debug = ["androidx-ui-tooling", "androidx-ui-test-manifest"]
+markwon = ["markwon-core", "markwon-ext-latex", "markwon-ext-tables", "markwon-ext-strikethrough", "markwon-linkify", "markwon-inline-parser"]

@@ -47,8 +47,8 @@ class BudgetController(
     companion object {
         private const val TAG = "BudgetController"
 
-        /** 默认 Token 预算 */
-        const val DEFAULT_TOKEN_BUDGET = 10000
+        /** 默认 Token 预算（100K，匹配主流 LLM 上下文窗口） */
+        const val DEFAULT_TOKEN_BUDGET = 100_000
 
         /** 默认超时时间（毫秒） */
         const val DEFAULT_TIMEOUT_MS = 60_000L  // 60 秒
@@ -157,7 +157,6 @@ class BudgetController(
     fun shouldTerminate(context: SubAgentContext): TerminationReason? {
         return when {
             checkMaxIterations(context) -> TerminationReason.MAX_ITERATIONS
-            checkBudget(context) == BudgetStatus.EXHAUSTED -> TerminationReason.BUDGET_EXHAUSTED
             checkTimeout(context) -> TerminationReason.TIMEOUT
             else -> null
         }
@@ -253,10 +252,10 @@ class BudgetController(
             errors.add("maxSteps 过大，建议不超过 100，当前值: ${task.maxSteps}")
         }
 
-        if (task.maxTokens <= 0) {
-            errors.add("maxTokens 必须大于 0，当前值: ${task.maxTokens}")
-        } else if (task.maxTokens > 100000) {
-            errors.add("maxTokens 过大，建议不超过 100000，当前值: ${task.maxTokens}")
+        if (task.contextBudget <= 0) {
+            errors.add("contextBudget 必须大于 0，当前值: ${task.contextBudget}")
+        } else if (task.contextBudget > 500_000) {
+            errors.add("contextBudget 过大，建议不超过 500000，当前值: ${task.contextBudget}")
         }
 
         return if (errors.isEmpty()) {
@@ -364,7 +363,7 @@ class BudgetControllerBuilder {
      */
     fun fromTask(task: SubAgentTask): BudgetControllerBuilder {
         return apply {
-            tokenBudget = task.maxTokens
+            tokenBudget = task.contextBudget
             maxIterations = task.maxSteps
         }
     }

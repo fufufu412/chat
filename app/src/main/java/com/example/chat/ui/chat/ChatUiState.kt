@@ -115,7 +115,13 @@ data class ChatUiMessage(
     val mcpAppUri: String? = null,       // UI 资源 URI (ui://xxx)
     val mcpAppServerId: String? = null,  // MCP Server ID
     val mcpAppToolName: String? = null,  // MCP 服务名称（用于显示）
-    val mcpAppTtlExpiresAt: Long = 0L    // TTL 过期时间戳（类似 Redis TTL，点击重新加载时续期）
+    val mcpAppTtlExpiresAt: Long = 0L,    // TTL 过期时间戳（类似 Redis TTL，点击重新加载时续期）
+
+    // 文件消息信息
+    val filePath: String? = null,
+    val fileName: String? = null,
+    val fileType: String? = null,
+    val fileSize: Long = 0L
 )
 
 /**

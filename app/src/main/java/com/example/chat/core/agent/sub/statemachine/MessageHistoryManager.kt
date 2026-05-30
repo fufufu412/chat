@@ -51,8 +51,8 @@ class MessageHistoryManager(
     companion object {
         private const val TAG = "MessageHistoryManager"
 
-        /** 默认 Token 预算（约 8K tokens） */
-        const val DEFAULT_TOKEN_BUDGET = 8000
+        /** 默认 Token 预算（100K tokens，匹配主流 LLM 上下文窗口能力） */
+        const val DEFAULT_TOKEN_BUDGET = 100_000
 
         /** 默认保留最近 3 轮 */
         const val DEFAULT_KEEP_RECENT_ROUNDS = 3
@@ -68,6 +68,14 @@ class MessageHistoryManager(
 
         /** 每条消息的平均 token 数（用于估算） */
         const val AVG_TOKENS_PER_MESSAGE = 150
+
+        /** 临时快照类工具：新结果会使旧结果过期（节省 token） */
+        private val EPHEMERAL_SNAPSHOT_TOOLS = setOf(
+            "getUITree", "captureScreen", "analyzeImage"
+        )
+
+        /** 过期快照的占位文本 */
+        private const val EXPIRED_SNAPSHOT_PLACEHOLDER = "[此快照已被更新的快照替代，请参考最近一次结果]"
     }
 
     /** 消息列表（包含 system, user, assistant, tool） */
@@ -171,6 +179,57 @@ class MessageHistoryManager(
             hasSummary = hasSummary,
             compressionCount = if (lastCompressedCount > 0) 1 else 0
         )
+    }
+
+    /**
+     * 使同类快照工具的旧结果过期（时间衰减策略）
+     *
+     * 当新的 getUITree/captureScreen/analyzeImage 结果进入消息历史时，
+     * 将之前同名工具的 tool response 内容替换为占位符，避免过期快照占用 token。
+     * 参考 HistPrune-GUI 的时间衰减思路：只保留最新快照完整内容。
+     *
+     * @param toolName 刚执行完的工具名
+     */
+    fun invalidateOlderSnapshots(toolName: String) {
+        if (toolName !in EPHEMERAL_SNAPSHOT_TOOLS) return
+
+        // 找到最后一条该工具的 tool response（刚添加的）
+        val lastIndex = messages.indexOfLast { msg ->
+            msg.role == "tool" && findToolNameForResponse(msg) == toolName
+        }
+        if (lastIndex < 0) return
+
+        // 将更早的同名工具 response 替换为占位符
+        var invalidated = 0
+        for (i in 0 until lastIndex) {
+            val msg = messages[i]
+            if (msg.role == "tool" && findToolNameForResponse(msg) == toolName
+                && msg.content != EXPIRED_SNAPSHOT_PLACEHOLDER) {
+                messages[i] = msg.copy(content = EXPIRED_SNAPSHOT_PLACEHOLDER)
+                invalidated++
+            }
+        }
+
+        if (invalidated > 0) {
+            recalculateTokens()
+            Log.i(TAG, "快照去重: $toolName 过期了 $invalidated 条旧结果，节省 token")
+        }
+    }
+
+    /**
+     * 根据 tool response 的 toolCallId 反查对应的工具名
+     */
+    private fun findToolNameForResponse(toolMsg: APIMessage): String? {
+        val callId = toolMsg.toolCallId ?: return null
+        // 向前搜索最近的 assistant 消息，找到匹配的 tool_call
+        for (i in messages.indices.reversed()) {
+            val msg = messages[i]
+            if (msg.role == "assistant" && msg.toolCalls != null) {
+                val matched = msg.toolCalls.find { it.id == callId }
+                if (matched != null) return matched.function.name
+            }
+        }
+        return null
     }
 
     /**

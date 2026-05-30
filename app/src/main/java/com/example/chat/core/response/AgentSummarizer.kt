@@ -114,12 +114,15 @@ class AgentSummarizer @Inject constructor(
             appendLine()
             appendLine("注意：")
             appendLine("- 下面的内容是你要回复给用户的答案，不是用户说的话")
+            appendLine("- 这是已经得出的最终答案，请直接表达出来；不要质疑、反问、纠错或评论内容本身的对错与完整性")
+            appendLine("- 即使内容看起来不完整或有疑点，也要把已有信息完整传达给用户，不要因此拒绝表达或只输出反问")
             appendLine("- 你需要用你的角色人格和说话风格来表达这些内容")
             appendLine("- 信息必须准确，不要编造工具或 Agent 未返回的内容")
             appendLine("- 必须完整保留所有关键数据和查询结果，不得为了口语化省略事实")
+            appendLine("- 对公式、代码、列表、数据、步骤等结构化内容，必须原样保留其结构与数值，只在外层包装符合角色的语气，不得改写、简化或省略")
             appendLine("- 回复要像真实会话，不要生硬复述工具日志")
             appendLine("- 当前情感和人格只影响表达方式，不得改变事实结论")
-            appendLine("- 严格遵守角色配置中的回复长度、语气词和 emoji 开关")
+            appendLine("- 严格遵守角色配置中的回复长度、语气词和 emoji 开关；但当内容包含结构化信息（公式/代码/数据）时，信息完整性优先于长度限制，长度限制只约束叙述性包装文字")
             if (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true) {
                 appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴和安全建议，避免调侃、冷淡或攻击性表达")
             }

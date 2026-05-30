@@ -57,8 +57,9 @@
     {
       "name": "reactResult",
       "type": "STRING",
-      "required": true,
-      "description": "Agent 执行的最终结果"
+      "required": false,
+      "defaultValue": "",
+      "description": "Agent 执行的最终结果（已移至 user prompt，此处保留兼容）"
     },
     {
       "name": "conversationContext",

@@ -9,6 +9,8 @@ import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.sub.model.DAGIterationRecord
 import com.example.chat.core.agent.sub.model.SubAgentAction
 import com.example.chat.core.agent.sub.model.ToolCallNode
+import com.example.chat.core.agent.sub.statemachine.MessageHistoryManager
+import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.sub.model.ToolNodeOutput
 import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
 import com.example.chat.core.agent.sub.protocol.SubAgentFinishTool
@@ -52,16 +54,6 @@ class SubAgent(
 ) {
     companion object {
         private const val TAG = "SubAgent"
-        /** 保留最近 N 轮完整交互（每轮 = assistant + tool） */
-        private const val KEEP_RECENT_ITERATIONS = 2
-        /** 早期工具结果截断长度 */
-        private const val TRUNCATED_RESULT_LENGTH = 200
-        /** 压缩后的历史摘要最大长度 */
-        private const val HISTORY_SUMMARY_MAX_LENGTH = 400
-        /** 触发压缩的消息阈值 */
-        private const val COMPRESS_THRESHOLD = 6  // 超过6条消息就开始压缩
-        /** 摘要消息的 name 标记，用于精确识别（避免字符串内容匹配误删） */
-        private const val HISTORY_SUMMARY_NAME = "history_summary"
         /** 简单 skill：通常 1-2 个工具调用即可完成，不需要 DAG/batch */
         private val SIMPLE_SKILL_IDS = setOf(
             "info_query_agent",
@@ -69,6 +61,12 @@ class SubAgent(
             "app_manage_agent",
             "image_generate_agent"
         )
+        /** 检查最近 N 步是否有进展 */
+        private const val PROGRESS_WINDOW = 3
+        /** 每次扩展的步数 */
+        private const val EXTENSION_STEPS = 3
+        /** 最大扩展次数 */
+        private const val MAX_EXTENSIONS = 2
     }
 
     /** 元工具注册表 */
@@ -86,25 +84,31 @@ class SubAgent(
         // 真实工具名集合（用于 decode 时区分元工具和真实工具）
         val realToolNames = tools.map { it.function.name }.toSet()
 
-        val maxIterations = task.maxSteps
+        var effectiveMaxIterations = task.maxSteps
         val history = mutableListOf<DAGIterationRecord>()
         val reActSteps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var totalTokens = 0
+        var extensionCount = 0
+        var finished = false
 
-        // 构建初始多轮消息
+        // 构建初始多轮消息（使用 MessageHistoryManager 自动压缩）
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
-        val messages = mutableListOf<Any>(
-            APIMessage(role = "system", content = systemPrompt),
-            APIMessage(role = "user", content = "执行任务。")
+        val messageHistory = MessageHistoryManager(
+            tokenBudget = task.contextBudget,
+            keepRecentRounds = 3
         )
+        messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)
+        messageHistory.addMessage(APIMessage(role = "user", content = "执行任务。"), autoCompress = false)
 
-        for (iteration in 1..maxIterations) {
+        var iteration = 0
+        while (iteration < effectiveMaxIterations) {
+            iteration++
             ensureActive()
 
             // 1. LLM 调用（底层 DefaultLLMConnector 已有超时重试，此处不叠加，避免阻塞放大）
             val callerTag = "subagent:${task.skillId ?: "general"}"
-            val llmResult = llmCaller.callWithMessages(messages, toolDefs, task.maxTokens, callerTag)
+            val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag)
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败，迭代 $iteration")
                 break
@@ -119,6 +123,7 @@ class SubAgent(
             when (action) {
                 is SubAgentAction.Finish -> {
                     Log.d(TAG, "任务完成: ${action.answer.take(100)}")
+                    finished = true
                     return@withContext SubAgentResult(
                         summary = action.answer,
                         output = aggregateStructuredOutput(history),
@@ -126,7 +131,8 @@ class SubAgent(
                         steps = reActSteps,
                         tokensUsed = totalTokens,
                         success = true,
-                        agentIndex = agentIndex
+                        agentIndex = agentIndex,
+                        termination = SubAgentTermination.SUCCEEDED
                     )
                 }
 
@@ -135,7 +141,7 @@ class SubAgent(
 
                     // 追加 assistant 消息（带 tool_calls）
                     val callId = "call_${UUID.randomUUID().toString().take(8)}"
-                    messages.add(APIMessage(
+                    messageHistory.addMessage(APIMessage(
                         role = "assistant",
                         content = llmResult.content,
                         toolCalls = listOf(ToolCall(
@@ -167,11 +173,14 @@ class SubAgent(
                     ))
 
                     // 追加 tool response 消息
-                    messages.add(APIMessage(
+                    messageHistory.addMessage(APIMessage(
                         role = "tool",
                         content = resultText,
                         toolCallId = callId
                     ))
+
+                    // 快照去重：新 UI 树/截图使旧的过期，节省上下文 token
+                    messageHistory.invalidateOlderSnapshots(action.tool)
 
                     val nodeOutput = ToolNodeOutput(
                         nodeId = "single",
@@ -193,9 +202,6 @@ class SubAgent(
                         observation = resultText,
                         durationMs = 0
                     ))
-
-                    // 消息压缩：防止 token 爆炸
-                    compressMessagesIfNeeded(messages, iteration)
                 }
 
                 is SubAgentAction.ExecuteDAG -> {
@@ -204,7 +210,7 @@ class SubAgent(
                     // 追加 assistant 消息（带 execute_tools 的 tool_call）
                     val callId = "call_${UUID.randomUUID().toString().take(8)}"
                     val originalToolCalls = llmResult.toolCalls
-                    messages.add(APIMessage(
+                    messageHistory.addMessage(APIMessage(
                         role = "assistant",
                         content = llmResult.content,
                         toolCalls = originalToolCalls ?: listOf(ToolCall(
@@ -240,7 +246,7 @@ class SubAgent(
                     // 追加 tool response 消息（汇总 DAG 结果）
                     val dagSummary = buildDAGResultSummary(action.nodes, dagResult.nodeOutputs)
                     val responseCallId = originalToolCalls?.firstOrNull()?.id ?: callId
-                    messages.add(APIMessage(
+                    messageHistory.addMessage(APIMessage(
                         role = "tool",
                         content = dagSummary,
                         toolCallId = responseCallId
@@ -275,7 +281,7 @@ class SubAgent(
                                 )
                             }
                             // 注入审阅反馈作为 user 消息
-                            messages.add(APIMessage(
+                            messageHistory.addMessage(APIMessage(
                                 role = "user",
                                 content = "审阅反馈: ${verdict.reason}\n请调整策略重试。"
                             ))
@@ -290,22 +296,46 @@ class SubAgent(
                             }
                         }
                     }
+                }
+            }
 
-                    // 消息压缩：防止 token 爆炸
-                    compressMessagesIfNeeded(messages, iteration)
+            // 检查是否达到迭代上限，尝试扩展
+            if (iteration >= effectiveMaxIterations && !finished) {
+                if (extensionCount < MAX_EXTENSIONS && hasRecentProgress(reActSteps)) {
+                    extensionCount++
+                    effectiveMaxIterations += EXTENSION_STEPS
+                    Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
                 }
             }
         }
 
-        Log.w(TAG, "SubAgent 超过最大迭代数 $maxIterations")
+        Log.w(TAG, "SubAgent 超过最大迭代数 $effectiveMaxIterations")
+        val termination = if (hasRecentProgress(reActSteps)) SubAgentTermination.NEEDS_MORE_STEPS
+                          else SubAgentTermination.STUCK
         SubAgentResult(
             summary = buildPartialSummary(history),
             toolCalls = allToolCalls,
             steps = reActSteps,
             tokensUsed = totalTokens,
             success = false,
-            agentIndex = agentIndex
+            agentIndex = agentIndex,
+            termination = termination
         )
+    }
+
+    /**
+     * 检查最近 PROGRESS_WINDOW 步是否有有效进展
+     */
+    private fun hasRecentProgress(reActSteps: List<ReActStep>): Boolean {
+        val recent = reActSteps.takeLast(PROGRESS_WINDOW)
+        if (recent.isEmpty()) return false
+
+        return recent.any { step ->
+            val obs = step.observation ?: ""
+            val isError = obs.startsWith("错误:") || obs.startsWith("错误：") ||
+                obs.contains("Error:") || obs.contains("error:")
+            !isError && obs.isNotBlank()
+        }
     }
 
     /**
@@ -462,113 +492,5 @@ class SubAgent(
             }
         }
         return sb.toString()
-    }
-
-    /**
-     * 消息压缩：防止 token 爆炸
-     *
-     * 策略：
-     * - 保留 system + user + 最近 N 轮完整交互
-     * - 早期消息压缩为摘要，替换为单条 user 消息
-     *
-     * @param messages 当前消息列表
-     * @param currentIteration 当前迭代号
-     */
-    private fun compressMessagesIfNeeded(messages: MutableList<Any>, currentIteration: Int) {
-        // 每轮迭代增加 2 条消息（assistant + tool）
-        // 超过阈值时开始压缩
-        if (messages.size <= COMPRESS_THRESHOLD) {
-            Log.d(TAG, "压缩检查: 迭代$currentIteration, 消息数=${messages.size} <= 阈值$COMPRESS_THRESHOLD，跳过")
-            return
-        }
-
-        // 保留最近 N 轮（每轮 2 条）+ system + user + 可能的摘要
-        val keepRecentCount = KEEP_RECENT_ITERATIONS * 2
-
-        // 找到压缩的起始位置：跳过 system, user, 和已有的摘要
-        var compressStart = 2
-        // 检查是否有旧的摘要消息（通过 name 字段精确识别）
-        while (compressStart < messages.size) {
-            val msg = messages.getOrNull(compressStart)
-            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) {
-                compressStart++
-            } else {
-                break
-            }
-        }
-
-        // 压缩结束位置：保留最近 N 轮
-        val compressEnd = messages.size - keepRecentCount
-
-        // 确保有足够的内容需要压缩（至少 2 条，即一轮）
-        if (compressEnd - compressStart < 2) {
-            Log.d(TAG, "压缩范围太小: compressEnd=$compressEnd, compressStart=$compressStart, 跳过")
-            return
-        }
-
-        Log.i(TAG, "消息压缩: 迭代$currentIteration, 消息数=${messages.size}, 压缩范围=$compressStart..$compressEnd")
-
-        // 提取早期消息，生成摘要
-        val earlyMessages = messages.subList(compressStart, compressEnd).toList()
-        val summary = buildEarlyHistorySummary(earlyMessages)
-
-        // 移除早期消息（从后往前移除，避免索引变化）
-        for (i in compressEnd - 1 downTo compressStart) {
-            messages.removeAt(i)
-        }
-
-        // 移除旧的摘要消息（通过 name 字段精确识别）
-        var insertPos = 2
-        while (insertPos < messages.size) {
-            val msg = messages.getOrNull(insertPos)
-            if (msg is APIMessage && msg.name == HISTORY_SUMMARY_NAME) {
-                messages.removeAt(insertPos)
-            } else {
-                break
-            }
-        }
-
-        // 在 user 之后插入摘要（带 name 标记便于后续精确识别）
-        messages.add(2, APIMessage(
-            role = "user",
-            content = "## 早期执行摘要\n$summary\n\n请继续执行任务。",
-            name = HISTORY_SUMMARY_NAME
-        ))
-
-        Log.i(TAG, "消息压缩完成: 压缩后${messages.size}条")
-    }
-
-    /**
-     * 从早期消息构建摘要
-     */
-    private fun buildEarlyHistorySummary(earlyMessages: List<Any>): String {
-        val sb = StringBuilder()
-        var iterationNum = 0
-        var pendingTool: String? = null
-        var pendingArgs: String? = null
-
-        for (msg in earlyMessages) {
-            when {
-                msg is APIMessage && msg.role == "assistant" && msg.toolCalls?.isNotEmpty() == true -> {
-                    iterationNum++
-                    pendingTool = msg.toolCalls.first().function.name
-                    pendingArgs = msg.toolCalls.first().function.arguments.take(80)
-                }
-                msg is APIMessage && msg.role == "tool" && pendingTool != null -> {
-                    val content = msg.content ?: ""
-                    val isError = content.startsWith("错误") || content.startsWith("错误：")
-                    val status = if (isError) "失败" else "成功"
-                    val resultPreview = content.take(TRUNCATED_RESULT_LENGTH)
-                    sb.append("$iterationNum. $pendingTool($pendingArgs) → $status: $resultPreview\n")
-                    pendingTool = null
-                    pendingArgs = null
-                }
-                msg is APIMessage && msg.role == "user" && msg.content?.contains("审阅反馈") == true -> {
-                    sb.append("   反馈: ${msg.content?.take(100)}\n")
-                }
-            }
-        }
-
-        return sb.toString().take(HISTORY_SUMMARY_MAX_LENGTH)
     }
 }

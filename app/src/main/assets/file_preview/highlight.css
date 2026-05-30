@@ -1,0 +1,28 @@
+/* 莫兰迪风格代码高亮主题 */
+.hljs {
+    background: #F5F2EF;
+    color: #4A4A4A;
+    padding: 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.6;
+}
+.hljs-keyword { color: #A49AC4; font-weight: 500; }
+.hljs-string { color: #9AB09A; }
+.hljs-number { color: #C4A69A; }
+.hljs-comment { color: #B0B0B0; font-style: italic; }
+.hljs-function { color: #9AA4C4; }
+.hljs-title { color: #9AB4B8; }
+.hljs-params { color: #B8B09A; }
+.hljs-built_in { color: #A49AC4; }
+.hljs-literal { color: #C4A69A; }
+.hljs-type { color: #9AB4B8; }
+.hljs-attr { color: #B0A49A; }
+.hljs-selector-tag { color: #A49AC4; }
+.hljs-selector-class { color: #9AB09A; }
+.hljs-selector-id { color: #C4A69A; }
+.hljs-meta { color: #B8B09A; }
+.hljs-tag { color: #A49AC4; }
+.hljs-name { color: #9AA4C4; }
+.hljs-attribute { color: #9AB09A; }

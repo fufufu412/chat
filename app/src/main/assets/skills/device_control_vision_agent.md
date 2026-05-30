@@ -6,7 +6,7 @@ priority: 10
 appendable: true
 triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
 capabilitySummary: 设备操控专家（视觉模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage_agent
-toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand, askUser]
+toolNames: [launchApp, searchApp, captureScreen, analyzeImage, tap, longPress, swipe, inputText, keyEvent, startActivity, executeCommand, askUser]
 ---
 # 设备操控 Agent 工作指南（视觉模式）
 
@@ -19,7 +19,7 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPre
 ### 执行步骤
 1. **理解意图**：明确要打开什么应用、搜索什么内容、点击哪个按钮
 2. **确认包名**：如果不确定应用包名，先用 `searchApp("应用名")` 搜索获取正确包名
-3. **感知屏幕**：调用 `captureScreen` 截图，再用 `analyzeScreenshot` 分析
+3. **感知屏幕**：调用 `captureScreen` 截图，再用 `analyzeImage` 分析
 3. **定位目标**：从视觉分析结果中找到目标元素的坐标
 4. **执行操作**：根据坐标调用 `tap`/`swipe`/`inputText`/`keyEvent`
 5. **验证结果**：再次截图+分析确认操作是否生效
@@ -60,7 +60,7 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPre
 
 每次感知固定两步：
 1. 调用 `captureScreen(quality=60)` 获取截图路径
-2. 调用 `analyzeScreenshot(imagePath, question)` 通过视觉模型分析图片
+2. 调用 `analyzeImage(imagePath, question)` 通过视觉模型分析图片
 
 ### question 编写技巧
 
@@ -77,19 +77,19 @@ toolNames: [launchApp, searchApp, captureScreen, analyzeScreenshot, tap, longPre
 ## 常见场景
 
 ### 打开应用并搜索
-`launchApp` → `captureScreen` → `analyzeScreenshot`(检查弹窗) → 关闭弹窗(如有) → `captureScreen` → `analyzeScreenshot`(找搜索入口) → `tap`(搜索入口) → `captureScreen` → `analyzeScreenshot`(确认进入搜索页) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)` → `captureScreen` → `analyzeScreenshot`(验证结果)
+`launchApp` → `captureScreen` → `analyzeImage`(检查弹窗) → 关闭弹窗(如有) → `captureScreen` → `analyzeImage`(找搜索入口) → `tap`(搜索入口) → `captureScreen` → `analyzeImage`(确认进入搜索页) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)` → `captureScreen` → `analyzeImage`(验证结果)
 
 ### 打开应用并播放内容
-`launchApp` → `captureScreen` → `analyzeScreenshot`(找搜索入口) → `tap`(搜索入口) → `captureScreen` → `analyzeScreenshot`(找输入框) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)` → `captureScreen` → `analyzeScreenshot`(找目标内容) → `tap`(播放按钮) → `captureScreen` → `analyzeScreenshot`(验证播放状态)
+`launchApp` → `captureScreen` → `analyzeImage`(找搜索入口) → `tap`(搜索入口) → `captureScreen` → `analyzeImage`(找输入框) → `tap`(输入框) → `inputText`(搜索词) → `keyEvent(66)` → `captureScreen` → `analyzeImage`(找目标内容) → `tap`(播放按钮) → `captureScreen` → `analyzeImage`(验证播放状态)
 
 ### 导航到指定页面
-`captureScreen` → `analyzeScreenshot`(找目标入口) → `tap` → `captureScreen` → `analyzeScreenshot`(验证) → 重复直到到达
+`captureScreen` → `analyzeImage`(找目标入口) → `tap` → `captureScreen` → `analyzeImage`(验证) → 重复直到到达
 
 ### 填写表单
-`captureScreen` → `analyzeScreenshot`(找输入框) → `tap`(输入框) → `inputText`(内容) → `tap`(下一个输入框) → `inputText`(内容) → `tap`(提交按钮) → `captureScreen` → `analyzeScreenshot`(验证)
+`captureScreen` → `analyzeImage`(找输入框) → `tap`(输入框) → `inputText`(内容) → `tap`(下一个输入框) → `inputText`(内容) → `tap`(提交按钮) → `captureScreen` → `analyzeImage`(验证)
 
 ### 滑动浏览
-`captureScreen` → `analyzeScreenshot`(分析当前页面) → `swipe`(向上/向下滑) → `captureScreen` → `analyzeScreenshot`(查看新内容) → 重复直到找到目标
+`captureScreen` → `analyzeImage`(分析当前页面) → `swipe`(向上/向下滑) → `captureScreen` → `analyzeImage`(查看新内容) → 重复直到找到目标
 
 ## 安全约束
 

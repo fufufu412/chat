@@ -70,7 +70,7 @@ class AccessibilityTool(private val context: Context) {
                 return@withContext formatted
             }
 
-            return@withContext "错误: 无障碍服务未启用或 UI 树为空，请使用 analyzeScreenshot 进行视觉分析"
+            return@withContext "错误: 无障碍服务未启用或 UI 树为空，请使用 analyzeImage 进行视觉分析"
 
         } catch (e: Exception) {
             Log.e(TAG, "获取 UI 树失败", e)

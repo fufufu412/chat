@@ -11,12 +11,14 @@ import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.gateway.GatewayResult
 import com.example.chat.core.agent.protocol.ProtocolRegistry
 import com.example.chat.core.agent.protocol.markdown.MarkdownV1Protocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
 import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.McpSkillGenerator
+import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
@@ -250,16 +252,27 @@ class OrchestratorAgent @Inject constructor(
                 steps.add(step)
                 scratchpad.add(step)
 
-                // 执行失败时：尝试重新规划
+                // 执行失败时：区分"卡住"和"需要更多步骤"
                 if (!execution.success && replanCount < maxReplans) {
-                    replanCount++
-                    Log.w(FLOW_TAG, "══════ REPLAN #$replanCount/$maxReplans ══════")
-                    val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
-                    plan = planner.planBatch(input, config, replanContext, planningProtocol)
-                    plannerTokens += plan.tokensUsed
-                    Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
-                    planStepCursor = 0
-                    continue
+                    // NEEDS_MORE_STEPS 不算失败，不 replan
+                    val isRealFailure = execution.gatewayResult?.let { gr ->
+                        (gr as? GatewayResult.Success)?.rawSubAgentResults?.any {
+                            it.termination == SubAgentTermination.STUCK ||
+                            it.termination == SubAgentTermination.FAILED
+                        } ?: true
+                    } ?: true
+
+                    if (isRealFailure) {
+                        replanCount++
+                        Log.w(FLOW_TAG, "══════ REPLAN #$replanCount/$maxReplans ══════")
+                        val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
+                        plan = planner.planBatch(input, config, replanContext, planningProtocol)
+                        plannerTokens += plan.tokensUsed
+                        Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
+                        planStepCursor = 0
+                        continue
+                    }
+                    // else: NEEDS_MORE_STEPS，正常推进
                 }
 
                 planStepCursor++

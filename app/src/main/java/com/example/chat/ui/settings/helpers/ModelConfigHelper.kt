@@ -39,6 +39,11 @@ class ModelConfigHelper(
     private var imageGenBaseUrl: String = ""
     private var imageGenModelId: String = ""
 
+    // 视觉模型配置
+    private var visionProvider: String = "qwen"
+    private var visionBaseUrl: String = ""
+    private var visionModelId: String = ""
+
     /**
      * 加载所有模型配置设置
      */
@@ -47,6 +52,7 @@ class ModelConfigHelper(
         loadEmotionSettings()
         loadItinerarySettings()
         loadImageGenerationSettings()
+        loadVisionSettings()
     }
 
     /**
@@ -183,6 +189,31 @@ class ModelConfigHelper(
         }
     }
 
+    /**
+     * 显示视觉模型配置弹窗
+     */
+    fun showVisionLLMConfigDialog() {
+        val providers = LLMProviderFactory.supportedProviders()
+
+        ModernDialogHelper.showProviderDialog(
+            context = activity,
+            title = "选择视觉模型提供商",
+            providers = providers
+        ) { selected ->
+            visionProvider = selected.id
+            val savedConfig = secureStorage.getVisionModelConfig()
+            if (savedConfig != null && savedConfig.provider == selected.id) {
+                visionBaseUrl = savedConfig.baseUrl
+                visionModelId = savedConfig.modelId
+            } else {
+                visionBaseUrl = selected.defaultBaseUrl
+                visionModelId = getDefaultModelId(selected.id)
+            }
+
+            showVisionModelConfigDialog()
+        }
+    }
+
     // ==================== 私有方法 ====================
 
     private fun loadMainModelSettings() {
@@ -223,6 +254,21 @@ class ModelConfigHelper(
         }
     }
 
+    private fun loadVisionSettings() {
+        val config = secureStorage.getVisionModelConfig()
+        if (config != null) {
+            visionProvider = config.provider
+            visionBaseUrl = config.baseUrl
+            visionModelId = config.modelId
+            binding.textVisionProvider.text = "${config.modelId} @ ${config.provider}"
+        } else {
+            visionProvider = "qwen"
+            visionBaseUrl = getDefaultBaseUrl(visionProvider)
+            visionModelId = getDefaultModelId(visionProvider)
+            binding.textVisionProvider.text = "未配置"
+        }
+    }
+
     private fun loadImageGenerationSettings() {
         val config = secureStorage.getImageGenModelConfig()
         if (config != null) {
@@ -256,6 +302,27 @@ class ModelConfigHelper(
 
             binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
             showToast("情感识别模型配置已保存")
+        }
+    }
+
+    private fun showVisionModelConfigDialog() {
+        val existingApiKey = secureStorage.getModelApiKey(visionProvider)
+            ?: secureStorage.getApiKey()
+
+        ModernDialogHelper.showModelConfigDialog(
+            context = activity,
+            title = "视觉模型配置",
+            baseUrl = visionBaseUrl,
+            modelId = visionModelId,
+            apiKey = existingApiKey ?: ""
+        ) { newBaseUrl, newModelId, newApiKey ->
+            secureStorage.storeVisionModelConfig(visionProvider, newApiKey, newBaseUrl, newModelId)
+
+            visionBaseUrl = newBaseUrl
+            visionModelId = newModelId
+
+            binding.textVisionProvider.text = "$newModelId @ $visionProvider"
+            showToast("视觉模型配置已保存")
         }
     }
 

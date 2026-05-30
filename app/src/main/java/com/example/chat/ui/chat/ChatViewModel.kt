@@ -432,6 +432,23 @@ class ChatViewModel @Inject constructor(
                     orchestrator.saveMessage(imageMessage, sessionId)
                 }
             }
+
+            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
+                val fileMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = com.example.chat.core.memory.Sender.BOT,
+                    type = "FILE",
+                    content = fileName,
+                    timestamp = System.currentTimeMillis(),
+                    filePath = filePath,
+                    fileName = fileName,
+                    fileType = fileType,
+                    fileSize = fileSize
+                )
+                viewModelScope.launch {
+                    orchestrator.saveMessage(fileMessage, sessionId)
+                }
+            }
         }
 
         // 获取当前状态用于后台处理

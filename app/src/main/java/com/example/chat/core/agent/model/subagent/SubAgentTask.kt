@@ -8,6 +8,8 @@ data class SubAgentTask(
     val skillId: String? = null,
     /** 会话 ID，用于熔断器等按会话隔离的状态 */
     val sessionId: String,
-    /** LLM 每次调用的最大输出 token 数，按 skill 复杂度分级 */
-    val maxTokens: Int = 2000
+    /** 上下文窗口 Token 预算（消息历史累积上限，达到后触发压缩） */
+    val contextBudget: Int = 100_000,
+    /** 单次 LLM 调用最大输出 Token */
+    val maxOutputTokens: Int = 4096
 )

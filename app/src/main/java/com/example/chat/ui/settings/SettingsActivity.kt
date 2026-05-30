@@ -126,6 +126,7 @@ class SettingsActivity : AppCompatActivity() {
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
             textTokenOverflowAskStatus.text = if (preferencesStorage.tokenOverflowAskEnabled) "已开启" else "已关闭"
+            textLocalToolCount.text = "${com.example.chat.generated.GeneratedToolRegistry.displayInfo.size}个"
             updateUITreeBlacklistCount()
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
@@ -172,6 +173,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnConfigImageGen.setOnClickListener {
                 modelConfigHelper.showImageGenConfigDialog()
+            }
+
+            btnConfigVisionLLM.setOnClickListener {
+                modelConfigHelper.showVisionLLMConfigDialog()
             }
 
             // ==================== 开关设置（改为底部弹窗） ====================
@@ -320,6 +325,10 @@ class SettingsActivity : AppCompatActivity() {
                 )
             }
 
+            btnViewLocalTools.setOnClickListener {
+                showLocalToolsDialog()
+            }
+
             // ==================== 用户头像 ====================
             imageUserAvatar.setOnClickListener {
                 avatarPickerLauncher.launch("image/*")
@@ -362,5 +371,127 @@ class SettingsActivity : AppCompatActivity() {
         val builtInCount = com.example.chat.infra.cli.security.UITreeSecurityFilter.getBuiltInApps().size
         val userCount = preferencesStorage.uiTreeBlacklistApps.size
         binding.textUITreeBlacklistCount.text = "${builtInCount + userCount}个"
+    }
+
+    private fun showLocalToolsDialog() {
+        val registry = com.example.chat.generated.GeneratedToolRegistry
+
+        val toolDefs = try {
+            val json = org.json.JSONArray(registry.getToolDefinitionsJson())
+            val map = mutableMapOf<String, Pair<String, List<String>>>()
+            for (i in 0 until json.length()) {
+                val func = json.getJSONObject(i).getJSONObject("function")
+                val name = func.getString("name")
+                val desc = func.optString("description", "")
+                val params = func.optJSONObject("parameters")?.optJSONObject("properties")
+                val paramList = mutableListOf<String>()
+                if (params != null) {
+                    val keys = params.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val prop = params.getJSONObject(key)
+                        val type = prop.optString("type", "any")
+                        val paramDesc = prop.optString("description", "")
+                        paramList.add("$key($type): $paramDesc")
+                    }
+                }
+                map[name] = Pair(desc, paramList)
+            }
+            map
+        } catch (e: Exception) {
+            emptyMap()
+        }
+
+        data class LocalToolItem(
+            val methodName: String,
+            val title: String,
+            val category: String,
+            val description: String,
+            val params: List<String>,
+            val isFirstInCategory: Boolean
+        )
+
+        val grouped = registry.displayInfo.entries.groupBy { it.value.category }
+        val items = mutableListOf<LocalToolItem>()
+        for ((category, methods) in grouped) {
+            methods.forEachIndexed { index, (methodName, displayEntry) ->
+                val def = toolDefs[methodName]
+                items.add(LocalToolItem(
+                    methodName = methodName,
+                    title = displayEntry.title,
+                    category = category,
+                    description = def?.first ?: "",
+                    params = def?.second ?: emptyList(),
+                    isFirstInCategory = index == 0
+                ))
+            }
+        }
+
+        val dialog = android.app.Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            val view = layoutInflater.inflate(R.layout.dialog_modern_mcp_tools, null)
+            setContentView(view)
+
+            val displayMetrics = resources.displayMetrics
+            val dialogHeight = (displayMetrics.heightPixels * 0.6).toInt()
+            window?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                dialogHeight
+            )
+            window?.setGravity(android.view.Gravity.BOTTOM)
+            window?.setWindowAnimations(R.style.DialogSlideAnimation)
+
+            view.findViewById<android.widget.TextView>(R.id.textTitle).text =
+                "本地工具 (${registry.displayInfo.size})"
+            view.findViewById<android.widget.ImageView>(R.id.btnClose).setOnClickListener {
+                dismiss()
+            }
+
+            val recyclerView = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerTools)
+            recyclerView.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this@SettingsActivity)
+            val adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+                inner class VH(itemView: android.view.View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(itemView) {
+                    val textCategory: android.widget.TextView = itemView.findViewById(R.id.textCategory)
+                    val textToolName: android.widget.TextView = itemView.findViewById(R.id.textToolName)
+                    val textToolDescription: android.widget.TextView = itemView.findViewById(R.id.textToolDescription)
+                    val textToolParams: android.widget.TextView = itemView.findViewById(R.id.textToolParams)
+                }
+
+                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): androidx.recyclerview.widget.RecyclerView.ViewHolder {
+                    val v = android.view.LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_local_tool, parent, false)
+                    return VH(v)
+                }
+
+                override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, position: Int) {
+                    val h = holder as VH
+                    val item = items[position]
+                    if (item.isFirstInCategory) {
+                        h.textCategory.text = item.category
+                        h.textCategory.visibility = android.view.View.VISIBLE
+                    } else {
+                        h.textCategory.visibility = android.view.View.GONE
+                    }
+                    h.textToolName.text = "${item.methodName} — ${item.title}"
+                    if (item.description.isNotBlank()) {
+                        h.textToolDescription.text = item.description
+                        h.textToolDescription.visibility = android.view.View.VISIBLE
+                    } else {
+                        h.textToolDescription.visibility = android.view.View.GONE
+                    }
+                    if (item.params.isNotEmpty()) {
+                        h.textToolParams.text = item.params.joinToString("\n") { "· $it" }
+                        h.textToolParams.visibility = android.view.View.VISIBLE
+                    } else {
+                        h.textToolParams.visibility = android.view.View.GONE
+                    }
+                }
+
+                override fun getItemCount() = items.size
+            }
+            recyclerView.adapter = adapter
+
+            setCanceledOnTouchOutside(true)
+            show()
+        }
     }
 }

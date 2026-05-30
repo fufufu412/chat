@@ -17,9 +17,9 @@ import java.io.File
 
 /**
  * 视觉理解工具类
- * 通过视觉模型分析截图内容，使用 LLMConnector 抽象层支持多 provider
+ * 通过视觉模型分析图片内容，支持用户发送的图片和截图
  */
-@Tool(name = "VisionTool", category = "屏幕感知")
+@Tool(name = "VisionTool", category = "图片理解")
 class VisionTool(
     private val context: Context,
     private val preferencesStorage: PreferencesStorage,
@@ -33,20 +33,20 @@ class VisionTool(
     private val bboxPattern = Regex("<bbox>(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)</bbox>")
 
     /**
-     * 通过视觉模型分析截图内容
-     * 将截图发送给视觉模型进行分析，返回图片中的内容描述和元素坐标
+     * 通过视觉模型分析图片内容
+     * 将图片发送给视觉模型进行分析，返回图片中的内容描述
      *
-     * @param imagePath 图片文件路径（来自 captureScreen 的返回值）
+     * @param imagePath 图片文件路径（用户发送的图片路径或截图路径）
      * @param question 要询问关于图片的问题
      * @return 视觉分析结果
      */
-    @ToolMethod(title = "视觉分析截图", description = "使用视觉模型分析截图内容，回答关于图片的问题")
-    suspend fun analyzeScreenshot(
-        @ToolParam("imagePath", description = "截图文件路径，来自 captureScreen 的返回值") imagePath: String?,
+    @ToolMethod(title = "分析图片", description = "使用视觉模型分析图片内容，可直接传入图片文件路径进行分析，无需先截图")
+    suspend fun analyzeImage(
+        @ToolParam("imagePath", description = "图片文件路径，可以是用户发送的图片路径或截图路径") imagePath: String?,
         @ToolParam("question", description = "关于图片内容的问题") question: String?
     ): String = withContext(Dispatchers.IO) {
         try {
-            Log.i(TAG, "开始视觉分析截图: $imagePath")
+            Log.i(TAG, "开始视觉分析图片: $imagePath")
             Log.i(TAG, "问题: $question")
 
             if (question.isNullOrBlank()) {
@@ -72,7 +72,7 @@ class VisionTool(
 
         } catch (e: Exception) {
             Log.e(TAG, "视觉分析截图失败", e)
-            "错误: 视觉分析截图失败 - ${e.message}"
+            "错误: 视觉分析图片失败 - ${e.message}"
         }
     }
 
@@ -101,15 +101,31 @@ class VisionTool(
         val imageBase64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
         Log.i(TAG, "图片读取成功，Base64 长度: ${imageBase64.length}")
 
-        // 获取配置并创建 LLMConnector
-        val provider = preferencesStorage.currentProvider
-        val modelId = preferencesStorage.currentModelId ?: ""
-        val baseUrl = preferencesStorage.currentBaseUrl
+        // 获取配置并创建 LLMConnector（优先使用视觉模型配置）
+        val visionConfig = secureStorage.getVisionModelConfig()
+        val provider: String
+        val modelId: String
+        val baseUrl: String
+        var apiKey: String?
 
-        var apiKey = secureStorage.getModelApiKey(provider)
-        if (apiKey.isNullOrBlank()) {
-            apiKey = secureStorage.getApiKey()
+        if (visionConfig != null) {
+            Log.i(TAG, "使用视觉模型配置: ${visionConfig.modelId} @ ${visionConfig.provider}")
+            provider = visionConfig.provider
+            modelId = visionConfig.modelId
+            baseUrl = visionConfig.baseUrl
+            apiKey = visionConfig.apiKey
+                ?: secureStorage.getModelApiKey(visionConfig.provider)
+                ?: secureStorage.getApiKey()
+        } else {
+            provider = preferencesStorage.currentProvider
+            modelId = preferencesStorage.currentModelId ?: ""
+            baseUrl = preferencesStorage.currentBaseUrl ?: ""
+            apiKey = secureStorage.getModelApiKey(provider)
+            if (apiKey.isNullOrBlank()) {
+                apiKey = secureStorage.getApiKey()
+            }
         }
+
         if (apiKey.isNullOrBlank()) {
             return "错误: 未配置 API Key"
         }

@@ -12,6 +12,7 @@ import com.example.chat.databinding.ItemMessageImageGenLoadingBinding
 import com.example.chat.databinding.ItemMessageVoiceCallBinding
 import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.databinding.ItemMessageMcpAppBinding
+import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
@@ -32,7 +33,9 @@ class ChatMessageAdapter(
     private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,  // MCP Apps 渲染器
     private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,  // MCP Manager（用于缓存状态检查）
     private val onMCPAppReload: ((String, String, String) -> Unit)? = null,  // MCP App 重新加载回调 (serverId, uiUri, messageId)
-    private val onMCPAppTtlRenew: ((String) -> Unit)? = null  // MCP App TTL 续期回调 (messageId)
+    private val onMCPAppTtlRenew: ((String) -> Unit)? = null,  // MCP App TTL 续期回调 (messageId)
+    private val onFileClick: ((String, String, String) -> Unit)? = null,  // 文件点击回调 (filePath, fileName, fileType)
+    private val onFileLongPress: ((String, String, String) -> Unit)? = null  // 文件长按回调 (filePath, fileName, fileType)
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -116,6 +119,7 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_TTS_AUDIO = 6  // TTS 音频消息
         private const val VIEW_TYPE_TTS_AUDIO_LOADING = 7  // TTS 音频加载中
         private const val VIEW_TYPE_MCP_APP = 8  // MCP App 消息
+        private const val VIEW_TYPE_FILE = 9  // 文件消息
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -127,6 +131,7 @@ class ChatMessageAdapter(
             message.type == "TTS_AUDIO" -> VIEW_TYPE_TTS_AUDIO
             message.type == "TTS_AUDIO_LOADING" -> VIEW_TYPE_TTS_AUDIO_LOADING  // 加载中状态
             message.type == "MCP_APP" -> VIEW_TYPE_MCP_APP
+            message.type == "FILE" -> VIEW_TYPE_FILE
             message.sender == Sender.USER -> VIEW_TYPE_USER
             message.sender == Sender.BOT -> VIEW_TYPE_BOT
             message.sender == Sender.TYPING -> VIEW_TYPE_TYPING
@@ -201,6 +206,14 @@ class ChatMessageAdapter(
                 )
                 MCPAppMessageViewHolder(binding, onBotMessageDoubleClick)
             }
+            VIEW_TYPE_FILE -> {
+                val binding = ItemMessageFileBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+                FileMessageViewHolder(binding, onFileClick, onFileLongPress)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -224,6 +237,7 @@ class ChatMessageAdapter(
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
             is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer, mcpManager, onMCPAppReload, onMCPAppTtlRenew)
+            is FileMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
         }
     }
 
