@@ -80,9 +80,15 @@ $parsedContent
 
     /**
      * 解析文件内容。在 IO 线程调用。
-     * 占位：解析器在 Task 4-6 实现后恢复真实分发逻辑。
+     * @return 成功返回 ParsedFileContent；失败抛异常（由调用方捕获）
      */
     suspend fun parse(context: Context, uri: Uri, fileType: String): ParsedFileContent {
-        throw NotImplementedError("parsers wired in Task 4-6")
+        val t = fileType.lowercase()
+        return when {
+            t in TEXT_TYPES -> TextFileParser.parse(context, uri)
+            t in PDF_TYPES -> PdfFileParser.parse(context, uri)
+            t in OFFICE_TYPES -> OfficeFileParser.parse(context, uri, t)
+            else -> throw IllegalArgumentException("不支持解析的文件类型: $fileType")
+        }
     }
 }
