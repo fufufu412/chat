@@ -2,7 +2,9 @@
 
 **日期**: 2026-05-30
 **作者**: Claude
-**状态**: 待实现
+**状态**: 已实现
+
+> 实现说明：PDF 解析库由设计稿的 `org.apache.pdfbox:pdfbox:2.0.30` 改为 Android 兼容分支 `com.tom-roush:pdfbox-android:2.0.27.0`（原库依赖 java.awt，在 Android 运行时会崩溃）。用户侧文件气泡未新增独立布局，发送后气泡通过 `bubbleTextOverride` 显示 "[附件] 文件名"摘要，文件全文进入 LLM 上下文。
 
 ---
 
