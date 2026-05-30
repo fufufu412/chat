@@ -812,7 +812,7 @@ class ChatActivity : AppCompatActivity() {
             val llmText = filePreviewManager.buildLLMText(text)   // 用户文字 + 附件全文 → LLM
             val attachedFiles = filePreviewManager.files
                 .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
-                .map { AttachedFile(it.uri.toString(), it.fileName, it.fileType, it.fileSize) }
+                .map { AttachedFile(it.uri.path!!, it.fileName, it.fileType, it.fileSize) }
             viewModel.onEvent(
                 ChatUiEvent.SendMessageWithFiles(
                     text = text,
