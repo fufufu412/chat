@@ -65,7 +65,8 @@ class AgentGateway(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
-        enrichPrompt: (suspend (String) -> String)? = null
+        enrichPrompt: (suspend (String) -> String)? = null,
+        messageId: String? = null
     ): GatewayResult {
         // 1. 协议自动检测 + 解码
         val detected = ProtocolRegistry.autoDetect(llmOutput) ?: return fallbackParse(llmOutput)
@@ -93,7 +94,8 @@ class AgentGateway(
             parentStepIndex = parentStepIndex,
             callback = callback,
             toolExecutionCallback = toolExecutionCallback,
-            enrichPrompt = enrichPrompt
+            enrichPrompt = enrichPrompt,
+            messageId = messageId
         )
         val durationMs = System.currentTimeMillis() - startTime
 
@@ -127,7 +129,8 @@ class AgentGateway(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
-        enrichPrompt: (suspend (String) -> String)? = null
+        enrichPrompt: (suspend (String) -> String)? = null,
+        messageId: String? = null
     ): GatewayResult {
         observer.onRequestReceived(0, request.protocolVersion)
 
@@ -151,7 +154,8 @@ class AgentGateway(
             parentStepIndex = parentStepIndex,
             callback = callback,
             toolExecutionCallback = toolExecutionCallback,
-            enrichPrompt = enrichPrompt
+            enrichPrompt = enrichPrompt,
+            messageId = messageId
         )
         val durationMs = System.currentTimeMillis() - startTime
 

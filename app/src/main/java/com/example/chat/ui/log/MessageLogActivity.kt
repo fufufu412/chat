@@ -35,11 +35,6 @@ class MessageLogActivity : AppCompatActivity() {
     val currentLog: MessageLogEntity?
         get() = _logEntities.value.getOrNull(_currentLogIndex.value)
 
-    // 滑动检测相关
-    private var touchStartX = 0f
-    private var touchStartY = 0f
-    private val swipeThreshold = 100f
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -82,31 +77,15 @@ class MessageLogActivity : AppCompatActivity() {
                 else -> ""
             }
         }.attach()
-    }
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        when (event.action) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                touchStartX = event.x
-                touchStartY = event.y
-            }
-            android.view.MotionEvent.ACTION_UP -> {
-                val deltaX = event.x - touchStartX
-                val deltaY = event.y - touchStartY
-
-                // 确保是水平滑动（水平位移大于垂直位移）
-                if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > swipeThreshold) {
-                    if (deltaX > 0) {
-                        // 右滑 -> 上一条
-                        showPreviousLog()
-                    } else {
-                        // 左滑 -> 下一条
-                        showNextLog()
-                    }
-                }
-            }
+        // 设置前后导航按钮
+        binding.btnPrevious.setOnClickListener {
+            showPreviousLog()
         }
-        return super.dispatchTouchEvent(event)
+
+        binding.btnNext.setOnClickListener {
+            showNextLog()
+        }
     }
 
     private fun loadLog() {
@@ -144,7 +123,7 @@ class MessageLogActivity : AppCompatActivity() {
                 else -> "第${log.roundIndex}轮"
             }
             binding.textRoundInfo.text = roundInfo
-            binding.textRoundIndicator.text = "${currentIndex + 1}/$totalLogs"
+            binding.textRoundIndicator.text = "第 ${currentIndex + 1} 条，共 $totalLogs 条"
 
             // 如果有多条日志，显示导航栏
             if (totalLogs > 1) {

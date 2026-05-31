@@ -896,7 +896,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun updateUI(state: ChatUiState) {
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
-        if (!state.isInitialLoading && binding.loadingOverlay.visibility == View.VISIBLE) {
+        if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
             // 消息列表初始透明度为0，加载完成后淡入
             binding.recyclerMessages.alpha = 0f
             binding.recyclerMessages.animate()

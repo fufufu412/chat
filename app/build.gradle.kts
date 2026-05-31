@@ -70,7 +70,7 @@ dependencies {
     // Kotlin Standard Library
     implementation(kotlin("stdlib"))
 
-    // Annotations module (for @LogRound)
+    // Annotations module (for @Tool, @ToolMethod, @ToolParam)
     implementation(project(":annotations"))
     implementation(libs.play.services.location)
     ksp(project(":ksp-processor"))

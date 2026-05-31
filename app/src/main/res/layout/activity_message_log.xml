@@ -20,44 +20,76 @@
         app:titleTextAppearance="@style/ToolbarTitle"
         app:titleTextColor="@color/miku_primary" />
 
-    <!-- Round Info Header (compact, no buttons) -->
+    <!-- Round Info Header (美化版) -->
     <LinearLayout
         android:id="@+id/roundNavigationContainer"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
-        android:background="@color/miku_surface"
+        android:layout_height="wrap_content"
+        android:background="@drawable/gradient_subtle_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
         android:visibility="gone"
         tools:visibility="visible">
 
-        <TextView
-            android:id="@+id/textRoundInfo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/miku_primary"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            tools:text="图片生成" />
-
-        <TextView
-            android:id="@+id/textRoundIndicator"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:textColor="@color/miku_text_hint"
-            android:textSize="12sp"
-            tools:text="1/3" />
-
-        <TextView
+        <!-- 左侧轮次信息 -->
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:gravity="end"
-            android:text="← 滑动切换 →"
-            android:textColor="@color/miku_text_hint"
-            android:textSize="11sp" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/textRoundInfo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/miku_primary"
+                android:textSize="14sp"
+                tools:text="图片生成" />
+
+            <TextView
+                android:id="@+id/textRoundIndicator"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif"
+                android:textColor="@color/miku_text_secondary"
+                android:textSize="11sp"
+                tools:text="第 1 条，共 3 条" />
+
+        </LinearLayout>
+
+        <!-- 右侧导航按钮 -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageView
+                android:id="@+id/btnPrevious"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/chip_bg_subtle"
+                android:padding="6dp"
+                android:src="@drawable/ic_arrow_left"
+                android:contentDescription="上一条"
+                app:tint="@color/miku_primary" />
+
+            <ImageView
+                android:id="@+id/btnNext"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/chip_bg_subtle"
+                android:padding="6dp"
+                android:src="@drawable/ic_arrow_right"
+                android:contentDescription="下一条"
+                app:tint="@color/miku_primary" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

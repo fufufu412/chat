@@ -18,9 +18,8 @@ import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
-import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.response.Response
-import com.example.chat.core.response.AgentSummarizer
+import com.example.chat.core.response.RolePersonalizerResponse
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.response.ResponseToolCall
@@ -56,7 +55,7 @@ class ReActChatCoordinator @Inject constructor(
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
     private val orchestratorAgent: OrchestratorAgent,
-    private val agentSummarizer: AgentSummarizer
+    private val rolePersonalizerResponse: RolePersonalizerResponse
 ) : ChatCoordinator {
 
     companion object {
@@ -354,8 +353,8 @@ class ReActChatCoordinator @Inject constructor(
         }
 
         // 使用 AgentSummarizer 注入角色风格润色
-        val summarizedAnswer = agentSummarizer.summarize(
-            AgentSummarizer.SummaryContext(
+        val summarizedAnswer = rolePersonalizerResponse.summarize(
+            RolePersonalizerResponse.SummaryContext(
                 rawAnswer = rawAnswer,
                 role = role,
                 conversationContext = conversationContext,
@@ -630,7 +629,7 @@ class ReActChatCoordinator @Inject constructor(
                     }
 
                     if (response.text.isNotBlank()) {
-                        val sentences = splitIntoSentences(response.text)
+                        val sentences = SentenceSplitter.split(response.text)
                         Log.d(TAG, "Split response into ${sentences.size} sentences")
 
                         val textStartIndex = mcpAppMessages.size
@@ -1080,46 +1079,5 @@ class ReActChatCoordinator @Inject constructor(
         } else {
             ToolType.MCP
         }
-    }
-
-    /**
-     * 将文本按句子分割
-     * 仅对 。！？ 和省略号（…、...）进行分句
-     */
-    private fun splitIntoSentences(text: String): List<String> {
-        if (text.isBlank()) return emptyList()
-
-        val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？')
-        val chineseEllipsis = '…'
-        val sb = StringBuilder()
-        var i = 0
-
-        while (i < text.length) {
-            val char = text[i]
-
-            if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
-                sb.append("...")
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) sentences.add(sentence)
-                sb.clear()
-                i += 3
-                continue
-            }
-
-            sb.append(char)
-
-            if (char in singleDelimiters || char == chineseEllipsis) {
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) sentences.add(sentence)
-                sb.clear()
-            }
-            i++
-        }
-
-        val remaining = sb.toString().trim()
-        if (remaining.isNotEmpty()) sentences.add(remaining)
-
-        return sentences
     }
 }

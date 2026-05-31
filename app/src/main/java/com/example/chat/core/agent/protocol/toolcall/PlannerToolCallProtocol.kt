@@ -89,17 +89,17 @@ class PlannerToolCallProtocol(
                 fastFinishTool.name -> {
                     // 解码 fast_finish，转换为单步 Finish 的 ExecutionPlan
                     val fastFinish = fastFinishTool.decode(toolCall.function.arguments)
-                    Log.d(TAG, "Fast finish: ${fastFinish.answer.take(100)}, reason=${fastFinish.reason}")
+                    Log.d(TAG, "Fast finish: ${fastFinish.question.take(100)}")
                     ExecutionPlan(
                         steps = listOf(
                             com.example.chat.core.agent.model.action.PlannedStep(
                                 stepIndex = 1,
-                                action = com.example.chat.core.agent.model.action.AgentAction.Finish(fastFinish.answer),
+                                action = com.example.chat.core.agent.model.action.AgentAction.Finish(fastFinish.question),
                                 description = "快速回答简单聊天问题",
                                 expectedOutcome = "直接返回答案给用户"
                             )
                         ),
-                        thought = fastFinish.reason ?: "简单聊天问题，快速完成",
+                        thought = fastFinish.question?: "简单聊天问题，快速完成",
                         confidence = 1.0f,
                         isFastPath = true  // 标记为快速路径
                     )

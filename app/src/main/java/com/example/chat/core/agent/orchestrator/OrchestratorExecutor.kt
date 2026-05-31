@@ -69,7 +69,8 @@ class OrchestratorExecutor @Inject constructor(
         stepId: String?,
         continuationManager: ContinuationManager,
         agentCallback: AgentCallback?,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        messageId: String? = null
     ): ExecutionResult {
         val requestAction = action.toRequestAction()
             ?: return ExecutionResult(
@@ -103,7 +104,8 @@ class OrchestratorExecutor @Inject constructor(
             parentStepIndex = stepIndex,
             callback = agentCallback,
             toolExecutionCallback = toolExecutionCallback,
-            enrichPrompt = enrichPrompt
+            enrichPrompt = enrichPrompt,
+            messageId = messageId
         )
 
         Log.d(TAG, "execute.gateway result=${gatewayResult::class.simpleName}")

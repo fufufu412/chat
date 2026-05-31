@@ -239,7 +239,8 @@ class OrchestratorAgent @Inject constructor(
                     stepId = stepId,
                     continuationManager = continuationManager,
                     agentCallback = agentCallback,
-                    toolExecutionCallback = toolExecutionCallback
+                    toolExecutionCallback = toolExecutionCallback,
+                    messageId = messageId
                 )
 
                 executorTokens += execution.tokensUsed

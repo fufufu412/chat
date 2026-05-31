@@ -30,7 +30,6 @@ import com.example.chat.core.role.PersistentRoleManager
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.role.SkillRouter
 import com.example.chat.core.protocol.MCPManager
-import com.example.chat.infra.asr.AndroidASRService
 import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.asr.DoubaoASRService
 import com.example.chat.infra.cache.BitmapCache
@@ -66,7 +65,6 @@ import com.example.chat.infra.storage.TaskRuleDao
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.core.task.DefaultTaskRuleManager
 import com.example.chat.core.task.TaskExecutor
-import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.TokenUsageDao
@@ -533,12 +531,12 @@ object AppModule {
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
         orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
-        agentSummarizer: com.example.chat.core.response.AgentSummarizer
+        rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent, agentSummarizer
+        orchestratorAgent, rolePersonalizerResponse
     )
 
     // ==================== 新架构组件 ====================
