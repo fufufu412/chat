@@ -162,9 +162,17 @@ class ReActChatCoordinator @Inject constructor(
                     )
                 }
 
-            // 8. 构建情感/行为上下文描述
+            // 8. 构建情感/行为上下文描述（增强版，包含强度描述和情感倾向）
             val emotionContext = preprocessResult.userEmotionState?.let { emotion ->
-                "情感: ${emotion.getEmotionLabel()}, 强度: ${emotion.intensity}"
+                buildString {
+                    append("情感: ${emotion.getEmotionLabel()}, 强度: ${emotion.getIntensityDescription()}(${emotion.intensity})")
+                    if (emotion.needsEmotionalResponse()) {
+                        append(", 需要情感回应")
+                    }
+                    if (emotion.isNegative()) {
+                        append(", 用户当前情绪偏负面，回复时请注意共情")
+                    }
+                }
             }
             val behaviorDescription = preprocessResult.behaviorParams?.behaviorDescription
 

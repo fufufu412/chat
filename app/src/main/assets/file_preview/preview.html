@@ -56,6 +56,23 @@ img { max-width: 100%; border-radius: 8px; }
     padding: 16px;
     border-radius: 8px;
 }
+.doc-text {
+    font-family: -apple-system, 'Noto Sans SC', sans-serif;
+    font-size: 14px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    word-break: break-word;
+    overflow-wrap: break-word;
+}
+.html-frame {
+    width: 100%;
+    border: none;
+    background: #fff;
+    border-radius: 8px;
+    overflow: hidden;
+    display: block;
+}
 </style>
 </head>
 <body>
@@ -87,11 +104,24 @@ function renderContent(content, fileType) {
         case 'text':
             el.innerHTML = '<div class="plain-text">' + escapeHtml(content) + '</div>';
             break;
+        case 'html':
+        case 'htm':
+            renderHtml(el, content);
+            break;
+        case 'pdf':
+        case 'docx':
+        case 'doc':
+        case 'pptx':
+        case 'ppt':
+        case 'xlsx':
+        case 'xls':
+            el.innerHTML = '<div class="doc-text">' + escapeHtml(content) + '</div>';
+            break;
         default:
             var langMap = {
                 'kt': 'kotlin', 'java': 'java', 'py': 'python',
                 'js': 'javascript', 'ts': 'typescript', 'xml': 'xml',
-                'html': 'html', 'htm': 'html', 'css': 'css',
+                'css': 'css',
                 'c': 'c', 'cpp': 'cpp', 'go': 'go', 'rs': 'rust',
                 'swift': 'swift', 'sh': 'bash', 'yaml': 'yaml', 'yml': 'yaml'
             };
@@ -109,6 +139,42 @@ function escapeHtml(text) {
     var div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+}
+
+// 直接渲染 HTML 文件：用 iframe 隔离样式，但禁止 iframe 内部滚动并撑满内容高度，
+// 使滚动完全交给外层 WebView，避免嵌套滚动导致的滑动迟钝。
+function renderHtml(el, content) {
+    var iframe = document.createElement('iframe');
+    iframe.className = 'html-frame';
+    iframe.setAttribute('scrolling', 'no');
+    iframe.setAttribute('srcdoc', content);
+
+    function fitHeight() {
+        try {
+            var doc = iframe.contentDocument || iframe.contentWindow.document;
+            var h = Math.max(
+                doc.documentElement.scrollHeight,
+                doc.body ? doc.body.scrollHeight : 0
+            );
+            if (h > 0) iframe.style.height = h + 'px';
+        } catch (e) {}
+    }
+
+    iframe.onload = function() {
+        fitHeight();
+        // 图片/异步内容会在 onload 后才改变高度，多次重算取最终值
+        [60, 200, 500, 1000].forEach(function(t) { setTimeout(fitHeight, t); });
+        try {
+            var win = iframe.contentWindow;
+            var doc = iframe.contentDocument || win.document;
+            if (win.ResizeObserver && doc.body) {
+                new win.ResizeObserver(fitHeight).observe(doc.body);
+            }
+            win.addEventListener('load', fitHeight); // 等内部资源(图片等)全部加载
+        } catch (e) {}
+    };
+    el.innerHTML = '';
+    el.appendChild(iframe);
 }
 </script>
 </body>

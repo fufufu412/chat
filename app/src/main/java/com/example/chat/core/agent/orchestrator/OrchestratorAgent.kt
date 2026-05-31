@@ -119,7 +119,7 @@ class OrchestratorAgent @Inject constructor(
             val scratchpad = mutableListOf<ReActStep>()
             val maxSteps = config.terminationPolicy.maxSteps
             val terminationChecker = TerminationChecker(config.terminationPolicy)
-            val continuationManager = ContinuationManager()
+            val continuationManager = ContinuationManager(gson)
             val notifier = DynamicIslandNotifier(gson)
             var replanCount = 0
             val maxReplans = 2
@@ -169,18 +169,21 @@ class OrchestratorAgent @Inject constructor(
                 val stepStart = System.currentTimeMillis()
                 val plannedStep = plan.steps[planStepCursor]
                 val action = plannedStep.action
+                val stepId = "step${plannedStep.stepIndex}"  // 生成步骤 ID，用于跨步骤引用
 
-                Log.d(FLOW_TAG, "step=$globalStepIndex planStep=${plannedStep.stepIndex} action=${action::class.simpleName} desc=${plannedStep.description.take(100)}")
+                Log.d(FLOW_TAG, "step=$globalStepIndex planStep=${plannedStep.stepIndex} stepId=$stepId action=${action::class.simpleName} desc=${plannedStep.description.take(100)}")
 
                 // Finish 步骤：直接结束
                 if (action is AgentAction.Finish) {
                     val totalTokens = plannerTokens + executorTokens
                     Log.i(FLOW_TAG, "══════ EXECUTOR END (finish) ══════ executorTokens=$executorTokens")
                     Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
-                    // 使用最后一个成功执行步骤的 observation 作为真实结果
-                    // planner 的 finish.answer 只是占位描述，不含实际数据
+                    // 优先使用 planner 提供的 finish.answer（LLM 生成的最终回复）
+                    // 只有当 answer 为空或明显是占位描述时，才 fallback 到上一个 observation
                     val lastObservation = scratchpad.lastOrNull { it.observation != null }?.observation
-                    val finalAnswer = if (!lastObservation.isNullOrBlank()) {
+                    val finalAnswer = if (action.answer.isNotBlank() && !isPlaceholderAnswer(action.answer)) {
+                        action.answer
+                    } else if (!lastObservation.isNullOrBlank()) {
                         lastObservation
                     } else {
                         action.answer
@@ -232,6 +235,7 @@ class OrchestratorAgent @Inject constructor(
                     input = input,
                     config = config,
                     stepIndex = globalStepIndex,
+                    stepId = stepId,
                     continuationManager = continuationManager,
                     agentCallback = agentCallback,
                     toolExecutionCallback = toolExecutionCallback
@@ -265,8 +269,19 @@ class OrchestratorAgent @Inject constructor(
                     if (isRealFailure) {
                         replanCount++
                         Log.w(FLOW_TAG, "══════ REPLAN #$replanCount/$maxReplans ══════")
+
+                        // 构建 replan 上下文：注入上一版计划和失败原因
                         val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
-                        plan = planner.planBatch(input, config, replanContext, planningProtocol)
+                        val replanInput = input.copy(
+                            userMessage = buildReplanPrompt(
+                                originalMessage = input.userMessage,
+                                failedPlan = plan,
+                                failedStepIndex = planStepCursor,
+                                failureReason = execution.observation
+                            )
+                        )
+
+                        plan = planner.planBatch(replanInput, config, replanContext, planningProtocol)
                         plannerTokens += plan.tokensUsed
                         Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
                         planStepCursor = 0
@@ -307,5 +322,63 @@ class OrchestratorAgent @Inject constructor(
         }
     }
 
+    /**
+     * 判断 answer 是否是占位描述而非真正的最终回复。
+     *
+     * 占位描述的特征：
+     * - 包含 "根据...查询/获取" 等动作性描述
+     * - 包含 "返回..." 等指令性描述
+     * - 不包含实际的回答内容
+     */
+    private fun isPlaceholderAnswer(answer: String): Boolean {
+        val trimmed = answer.trim()
+        if (trimmed.isEmpty()) return true
+
+        // 占位描述关键词
+        val placeholderPatterns = listOf(
+            "根据.*查询",
+            "根据.*获取",
+            "返回.*天气",
+            "返回.*结果",
+            "expected.outcome",
+            "根据获取到的",
+            "根据用户所在",
+        )
+
+        return placeholderPatterns.any { pattern ->
+            trimmed.contains(Regex(pattern, RegexOption.IGNORE_CASE))
+        }
+    }
+
+    /**
+     * 构建 replan 提示词：注入上一版计划和失败原因
+     */
+    private fun buildReplanPrompt(
+        originalMessage: String,
+        failedPlan: ExecutionPlan,
+        failedStepIndex: Int,
+        failureReason: String
+    ): String {
+        val failedStep = failedPlan.steps.getOrNull(failedStepIndex)
+        val stepDesc = failedStep?.let {
+            "步骤 ${it.stepIndex}: ${it.description} (${it.action::class.simpleName})"
+        } ?: "步骤 ${failedStepIndex + 1}"
+
+        return buildString {
+            appendLine(originalMessage)
+            appendLine()
+            appendLine("## 上一版计划执行失败")
+            appendLine("**原计划**：")
+            failedPlan.steps.forEachIndexed { index, step ->
+                val marker = if (index == failedStepIndex) "❌" else if (index < failedStepIndex) "✓" else "⏸"
+                appendLine("$marker 步骤 ${step.stepIndex}: ${step.description}")
+            }
+            appendLine()
+            appendLine("**失败位置**：$stepDesc")
+            appendLine("**失败原因**：${failureReason.take(500)}")
+            appendLine()
+            appendLine("**要求**：请分析失败原因，调整策略重新规划。不要重复相同的失败步骤。")
+        }
+    }
 }
 

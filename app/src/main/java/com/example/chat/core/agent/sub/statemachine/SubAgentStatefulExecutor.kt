@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
-import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
@@ -51,7 +51,7 @@ import java.util.UUID
 class SubAgentStatefulExecutor(
     private val task: SubAgentTask,
     private val promptBuilder: SubAgentPromptBuilder,
-    private val llmCaller: AgentLLMCaller,
+    private val llmCaller: LLMCaller,
     private val toolExecutor: ToolExecutor,
     private val toolRegistry: ToolRegistry,
     private val toolDAGExecutor: ToolDAGExecutor,
@@ -251,7 +251,7 @@ class SubAgentStatefulExecutor(
     private suspend fun executeAction(
         action: SubAgentAction,
         iteration: Int,
-        llmResult: AgentLLMCaller.LLMCallResult,
+        llmResult: LLMCaller.LLMCallResult,
         parentStepIndex: Int,
         callback: AgentCallback?
     ) {
@@ -276,7 +276,7 @@ class SubAgentStatefulExecutor(
     private suspend fun executeSingleTool(
         action: SubAgentAction.ExecuteSingle,
         iteration: Int,
-        llmResult: AgentLLMCaller.LLMCallResult,
+        llmResult: LLMCaller.LLMCallResult,
         parentStepIndex: Int,
         callback: AgentCallback?
     ) {
@@ -334,7 +334,7 @@ class SubAgentStatefulExecutor(
     private suspend fun executeDAGTools(
         action: SubAgentAction.ExecuteDAG,
         iteration: Int,
-        llmResult: AgentLLMCaller.LLMCallResult,
+        llmResult: LLMCaller.LLMCallResult,
         parentStepIndex: Int,
         callback: AgentCallback?
     ) {

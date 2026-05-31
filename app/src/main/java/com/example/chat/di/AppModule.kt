@@ -44,8 +44,9 @@ import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
-import com.example.chat.core.agent.interceptor.LLMCallInterceptorChain
-import com.example.chat.core.agent.interceptor.impl.TokenTrackingInterceptor
+import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
+import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
+import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.ConversationExampleDao
@@ -220,11 +221,18 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideLLMCallLoggingInterceptor(chatLogger: ChatLogger): LLMCallLoggingInterceptor =
+        LLMCallLoggingInterceptor(chatLogger)
+
+    @Provides
+    @Singleton
     fun provideLLMCallInterceptorChain(
-        tokenTrackingInterceptor: TokenTrackingInterceptor
+        tokenTrackingInterceptor: TokenTrackingInterceptor,
+        loggingInterceptor: LLMCallLoggingInterceptor
     ): LLMCallInterceptorChain {
         val chain = LLMCallInterceptorChain()
-        chain.addInterceptor(tokenTrackingInterceptor)
+        chain.addInterceptor(loggingInterceptor)  // order=50, 先执行
+        chain.addInterceptor(tokenTrackingInterceptor)  // order=100, 后执行
         return chain
     }
 

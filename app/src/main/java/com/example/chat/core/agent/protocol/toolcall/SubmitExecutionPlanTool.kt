@@ -157,70 +157,99 @@ class SubmitExecutionPlanTool(
             else -> throw IllegalArgumentException("steps must be array or string, got ${stepsElement.javaClass.simpleName}")
         }
 
-        val steps = stepsArray.mapIndexed { index, element ->
-            val stepObj = element.asJsonObject
-            // 优先使用 LLM 提供的 step_index，如果没有则自动分配（从 1 开始）
-            val stepIndex = stepObj.get("step_index")?.asInt ?: (index + 1)
-            val actionType = stepObj.get("action_type")?.asString
-                ?: throw IllegalArgumentException("action_type is required in step $stepIndex")
-            val description = stepObj.get("description")?.asString
-                ?: throw IllegalArgumentException("description is required in step $stepIndex")
+        val steps = mutableListOf<PlannedStep>()
+        val skippedSteps = mutableListOf<String>()
 
-            val action = when (actionType) {
-                "spawn_agent" -> AgentAction.SpawnAgent(
-                    prompt = stepObj.get("prompt")?.asString ?: "",
-                    maxSteps = stepObj.get("max_steps")?.asInt ?: 10,
-                    skillId = stepObj.get("skill_id")?.asString
-                )
-                "spawn_parallel" -> {
-                    val agentsArray = stepObj.getAsJsonArray("agents")
-                        ?: throw IllegalArgumentException("agents is required for spawn_parallel")
-                    val agents = agentsArray.map { agentElement ->
-                        val agentObj = agentElement.asJsonObject
-                        val dependsOn = agentObj.getAsJsonArray("depends_on")?.let {
-                            gson.fromJson<List<String>>(it, object : TypeToken<List<String>>() {}.type)
-                        } ?: emptyList()
+        stepsArray.forEachIndexed { index, element ->
+            try {
+                val stepObj = element.asJsonObject
+                // 优先使用 LLM 提供的 step_index，如果没有则自动分配（从 1 开始）
+                val stepIndex = stepObj.get("step_index")?.asInt ?: (index + 1)
+                val actionType = stepObj.get("action_type")?.asString
+                    ?: throw IllegalArgumentException("action_type is required in step $stepIndex")
+                val description = stepObj.get("description")?.asString
+                    ?: throw IllegalArgumentException("description is required in step $stepIndex")
+
+                val action = when (actionType) {
+                    "spawn_agent" -> {
+                        val prompt = stepObj.get("prompt")?.asString
+                        if (prompt.isNullOrBlank()) {
+                            throw IllegalArgumentException("prompt is required and cannot be empty for spawn_agent")
+                        }
                         AgentAction.SpawnAgent(
-                            prompt = agentObj.get("prompt")?.asString ?: "",
-                            maxSteps = agentObj.get("max_steps")?.asInt ?: 10,
-                            skillId = agentObj.get("skill_id")?.asString,
-                            agentId = agentObj.get("id")?.asString,
-                            dependsOn = dependsOn
+                            prompt = prompt,
+                            maxSteps = stepObj.get("max_steps")?.asInt ?: 10,
+                            skillId = stepObj.get("skill_id")?.asString
                         )
                     }
-                    AgentAction.SpawnParallel(agents)
+                    "spawn_parallel" -> {
+                        val agentsArray = stepObj.getAsJsonArray("agents")
+                            ?: throw IllegalArgumentException("agents is required for spawn_parallel")
+                        val agents = agentsArray.map { agentElement ->
+                            val agentObj = agentElement.asJsonObject
+                            val dependsOn = agentObj.getAsJsonArray("depends_on")?.let {
+                                gson.fromJson<List<String>>(it, object : TypeToken<List<String>>() {}.type)
+                            } ?: emptyList()
+                            AgentAction.SpawnAgent(
+                                prompt = agentObj.get("prompt")?.asString ?: "",
+                                maxSteps = agentObj.get("max_steps")?.asInt ?: 10,
+                                skillId = agentObj.get("skill_id")?.asString,
+                                agentId = agentObj.get("id")?.asString,
+                                dependsOn = dependsOn
+                            )
+                        }
+                        AgentAction.SpawnParallel(agents)
+                    }
+                    "finish" -> {
+                        val answer = stepObj.get("answer")?.asString
+                        if (answer.isNullOrBlank()) {
+                            throw IllegalArgumentException("answer is required and cannot be empty for finish")
+                        }
+                        AgentAction.Finish(answer)
+                    }
+                    "ask_user" -> AgentAction.AskUser(
+                        question = stepObj.get("question")?.asString ?: "",
+                        options = stepObj.getAsJsonArray("options")?.let {
+                            gson.fromJson<List<String>>(it, object : TypeToken<List<String>>() {}.type)
+                        } ?: emptyList(),
+                        context = stepObj.get("context")?.asString ?: ""
+                    )
+                    else -> throw IllegalArgumentException("Unsupported action_type: $actionType")
                 }
-                "finish" -> AgentAction.Finish(
-                    answer = stepObj.get("answer")?.asString ?: ""
-                )
-                "ask_user" -> AgentAction.AskUser(
-                    question = stepObj.get("question")?.asString ?: "",
-                    options = stepObj.getAsJsonArray("options")?.let {
-                        gson.fromJson<List<String>>(it, object : TypeToken<List<String>>() {}.type)
-                    } ?: emptyList(),
-                    context = stepObj.get("context")?.asString ?: ""
-                )
-                else -> throw IllegalArgumentException("Unsupported action_type: $actionType")
+
+                val expectedOutcome = stepObj.get("expected_outcome")?.asString
+                val dependsOn = stepObj.getAsJsonArray("depends_on")?.let {
+                    gson.fromJson<List<Int>>(it, object : TypeToken<List<Int>>() {}.type)
+                } ?: emptyList()
+
+                steps.add(PlannedStep(
+                    stepIndex = stepIndex,
+                    action = action,
+                    description = description,
+                    expectedOutcome = expectedOutcome,
+                    dependsOn = dependsOn
+                ))
+            } catch (e: Exception) {
+                // 容错：单步解码失败不影响其他步骤
+                val stepDesc = "step ${index + 1}"
+                Log.w(TAG, "Failed to decode $stepDesc: ${e.message}", e)
+                skippedSteps.add("$stepDesc (${e.message})")
             }
+        }
 
-            val expectedOutcome = stepObj.get("expected_outcome")?.asString
-            val dependsOn = stepObj.getAsJsonArray("depends_on")?.let {
-                gson.fromJson<List<Int>>(it, object : TypeToken<List<Int>>() {}.type)
-            } ?: emptyList()
+        if (steps.isEmpty()) {
+            Log.e(TAG, "All steps failed to decode, skipped: $skippedSteps")
+            throw IllegalArgumentException("All steps failed to decode: ${skippedSteps.joinToString("; ")}")
+        }
 
-            PlannedStep(
-                stepIndex = stepIndex,
-                action = action,
-                description = description,
-                expectedOutcome = expectedOutcome,
-                dependsOn = dependsOn
-            )
+        if (skippedSteps.isNotEmpty()) {
+            Log.w(TAG, "Decoded ${steps.size} steps successfully, skipped ${skippedSteps.size}: $skippedSteps")
         }
 
         val thought = json.get("thought")?.asString ?: ""
         val confidence = json.get("confidence")?.asFloat
 
-        Log.d(TAG, "decoded plan: ${steps.size} steps, confidence=$confidence")
+        Log.d(TAG, "decoded plan: ${steps.size} steps, confidence=$confidence, skipped=${skippedSteps.size}")
         return ExecutionPlan(steps, thought, confidence)
     }
 }

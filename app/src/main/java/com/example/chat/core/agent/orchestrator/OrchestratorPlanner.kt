@@ -5,7 +5,7 @@ import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.PlanResult
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
-import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.PlannedStep
@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @Singleton
 class OrchestratorPlanner @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: AgentLLMCaller
+    private val llmCaller: LLMCaller
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
@@ -58,7 +58,7 @@ class OrchestratorPlanner @Inject constructor(
 
         val llmResult = llmCaller.call(
             systemPrompt, userPrompt, tools,
-            maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS,
+            maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
             callerTag = "orchestrator:planner:batch"
         )
 
@@ -83,7 +83,9 @@ class OrchestratorPlanner @Inject constructor(
             val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content)
             if (plan != null) {
                 Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
-                return@withContext plan.copy(tokensUsed = llmResult.tokensUsed)
+                // 校验计划
+                val validatedPlan = validatePlan(plan, protocol)
+                return@withContext validatedPlan.copy(tokensUsed = llmResult.tokensUsed)
             }
         }
 
@@ -137,7 +139,7 @@ class OrchestratorPlanner @Inject constructor(
 
         val llmResult = llmCaller.call(
             systemPrompt, userPrompt, tools,
-            maxTokens = AgentLLMCaller.ORCHESTRATOR_MAX_TOKENS,
+            maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
             callerTag = "orchestrator:planner"
         )
 
@@ -175,6 +177,107 @@ class OrchestratorPlanner @Inject constructor(
             thought = llmResult.content,
             tokensUsed = llmResult.tokensUsed
         )
+    }
+
+    /**
+     * 校验计划的合法性
+     *
+     * 检查项：
+     * 1. spawn_agent 的 prompt 不能为空
+     * 2. finish 的 answer 不能为空或占位描述
+     * 3. skill_id 在白名单内（如果协议提供了白名单）
+     *
+     * 不合格的步骤会被移除，如果所有步骤都不合格则返回一个 AskUser 步骤
+     */
+    private fun validatePlan(plan: ExecutionPlan, protocol: AgentProtocol): ExecutionPlan {
+        val availableSkillIds = if (protocol is PlannerToolCallProtocol) {
+            // 从协议中提取可用的 skill_id 列表（通过反射或公开接口）
+            // 暂时跳过白名单校验，因为 PlannerToolCallProtocol 没有公开 availableSkillIds
+            emptySet<String>()
+        } else {
+            emptySet()
+        }
+
+        val validSteps = mutableListOf<PlannedStep>()
+        val invalidReasons = mutableListOf<String>()
+
+        for (step in plan.steps) {
+            val reason = when (val action = step.action) {
+                is AgentAction.SpawnAgent -> {
+                    when {
+                        action.prompt.isBlank() -> "步骤 ${step.stepIndex}: spawn_agent 的 prompt 为空"
+                        availableSkillIds.isNotEmpty() && action.skillId != null && action.skillId !in availableSkillIds ->
+                            "步骤 ${step.stepIndex}: skill_id '${action.skillId}' 不在白名单内"
+                        else -> null
+                    }
+                }
+                is AgentAction.Finish -> {
+                    when {
+                        action.answer.isBlank() -> "步骤 ${step.stepIndex}: finish 的 answer 为空"
+                        isPlaceholderAnswer(action.answer) -> "步骤 ${step.stepIndex}: finish 的 answer 是占位描述"
+                        else -> null
+                    }
+                }
+                is AgentAction.AskUser -> {
+                    if (action.question.isBlank()) "步骤 ${step.stepIndex}: ask_user 的 question 为空"
+                    else null
+                }
+                else -> null
+            }
+
+            if (reason != null) {
+                Log.w(TAG, "校验失败: $reason")
+                invalidReasons.add(reason)
+            } else {
+                validSteps.add(step)
+            }
+        }
+
+        if (validSteps.isEmpty()) {
+            Log.e(TAG, "所有步骤都不合格，返回 AskUser 步骤。原因: ${invalidReasons.joinToString("; ")}")
+            return ExecutionPlan(
+                steps = listOf(
+                    PlannedStep(
+                        stepIndex = 1,
+                        action = AgentAction.AskUser(
+                            question = "我生成的计划有问题，需要重新规划吗？",
+                            options = listOf("重新规划", "取消"),
+                            context = "校验失败原因：${invalidReasons.joinToString("; ")}"
+                        ),
+                        description = "计划校验失败"
+                    )
+                ),
+                thought = plan.thought
+            )
+        }
+
+        if (invalidReasons.isNotEmpty()) {
+            Log.w(TAG, "移除了 ${invalidReasons.size} 个不合格步骤，保留 ${validSteps.size} 个有效步骤")
+        }
+
+        return plan.copy(steps = validSteps)
+    }
+
+    /**
+     * 判断 answer 是否是占位描述
+     */
+    private fun isPlaceholderAnswer(answer: String): Boolean {
+        val trimmed = answer.trim()
+        if (trimmed.isEmpty()) return true
+
+        val placeholderPatterns = listOf(
+            "根据.*查询",
+            "根据.*获取",
+            "返回.*天气",
+            "返回.*结果",
+            "expected.outcome",
+            "根据获取到的",
+            "根据用户所在",
+        )
+
+        return placeholderPatterns.any { pattern ->
+            trimmed.contains(Regex(pattern, RegexOption.IGNORE_CASE))
+        }
     }
 }
 

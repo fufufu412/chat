@@ -15,7 +15,7 @@ import com.example.chat.core.agent.sub.model.ToolNodeOutput
 import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
 import com.example.chat.core.agent.sub.protocol.SubAgentFinishTool
 import com.example.chat.core.agent.sub.protocol.SubAgentTool
-import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.protocol.APIMessage
@@ -43,7 +43,7 @@ import java.util.UUID
 class SubAgent(
     private val task: SubAgentTask,
     private val promptBuilder: SubAgentPromptBuilder,
-    private val llmCaller: AgentLLMCaller,
+    private val llmCaller: LLMCaller,
     private val toolExecutor: ToolExecutor,
     private val toolRegistry: ToolRegistry,
     private val toolDAGExecutor: ToolDAGExecutor,

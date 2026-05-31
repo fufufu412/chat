@@ -8,6 +8,7 @@ import com.example.chat.core.agent.gateway.RequestValidator
 import com.example.chat.core.agent.gateway.ResponseFormatter
 import com.example.chat.core.agent.gateway.handler.AskUserHandler
 import com.example.chat.core.agent.gateway.handler.DAGExecutor
+import com.example.chat.core.agent.gateway.handler.DataflowDAGExecutor
 import com.example.chat.core.agent.gateway.handler.FinishHandler
 import com.example.chat.core.agent.gateway.handler.SpawnAgentHandler
 import com.example.chat.core.agent.gateway.handler.SpawnParallelHandler
@@ -46,9 +47,11 @@ class OrchestratorExecutor @Inject constructor(
     )
 
     private val gateway: AgentGateway by lazy {
-        val dagExecutor = DAGExecutor(spawner, gson)
-        val spawnAgentHandler = SpawnAgentHandler(spawner)
-        val spawnParallelHandler = SpawnParallelHandler(spawner, dagExecutor, gson)
+        val config = AgentConfig()
+        val dagExecutor = DAGExecutor(spawner, gson, config)
+        val dataflowDAGExecutor = DataflowDAGExecutor(spawner, gson, config)
+        val spawnAgentHandler = SpawnAgentHandler(spawner, config)
+        val spawnParallelHandler = SpawnParallelHandler(spawner, dagExecutor, dataflowDAGExecutor, gson, config)
         val finishHandler = FinishHandler()
         val askUserHandler = AskUserHandler()
         val router = ActionRouter(spawnAgentHandler, spawnParallelHandler, finishHandler, askUserHandler)
@@ -63,6 +66,7 @@ class OrchestratorExecutor @Inject constructor(
         input: AgentInput,
         config: AgentConfig,
         stepIndex: Int,
+        stepId: String?,
         continuationManager: ContinuationManager,
         agentCallback: AgentCallback?,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
@@ -85,7 +89,7 @@ class OrchestratorExecutor @Inject constructor(
 
         val enrichPrompt: suspend (String) -> String = { prompt ->
             if (requestAction is RequestAction.SpawnAgent) {
-                continuationManager.enrichPrompt(prompt, action, input)
+                continuationManager.enrichPrompt(prompt, stepId, action, input)
             } else {
                 prompt
             }
@@ -103,17 +107,18 @@ class OrchestratorExecutor @Inject constructor(
         )
 
         Log.d(TAG, "execute.gateway result=${gatewayResult::class.simpleName}")
-        return toExecutionResult(action, gatewayResult, continuationManager)
+        return toExecutionResult(action, gatewayResult, continuationManager, stepId)
     }
 
     private fun toExecutionResult(
         action: AgentAction,
         gatewayResult: GatewayResult,
-        continuationManager: ContinuationManager
+        continuationManager: ContinuationManager,
+        stepId: String?
     ): ExecutionResult {
         return when (gatewayResult) {
             is GatewayResult.Success -> {
-                continuationManager.updateCache(action, gatewayResult.rawSubAgentResults)
+                continuationManager.updateCache(stepId, action, gatewayResult.rawSubAgentResults)
                 val toolCalls = gatewayResult.rawSubAgentResults.flatMap { it.toolCalls }
                 val tokensUsed = gatewayResult.rawSubAgentResults.sumOf { it.tokensUsed }
 

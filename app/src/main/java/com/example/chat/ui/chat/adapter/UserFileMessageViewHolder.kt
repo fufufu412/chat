@@ -39,7 +39,7 @@ class UserFileMessageViewHolder(
         val fileName = message.fileName ?: "file"
         val filePath = message.filePath ?: ""
 
-        binding.textFileName.text = fileName
+        binding.textFileName.text = FileMessageViewHolder.ellipsizeFileName(fileName)
         binding.textFileInfo.text = "${FileMessageViewHolder.formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
 
         val (iconRes, _) = FileMessageViewHolder.getFileTypeVisuals(fileType)

@@ -36,7 +36,7 @@ class FileMessageViewHolder(
         val fileName = message.fileName ?: "file"
         val filePath = message.filePath ?: ""
 
-        binding.textFileName.text = fileName
+        binding.textFileName.text = ellipsizeFileName(fileName)
         binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
 
         val (iconRes, bgRes) = getFileTypeVisuals(fileType)
@@ -72,6 +72,29 @@ class FileMessageViewHolder(
                 bytes < 1024 -> "$bytes B"
                 bytes < 1024 * 1024 -> "${bytes / 1024} KB"
                 else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+            }
+        }
+
+        /**
+         * 文件名过长时省略：仅截断主名部分并以 … 结尾，后缀名（含 .）完整保留。
+         * @param maxNameChars 主名（不含后缀）最大保留字符数，超出则截断加省略号
+         */
+        fun ellipsizeFileName(fileName: String, maxNameChars: Int = 16): String {
+            val dotIndex = fileName.lastIndexOf('.')
+            // 无后缀（或以.开头的隐藏文件没有真正后缀）按整体处理
+            if (dotIndex <= 0) {
+                return if (fileName.length > maxNameChars) {
+                    fileName.take(maxNameChars) + "…"
+                } else {
+                    fileName
+                }
+            }
+            val baseName = fileName.substring(0, dotIndex)
+            val ext = fileName.substring(dotIndex) // 含 "."
+            return if (baseName.length > maxNameChars) {
+                baseName.take(maxNameChars) + "…" + ext
+            } else {
+                fileName
             }
         }
     }

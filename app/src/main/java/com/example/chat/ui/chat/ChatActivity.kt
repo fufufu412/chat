@@ -398,8 +398,8 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // 释放灵动岛悬浮窗
-        floatingLiveIslandManager.dismiss()
+        // 悬浮窗（灵动岛）是全局单例，不应在 Activity 销毁时关闭
+        // 它需要在后台继续显示工具执行状态
         // 还原所有悬浮窗
         MCPAppFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
@@ -1333,10 +1333,24 @@ class ChatActivity : AppCompatActivity() {
 
         val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
         val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
+        val btnRotate = dialog.findViewById<android.widget.ImageButton>(R.id.btnRotateScreen)
         val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
 
         textFileName.text = fileName
         btnClose.setOnClickListener { dialog.dismiss() }
+
+        // 横屏/竖屏切换
+        val originalOrientation = requestedOrientation
+        btnRotate.setOnClickListener {
+            requestedOrientation = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+        }
+        dialog.setOnDismissListener {
+            requestedOrientation = originalOrientation
+        }
 
         // 给顶部栏添加状态栏高度的 paddingTop，避免与系统状态栏重叠
         val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
@@ -1350,13 +1364,39 @@ class ChatActivity : AppCompatActivity() {
             javaScriptEnabled = true
             allowFileAccess = true
             defaultTextEncodingName = "UTF-8"
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
+
+        // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
+        var pageReady = false
+        var parsedContent: String? = null
+
+        fun injectIfReady() {
+            val text = parsedContent ?: return
+            if (!pageReady) return
+            val escaped = text
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t")
+            webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
+        }
+
+        webView.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                pageReady = true
+                injectIfReady()
+            }
         }
 
         webView.loadUrl("file:///android_asset/file_preview/preview.html")
 
         // 异步加载内容：二进制类型（PDF/Office）用 FileParser 解析，文本类型直接读取
         lifecycleScope.launch {
-            val content = try {
+            parsedContent = try {
                 val uri = android.net.Uri.fromFile(file)
                 when (fileType.lowercase()) {
                     "pdf", "docx", "xlsx", "pptx" -> {
@@ -1368,18 +1408,7 @@ class ChatActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 "文件解析失败：${e.message}"
             }
-
-            webView.webViewClient = object : android.webkit.WebViewClient() {
-                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                    val escaped = content
-                        .replace("\\", "\\\\")
-                        .replace("\"", "\\\"")
-                        .replace("\n", "\\n")
-                        .replace("\r", "\\r")
-                        .replace("\t", "\\t")
-                    webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
-                }
-            }
+            injectIfReady()
         }
 
         dialog.window?.setDimAmount(0.85f)

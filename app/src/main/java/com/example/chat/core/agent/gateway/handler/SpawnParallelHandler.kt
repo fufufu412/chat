@@ -2,6 +2,7 @@ package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.protocol.AgentResponse
@@ -18,7 +19,9 @@ import com.google.gson.Gson
 class SpawnParallelHandler(
     private val spawner: SubAgentSpawner,
     private val dagExecutor: DAGExecutor,
-    private val gson: Gson
+    private val dataflowDAGExecutor: DataflowDAGExecutor,
+    private val gson: Gson,
+    private val config: AgentConfig = AgentConfig()
 ) {
     companion object {
         private const val TAG = "SpawnParallelHandler"
@@ -67,17 +70,32 @@ class SpawnParallelHandler(
                 }
                 spawner.spawnParallel(tasks, parentStepIndex, callback, toolExecutionCallback)
             } else {
-                Log.d(TAG, "DAG 模式执行 ${action.agents.size} 个子代理")
-                dagExecutor.execute(
-                    agents = action.agents,
-                    sessionId = sessionId,
-                    maxStepsPerAgent = maxStepsPerAgent,
-                    timeoutMs = timeoutMs,
-                    parentStepIndex = parentStepIndex,
-                    callback = callback,
-                    toolExecutionCallback = toolExecutionCallback,
-                    enrichPrompt = enrichPrompt
-                )
+                // DAG 模式：根据配置选择执行器
+                if (config.enableDataflowDAG) {
+                    Log.d(TAG, "数据流 DAG 模式执行 ${action.agents.size} 个子代理")
+                    dataflowDAGExecutor.execute(
+                        agents = action.agents,
+                        sessionId = sessionId,
+                        maxStepsPerAgent = maxStepsPerAgent,
+                        timeoutMs = timeoutMs,
+                        parentStepIndex = parentStepIndex,
+                        callback = callback,
+                        toolExecutionCallback = toolExecutionCallback,
+                        enrichPrompt = enrichPrompt
+                    )
+                } else {
+                    Log.d(TAG, "传统 DAG 模式执行 ${action.agents.size} 个子代理")
+                    dagExecutor.execute(
+                        agents = action.agents,
+                        sessionId = sessionId,
+                        maxStepsPerAgent = maxStepsPerAgent,
+                        timeoutMs = timeoutMs,
+                        parentStepIndex = parentStepIndex,
+                        callback = callback,
+                        toolExecutionCallback = toolExecutionCallback,
+                        enrichPrompt = enrichPrompt
+                    )
+                }
             }
 
             val entries = results.mapIndexed { index, result ->

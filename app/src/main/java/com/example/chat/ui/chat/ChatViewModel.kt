@@ -341,8 +341,14 @@ class ChatViewModel @Inject constructor(
             )
         } else null
 
+        // 确保文件卡片的 timestamp 始终在文本气泡之后，保证 DB 按 timestamp 排序后顺序正确
+        val baseTimestamp = userMessage?.timestamp ?: System.currentTimeMillis()
+        val orderedFileMessages = fileMessages.mapIndexed { index, msg ->
+            msg.copy(timestamp = baseTimestamp + index + 1)
+        }
+
         // 更新 UI（文本气泡在前，文件卡片在后）
-        val newMessages = listOfNotNull(userMessage) + fileMessages
+        val newMessages = listOfNotNull(userMessage) + orderedFileMessages
         _uiState.update {
             it.copy(
                 messages = it.messages + newMessages,
@@ -532,7 +538,7 @@ class ChatViewModel @Inject constructor(
 
         // 在后台保存用户消息（文本气泡可能为空）+ 文件卡片消息
         userMessage?.let { backgroundTaskExecutor.saveMessageInBackground(orchestrator, it, sessionId) }
-        fileMessages.forEach { backgroundTaskExecutor.saveMessageInBackground(orchestrator, it, sessionId) }
+        orderedFileMessages.forEach { backgroundTaskExecutor.saveMessageInBackground(orchestrator, it, sessionId) }
     }
 
     /**

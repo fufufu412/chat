@@ -1,9 +1,12 @@
 package com.example.chat.core.agent.orchestrator
 
+import com.example.chat.core.agent.gateway.handler.DotPathResolver
+import com.example.chat.core.agent.gateway.handler.NodeOutput
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.google.gson.Gson
 
 /**
  * 子代理续接管理 + Prompt 增强组件
@@ -13,24 +16,36 @@ import com.example.chat.core.agent.model.subagent.SubAgentResult
  * - enrichPromptWithContext（注入时间等上下文信息）
  * - injectContinuationContext（注入前次失败记录）
  * - 续接步骤压缩（compressStepsForContinuation 等）
+ * - 跨步骤结构化数据传递（占位符替换）
  */
-class ContinuationManager {
+class ContinuationManager(
+    private val gson: Gson = Gson()
+) {
 
     private val stepsCache = mutableMapOf<String, List<ReActStep>>()
     /** 成功的子代理结果缓存（含结构化 output），供下游步骤精确引用 */
     private val resultCache = mutableMapOf<String, SubAgentResult>()
+    /** 按步骤 ID 缓存结果（用于跨步骤精确引用，如 {{step1.output.city}}） */
+    private val stepResultCache = mutableMapOf<String, SubAgentResult>()
 
     /**
      * Prompt 增强入口：注入上下文信息 + 前序步骤结果 + 续接信息
      *
      * @param prompt 原始 prompt
+     * @param stepId 当前步骤 ID（如 "step1", "step2"），用于跨步骤占位符替换
      * @param action 当前动作（用于提取 skillId 和 taskPrompt）
      * @param input 编排器输入（用于提取上下文信息）
      */
-    fun enrichPrompt(prompt: String, action: AgentAction, input: AgentInput): String {
+    fun enrichPrompt(prompt: String, stepId: String?, action: AgentAction, input: AgentInput): String {
         var enriched = enrichPromptWithContext(prompt, input)
-        // 注入前序步骤的成功结果，让当前子代理知道之前步骤完成了什么
+
+        // 1. 跨步骤占位符替换（如 {{step1.output.city}}）
+        enriched = resolveStepPlaceholders(enriched)
+
+        // 2. 注入前序步骤的成功结果（兜底机制，如果没有占位符）
         enriched = injectPriorStepResults(enriched)
+
+        // 3. 同 skill 续接（失败重试场景）
         if (action is AgentAction.SpawnAgent && !action.skillId.isNullOrEmpty()) {
             return injectContinuationContext(enriched, action.skillId)
         }
@@ -44,8 +59,21 @@ class ContinuationManager {
      *
      * 缓存以 skillId 为 key，同一 skill 只保留最新一次记录。
      * 这样编排器重试时即使 prompt 不同，也能命中续接缓存。
+     *
+     * @param stepId 当前步骤 ID（如 "step1"），用于跨步骤精确引用
+     * @param action 当前动作
+     * @param results 子代理执行结果列表
      */
-    fun updateCache(action: AgentAction, results: List<SubAgentResult>) {
+    fun updateCache(stepId: String?, action: AgentAction, results: List<SubAgentResult>) {
+        // 按步骤 ID 缓存（用于跨步骤占位符引用）
+        if (stepId != null && results.isNotEmpty()) {
+            val result = results.first()
+            if (result.success) {
+                stepResultCache[stepId] = result
+            }
+        }
+
+        // 按 skillId 缓存（用于同 skill 续接）
         when (action) {
             is AgentAction.SpawnAgent -> {
                 if (!action.skillId.isNullOrEmpty()) {
@@ -94,15 +122,100 @@ class ContinuationManager {
     // ---- 内部方法 ----
 
     /**
+     * 解析跨步骤占位符（如 {{step1.output.city}}）
+     *
+     * 支持的占位符格式：
+     * - {{stepN}} / {{stepN.result}} → summary 全文
+     * - {{stepN.output}} → 完整 output JSON
+     * - {{stepN.output.field}} → 点路径访问具体字段
+     * - {{stepN.metadata.field}} → 访问执行元信息
+     */
+    private fun resolveStepPlaceholders(prompt: String): String {
+        if (stepResultCache.isEmpty()) return prompt
+
+        var resolved = prompt
+        for ((stepId, result) in stepResultCache) {
+            val pattern = Regex("\\{\\{${Regex.escape(stepId)}(?:\\.([^}]+))?\\}\\}")
+            if (pattern.containsMatchIn(resolved)) {
+                resolved = pattern.replace(resolved) { match ->
+                    val path = match.groupValues[1]
+                    resolveStepPath(path, result)
+                }
+            }
+        }
+        return resolved
+    }
+
+    /**
+     * 根据路径从 SubAgentResult 中取值
+     */
+    private fun resolveStepPath(path: String, result: SubAgentResult): String {
+        // 构造 NodeOutput 以复用 DAG 的路径解析逻辑
+        val nodeOutput = NodeOutput(
+            summary = result.summary,
+            output = result.output,
+            metadata = mapOf(
+                "success" to result.success,
+                "tokensUsed" to result.tokensUsed,
+                "stepCount" to result.steps.size
+            )
+        )
+
+        return when {
+            path.isEmpty() || path == "result" -> nodeOutput.summary
+            path == "output" -> {
+                if (nodeOutput.output.isEmpty()) nodeOutput.summary
+                else gson.toJson(nodeOutput.output)
+            }
+            path.startsWith("output.") -> {
+                val subPath = path.removePrefix("output.")
+                val value = DotPathResolver.resolveAsString(subPath, nodeOutput.output, gson)
+                value.ifEmpty { nodeOutput.summary }
+            }
+            path.startsWith("metadata.") -> {
+                val subPath = path.removePrefix("metadata.")
+                DotPathResolver.resolveAsString(subPath, nodeOutput.metadata, gson)
+            }
+            else -> nodeOutput.summary // 未知路径降级到 summary
+        }
+    }
+
+    /**
      * 注入前序步骤的成功结果摘要，让当前子代理了解之前步骤已完成的工作
+     *
+     * 改进：如果 prompt 中已有占位符被替换，则不再重复注入（避免冗余）
      */
     private fun injectPriorStepResults(prompt: String): String {
-        if (resultCache.isEmpty()) return prompt
+        if (stepResultCache.isEmpty()) return prompt
+
+        // 检查是否已经通过占位符引用了前序结果
+        val hasPlaceholders = stepResultCache.keys.any { stepId ->
+            Regex("\\{\\{${Regex.escape(stepId)}").containsMatchIn(prompt)
+        }
+
+        // 如果已有占位符，说明 planner 已经明确指定了如何使用前序结果，不再自动注入
+        if (hasPlaceholders) return prompt
+
+        // 兜底机制：自动注入前序结果（结构化优先，fallback 到 summary）
         val sb = StringBuilder(prompt)
         sb.appendLine("\n\n## 前序步骤结果")
         sb.appendLine("以下是之前步骤已完成的结果，请直接使用这些信息，不要重复获取：")
-        for ((skillId, result) in resultCache) {
-            sb.appendLine("- [$skillId] ${result.summary.take(500)}")
+
+        for ((stepId, result) in stepResultCache) {
+            if (result.output.isNotEmpty()) {
+                // 优先展示结构化输出
+                sb.appendLine("\n[$stepId] 结构化输出：")
+                for ((key, value) in result.output) {
+                    val valueStr = when (value) {
+                        is String -> value.take(200)
+                        else -> value.toString().take(200)
+                    }
+                    sb.appendLine("  - $key: $valueStr")
+                }
+            } else {
+                // fallback 到 summary
+                sb.appendLine("- [$stepId] ${result.summary.take(500)}")
+            }
         }
         return sb.toString()
     }

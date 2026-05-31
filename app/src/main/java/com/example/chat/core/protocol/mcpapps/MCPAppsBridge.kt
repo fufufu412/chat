@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.infra.utils.SecureLog
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,10 +75,10 @@ class MCPAppsBridge(
      */
     @android.webkit.JavascriptInterface
     fun postMessage(json: String) {
-        Log.d(TAG, "Received from WebView: $json")
+        SecureLog.d(TAG, "Received from WebView: $json")
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
-            Log.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
+            SecureLog.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
             handleRequest(request)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse request", e)

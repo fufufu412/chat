@@ -1,0 +1,40 @@
+package com.example.chat.core.llm.interceptor
+
+/**
+ * LLM 调用请求上下文（不可变，构造时确定）
+ *
+ * preHandle 阶段唯一可用的数据，类型系统保证不会误读响应字段。
+ */
+data class LLMCallRequest(
+    val callerTag: String,
+    val model: String,
+    val messageCount: Int,
+    val toolCount: Int,
+    val maxTokens: Int,
+    val startTimeMs: Long = System.currentTimeMillis(),
+    /** 扩展属性，供自定义拦截器在 preHandle 中传递数据到 postHandle */
+    val attributes: MutableMap<String, Any> = mutableMapOf(),
+    /** 原始请求体（JSON 格式），用于日志记录 */
+    val rawRequestBody: String? = null,
+    /** 请求 URL */
+    val requestUrl: String? = null,
+    /** 请求方法 */
+    val requestMethod: String = "POST"
+)
+
+/**
+ * LLM 调用响应上下文（调用完成后才存在）
+ *
+ * postHandle / afterCompletion 阶段可用。
+ */
+data class LLMCallResponse(
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val totalTokens: Int,
+    val durationMs: Long,
+    val success: Boolean,
+    /** 原始响应体（JSON 格式），用于日志记录 */
+    val rawResponseBody: String? = null,
+    /** HTTP 状态码 */
+    val statusCode: Int = 200
+)

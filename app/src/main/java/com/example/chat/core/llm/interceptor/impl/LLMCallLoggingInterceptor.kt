@@ -1,0 +1,52 @@
+package com.example.chat.core.llm.interceptor.impl
+
+import android.util.Log
+import com.example.chat.core.llm.interceptor.LLMCallInterceptor
+import com.example.chat.core.llm.interceptor.LLMCallRequest
+import com.example.chat.core.llm.interceptor.LLMCallResponse
+import com.example.chat.infra.logging.ChatLogger
+
+/**
+ * LLM 调用日志拦截器
+ *
+ * 在底层记录完整的 LLM 请求体和响应体，用于调试和审计。
+ *
+ * 执行顺序：
+ * - order=50 确保在 TokenTrackingInterceptor(100) 之前执行 preHandle
+ * - 在 afterCompletion 阶段记录日志（无论成功失败都执行）
+ */
+class LLMCallLoggingInterceptor(
+    private val chatLogger: ChatLogger
+) : LLMCallInterceptor {
+
+    companion object {
+        private const val TAG = "LLMCallLoggingInterceptor"
+    }
+
+    override fun getOrder(): Int = 50
+
+    override suspend fun afterCompletion(
+        request: LLMCallRequest,
+        response: LLMCallResponse?,
+        exception: Throwable?
+    ) {
+        try {
+            // 记录完整的 LLM 调用日志
+            chatLogger.saveLLMCallLog(
+                callerTag = request.callerTag,
+                requestUrl = request.requestUrl ?: "",
+                requestMethod = request.requestMethod,
+                requestBody = request.rawRequestBody,
+                responseStatusCode = response?.statusCode ?: (if (exception != null) 500 else 0),
+                responseBody = response?.rawResponseBody,
+                modelUsed = request.model,
+                processingTimeMs = response?.durationMs ?: 0,
+                tokensUsed = response?.totalTokens ?: 0,
+                success = response?.success ?: false,
+                errorMessage = exception?.message
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "记录 LLM 调用日志失败: ${e.message}", e)
+        }
+    }
+}

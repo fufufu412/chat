@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.UIResource
 import com.example.chat.core.protocol.InvokeResult
+import com.example.chat.infra.utils.SecureLog
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -451,7 +452,7 @@ class MCPAppsRenderer(
         // 设置 WebChromeClient（用于处理 console.log 等）
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
-                Log.d("MCPApps-Console", message?.message() ?: "")
+                SecureLog.d("MCPApps-Console", message?.message() ?: "")
                 return true
             }
         }
@@ -1449,19 +1450,19 @@ class MCPAppsRenderer(
         Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
 
         // 先切到主线程再使用 Choreographer（onToolStart 可能在后台线程回调）
+        // 单层 postFrameCallback 已足够对齐 vsync、在当前动画帧之后执行；
+        // 双层回调会额外延迟一帧（~16ms），无收益。
         mainHandler.post {
             android.view.Choreographer.getInstance().postFrameCallback {
-                android.view.Choreographer.getInstance().postFrameCallback {
-                    val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
-                    Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
-                    if (matchingViews.isEmpty()) {
-                        // WebView 还未创建，按 serverId 缓存 toolInput（覆盖之前的，只保留最后一次）
-                        Log.d(TAG, "notifyToolInput: no active WebView, caching input for serverId=$serverId")
-                        pendingToolInputs[serverId] = arguments
-                    } else {
-                        matchingViews.forEach { info ->
-                            info.bridge.notifyToolInput(arguments)
-                        }
+                val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
+                Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
+                if (matchingViews.isEmpty()) {
+                    // WebView 还未创建，按 serverId 缓存 toolInput（覆盖之前的，只保留最后一次）
+                    Log.d(TAG, "notifyToolInput: no active WebView, caching input for serverId=$serverId")
+                    pendingToolInputs[serverId] = arguments
+                } else {
+                    matchingViews.forEach { info ->
+                        info.bridge.notifyToolInput(arguments)
                     }
                 }
             }
@@ -1528,12 +1529,12 @@ class MCPAppsRenderer(
             if (!isError) {
                 // 使用 Choreographer 帧回调调度，确保在动画帧之后执行
                 // 先切到主线程再使用 Choreographer（onToolResult 可能在后台线程回调）
+                // 单层 postFrameCallback 已足够对齐 vsync、在当前动画帧之后执行；
+                // 双层回调会额外延迟一帧（~16ms），无收益。
                 mainHandler.post {
                     android.view.Choreographer.getInstance().postFrameCallback {
-                        android.view.Choreographer.getInstance().postFrameCallback {
-                            matchingViews.forEach { info ->
-                                info.bridge.notifyToolResult(callToolResult)
-                            }
+                        matchingViews.forEach { info ->
+                            info.bridge.notifyToolResult(callToolResult)
                         }
                     }
                 }

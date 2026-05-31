@@ -2,6 +2,7 @@ package com.example.chat.core.prompt
 
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,9 +29,9 @@ class PromptRenderCache @Inject constructor() {
         // 最大缓存条目数（子模板级别）
         private const val MAX_CACHE_SIZE = 100
 
-        // 缓存命中统计
-        private var hitCount = 0L
-        private var missCount = 0L
+        // 缓存命中统计（线程安全）
+        private val hitCount = AtomicLong(0)
+        private val missCount = AtomicLong(0)
     }
 
     /**
@@ -87,11 +88,11 @@ class PromptRenderCache @Inject constructor() {
         val entry = renderCache[cacheKey]
 
         return if (entry != null) {
-            hitCount++
+            hitCount.incrementAndGet()
             Log.v(TAG, "Cache hit: $templateId (hit rate: ${getHitRate()})")
             entry.result
         } else {
-            missCount++
+            missCount.incrementAndGet()
             null
         }
     }
@@ -141,8 +142,8 @@ class PromptRenderCache @Inject constructor() {
     fun clear() {
         renderCache.clear()
         staticCache.clear()
-        hitCount = 0
-        missCount = 0
+        hitCount.set(0)
+        missCount.set(0)
         Log.d(TAG, "All cache cleared")
     }
 
@@ -151,8 +152,8 @@ class PromptRenderCache @Inject constructor() {
      */
     fun clearDynamic() {
         renderCache.clear()
-        hitCount = 0
-        missCount = 0
+        hitCount.set(0)
+        missCount.set(0)
         Log.d(TAG, "Dynamic cache cleared")
     }
 
@@ -163,8 +164,8 @@ class PromptRenderCache @Inject constructor() {
         return CacheStats(
             dynamicCacheSize = renderCache.size,
             staticCacheSize = staticCache.size,
-            hitCount = hitCount,
-            missCount = missCount,
+            hitCount = hitCount.get(),
+            missCount = missCount.get(),
             hitRate = getHitRate()
         )
     }
@@ -193,28 +194,56 @@ class PromptRenderCache @Inject constructor() {
         val sb = StringBuilder()
         for ((key, value) in sortedEntries) {
             sb.append(key).append("=")
-
-            when (value) {
-                is Boolean -> sb.append(if (value) "1" else "0")
-                is Number -> sb.append(value.toString())
-                is String -> sb.append(value)
-                is List<*> -> {
-                    // 列表使用大小和首元素哈希
-                    sb.append("list[${value.size}]")
-                    if (value.isNotEmpty()) {
-                        sb.append(":").append(value.first()?.hashCode() ?: 0)
-                    }
-                }
-                is Map<*, *> -> {
-                    // Map 使用大小和键集合哈希
-                    sb.append("map[${value.size}]")
-                }
-                else -> sb.append(value.hashCode())
-            }
+            sb.append(serializeValue(value))
             sb.append(";")
         }
 
-        return sb.toString().hashCode().toString(16)
+        // 使用 SHA-256 替代 hashCode()，避免哈希碰撞导致返回错误的缓存结果
+        return sb.toString().sha256Short()
+    }
+
+    /**
+     * 递归序列化值为稳定的字符串表示
+     *
+     * 与旧实现不同：完整序列化 List/Map 的所有元素，而非仅 size + 首元素，
+     * 防止不同内容因摘要相同而产生哈希碰撞。
+     */
+    private fun serializeValue(value: Any?): String {
+        return when (value) {
+            null -> "null"
+            is Boolean -> if (value) "1" else "0"
+            is Number -> value.toString()
+            is String -> value
+            is List<*> -> {
+                val elements = value.joinToString(",") { serializeValue(it) }
+                "list[$elements]"
+            }
+            is Map<*, *> -> {
+                val entries = value.entries
+                    .sortedBy { it.key.toString() }
+                    .joinToString(",") { "${it.key}:${serializeValue(it.value)}" }
+                "map[$entries]"
+            }
+            else -> value.toString()
+        }
+    }
+
+    /**
+     * 计算字符串的 SHA-256 哈希（取前 8 字节，16 个十六进制字符）
+     *
+     * 16 个十六进制字符即 64 bit，碰撞概率远低于旧的 32 bit hashCode。
+     */
+    private fun String.sha256Short(): String {
+        return try {
+            val bytes = this.toByteArray(Charsets.UTF_8)
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val hashBytes = digest.digest(bytes)
+            hashBytes.take(8).joinToString("") { "%02x".format(it) }
+        } catch (e: Exception) {
+            // 降级：仅在 SHA-256 不可用时回退到 hashCode
+            Log.e(TAG, "SHA-256 failed, using hashCode fallback", e)
+            this.hashCode().toString(16)
+        }
     }
 
     /**
@@ -235,8 +264,9 @@ class PromptRenderCache @Inject constructor() {
      * 计算缓存命中率
      */
     private fun getHitRate(): Double {
-        val total = hitCount + missCount
-        return if (total > 0) hitCount.toDouble() / total else 0.0
+        val hits = hitCount.get()
+        val total = hits + missCount.get()
+        return if (total > 0) hits.toDouble() / total else 0.0
     }
 }
 

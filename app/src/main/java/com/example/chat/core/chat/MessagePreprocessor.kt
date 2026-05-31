@@ -12,6 +12,8 @@ import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
+import com.example.chat.core.memory.Sender
+import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.PersonalityParser
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.storage.PreferencesStorage
@@ -40,7 +42,8 @@ class MessagePreprocessor @Inject constructor(
     private val contextManager: ContextManager,
     private val preferencesStorage: PreferencesStorage,
     private val roleManager: RoleManager,
-    private val personalityParser: PersonalityParser
+    private val personalityParser: PersonalityParser,
+    private val slidingWindowMemory: SlidingWindowMemory
 ) {
     companion object {
         private const val TAG = "MessagePreprocessor"
@@ -68,8 +71,11 @@ class MessagePreprocessor @Inject constructor(
             // 0. 解析并设置人格特质
             updatePersonalityFromRole()
 
-            // 1. 分析用户情感
-            val userEmotionState = emotionAnalyzer.analyzeUserInput(userMessage.content)
+            // 0.5 构建短期记忆上下文，用于情感分析
+            val recentContext = buildRecentContextForEmotion(sessionId)
+
+            // 1. 分析用户情感（结合短期记忆上下文）
+            val userEmotionState = emotionAnalyzer.analyzeUserInput(userMessage.content, recentContext)
             Log.d(TAG, "User emotion: ${userEmotionState.getEmotionLabel()}, intensity: ${userEmotionState.intensity}")
 
             // 2. 记录情感历史
@@ -160,5 +166,29 @@ class MessagePreprocessor @Inject constructor(
             behaviorStateMachine.setPersonality(personality)
             Log.d(TAG, "personality parsed from promptTemplate: ${personality.personalityType}")
         }
+    }
+
+    /**
+     * 从短期记忆中构建最近对话上下文，供情感分析使用。
+     * 取最近4条消息（不含当前消息），让 LLM 能结合对话走向判断情感。
+     */
+    private fun buildRecentContextForEmotion(sessionId: String): String? {
+        if (sessionId.isEmpty()) return null
+        val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, 5)
+        // 排除最后一条（即当前用户消息，已在 preprocess 前存入），取前面的历史
+        val history = if (recentMessages.size > 1) {
+            recentMessages.dropLast(1).takeLast(4)
+        } else {
+            return null
+        }
+        if (history.isEmpty()) return null
+
+        return buildString {
+            appendLine("最近对话记录：")
+            for (msg in history) {
+                val role = if (msg.sender == Sender.USER) "用户" else "助手"
+                appendLine("$role: ${msg.content.take(150)}")
+            }
+        }.trimEnd()
     }
 }

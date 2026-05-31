@@ -1,13 +1,12 @@
 package com.example.chat.core.response
 
 import android.util.Log
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.Message
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
-import com.example.chat.core.protocol.ChatCompletionResponse
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
-import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
@@ -33,7 +32,8 @@ class ImagePromptEnhancer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
     private val gson: Gson,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val llmCaller: LLMCaller
 ) {
 
     companion object {
@@ -93,28 +93,18 @@ class ImagePromptEnhancer @Inject constructor(
                 Log.d(TAG, "请求 URL: $requestUrl")
                 Log.d(TAG, "请求模型: $currentModelId")
 
-                // 创建 LLM 连接并调用
-                val config = ModelConfig(
-                    provider = currentProvider,
-                    baseUrl = currentBaseUrl,
-                    modelId = currentModelId,
-                    apiKey = apiKey
-                )
-                val connector = LLMProviderFactory.create(currentProvider, config)
-                val result = connector.complete(request)
+                // 使用 LLMCaller 调用
+                val result = llmCaller.callWithCustomRequest(request, callerTag = "image_prompt_enhancer")
 
-                result.fold(
-                    onSuccess = { response ->
-                        val enhancedPrompt = extractPromptFromResponse(response)
-                        Log.d(TAG, "增强后的提示词: $enhancedPrompt")
-                        Result.success(enhancedPrompt)
-                    },
-                    onFailure = { error ->
-                        Log.e(TAG, "LLM 调用失败: ${error.message}")
-                        // 失败时返回原始提示词（降级处理）
-                        Result.success(userPrompt)
-                    }
-                )
+                if (result != null) {
+                    val enhancedPrompt = result.content
+                    Log.d(TAG, "增强后的提示词: $enhancedPrompt")
+                    Result.success(enhancedPrompt)
+                } else {
+                    Log.e(TAG, "LLM 调用失败")
+                    // 失败时返回原始提示词（降级处理）
+                    Result.success(userPrompt)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "增强提示词异常: ${e.message}", e)
                 // 异常时返回原始提示词（降级处理）
@@ -202,26 +192,6 @@ class ImagePromptEnhancer @Inject constructor(
 
 输出格式为英文提示词，用逗号分隔的关键词形式。
         """.trimIndent()
-    }
-
-    /**
-     * 从 LLM 响应中提取提示词
-     */
-    private fun extractPromptFromResponse(response: ChatCompletionResponse): String {
-        val content = response.choices.firstOrNull()?.message?.content ?: ""
-        // 清理可能的多余内容（如换行、解释文字等）
-        return content
-            .trim()
-            .removeSurrounding("\"", "\"")
-            .removeSurrounding("'", "'")
-            // 如果输出包含中文解释，只提取英文部分
-            .let { text ->
-                // 尝试提取逗号分隔的英文关键词部分
-                val englishPattern = Regex("[a-zA-Z0-9,\\s\\-_]+")
-                val matches = englishPattern.findAll(text)
-                val longestMatch = matches.maxByOrNull { it.value.length }
-                longestMatch?.value?.trim() ?: text
-            }
     }
 
     /**

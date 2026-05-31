@@ -41,8 +41,8 @@ class EmotionAnalyzer @Inject constructor(
         }
     }
 
-    suspend fun analyzeUserInput(text: String): UserEmotionState {
-        val result = analyze(text)
+    suspend fun analyzeUserInput(text: String, recentContext: String? = null): UserEmotionState {
+        val result = analyze(text, recentContext)
         val textPreview = if (text.length > 50) text.take(50) + "..." else text
 
         return when (result) {

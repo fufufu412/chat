@@ -1,26 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modern avatar border with gradient and shadow -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Shadow -->
-    <item>
-        <shape android:shape="oval">
-            <solid android:color="#20000000"/>
-            <size android:width="44dp" android:height="44dp"/>
-        </shape>
-    </item>
-    <!-- Gradient border -->
-    <item
-        android:left="1dp"
-        android:top="1dp"
-        android:right="1dp"
-        android:bottom="1dp">
-        <shape android:shape="oval">
-            <gradient
-                android:angle="135"
-                android:startColor="@color/primary"
-                android:endColor="@color/primary_light"
-                android:type="linear"/>
-            <size android:width="42dp" android:height="42dp"/>
-        </shape>
-    </item>
-</layer-list>
+<!-- 透明无边框：头像直接嵌入界面，不显示绿色圆框 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <size android:width="44dp" android:height="44dp" />
+</shape>

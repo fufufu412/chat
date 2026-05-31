@@ -29,6 +29,16 @@
             android:textSize="15sp" />
 
         <ImageButton
+            android:id="@+id/btnRotateScreen"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="横屏"
+            android:src="@drawable/ic_screen_rotation"
+            android:padding="4dp" />
+
+        <ImageButton
             android:id="@+id/btnClosePreview"
             android:layout_width="32dp"
             android:layout_height="32dp"

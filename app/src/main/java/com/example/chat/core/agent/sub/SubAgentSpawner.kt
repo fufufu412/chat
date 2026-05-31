@@ -4,7 +4,7 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
-import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.sub.statemachine.SubAgentStatefulExecutor
 import com.example.chat.core.agent.tool.ToolExecutor
@@ -33,7 +33,7 @@ enum class ExecutionMode {
 class SubAgentSpawner @Inject constructor(
     private val toolRegistry: ToolRegistry,
     private val toolExecutor: ToolExecutor,
-    private val llmCaller: AgentLLMCaller,
+    private val llmCaller: LLMCaller,
     private val agentSkillLoader: AgentSkillLoader,
     private val gson: Gson,
     private val promptRuntime: PromptRuntime

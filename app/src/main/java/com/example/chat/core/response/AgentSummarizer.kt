@@ -1,7 +1,7 @@
 ﻿package com.example.chat.core.response
 
 import android.util.Log
-import com.example.chat.core.agent.infra.AgentLLMCaller
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.manager.BotEmotionHistory
@@ -29,7 +29,7 @@ import javax.inject.Singleton
 @Singleton
 class AgentSummarizer @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: AgentLLMCaller
+    private val llmCaller: LLMCaller
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
@@ -65,7 +65,7 @@ class AgentSummarizer @Inject constructor(
                 val llmResult = llmCaller.call(
                     systemPrompt,
                     userPrompt,
-                    maxTokens = AgentLLMCaller.SUMMARIZER_MAX_TOKENS,
+                    maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
                     callerTag = "summarizer"
                 )
                 if (llmResult == null) {
@@ -113,7 +113,7 @@ class AgentSummarizer @Inject constructor(
             appendLine("请根据你的角色风格、角色说话配置、当前情绪状态和行为参数，将下面的内容转化为你的自然回复。")
             appendLine()
             appendLine("注意：")
-            appendLine("- 下面的内容是你要回复给用户的答案，不是用户说的话")
+            appendLine("- 下面的内容是你要回复给用户的答案，不是用户说的话，是你使用工具帮用户执行任务得到的结果")
             appendLine("- 这是已经得出的最终答案，请直接表达出来；不要质疑、反问、纠错或评论内容本身的对错与完整性")
             appendLine("- 即使内容看起来不完整或有疑点，也要把已有信息完整传达给用户，不要因此拒绝表达或只输出反问")
             appendLine("- 你需要用你的角色人格和说话风格来表达这些内容")
@@ -122,7 +122,8 @@ class AgentSummarizer @Inject constructor(
             appendLine("- 对公式、代码、列表、数据、步骤等结构化内容，必须原样保留其结构与数值，只在外层包装符合角色的语气，不得改写、简化或省略")
             appendLine("- 回复要像真实会话，不要生硬复述工具日志")
             appendLine("- 当前情感和人格只影响表达方式，不得改变事实结论")
-            appendLine("- 严格遵守角色配置中的回复长度、语气词和 emoji 开关；但当内容包含结构化信息（公式/代码/数据）时，信息完整性优先于长度限制，长度限制只约束叙述性包装文字")
+            appendLine("- 严格遵守角色配置中的回复长度、语气词和 emoji 开关；但当内容包含结构化信息（公式/代码/列表/标题/数据/分析报告）时，信息完整性优先于长度限制，长度限制只约束叙述性包装文字")
+            appendLine("- 重要：如果要回复的内容超过 5 行或包含多个要点/列表/分析，必须完整保留所有要点，只调整语气和措辞，不得压缩、合并或省略任何条目")
             if (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true) {
                 appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴和安全建议，避免调侃、冷淡或攻击性表达")
             }

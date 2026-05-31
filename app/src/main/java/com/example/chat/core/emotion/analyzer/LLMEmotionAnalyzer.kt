@@ -5,11 +5,11 @@ import com.example.chat.core.emotion.model.EmotionResult
 import com.example.chat.core.emotion.model.EmotionTrend
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.EmotionVector
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
-import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import kotlinx.serialization.Serializable
@@ -27,7 +27,8 @@ import javax.inject.Singleton
 class LLMEmotionAnalyzer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val llmCaller: LLMCaller
 ) {
     companion object {
         private const val TAG = "LLMEmotionAnalyzer"
@@ -45,16 +46,6 @@ class LLMEmotionAnalyzer @Inject constructor(
 
             Log.d(TAG, "start provider=${config.provider}, model=${config.modelId}")
 
-            val connector = LLMProviderFactory.create(
-                config.provider,
-                ModelConfig(
-                    modelId = config.modelId,
-                    provider = config.provider,
-                    baseUrl = config.baseUrl,
-                    apiKey = config.apiKey.orEmpty()
-                )
-            )
-
             val request = ChatCompletionRequest(
                 model = config.modelId,
                 messages = listOf(
@@ -68,8 +59,8 @@ class LLMEmotionAnalyzer @Inject constructor(
                 url = config.baseUrl
             )
 
-            val response = connector.complete(request)
-            val content = response.getOrNull()?.choices?.firstOrNull()?.message?.content
+            val result = llmCaller.callWithCustomRequest(request, callerTag = "emotion_analyzer")
+            val content = result?.content
             if (content.isNullOrBlank()) {
                 Log.w(TAG, "empty LLM response")
                 null
@@ -95,17 +86,21 @@ class LLMEmotionAnalyzer @Inject constructor(
     }
 
     private fun buildUserPrompt(text: String, context: String?): String = buildString {
-        appendLine("需要分析的情绪文本：$text")
         if (!context.isNullOrBlank()) {
-            appendLine("上下文：$context")
+            appendLine("【对话上下文】")
+            appendLine(context)
+            appendLine()
         }
+        appendLine("【需要分析情感的最新消息】：$text")
     }
 
     private fun buildFallbackSystemPrompt(): String {
         return """
-你是一个情绪分析专家。请分析用户输入的主要情绪，只返回 JSON，不要输出解释。
+你是一个情绪分析专家。请结合对话上下文分析用户最新消息的真实情绪，只返回 JSON，不要输出解释。
 
-可选情绪类型：JOY, SADNESS, ANGER, ANXIETY, NEUTRAL
+重要：不要仅看字面意思，要结合上下文判断真实情感。例如"算了"在反复请求后表示失望，而非中性。
+
+可选情绪类型：JOY, SADNESS, ANGER, ANXIETY, FRUSTRATION, DISAPPOINTMENT, AFFECTION, LOVE, NEUTRAL
 
 返回格式：{"emotion":"NEUTRAL","intensity":0.0}
 intensity 范围为 0.0 到 1.0。
