@@ -113,7 +113,8 @@ class MessageLogActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val logs = database.messageLogDao().getLogsByMessage(messageId)
-                val sortedLogs = logs.sortedBy { it.roundIndex }
+                // 按时间戳排序，确保日志按实际发生顺序显示
+                val sortedLogs = logs.sortedBy { it.timestamp }
                 _logEntities.value = sortedLogs
 
                 if (sortedLogs.isNotEmpty()) {

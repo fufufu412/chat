@@ -11,5 +11,7 @@ data class SubAgentTask(
     /** 上下文窗口 Token 预算（消息历史累积上限，达到后触发压缩） */
     val contextBudget: Int = 100_000,
     /** 单次 LLM 调用最大输出 Token */
-    val maxOutputTokens: Int = 4096
+    val maxOutputTokens: Int = 4096,
+    /** 消息 ID，用于关联日志到具体消息 */
+    val messageId: String? = null
 )
