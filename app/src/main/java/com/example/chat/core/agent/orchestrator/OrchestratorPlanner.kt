@@ -32,7 +32,8 @@ class OrchestratorPlanner @Inject constructor(
         input: AgentInput,
         config: AgentConfig,
         compressedContext: CompressedContext,
-        protocol: AgentProtocol
+        protocol: AgentProtocol,
+        messageId: String? = null
     ): ExecutionPlan = withContext(Dispatchers.IO) {
         Log.d(TAG, "=== Orchestrator Batch Planning (max ${config.globalMaxSteps} steps) ===")
 
@@ -59,7 +60,8 @@ class OrchestratorPlanner @Inject constructor(
         val llmResult = llmCaller.call(
             systemPrompt, userPrompt, tools,
             maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-            callerTag = "orchestrator:planner:batch"
+            callerTag = "orchestrator:planner:batch",
+            messageId = messageId
         )
 
         if (llmResult == null) {
@@ -112,7 +114,8 @@ class OrchestratorPlanner @Inject constructor(
         config: AgentConfig,
         compressedContext: CompressedContext,
         stepIndex: Int,
-        protocol: AgentProtocol
+        protocol: AgentProtocol,
+        messageId: String? = null
     ): PlanResult = withContext(Dispatchers.IO) {
         Log.d(TAG, "=== Orchestrator Plan Step $stepIndex/${config.globalMaxSteps} ===")
 
@@ -140,7 +143,8 @@ class OrchestratorPlanner @Inject constructor(
         val llmResult = llmCaller.call(
             systemPrompt, userPrompt, tools,
             maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-            callerTag = "orchestrator:planner"
+            callerTag = "orchestrator:planner",
+            messageId = messageId
         )
 
         if (llmResult == null) {

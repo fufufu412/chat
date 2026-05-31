@@ -220,7 +220,7 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.LLMCallStart)
 
         val callerTag = "subagent:${task.skillId ?: "general"}"
-        val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag)
+        val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
 
         if (llmResult == null) {
             // iteration 是 0-based，显示时 +1 更友好

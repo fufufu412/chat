@@ -128,7 +128,7 @@ class OrchestratorAgent @Inject constructor(
             // Phase 1: 批量规划 — 一次生成完整计划
             Log.i(FLOW_TAG, "══════ PLANNER START ══════")
             val compressedContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
-            var plan = planner.planBatch(input, config, compressedContext, planningProtocol)
+            var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
             plannerTokens += plan.tokensUsed
             Log.i(FLOW_TAG, "══════ PLANNER END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}, confidence=${plan.confidence}")
             plan.steps.forEachIndexed { i, s ->
@@ -282,7 +282,7 @@ class OrchestratorAgent @Inject constructor(
                             )
                         )
 
-                        plan = planner.planBatch(replanInput, config, replanContext, planningProtocol)
+                        plan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
                         plannerTokens += plan.tokensUsed
                         Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
                         planStepCursor = 0

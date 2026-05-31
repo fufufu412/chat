@@ -32,6 +32,7 @@ class ActionRouter(
      * @param callback 回调接口
      * @param toolExecutionCallback 工具执行回调（灵动岛等）
      * @param enrichPrompt 可选的 prompt 增强函数
+     * @param messageId 消息 ID，用于关联日志
      */
     suspend fun route(
         request: AgentRequest,
@@ -41,7 +42,8 @@ class ActionRouter(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
-        enrichPrompt: (suspend (String) -> String)? = null
+        enrichPrompt: (suspend (String) -> String)? = null,
+        messageId: String? = null
     ): HandlerResult {
         return when (val action = request.action) {
             is RequestAction.SpawnAgent -> spawnAgentHandler.handle(
@@ -52,7 +54,8 @@ class ActionRouter(
                 parentStepIndex = parentStepIndex,
                 callback = callback,
                 toolExecutionCallback = toolExecutionCallback,
-                enrichPrompt = enrichPrompt
+                enrichPrompt = enrichPrompt,
+                messageId = messageId
             )
             is RequestAction.SpawnParallel -> spawnParallelHandler.handle(
                 action = action,

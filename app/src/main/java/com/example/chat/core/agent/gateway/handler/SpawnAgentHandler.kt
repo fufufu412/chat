@@ -69,7 +69,8 @@ class SpawnAgentHandler(
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
-        enrichPrompt: (suspend (String) -> String)? = null
+        enrichPrompt: (suspend (String) -> String)? = null,
+        messageId: String? = null
     ): HandlerResult {
         // 拦截自委派：禁止编排器委派给 system 域 skill
         if (action.skillId in BLOCKED_SKILL_IDS) {
@@ -105,7 +106,8 @@ class SpawnAgentHandler(
                 sessionId = sessionId,
                 // 使用统一配置的上下文预算和输出限制
                 contextBudget = config.subAgentContextWindowBudget,
-                maxOutputTokens = config.subAgentMaxOutputTokens
+                maxOutputTokens = config.subAgentMaxOutputTokens,
+                messageId = messageId
             )
 
             val result = spawner.spawn(task, parentStepIndex, callback, toolExecutionCallback)

@@ -108,7 +108,7 @@ class SubAgent(
 
             // 1. LLM 调用（底层 DefaultLLMConnector 已有超时重试，此处不叠加，避免阻塞放大）
             val callerTag = "subagent:${task.skillId ?: "general"}"
-            val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag)
+            val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败，迭代 $iteration")
                 break
