@@ -100,7 +100,8 @@ class OrchestratorAgent @Inject constructor(
         input: AgentInput,
         config: AgentConfig,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
-        agentCallback: AgentCallback? = null
+        agentCallback: AgentCallback? = null,
+        messageId: String? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()

@@ -288,16 +288,17 @@ class ReActChatCoordinator @Inject constructor(
 
         val startTime = System.currentTimeMillis()
 
+        // 先生成 botMessageId，确保日志和 UI 消息使用同一个 ID
+        val botMessageId = UUID.randomUUID().toString()
+
         val agentOutput = orchestratorAgent.run(
             input = agentInput,
             config = config,
-            toolExecutionCallback = wrappedCallback
+            toolExecutionCallback = wrappedCallback,
+            messageId = botMessageId
         )
 
         val processingTimeMs = System.currentTimeMillis() - startTime
-
-        // 先生成 botMessageId，确保日志和 UI 消息使用同一个 ID
-        val botMessageId = UUID.randomUUID().toString()
 
         // 通过 ChatLogger 记录 ReAct 执行日志
         logReActExecution(
