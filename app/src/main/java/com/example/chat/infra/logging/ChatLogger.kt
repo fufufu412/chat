@@ -439,9 +439,10 @@ class ChatLogger @Inject constructor(
      * 保存底层 LLM 调用日志（由 LLMCallLoggingInterceptor 调用）
      *
      * 这是一个简化的日志保存方法，专门用于记录底层 LLM 调用的完整请求和响应。
-     * 与 saveCompleteLog 不同，这个方法不关联具体的 messageId，而是独立记录每次 LLM 调用。
+     * 如果提供了 messageId，则关联到该消息；否则使用独立的日志 ID。
      */
     fun saveLLMCallLog(
+        messageId: String?,
         callerTag: String,
         requestUrl: String,
         requestMethod: String,
@@ -460,12 +461,19 @@ class ChatLogger @Inject constructor(
                 val processedRequestBody = processRequestBody(requestBody)
                 val processedResponseBody = processResponseBody(responseBody)
 
-                // 生成唯一的日志 ID（使用时间戳 + 随机数）
-                val logId = "llm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                // 如果提供了 messageId，使用它；否则生成独立的日志 ID
+                val finalMessageId = messageId ?: "llm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                val logId = if (messageId != null) {
+                    // 关联到消息的日志，使用唯一 ID
+                    UUID.randomUUID().toString()
+                } else {
+                    // 独立的 LLM 调用日志，ID 和 messageId 相同
+                    finalMessageId
+                }
 
                 val logEntity = MessageLogEntity(
                     id = logId,
-                    messageId = logId,  // 使用相同的 ID，表示这是独立的 LLM 调用日志
+                    messageId = finalMessageId,
                     timestamp = System.currentTimeMillis(),
                     roundIndex = 0,
                     roundType = "LLM_CALL",
@@ -486,7 +494,7 @@ class ChatLogger @Inject constructor(
                 )
 
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "✅ LLM Call Log saved: caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms")
+                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to save LLM call log: ${e.message}", e)
             }

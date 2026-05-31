@@ -365,7 +365,8 @@ class ReActChatCoordinator @Inject constructor(
                 botEmotionHistory = preprocessResult?.botEmotionHistory,
                 behaviorParams = preprocessResult?.behaviorParams,
                 crisisDetected = preprocessResult?.crisisDetected == true,
-                kgEnhancedContext = kgEnhancedContext
+                kgEnhancedContext = kgEnhancedContext,
+                messageId = botMessageId
             )
         )
         return Response.TextResponse(

@@ -49,7 +49,8 @@ class AgentSummarizer @Inject constructor(
         val botEmotionHistory: BotEmotionHistory? = null,
         val behaviorParams: BehaviorParams? = null,
         val crisisDetected: Boolean = false,
-        val kgEnhancedContext: String? = null
+        val kgEnhancedContext: String? = null,
+        val messageId: String? = null
     )
 
     suspend fun summarize(context: SummaryContext): String = withContext(Dispatchers.IO) {
@@ -66,7 +67,8 @@ class AgentSummarizer @Inject constructor(
                     systemPrompt,
                     userPrompt,
                     maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
-                    callerTag = "summarizer"
+                    callerTag = "summarizer",
+                    messageId = context.messageId
                 )
                 if (llmResult == null) {
                     Log.w(TAG, "Summarize LLM call failed, using raw answer")

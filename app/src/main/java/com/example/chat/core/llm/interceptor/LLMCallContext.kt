@@ -19,7 +19,9 @@ data class LLMCallRequest(
     /** 请求 URL */
     val requestUrl: String? = null,
     /** 请求方法 */
-    val requestMethod: String = "POST"
+    val requestMethod: String = "POST",
+    /** 消息 ID，用于关联日志到具体消息 */
+    val messageId: String? = null
 )
 
 /**

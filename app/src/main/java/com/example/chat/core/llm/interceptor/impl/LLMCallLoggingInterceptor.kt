@@ -33,6 +33,7 @@ class LLMCallLoggingInterceptor(
         try {
             // 记录完整的 LLM 调用日志
             chatLogger.saveLLMCallLog(
+                messageId = request.messageId,
                 callerTag = request.callerTag,
                 requestUrl = request.requestUrl ?: "",
                 requestMethod = request.requestMethod,
