@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +46,10 @@ class FloatingLiveIslandManager @Inject constructor(
     // === 状态队列 ===
     private val stateQueue = mutableListOf<QueuedState>()
     private var isProcessingQueue = false
+
+    // === 新架构：多任务堆叠显示 ===
+    private val taskStateManager = TaskStateManager()
+    private var taskStackContainer: TaskStackContainer? = null
 
     /** 队列中的状态项 */
     private data class QueuedState(
@@ -154,6 +159,139 @@ class FloatingLiveIslandManager @Inject constructor(
 
     fun getState(): LiveIslandView.State = currentState
 
+    // === 新架构：多任务堆叠显示 ===
+
+    /**
+     * 设置任务状态（新架构：多任务堆叠显示）
+     *
+     * @param toolName 工具名称
+     * @param arguments JSON 参数，包含 session_id 和 agent 信息
+     * @param isError 是否错误
+     */
+    fun setStateMulti(toolName: String, arguments: String, isError: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { setStateMulti(toolName, arguments, isError) }
+            return
+        }
+
+        try {
+            val data = parseArgumentsToJson(arguments)
+            val sessionId = data.optString("session_id")
+            if (sessionId.isEmpty()) {
+                // 降级到旧模式
+                setState(LiveIslandView.State.Hidden)
+                return
+            }
+
+            // 新 session 即时清空
+            if (sessionId != taskStateManager.getCurrentSessionId()) {
+                taskStateManager.onNewSession(sessionId)
+            }
+
+            // 构建任务状态
+            val taskState = buildTaskStateFromJson(toolName, data, isError)
+            if (taskState != null) {
+                taskStateManager.updateTask(taskState)
+            }
+
+            // 更新容器
+            updateTaskContainer()
+        } catch (e: Exception) {
+            Log.e(TAG, "setStateMulti error", e)
+        }
+    }
+
+    /**
+     * 隐藏所有任务
+     */
+    fun hideAll() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { hideAll() }
+            return
+        }
+        taskStateManager.clear()
+        updateTaskContainer()
+    }
+
+    private fun parseArgumentsToJson(arguments: String): JSONObject {
+        return try {
+            JSONObject(arguments)
+        } catch (e: Exception) {
+            JSONObject()
+        }
+    }
+
+    private fun buildTaskStateFromJson(
+        toolName: String,
+        data: JSONObject,
+        isError: Boolean
+    ): TaskStateManager.TaskState? {
+        val sessionId = data.optString("session_id")
+        val agentId = data.optString("agent_id", "agent_0")
+        val taskId = TaskStateManager.TaskId(sessionId, agentId)
+        val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
+        val promptPreview = data.optString("prompt_preview", toolName)
+
+        return when {
+            isError -> TaskStateManager.TaskState.Error(
+                taskId = taskId,
+                skillId = skillId,
+                promptPreview = promptPreview,
+                error = data.optString("summary", "执行失败")
+            )
+            data.has("agents") -> {
+                // 并行任务：创建多个 Loading 状态
+                // 这里返回第一个作为代表，实际会创建多个
+                TaskStateManager.TaskState.Loading(
+                    taskId = taskId,
+                    skillId = skillId,
+                    promptPreview = promptPreview
+                )
+            }
+            data.optBoolean("success", true) -> TaskStateManager.TaskState.Success(
+                taskId = taskId,
+                skillId = skillId,
+                promptPreview = promptPreview,
+                summary = data.optString("summary", "完成")
+            )
+            else -> TaskStateManager.TaskState.Loading(
+                taskId = taskId,
+                skillId = skillId,
+                promptPreview = promptPreview
+            )
+        }
+    }
+
+    private fun updateTaskContainer() {
+        val tasks = taskStateManager.getDisplayTasks()
+        if (tasks.isEmpty()) {
+            dismiss()
+        } else {
+            ensureTaskContainer()
+            taskStackContainer?.updateTasks(tasks)
+        }
+    }
+
+    private fun ensureTaskContainer() {
+        if (taskStackContainer != null) return
+
+        createWindowIfNeeded()
+        taskStackContainer = TaskStackContainer(appContext)
+        try {
+            windowManager?.addView(taskStackContainer, layoutParams)
+            Log.i(TAG, "TaskStackContainer 已创建")
+        } catch (e: Exception) {
+            Log.e(TAG, "创建 TaskStackContainer 失败", e)
+            taskStackContainer = null
+        }
+    }
+
+    private fun createWindowIfNeeded() {
+        if (windowManager == null) {
+            windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        }
+    }
+
     private fun createWindow() {
         if (liveIslandView != null) return
 
@@ -162,7 +300,7 @@ class FloatingLiveIslandManager @Inject constructor(
         liveIslandView = LiveIslandView(appContext)
 
         val density = appContext.resources.displayMetrics.density
-        val marginTop = (70 * density).toInt()
+        val marginTop = (56 * density).toInt()  // 距顶部 56dp
 
         layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
