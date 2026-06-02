@@ -17,6 +17,7 @@ import com.example.chat.infra.tts.TtsEmotionMapper
 import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.ui.chat.player.AudioPlayerController
+import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -51,7 +52,9 @@ class ChatViewModel @Inject constructor(
     private val ttsAudioRecorder: TTSAudioRecorder,  // 注入 TTSAudioRecorder
     private val backgroundTaskExecutor: BackgroundTaskExecutor,  // 后台任务执行器
     // MCP Apps 渲染器（全应用单例，与角色 Tab 共享）
-    val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
+    val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer,
+    // 灵动岛管理器（用于多任务状态显示）
+    private val floatingLiveIslandManager: FloatingLiveIslandManager
 ) : ViewModel() {
 
     companion object {
@@ -368,6 +371,9 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
+                // 通知灵动岛多任务状态
+                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false)
+
                 // 通知 MCP Apps WebView 工具开始执行
                 serverId?.let { sid ->
                     try {
@@ -397,6 +403,9 @@ class ChatViewModel @Inject constructor(
                         isWaitingForToolResults = updatedCalls.any { it.isLoading }
                     )
                 }
+
+                // 通知灵动岛多任务状态
+                floatingLiveIslandManager.setStateMulti(toolName, result, isError)
 
                 // 通知 MCP Apps WebView 工具执行结果
                 serverId?.let { sid ->
