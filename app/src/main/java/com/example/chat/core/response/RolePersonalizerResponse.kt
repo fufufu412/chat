@@ -35,7 +35,9 @@ class RolePersonalizerResponse @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
-        private const val SUMMARIZE_TIMEOUT_MS = 30_000L
+        private const val SHORT_CONTENT_TIMEOUT_MS = 30_000L  // 短内容超时
+        private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
+        private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
     }
 
     private val gson = Gson()
@@ -57,8 +59,15 @@ class RolePersonalizerResponse @Inject constructor(
 
     suspend fun summarize(context: SummaryContext): String = withContext(Dispatchers.IO) {
         val rawAnswer = context.rawAnswer
+        // 动态超时：根据内容长度选择超时时间
+        val timeoutMs = if (rawAnswer.length >= LONG_CONTENT_THRESHOLD) {
+            Log.d(TAG, "Long content detected (${rawAnswer.length} chars), using ${LONG_CONTENT_TIMEOUT_MS}ms timeout")
+            LONG_CONTENT_TIMEOUT_MS
+        } else {
+            SHORT_CONTENT_TIMEOUT_MS
+        }
         try {
-            withTimeout(SUMMARIZE_TIMEOUT_MS) {
+            withTimeout(timeoutMs) {
                 val systemPrompt = buildSystemPrompt(context)
                 val userPrompt = buildUserPrompt(context)
                 Log.d(TAG, "========== Summarize Prompt ==========")
