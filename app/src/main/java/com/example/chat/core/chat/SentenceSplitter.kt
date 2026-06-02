@@ -13,7 +13,18 @@ package com.example.chat.core.chat
  * - jieba 分句逻辑
  * - pkuseg 分句逻辑
  * - 中文标点符号使用规范
+ *
+ * @deprecated 使用 [com.example.chat.core.chat.split.SentenceSplitStrategy] 替代。
+ *   新的分句策略支持 markdown 原子块保护，避免代码块/公式被切断。
+ *   本类保留供 [com.example.chat.core.chat.split.MarkdownAwareSplitStrategy] 内部调用。
  */
+@Deprecated(
+    message = "Use SentenceSplitStrategy instead. MarkdownAwareSplitStrategy provides markdown-aware splitting.",
+    replaceWith = ReplaceWith(
+        "SentenceSplitStrategy",
+        "com.example.chat.core.chat.split.SentenceSplitStrategy"
+    )
+)
 object SentenceSplitter {
 
     /**

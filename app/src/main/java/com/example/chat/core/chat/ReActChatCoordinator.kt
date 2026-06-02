@@ -55,7 +55,8 @@ class ReActChatCoordinator @Inject constructor(
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
     private val orchestratorAgent: OrchestratorAgent,
-    private val rolePersonalizerResponse: RolePersonalizerResponse
+    private val rolePersonalizerResponse: RolePersonalizerResponse,
+    private val botMessageBuilder: BotMessageBuilder,
 ) : ChatCoordinator {
 
     companion object {
@@ -629,26 +630,22 @@ class ReActChatCoordinator @Inject constructor(
                     }
 
                     if (response.text.isNotBlank()) {
-                        val sentences = SentenceSplitter.split(response.text)
-                        Log.d(TAG, "Split response into ${sentences.size} sentences")
-
                         val textStartIndex = mcpAppMessages.size
-                        sentences.forEachIndexed { index, sentence ->
-                            messages.add(
-                                ChatUiMessage(
-                                    id = if (index == 0 && mcpAppMessages.isEmpty()) messageId else UUID.randomUUID().toString(),
-                                    sender = Sender.BOT,
-                                    type = "TEXT",
-                                    content = sentence,
-                                    timestamp = baseTimestamp + textStartIndex + index,
-                                    intent = response.metadata.intent,
-                                    logMessageId = sharedLogMessageId
-                                )
-                            )
-                        }
+                        val newSentences = botMessageBuilder.buildSentences(
+                            text = response.text,
+                            ctx = BotMessageBuilder.Context(
+                                messageId = messageId,
+                                sessionId = sessionId,
+                                baseTimestamp = baseTimestamp,
+                                startIndex = textStartIndex,
+                                intent = response.metadata.intent,
+                            ),
+                        )
+                        Log.d(TAG, "Split response into ${newSentences.size} sentence units")
+                        messages.addAll(newSentences)
 
-                        if (sessionId.isNotEmpty() && sentences.isNotEmpty()) {
-                            val fullContent = sentences.joinToString("")
+                        if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
+                            val fullContent = newSentences.joinToString("") { it.content }
 
                             // 提取视觉分析结果，存入 bot 消息 metadata，供后续对话引用
                             val botMetadata = mutableMapOf<String, Any>()

@@ -552,13 +552,20 @@ object AppModule {
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
         orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
-        rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse
+        rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse,
+        botMessageBuilder: com.example.chat.core.chat.BotMessageBuilder
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent, rolePersonalizerResponse
+        orchestratorAgent, rolePersonalizerResponse, botMessageBuilder
     )
+
+    // BotMessageBuilder - Bot 消息分句构造器
+    @Provides
+    @Singleton
+    fun provideBotMessageBuilder(): com.example.chat.core.chat.BotMessageBuilder =
+        com.example.chat.core.chat.BotMessageBuilder()
 
     // ==================== 新架构组件 ====================
 
