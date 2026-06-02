@@ -233,7 +233,7 @@ class OrchestratorAgent @Inject constructor(
 
                 // 执行当前步骤
                 agentCallback?.onActionStart(globalStepIndex, action)
-                notifier.onActionStart(action, toolExecutionCallback)
+                notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
 
                 val execution = executor.execute(
                     action = action,
@@ -257,7 +257,7 @@ class OrchestratorAgent @Inject constructor(
                 Log.d(FLOW_TAG, "  observation=${execution.observation.take(220)}")
 
                 execution.gatewayResult?.let { gatewayResult ->
-                    notifier.onActionResult(action, execution.observation, gatewayResult, toolExecutionCallback)
+                    notifier.onActionResult(action, input.sessionId, execution.observation, gatewayResult, toolExecutionCallback)
                 }
                 agentCallback?.onObservation(globalStepIndex, execution.observation)
 
