@@ -12,6 +12,9 @@ import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.gateway.GatewayResult
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.FailureDetector
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.protocol.ProtocolRegistry
 import com.example.chat.core.agent.protocol.markdown.MarkdownV1Protocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
@@ -23,6 +26,7 @@ import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -49,6 +53,7 @@ class OrchestratorAgent @Inject constructor(
     private val contextCompressor: ContextCompressor,
     private val agentSkillLoader: AgentSkillLoader,
     private val mcpSkillGenerator: McpSkillGenerator,
+    private val preferencesStorage: PreferencesStorage,
     private val gson: Gson
 ) : BaseAgent() {
 
@@ -118,12 +123,14 @@ class OrchestratorAgent @Inject constructor(
             Log.d(FLOW_TAG, "run.start session=${input.sessionId} planner=${planningProtocol.version} executor=${executionProtocol.version} maxSteps=${config.terminationPolicy.maxSteps}")
 
             val scratchpad = mutableListOf<ReActStep>()
+            val stateSignatures = mutableListOf<FailureDetector.StateSignature>()  // 增量维护状态签名
             val maxSteps = config.terminationPolicy.maxSteps
             val terminationChecker = TerminationChecker(config.terminationPolicy)
             val continuationManager = ContinuationManager(gson)
             val notifier = DynamicIslandNotifier(gson)
             var replanCount = 0
             val maxReplans = 2
+            var tokenOverflowConfirmed = false  // 避免 Token 溢出重复弹窗
 
             // Phase 1: 批量规划 — 一次生成完整计划
             Log.i(FLOW_TAG, "══════ PLANNER START ══════")
@@ -257,6 +264,73 @@ class OrchestratorAgent @Inject constructor(
                 val step = ReActStep(globalStepIndex, plannedStep.description, action, execution.observation, System.currentTimeMillis() - stepStart)
                 steps.add(step)
                 scratchpad.add(step)
+
+                // 增量更新状态签名
+                stateSignatures.add(FailureDetector.extractSignature(execution.observation))
+
+                // FailureDetector: 检测异常模式（工具循环、状态循环、token溢出）
+                val totalTokens = plannerTokens + executorTokens
+                val detectionResult = FailureDetector.detect(
+                    steps = steps,
+                    totalTokens = totalTokens,
+                    stateSignatures = stateSignatures,
+                    tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled && !tokenOverflowConfirmed
+                )
+
+                if (detectionResult.detected) {
+                    Log.w(FLOW_TAG, "FailureDetector 检测到异常: ${detectionResult.reason}")
+                    // 通过 HumanAssistManager 询问用户
+                    val userResponse = HumanAssistManager.askUser(
+                        sessionId = input.sessionId,
+                        reason = detectionResult.reason ?: AskUserReason.LOOP_DETECTED,
+                        question = detectionResult.message,
+                        options = emptyList(),
+                        context = "当前步骤: ${action::class.simpleName}"
+                    )
+
+                    if (userResponse != null) {
+                        // Token 溢出确认后不再重复弹窗
+                        if (detectionResult.reason == AskUserReason.TOKEN_OVERFLOW) {
+                            tokenOverflowConfirmed = true
+                            Log.i(FLOW_TAG, "Token 溢出后用户选择继续，不再重复询问")
+                        }
+
+                        // 用户提供了反馈，触发 replan 让 Planner 根据用户建议重新规划
+                        replanCount++
+                        if (replanCount <= maxReplans) {
+                            Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #$replanCount/$maxReplans ══════")
+                            val userFeedbackContext = buildString {
+                                appendLine("## 用户干预")
+                                appendLine("**检测到的问题**：${detectionResult.message}")
+                                appendLine("**用户建议**：$userResponse")
+                                appendLine()
+                                appendLine("**要求**：请根据用户的建议调整执行策略。")
+                            }
+                            val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
+                            val replanInput = input.copy(
+                                userMessage = input.userMessage + "\n\n" + userFeedbackContext
+                            )
+                            plan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
+                            plannerTokens += plan.tokensUsed
+                            Log.i(FLOW_TAG, "══════ USER FEEDBACK REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
+                            planStepCursor = 0
+                            continue
+                        }
+                    } else {
+                        // 用户未响应或关闭弹窗，终止任务
+                        Log.w(FLOW_TAG, "用户未响应 FailureDetector 提示，终止任务")
+                        val output = AgentOutput(
+                            finalAnswer = detectionResult.message,
+                            toolCalls = allToolCalls,
+                            steps = steps,
+                            totalTokensUsed = totalTokens,
+                            plannerTokensUsed = plannerTokens,
+                            executorTokensUsed = executorTokens
+                        )
+                        agentCallback?.onFinish(output)
+                        return@withContext output
+                    }
+                }
 
                 // 执行失败时：区分"卡住"和"需要更多步骤"
                 if (!execution.success && replanCount < maxReplans) {

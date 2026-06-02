@@ -335,8 +335,8 @@ class MCPAppMessageViewHolder(
 
         // 重试按钮（错误状态）
         binding.btnRetry.setOnClickListener {
-            // 重新加载
-            mcpAppsRenderer.cleanup()
+            // 重新加载：renderer 为全应用共享单例，只精确销毁当前实例，避免误伤其它界面的 WebView
+            mcpAppsRenderer.destroyWebViewByInstance(message.id)
             hideExpiredOverlay()
             loadWebView(mcpAppsRenderer, serverId, uiUri, message.id)
         }

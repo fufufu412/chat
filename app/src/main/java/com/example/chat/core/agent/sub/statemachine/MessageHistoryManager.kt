@@ -253,7 +253,7 @@ class MessageHistoryManager(
      *
      * 策略：
      * 1. 保留 system 消息（索引 0）
-     * 2. 保留最近 N 轮完整交互
+     * 2. 保留最近 N 轮完整交互（确保 assistant + tool 配对完整）
      * 3. 早期消息压缩为摘要
      * 4. 关键信息（错误、重要结果）保留更多细节
      */
@@ -269,11 +269,13 @@ class MessageHistoryManager(
             systemEndIndex++
         }
 
-        // 计算保留的消息数量（每轮 = assistant + tool，共 2 条）
-        val keepRecentCount = keepRecentRounds * 2
+        // 找到最近 N 轮完整交互的起始位置
+        // 每轮 = assistant(tool_calls) + tool，必须成对保留
+        // 从后向前搜索，找到完整的 assistant+tool 配对边界
+        val compressEnd = findCompleteRoundBoundary(systemEndIndex, keepRecentRounds)
 
         // 如果可压缩的消息太少，跳过
-        val compressibleCount = messages.size - systemEndIndex - keepRecentCount
+        val compressibleCount = compressEnd - systemEndIndex
         if (compressibleCount < 2) {
             Log.d(TAG, "可压缩消息太少: $compressibleCount，跳过")
             return
@@ -281,10 +283,22 @@ class MessageHistoryManager(
 
         // 提取需要压缩的消息
         val compressStart = systemEndIndex
-        val compressEnd = messages.size - keepRecentCount
-        val toCompress = messages.subList(compressStart, compressEnd).toList()
+        var toCompress = messages.subList(compressStart, compressEnd).toList()
 
-        Log.i(TAG, "开始压缩: 范围=$compressStart..$compressEnd, 消息数=${toCompress.size}")
+        // 验证：确保被压缩的消息中没有 orphan tool result
+        val orphanToolResults = findOrphanToolResults(toCompress)
+        if (orphanToolResults.isNotEmpty()) {
+            Log.w(TAG, "发现 ${orphanToolResults.size} 条 orphan tool result，调整压缩边界")
+            // 调整边界，排除 orphan tool result（从末尾截断）
+            val adjustedCount = toCompress.size - orphanToolResults.size
+            if (adjustedCount < 2) {
+                Log.d(TAG, "调整后可压缩消息太少，跳过压缩")
+                return
+            }
+            toCompress = toCompress.dropLast(orphanToolResults.size)
+        }
+
+        Log.i(TAG, "开始压缩: 消息数=${toCompress.size}")
 
         // 生成摘要
         val summary = buildSmartSummary(toCompress)
@@ -321,6 +335,80 @@ class MessageHistoryManager(
         Log.i(TAG, "压缩完成: 消息数 ${toCompress.size} → 1, tokens≈$currentTokens (${newUsagePercent}%)")
 
         lastCompressedCount = messages.size
+    }
+
+    /**
+     * 找到最近 N 轮完整交互的边界
+     *
+     * 从后向前搜索，确保保留的消息中所有 assistant(tool_calls) 都有对应的 tool result
+     */
+    private fun findCompleteRoundBoundary(systemEndIndex: Int, keepRounds: Int): Int {
+        // 从最后一条消息向前搜索
+        var roundsFound = 0
+        var boundary = messages.size
+
+        for (i in messages.indices.reversed()) {
+            if (i < systemEndIndex) break
+
+            val msg = messages[i]
+            if (msg.role == "tool") {
+                // 找到 tool result，向前找对应的 assistant
+                val toolCallId = msg.toolCallId
+                if (toolCallId != null) {
+                    // 检查是否有对应的 assistant 消息
+                    val hasMatchingAssistant = messages.indices.reversed().any { j ->
+                        j >= i && messages[j].role == "assistant" &&
+                        messages[j].toolCalls?.any { it.id == toolCallId } == true
+                    }
+                    if (hasMatchingAssistant) {
+                        roundsFound++
+                        if (roundsFound >= keepRounds) {
+                            // 找到足够的完整轮次，确定边界
+                            // 边界应该是这轮 assistant 之前的位置
+                            boundary = findAssistantStartForToolCall(toolCallId, i)
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        return boundary
+    }
+
+    /**
+     * 找到 toolCallId 对应的 assistant 消息的起始位置
+     */
+    private fun findAssistantStartForToolCall(toolCallId: String, toolIndex: Int): Int {
+        for (j in toolIndex downTo 0) {
+            val msg = messages[j]
+            if (msg.role == "assistant" && msg.toolCalls?.any { it.id == toolCallId } == true) {
+                return j
+            }
+        }
+        return toolIndex
+    }
+
+    /**
+     * 找到 orphan tool result（没有对应 assistant tool_call 的 tool 消息）
+     */
+    private fun findOrphanToolResults(messages: List<APIMessage>): List<APIMessage> {
+        val orphan = mutableListOf<APIMessage>()
+        // 收集所有 assistant 消息中的 tool_call_ids
+        val allToolCallIds = messages.filter { it.role == "assistant" }
+            .flatMap { it.toolCalls?.map { tc -> tc.id } ?: emptyList() }
+            .toSet()
+
+        // 找出 tool 消息中 tool_call_id 不在集合中的
+        for (msg in messages) {
+            if (msg.role == "tool") {
+                val callId = msg.toolCallId
+                if (callId != null && callId !in allToolCallIds) {
+                    orphan.add(msg)
+                }
+            }
+        }
+        return orphan
     }
 
     /**

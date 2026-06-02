@@ -148,6 +148,7 @@
         <activity
             android:name=".ui.role.RoleConfigActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
         <!-- Role Personality Config Activity -->

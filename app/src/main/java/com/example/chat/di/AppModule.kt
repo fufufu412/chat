@@ -350,6 +350,27 @@ object AppModule {
     @Singleton
     fun provideMCPManager(gson: Gson): MCPManager = MCPManager(gson)
 
+    /**
+     * MCP Apps 渲染器（全应用单例）
+     *
+     * 统一聊天界面与角色 Tab 的 WebView 管理，避免声明两套实例。
+     * 使用应用级 CoroutineScope（生命周期与进程一致），替代原 viewModelScope/lifecycleScope。
+     * fileChooserCallback 由当前前台界面在 onResume 中设置。
+     */
+    @Provides
+    @Singleton
+    fun provideMCPAppsRenderer(
+        @ApplicationContext context: Context,
+        mcpManager: MCPManager
+    ): com.example.chat.core.protocol.mcpapps.MCPAppsRenderer =
+        com.example.chat.core.protocol.mcpapps.MCPAppsRenderer(
+            context = context,
+            mcpManager = mcpManager,
+            scope = kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+            )
+        )
+
     @Provides
     @Singleton
     fun provideChatLogger(database: ChatDatabase): ChatLogger = ChatLogger(database)

@@ -10,6 +10,7 @@ import android.app.Dialog
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.webkit.ValueCallback
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -49,12 +50,85 @@ class MCPAppLauncherFragment : Fragment() {
     @Inject
     lateinit var shortcutRepo: MCPAppShortcutRepo
 
-    private val mcpAppsRenderer: MCPAppsRenderer by lazy {
-        MCPAppsRenderer(
-            context = requireContext().applicationContext,
-            mcpManager = mcpManager,
-            scope = lifecycleScope
-        )
+    // MCP Apps 渲染器（全应用单例，与聊天界面共享）
+    @Inject
+    lateinit var mcpAppsRenderer: MCPAppsRenderer
+
+    // 文件选择回调（处理 WebView 中的 <input type="file">），在 onResume 时绑定到共享 renderer
+    private val fileChooserCallback = object : com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback {
+        override fun onShowFileChooser(
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            acceptTypes: Array<out String>,
+            captureMode: String?
+        ): Boolean {
+            // 保存回调，供 launcher 使用
+            webViewFilePathCallback = filePathCallback
+
+            // 根据 acceptTypes 确定 MIME 类型
+            // acceptTypes 可能是 MIME 类型（如 "image/*"）或扩展名（如 ".xlsx"）
+            val mimeTypes = acceptTypes.map { type ->
+                when {
+                    // 标准 MIME 类型，直接使用
+                    type.contains("/") -> type
+                    // 扩展名格式，转换为 MIME 类型
+                    type == ".xlsx" || type == "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    type == ".xls" || type == "xls" -> "application/vnd.ms-excel"
+                    type == ".csv" || type == "csv" -> "text/csv"
+                    type == ".pdf" || type == "pdf" -> "application/pdf"
+                    type == ".doc" || type == "doc" -> "application/msword"
+                    type == ".docx" || type == "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    type == ".txt" || type == "txt" -> "text/plain"
+                    type == ".json" || type == "json" -> "application/json"
+                    type == ".xml" || type == "xml" -> "application/xml"
+                    type == ".zip" || type == "zip" -> "application/zip"
+                    else -> "*/*"
+                }
+            }.filter { it != "*/*" }.toTypedArray()
+
+            // 如果没有有效的 MIME 类型，使用 */*
+            val finalMimeTypes = if (mimeTypes.isEmpty()) arrayOf("*/*") else mimeTypes
+
+            // 根据模式选择单选或多选
+            if (captureMode == "open_multiple") {
+                webViewMultiFilePickerLauncher.launch(finalMimeTypes)
+            } else {
+                webViewFilePickerLauncher.launch(finalMimeTypes)
+            }
+            return true
+        }
+    }
+
+    // WebView 文件选择回调（用于 MCP Apps 中的 <input type="file">）
+    private var webViewFilePathCallback: ValueCallback<Array<Uri>>? = null
+
+    // WebView 文件选择 launcher（单选）
+    private val webViewFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val callback = webViewFilePathCallback
+        if (callback != null) {
+            if (uri != null) {
+                callback.onReceiveValue(arrayOf(uri))
+            } else {
+                callback.onReceiveValue(null)
+            }
+            webViewFilePathCallback = null
+        }
+    }
+
+    // WebView 多文件选择 launcher（多选）
+    private val webViewMultiFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        val callback = webViewFilePathCallback
+        if (callback != null) {
+            if (uris.isNotEmpty()) {
+                callback.onReceiveValue(uris.toTypedArray())
+            } else {
+                callback.onReceiveValue(null)
+            }
+            webViewFilePathCallback = null
+        }
     }
 
     // 图片选择器 - 用于更换图标
@@ -280,6 +354,12 @@ class MCPAppLauncherFragment : Fragment() {
                 refreshGrid()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 共享单例 renderer：前台时把文件选择回调指向本界面的 file picker launcher
+        mcpAppsRenderer.fileChooserCallback = fileChooserCallback
     }
 
     // ==========================================

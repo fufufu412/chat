@@ -108,8 +108,10 @@ object FailureDetector {
             return DetectionResult(detected = false)
         }
 
-        // 检查最近 N 步是否使用了同一个工具
+        // 检查最近 N 步是否使用了同一个工具或同一个子代理
         val recentSteps = steps.takeLast(REPEATED_TOOL_THRESHOLD)
+
+        // 检测 ToolCall 类型的循环
         val toolNames = recentSteps.mapNotNull { step ->
             (step.action as? com.example.chat.core.agent.model.action.AgentAction.ToolCall)?.tool
         }
@@ -142,6 +144,29 @@ object FailureDetector {
                     detected = true,
                     reason = AskUserReason.LOOP_DETECTED,
                     message = "我在重复执行同一个操作（$toolName），似乎没有效果。请告诉我应该怎么做？"
+                )
+            }
+        }
+
+        // 检测 SpawnAgent 类型的循环（同一个 skillId 连续执行）
+        val spawnSkillIds = recentSteps.mapNotNull { step ->
+            (step.action as? com.example.chat.core.agent.model.action.AgentAction.SpawnAgent)?.skillId
+        }
+
+        if (spawnSkillIds.size == REPEATED_TOOL_THRESHOLD && spawnSkillIds.distinct().size == 1) {
+            val skillId = spawnSkillIds.first()
+            // 检查是否都是失败的
+            val allFailed = recentSteps.all { step ->
+                val obs = step.observation ?: ""
+                obs.startsWith("错误:") || obs.startsWith("错误：") || obs.contains("失败") || obs.contains("STUCK")
+            }
+
+            if (allFailed) {
+                Log.w(TAG, "检测到子代理循环: $skillId 连续失败 $REPEATED_TOOL_THRESHOLD 次")
+                return DetectionResult(
+                    detected = true,
+                    reason = AskUserReason.LOOP_DETECTED,
+                    message = "子代理「$skillId」连续执行 $REPEATED_TOOL_THRESHOLD 次都失败了。请告诉我应该怎么做？"
                 )
             }
         }

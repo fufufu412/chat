@@ -49,7 +49,9 @@ class ChatViewModel @Inject constructor(
     private val botEmotionManager: BotEmotionManager,
     private val ttsService: TTSService,  // 注入 TTSService 接口，确保与 MediaManager 使用同一实例
     private val ttsAudioRecorder: TTSAudioRecorder,  // 注入 TTSAudioRecorder
-    private val backgroundTaskExecutor: BackgroundTaskExecutor  // 后台任务执行器
+    private val backgroundTaskExecutor: BackgroundTaskExecutor,  // 后台任务执行器
+    // MCP Apps 渲染器（全应用单例，与角色 Tab 共享）
+    val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 ) : ViewModel() {
 
     companion object {
@@ -64,15 +66,6 @@ class ChatViewModel @Inject constructor(
 
     // 音频播放控制器
     private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)
-
-    // MCP Apps 渲染器（延迟初始化）
-    private var _mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null
-    val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer?
-        get() = _mcpAppsRenderer ?: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer(
-            context = context,
-            mcpManager = mcpController.getMCPManager(),
-            scope = viewModelScope
-        ).also { _mcpAppsRenderer = it }
 
     // MCP Manager（用于缓存操作）
     val mcpManager: com.example.chat.core.protocol.MCPManager

@@ -3,9 +3,13 @@ package com.example.chat.ui.components
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -19,6 +23,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.chat.R
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 
@@ -48,9 +54,16 @@ class MCPAppFullscreenDialog(
     private var skeletonContainer: View? = null
     private var contentView: View? = null
     private var headerView: View? = null
+    private var landscapeControls: View? = null
     private var isDismissing = false
+    private var isLandscapeMode = false
+    private var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private val autoHideHandler = Handler(Looper.getMainLooper())
+    private val autoHideRunnable = Runnable { hideLandscapeControls() }
 
     init {
+        // 记录进入全屏前的屏幕方向，dismiss 时恢复
+        originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         // 创建内容视图
         contentView = createContentView()
         setContentView(contentView!!)
@@ -195,18 +208,28 @@ class MCPAppFullscreenDialog(
     }
 
     /**
-     * 更新 Header 位置，让内容在状态栏下方显示
+     * 更新 Header 位置，让内容在状态栏下方显示。
+     * 上下 padding 收紧到 4dp，让 Header 更贴近状态栏、整体更紧凑；
+     * 仍保留 4dp 顶部留白，避免与系统任务栏贴在一起。
      */
     private fun updateHeaderPosition(statusBarHeight: Int, density: Float) {
         headerView?.apply {
-            // topPadding = statusBarHeight + 原始 padding (8dp)
+            // topPadding = statusBarHeight + 4dp（小留白，避免与状态栏紧贴）
             setPadding(
                 (12 * density).toInt(),
-                statusBarHeight + (8 * density).toInt(),
+                statusBarHeight + (4 * density).toInt(),
                 (8 * density).toInt(),
-                (8 * density).toInt()
+                (4 * density).toInt()
             )
         }
+        // 骨架屏覆盖整屏（含 Header 区域），其 shimmer 内容从 Header 下方开始排布
+        // Header 收紧后：statusBar + 顶部 4dp + 控件高度 + 底部 4dp ≈ 40dp
+        skeletonContainer?.setPadding(
+            (16 * density).toInt(),
+            statusBarHeight + (40 * density).toInt(),
+            (16 * density).toInt(),
+            (16 * density).toInt()
+        )
     }
 
     /**
@@ -217,7 +240,8 @@ class MCPAppFullscreenDialog(
     private fun createContentView(): View {
         val density = context.resources.displayMetrics.density
 
-        return LinearLayout(context).apply {
+        // 内层：Header + 内容区（垂直排列）
+        val innerLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor("#F5F5F5".toColorInt())
             clipChildren = false
@@ -230,16 +254,8 @@ class MCPAppFullscreenDialog(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
 
-            // 内容区域：使用 FrameLayout 层叠骨架屏和 WebView
+            // 内容区域：WebView 容器
             val contentArea = FrameLayout(context).apply {
-                // 骨架屏容器（覆盖在 WebView 上方）
-                skeletonContainer = createSkeletonView(density)
-                addView(skeletonContainer, FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                ))
-
-                // WebView 容器（使用 weight=1 填满剩余空间）
                 webViewContainer = FrameLayout(context).apply {
                     id = R.id.fullscreen_webview_container
                     clipChildren = false
@@ -250,6 +266,17 @@ class MCPAppFullscreenDialog(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
                 ))
+
+                // 横屏浮动控制栏（默认隐藏，仅横屏时显示）
+                landscapeControls = createLandscapeControls(density)
+                addView(landscapeControls, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.END
+                    // 留出状态栏 + 安全边距
+                    setMargins(0, (40 * density).toInt(), (12 * density).toInt(), 0)
+                })
             }
             addView(contentArea, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -257,48 +284,75 @@ class MCPAppFullscreenDialog(
                 1f   // weight=1，填满剩余空间
             ))
         }
+
+        // 根：FrameLayout，骨架屏作为根级覆盖层（含 Header 区域，实现真正全屏）
+        return FrameLayout(context).apply {
+            setBackgroundColor("#F5F5F5".toColorInt())
+            clipChildren = false
+            clipToPadding = false
+
+            addView(innerLayout, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+
+            // 骨架屏覆盖整屏（含 Header），WebView 就绪后淡出
+            skeletonContainer = createSkeletonView(density)
+            addView(skeletonContainer, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
     }
 
     /**
      * 创建骨架屏视图
+     * 整页铺满：标题 + 副标题 + 用 weight 平分剩余高度的大卡片占位，
+     * 使骨架填满整个内容区，而非挤在左上角。
+     * 注意：各占位条均为本布局的直接子 View，showSkeleton() 会逐个为其启动 shimmer 动画。
      */
     private fun createSkeletonView(density: Float): View {
+        val placeholderColor = "#E3E5E8".toColorInt()
+
+        // 圆角占位条工厂
+        fun placeholder(radiusDp: Float = 8f): View = View(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(placeholderColor)
+                cornerRadius = radiusDp * density
+            }
+        }
+
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
             setPadding((16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
 
-            // 标题骨架
-            addView(View(context).apply {
-                setBackgroundColor("#E0E0E0".toColorInt())
-            }, LinearLayout.LayoutParams(
-                (200 * density).toInt(),
-                (24 * density).toInt()
+            // 标题占位（较大、较宽）
+            addView(placeholder(6f), LinearLayout.LayoutParams(
+                (220 * density).toInt(),
+                (30 * density).toInt()
             ).apply {
-                bottomMargin = (16 * density).toInt()
+                bottomMargin = (12 * density).toInt()
             })
 
-            // 内容骨架行
+            // 副标题占位
+            addView(placeholder(6f), LinearLayout.LayoutParams(
+                (140 * density).toInt(),
+                (18 * density).toInt()
+            ).apply {
+                bottomMargin = (24 * density).toInt()
+            })
+
+            // 多个大卡片占位，使用 weight 平分剩余高度，铺满整页
             for (i in 0 until 3) {
-                addView(View(context).apply {
-                    setBackgroundColor("#E0E0E0".toColorInt())
-                }, LinearLayout.LayoutParams(
+                addView(placeholder(12f), LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    (16 * density).toInt()
+                    0,
+                    1f
                 ).apply {
-                    bottomMargin = (12 * density).toInt()
+                    if (i < 2) bottomMargin = (16 * density).toInt()
                 })
             }
-
-            // 按钮骨架
-            addView(View(context).apply {
-                setBackgroundColor("#E0E0E0".toColorInt())
-            }, LinearLayout.LayoutParams(
-                (120 * density).toInt(),
-                (40 * density).toInt()
-            ).apply {
-                topMargin = (16 * density).toInt()
-            })
         }
     }
 
@@ -310,11 +364,12 @@ class MCPAppFullscreenDialog(
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor("#F5F5F5".toColorInt())
             // 初始 padding，topPadding 在 show() 后根据 statusBarHeight 更新
+            // 上下 padding 收紧为 4dp，与 updateHeaderPosition 中的运行时 padding 保持一致
             setPadding(
                 (12 * density).toInt(),
-                (8 * density).toInt(),  // 临时值，show() 后更新
+                (4 * density).toInt(),  // 临时值，show() 后更新
                 (8 * density).toInt(),
-                (8 * density).toInt()
+                (4 * density).toInt()
             )
             gravity = android.view.Gravity.CENTER_VERTICAL
 
@@ -334,6 +389,21 @@ class MCPAppFullscreenDialog(
                 1f
             ))
 
+
+            // 横屏按钮
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_screen_rotation)
+                val outValue = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+                layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                setColorFilter("#5F6368".toColorInt())
+                contentDescription = "横屏"
+                setOnClickListener { enterLandscape() }
+            })
 
             // 最小化按钮
             addView(ImageButton(context).apply {
@@ -369,6 +439,178 @@ class MCPAppFullscreenDialog(
                 setBackgroundResource(R.drawable.circle_green)
             }, LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt()))
         }
+    }
+
+    /**
+     * 创建横屏浮动控制栏
+     * 半透明小药丸，仅含：还原旋转按钮 + 最小化按钮
+     * 默认隐藏，进入横屏时淡入，3 秒后自动淡出
+     */
+    private fun createLandscapeControls(density: Float): View {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setBackgroundResource(R.drawable.bg_landscape_controls)
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+
+            // 还原旋转按钮（回到竖屏）
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_screen_rotation)
+                val outValue = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+                layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                setPadding((5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt())
+                setColorFilter(Color.WHITE)
+                contentDescription = "还原竖屏"
+                setOnClickListener { exitLandscape() }
+            })
+
+            // 最小化按钮（关闭对话框）
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_minimize)
+                val outValue = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+                layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                setPadding((5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt(), (5 * density).toInt())
+                setColorFilter(Color.WHITE)
+                contentDescription = "最小化"
+                setOnClickListener { dismiss() }
+            })
+        }
+    }
+
+    /**
+     * 进入横屏模式：
+     * 1. 锁定 Activity 为横屏
+     * 2. 隐藏 Chrome 风格 Header
+     * 3. 显示浮动控制栏（3 秒后自动隐藏）
+     * WebView 容器 weight=1，Header 隐藏后自动填满全屏
+     */
+    private fun enterLandscape() {
+        if (isLandscapeMode) return
+        isLandscapeMode = true
+
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+        // 沉浸式全屏：隐藏状态栏和导航栏（从屏幕边缘滑动可临时唤出）
+        setSystemBarsVisible(false)
+
+        // 隐藏 Header（GONE 让 WebView 容器的 weight 填满整个屏幕）
+        headerView?.visibility = View.GONE
+
+        // 容器尺寸变化后重排 WebView，使页面平铺占满横屏
+        reflowWebViewOnSizeChange()
+
+        // 显示浮动控制栏
+        landscapeControls?.apply {
+            alpha = 0f
+            visibility = View.VISIBLE
+            animate().alpha(1f).setDuration(200).start()
+        }
+        scheduleAutoHide()
+        Log.d(TAG, "Entered landscape mode")
+    }
+
+    /**
+     * 退出横屏模式：恢复竖屏 + 恢复 Header + 隐藏浮动控制栏
+     */
+    private fun exitLandscape() {
+        if (!isLandscapeMode) return
+        isLandscapeMode = false
+
+        autoHideHandler.removeCallbacks(autoHideRunnable)
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+
+        // 恢复系统栏显示
+        setSystemBarsVisible(true)
+
+        headerView?.visibility = View.VISIBLE
+
+        // 容器尺寸变化后重排 WebView，恢复竖屏布局
+        reflowWebViewOnSizeChange()
+
+        landscapeControls?.apply {
+            animate().alpha(0f).setDuration(150).withEndAction {
+                visibility = View.GONE
+            }.start()
+        }
+        Log.d(TAG, "Exited landscape mode")
+    }
+
+    /** 淡出浮动控制栏到半透明（保持可点击，不遮挡视线） */
+    private fun hideLandscapeControls() {
+        landscapeControls?.animate()
+            ?.alpha(0.25f)
+            ?.setDuration(300)
+            ?.start()
+    }
+
+    /** 3 秒后自动淡到半透明 */
+    private fun scheduleAutoHide() {
+        autoHideHandler.removeCallbacks(autoHideRunnable)
+        autoHideHandler.postDelayed(autoHideRunnable, 3000)
+    }
+
+    /**
+     * 控制系统栏（状态栏 + 导航栏）显隐
+     * 隐藏时采用 BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE，用户从边缘滑动可临时唤出
+     */
+    private fun setSystemBarsVisible(visible: Boolean) {
+        val w = window ?: return
+        val controller = WindowInsetsControllerCompat(w, w.decorView)
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /**
+     * 横竖屏切换后重排 WebView 内容，使 HTML 按新尺寸平铺占满屏幕。
+     * 方向切换是异步的（容器尺寸稍后才变），因此监听容器布局变化，
+     * 待新宽高真正生效后再注入 JS 更新 viewport 并派发 resize 事件。
+     */
+    private fun reflowWebViewOnSizeChange() {
+        val container = webViewContainer ?: return
+        container.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View, left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                val newW = right - left
+                val newH = bottom - top
+                val oldW = oldRight - oldLeft
+                val oldH = oldBottom - oldTop
+                // 仅在尺寸真正变化且有效时触发一次重排
+                if ((newW != oldW || newH != oldH) && newW > 0 && newH > 0) {
+                    container.removeOnLayoutChangeListener(this)
+                    (container.getChildAt(0) as? WebView)?.let { wv ->
+                        wv.post { injectReflow(wv) }
+                    }
+                }
+            }
+        })
+    }
+
+    /**
+     * 通知 WebView 内容窗口尺寸已变化。
+     * WebView 本身是 MATCH_PARENT，横竖屏切换后已随容器自动填满，
+     * 因此只需派发 resize 事件让页面内响应式布局 / canvas 应用重新计算，
+     * 不改 viewport、不改 initialScale、不动 body 样式（这些会把内容推出屏幕）。
+     */
+    private fun injectReflow(wv: WebView) {
+        wv.evaluateJavascript(
+            "window.dispatchEvent(new Event('resize'));",
+            null
+        )
+        Log.d(TAG, "WebView resize dispatched for new orientation")
     }
 
     /**
@@ -458,6 +700,14 @@ class MCPAppFullscreenDialog(
         isDismissing = true
 
         Log.d(TAG, "Dismissing fullscreen dialog, instanceId=$instanceId")
+
+        // 恢复进入全屏前的屏幕方向，并清理自动隐藏计时器
+        autoHideHandler.removeCallbacks(autoHideRunnable)
+        if (isLandscapeMode) {
+            setSystemBarsVisible(true)
+            activity?.requestedOrientation = originalOrientation
+            isLandscapeMode = false
+        }
 
         // 从全屏容器分离 WebView（仅移出 + 重置缩放，不做 JS 重置/淡入）
         // JS 重置和骨架屏过渡由 ViewHolder.onWebViewRestored 处理

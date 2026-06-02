@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,7 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import java.util.UUID
 import androidx.core.net.toUri
-
+import com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback
 /**
  * MCP Apps 渲染管理器
  *
@@ -39,13 +40,20 @@ import androidx.core.net.toUri
 class MCPAppsRenderer(
     private val context: Context,
     private val mcpManager: MCPManager,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onShowFileChooserCallback: OnShowFileChooserCallback? = null
 ) {
     companion object {
         private const val TAG = "MCPAppsRenderer"
         private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
         private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
     }
+
+    /**
+     * 动态设置文件选择器回调
+     * 用于在 Activity 中设置，因为 ViewModel 创建时无法访问 Activity
+     */
+    var fileChooserCallback: OnShowFileChooserCallback? = onShowFileChooserCallback
 
     // R-03: 使用 StateFlow 保证线程安全与可观察性
     private val _activeWebViews = MutableStateFlow<List<WebViewInfo>>(emptyList())
@@ -454,6 +462,36 @@ class MCPAppsRenderer(
             override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
                 SecureLog.d("MCPApps-Console", message?.message() ?: "")
                 return true
+            }
+
+            /**
+             * 处理文件选择请求（<input type="file">）
+             * 将请求转发给回调接口，由调用方处理实际的文件选择
+             */
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                Log.d(TAG, "onShowFileChooser: acceptTypes=${fileChooserParams?.acceptTypes?.toList()}, mode=${fileChooserParams?.mode}")
+
+                val callback = fileChooserCallback
+                if (callback == null) {
+                    Log.w(TAG, "onShowFileChooser: no callback set, returning false")
+                    // 不调用 onReceiveValue，让 WebView 自己处理
+                    // 调用 onReceiveValue(null) 后返回 false 会导致 "Duplicate showFileChooser result" 错误
+                    return false
+                }
+
+                val acceptTypes = fileChooserParams?.acceptTypes ?: emptyArray()
+                val captureMode = when (fileChooserParams?.mode) {
+                    FileChooserParams.MODE_OPEN -> "open"
+                    FileChooserParams.MODE_OPEN_MULTIPLE -> "open_multiple"
+                    FileChooserParams.MODE_SAVE -> "save"
+                    else -> null
+                }
+
+                return callback.onShowFileChooser(filePathCallback, acceptTypes, captureMode)
             }
         }
 
@@ -1185,17 +1223,27 @@ class MCPAppsRenderer(
      */
     private fun applyFullscreenLayoutWithAnimation(webView: WebView, container: FrameLayout, onPageFinished: (() -> Unit)? = null) {
         // 设置全屏基础样式
+        // 关键：让 <body> 真正成为「铺满 WebView 整屏的容器」，否则绝对定位 / 固定尺寸的子元素
+        // 只会以原始像素大小居中渲染，剩余区域全为 body 背景色，看起来就是「组件很小、其余都是背景」。
         webView.evaluateJavascript("""
             (function() {
-                // 全屏基础样式：让内容自然填满屏幕
-                document.documentElement.style.overflow = 'auto';
-                document.documentElement.style.backgroundColor = '#f0f0f0';
-                document.body.style.overflow = 'auto';
-                document.body.style.margin = '0';
-                document.body.style.padding = '0';
-                document.body.style.width = '100%';
-                document.body.style.height = 'auto';
-                document.body.style.backgroundColor = '#ffffff';
+                var html = document.documentElement;
+                var body = document.body;
+                // html/body 撑满 WebView 整屏
+                html.style.height = '100%';
+                html.style.width = '100%';
+                html.style.overflow = 'hidden';
+                html.style.backgroundColor = '#f0f0f0';
+                body.style.position = 'fixed';
+                body.style.inset = '0';
+                body.style.width = '100%';
+                body.style.height = '100%';
+                body.style.margin = '0';
+                body.style.padding = '0';
+                body.style.overflow = 'auto';
+                body.style.backgroundColor = '#ffffff';
+                // 用 resize 兜底：WebView 物理尺寸变化（横竖屏切换）时通知页面
+                window.addEventListener('resize', function() {});
             })();
         """.trimIndent(), null)
 
