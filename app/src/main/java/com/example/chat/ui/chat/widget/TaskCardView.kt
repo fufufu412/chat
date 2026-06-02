@@ -69,8 +69,9 @@ class TaskCardView @JvmOverloads constructor(
         cardTitle.text = state.promptPreview
 
         // 设置 skill 标签
-        if (!state.skillId.isNullOrEmpty()) {
-            cardSkillTag.text = formatSkillId(state.skillId)
+        val skillId = state.skillId
+        if (!skillId.isNullOrEmpty()) {
+            cardSkillTag.text = formatSkillId(skillId)
             cardSkillTag.isVisible = true
         } else {
             cardSkillTag.isVisible = false
