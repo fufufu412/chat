@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 单个任务卡片布局 - 复用 LiveIslandView 风格 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cardContainer"
+    android:layout_width="220dp"
+    android:layout_height="48dp"
+    android:background="@drawable/live_island_bg"
+    android:elevation="12dp"
+    android:clipToPadding="false"
+    android:clipChildren="false">
+
+    <!-- 波纹扩散背景 -->
+    <View
+        android:id="@+id/rippleBackground"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="10dp"
+        android:alpha="0"
+        android:background="@drawable/live_island_ripple" />
+
+    <!-- 图标容器 -->
+    <FrameLayout
+        android:id="@+id/iconContainer"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="10dp">
+
+        <!-- 图标 -->
+        <ImageView
+            android:id="@+id/cardIcon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_tool"
+            android:tint="#FFFFFF" />
+
+        <!-- 加载进度环 -->
+        <ProgressBar
+            android:id="@+id/cardProgress"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            android:indeterminateTint="#FFFFFF"
+            android:visibility="gone" />
+
+    </FrameLayout>
+
+    <!-- 任务摘要 -->
+    <TextView
+        android:id="@+id/cardTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="46dp"
+        android:layout_marginEnd="10dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp" />
+
+    <!-- skill 标签 -->
+    <TextView
+        android:id="@+id/cardSkillTag"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|end"
+        android:layout_marginEnd="10dp"
+        android:alpha="0.7"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
+</FrameLayout>
