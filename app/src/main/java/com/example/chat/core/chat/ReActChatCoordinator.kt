@@ -283,6 +283,10 @@ class ReActChatCoordinator @Inject constructor(
                 override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
                     original.onFileCreated(filePath, fileName, fileType, fileSize)
                 }
+
+                override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
+                    original.onSubAgentToolEvent(sessionId, agentId, toolName, isResult, isError)
+                }
             }
         }
 

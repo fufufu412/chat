@@ -39,7 +39,7 @@ class TaskCardView @JvmOverloads constructor(
     private val cardIcon: ImageView
     private val cardProgress: ProgressBar
     private val cardTitle: TextView
-    private val cardSkillTag: TextView
+    private val cardSubtitle: TextView
 
     // 动画
     private var rippleAnimator: Animator? = null
@@ -53,7 +53,7 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon = view.findViewById(R.id.cardIcon)
         cardProgress = view.findViewById(R.id.cardProgress)
         cardTitle = view.findViewById(R.id.cardTitle)
-        cardSkillTag = view.findViewById(R.id.cardSkillTag)
+        cardSubtitle = view.findViewById(R.id.cardSubtitle)
 
         // 初始状态
         cardProgress.isVisible = false
@@ -67,15 +67,8 @@ class TaskCardView @JvmOverloads constructor(
 
         // 设置标题
         cardTitle.text = state.promptPreview
-
-        // 设置 skill 标签
-        val skillId = state.skillId
-        if (!skillId.isNullOrEmpty()) {
-            cardSkillTag.text = formatSkillId(skillId)
-            cardSkillTag.isVisible = true
-        } else {
-            cardSkillTag.isVisible = false
-        }
+        // 触发跑马灯（见 kickMarquee 说明）
+        cardTitle.kickMarquee()
 
         when (state) {
             is TaskStateManager.TaskState.Loading -> showLoading(state)
@@ -90,6 +83,16 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.setImageResource(R.drawable.ic_tool)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
 
+        // 副标题显示当前内部工具的原始名称
+        val toolName = state.toolName
+        if (!toolName.isNullOrEmpty()) {
+            cardSubtitle.text = toolName
+            cardSubtitle.isVisible = true
+            cardSubtitle.kickMarquee()
+        } else {
+            cardSubtitle.isVisible = false
+        }
+
         // 启动波纹动画
         startRippleAnimation()
     }
@@ -100,6 +103,7 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = true
         cardIcon.setImageResource(R.drawable.ic_check)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
+        cardSubtitle.isVisible = false
 
         // 成功动画
         startSuccessAnimation()
@@ -111,6 +115,7 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = true
         cardIcon.setImageResource(R.drawable.ic_close_simple)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
+        cardSubtitle.isVisible = false
 
         // 错误动画
         startErrorAnimation()
@@ -192,14 +197,20 @@ class TaskCardView @JvmOverloads constructor(
         translationX = 0f
     }
 
-    private fun formatSkillId(skillId: String): String {
-        return skillId
-            .replace("_", " ")
-            .replace("-", " ")
-            .split(" ")
-            .firstOrNull()
-            ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            ?: skillId
+    /**
+     * 启动跑马灯滚动。
+     *
+     * 悬浮窗为 TYPE_APPLICATION_OVERLAY + FLAG_NOT_FOCUSABLE，永远不会获得窗口/控件焦点，
+     * 而 TextView 的 marquee 只能由焦点/窗口焦点/选中状态变化事件启动。若在 setState 中同步
+     * 置 isSelected=true，此刻控件常常尚未完成 layout（mLayout 为 null 或可用宽度为 0），
+     * startMarquee 前置条件不满足而静默放弃，之后再无事件重试，导致滚动不可用。
+     *
+     * 解决：先复位 isSelected=false（保证文本变化后能重新触发），再 post 到下一帧——
+     * 此时 layout 已完成、文本宽度已知，置 isSelected=true 即可真正启动滚动。
+     */
+    private fun TextView.kickMarquee() {
+        isSelected = false
+        post { isSelected = true }
     }
 
     override fun onDetachedFromWindow() {

@@ -48,6 +48,35 @@ class SubAgentSpawner @Inject constructor(
         var enableCheckpoint: Boolean = false
     }
 
+    /**
+     * 为指定 agent 包装回调：在原回调基础上额外发出 onSubAgentToolEvent，
+     * 携带 sessionId + agentId，使灵动岛能把内部工具更新到对应卡片。
+     */
+    private fun wrapCallbackForAgent(
+        cb: ResponseGenerator.ToolExecutionCallback?,
+        sessionId: String,
+        agentId: String
+    ): ResponseGenerator.ToolExecutionCallback? {
+        if (cb == null) return null
+        return object : ResponseGenerator.ToolExecutionCallback by cb {
+            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                cb.onToolStart(toolName, arguments, serverId)
+                cb.onSubAgentToolEvent(sessionId, agentId, toolName, isResult = false, isError = false)
+            }
+
+            override fun onToolResult(
+                toolName: String,
+                result: String,
+                isError: Boolean,
+                serverId: String?,
+                invokeResult: com.example.chat.core.protocol.InvokeResult?
+            ) {
+                cb.onToolResult(toolName, result, isError, serverId, invokeResult)
+                cb.onSubAgentToolEvent(sessionId, agentId, toolName, isResult = true, isError = isError)
+            }
+        }
+    }
+
     suspend fun spawn(
         task: SubAgentTask,
         parentStepIndex: Int = 0,
@@ -61,6 +90,7 @@ class SubAgentSpawner @Inject constructor(
         val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
         val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
         val reviewer = SubAgentReviewer()
+        val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_0")
 
         val result = when (executionMode) {
             ExecutionMode.LEGACY -> {
@@ -73,7 +103,7 @@ class SubAgentSpawner @Inject constructor(
                     toolDAGExecutor = toolDAGExecutor,
                     reviewer = reviewer,
                     gson = gson,
-                    toolExecutionCallback = toolExecutionCallback
+                    toolExecutionCallback = wrappedCallback
                 )
 
                 withTimeoutOrNull(task.timeoutMs) {
@@ -94,7 +124,7 @@ class SubAgentSpawner @Inject constructor(
                     toolDAGExecutor = toolDAGExecutor,
                     reviewer = reviewer,
                     gson = gson,
-                    toolExecutionCallback = toolExecutionCallback,
+                    toolExecutionCallback = wrappedCallback,
                     enableCheckpoint = enableCheckpoint
                 )
 
@@ -128,6 +158,7 @@ class SubAgentSpawner @Inject constructor(
                     val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
                     val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
                     val reviewer = SubAgentReviewer()
+                    val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_$index")
 
                     try {
                         when (executionMode) {
@@ -142,7 +173,7 @@ class SubAgentSpawner @Inject constructor(
                                     reviewer = reviewer,
                                     gson = gson,
                                     agentIndex = index,
-                                    toolExecutionCallback = toolExecutionCallback
+                                    toolExecutionCallback = wrappedCallback
                                 )
 
                                 withTimeoutOrNull(task.timeoutMs) {
@@ -165,7 +196,7 @@ class SubAgentSpawner @Inject constructor(
                                     reviewer = reviewer,
                                     gson = gson,
                                     agentIndex = index,
-                                    toolExecutionCallback = toolExecutionCallback,
+                                    toolExecutionCallback = wrappedCallback,
                                     enableCheckpoint = enableCheckpoint
                                 )
 

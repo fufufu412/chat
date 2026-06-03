@@ -29,6 +29,9 @@ interface ResponseGenerator {
 
         /** 文件创建完成后立即回调，供 UI 层即时显示文件卡片 */
         fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {}
+
+        /** 子 Agent 内部工具事件，携带 agent 身份，供灵动岛更新对应卡片的当前工具 */
+        fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {}
     }
 
     suspend fun saveHttpLog(

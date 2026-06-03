@@ -23,6 +23,8 @@ class OrchestratorPlanner @Inject constructor(
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
+        /** 批量规划解码失败时的最大重试次数（应对 MiniMax-M3 间歇性残缺工具调用） */
+        private const val PLAN_MAX_ATTEMPTS = 2
     }
 
     /**
@@ -57,52 +59,51 @@ class OrchestratorPlanner @Inject constructor(
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
-        val llmResult = llmCaller.call(
-            systemPrompt, userPrompt, tools,
-            maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-            callerTag = "orchestrator:planner:batch",
-            messageId = messageId
-        )
-
-        if (llmResult == null) {
-            Log.e(TAG, "LLM 调用失败")
-            return@withContext ExecutionPlan(
-                steps = listOf(
-                    PlannedStep(
-                        stepIndex = 1,
-                        action = AgentAction.Finish("抱歉，处理时遇到问题"),
-                        description = "LLM 调用失败"
-                    )
-                ),
-                thought = "LLM 调用失败"
+        // MiniMax-M3 偶发返回残缺的 submit_execution_plan 参数（如仅 {"steps": ），
+        // 此时 finishReason=tool_calls 且 token 远未用尽，纯属模型间歇性故障。
+        // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
+        var lastResult: LLMCaller.LLMCallResult? = null
+        repeat(PLAN_MAX_ATTEMPTS) { attempt ->
+            val llmResult = llmCaller.call(
+                systemPrompt, userPrompt, tools,
+                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                callerTag = "orchestrator:planner:batch",
+                messageId = messageId
             )
-        }
-
-        Log.d(TAG, "planner.llm finishReason=${llmResult.finishReason}, toolCalls=${llmResult.toolCalls?.size ?: 0}, content=${llmResult.content.take(240)}")
-
-        // 尝试解码为 ExecutionPlan
-        if (protocol is PlannerToolCallProtocol) {
-            val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content)
-            if (plan != null) {
-                Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
-                // 校验计划
-                val validatedPlan = validatePlan(plan, protocol)
-                return@withContext validatedPlan.copy(tokensUsed = llmResult.tokensUsed)
+            if (llmResult == null) {
+                Log.e(TAG, "LLM 调用失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS)")
+                return@repeat
             }
+            lastResult = llmResult
+            Log.d(TAG, "planner.llm finishReason=${llmResult.finishReason}, toolCalls=${llmResult.toolCalls?.size ?: 0}, content=${llmResult.content.take(240)}")
+
+            if (protocol is PlannerToolCallProtocol) {
+                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content)
+                if (plan != null) {
+                    Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
+                    val validatedPlan = validatePlan(plan, protocol)
+                    return@withContext validatedPlan.copy(tokensUsed = llmResult.tokensUsed)
+                }
+            }
+            Log.w(TAG, "Planner 解码失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS) " +
+                "toolCalls=${llmResult.toolCalls?.map { it.function.name }} content=${llmResult.content.take(400)}")
         }
 
-        Log.w(TAG, "Planner tool-call decode failed; fallback to single finish step")
-        Log.w(TAG, "planner.decode_failed toolCalls=${llmResult.toolCalls?.map { it.function.name }} content=${llmResult.content.take(400)}")
-
+        // 全部尝试失败：降级为非空回复，避免出现空白/崩溃的最终回答
+        val fallbackContent = lastResult?.content?.take(500).orEmpty()
+        val fallbackAnswer = fallbackContent.ifBlank {
+            "抱歉，我没能正确理解并规划这个任务，请换种说法再试一次。"
+        }
+        Log.w(TAG, "Planner tool-call decode failed after $PLAN_MAX_ATTEMPTS attempts; fallback blank=${fallbackContent.isBlank()}")
         ExecutionPlan(
             steps = listOf(
                 PlannedStep(
                     stepIndex = 1,
-                    action = AgentAction.Finish(llmResult.content.take(500)),
-                    description = "解码失败，直接返回 LLM 输出"
+                    action = AgentAction.Finish(fallbackAnswer),
+                    description = "解码失败，降级回复"
                 )
             ),
-            thought = llmResult.content
+            thought = lastResult?.content ?: "规划解码失败"
         )
     }
 

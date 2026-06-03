@@ -372,7 +372,7 @@ class ChatViewModel @Inject constructor(
                 }
 
                 // 通知灵动岛多任务状态
-                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false)
+                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false, sessionId = sessionId, isResult = false)
 
                 // 通知 MCP Apps WebView 工具开始执行
                 serverId?.let { sid ->
@@ -405,7 +405,7 @@ class ChatViewModel @Inject constructor(
                 }
 
                 // 通知灵动岛多任务状态
-                floatingLiveIslandManager.setStateMulti(toolName, result, isError)
+                floatingLiveIslandManager.setStateMulti(toolName, result, isError, sessionId = sessionId, isResult = true)
 
                 // 通知 MCP Apps WebView 工具执行结果
                 serverId?.let { sid ->
@@ -467,6 +467,13 @@ class ChatViewModel @Inject constructor(
                     orchestrator.saveMessage(fileMessage, sessionId)
                 }
             }
+
+            override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
+                // 仅在工具开始时更新对应 agent 卡片的当前工具（结果阶段由编排层统一收尾）
+                if (!isResult) {
+                    floatingLiveIslandManager.updateSubAgentTool(sessionId, agentId, toolName)
+                }
+            }
         }
 
         // 获取当前状态用于后台处理
@@ -501,6 +508,7 @@ class ChatViewModel @Inject constructor(
                     onComplete = {
                         AgentStopSignal.isAgentRunning = false
                         currentGenerationJob = null
+                        floatingLiveIslandManager.hideAll()
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -513,6 +521,7 @@ class ChatViewModel @Inject constructor(
                     onFailure = { error ->
                         AgentStopSignal.isAgentRunning = false
                         currentGenerationJob = null
+                        floatingLiveIslandManager.hideAll()
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -527,6 +536,7 @@ class ChatViewModel @Inject constructor(
             onFailure = { error ->
                 AgentStopSignal.isAgentRunning = false
                 currentGenerationJob = null
+                floatingLiveIslandManager.hideAll()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -582,6 +592,10 @@ class ChatViewModel @Inject constructor(
      * 这里只处理 TTS 和其他 UI 状态更新
      */
     private fun handleMessagesReady(messages: List<ChatUiMessage>, response: Response, sessionId: String, botMessageId: String) {
+        // 最终回复就绪：隐藏并清空灵动岛多任务堆叠
+        // （正常成功路径不会触发 onComplete，故在此收尾）
+        floatingLiveIslandManager.hideAll()
+
         if (messages.isEmpty()) {
             _uiState.update {
                 it.copy(

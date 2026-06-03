@@ -38,7 +38,8 @@ class DynamicIslandNotifier(private val gson: Gson) {
                     "session_id" to sessionId,
                     "agent_id" to "agent_0",
                     "skill_id" to (action.skillId ?: ""),
-                    "prompt_preview" to action.prompt.take(20)
+                    // 不截断：完整任务文本交由灵动岛卡片的跑马灯滚动展示
+                    "prompt_preview" to action.prompt
                 )))
             }
             is AgentAction.SpawnParallel -> {
@@ -46,7 +47,7 @@ class DynamicIslandNotifier(private val gson: Gson) {
                     AgentInfo(
                         agentId = "agent_$index",
                         skillId = agent.skillId,
-                        promptPreview = agent.prompt.take(20)
+                        promptPreview = agent.prompt
                     )
                 }
                 val hasDAG = action.agents.any { it.dependsOn.isNotEmpty() }
@@ -90,11 +91,17 @@ class DynamicIslandNotifier(private val gson: Gson) {
             is AgentAction.SpawnParallel -> {
                 if (gatewayResult is GatewayResult.Success) {
                     val results = gatewayResult.rawSubAgentResults
-                    val summary = "${results.count { it.success }}/${results.size} 完成"
+                    // 按子 agent 逐个回传结果，使灵动岛中对应的 Loading 卡片各自结束
+                    val agentResults = results.mapIndexed { index, r ->
+                        mapOf(
+                            "agent_id" to "agent_${r.agentIndex ?: index}",
+                            "summary" to r.summary.take(100),
+                            "success" to r.success
+                        )
+                    }
                     callback.onToolResult("spawn_parallel", gson.toJson(mapOf(
                         "session_id" to sessionId,
-                        "summary" to summary,
-                        "success" to !isError
+                        "agent_results" to agentResults
                     )), isError)
                 } else {
                     callback.onToolResult("spawn_parallel", gson.toJson(mapOf(

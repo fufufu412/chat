@@ -11,6 +11,7 @@
         <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">10.0.2.2</domain>
         <domain includeSubdomains="true">39.106.125.131</domain>
+        <domain includeSubdomains="true">49.232.174.250</domain>
         <domain includeSubdomains="true">11ya7am131998.vicp.fun</domain>
     </domain-config>
 

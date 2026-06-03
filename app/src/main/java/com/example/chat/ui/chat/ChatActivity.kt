@@ -62,7 +62,6 @@ import com.example.chat.ui.chat.model.PendingFile
 import com.example.chat.ui.chat.AttachedFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
-import com.example.chat.ui.chat.widget.LiveIslandView
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import javax.inject.Inject
@@ -1258,69 +1257,15 @@ class ChatActivity : AppCompatActivity() {
      * 3. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
      * 4. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
      */
+    /**
+     * 更新底部工具调用面板。
+     *
+     * 灵动岛显示已统一由多任务堆叠系统（ChatViewModel → FloatingLiveIslandManager.setStateMulti）驱动，
+     * 此方法仅负责隐藏底部旧面板，不再直接操作灵动岛。
+     */
     private fun updateToolCallPill(state: ChatUiState) {
-        val hasToolCalls = state.currentToolCalls.isNotEmpty()
-
-        // 分离子智能体上下文和实际工具
-        val spawnTools = setOf("spawn_agent", "spawn_parallel")
-        val spawnAgent = state.currentToolCalls.findLast { it.name in spawnTools && it.isLoading }
-        val nonSpawnTools = state.currentToolCalls.filter { it.name !in spawnTools }
-        val activeTool = nonSpawnTools.findLast { it.isLoading }
-            ?: nonSpawnTools.lastOrNull()
-            ?: spawnAgent  // 无内部工具时回退到 spawn_agent 自身
-
-        // 子智能体上下文行
-        val contextLabel = if (spawnAgent != null && activeTool != spawnAgent) {
-            ToolDisplayInfo.getContextLabel(spawnAgent.name, spawnAgent.arguments)
-        } else ""
-
-        android.util.Log.d("ChatActivity", "updateToolCallPill: hasToolCalls=$hasToolCalls, isWaiting=${state.isWaitingForToolResults}, isLoading=${state.isLoading}, isTyping=${state.isTyping}, currentToolCalls.size=${state.currentToolCalls.size}, activeTool=${activeTool?.name}, context=${contextLabel}")
-
         // Always hide the bottom panel - we only show in the Live Island now
         binding.toolCallsContainer.fadeOut(150)
-
-        when {
-            // 有工具调用 - 显示工具状态
-            hasToolCalls && activeTool != null -> {
-                val isLoading = activeTool.isLoading
-                val hasError = activeTool.error != null
-                val hasResult = activeTool.result != null
-                val title = ToolDisplayInfo.getTitle(activeTool.name, activeTool.arguments)
-                val subtitle = ToolDisplayInfo.getSubtitle(activeTool.name, activeTool.arguments)
-
-                when {
-                    hasError -> {
-                        floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Error(title, subtitle, contextLabel)
-                        )
-                    }
-                    hasResult && !isLoading -> {
-                        floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Success(title, subtitle, contextLabel)
-                        )
-                    }
-                    else -> {
-                        floatingLiveIslandManager.setState(
-                            LiveIslandView.State.Loading(title, subtitle, contextLabel)
-                        )
-                    }
-                }
-            }
-            // 等待工具结果但没有工具调用 - 显示处理中
-            state.isWaitingForToolResults -> {
-                floatingLiveIslandManager.setState(
-                    LiveIslandView.State.Loading("正在思考…", "任务编排")
-                )
-            }
-            // 最终回复完成（不在加载、不在打字、无工具调用）- 隐藏灵动岛
-            !state.isLoading && !state.isTyping -> {
-                floatingLiveIslandManager.setState(LiveIslandView.State.Hidden)
-            }
-            // 其他情况保持当前状态，不主动隐藏
-            else -> {
-                // 保持当前状态
-            }
-        }
     }
 
     private fun formatJsonConcise(json: String): String {

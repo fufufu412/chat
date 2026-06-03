@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,6 +51,7 @@ class FloatingLiveIslandManager @Inject constructor(
     // === 新架构：多任务堆叠显示 ===
     private val taskStateManager = TaskStateManager()
     private var taskStackContainer: TaskStackContainer? = null
+    private var taskLayoutParams: WindowManager.LayoutParams? = null
 
     /** 队列中的状态项 */
     private data class QueuedState(
@@ -164,45 +166,134 @@ class FloatingLiveIslandManager @Inject constructor(
     /**
      * 设置任务状态（新架构：多任务堆叠显示）
      *
+     * 这是唯一的灵动岛显示入口，取代旧的 setState 单卡片驱动。
+     *
      * @param toolName 工具名称
-     * @param arguments JSON 参数，包含 session_id 和 agent 信息
-     * @param isError 是否错误
+     * @param arguments JSON 参数（start 为入参，result 为结果）
+     * @param isError 是否错误（仅 result 阶段有效）
+     * @param sessionId 当前会话 ID，由 ViewModel 提供，用于分组与即时清空
+     * @param isResult 是否为结果回调（false=开始, true=结果）
      */
-    fun setStateMulti(toolName: String, arguments: String, isError: Boolean = false) {
+    fun setStateMulti(
+        toolName: String,
+        arguments: String,
+        isError: Boolean,
+        sessionId: String,
+        isResult: Boolean
+    ) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { setStateMulti(toolName, arguments, isError) }
+            mainHandler.post { setStateMulti(toolName, arguments, isError, sessionId, isResult) }
             return
         }
+        if (sessionId.isEmpty()) return
 
-        try {
-            val data = parseArgumentsToJson(arguments)
-            val sessionId = data.optString("session_id")
-            if (sessionId.isEmpty()) {
-                // 降级到旧模式
-                setState(LiveIslandView.State.Hidden)
-                return
+        val data = parseArgumentsToJson(arguments)
+        // 仅响应编排层事件（DynamicIslandNotifier 发出的 spawn_agent/spawn_parallel/ask_user，
+        // 其 JSON 必带 session_id）；子 Agent 内部工具调用（如 maps_weather）的原始回调无 session_id，
+        // 过滤掉以免在灵动岛中产生多余的工具卡片。
+        if (!data.has("session_id")) return
+
+        // 新 session 即时清空旧状态，解决状态残留
+        taskStateManager.onNewSession(sessionId)
+
+        when {
+            // 并行任务开始：展开多个 Loading 卡片（每个子 agent 一个）
+            !isResult && data.has("agents") -> {
+                val agents: JSONArray? = data.optJSONArray("agents")
+                if (agents != null) {
+                    for (i in 0 until agents.length()) {
+                        val agent = agents.optJSONObject(i) ?: continue
+                        // AgentInfo 经 Gson 序列化为驼峰字段
+                        val agentId = agent.optString("agentId", "agent_$i")
+                        val skillId = agent.optString("skillId").takeIf { it.isNotEmpty() }
+                        val preview = agent.optString("promptPreview").takeIf { it.isNotEmpty() }
+                            ?: "子任务"
+                        Log.d(TAG, "[DIAG] create Loading card key=${sessionId.take(8)}/$agentId preview=$preview")
+                        taskStateManager.updateTask(
+                            TaskStateManager.TaskState.Loading(
+                                taskId = TaskStateManager.TaskId(sessionId, agentId),
+                                skillId = skillId,
+                                promptPreview = preview
+                            )
+                        )
+                    }
+                }
             }
-
-            // 新 session 即时清空
-            if (sessionId != taskStateManager.getCurrentSessionId()) {
-                taskStateManager.onNewSession(sessionId)
+            // 并行任务结果：按 agent_id 更新对应卡片
+            isResult && data.has("agent_results") -> {
+                val results: JSONArray? = data.optJSONArray("agent_results")
+                if (results != null) {
+                    for (i in 0 until results.length()) {
+                        val r = results.optJSONObject(i) ?: continue
+                        val agentId = r.optString("agent_id", "agent_$i")
+                        val taskId = TaskStateManager.TaskId(sessionId, agentId)
+                        val existing = findTask(taskId)
+                        val success = r.optBoolean("success", true)
+                        val summary = r.optString("summary").takeIf { it.isNotEmpty() }
+                            ?: if (success) "完成" else "失败"
+                        val skillId = existing?.skillId
+                        val preview = existing?.promptPreview ?: "子任务"
+                        val state = if (success) {
+                            TaskStateManager.TaskState.Success(taskId, skillId, preview, summary)
+                        } else {
+                            TaskStateManager.TaskState.Error(taskId, skillId, preview, summary)
+                        }
+                        taskStateManager.updateTask(state)
+                    }
+                }
             }
-
-            // 构建任务状态
-            val taskState = buildTaskStateFromJson(toolName, data, isError)
-            if (taskState != null) {
-                taskStateManager.updateTask(taskState)
+            // 单任务：spawn_agent / ask_user / 普通工具
+            else -> {
+                val agentId = data.optString("agent_id").takeIf { it.isNotEmpty() } ?: toolName
+                val taskId = TaskStateManager.TaskId(sessionId, agentId)
+                val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
+                    ?: findTask(taskId)?.skillId
+                val preview = data.optString("prompt_preview").takeIf { it.isNotEmpty() }
+                    ?: findTask(taskId)?.promptPreview
+                    ?: ToolDisplayInfo.getTitle(toolName, arguments)
+                val state = when {
+                    isResult && isError -> TaskStateManager.TaskState.Error(
+                        taskId, skillId, preview, data.optString("summary", "执行失败")
+                    )
+                    isResult -> TaskStateManager.TaskState.Success(
+                        taskId, skillId, preview, data.optString("summary", "完成")
+                    )
+                    else -> TaskStateManager.TaskState.Loading(taskId, skillId, preview)
+                }
+                taskStateManager.updateTask(state)
             }
+        }
 
-            // 更新容器
+        updateTaskContainer()
+    }
+
+    /**
+     * 更新子 Agent 当前正在执行的内部工具
+     *
+     * 仅当对应卡片处于 Loading 状态时更新其 toolName，
+     * 使灵动岛卡片副标题反映 agent 内部正在调用的具体工具。
+     */
+    fun updateSubAgentTool(sessionId: String, agentId: String, toolName: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { updateSubAgentTool(sessionId, agentId, toolName) }
+            return
+        }
+        val taskId = TaskStateManager.TaskId(sessionId, agentId)
+        val existing = findTask(taskId)
+        // [DIAG] 诊断副标题不显示：记录入参 taskId、命中卡片及其状态类型、当前所有卡片 key
+        val allKeys = taskStateManager.getDisplayTasks().joinToString {
+            "${it.taskId.sessionId.take(8)}/${it.taskId.agentId}=${it.javaClass.simpleName}"
+        }
+        Log.d(TAG, "[DIAG] updateSubAgentTool in=${sessionId.take(8)}/$agentId tool=$toolName " +
+            "found=${existing?.javaClass?.simpleName ?: "null"} | cards=[$allKeys]")
+        if (existing is TaskStateManager.TaskState.Loading) {
+            taskStateManager.updateTask(existing.copy(toolName = toolName))
             updateTaskContainer()
-        } catch (e: Exception) {
-            Log.e(TAG, "setStateMulti error", e)
         }
     }
 
     /**
-     * 隐藏所有任务
+     * 隐藏并清空所有任务（生成结束/失败时调用）
      */
     fun hideAll() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -213,6 +304,9 @@ class FloatingLiveIslandManager @Inject constructor(
         updateTaskContainer()
     }
 
+    private fun findTask(taskId: TaskStateManager.TaskId): TaskStateManager.TaskState? =
+        taskStateManager.getDisplayTasks().firstOrNull { it.taskId == taskId }
+
     private fun parseArgumentsToJson(arguments: String): JSONObject {
         return try {
             JSONObject(arguments)
@@ -221,51 +315,10 @@ class FloatingLiveIslandManager @Inject constructor(
         }
     }
 
-    private fun buildTaskStateFromJson(
-        toolName: String,
-        data: JSONObject,
-        isError: Boolean
-    ): TaskStateManager.TaskState? {
-        val sessionId = data.optString("session_id")
-        val agentId = data.optString("agent_id", "agent_0")
-        val taskId = TaskStateManager.TaskId(sessionId, agentId)
-        val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
-        val promptPreview = data.optString("prompt_preview", toolName)
-
-        return when {
-            isError -> TaskStateManager.TaskState.Error(
-                taskId = taskId,
-                skillId = skillId,
-                promptPreview = promptPreview,
-                error = data.optString("summary", "执行失败")
-            )
-            data.has("agents") -> {
-                // 并行任务：创建多个 Loading 状态
-                // 这里返回第一个作为代表，实际会创建多个
-                TaskStateManager.TaskState.Loading(
-                    taskId = taskId,
-                    skillId = skillId,
-                    promptPreview = promptPreview
-                )
-            }
-            data.optBoolean("success", true) -> TaskStateManager.TaskState.Success(
-                taskId = taskId,
-                skillId = skillId,
-                promptPreview = promptPreview,
-                summary = data.optString("summary", "完成")
-            )
-            else -> TaskStateManager.TaskState.Loading(
-                taskId = taskId,
-                skillId = skillId,
-                promptPreview = promptPreview
-            )
-        }
-    }
-
     private fun updateTaskContainer() {
         val tasks = taskStateManager.getDisplayTasks()
         if (tasks.isEmpty()) {
-            dismiss()
+            removeTaskContainer()
         } else {
             ensureTaskContainer()
             taskStackContainer?.updateTasks(tasks)
@@ -275,21 +328,50 @@ class FloatingLiveIslandManager @Inject constructor(
     private fun ensureTaskContainer() {
         if (taskStackContainer != null) return
 
-        createWindowIfNeeded()
-        taskStackContainer = TaskStackContainer(appContext)
+        if (windowManager == null) {
+            windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        }
+
+        val density = appContext.resources.displayMetrics.density
+        val marginTop = (56 * density).toInt()  // 距顶部 56dp
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = marginTop
+        }
+        taskLayoutParams = params
+
+        val container = TaskStackContainer(appContext)
+        taskStackContainer = container
         try {
-            windowManager?.addView(taskStackContainer, layoutParams)
+            windowManager?.addView(container, params)
             Log.i(TAG, "TaskStackContainer 已创建")
         } catch (e: Exception) {
             Log.e(TAG, "创建 TaskStackContainer 失败", e)
             taskStackContainer = null
+            taskLayoutParams = null
         }
     }
 
-    private fun createWindowIfNeeded() {
-        if (windowManager == null) {
-            windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private fun removeTaskContainer() {
+        taskStackContainer?.let { view ->
+            try {
+                windowManager?.removeViewImmediate(view)
+                Log.i(TAG, "TaskStackContainer 已移除")
+            } catch (e: Exception) {
+                Log.e(TAG, "移除 TaskStackContainer 失败", e)
+            }
         }
+        taskStackContainer = null
+        taskLayoutParams = null
     }
 
     private fun createWindow() {
@@ -347,6 +429,10 @@ class FloatingLiveIslandManager @Inject constructor(
         }
         liveIslandView = null
         currentState = LiveIslandView.State.Hidden
+
+        // 同时清空多任务堆叠容器
+        taskStateManager.clear()
+        removeTaskContainer()
     }
 
     /**
@@ -358,9 +444,12 @@ class FloatingLiveIslandManager @Inject constructor(
             mainHandler.post { setVisible(visible) }
             return
         }
-        liveIslandView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        val v = if (visible) View.VISIBLE else View.INVISIBLE
+        liveIslandView?.visibility = v
+        taskStackContainer?.visibility = v
     }
 
     fun isShowing(): Boolean =
-        liveIslandView != null && liveIslandView?.visibility == View.VISIBLE
+        (liveIslandView != null && liveIslandView?.visibility == View.VISIBLE) ||
+            (taskStackContainer != null && taskStackContainer?.visibility == View.VISIBLE)
 }

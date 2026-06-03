@@ -59,6 +59,32 @@ class OrchestratorAgent @Inject constructor(
 
     companion object {
         private const val FLOW_TAG = "AgentFlow"
+
+        /**
+         * 选择最终回复文本。
+         *
+         * 批量规划模式下，finish 步骤的 answer 由 Planner 在执行前盲写，无法包含子代理的真实结果。
+         * 因此：当 finish 的前一步是成功的子代理执行（spawn_agent/spawn_parallel）且有非空 observation 时，
+         * 优先采用真实 observation，避免 Planner 盲写答案（包括"没拿到数据"之类的悲观文案）覆盖真实数据。
+         * 其余情况维持原有逻辑：非占位的 answer 优先，否则回退 observation。
+         */
+        internal fun selectFinalAnswer(
+            plannerAnswer: String,
+            isPlaceholder: Boolean,
+            lastAction: AgentAction?,
+            lastObservation: String?
+        ): String {
+            val lastWasSuccessfulAgent =
+                (lastAction is AgentAction.SpawnAgent || lastAction is AgentAction.SpawnParallel) &&
+                    !lastObservation.isNullOrBlank() &&
+                    !lastObservation.contains("失败")
+            return when {
+                lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> lastObservation
+                plannerAnswer.isNotBlank() && !isPlaceholder -> plannerAnswer
+                !lastObservation.isNullOrBlank() -> lastObservation
+                else -> plannerAnswer
+            }
+        }
     }
 
     override val id: String = "orchestrator_agent"
@@ -186,16 +212,15 @@ class OrchestratorAgent @Inject constructor(
                     val totalTokens = plannerTokens + executorTokens
                     Log.i(FLOW_TAG, "══════ EXECUTOR END (finish) ══════ executorTokens=$executorTokens")
                     Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
-                    // 优先使用 planner 提供的 finish.answer（LLM 生成的最终回复）
-                    // 只有当 answer 为空或明显是占位描述时，才 fallback 到上一个 observation
-                    val lastObservation = scratchpad.lastOrNull { it.observation != null }?.observation
-                    val finalAnswer = if (action.answer.isNotBlank() && !isPlaceholderAnswer(action.answer)) {
-                        action.answer
-                    } else if (!lastObservation.isNullOrBlank()) {
-                        lastObservation
-                    } else {
-                        action.answer
-                    }
+                    // 批量规划下 finish.answer 由 Planner 盲写，无法包含子代理真实结果。
+                    // 若上一步是成功的子代理执行且有真实 observation，则优先采用真实结果。
+                    val lastStep = scratchpad.lastOrNull { it.observation != null }
+                    val finalAnswer = selectFinalAnswer(
+                        plannerAnswer = action.answer,
+                        isPlaceholder = isPlaceholderAnswer(action.answer),
+                        lastAction = lastStep?.action,
+                        lastObservation = lastStep?.observation
+                    )
                     Log.d(FLOW_TAG, "step=$globalStepIndex plan.finish finalAnswer=${finalAnswer.take(160)}")
                     val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
                     steps.add(step)
