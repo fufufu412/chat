@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -16,13 +17,15 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * 功能：
  * - LRU 缓存：按字节数控制内存（10MB 上限）
+ * - Stale-While-Revalidate：过期后先返回旧数据，后台异步刷新
  * - Single Flight：防止并发穿透（使用 computeIfAbsent 保证原子性）
  * - 失效状态管理：支持蒙版提示
  * - 服务器缓存映射：支持按服务器清理
+ * - 联动清理：缓存变更时同步清理 wrappedHtmlCache
  *
  * 设计原则：
  * - 缓存生命周期跟随 App（@Singleton）
- * - 10 分钟自动失效
+ * - 30 分钟新鲜期 + 2 小时可用期（Stale-While-Revalidate）
  * - ViewHolder 通过 isExpired() 查询状态
  *
  * 线程安全：
@@ -35,22 +38,25 @@ class MCPAppsUICache {
     companion object {
         private const val TAG = "MCPAppsUICache"
         private const val MAX_CACHE_BYTES = 10 * 1024 * 1024L  // 10MB 缓存上限
-        private const val MAX_AGE_MS = 10 * 60 * 1000L  // 10 分钟失效
+        private const val MAX_AGE_MS = 30 * 60 * 1000L       // 新鲜期: 30 分钟
+        private const val STALE_AGE_MS = 120 * 60 * 1000L    // 可用期: 2 小时（过期但仍可 serve stale）
     }
 
     /**
      * 缓存条目
+     * @param byteSize 预计算的字节大小，避免 sizeOf 中重复调用 toByteArray()
      */
     data class CacheEntry(
         val resource: UIResource,
-        val timestamp: Long
+        val timestamp: Long,
+        val byteSize: Int = resource.text?.toByteArray()?.size ?: 0
     )
 
     // LRU 缓存，按字节数控制内存（而非条目数）
     private val cache = object : LruCache<String, CacheEntry>(MAX_CACHE_BYTES.toInt()) {
         override fun sizeOf(key: String, value: CacheEntry): Int {
-            // 按实际字节数计算，更精确的内存控制
-            return value.resource.text?.toByteArray()?.size ?: 0
+            // 直接返回预计算的字节大小，O(1) 操作
+            return value.byteSize
         }
     }
 
@@ -82,26 +88,70 @@ class MCPAppsUICache {
         return "$serverId:$uiUri"
     }
 
+    // 正在后台刷新的 key 集合（防止重复触发 stale revalidate）
+    private val revalidatingKeys = ConcurrentHashMap.newKeySet<String>()
+
     /**
-     * 获取或加载资源（Single Flight 模式）
+     * 获取或加载资源（Stale-While-Revalidate + Single Flight 模式）
      *
-     * 使用 computeIfAbsent() 保证原子性，防止 check -> create -> put 之间的竞态
-     * 内部再做 double-check，确保不会重复加载
+     * 三层判断：
+     * 1. Fresh（timestamp + MAX_AGE > now）：直接返回
+     * 2. Stale（MAX_AGE <= age < STALE_AGE）：返回旧数据 + 后台异步刷新
+     * 3. Expired（age >= STALE_AGE）：移除 + 同步等待网络请求
      */
     suspend fun getOrLoad(
         key: String,
         loader: suspend () -> UIResource?
     ): UIResource? {
-        // 1. 检查缓存（带失效检查）
+        val now = System.currentTimeMillis()
+
+        // 1. 检查缓存（三层判断：Fresh / Stale / Expired）
         synchronized(cache) {
             cache.get(key)?.let { entry ->
-                if (System.currentTimeMillis() - entry.timestamp < MAX_AGE_MS) {
-                    Log.d(TAG, "Cache hit: $key")
-                    return entry.resource
+                val age = now - entry.timestamp
+                when {
+                    // Fresh: 直接返回
+                    age < MAX_AGE_MS -> {
+                        Log.d(TAG, "Cache hit (fresh): $key")
+                        return entry.resource
+                    }
+                    // Stale: 返回旧数据 + 后台异步刷新
+                    age < STALE_AGE_MS -> {
+                        Log.d(TAG, "Cache hit (stale, serving + revalidating): $key, age=${age / 1000}s")
+                        // 防止重复触发后台刷新
+                        if (revalidatingKeys.add(key)) {
+                            scope.launch {
+                                try {
+                                    Log.d(TAG, "Background revalidation started: $key")
+                                    val newResource = loader()
+                                    if (newResource != null) {
+                                        synchronized(cache) {
+                                            cache.put(key, CacheEntry(newResource, System.currentTimeMillis()))
+                                        }
+                                        // 刷新成功，清除失效标记
+                                        clearExpiredState(key)
+                                        Log.d(TAG, "Background revalidation done: $key")
+                                    } else {
+                                        Log.w(TAG, "Background revalidation returned null: $key")
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Background revalidation failed: $key", e)
+                                } finally {
+                                    revalidatingKeys.remove(key)
+                                }
+                            }
+                        }
+                        return entry.resource
+                    }
+                    // Expired: 超过可用期，必须同步刷新
+                    else -> {
+                        Log.d(TAG, "Cache expired (beyond stale window): $key, age=${age / 1000}s")
+                        cache.remove(key)
+                        // 联动清理 wrappedHtmlCache
+                        clearLinkedWrappedHtml(key)
+                        markExpired(key)
+                    }
                 }
-                Log.d(TAG, "Cache expired: $key")
-                cache.remove(key)
-                markExpired(key)
             }
         }
 
@@ -124,13 +174,16 @@ class MCPAppsUICache {
                     }
 
                     loader()?.also { resource ->
+                        val entry = CacheEntry(resource, System.currentTimeMillis())
                         synchronized(cache) {
-                            cache.put(key, CacheEntry(resource, System.currentTimeMillis()))
+                            cache.put(key, entry)
                         }
                         // 记录服务器 -> key 映射（使用 computeIfAbsent 保证原子性）
                         val serverId = key.substringBefore(":")
                         serverKeys.computeIfAbsent(serverId) { Collections.newSetFromMap(ConcurrentHashMap()) }.add(key)
-                        Log.d(TAG, "Cached: $key, size=${resource.text?.toByteArray()?.size ?: 0} bytes")
+                        // 刷新成功，清除失效标记
+                        clearExpiredState(key)
+                        Log.d(TAG, "Cached: $key, size=${entry.byteSize} bytes")
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to load: $key", e)
@@ -176,13 +229,23 @@ class MCPAppsUICache {
     fun isExpired(key: String): Boolean = expiredKeys.contains(key)
 
     /**
-     * R-07: 检查缓存是否存在（且未过期）
+     * R-07: 检查缓存是否存在（且未完全过期，含 stale）
      * 用于正确判断缓存命中，而非依赖 isExpired
      */
     fun contains(key: String): Boolean {
         synchronized(cache) {
             val entry = cache.get(key) ?: return false
-            // 检查是否过期
+            // Fresh 或 Stale 都算"存在"
+            return System.currentTimeMillis() - entry.timestamp < STALE_AGE_MS
+        }
+    }
+
+    /**
+     * 检查缓存是否处于新鲜状态（未过期、非 stale）
+     */
+    fun isFresh(key: String): Boolean {
+        synchronized(cache) {
+            val entry = cache.get(key) ?: return false
             return System.currentTimeMillis() - entry.timestamp < MAX_AGE_MS
         }
     }
@@ -203,12 +266,15 @@ class MCPAppsUICache {
     }
 
     /**
-     * 删除单个缓存条目
+     * 删除单个缓存条目（联动清理 wrappedHtmlCache）
      */
     fun remove(key: String) {
         synchronized(cache) { cache.remove(key) }
         expiredKeys.remove(key)
         loadingMap.remove(key)?.cancel()
+        revalidatingKeys.remove(key)
+        // 联动清理 wrappedHtmlCache
+        clearLinkedWrappedHtml(key)
         // 从服务器映射中移除
         val serverId = key.substringBefore(":")
         serverKeys[serverId]?.remove(key)
@@ -216,18 +282,21 @@ class MCPAppsUICache {
     }
 
     /**
-     * 清空所有缓存
+     * 清空所有缓存（联动清理 wrappedHtmlCache）
      */
     fun clear() {
         synchronized(cache) { cache.evictAll() }
         loadingMap.clear()
         expiredKeys.clear()
+        revalidatingKeys.clear()
         serverKeys.clear()
-        Log.d(TAG, "Cache cleared")
+        // 联动清理 wrappedHtmlCache
+        MCPAppsConfig.clearWrappedHtmlCache()
+        Log.d(TAG, "Cache cleared (including wrappedHtmlCache)")
     }
 
     /**
-     * 清空指定服务器的缓存（使用 serverKeys 映射，避免 snapshot 竞态）
+     * 清空指定服务器的缓存（联动清理 wrappedHtmlCache）
      */
     fun clearForServer(serverId: String) {
         serverKeys[serverId]?.let { keys ->
@@ -236,10 +305,25 @@ class MCPAppsUICache {
                 synchronized(cache) { cache.remove(key) }
                 expiredKeys.remove(key)
                 loadingMap.remove(key)?.cancel()
+                revalidatingKeys.remove(key)
+                // 联动清理 wrappedHtmlCache
+                clearLinkedWrappedHtml(key)
             }
             keys.clear()
             Log.d(TAG, "Cleared cache for server: $serverId, count=$count")
         }
+    }
+
+    /**
+     * 联动清理 wrappedHtmlCache 中对应的条目
+     *
+     * UI 缓存 key 格式: serverId:uiUri
+     * wrappedHtmlCache key 格式: serverId:uiUri:embed 或 serverId:uiUri:zoom
+     * 需要清除 embed 和 zoom 两个变体
+     */
+    private fun clearLinkedWrappedHtml(key: String) {
+        MCPAppsConfig.removeWrappedHtml("${key}:embed")
+        MCPAppsConfig.removeWrappedHtml("${key}:zoom")
     }
 
     /**
@@ -259,6 +343,10 @@ class MCPAppsUICache {
                     Log.d(TAG, "Cleaned up expired key: $key")
                 }
             }
+        }
+        // 同时清理不再刷新的 key
+        revalidatingKeys.removeIf { key ->
+            synchronized(cache) { cache.get(key) == null }
         }
     }
 
@@ -294,5 +382,6 @@ class MCPAppsUICache {
     fun onCleared() {
         scope.cancel()
         clear()
+        revalidatingKeys.clear()
     }
 }

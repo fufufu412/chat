@@ -32,7 +32,7 @@ object MCPAppsConfig {
     /**
      * 包装后 HTML 缓存
      * 避免对同一资源重复执行 Jsoup.parse + outerHtml
-     * 缓存上限 5MB，TTL 10 分钟（与 MCPAppsUICache 对齐）
+     * 缓存上限 5MB，TTL 30 分钟（与 MCPAppsUICache 新鲜期对齐）
      */
     private val wrappedHtmlCache = object : LruCache<String, WrappedHtmlEntry>(5 * 1024 * 1024) {
         override fun sizeOf(key: String, value: WrappedHtmlEntry): Int =
@@ -44,7 +44,7 @@ object MCPAppsConfig {
         val timestamp: Long = System.currentTimeMillis()
     )
 
-    private const val WRAPPED_HTML_TTL_MS = 10 * 60 * 1000L
+    private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
 
     fun getWrappedHtml(cacheKey: String): String? {
         synchronized(wrappedHtmlCache) {
@@ -65,6 +65,16 @@ object MCPAppsConfig {
 
     fun clearWrappedHtmlCache() {
         synchronized(wrappedHtmlCache) { wrappedHtmlCache.evictAll() }
+    }
+
+    /**
+     * 删除单个 wrappedHtmlCache 条目（联动清理）
+     * @param cacheKey 格式: serverId:uiUri:embed 或 serverId:uiUri:zoom
+     */
+    fun removeWrappedHtml(cacheKey: String) {
+        synchronized(wrappedHtmlCache) {
+            wrappedHtmlCache.remove(cacheKey)
+        }
     }
 
     // ============ Runtime 脚本缓存（P0 优化） ============

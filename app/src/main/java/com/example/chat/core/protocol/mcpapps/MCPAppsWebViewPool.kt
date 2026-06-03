@@ -68,18 +68,21 @@ object MCPAppsWebViewPool {
      * P1 优化：分阶段预热
      * - 阶段1：启动时立即预热 1 个（不阻塞启动）
      * - 阶段2：5秒后补齐剩余（等启动完成）
+     *
+     * 优化：不加载空白页，只创建 WebView + 配置 settings。
+     * V8 引擎在 javaScriptEnabled=true 时已初始化，
+     * 无需额外 loadData 触发一次无意义的页面渲染。
      */
     fun warmUp(context: Context) {
         val targetSize = calculatePoolSize(context)
         Log.d(TAG, "warmUp: starting WebView pool warm-up, target size=$targetSize")
 
-        // 阶段1：空闲时预热 1 个
+        // 阶段1：空闲时预热 1 个（只创建 + 配置，不加载空白页）
         Looper.myQueue().addIdleHandler {
             try {
                 val wv = createWebView(context)
-                wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
                 synchronized(lock) { pool.addLast(wv) }
-                Log.d(TAG, "warmUp phase1: 1 WebView created")
+                Log.d(TAG, "warmUp phase1: 1 WebView created (no blank page load)")
             } catch (e: Exception) {
                 Log.e(TAG, "warmUp phase1: failed", e)
             }
@@ -95,7 +98,6 @@ object MCPAppsWebViewPool {
                 repeat(remaining) {
                     try {
                         val wv = createWebView(context)
-                        wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
                         synchronized(lock) { pool.addLast(wv) }
                         warmed++
                     } catch (e: Exception) {
@@ -136,13 +138,19 @@ object MCPAppsWebViewPool {
      * - 池未满时直接归还
      * - 池已满时延迟 30 秒再决定是否销毁（等待可能的复用）
      *
+     * 优化：不加载 about:blank，改用轻量级清理。
+     * loadUrl("about:blank") 会触发完整的页面导航流程（V8 上下文切换），
+     * 而 evaluateJavascript("document.open();document.close()") 只清空 DOM，开销更小。
+     *
      * @param webView 要归还的 WebView
      */
     fun release(webView: WebView) {
         try {
             webView.stopLoading()
-            webView.loadUrl("about:blank")
             webView.removeJavascriptInterface("MCPAppsHost")
+            // 轻量级清空：只清空 DOM，不触发完整页面导航
+            webView.evaluateJavascript("document.open();document.close();", null)
+            webView.clearHistory()
 
             synchronized(lock) {
                 val poolSize = calculatePoolSize(webView.context)
