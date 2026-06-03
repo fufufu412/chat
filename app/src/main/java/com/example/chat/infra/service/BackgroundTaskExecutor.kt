@@ -2,6 +2,7 @@ package com.example.chat.infra.service
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.response.Response
@@ -59,6 +60,7 @@ class BackgroundTaskExecutor @Inject constructor(
         chatOrchestrator: ChatOrchestrator,
         text: String,
         imageUris: List<String>,
+        attachedFiles: List<AttachedFileInfo> = emptyList(),
         quotedMessage: QuotedMessage?,
         sessionId: String,
         toolCallback: ResponseGenerator.ToolExecutionCallback,
@@ -71,6 +73,7 @@ class BackgroundTaskExecutor @Inject constructor(
                 val result = chatOrchestrator.processUserMessage(
                     text = text,
                     imageUris = imageUris,
+                    attachedFiles = attachedFiles,
                     quotedMessage = quotedMessage,
                     sessionId = sessionId,
                     toolCallback = toolCallback

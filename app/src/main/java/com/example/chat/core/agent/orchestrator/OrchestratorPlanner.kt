@@ -53,7 +53,8 @@ class OrchestratorPlanner @Inject constructor(
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
             stepIndex = 1,
-            imageFilePaths = input.imageFilePaths
+            imageFilePaths = input.imageFilePaths,
+            attachedFilePaths = input.attachedFilePaths
         )
 
         val tools = protocol.toolDefinitions()
@@ -130,12 +131,14 @@ class OrchestratorPlanner @Inject constructor(
             kgEnhancedContext = input.kgEnhancedContext
         )
         val imageFilePaths = if (stepIndex == 1) input.imageFilePaths else emptyList()
+        val attachedFilePaths = if (stepIndex == 1) input.attachedFilePaths else emptyList()
         val userPrompt = promptBuilder.buildUserPrompt(
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
             stepIndex = stepIndex,
-            imageFilePaths = imageFilePaths
+            imageFilePaths = imageFilePaths,
+            attachedFilePaths = attachedFilePaths
         )
 
         val tools = protocol.toolDefinitions()

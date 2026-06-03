@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.memory.ContextMetadata
@@ -71,6 +72,7 @@ class ReActChatCoordinator @Inject constructor(
     override suspend fun processUserMessage(
         text: String,
         imageUris: List<String>,
+        attachedFiles: List<AttachedFileInfo>,
         quotedMessage: QuotedMessage?,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
@@ -180,6 +182,7 @@ class ReActChatCoordinator @Inject constructor(
             Log.d(TAG, "Agent path: unified")
             val response = generateViaAgent(
                 text, conversationContext, role, imageFilePaths,
+                attachedFiles,
                 quotedImageBase64, sessionId, toolExecutionCallback,
                 emotionContext, behaviorDescription,
                 preprocessResult.enhancedContext?.longTermSummary,
@@ -202,6 +205,7 @@ class ReActChatCoordinator @Inject constructor(
         conversationContext: ConversationContext,
         role: BotRole,
         imageFilePaths: List<String>,
+        attachedFiles: List<AttachedFileInfo>,
         quotedImageBase64: String?,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
@@ -218,6 +222,7 @@ class ReActChatCoordinator @Inject constructor(
             role = role,
             sessionId = sessionId,
             imageFilePaths = imageFilePaths,
+            attachedFilePaths = attachedFiles,
             quotedImageBase64 = quotedImageBase64,
             locationInfo = locationInfo,
             emotionContext = emotionContext,
@@ -528,6 +533,7 @@ class ReActChatCoordinator @Inject constructor(
                 conversationContext = conversationContext,
                 role = role,
                 imageFilePaths = emptyList(),
+                attachedFiles = emptyList(),
                 quotedImageBase64 = null,
                 sessionId = sessionId,
                 toolExecutionCallback = toolExecutionCallback

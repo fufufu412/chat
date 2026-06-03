@@ -141,7 +141,6 @@ sealed class ChatUiEvent {
     data class SendMessage(val text: String, val imageUris: List<String> = emptyList(), val hideTextInBubble: Boolean = false) : ChatUiEvent()
     data class SendMessageWithFiles(
         val text: String,
-        val llmText: String,
         val files: List<AttachedFile>,
         val imageUris: List<String> = emptyList()
     ) : ChatUiEvent()

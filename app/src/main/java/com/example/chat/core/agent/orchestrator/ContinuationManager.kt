@@ -5,6 +5,7 @@ import com.example.chat.core.agent.gateway.handler.NodeOutput
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.google.gson.Gson
 
@@ -237,6 +238,17 @@ class ContinuationManager(
                 sb.appendLine("${index + 1}. $path")
             }
             sb.appendLine("请使用 analyzeImage 工具并传入上述路径来分析图片内容。")
+            enriched += sb.toString()
+        }
+
+        if (input.attachedFilePaths.isNotEmpty()) {
+            val sb = StringBuilder("\n\n## 用户附带的文件\n")
+            sb.appendLine("用户发送了 ${input.attachedFilePaths.size} 个文件，文件信息如下：")
+            input.attachedFilePaths.forEachIndexed { index, file ->
+                val sizeStr = FileParser.formatFileSize(file.fileSize)
+                sb.appendLine("${index + 1}. ${file.fileName} (${file.fileType.uppercase()}, $sizeStr) - 路径: ${file.filePath}")
+            }
+            sb.appendLine("请使用 readFile 工具读取这些文件内容后再回答用户问题。")
             enriched += sb.toString()
         }
 

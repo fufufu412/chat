@@ -1,5 +1,6 @@
 package com.example.chat.core.chat
 
+import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.sticker.StickerSelector
@@ -39,6 +40,7 @@ class ChatOrchestrator @Inject constructor(
     suspend fun processUserMessage(
         text: String,
         imageUris: List<String> = emptyList(),
+        attachedFiles: List<AttachedFileInfo> = emptyList(),
         quotedMessage: QuotedMessage?,
         sessionId: String,
         toolCallback: ResponseGenerator.ToolExecutionCallback
@@ -46,6 +48,7 @@ class ChatOrchestrator @Inject constructor(
         return chatCoordinator.processUserMessage(
             text = text,
             imageUris = imageUris,
+            attachedFiles = attachedFiles,
             quotedMessage = quotedMessage,
             sessionId = sessionId,
             toolExecutionCallback = toolCallback

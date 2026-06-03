@@ -2,7 +2,9 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.infra.CompressedContext
+import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
@@ -160,7 +162,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         conversationHistory: ConversationContext,
         compressedContext: CompressedContext,
         stepIndex: Int,
-        imageFilePaths: List<String> = emptyList()
+        imageFilePaths: List<String> = emptyList(),
+        attachedFilePaths: List<AttachedFileInfo> = emptyList()
     ): String {
         val sb = StringBuilder()
 
@@ -200,6 +203,17 @@ class OrchestratorPromptBuilder @Inject constructor(
                 sb.appendLine("${index + 1}. $path")
             }
             sb.appendLine("请使用 analyzeImage 工具分析这些图片内容后再回答用户问题。")
+            sb.appendLine()
+        }
+
+        if (attachedFilePaths.isNotEmpty()) {
+            sb.appendLine("## 用户附带的文件")
+            sb.appendLine("用户发送了 ${attachedFilePaths.size} 个文件，文件信息如下：")
+            attachedFilePaths.forEachIndexed { index, file ->
+                val sizeStr = FileParser.formatFileSize(file.fileSize)
+                sb.appendLine("${index + 1}. ${file.fileName} (${file.fileType.uppercase()}, $sizeStr) - 路径: ${file.filePath}")
+            }
+            sb.appendLine("请使用 readFile 工具读取这些文件内容后再回答用户问题。")
             sb.appendLine()
         }
 

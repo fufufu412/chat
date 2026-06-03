@@ -1,5 +1,6 @@
 package com.example.chat.core.chat
 
+import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
@@ -22,6 +23,7 @@ interface ChatCoordinator {
     suspend fun processUserMessage(
         text: String,
         imageUris: List<String> = emptyList(),
+        attachedFiles: List<AttachedFileInfo> = emptyList(),
         quotedMessage: QuotedMessage? = null,
         sessionId: String,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,

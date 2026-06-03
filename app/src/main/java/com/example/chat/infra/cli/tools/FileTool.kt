@@ -1,9 +1,11 @@
 package com.example.chat.infra.cli.tools
 
 import android.content.Context
+import android.net.Uri
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.infra.file.FileParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -60,5 +62,38 @@ class FileTool(private val context: Context) {
         return name.replace(Regex("[\\\\/:*?\"<>|\\x00]"), "")
             .replace("..", "")
             .trim()
+    }
+
+    @ToolMethod(
+        name = "readFile",
+        title = "读取文件",
+        description = "读取并解析文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。传入文件路径，返回解析后的文本内容。"
+    )
+    suspend fun readFile(
+        @ToolParam("filePath", description = "文件的完整路径") filePath: String
+    ): String = withContext(Dispatchers.IO) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            return@withContext "错误：文件不存在 - $filePath"
+        }
+
+        val ext = file.extension.lowercase()
+        if (!FileParser.isSupported(ext)) {
+            return@withContext "错误：不支持的文件类型 - $ext"
+        }
+
+        try {
+            val uri = Uri.fromFile(file)
+            val result = FileParser.parse(context, uri, ext)
+            FileParser.formatFileForLLM(
+                fileName = file.name,
+                fileType = ext,
+                fileSizeBytes = file.length(),
+                parsedContent = result.content,
+                isTruncated = result.isTruncated
+            )
+        } catch (e: Exception) {
+            "错误：文件解析失败 - ${e.message}"
+        }
     }
 }

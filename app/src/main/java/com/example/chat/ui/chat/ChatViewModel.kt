@@ -233,8 +233,8 @@ class ChatViewModel @Inject constructor(
      */
     fun onEvent(event: ChatUiEvent) {
         when (event) {
-            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, event.hideTextInBubble)
-            is ChatUiEvent.SendMessageWithFiles -> sendMessageWithFiles(event.text, event.llmText, event.files, event.imageUris)
+            is ChatUiEvent.SendMessage -> sendMessage(event.text, event.imageUris, hideTextInBubble = event.hideTextInBubble)
+            is ChatUiEvent.SendMessageWithFiles -> sendMessageWithFiles(event.text, event.files, event.imageUris)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
@@ -302,8 +302,8 @@ class ChatViewModel @Inject constructor(
     private fun sendMessage(
         text: String,
         imageUris: List<String> = emptyList(),
+        attachedFiles: List<AttachedFile> = emptyList(),
         hideTextInBubble: Boolean = false,
-        llmText: String = text,
         fileMessages: List<ChatUiMessage> = emptyList()
     ) {
         val sessionId = _uiState.value.sessionId
@@ -485,8 +485,16 @@ class ChatViewModel @Inject constructor(
         AgentStopSignal.isAgentRunning = true
         currentGenerationJob = backgroundTaskExecutor.processMessageInBackground(
             chatOrchestrator = orchestrator,
-            text = llmText,
+            text = text,
             imageUris = imageUris,
+            attachedFiles = attachedFiles.map {
+                com.example.chat.core.agent.model.AttachedFileInfo(
+                    filePath = it.filePath,
+                    fileName = it.fileName,
+                    fileType = it.fileType,
+                    fileSize = it.fileSize
+                )
+            },
             quotedMessage = quotedMessage,
             sessionId = sessionId,
             toolCallback = toolCallback,
@@ -554,11 +562,10 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * 发送带附件文件的消息：每个文件生成一张 FILE 卡片（用户侧），LLM 收到完整解析文本。
+     * 发送带附件文件的消息：每个文件生成一张 FILE 卡片（用户侧），文件路径交给 LLM 按需读取。
      */
     private fun sendMessageWithFiles(
         text: String,
-        llmText: String,
         files: List<AttachedFile>,
         imageUris: List<String>
     ) {
@@ -566,7 +573,7 @@ class ChatViewModel @Inject constructor(
         sendMessage(
             text = text,
             imageUris = imageUris,
-            llmText = llmText,
+            attachedFiles = files,
             fileMessages = fileMessages
         )
     }
