@@ -1,5 +1,8 @@
 package com.example.chat.core.protocol.mcpapps
 
+import android.content.Context
+import android.util.Log
+import android.util.LruCache
 import android.view.View
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -10,13 +13,87 @@ import org.jsoup.nodes.Document
  * MCP Apps WebView 配置与安全策略
  *
  * 使用 Jsoup 进行安全的 HTML DOM 操作，避免字符串拼接导致的问题
+ *
+ * 性能优化：
+ * - 包装后 HTML 缓存：避免重复 Jsoup 解析（P0）
+ * - Runtime 脚本缓存：避免重复生成 900 行 JS（P0）
  */
 object MCPAppsConfig {
+
+    private const val TAG = "MCPAppsConfig"
 
     /**
      * 默认 origin（无 instanceId 时使用）
      */
     private const val DEFAULT_ORIGIN = "https://mcp-apps.local"
+
+    // ============ 包装后 HTML 缓存（P0 优化） ============
+
+    /**
+     * 包装后 HTML 缓存
+     * 避免对同一资源重复执行 Jsoup.parse + outerHtml
+     * 缓存上限 5MB，TTL 10 分钟（与 MCPAppsUICache 对齐）
+     */
+    private val wrappedHtmlCache = object : LruCache<String, WrappedHtmlEntry>(5 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: WrappedHtmlEntry): Int =
+            value.wrappedHtml.length * 2
+    }
+
+    private data class WrappedHtmlEntry(
+        val wrappedHtml: String,
+        val timestamp: Long = System.currentTimeMillis()
+    )
+
+    private const val WRAPPED_HTML_TTL_MS = 10 * 60 * 1000L
+
+    fun getWrappedHtml(cacheKey: String): String? {
+        synchronized(wrappedHtmlCache) {
+            val entry = wrappedHtmlCache.get(cacheKey) ?: return null
+            if (System.currentTimeMillis() - entry.timestamp > WRAPPED_HTML_TTL_MS) {
+                wrappedHtmlCache.remove(cacheKey)
+                return null
+            }
+            return entry.wrappedHtml
+        }
+    }
+
+    fun putWrappedHtml(cacheKey: String, html: String) {
+        synchronized(wrappedHtmlCache) {
+            wrappedHtmlCache.put(cacheKey, WrappedHtmlEntry(html))
+        }
+    }
+
+    fun clearWrappedHtmlCache() {
+        synchronized(wrappedHtmlCache) { wrappedHtmlCache.evictAll() }
+    }
+
+    // ============ Runtime 脚本缓存（P0 优化） ============
+
+    @Volatile
+    private var cachedRuntimeScript: String? = null
+
+    /**
+     * 获取缓存的 Runtime 脚本（避免重复生成 900 行 JS 字符串）
+     * 首次调用时生成并缓存，后续直接返回
+     */
+    fun getRuntimeScript(context: Context? = null): String {
+        return cachedRuntimeScript ?: synchronized(this) {
+            cachedRuntimeScript ?: run {
+                val script = if (context != null) {
+                    try {
+                        context.assets.open("mcp-apps/runtime.js")
+                            .bufferedReader().use { it.readText() }
+                    } catch (e: Exception) {
+                        Log.d(TAG, "runtime.js not found in assets, using inline generation")
+                        generateRuntimeScript()
+                    }
+                } else {
+                    generateRuntimeScript()
+                }
+                script.also { cachedRuntimeScript = it }
+            }
+        }
+    }
 
     /**
      * 将 instanceId 编码为 RFC 1123 兼容的 hostname
@@ -1139,6 +1216,44 @@ object MCPAppsConfig {
                 overflow-y: auto;
             }
 
+            /* P2 修复：弹窗遮罩层需要覆盖整个视口 */
+            .modal-mask {
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 9998 !important;
+                justify-content: center !important;
+                align-items: center !important;
+                background: rgba(0, 0, 0, 0.55) !important;
+                overflow-y: auto !important;
+            }
+
+            /* P2 修复：确保 hidden 类能正常隐藏弹窗 */
+            .modal-mask.hidden {
+                display: none !important;
+            }
+
+            /* P2 修复：弹窗内容区域 */
+            .modal-box {
+                position: relative !important;
+                z-index: 9999 !important;
+                max-height: 80vh !important;
+                overflow-y: auto !important;
+            }
+
+            /* P2 修复：搜索结果网格 - 确保两列布局 */
+            .search-results-grid {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr !important;
+                gap: 10px !important;
+            }
+
+            /* P2 修复：搜索结果卡片 - 确保水平排列 */
+            .search-result-card {
+                display: flex !important;
+                flex-direction: row !important;
+                align-items: stretch !important;
+            }
+
             /* Container Queries 支持 */
             [data-mcp-container] {
                 container-type: inline-size;
@@ -1172,8 +1287,17 @@ object MCPAppsConfig {
         baseUrl: String = "about:blank",
         enableZoom: Boolean = false,
         instanceId: String? = null,
-        hostContext: HostContext = HostContext()
+        hostContext: HostContext = HostContext(),
+        cacheKey: String? = null
     ): String {
+        // P0 优化：优先查缓存，避免重复 Jsoup 解析
+        cacheKey?.let { key ->
+            getWrappedHtml(key)?.let {
+                Log.d(TAG, "Wrapped HTML cache hit: $key")
+                return it
+            }
+        }
+
         // 使用 Jsoup 解析 HTML
         val doc: Document = try {
             Jsoup.parse(html, baseUrl)
@@ -1225,9 +1349,10 @@ object MCPAppsConfig {
             .text(generateBaseStyles())
 
         // 6. 注入 Runtime 脚本（替换 origin 占位符为实际 origin）
+        // P0 优化：使用缓存的 Runtime 脚本，避免重复生成 900 行 JS
         val origin = if (instanceId != null) "https://${toOriginHostname(instanceId)}" else DEFAULT_ORIGIN
         head.appendElement("script").text(
-            generateRuntimeScript().replace("__MCP_APPS_ORIGIN__", origin)
+            getRuntimeScript().replace("__MCP_APPS_ORIGIN__", origin)
         )
 
         // 确保 <body> 存在
@@ -1240,6 +1365,14 @@ object MCPAppsConfig {
             .syntax(Document.OutputSettings.Syntax.html)
             .prettyPrint(false)
 
-        return doc.outerHtml()
+        val result = doc.outerHtml()
+
+        // P0 优化：写入缓存
+        cacheKey?.let { key ->
+            putWrappedHtml(key, result)
+            Log.d(TAG, "Wrapped HTML cached: $key, size=${result.length}")
+        }
+
+        return result
     }
 }

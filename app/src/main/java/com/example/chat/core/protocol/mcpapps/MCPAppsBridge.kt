@@ -19,6 +19,10 @@ import kotlinx.coroutines.withContext
  * - 接收 WebView 的 JSON-RPC 请求
  * - 调用 MCP Manager 执行工具
  * - 发送响应回 WebView
+ *
+ * P2 优化：
+ * - 调用频率限制：防止 WebView 频繁调用导致主线程卡顿
+ * - 消息批处理：合并多个通知消息，减少 IPC 开销
  */
 class MCPAppsBridge(
     private val mcpManager: MCPManager,
@@ -33,10 +37,102 @@ class MCPAppsBridge(
 ) {
     companion object {
         private const val TAG = "MCPAppsBridge"
+        private const val RATE_LIMIT_MAX_CALLS = 50
+        private const val RATE_LIMIT_WINDOW_MS = 5000L
+        private const val BATCH_FLUSH_INTERVAL_MS = 50L
     }
 
     private val gson = Gson()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // P2: 调用频率限制器
+    private val rateLimiter = RateLimiter(RATE_LIMIT_MAX_CALLS, RATE_LIMIT_WINDOW_MS)
+
+    // P2: 消息批处理
+    private val batchedMessages = mutableListOf<String>()
+    private val batchLock = Any()
+    private var batchFlushRunnable: Runnable? = null
+
+    /**
+     * P2: 频率限制器
+     * 使用滑动窗口算法，限制每个接口的调用频率
+     */
+    private class RateLimiter(
+        private val maxCalls: Int,
+        private val windowMs: Long
+    ) {
+        private val timestamps = LinkedHashMap<Long, Long>() // timestamp -> count
+        private val lock = Any()
+
+        fun tryAcquire(): Boolean {
+            synchronized(lock) {
+                val now = System.currentTimeMillis()
+                // 清理过期的时间戳
+                val iterator = timestamps.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (now - entry.key > windowMs) {
+                        iterator.remove()
+                    } else {
+                        break
+                    }
+                }
+                // 检查是否超过限制
+                val totalCalls = timestamps.values.sum()
+                if (totalCalls >= maxCalls) {
+                    Log.w(TAG, "Rate limit exceeded: $totalCalls calls in ${windowMs}ms window")
+                    return false
+                }
+                // 记录本次调用
+                timestamps[now] = (timestamps[now] ?: 0) + 1
+                return true
+            }
+        }
+    }
+
+    /**
+     * P2: 将消息添加到批处理队列
+     */
+    private fun addToBatch(message: String) {
+        synchronized(batchLock) {
+            batchedMessages.add(message)
+            // 如果没有待执行的刷新任务，创建一个
+            if (batchFlushRunnable == null) {
+                batchFlushRunnable = Runnable {
+                    flushPendingBatches()
+                }
+                mainHandler.postDelayed(batchFlushRunnable!!, BATCH_FLUSH_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * P2: 刷新所有待发送的批处理消息
+     */
+    fun flushPendingBatches() {
+        val messages: List<String>
+        synchronized(batchLock) {
+            if (batchedMessages.isEmpty()) {
+                batchFlushRunnable = null
+                return
+            }
+            messages = batchedMessages.toList()
+            batchedMessages.clear()
+            batchFlushRunnable = null
+        }
+        // 合并消息并发送
+        val combined = messages.joinToString("\n")
+        Log.d(TAG, "Flushing ${messages.size} batched messages")
+        onResponse(combined)
+    }
+
+    /**
+     * P2: 设置是否启用频率限制
+     */
+    fun setRateLimitEnabled(enabled: Boolean) {
+        // 目前始终启用，可通过此方法扩展为可配置
+        Log.d(TAG, "Rate limit enabled: $enabled")
+    }
 
     /**
      * A-02: 安全化错误信息，移除敏感内容
@@ -76,6 +172,14 @@ class MCPAppsBridge(
     @android.webkit.JavascriptInterface
     fun postMessage(json: String) {
         SecureLog.d(TAG, "Received from WebView: $json")
+
+        // P2: 频率限制检查
+        if (!rateLimiter.tryAcquire()) {
+            Log.w(TAG, "Rate limit exceeded, rejecting message")
+            sendError(null, -32429, "Rate limit exceeded. Please slow down.")
+            return
+        }
+
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
             SecureLog.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")

@@ -1,7 +1,9 @@
 package com.example.chat.core.protocol.mcpapps
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
@@ -15,6 +17,11 @@ import java.util.ArrayDeque
  * - 预热池在应用空闲时提前创建 WebView 并加载空白页
  * - 使用时直接从池中获取，跳过初始化阶段
  *
+ * P1 优化：动态池大小
+ * - 根据设备可用内存动态调整池大小
+ * - 分阶段预热：启动时预热 1 个，空闲时补齐
+ * - 延迟回收：池满时不立即销毁，延迟 30 秒等可能的复用
+ *
  * 使用方式：
  * 1. Application.onCreate() 中调用 warmUp() 预热
  * 2. 通过 acquire() 获取预热的 WebView
@@ -23,38 +30,81 @@ import java.util.ArrayDeque
 object MCPAppsWebViewPool {
 
     private const val TAG = "MCPAppsWebViewPool"
-    private const val POOL_SIZE = 2
+    private const val MIN_POOL_SIZE = 1
+    private const val MAX_POOL_SIZE = 4
+    private const val DELAYED_DESTROY_MS = 30_000L
 
     private val pool = ArrayDeque<WebView>()
     private val lock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * P1: 根据设备内存动态计算池大小
+     * 高端机（6GB+）→ 4，中端机（4GB+）→ 3，低端机 → 2，内存紧张 → 1
+     */
+    private fun calculatePoolSize(context: Context): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            val totalMB = memInfo.totalMem / (1024 * 1024)
+            val availMB = memInfo.availMem / (1024 * 1024)
+
+            when {
+                availMB < 200 -> MIN_POOL_SIZE
+                availMB < 500 -> MIN_POOL_SIZE
+                totalMB > 6000 -> MAX_POOL_SIZE
+                totalMB > 4000 -> 3
+                else -> 2
+            }
+        } catch (_: Exception) {
+            2
+        }
+    }
 
     /**
      * 预热 WebView
      *
-     * 在应用空闲时调用，提前创建 WebView 并触发 V8 初始化
-     * 建议在 Application.onCreate() 里用 IdleHandler 触发
+     * P1 优化：分阶段预热
+     * - 阶段1：启动时立即预热 1 个（不阻塞启动）
+     * - 阶段2：5秒后补齐剩余（等启动完成）
      */
     fun warmUp(context: Context) {
-        Log.d(TAG, "warmUp: starting WebView pool warm-up, target size=$POOL_SIZE")
+        val targetSize = calculatePoolSize(context)
+        Log.d(TAG, "warmUp: starting WebView pool warm-up, target size=$targetSize")
 
-        // 使用 IdleHandler 在主线程空闲时预热
+        // 阶段1：空闲时预热 1 个
         Looper.myQueue().addIdleHandler {
-            var warmed = 0
-            repeat(POOL_SIZE) {
-                try {
-                    val wv = createWebView(context)
-                    // 加载空白页触发 V8 初始化
-                    wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
-                    synchronized(lock) { pool.addLast(wv) }
-                    warmed++
-                    Log.d(TAG, "warmUp: WebView #$warmed created and added to pool")
-                } catch (e: Exception) {
-                    Log.e(TAG, "warmUp: failed to create WebView", e)
-                }
+            try {
+                val wv = createWebView(context)
+                wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
+                synchronized(lock) { pool.addLast(wv) }
+                Log.d(TAG, "warmUp phase1: 1 WebView created")
+            } catch (e: Exception) {
+                Log.e(TAG, "warmUp phase1: failed", e)
             }
-            Log.d(TAG, "warmUp: completed, warmed=$warmed, pool size=${synchronized(lock) { pool.size }}")
-            false // 只执行一次
+            false
         }
+
+        // 阶段2：5秒后补齐剩余
+        mainHandler.postDelayed({
+            val current = synchronized(lock) { pool.size }
+            val remaining = targetSize - current
+            if (remaining > 0) {
+                var warmed = 0
+                repeat(remaining) {
+                    try {
+                        val wv = createWebView(context)
+                        wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
+                        synchronized(lock) { pool.addLast(wv) }
+                        warmed++
+                    } catch (e: Exception) {
+                        Log.e(TAG, "warmUp phase2: failed", e)
+                    }
+                }
+                Log.d(TAG, "warmUp phase2: $warmed WebViews created, pool size=${synchronized(lock) { pool.size }}")
+            }
+        }, 5000)
     }
 
     /**
@@ -82,8 +132,9 @@ object MCPAppsWebViewPool {
     /**
      * 将 WebView 归还到池中
      *
-     * 如果池未满，清理 WebView 状态后归还
-     * 如果池已满，直接销毁 WebView
+     * P1 优化：延迟回收
+     * - 池未满时直接归还
+     * - 池已满时延迟 30 秒再决定是否销毁（等待可能的复用）
      *
      * @param webView 要归还的 WebView
      */
@@ -94,28 +145,34 @@ object MCPAppsWebViewPool {
             webView.removeJavascriptInterface("MCPAppsHost")
 
             synchronized(lock) {
-                if (pool.size < POOL_SIZE) {
+                val poolSize = calculatePoolSize(webView.context)
+                if (pool.size < poolSize) {
                     pool.addLast(webView)
                     Log.d(TAG, "release: WebView returned to pool, size=${pool.size}")
                 } else {
-                    // 池已满，销毁 WebView
-                    webView.destroy()
-                    Log.d(TAG, "release: pool full, WebView destroyed")
+                    // P1: 延迟销毁，等待可能的复用
+                    Log.d(TAG, "release: pool full, scheduling delayed destroy")
+                    mainHandler.postDelayed({
+                        synchronized(lock) {
+                            if (pool.size >= poolSize) {
+                                try { webView.destroy() } catch (_: Exception) {}
+                                Log.d(TAG, "release: delayed destroy executed")
+                            } else {
+                                pool.addLast(webView)
+                                Log.d(TAG, "release: pool has space, WebView returned")
+                            }
+                        }
+                    }, DELAYED_DESTROY_MS)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "release: error returning WebView to pool", e)
-            // 发生异常时尝试销毁
             try {
                 synchronized(lock) {
-                    if (pool.contains(webView)) {
-                        pool.remove(webView)
-                    }
+                    if (pool.contains(webView)) pool.remove(webView)
                 }
                 webView.destroy()
-            } catch (_: Exception) {
-                // 忽略销毁失败
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -125,6 +182,7 @@ object MCPAppsWebViewPool {
      * 在应用退出或内存压力时调用
      */
     fun clear() {
+        mainHandler.removeCallbacksAndMessages(null)
         synchronized(lock) {
             while (pool.isNotEmpty()) {
                 try {

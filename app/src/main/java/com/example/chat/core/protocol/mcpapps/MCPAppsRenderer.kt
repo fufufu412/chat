@@ -1,12 +1,15 @@
 package com.example.chat.core.protocol.mcpapps
 
 import android.app.Activity
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -23,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import androidx.core.net.toUri
 import com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback
 /**
@@ -54,6 +58,91 @@ class MCPAppsRenderer(
         const val HEIGHT_DEBOUNCE_MS = 100L  // 防抖间隔（毫秒）
         const val STABLE_THRESHOLD = 3       // 稳定检测阈值：连续 N 次接近中位数
         const val MIN_CHANGE_THRESHOLD = 50  // 最小变化阈值（像素）
+    }
+
+    // ============ P1: 渲染性能指标 ============
+
+    /**
+     * 渲染性能指标（对标 Web Vitals）
+     * 记录从 WebView 创建到首帧可见的各阶段耗时
+     */
+    data class RenderMetrics(
+        val webViewId: String,
+        val serverId: String,
+        val createStart: Long = 0,
+        val poolAcquireDone: Long = 0,
+        val htmlWrapDone: Long = 0,
+        val loadUrlStart: Long = 0,
+        val pageCommitVisible: Long = 0,
+        val jsRafReady: Long = 0,
+        val sdkInitialized: Long = 0,
+        val skeletonFaded: Long = 0
+    ) {
+        val poolAcquireMs: Long get() = if (poolAcquireDone > 0) poolAcquireDone - createStart else -1
+        val htmlWrapMs: Long get() = if (htmlWrapDone > 0 && poolAcquireDone > 0) htmlWrapDone - poolAcquireDone else -1
+        val loadToVisibleMs: Long get() = if (pageCommitVisible > 0 && loadUrlStart > 0) pageCommitVisible - loadUrlStart else -1
+        val jsRenderMs: Long get() = if (jsRafReady > 0 && pageCommitVisible > 0) jsRafReady - pageCommitVisible else -1
+        val totalRenderMs: Long get() = if (skeletonFaded > 0) skeletonFaded - createStart else -1
+
+        fun toMap(): Map<String, Any> = mapOf(
+            "pool_acquire_ms" to poolAcquireMs,
+            "html_wrap_ms" to htmlWrapMs,
+            "load_to_visible_ms" to loadToVisibleMs,
+            "js_render_ms" to jsRenderMs,
+            "total_render_ms" to totalRenderMs,
+            "server_id" to serverId
+        )
+    }
+
+    private val renderMetrics = ConcurrentHashMap<String, RenderMetrics>()
+
+    private fun recordMetric(webViewId: String, serverId: String, update: (RenderMetrics) -> RenderMetrics) {
+        renderMetrics.compute(webViewId) { _, existing ->
+            update(existing ?: RenderMetrics(webViewId = webViewId, serverId = serverId))
+        }
+    }
+
+    fun getMetrics(webViewId: String): RenderMetrics? = renderMetrics[webViewId]
+    fun getAllMetrics(): List<RenderMetrics> = renderMetrics.values.toList()
+
+    // ============ P1: 错误页面模板缓存 ============
+
+    @Volatile
+    private var cachedErrorPageTemplate: String? = null
+
+    // ============ P0: 内存压力响应（ComponentCallbacks2） ============
+
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            when (level) {
+                ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                    Log.w(TAG, "Memory pressure: RUNNING_LOW, releasing inactive WebViews")
+                    releaseInactiveWebViews(getActiveWebViewIds())
+                    MCPAppsWebViewPool.clear()
+                    MCPAppsConfig.clearWrappedHtmlCache()
+                }
+                ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+                    Log.w(TAG, "Memory pressure: CRITICAL, aggressive cleanup")
+                    val visibleIds = getActiveWebViewIds()
+                    releaseInactiveWebViews(visibleIds)
+                    mcpManager.uiCache.clear()
+                    MCPAppsConfig.clearWrappedHtmlCache()
+                    cachedErrorPageTemplate = null
+                }
+                ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                    Log.d(TAG, "App entering background, pausing WebViews")
+                    onPause()
+                }
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+        override fun onLowMemory() {}
+    }
+
+    init {
+        context.applicationContext.registerComponentCallbacks(memoryCallbacks)
+        MCPAppsConfig.getRuntimeScript(context)
     }
 
     /**
@@ -193,6 +282,7 @@ class MCPAppsRenderer(
         orphanedToDestroy.forEach { destroyWebView(it) }
 
         val webViewId = UUID.randomUUID().toString()
+        val createStartTime = System.currentTimeMillis()
 
         // 从预热池获取 WebView（跳过 V8 初始化延迟）
         val webView = MCPAppsWebViewPool.acquire(context).apply {
@@ -227,6 +317,11 @@ class MCPAppsRenderer(
             onPageFinished = onPageFinished
         )
         _activeWebViews.update { it + info }
+
+        // P1: 记录渲染性能指标
+        recordMetric(webViewId, serverId) {
+            it.copy(createStart = createStartTime, poolAcquireDone = System.currentTimeMillis())
+        }
 
         Log.d(TAG, "Created WebView $webViewId, instanceId=$effectiveInstanceId, total active: ${_activeWebViews.value.size}")
         return info
@@ -301,7 +396,7 @@ class MCPAppsRenderer(
         scope.launch {
             try {
                 val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
-                renderResourceToWebView(webView, resource, enableZoom = true, instanceId = effectiveInstanceId)
+                renderResourceToWebView(webView, resource, enableZoom = true, instanceId = effectiveInstanceId, serverId = serverId, uiUri = uiUri)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource for fullscreen", e)
                 withContext(Dispatchers.Main) {
@@ -407,6 +502,32 @@ class MCPAppsRenderer(
             override fun onReceivedError(view: WebView?, errorCode: Int, description: String?, failingUrl: String?) {
                 super.onReceivedError(view, errorCode, description, failingUrl)
                 Log.e(TAG, "WebView error: $description")
+            }
+
+            /**
+             * P0: WebView 渲染进程崩溃隔离
+             * 单个 WebView 崩溃不会拖垮整个 App，销毁崩溃的 WebView 并通知上层重建
+             */
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    detail?.didCrash() == true
+                } else {
+                    true
+                }
+
+                if (didCrash) {
+                    Log.e(TAG, "WebView renderer process CRASHED: webViewId=$webViewId")
+                    view?.let { wv ->
+                        _activeWebViews.value.find { it.webView === wv }?.let { info ->
+                            _activeWebViews.update { it - info }
+                            destroyWebView(info)
+                        }
+                        (wv.parent as? FrameLayout)?.removeView(wv)
+                        wv.destroy()
+                    }
+                    return true
+                }
+                return false
             }
 
             /**
@@ -519,7 +640,7 @@ class MCPAppsRenderer(
             try {
                 val resource = mcpManager.fetchUIResource(serverId, uiUri, instanceId)
                 Log.d(TAG, "loadUIResource: resource fetched, text length=${resource?.text?.length ?: 0}")
-                renderResourceToWebView(webView, resource, instanceId = instanceId)
+                renderResourceToWebView(webView, resource, instanceId = instanceId, serverId = serverId, uiUri = uiUri)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load UI resource", e)
                 withContext(Dispatchers.Main) {
@@ -537,7 +658,7 @@ class MCPAppsRenderer(
      * @param resource UI 资源（可能为 null 表示加载失败）
      * @param enableZoom 是否启用缩放（全屏模式需要）
      */
-    private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false, instanceId: String? = null) {
+    private suspend fun renderResourceToWebView(webView: WebView, resource: UIResource?, enableZoom: Boolean = false, instanceId: String? = null, serverId: String? = null, uiUri: String? = null) {
         if (resource == null) {
             withContext(Dispatchers.Main) {
                 loadErrorPage(webView, "无法加载 UI 资源")
@@ -579,8 +700,10 @@ class MCPAppsRenderer(
 
         // 包装 HTML 内容（注入 runtime 脚本，使用唯一 origin 隔离 localStorage）
         // CPU 密集型操作（Jsoup.parse + outerHtml 序列化），移到 Default 线程避免阻塞主线程
+        // P0 优化：传入 cacheKey 启用包装后 HTML 缓存，避免重复 Jsoup 解析
+        val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}" else null
         val wrappedHtml = withContext(Dispatchers.Default) {
-            MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom, instanceId = instanceId)
+            MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
         }
         val baseUrl = if (instanceId != null) MCPAppsConfig.originForInstance(instanceId) else "https://mcp-apps.local/"
 
@@ -636,7 +759,7 @@ class MCPAppsRenderer(
                     return@launch
                 }
 
-                renderResourceToWebView(webView, resource, instanceId = instanceId)
+                renderResourceToWebView(webView, resource, instanceId = instanceId, serverId = serverId, uiUri = uiUri)
                 withContext(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to render UI resource", e)
@@ -687,7 +810,7 @@ class MCPAppsRenderer(
                     return@launch
                 }
 
-                renderResourceToWebView(webView, resource, instanceId = instanceId)
+                renderResourceToWebView(webView, resource, instanceId = instanceId, serverId = serverId, uiUri = uiUri)
                 withContext(Dispatchers.Main) { onSuccess() }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to refresh UI resource", e)
@@ -725,6 +848,7 @@ class MCPAppsRenderer(
 
     /**
      * 加载错误页面（从 assets 加载模板）
+     * P1 优化：缓存错误页模板，避免每次从 assets 读取
      */
     private fun loadErrorPage(webView: WebView, message: String) {
         // HTML 转义，防止 XSS
@@ -736,8 +860,12 @@ class MCPAppsRenderer(
             .replace("'", "&#39;")
 
         try {
-            // 从 assets 加载 HTML 模板
-            val htmlTemplate = context.assets.open("mcp-apps/error_page.html").bufferedReader().use { it.readText() }
+            // P1: 使用缓存的错误页模板
+            val htmlTemplate = cachedErrorPageTemplate ?: run {
+                val template = context.assets.open("mcp-apps/error_page.html").bufferedReader().use { it.readText() }
+                cachedErrorPageTemplate = template
+                template
+            }
             // 替换占位符
             val errorHtml = htmlTemplate.replace("{{MESSAGE}}", safeMessage)
             webView.loadDataWithBaseURL(null, errorHtml, "text/html", "UTF-8", null)
@@ -1073,6 +1201,8 @@ class MCPAppsRenderer(
         sentToolResults[info.serverId]?.remove(info.id)
         // 清理滚动状态
         scrollStates.remove(info.instanceId)
+        // 清理渲染指标
+        renderMetrics.remove(info.id)
 
         try {
             info.webView.apply {
@@ -1515,12 +1645,20 @@ class MCPAppsRenderer(
         // 清理已发送追踪状态
         sentToolResults.clear()
 
+        // 清理渲染指标
+        renderMetrics.clear()
+
         // 清理所有活跃的 WebView（已包含全屏 WebView）
         val toDestroy = _activeWebViews.value
         _activeWebViews.value = emptyList()
         toDestroy.forEach { info ->
             destroyWebView(info)
         }
+
+        // 注销内存压力回调
+        try {
+            context.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
+        } catch (_: Exception) {}
 
         _renderState.value = RenderState.Idle
         Log.d(TAG, "All WebViews cleaned up")
@@ -1733,6 +1871,7 @@ class MCPAppsRenderer(
     private fun markPageCommitVisible(webViewId: String, serverId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.layer1PageCommit.compareAndSet(false, true)) return
+        recordMetric(webViewId, serverId) { it.copy(pageCommitVisible = System.currentTimeMillis()) }
         Log.d(TAG, "markPageCommitVisible: webViewId=$webViewId, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
         checkAllLayersReady(webViewId, serverId)
     }
@@ -1744,6 +1883,7 @@ class MCPAppsRenderer(
     private fun markPageVisible(webViewId: String, serverId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.layer1PageCommit.compareAndSet(false, true)) return
+        recordMetric(webViewId, serverId) { it.copy(pageCommitVisible = System.currentTimeMillis()) }
         Log.d(TAG, "markPageVisible (postVisualStateCallback): webViewId=$webViewId, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
         checkAllLayersReady(webViewId, serverId)
     }
@@ -1755,6 +1895,7 @@ class MCPAppsRenderer(
     fun markJsRafReady(webViewId: String, serverId: String, jsSource: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.layer2JsRaf.compareAndSet(false, true)) return
+        recordMetric(webViewId, serverId) { it.copy(jsRafReady = System.currentTimeMillis()) }
         Log.d(TAG, "markJsRafReady: webViewId=$webViewId, source=$jsSource, layer1=${state.layer1PageCommit.get()}, sdk=${state.sdkInitialized.get()}, skeleton=${state.skeletonFadedOut.get()}")
         checkAllLayersReady(webViewId, serverId)
     }
@@ -1826,6 +1967,7 @@ class MCPAppsRenderer(
     private fun markSdkInitialized(webViewId: String, serverId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.sdkInitialized.compareAndSet(false, true)) return
+        recordMetric(webViewId, serverId) { it.copy(sdkInitialized = System.currentTimeMillis()) }
         Log.d(TAG, "markSdkInitialized: webViewId=$webViewId, layer1=${state.layer1PageCommit.get()}, layer2=${state.layer2JsRaf.get()}, skeleton=${state.skeletonFadedOut.get()}")
         val layer1Ready = state.layer1PageCommit.get()
         val layer2Ready = state.layer2JsRaf.get()
@@ -1841,6 +1983,8 @@ class MCPAppsRenderer(
     fun markSkeletonFadedOut(webViewId: String) {
         val state = webViewReadyStates.computeIfAbsent(webViewId) { WebViewReadyState() }
         if (!state.skeletonFadedOut.compareAndSet(false, true)) return
+        val serverId = _activeWebViews.value.find { it.id == webViewId }?.serverId ?: ""
+        recordMetric(webViewId, serverId) { it.copy(skeletonFaded = System.currentTimeMillis()) }
         Log.d(TAG, "markSkeletonFadedOut: webViewId=$webViewId, layer1=${state.layer1PageCommit.get()}, layer2=${state.layer2JsRaf.get()}, sdk=${state.sdkInitialized.get()}")
         val layer1Ready = state.layer1PageCommit.get()
         val layer2Ready = state.layer2JsRaf.get()
