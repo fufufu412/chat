@@ -118,6 +118,11 @@ class ReActChatCoordinator @Inject constructor(
                 userMessageMetadata["imageFilePaths"] = imageFilePaths
                 Log.d(TAG, "User image file paths added to metadata, count: ${imageFilePaths.size}")
             }
+            if (attachedFiles.isNotEmpty()) {
+                // 持久化到消息元数据，下一次对话仍能恢复附件上下文
+                userMessageMetadata["attachedFilePaths"] = attachedFiles
+                Log.d(TAG, "User attached file paths added to metadata, count: ${attachedFiles.size}")
+            }
 
             val userMessage = Message(
                 id = UUID.randomUUID().toString(),

@@ -181,6 +181,16 @@ class OrchestratorPromptBuilder @Inject constructor(
                     if (!paths.isNullOrEmpty()) {
                         sb.appendLine("  [用户附带了 ${paths.size} 张图片]")
                     }
+
+                    // 渲染用户消息中的附件文件信息（含路径，方便后续 readFile 读取）
+                    @Suppress("UNCHECKED_CAST")
+                    val attachedFiles = msg.metadata["attachedFilePaths"] as? List<AttachedFileInfo>
+                    if (!attachedFiles.isNullOrEmpty()) {
+                        val summary = attachedFiles.joinToString("; ") {
+                            "${it.fileName}(${it.fileType.uppercase()}) @ ${it.filePath}"
+                        }
+                        sb.appendLine("  [用户附带了 ${attachedFiles.size} 个文件: $summary]")
+                    }
                 }
 
                 // 渲染助手消息中保存的视觉分析结果
@@ -191,6 +201,22 @@ class OrchestratorPromptBuilder @Inject constructor(
                         sb.appendLine("  [图片分析结果: ${visionResults.joinToString("; ") { it.take(500) }}]")
                     }
                 }
+            }
+            sb.appendLine()
+        }
+
+        // 汇总本会话中所有出现过的文件（去重），便于 LLM 跨轮次使用 readFile
+        val allHistoricalFiles = conversationHistory.messages
+            .filter { it.sender == Sender.USER }
+            .mapNotNull { it.metadata["attachedFilePaths"] as? List<AttachedFileInfo> }
+            .flatten()
+        if (allHistoricalFiles.isNotEmpty()) {
+            val deduped = allHistoricalFiles.distinctBy { it.filePath }
+            sb.appendLine("## 本会话中已出现过的文件")
+            sb.appendLine("以下文件路径在本会话历史上已被用户提供，可随时使用 readFile 工具读取：")
+            deduped.forEachIndexed { index, file ->
+                val sizeStr = FileParser.formatFileSize(file.fileSize)
+                sb.appendLine("${index + 1}. ${file.fileName} (${file.fileType.uppercase()}, $sizeStr) - 路径: ${file.filePath}")
             }
             sb.appendLine()
         }
