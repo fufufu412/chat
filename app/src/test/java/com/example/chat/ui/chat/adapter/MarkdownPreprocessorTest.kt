@@ -10,6 +10,7 @@ import org.junit.Test
  * 验收用例（设计文档 §6.4）：
  * - normalizeNewlines：多余空行折叠、纯空白行清空、首尾 trim、围栏代码块内空行/缩进原样保留
  * - upgradeInlineLatex：`$x$` → `$$x$$`、已成对 `$$x$$` 不重复包裹、块级占位保护、跨行 `$x\ny$` 不识别
+ * - 缩进代码块 / 行尾硬换行 / `\$` 转义 / preprocess 单入口
  */
 class MarkdownPreprocessorTest {
 
@@ -24,14 +25,17 @@ class MarkdownPreprocessorTest {
 
     @Test
     fun `normalizeNewlines 应清空纯空白行`() {
-        val input = "第一行。\n    \n\t\t\n第二行。"
+        // 用 2 空格行(仍属"纯空白"垃圾行)而不用 4 空格/tab,
+        // 因为 4 空格或 tab 行已被升级为 INDENT_CODE 占位保护,不应清空
+        val input = "第一行。\n  \n  \n第二行。"
         val output = MarkdownPreprocessor.normalizeNewlines(input)
         assertEquals("第一行。\n\n第二行。", output)
     }
 
     @Test
     fun `normalizeNewlines 应trim首尾空白`() {
-        val input = "   \n第一行。\n第二行。\n   "
+        // 首尾 2 空格不是 4 空格, 走 trim 路径
+        val input = "  \n第一行。\n第二行。\n  "
         val output = MarkdownPreprocessor.normalizeNewlines(input)
         assertEquals("第一行。\n第二行。", output)
     }
@@ -96,5 +100,43 @@ class MarkdownPreprocessorTest {
         val input = "\$a\$ 和 \$b\$ 以及 \$c\$。"
         val output = MarkdownPreprocessor.upgradeInlineLatex(input)
         assertEquals("\$\$a\$\$ 和 \$\$b\$\$ 以及 \$\$c\$\$。", output)
+    }
+
+    // ==================== Phase 2: 缩进代码块 / 硬换行 / 转义 / 单入口 ====================
+
+    @Test
+    fun `normalizeNewlines 应保护4空格缩进代码块`() {
+        val input = "前言。\n    if (x) {\n        return y;\n    }\n结语。"
+        val output = MarkdownPreprocessor.normalizeNewlines(input)
+        // 4 空格缩进的代码块应原样保留
+        assertTrue(output.contains("    if (x) {"))
+        assertTrue(output.contains("        return y;"))
+    }
+
+    @Test
+    fun `normalizeNewlines 应保护行尾两空格硬换行`() {
+        // "第一行  \n  \n  \n第二行"：中间两行为 "2 空格 + 换行" 硬换行,不应被清空
+        val input = "第一行  \n  \n  \n第二行"
+        val output = MarkdownPreprocessor.normalizeNewlines(input)
+        // 硬换行被保护, 文本中应包含尾部 2 空格 + 换行
+        assertTrue("应保留第一行尾部硬换行", output.contains("第一行  \n"))
+    }
+
+    @Test
+    fun `upgradeInlineLatex 美元符被反斜杠转义时不应识别为公式`() {
+        val input = "价格 \\\$3.14 美金"
+        val output = MarkdownPreprocessor.upgradeInlineLatex(input)
+        // `\$` 被转义, 不应升级
+        assertEquals(input, output)
+    }
+
+    @Test
+    fun `preprocess 单入口等价于两步串行`() {
+        val input = "公式 \$x = 1\$。\n\n\n\n代码：\n```kotlin\nval a = 1\n```"
+        val single = MarkdownPreprocessor.preprocess(input)
+        val twoStep = MarkdownPreprocessor.upgradeInlineLatex(
+            MarkdownPreprocessor.normalizeNewlines(input)
+        )
+        assertEquals(twoStep, single)
     }
 }

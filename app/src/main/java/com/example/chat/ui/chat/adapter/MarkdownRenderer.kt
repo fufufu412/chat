@@ -43,7 +43,8 @@ object MarkdownRenderer {
 
     /**
      * 将 Markdown / LaTeX 文本渲染到 [textView]。
-     * 会先清理意外换行,再做行内公式预处理(单 $ -> $$),最后交给 Markwon。
+     * 会先 [MarkdownPreprocessor.preprocess] 清理换行 / 保护代码块 / 升级行内 LaTeX,
+     * 最后交给 Markwon。
      *
      * 异常安全:任何渲染期异常(LaTeX 编译失败、Markwon 解析异常等)
      * 都会被捕获并回退为原始纯文本,App 不崩。
@@ -51,9 +52,7 @@ object MarkdownRenderer {
     fun setMarkdown(textView: TextView, raw: String) {
         try {
             val markwon = forContext(textView.context)
-            val prepared = MarkdownPreprocessor.upgradeInlineLatex(
-                MarkdownPreprocessor.normalizeNewlines(raw)
-            )
+            val prepared = MarkdownPreprocessor.preprocess(raw)
             markwon.setMarkdown(textView, prepared)
         } catch (t: Throwable) {
             // 兜底渲染:把原文塞回去,不让坏 LaTeX / 坏 md 毁掉整条消息
