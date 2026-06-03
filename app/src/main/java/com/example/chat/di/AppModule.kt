@@ -561,7 +561,7 @@ object AppModule {
         orchestratorAgent, rolePersonalizerResponse, botMessageBuilder
     )
 
-    // BotMessageBuilder - Bot 消息分句构造器
+    // BotMessageBuilder - Bot 消息构造器（不再分句，由 Markdown 渲染层处理）
     @Provides
     @Singleton
     fun provideBotMessageBuilder(): com.example.chat.core.chat.BotMessageBuilder =

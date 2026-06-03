@@ -1,26 +1,22 @@
 package com.example.chat.core.chat
 
-import com.example.chat.core.chat.split.MarkdownAwareSplitStrategy
-import com.example.chat.core.chat.split.SentenceSplitStrategy
-import com.example.chat.core.chat.split.SentenceUnit
 import com.example.chat.core.memory.Sender
 import com.example.chat.ui.chat.ChatUiMessage
 import java.util.UUID
 
 /**
- * Bot 消息构造器：将分句策略产出的 [SentenceUnit] 序列映射为 [ChatUiMessage] 列表。
+ * Bot 消息构造器：把模型回复整体包装为单个 [ChatUiMessage]，由 Markdown 渲染层
+ * 负责处理换行、代码块、列表等格式。
  *
  * 设计目标：
- * 1. 分句逻辑与消息构造解耦，coordinator 只需调用 [buildSentences]
- * 2. 共享 logMessageId / timestamp 顺序递增 / intent 透传
- * 3. 支持注入不同的 [SentenceSplitStrategy]（默认 [MarkdownAwareSplitStrategy]）
+ * 1. 不再做基于标点的分句，避免同一段回复被切碎
+ * 2. 整段文本作为一条消息展示，由 Markdown 解析器按换行 / 块级语法渲染
+ * 3. 保留 logMessageId / intent 透传能力
  */
-class BotMessageBuilder(
-    private val splitStrategy: SentenceSplitStrategy = MarkdownAwareSplitStrategy(),
-) {
+class BotMessageBuilder {
 
     /**
-     * 构造上下文：携带共享元数据，确保分句后的消息保持一致性。
+     * 构造上下文：携带共享元数据，确保消息保持一致性。
      *
      * @param messageId 共享的 logMessageId（用于日志关联）
      * @param sessionId 会话 ID（当前未使用，预留扩展）
@@ -37,27 +33,26 @@ class BotMessageBuilder(
     )
 
     /**
-     * 将文本分句并构造为 [ChatUiMessage] 列表。
+     * 将模型回复文本作为单条 [ChatUiMessage] 返回。
      *
      * @param text 模型回复文本
      * @param ctx 构造上下文
-     * @return 分句后的消息列表（每个单元对应一个气泡）
+     * @return 单条消息列表（Markdown 解析由渲染层负责）
      */
     fun buildSentences(text: String, ctx: Context): List<ChatUiMessage> {
         if (text.isBlank()) return emptyList()
 
-        val units = splitStrategy.split(text)
-        return units.mapIndexed { index, unit ->
+        val msgId = if (ctx.startIndex == 0) ctx.messageId else UUID.randomUUID().toString()
+        return listOf(
             ChatUiMessage(
-                id = if (index == 0 && ctx.startIndex == 0) ctx.messageId
-                     else UUID.randomUUID().toString(),
+                id = msgId,
                 sender = Sender.BOT,
                 type = "TEXT",
-                content = unit.content,
-                timestamp = ctx.baseTimestamp + ctx.startIndex + index,
+                content = text,
+                timestamp = ctx.baseTimestamp + ctx.startIndex,
                 intent = ctx.intent,
                 logMessageId = ctx.messageId,
             )
-        }
+        )
     }
 }

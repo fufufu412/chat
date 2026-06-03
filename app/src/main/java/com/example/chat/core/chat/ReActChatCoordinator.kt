@@ -660,7 +660,7 @@ class ReActChatCoordinator @Inject constructor(
                         messages.addAll(newSentences)
 
                         if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
-                            val fullContent = newSentences.joinToString("") { it.content }
+                            val fullContent = newSentences.first().content
 
                             // 提取视觉分析结果，存入 bot 消息 metadata，供后续对话引用
                             val botMetadata = mutableMapOf<String, Any>()
