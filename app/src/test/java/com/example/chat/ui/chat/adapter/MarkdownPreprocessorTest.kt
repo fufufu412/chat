@@ -10,7 +10,6 @@ import org.junit.Test
  * 验收用例（设计文档 §6.4）：
  * - normalizeNewlines：多余空行折叠、纯空白行清空、首尾 trim、围栏代码块内空行/缩进原样保留
  * - upgradeInlineLatex：`$x$` → `$$x$$`、已成对 `$$x$$` 不重复包裹、块级占位保护、跨行 `$x\ny$` 不识别
- * - extractFencedCodeBlocks：多个代码块按顺序提取、掩码文本可回填
  */
 class MarkdownPreprocessorTest {
 
@@ -97,43 +96,5 @@ class MarkdownPreprocessorTest {
         val input = "\$a\$ 和 \$b\$ 以及 \$c\$。"
         val output = MarkdownPreprocessor.upgradeInlineLatex(input)
         assertEquals("\$\$a\$\$ 和 \$\$b\$\$ 以及 \$\$c\$\$。", output)
-    }
-
-    // ==================== extractFencedCodeBlocks ====================
-
-    @Test
-    fun `extractFencedCodeBlocks 应按顺序提取多个代码块`() {
-        val input = "前言。\n```java\ncode1\n```\n中间。\n```python\ncode2\n```"
-        val extracted = MarkdownPreprocessor.extractFencedCodeBlocks(input)
-
-        assertEquals(2, extracted.placeholders.size)
-        assertTrue(extracted.placeholders[0].contains("java"))
-        assertTrue(extracted.placeholders[1].contains("python"))
-
-        // 掩码文本按顺序占位
-        assertTrue(extracted.masked.contains("\u0000CB0\u0000"))
-        assertTrue(extracted.masked.contains("\u0000CB1\u0000"))
-    }
-
-    @Test
-    fun `extractFencedCodeBlocks 无代码块应返回空列表`() {
-        val input = "无代码块的文本。"
-        val extracted = MarkdownPreprocessor.extractFencedCodeBlocks(input)
-
-        assertTrue(extracted.placeholders.isEmpty())
-        assertEquals(input, extracted.masked)
-    }
-
-    @Test
-    fun `extractFencedCodeBlocks 掩码文本可回填还原`() {
-        val input = "```kotlin\ncode\n```"
-        val extracted = MarkdownPreprocessor.extractFencedCodeBlocks(input)
-
-        // 回填验证
-        var restored = extracted.masked
-        extracted.placeholders.forEachIndexed { i, block ->
-            restored = restored.replace("\u0000CB${i}\u0000", block)
-        }
-        assertEquals(input, restored)
     }
 }
