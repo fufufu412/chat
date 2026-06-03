@@ -896,11 +896,19 @@ class ChatActivity : AppCompatActivity() {
             Snackbar.make(binding.root, "文件解析失败，请移除或重新选择", Snackbar.LENGTH_SHORT).show()
             return
         }
-
-        if (hasFiles) {
-            val attachedFiles = filePreviewManager.files
+        if (hasFiles && filePreviewManager.isParsing()) {
+            Snackbar.make(binding.root, "文件仍在解析中，请稍候", Snackbar.LENGTH_SHORT).show()
+            return
+        }
+        // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
+        val attachedFiles = if (hasFiles) {
+            filePreviewManager.files
                 .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
                 .map { AttachedFile(it.uri.path!!, it.fileName, it.fileType, it.fileSize) }
+        } else emptyList()
+        val stillHasFileIntent = hasFiles && attachedFiles.isNotEmpty()
+
+        if (stillHasFileIntent) {
             viewModel.onEvent(
                 ChatUiEvent.SendMessageWithFiles(
                     text = text,

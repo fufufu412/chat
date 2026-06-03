@@ -56,6 +56,10 @@ class FilePreviewManager(private val context: Context) {
     fun totalBytes(): Long = _files.sumOf { it.fileSize }
     fun isEmpty(): Boolean = _files.isEmpty()
     fun hasFailed(): Boolean = _files.any { it.parseState == ParseState.FAILED }
+    /** 仍有文件处于 PENDING/PARSING 状态，解析未结束 */
+    fun isParsing(): Boolean = _files.any {
+        it.parseState == ParseState.PENDING || it.parseState == ParseState.PARSING
+    }
 
     fun removeAt(uri: Uri) {
         _files.removeAll { it.uri == uri }
