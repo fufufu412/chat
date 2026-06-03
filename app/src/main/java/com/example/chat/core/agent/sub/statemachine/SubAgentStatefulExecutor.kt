@@ -366,10 +366,27 @@ class SubAgentStatefulExecutor(
         }
 
         val dagSummary = buildDAGResultSummary(action.nodes, dagResult.nodeOutputs)
-        messageHistory.addMessage(APIMessage(
-            role = "tool", content = dagSummary,
-            toolCallId = originalToolCalls?.firstOrNull()?.id ?: callId
-        ))
+
+        // 为每个 tool_call 添加独立的 tool result 消息
+        // MiniMax/OpenAI 兼容 API 要求：assistant 消息中每个 tool_call 都必须有对应的 tool result（通过 tool_call_id 匹配）
+        if (originalToolCalls != null && originalToolCalls.size > 1) {
+            // 多工具并行：每个 tool_call 需要独立的 tool result
+            for ((index, tc) in originalToolCalls.withIndex()) {
+                val nodeId = action.nodes.getOrNull(index)?.id ?: "tc_$index"
+                val output = dagResult.nodeOutputs[nodeId]
+                val resultText = output?.result ?: "无结果"
+                messageHistory.addMessage(APIMessage(
+                    role = "tool", content = resultText,
+                    toolCallId = tc.id
+                ))
+            }
+        } else {
+            // 单工具或无原始 tool_calls：保持原逻辑
+            messageHistory.addMessage(APIMessage(
+                role = "tool", content = dagSummary,
+                toolCallId = originalToolCalls?.firstOrNull()?.id ?: callId
+            ))
+        }
 
         history.add(DAGIterationRecord(iteration = iteration, nodes = action.nodes, results = dagResult.nodeOutputs))
 
@@ -380,8 +397,7 @@ class SubAgentStatefulExecutor(
             durationMs = 0
         ))
 
-        val verdict = reviewer.review(dagResult, history, iteration)
-        val reviewDecision = when (verdict) {
+        val reviewDecision = when (val verdict = reviewer.review(dagResult, history, iteration)) {
             is com.example.chat.core.agent.sub.ReviewVerdict.Continue -> ReviewDecision.Continue(verdict.feedback)
             is com.example.chat.core.agent.sub.ReviewVerdict.Replan -> {
                 messageHistory.addMessage(APIMessage(role = "user", content = "审阅反馈: ${verdict.reason}\n请调整策略重试。"))

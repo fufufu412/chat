@@ -54,7 +54,7 @@ class MCPAppFloatingView(
     private val minH = (250 * density).toInt()
 
     init {
-        // 无边框：圆角 + 阴影
+        // 圆角 + 阴影
         elevation = 6f * density
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -64,17 +64,19 @@ class MCPAppFloatingView(
         clipToOutline = true
         setBackgroundColor(Color.WHITE)
 
-        // WebView 容器（填满整个悬浮窗）
+        // WebView 容器（四边内边距避开按钮区域）
+        val btnZone = (36 * density).toInt()  // 4dp margin + 32dp button
         webViewContainer = FrameLayout(context).apply {
             id = R.id.floating_webview_container
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setPadding(btnZone, btnZone, btnZone, btnZone)
         }
         addView(webViewContainer)
 
         val handleSize = (28 * density).toInt()
         val handleColor = "#804A5C50".toColorInt()
 
-        // 左上角拖拽手柄（移动图标）
+        // 左上角拖拽手柄
         dragHandle = ImageButton(context).apply {
             setImageResource(R.drawable.ic_drag_move)
             val outValue = android.util.TypedValue()
@@ -130,7 +132,7 @@ class MCPAppFloatingView(
         }
         addView(pinBtn)
 
-        // 右下角调整大小手柄（缩放图标）
+        // 右下角调整大小手柄
         resizeHandle = ImageButton(context).apply {
             setImageResource(R.drawable.ic_resize_handle)
             val outValue = android.util.TypedValue()
@@ -148,7 +150,7 @@ class MCPAppFloatingView(
         }
         addView(resizeHandle)
 
-        // 默认尺寸和位置（在顶部栏下方）
+        // 默认尺寸和位置
         val defaultW = (screenWidth * 0.6).toInt()
         val defaultH = (screenHeight * 0.5).toInt()
         layoutParams = MarginLayoutParams(defaultW, defaultH).apply {
@@ -184,107 +186,7 @@ class MCPAppFloatingView(
         // 强制 WebView 重新测量，确保跟随悬浮窗尺寸
         webView.requestLayout()
 
-        // 提取 WebView 内容的背景色并应用到悬浮窗
-        syncBackgroundColorFromWebView()
-
         Log.d(TAG, "WebView attached to floating window with zoom, messageId=$messageId")
-    }
-
-    /**
-     * 从 WebView 中提取 HTML 页面背景色并同步到悬浮窗容器
-     *
-     * 直接获取 HTML 页面实际显示的背景色
-     */
-    private fun syncBackgroundColorFromWebView() {
-        val webView = currentWebView ?: return
-
-        // 延迟执行，确保 WebView 页面已完全渲染
-        webView.postDelayed({
-            doSyncBackgroundColor(webView)
-        }, 500)  // 等待 500ms 让页面渲染完成
-    }
-
-    private fun doSyncBackgroundColor(webView: WebView) {
-        // 使用 JavaScript 提取 HTML 页面背景色
-        webView.evaluateJavascript("""
-            (function() {
-                try {
-                    // 直接获取 body 的背景色
-                    var bodyBg = window.getComputedStyle(document.body).backgroundColor;
-                    console.log('[BG] body background: ' + bodyBg);
-
-                    // 如果 body 有有效背景色，直接返回
-                    if (bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)' && bodyBg !== 'transparent') {
-                        return bodyBg;
-                    }
-
-                    // 否则获取 html 的背景色
-                    var htmlBg = window.getComputedStyle(document.documentElement).backgroundColor;
-                    console.log('[BG] html background: ' + htmlBg);
-
-                    if (htmlBg && htmlBg !== 'rgba(0, 0, 0, 0)' && htmlBg !== 'transparent') {
-                        return htmlBg;
-                    }
-
-                    // 回退到白色
-                    return '#ffffff';
-                } catch(e) {
-                    console.error('[BG] Error:', e);
-                    return '#ffffff';
-                }
-            })();
-        """.trimIndent()) { result ->
-            Log.d(TAG, "HTML background color result: $result")
-
-            // 解析返回的颜色值
-            val color = parseCssColor(result)
-            if (color != null) {
-                // 在主线程更新背景色
-                post {
-                    setBackgroundColor(color)
-                    webViewContainer.setBackgroundColor(color)
-                    Log.d(TAG, "Synced background color: ${Integer.toHexString(color)}")
-                }
-            } else {
-                Log.w(TAG, "Failed to parse color: $result")
-            }
-        }
-    }
-
-    /**
-     * 解析 CSS 颜色值为 Android Color Int
-     * 支持格式：rgb(r, g, b), rgba(r, g, b, a), #rrggbb, #rgb
-     */
-    private fun parseCssColor(cssColor: String): Int? {
-        val trimmed = cssColor.trim().removeSurrounding("\"")
-
-        return when {
-            // rgb(r, g, b) 或 rgba(r, g, b, a)
-            trimmed.startsWith("rgb") -> {
-                val values = trimmed
-                    .removePrefix("rgba(").removePrefix("rgb(")
-                    .removeSuffix(")")
-                    .split(",")
-                    .map { it.trim().toFloatOrNull() ?: 0f }
-
-                if (values.size >= 3) {
-                    val r = values[0].toInt().coerceIn(0, 255)
-                    val g = values[1].toInt().coerceIn(0, 255)
-                    val b = values[2].toInt().coerceIn(0, 255)
-                    val a = if (values.size >= 4) values[3].coerceIn(0f, 1f) else 1f
-                    Color.argb((a * 255).toInt(), r, g, b)
-                } else null
-            }
-            // #rrggbb 或 #rgb
-            trimmed.startsWith("#") -> {
-                try {
-                    trimmed.toColorInt()
-                } catch (e: Exception) {
-                    null
-                }
-            }
-            else -> null
-        }
     }
 
     /**
@@ -409,6 +311,7 @@ class MCPAppFloatingView(
             return false
         }
     }
+
 
     companion object {
         private const val TAG = "MCPAppFloatingView"

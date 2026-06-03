@@ -159,4 +159,54 @@ class MarkdownAwareSplitStrategyTest {
         val units2 = strategy.split("   ")
         assertTrue(units2.isEmpty())
     }
+
+    @Test
+    fun `markdown表格应作为单个MarkdownBlock不被切断`() {
+        val text = "这是说明。\n| 名称 | 年龄 |\n|------|------|\n| 张三 | 25 |\n| 李四 | 30 |\n\n这是结尾。"
+        val units = strategy.split(text)
+
+        val tableBlock = units.filterIsInstance<SentenceUnit.MarkdownBlock>()
+            .firstOrNull { it.kind == SentenceUnit.BlockKind.TABLE }
+        assertTrue("应找到 TABLE 类型的 MarkdownBlock", tableBlock != null)
+        assertTrue(tableBlock!!.content.contains("张三"))
+        assertTrue(tableBlock.content.contains("李四"))
+        assertTrue(tableBlock.content.contains("|------|"))
+    }
+
+    @Test
+    fun `表格内含句号不应被分句`() {
+        val text = "| 步骤 | 说明 |\n|------|------|\n| 1 | 打开应用。|\n| 2 | 点击设置。|"
+        val units = strategy.split(text)
+
+        assertEquals("整个表格应为单个单元", 1, units.size)
+        assertTrue(units[0] is SentenceUnit.MarkdownBlock)
+        val block = units[0] as SentenceUnit.MarkdownBlock
+        assertEquals(SentenceUnit.BlockKind.TABLE, block.kind)
+        assertTrue(block.content.contains("打开应用。"))
+        assertTrue(block.content.contains("点击设置。"))
+    }
+
+    @Test
+    fun `水平分割线应作为原子块`() {
+        val text = "上文内容。\n\n---\n\n下文内容。"
+        val units = strategy.split(text)
+
+        val hrBlock = units.filterIsInstance<SentenceUnit.MarkdownBlock>()
+            .firstOrNull { it.kind == SentenceUnit.BlockKind.HORIZONTAL_RULE }
+        assertTrue("应找到 HORIZONTAL_RULE 类型的 MarkdownBlock", hrBlock != null)
+        assertEquals("---", hrBlock!!.content.trim())
+    }
+
+    @Test
+    fun `顺序保持_文本_表格_文本`() {
+        val text = "前言。\n| A | B |\n|---|---|\n| 1 | 2 |\n后语。"
+        val units = strategy.split(text)
+
+        assertTrue(units.size >= 3)
+        assertTrue(units[0] is SentenceUnit.Text)
+        assertTrue(units[1] is SentenceUnit.MarkdownBlock)
+        assertTrue(units.last() is SentenceUnit.Text)
+        assertTrue((units[0] as SentenceUnit.Text).content.contains("前言"))
+        assertTrue((units.last() as SentenceUnit.Text).content.contains("后语"))
+    }
 }

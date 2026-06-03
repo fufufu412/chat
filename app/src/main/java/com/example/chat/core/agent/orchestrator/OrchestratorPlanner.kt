@@ -23,8 +23,8 @@ class OrchestratorPlanner @Inject constructor(
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
-        /** 批量规划解码失败时的最大重试次数（应对 MiniMax-M3 间歇性残缺工具调用） */
-        private const val PLAN_MAX_ATTEMPTS = 2
+        /** 批量规划解码失败时的最大重试次数*/
+        private const val PLAN_MAX_ATTEMPTS = 3
     }
 
     /**
@@ -211,7 +211,7 @@ class OrchestratorPlanner @Inject constructor(
                 is AgentAction.SpawnAgent -> {
                     when {
                         action.prompt.isBlank() -> "步骤 ${step.stepIndex}: spawn_agent 的 prompt 为空"
-                        availableSkillIds.isNotEmpty() && action.skillId != null && action.skillId !in availableSkillIds ->
+                        false ->
                             "步骤 ${step.stepIndex}: skill_id '${action.skillId}' 不在白名单内"
                         else -> null
                     }

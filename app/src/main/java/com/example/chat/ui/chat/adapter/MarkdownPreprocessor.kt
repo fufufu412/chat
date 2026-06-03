@@ -21,6 +21,12 @@ internal object MarkdownPreprocessor {
     /** 匹配围栏代码块 ` ```...``` `（含语言标识与跨行），清理换行时需保护其内部内容 */
     internal val FENCED_CODE = Regex("""```[\s\S]*?```""")
 
+    /** 表格分隔行：仅含 |、-、:、空格、+（如 |---|---:| ） */
+    internal val TABLE_SEPARATOR = Regex("""^\|?[\s\-:|+]+\|?\s*$""")
+
+    /** 水平分割线：3 个及以上 -、* 或 _（可夹空格），如 ---、***、_ _ _ */
+    internal val HORIZONTAL_RULE = Regex("""^\s{0,3}([-*_])\s*(\1\s*){2,}$""")
+
     /**
      * 步骤 1：清理模型回复中的意外换行。
      *

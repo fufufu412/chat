@@ -8,7 +8,7 @@ import com.example.chat.ui.chat.adapter.MarkdownPreprocessor
  *
  * 处理流程：
  * 1. **占位阶段**：用 sentinel 把所有 md 原子块（fenced code / 块级 LaTeX /
- *    列表项 / 标题 / 引用）整段抽出，其余部分送入标点切句。
+ *    列表项 / 标题 / 引用 / 表格 / 水平线）整段抽出，其余部分送入标点切句。
  * 2. **标点切句阶段**：仅对占位剥离后的纯文本调用 [SentenceSplitter]，
  *    与重构前的标点切句行为 1:1 保持一致。
  * 3. **重组阶段**：按出现顺序把占位回填到 [SentenceUnit] 列表。
@@ -153,7 +153,7 @@ class MarkdownAwareSplitStrategy(
             add(m.range.first, m.range.last + 1, m.value, SentenceUnit.BlockKind.BLOCK_LATEX)
         }
 
-        // 再提取行级原子块（heading / list / blockquote）
+        // 再提取行级原子块（heading / list / blockquote / table / hr）
         val lineMatches = extractLineBlocks(text, occupied)
 
         return (inlineMatches + lineMatches).sortedBy { it.start }
@@ -223,6 +223,34 @@ class MarkdownAwareSplitStrategy(
                     i = endIdx + 1
                     continue
                 }
+                // 表格：header 行 + separator 行 + 后续数据行
+                else if (isTableStart(lines, i)) {
+                    val endIdx = extendTableBlock(lines, i)
+                    val blockEnd = blockEndExclusive(lines, i, endIdx, pos)
+                    val content = lines.subList(i, endIdx + 1).joinToString("\n")
+                    matches.add(
+                        ExtractedBlock(
+                            lineStart,
+                            blockEnd,
+                            content,
+                            SentenceUnit.BlockKind.TABLE,
+                        )
+                    )
+                    pos = blockEnd
+                    i = endIdx + 1
+                    continue
+                }
+                // 水平分割线：---、***、___ 等
+                else if (MarkdownPreprocessor.HORIZONTAL_RULE.matches(line)) {
+                    matches.add(
+                        ExtractedBlock(
+                            lineStart,
+                            lineEndExclusive,
+                            line,
+                            SentenceUnit.BlockKind.HORIZONTAL_RULE,
+                        )
+                    )
+                }
             }
 
             // 推进到下一行（+1 计入换行符）
@@ -268,6 +296,27 @@ class MarkdownAwareSplitStrategy(
         while (end + 1 < lines.size) {
             val next = lines[end + 1]
             if (next.isBlank() || !BLOCKQUOTE_LINE.matches(next)) break
+            end++
+        }
+        return end
+    }
+
+    /** 判断是否为表格起始：当前行含 | 且下一行是分隔行 */
+    private fun isTableStart(lines: List<String>, idx: Int): Boolean {
+        if (idx + 1 >= lines.size) return false
+        val header = lines[idx].trim()
+        val separator = lines[idx + 1].trim()
+        return header.contains('|')
+            && MarkdownPreprocessor.TABLE_SEPARATOR.matches(separator)
+    }
+
+    /** 表格延伸：从 header+separator 之后，连续的含 | 的非空行 */
+    private fun extendTableBlock(lines: List<String>, startIdx: Int): Int {
+        // 至少包含 header(idx) + separator(idx+1)
+        var end = startIdx + 1
+        while (end + 1 < lines.size) {
+            val next = lines[end + 1].trim()
+            if (next.isEmpty() || !next.contains('|')) break
             end++
         }
         return end

@@ -10,7 +10,6 @@ import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.SharedHttpClient
 import com.example.chat.core.llm.interceptor.LLMCallRequest
-import com.example.chat.core.llm.interceptor.LLMCallResponse
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -34,9 +33,9 @@ class LLMCaller @Inject constructor(
     companion object {
         private const val TAG = "LLMCaller"
         /** 默认最大输出 token 数 */
-        const val DEFAULT_MAX_TOKENS = 2000
+        const val DEFAULT_MAX_TOKENS = 5000
         /** 编排器规划用：需要输出 thought + 完整 agent spec */
-        const val ORCHESTRATOR_MAX_TOKENS = 3500
+        const val ORCHESTRATOR_MAX_TOKENS = 8000
         /** 摘要/压缩等辅助调用 */
         const val SUMMARIZER_MAX_TOKENS = 800
         /** 剥离 <think>...</think> 标签的正则 */

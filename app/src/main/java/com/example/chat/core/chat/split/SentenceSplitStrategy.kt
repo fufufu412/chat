@@ -28,5 +28,5 @@ sealed class SentenceUnit {
         val kind: BlockKind,
     ) : SentenceUnit()
 
-    enum class BlockKind { FENCED_CODE, BLOCK_LATEX, HEADING, LIST_ITEM, BLOCKQUOTE, TABLE }
+    enum class BlockKind { FENCED_CODE, BLOCK_LATEX, HEADING, LIST_ITEM, BLOCKQUOTE, TABLE, HORIZONTAL_RULE }
 }
