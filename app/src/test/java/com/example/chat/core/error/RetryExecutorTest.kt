@@ -50,4 +50,16 @@ class RetryExecutorTest {
         assertTrue(result.isFailure)
         assertEquals(3, attempts)
     }
+
+    @Test
+    fun `CancellationException propagates instead of returning failure`() = runTest {
+        try {
+            executor.execute(ErrorContext.LLM) { _ ->
+                throw kotlinx.coroutines.CancellationException("cancelled by user")
+            }
+            fail("expected CancellationException to propagate")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // expected
+        }
+    }
 }

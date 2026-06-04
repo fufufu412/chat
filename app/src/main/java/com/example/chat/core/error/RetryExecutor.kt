@@ -20,6 +20,8 @@ class RetryExecutor(
             attempt++
             try {
                 return Result.success(block(attempt))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e  // 取消必须透传，结构化并发要求
             } catch (e: Throwable) {
                 val error = classifier.classify(e, context) as? AgentError
                     ?: return Result.failure(e)
