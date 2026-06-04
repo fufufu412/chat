@@ -2,10 +2,14 @@ package com.example.chat.core.agent.tool
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
@@ -17,12 +21,14 @@ import javax.inject.Singleton
 class ToolExecutor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mcpManager: MCPManager,
-    val circuitBreaker: ToolCircuitBreaker
+    val circuitBreaker: ToolCircuitBreaker,
+    private val llmProviderFactory: LLMProviderFactory,
+    private val errorClassifier: ErrorClassifier
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
         const val DEFAULT_TIMEOUT_MS = 30_000L
-        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "askUser", "generateImage", "enhanceImagePrompt")
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "askUser", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
         private const val LONG_TIMEOUT_MS = 120_000L
         /** 设备写操作后等待 UI 稳定的延迟时间（保险延迟，AccessibilityTool 内部已有验证） */
         private const val DEVICE_ACTION_DELAY_MS = 200L
@@ -60,7 +66,7 @@ class ToolExecutor @Inject constructor(
     suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
         return safeExecute(toolName) {
             val block: suspend () -> ToolExecuteResult = {
-                val toolCenter = LocalToolCenter.getInstance(context)
+                val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
                 val text = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
                     is ToolResult.Success -> result.value?.toString() ?: "执行成功"
                     is ToolResult.Error -> "错误: ${result.message}"
@@ -157,9 +163,17 @@ class ToolExecutor @Inject constructor(
     ): ToolExecuteResult {
         return try {
             block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw AgentError.ToolError.Cancelled(toolName, e)
         } catch (e: Exception) {
             Log.e(TAG, "执行工具 $toolName 失败: ${e.message}", e)
-            ToolExecuteResult("错误: 执行失败 - ${e.message}", isError = true)
+            val classified = errorClassifier.classify(e, ErrorContext.Tool(toolName))
+            val message = if (classified is AgentError) {
+                "[工具 $toolName 失败：${classified::class.simpleName}]"
+            } else {
+                "[工具 $toolName 失败]"
+            }
+            ToolExecuteResult(message, isError = true)
         }
     }
 }
