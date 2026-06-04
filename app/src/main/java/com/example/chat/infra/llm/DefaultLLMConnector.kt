@@ -1,5 +1,10 @@
 package com.example.chat.infra.llm
 
+import com.example.chat.core.error.AgentCircuitBreaker
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +22,10 @@ import javax.inject.Singleton
  */
 @Singleton
 class DefaultLLMConnector @Inject constructor(
-    private val gson: Gson
+    private val gson: Gson,
+    private val retryExecutor: RetryExecutor,
+    private val circuitBreaker: AgentCircuitBreaker,
+    private val errorClassifier: ErrorClassifier
 ) : LLMConnector {
 
     companion object {
@@ -27,30 +35,23 @@ class DefaultLLMConnector @Inject constructor(
     private val client = SharedHttpClient.client
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
-        val maxRetries = 2
-        var lastException: Exception? = null
-
-        for (attempt in 1..maxRetries) {
-            val result = doComplete(request)
-            if (result.isSuccess) return result
-
-            val exception = result.exceptionOrNull() as? Exception ?: Exception(result.exceptionOrNull()?.message ?: "Unknown error")
-            lastException = exception
-
-            // 仅对超时和连接失败重试
-            val isRetryable = exception is java.net.SocketTimeoutException ||
-                    exception is java.net.ConnectException ||
-                    exception is okhttp3.internal.http2.StreamResetException ||
-                    (exception.message?.contains("timeout", ignoreCase = true) == true) ||
-                    (exception.message?.contains("connection", ignoreCase = true) == true)
-
-            if (!isRetryable || attempt >= maxRetries) break
-
-            android.util.Log.w(TAG, "请求失败，${500L}ms 后重试 (attempt $attempt/$maxRetries): ${exception.message}")
-            kotlinx.coroutines.delay(500)
+        val provider = request.model.split("/").firstOrNull() ?: "unknown"
+        val modelId = request.model
+        if (!circuitBreaker.canCallLLM(provider, modelId)) {
+            return Result.failure(AgentError.LLMError.RateLimit(retryAfterMs = 30_000))
         }
-
-        return Result.failure(lastException ?: Exception("Unknown error"))
+        val result = retryExecutor.execute(ErrorContext.LLM) { _ -> doComplete(request).getOrThrow() }
+        return result.fold(
+            onSuccess = { resp ->
+                circuitBreaker.recordLLMSuccess(provider, modelId)
+                Result.success(resp)
+            },
+            onFailure = { e ->
+                val err = if (e is AgentError) e else errorClassifier.classify(e, ErrorContext.LLM) as AgentError
+                circuitBreaker.recordLLMFailure(provider, modelId)
+                Result.failure(err)
+            }
+        )
     }
 
     private suspend fun doComplete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
