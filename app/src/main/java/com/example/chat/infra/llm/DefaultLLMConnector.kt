@@ -4,6 +4,7 @@ import com.example.chat.core.error.AgentCircuitBreaker
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.Retryable
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.protocol.ChatCompletionResponse
 import com.google.gson.Gson
@@ -47,8 +48,10 @@ class DefaultLLMConnector @Inject constructor(
                 Result.success(resp)
             },
             onFailure = { e ->
-                val err = if (e is AgentError) e else errorClassifier.classify(e, ErrorContext.LLM) as AgentError
-                circuitBreaker.recordLLMFailure(provider, modelId)
+                val err = if (e is AgentError) e else errorClassifier.classify(e, ErrorContext.LLM) as? AgentError ?: AgentError.Unknown(e)
+                if (err is Retryable) {
+                    circuitBreaker.recordLLMFailure(provider, modelId)
+                }
                 Result.failure(err)
             }
         )
