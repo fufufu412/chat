@@ -2,11 +2,15 @@ package com.example.chat.ui.chat
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
@@ -33,6 +37,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import com.example.chat.R
+import com.example.chat.core.error.UiErrorAction
+import com.example.chat.core.error.UiErrorActionKind
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.infra.notification.NotificationHelper
@@ -62,6 +68,7 @@ import com.example.chat.ui.chat.model.PendingFile
 import com.example.chat.ui.chat.AttachedFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
+import com.example.chat.ui.chat.widget.ErrorBannerView
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import javax.inject.Inject
@@ -88,6 +95,9 @@ class ChatActivity : AppCompatActivity() {
 
     @Inject
     lateinit var agentSkillLoader: com.example.chat.core.agent.skill.AgentSkillLoader
+
+    @Inject
+    lateinit var llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 
     private lateinit var adapter: ChatMessageAdapter
 
@@ -352,7 +362,7 @@ class ChatActivity : AppCompatActivity() {
      * Set up LocalToolCenter authorization callback
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(this)
+        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(this, llmProviderFactory)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
                 // Check if local tool is enabled in settings
@@ -932,6 +942,13 @@ class ChatActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
                     updateUI(state)
+                    // 驱动错误横幅：uiError 为 null 时隐藏，否则显示
+                    val banner = binding.errorBanner
+                    if (state.uiError != null) {
+                        banner.show(state.uiError) { action -> handleErrorAction(action) }
+                    } else {
+                        banner.dismiss()
+                    }
                 }
             }
         }
@@ -1157,6 +1174,33 @@ class ChatActivity : AppCompatActivity() {
             setBackgroundTint(getColor(R.color.error))
             setTextColor(getColor(R.color.button_text))
         }.show()
+    }
+
+    /**
+     * 处理 ErrorBannerView 上的动作按钮点击。
+     * 动作来自 UiError.actions，由 ErrorPresenter 根据错误类型注入。
+     */
+    private fun handleErrorAction(action: UiErrorAction) {
+        when (action.kind) {
+            UiErrorActionKind.DISMISS -> viewModel.onEvent(ChatUiEvent.DismissError)
+            UiErrorActionKind.RETRY -> viewModel.onEvent(ChatUiEvent.Retry)
+            UiErrorActionKind.OPEN_SETTINGS -> startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+            )
+            UiErrorActionKind.COPY_DETAILS -> {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val text = viewModel.uiState.value.uiError?.technicalDetail
+                    ?: viewModel.uiState.value.uiError?.userMessage
+                clipboard.setPrimaryClip(ClipData.newPlainText("ErrorDetail", text))
+            }
+            UiErrorActionKind.FEEDBACK -> {
+                // 后续接入反馈系统
+            }
+            else -> {}
+        }
     }
 
     /**

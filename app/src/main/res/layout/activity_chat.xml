@@ -80,6 +80,15 @@
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+        <!-- 错误横幅：显示当前 uiError，没有时 gone，不占空间 -->
+        <com.example.chat.ui.chat.widget.ErrorBannerView
+            android:id="@+id/errorBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
+
         <!-- Messages RecyclerView -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerMessages"
