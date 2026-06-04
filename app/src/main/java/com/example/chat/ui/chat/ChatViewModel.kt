@@ -692,7 +692,17 @@ class ChatViewModel @Inject constructor(
             ttsAudioRecorder.startSession(ttsSessionId)
 
             // 播放 TTS
-            mediaController.speak(response.text, ttsParams)
+            try {
+                mediaController.speak(response.text, ttsParams)
+            } catch (e: SecurityException) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update { it.copy(uiError = errorPresenter.present(err)) }
+                return@launch
+            } catch (e: Exception) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update { it.copy(uiError = errorPresenter.present(err)) }
+                return@launch
+            }
 
             // 等待 TTS 开始播放（最多等待 5 秒）
             var startWaitCount = 0
@@ -804,10 +814,20 @@ class ChatViewModel @Inject constructor(
 
     private fun startRecording() {
         viewModelScope.launch {
-            val result = mediaController.startRecording()
+            val result = try {
+                mediaController.startRecording()
+            } catch (e: SecurityException) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update { it.copy(uiError = errorPresenter.present(err)) }
+                return@launch
+            } catch (e: Exception) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update { it.copy(uiError = errorPresenter.present(err)) }
+                return@launch
+            }
             if (result.isFailure) {
                 val e = result.exceptionOrNull() ?: RuntimeException("录音启动失败")
-                val err = if (e is AgentError || e is MediaError) e else errorClassifier.classify(e, ErrorContext.Generic)
+                val err = if (e is AgentError || e is MediaError) e else errorClassifier.classify(e, ErrorContext.Media)
                 _uiState.update {
                     it.copy(uiError = errorPresenter.present(err))
                 }
@@ -845,7 +865,21 @@ class ChatViewModel @Inject constructor(
     private fun sendVoiceMessage(audioData: ByteArray) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val text = mediaController.transcription.value
+            val text = try {
+                mediaController.transcription.value
+            } catch (e: SecurityException) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update {
+                    it.copy(isLoading = false, uiError = errorPresenter.present(err))
+                }
+                return@launch
+            } catch (e: Exception) {
+                val err = errorClassifier.classify(e, ErrorContext.Media)
+                _uiState.update {
+                    it.copy(isLoading = false, uiError = errorPresenter.present(err))
+                }
+                return@launch
+            }
             if (text.isNotEmpty()) {
                 _uiState.update {
                     it.copy(inputText = text, isLoading = false)
@@ -853,7 +887,7 @@ class ChatViewModel @Inject constructor(
             } else {
                 val err = errorClassifier.classify(
                     RuntimeException("语音识别失败"),
-                    ErrorContext.Generic
+                    ErrorContext.Media
                 )
                 _uiState.update {
                     it.copy(isLoading = false, uiError = errorPresenter.present(err))
