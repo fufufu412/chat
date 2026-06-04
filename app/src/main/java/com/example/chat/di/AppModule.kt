@@ -488,6 +488,10 @@ object AppModule {
     // LLM
     @Provides
     @Singleton
+    fun provideAgentCircuitBreaker(): AgentCircuitBreaker = AgentCircuitBreaker()
+
+    @Provides
+    @Singleton
     fun provideLLMConnector(
         gson: Gson,
         retryExecutor: RetryExecutor,

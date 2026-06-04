@@ -2,11 +2,8 @@ package com.example.chat.core.error
 
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class AgentCircuitBreaker @Inject constructor(
+class AgentCircuitBreaker(
     private val failureThreshold: Int = 3,
     private val cooldownMs: Long = 30_000L
 ) {
