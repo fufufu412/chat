@@ -1,6 +1,11 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.ExponentialBackoff
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.action.AgentAction
@@ -21,6 +26,7 @@ import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolCallFunction
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
+import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +68,9 @@ class SubAgentStatefulExecutor(
     /** 是否启用检查点 */
     private val enableCheckpoint: Boolean = true,
     /** Token 预算百分比警告阈值 */
-    private val budgetWarningThreshold: Int = 80
+    private val budgetWarningThreshold: Int = 80,
+    /** 单步 LLM 重试执行器（默认 maxAttempts=1 即失败后不重试，仅包装错误） */
+    private val retryExecutor: RetryExecutor = RetryExecutor(ErrorClassifier(), ExponentialBackoff(maxAttempts = 1))
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
@@ -168,7 +176,7 @@ class SubAgentStatefulExecutor(
             sessionId = task.sessionId,
             maxIterations = task.maxSteps,
             maxTokens = task.contextBudget,
-            timeoutMs = 60_000L,
+            timeoutMs = task.timeoutMs,
             startTime = System.currentTimeMillis(),
             currentState = SubAgentState.CREATED,
             iteration = 0,
@@ -220,14 +228,16 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.LLMCallStart)
 
         val callerTag = "subagent:${task.skillId ?: "general"}"
-        val llmResult = llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
+        val llmResult = retryExecutor.execute(ErrorContext.SubAgent(agentIndex ?: 0)) { _ ->
+            llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
+        }.getOrNull()
 
         if (llmResult == null) {
             // iteration 是 0-based，显示时 +1 更友好
-            Log.e(TAG, "LLM 调用失败，迭代 ${iteration + 1}")
+            Log.e(TAG, "LLM 调用失败且重试用尽，迭代 ${iteration + 1}")
             stateMachine.transition(SubAgentEvent.LLMCallFailed(
-                error = RuntimeException("LLM 调用返回 null"),
-                isRetryable = true
+                error = AgentError.SubAgentError.LLMUnavailable(agentIndex ?: 0),
+                isRetryable = false
             ))
             return
         }
@@ -242,6 +252,24 @@ class SubAgentStatefulExecutor(
         checkBudgetAndWarn()
 
         val action = decodeToolCalls(llmResult.toolCalls, llmResult.content, realToolNames)
+
+        // 空 DAG 说明 LLM 生成了 malformed execute_tools 参数 — 发送错误反馈让 LLM 重试
+        if (action is SubAgentAction.ExecuteDAG && action.nodes.isEmpty()) {
+            Log.w(TAG, "execute_tools 解析后无有效节点，向 LLM 发送格式纠正反馈")
+            messageHistory.addMessage(APIMessage(
+                role = "assistant",
+                content = llmResult.content ?: ""
+            ))
+            messageHistory.addMessage(APIMessage(
+                role = "user",
+                content = "你上次调用 execute_tools 的参数格式不正确，解析失败。请使用标准 JSON 格式重试，示例：\n" +
+                    "{\"tools\": [{\"id\": \"t1\", \"tool\": \"工具名\", \"args\": {\"参数名\": \"值\"}}]}\n" +
+                    "或者直接调用单个工具也可以。"
+            ))
+            stateMachine.transition(SubAgentEvent.ReviewComplete(ReviewDecision.Continue("execute_tools 参数格式错误")))
+            return
+        }
+
         // 回调使用 1-based 显示（用户友好）
         callback?.onSubAgentProgress(parentStepIndex, iteration + 1, describeAction(action))
 
@@ -343,13 +371,33 @@ class SubAgentStatefulExecutor(
 
         val callId = "call_${UUID.randomUUID().toString().take(8)}"
         val originalToolCalls = llmResult.toolCalls
+        val isMultiToolCall = originalToolCalls != null && originalToolCalls.size > 1
+
+        // 始终从 decoded nodes 重建 clean tool_calls，防止 malformed JSON args 进入 history 导致 HTTP 400
+        val cleanToolCalls = if (isMultiToolCall) {
+            action.nodes.mapIndexed { i, node ->
+                ToolCall(
+                    id = originalToolCalls!!.getOrNull(i)?.id ?: "call_${UUID.randomUUID().toString().take(8)}",
+                    type = "function",
+                    function = ToolCallFunction(name = node.tool, arguments = gson.toJson(node.args))
+                )
+            }
+        } else {
+            listOf(ToolCall(
+                id = originalToolCalls?.firstOrNull()?.id ?: callId,
+                type = "function",
+                function = ToolCallFunction(
+                    name = "execute_tools",
+                    arguments = gson.toJson(mapOf("tools" to action.nodes.map { node ->
+                        mapOf("id" to node.id, "tool" to node.tool, "args" to node.args, "depends_on" to node.dependsOn)
+                    }))
+                )
+            ))
+        }
 
         messageHistory.addMessage(APIMessage(
             role = "assistant", content = llmResult.content,
-            toolCalls = originalToolCalls ?: listOf(ToolCall(
-                id = callId, type = "function",
-                function = ToolCallFunction(name = "execute_tools", arguments = gson.toJson(mapOf("tools" to action.nodes)))
-            ))
+            toolCalls = cleanToolCalls
         ))
 
         val dagResult = toolDAGExecutor.execute(action.nodes, task.sessionId, toolExecutionCallback)
@@ -367,11 +415,8 @@ class SubAgentStatefulExecutor(
 
         val dagSummary = buildDAGResultSummary(action.nodes, dagResult.nodeOutputs)
 
-        // 为每个 tool_call 添加独立的 tool result 消息
-        // MiniMax/OpenAI 兼容 API 要求：assistant 消息中每个 tool_call 都必须有对应的 tool result（通过 tool_call_id 匹配）
-        if (originalToolCalls != null && originalToolCalls.size > 1) {
-            // 多工具并行：每个 tool_call 需要独立的 tool result
-            for ((index, tc) in originalToolCalls.withIndex()) {
+        if (isMultiToolCall) {
+            for ((index, tc) in cleanToolCalls.withIndex()) {
                 val nodeId = action.nodes.getOrNull(index)?.id ?: "tc_$index"
                 val output = dagResult.nodeOutputs[nodeId]
                 val resultText = output?.result ?: "无结果"
@@ -381,10 +426,9 @@ class SubAgentStatefulExecutor(
                 ))
             }
         } else {
-            // 单工具或无原始 tool_calls：保持原逻辑
             messageHistory.addMessage(APIMessage(
                 role = "tool", content = dagSummary,
-                toolCallId = originalToolCalls?.firstOrNull()?.id ?: callId
+                toolCallId = cleanToolCalls.first().id
             ))
         }
 
@@ -566,10 +610,19 @@ class SubAgentStatefulExecutor(
                         args = toolMap["args"] as? Map<String, Any?> ?: emptyMap(),
                         dependsOn = (toolMap["dependsOn"] as? List<String>) ?: emptyList()
                     )
+                }.filter { it.tool.isNotBlank() }
+
+                if (nodes.isNotEmpty()) {
+                    SubAgentAction.ExecuteDAG(nodes)
+                } else {
+                    // 基础解析产生空节点 — 使用 ExecuteToolsTool 的鲁棒解析（修复畸形 JSON、逐对象提取等）
+                    Log.w(TAG, "execute_tools 基础解析产生空节点，尝试鲁棒解析")
+                    val robustAction = ExecuteToolsTool(gson).decode(first.function.arguments)
+                    SubAgentAction.ExecuteDAG(robustAction.nodes)
                 }
-                SubAgentAction.ExecuteDAG(nodes)
             } catch (e: Exception) {
-                SubAgentAction.Finish("工具调用格式错误: ${e.message}")
+                Log.w(TAG, "execute_tools 解析失败: ${e.message}")
+                SubAgentAction.ExecuteDAG(emptyList())
             }
         }
 

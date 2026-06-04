@@ -1,11 +1,13 @@
 package com.example.chat.core.error
 
 class ExponentialBackoff(
-    private val maxAttempts: Int = 3,
-    private val baseMs: Long = 500L,
-    private val maxMs: Long = 8_000L,
-    private val jitterRatio: Double = 0.2
+    maxAttempts: Int = 3
 ) : RetryPolicy {
+
+    private val maxAttempts: Int = maxAttempts
+    private val baseMs: Long = 500L
+    private val maxMs: Long = 8_000L
+    private val jitterRatio: Double = 0.2
 
     override suspend fun nextDelayMs(attempt: Int, error: AgentError, elapsedMs: Long): Long? {
         if (attempt >= maxAttempts) return null
