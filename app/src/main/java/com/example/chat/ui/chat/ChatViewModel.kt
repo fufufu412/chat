@@ -5,6 +5,11 @@ import android.util.Log
 import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.ErrorPresenter
+import com.example.chat.core.error.MediaError
 import com.example.chat.core.mcp.McpController
 import com.example.chat.core.media.MediaController
 import com.example.chat.core.memory.Sender
@@ -12,6 +17,7 @@ import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.infra.service.BackgroundTaskExecutor
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.tts.TtsEmotionMapper
 import com.example.chat.infra.tts.TTSAudioRecorder
@@ -51,10 +57,14 @@ class ChatViewModel @Inject constructor(
     private val ttsService: TTSService,  // 注入 TTSService 接口，确保与 MediaManager 使用同一实例
     private val ttsAudioRecorder: TTSAudioRecorder,  // 注入 TTSAudioRecorder
     private val backgroundTaskExecutor: BackgroundTaskExecutor,  // 后台任务执行器
+    private val secureStorage: SecureStorage,  // 用于检查 TTS 凭证是否已配置
     // MCP Apps 渲染器（全应用单例，与角色 Tab 共享）
     val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer,
     // 灵动岛管理器（用于多任务状态显示）
-    private val floatingLiveIslandManager: FloatingLiveIslandManager
+    private val floatingLiveIslandManager: FloatingLiveIslandManager,
+    // 错误分类与展示（统一路由失败到 UiError）
+    private val errorClassifier: ErrorClassifier,
+    private val errorPresenter: ErrorPresenter
 ) : ViewModel() {
 
     companion object {
@@ -474,6 +484,10 @@ class ChatViewModel @Inject constructor(
                     floatingLiveIslandManager.updateSubAgentTool(sessionId, agentId, toolName)
                 }
             }
+
+            override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
+                floatingLiveIslandManager.completeSubAgent(sessionId, agentId, success, summary)
+            }
         }
 
         // 获取当前状态用于后台处理
@@ -504,6 +518,7 @@ class ChatViewModel @Inject constructor(
                     chatOrchestrator = orchestrator,
                     botEmotionManager = botEmotionManager,
                     preferencesStorage = preferencesStorage,
+                    secureStorage = secureStorage,
                     response = response,
                     sessionId = sessionId,
                     roleName = roleName,
@@ -530,12 +545,17 @@ class ChatViewModel @Inject constructor(
                         AgentStopSignal.isAgentRunning = false
                         currentGenerationJob = null
                         floatingLiveIslandManager.hideAll()
+                        val agentError: Any = if (error is AgentError || error is MediaError) {
+                            error
+                        } else {
+                            errorClassifier.classify(error, ErrorContext.Generic)
+                        }
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 isTyping = false,
                                 isGeneratingImage = false,
-                                error = error.message
+                                uiError = errorPresenter.present(agentError, messageId = sessionId)
                             )
                         }
                     }
@@ -545,12 +565,17 @@ class ChatViewModel @Inject constructor(
                 AgentStopSignal.isAgentRunning = false
                 currentGenerationJob = null
                 floatingLiveIslandManager.hideAll()
+                val agentError: Any = if (error is AgentError || error is MediaError) {
+                    error
+                } else {
+                    errorClassifier.classify(error, ErrorContext.Generic)
+                }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isTyping = false,
                         isGeneratingImage = false,
-                        error = error.message
+                        uiError = errorPresenter.present(agentError, messageId = sessionId)
                     )
                 }
             }
@@ -781,8 +806,10 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             val result = mediaController.startRecording()
             if (result.isFailure) {
+                val e = result.exceptionOrNull() ?: RuntimeException("录音启动失败")
+                val err = if (e is AgentError || e is MediaError) e else errorClassifier.classify(e, ErrorContext.Generic)
                 _uiState.update {
-                    it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败")
+                    it.copy(uiError = errorPresenter.present(err))
                 }
             }
         }
@@ -824,8 +851,12 @@ class ChatViewModel @Inject constructor(
                     it.copy(inputText = text, isLoading = false)
                 }
             } else {
+                val err = errorClassifier.classify(
+                    RuntimeException("语音识别失败"),
+                    ErrorContext.Generic
+                )
                 _uiState.update {
-                    it.copy(isLoading = false, error = "语音识别失败")
+                    it.copy(isLoading = false, uiError = errorPresenter.present(err))
                 }
             }
         }
