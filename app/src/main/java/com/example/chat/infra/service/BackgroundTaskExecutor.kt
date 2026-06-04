@@ -5,10 +5,15 @@ import android.util.Log
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.MediaError
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,7 +40,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class BackgroundTaskExecutor @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val errorClassifier: ErrorClassifier
 ) {
     companion object {
         private const val TAG = "BackgroundTaskExecutor"
@@ -86,8 +92,13 @@ class BackgroundTaskExecutor @Inject constructor(
                         }
                     },
                     onFailure = { error ->
+                        val classified = if (error is AgentError || error is MediaError) {
+                            error
+                        } else {
+                            errorClassifier.classify(error, ErrorContext.Generic)
+                        }
                         withContext(Dispatchers.Main) {
-                            onFailure(error)
+                            onFailure(classified as Throwable)
                         }
                     }
                 )
@@ -121,6 +132,7 @@ class BackgroundTaskExecutor @Inject constructor(
         chatOrchestrator: ChatOrchestrator,
         botEmotionManager: BotEmotionManager,
         preferencesStorage: PreferencesStorage,
+        secureStorage: SecureStorage,
         response: Response,
         sessionId: String,
         roleName: String,
@@ -154,7 +166,11 @@ class BackgroundTaskExecutor @Inject constructor(
 
                         // 如果 TTS 启用且在前台，将纯文本消息合并为一条 TTS_AUDIO_LOADING
                         val isInForegroundNow = isInForegroundSupplier()
-                        val isTtsEnabled = preferencesStorage.ttsEnabled && response is Response.TextResponse && isInForegroundNow
+                        val isTtsConfigured = secureStorage.getDoubaoTTSConfig() != null
+                        val isTtsEnabled = preferencesStorage.ttsEnabled &&
+                                response is Response.TextResponse &&
+                                isInForegroundNow &&
+                                isTtsConfigured
                         val messagesToSave = if (isTtsEnabled) {
                             val textMessages = messages.filter { it.type == "TEXT" }
                             val nonTextMessages = messages.filter { it.type != "TEXT" }
@@ -206,8 +222,13 @@ class BackgroundTaskExecutor @Inject constructor(
                     },
                     onFailure = { error ->
                         Log.e(TAG, "Bot response processing failed", error)
+                        val classified = if (error is AgentError || error is MediaError) {
+                            error
+                        } else {
+                            errorClassifier.classify(error, ErrorContext.Generic)
+                        }
                         withContext(Dispatchers.Main) {
-                            onFailure(error)
+                            onFailure(classified as Throwable)
                         }
                     }
                 )
