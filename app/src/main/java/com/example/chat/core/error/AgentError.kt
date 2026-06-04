@@ -1,9 +1,9 @@
 package com.example.chat.core.error
 
 sealed class AgentError(
-    open val cause: Throwable? = null,
+    cause: Throwable? = null,
     open val occurredAt: Long = System.currentTimeMillis()
-) {
+) : RuntimeException(cause) {
     sealed class LLMError(cause: Throwable? = null) : AgentError(cause) {
         class Network(cause: Throwable? = null) : LLMError(cause), Retryable
         data class RateLimit(val retryAfterMs: Long? = null, override val cause: Throwable? = null) : LLMError(cause), Retryable

@@ -1,6 +1,6 @@
 package com.example.chat.core.error
 
-sealed class MediaError(cause: Throwable? = null) {
+sealed class MediaError(cause: Throwable? = null) : RuntimeException(cause) {
     sealed class TTS(cause: Throwable? = null) : MediaError(cause) {
         class NotConfigured(cause: Throwable? = null) : TTS(cause)
         class ServiceUnavailable(cause: Throwable? = null) : TTS(cause)
