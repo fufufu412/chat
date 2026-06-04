@@ -43,7 +43,12 @@ import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.core.error.AgentCircuitBreaker
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.RetryExecutor
+import com.example.chat.core.error.RetryPolicy
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
+import com.example.chat.core.llm.interceptor.impl.ErrorCapturingInterceptor
 import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
 import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
 import com.example.chat.infra.storage.CalendarEventDao
@@ -224,13 +229,20 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideErrorCapturingInterceptor(classifier: ErrorClassifier): ErrorCapturingInterceptor =
+        ErrorCapturingInterceptor(classifier)
+
+    @Provides
+    @Singleton
     fun provideLLMCallInterceptorChain(
         tokenTrackingInterceptor: TokenTrackingInterceptor,
-        loggingInterceptor: LLMCallLoggingInterceptor
+        loggingInterceptor: LLMCallLoggingInterceptor,
+        errorCapturingInterceptor: ErrorCapturingInterceptor
     ): LLMCallInterceptorChain {
         val chain = LLMCallInterceptorChain()
-        chain.addInterceptor(loggingInterceptor)  // order=50, 先执行
-        chain.addInterceptor(tokenTrackingInterceptor)  // order=100, 后执行
+        chain.addInterceptor(loggingInterceptor)                  // order=50
+        chain.addInterceptor(tokenTrackingInterceptor)           // order=100
+        chain.addInterceptor(errorCapturingInterceptor)          // order=200
         return chain
     }
 
@@ -476,7 +488,17 @@ object AppModule {
     // LLM
     @Provides
     @Singleton
-    fun provideLLMConnector(gson: Gson): LLMConnector = DefaultLLMConnector(gson)
+    fun provideLLMConnector(
+        gson: Gson,
+        retryExecutor: RetryExecutor,
+        circuitBreaker: AgentCircuitBreaker,
+        errorClassifier: ErrorClassifier
+    ): LLMConnector = DefaultLLMConnector(gson, retryExecutor, circuitBreaker, errorClassifier)
+
+    // Error handling
+    @Provides
+    @Singleton
+    fun provideRetryPolicy(): RetryPolicy = com.example.chat.core.error.ExponentialBackoff()
 
     // Image
     @Provides
