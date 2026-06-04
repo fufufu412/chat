@@ -38,6 +38,3 @@ sealed class AgentError(
 
     class Unknown(cause: Throwable? = null) : AgentError(cause)
 }
-
-// 占位 - Task 2 替换
-sealed interface Retryable
