@@ -1,6 +1,9 @@
 package com.example.chat.core.llm
 
 import android.util.Log
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.core.protocol.ToolCall
@@ -226,9 +229,13 @@ class LLMCaller @Inject constructor(
                     rawResponseBody = responseBodyJson
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e  // 取消必须透传，结构化并发要求
         } catch (e: Exception) {
             Log.e(TAG, "LLM 调用失败: ${e.message}", e)
-            null
+            val classified = ErrorClassifier().classify(e, ErrorContext.LLM)
+            if (classified is AgentError) throw classified
+            throw AgentError.Unknown(e)
         }
     }
 
