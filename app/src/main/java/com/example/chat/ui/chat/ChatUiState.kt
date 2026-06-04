@@ -1,6 +1,7 @@
 package com.example.chat.ui.chat
 
 import com.example.chat.core.emotion.model.BotEmotionState
+import com.example.chat.core.error.UiError
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.protocol.MCPToolWithEnabled
 import com.example.chat.core.role.BotRole
@@ -16,7 +17,9 @@ data class ChatUiState(
     val isTyping: Boolean = false,
     val typingMessage: String = "思考中...",
     val isGeneratingImage: Boolean = false,
+    @Deprecated("Use uiError")
     val error: String? = null,
+    val uiError: UiError? = null,
     val inputText: String = "",
     val isRecording: Boolean = false,
     val recordingDuration: Int = 0,  // 录音时长（秒）
