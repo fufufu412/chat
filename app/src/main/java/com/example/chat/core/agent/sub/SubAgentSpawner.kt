@@ -4,6 +4,9 @@ import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
+import com.example.chat.core.error.AgentError
+import com.example.chat.core.error.ErrorClassifier
+import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.sub.statemachine.SubAgentStatefulExecutor
@@ -36,7 +39,8 @@ class SubAgentSpawner @Inject constructor(
     private val llmCaller: LLMCaller,
     private val agentSkillLoader: AgentSkillLoader,
     private val gson: Gson,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val errorClassifier: ErrorClassifier
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
@@ -160,7 +164,7 @@ class SubAgentSpawner @Inject constructor(
                     val reviewer = SubAgentReviewer()
                     val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_$index")
 
-                    try {
+                    val result = try {
                         when (executionMode) {
                             ExecutionMode.LEGACY -> {
                                 val subAgent = SubAgent(
@@ -209,14 +213,21 @@ class SubAgentSpawner @Inject constructor(
                                 )
                             }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw AgentError.SubAgentError.Cancelled(index, e)
                     } catch (e: Exception) {
                         Log.e(TAG, "Parallel sub-agent #$index failed: ${e.message}", e)
+                        errorClassifier.classify(e, ErrorContext.SubAgent(index))
                         SubAgentResult(
-                            summary = "子 agent #$index 执行失败: ${e.message}",
+                            summary = "子 agent #$index 执行失败",
                             success = false,
                             agentIndex = index
                         )
                     }
+                    toolExecutionCallback?.onSubAgentComplete(
+                        task.sessionId, "agent_$index", result.success, result.summary.take(100)
+                    )
+                    result
                 }
             }.awaitAll()
         }
