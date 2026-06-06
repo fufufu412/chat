@@ -1025,6 +1025,22 @@ object MCPAppsConfig {
                     window.MCPAppsHost.postMessage(JSON.stringify(message));
                 };
 
+                // ===== 软键盘弹出时自动滚动到焦点输入框 =====
+                // Android WebView 的 adjustResize 会缩小 WebView 高度，
+                // 但不会自动把被键盘遮挡的 input/textarea 滚到可视区。
+                // 用 focusin + 延时 scrollIntoView 解决。
+                document.addEventListener('focusin', function(e) {
+                    var el = e.target;
+                    if (!el) return;
+                    var tag = el.tagName;
+                    var isEditable = (tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable);
+                    if (!isEditable) return;
+                    // 延时等待键盘动画完成、WebView resize 生效后再滚动
+                    setTimeout(function() {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 300);
+                });
+
                 // 标记 Runtime 已加载
                 window.__MCP_APPS_RUNTIME__ = true;
 
