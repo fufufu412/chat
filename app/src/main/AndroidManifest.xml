@@ -134,7 +134,7 @@
         <activity
             android:name=".ui.chat.ChatActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustPan"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 

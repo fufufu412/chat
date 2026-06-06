@@ -1335,13 +1335,16 @@ object MCPAppsConfig {
         }
 
         // 3. 注入 viewport meta（如果不存在）
+        //    追加 interactive-widget=resizes-content：Chrome 84+ WebView 会在软键盘弹出时
+        //    把可视视口缩到键盘上方，CSS 中 100dvh / sticky 定位的输入框可以正确响应。
+        //    旧的 WebView 忽略该字段，行为保持不变。
         if (head.select("meta[name=viewport]").isEmpty()) {
             val viewportContent = if (enableZoom) {
                 // 全屏模式：允许用户缩放
-                "width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes"
+                "width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=3.0, user-scalable=yes, interactive-widget=resizes-content"
             } else {
                 // 内嵌模式：禁止缩放，保持固定尺寸
-                "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+                "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content"
             }
             head.appendElement("meta")
                 .attr("name", "viewport")
