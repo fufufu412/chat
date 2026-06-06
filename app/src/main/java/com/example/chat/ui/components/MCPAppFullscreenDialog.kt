@@ -22,6 +22,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -182,6 +183,25 @@ class MCPAppFullscreenDialog(
                     View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
                     View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 )
+            }
+
+            // edge-to-edge 模式下 adjustResize 被忽略，需要手动处理 IME insets：
+            // 键盘弹出时给根布局加 bottom padding，让 WebView 容器缩到键盘上方
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+
+        contentView?.let { root ->
+            ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+                val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
+                val navInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+                val bottomPadding = maxOf(imeInsets.bottom, navInsets.bottom)
+                view.setPadding(
+                    view.paddingLeft,
+                    view.paddingTop,
+                    view.paddingRight,
+                    bottomPadding
+                )
+                WindowInsetsCompat.CONSUMED
             }
         }
     }
