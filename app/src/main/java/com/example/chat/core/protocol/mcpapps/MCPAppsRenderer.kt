@@ -53,11 +53,6 @@ class MCPAppsRenderer(
         private const val TAG = "MCPAppsRenderer"
         private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
         private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
-
-        // 高度调整常量
-        const val HEIGHT_DEBOUNCE_MS = 100L  // 防抖间隔（毫秒）
-        const val STABLE_THRESHOLD = 3       // 稳定检测阈值：连续 N 次接近中位数
-        const val MIN_CHANGE_THRESHOLD = 50  // 最小变化阈值（像素）
     }
 
     // ============ P1: 渲染性能指标 ============
@@ -209,6 +204,18 @@ class MCPAppsRenderer(
             is FullscreenState.MovedFromActive -> s.info.bridge
             null -> null
         }
+
+    /**
+     * WebView 高度调整器（中位数稳定检测 + 防抖 + 振荡检测）
+     * 独立组件，与 WebView 生命周期解耦
+     */
+    private val heightAdjuster = HeightAdjuster { webView ->
+        when (val s = fullscreenState) {
+            is FullscreenState.Standalone -> s.info.webView === webView
+            is FullscreenState.MovedFromActive -> s.info.webView === webView
+            null -> false
+        }
+    }
 
     /**
      * WebView 信息封装（支持多实例）
@@ -439,7 +446,7 @@ class MCPAppsRenderer(
             onSizeChanged = { contentWidth, contentHeight ->
                 // 根据内容尺寸调整 WebView 高度
                 // R-08: 使用 webViewId 而非 hashCode 作为标识符
-                adjustWebViewHeight(webView, webViewId, contentWidth, contentHeight)
+                heightAdjuster.adjust(webView, webViewId, contentHeight)
             },
             onInitialized = {
                 // WebView SDK 初始化完成，检查是否可以补发 tool result
@@ -891,191 +898,6 @@ class MCPAppsRenderer(
     }
 
     /**
-     * 高度调整状态（改进版：中位数稳定检测 + 防抖）
-     *
-     * 振荡场景：WebView 在两个高度值之间来回切换（如 1057→620→1057→620...）
-     * 原因：WebView 内容高度依赖于容器高度——设为大值后内容收缩上报小值，
-     *       设为小值后内容展开上报大值，形成反馈循环。
-     *
-     * 改进检测方法：
-     * 1. 记录最近 N 次上报值，计算中位数
-     * 2. 连续 M 次接近中位数，判定为稳定
-     * 3. 检测 A→B→A 模式，锁定到较大值
-     * 4. 防抖：短时间内重复上报忽略
-     */
-    private data class HeightStateV2(
-        val recentHeights: ArrayDeque<Int> = ArrayDeque(5),  // 最近 5 次高度
-        val stableHeight: Int? = null,       // 稳定高度（中位数）
-        val stableCount: Int = 0,            // 稳定计数
-        val lockedHeight: Int? = null,       // 振荡锁定高度（null=未锁定）
-        val lastReportTime: Long = 0         // 上次上报时间（防抖）
-    ) {
-        // 兼容旧接口
-        val prevReport: Int? get() = if (recentHeights.size >= 3) recentHeights[recentHeights.size - 3] else null
-        val lastReport: Int? get() = if (recentHeights.size >= 2) recentHeights[recentHeights.size - 2] else null
-    }
-
-    // 每个 WebView 的高度调整状态（只在主线程访问，无需同步）
-    private val heightStates = mutableMapOf<String, HeightStateV2>()
-
-    /**
-     * 暂停高度调整的 WebView 集合
-     * 用于还原场景：稳定检测期间不允许 adjustWebViewHeight 修改 layoutParams，
-     * 否则布局变化会导致 center_vertical gravity 重新计算 Y，稳定检测永远无法通过
-     */
-    private val heightAdjustPausedWebViews = mutableSetOf<WebView>()
-
-    /**
-     * 调整 WebView 高度以适应内容（改进版：中位数稳定检测 + 防抖）
-     *
-     * 改进点：
-     * 1. 防抖：短时间内重复上报忽略
-     * 2. 中位数稳定检测：连续 N 次接近中位数才判定稳定
-     * 3. 振荡检测：A→B→A 模式锁定到较大值
-     * 4. 全屏模式跳过调整
-     */
-    private fun adjustWebViewHeight(webView: WebView, webViewId: String, contentWidth: Int, contentHeight: Int) {
-        if (contentHeight <= 0) return
-
-        // 还原场景稳定检测期间，暂停高度调整
-        if (heightAdjustPausedWebViews.contains(webView)) {
-            Log.d(TAG, "adjustWebViewHeight: paused for restore stability check, webViewId=$webViewId")
-            return
-        }
-
-        // 全屏模式不调整高度
-        val isFullscreen = when (val s = fullscreenState) {
-            is FullscreenState.Standalone -> s.info.webView === webView
-            is FullscreenState.MovedFromActive -> s.info.webView === webView
-            null -> false
-        }
-        if (isFullscreen) {
-            Log.d(TAG, "adjustWebViewHeight: skipped for fullscreen WebView $webViewId")
-            return
-        }
-
-        fun doAdjust() {
-            val viewWidth = webView.width
-            if (viewWidth <= 0) {
-                webView.post { doAdjust() }
-                return
-            }
-
-            val currentHeight = webView.layoutParams.height
-            val now = System.currentTimeMillis()
-
-            // 获取或创建状态
-            var state = heightStates.getOrPut(webViewId) { HeightStateV2() }
-
-            // 防抖：短时间内重复上报忽略
-            if (now - state.lastReportTime < HEIGHT_DEBOUNCE_MS) {
-                Log.d(TAG, "adjustWebViewHeight: debounced, interval=${now - state.lastReportTime}ms")
-                return
-            }
-
-            // 添加到历史（限制最多 5 个）
-            state.recentHeights.addLast(contentHeight)
-            if (state.recentHeights.size > 5) {
-                state.recentHeights.removeFirst()
-            }
-
-            // 计算中位数
-            val medianHeight = if (state.recentHeights.size >= 3) {
-                state.recentHeights.sorted()[state.recentHeights.size / 2]
-            } else {
-                contentHeight
-            }
-
-            // 检查是否稳定（当前值接近中位数）
-            val isStable = state.recentHeights.count {
-                kotlin.math.abs(it - medianHeight) < MIN_CHANGE_THRESHOLD
-            } >= STABLE_THRESHOLD
-
-            // 容差计算
-            val tolerance = if (currentHeight > 0) {
-                (currentHeight * 0.1).toInt().coerceAtLeast(MIN_CHANGE_THRESHOLD)
-            } else {
-                MIN_CHANGE_THRESHOLD
-            }
-
-            // 与当前高度接近，无需调整
-            if (currentHeight > 0 && kotlin.math.abs(currentHeight - contentHeight) < tolerance) {
-                // 更新状态但跳过调整
-                heightStates[webViewId] = state.copy(lastReportTime = now)
-                return
-            }
-
-            // 只扩展，不收缩
-            if (currentHeight == FrameLayout.LayoutParams.MATCH_PARENT) {
-                val containerHeight = (webView.parent as? FrameLayout)?.height ?: 0
-                if (containerHeight > 0 && contentHeight < containerHeight) {
-                    Log.d(TAG, "adjustWebViewHeight: content ($contentHeight) smaller than container ($containerHeight), keeping MATCH_PARENT")
-                    heightStates[webViewId] = state.copy(lastReportTime = now)
-                    return
-                }
-            } else if (currentHeight > 0 && contentHeight < currentHeight) {
-                Log.d(TAG, "adjustWebViewHeight: content ($contentHeight) smaller than current ($currentHeight), not shrinking")
-                heightStates[webViewId] = state.copy(lastReportTime = now)
-                return
-            }
-
-            // 检查是否已锁定
-            val locked = state.lockedHeight
-            if (locked != null) {
-                if (kotlin.math.abs(contentHeight - locked) < tolerance) {
-                    heightStates[webViewId] = state.copy(lastReportTime = now)
-                    return
-                }
-                // 差异大，解锁
-                Log.d(TAG, "adjustWebViewHeight: unlocking from $locked, new report=$contentHeight")
-                state = HeightStateV2(
-                    recentHeights = ArrayDeque(listOf(contentHeight)),
-                    lastReportTime = now
-                )
-                heightStates[webViewId] = state
-            } else {
-                // 振荡检测：A→B→A 模式
-                val prev = state.prevReport
-                val last = state.lastReport
-                if (prev != null && last != null && prev != last && contentHeight == prev) {
-                    val maxHeight = maxOf(prev, last)
-                    Log.d(TAG, "adjustWebViewHeight: oscillation detected! $prev→$last→$contentHeight, locking to $maxHeight")
-                    heightStates[webViewId] = state.copy(lockedHeight = maxHeight, lastReportTime = now)
-
-                    if (currentHeight != maxHeight) {
-                        webView.layoutParams = webView.layoutParams.apply { height = maxHeight }
-                    }
-                    return
-                }
-
-                // 更新状态
-                state = if (isStable) {
-                    state.copy(
-                        stableHeight = medianHeight,
-                        stableCount = state.stableCount + 1,
-                        lastReportTime = now
-                    )
-                } else {
-                    state.copy(lastReportTime = now)
-                }
-                heightStates[webViewId] = state
-            }
-
-            // 计算最终高度
-            val finalHeight = when {
-                state.lockedHeight != null -> state.lockedHeight!!
-                isStable -> medianHeight
-                else -> contentHeight
-            }
-
-            webView.layoutParams = webView.layoutParams.apply { height = finalHeight }
-            Log.d(TAG, "adjustWebViewHeight: contentH=$contentHeight, finalH=$finalHeight, stable=$isStable, median=$medianHeight")
-        }
-
-        webView.post { doAdjust() }
-    }
-
-    /**
      * 处理 UI 自定义消息
      */
     private fun handleUIMessage(type: String, data: Map<String, Any?>?) {
@@ -1085,30 +907,28 @@ class MCPAppsRenderer(
 
     /**
      * 重置指定 WebView 的高度调整状态
-     * 用于悬浮窗还原等场景：WebView 从不同尺寸的容器移回时，
-     * 之前的高度上报历史（含振荡锁定值）已失效，需要清空让振荡检测器重新学习
+     * 委托到 HeightAdjuster
      * @param webView 要重置状态的 WebView 实例
      */
     fun resetHeightState(webView: WebView) {
         val info = _activeWebViews.value.find { it.webView === webView } ?: return
-        heightStates.remove(info.id)
-        Log.d(TAG, "Height state reset for WebView ${info.id}")
+        heightAdjuster.reset(info.id)
     }
 
     /**
      * 暂停指定 WebView 的高度调整
-     * 用于还原场景：稳定检测期间不允许 adjustWebViewHeight 修改 layoutParams
+     * 委托到 HeightAdjuster
      */
     fun pauseHeightAdjust(webView: WebView) {
-        heightAdjustPausedWebViews.add(webView)
+        heightAdjuster.pause(webView)
     }
 
     /**
      * 恢复指定 WebView 的高度调整
-     * 稳定检测完成后调用，同时重置高度状态让振荡检测器重新学习
+     * 委托到 HeightAdjuster（同时重置状态让振荡检测器重新学习）
      */
     fun resumeHeightAdjust(webView: WebView) {
-        heightAdjustPausedWebViews.remove(webView)
+        heightAdjuster.resume(webView)
         resetHeightState(webView)
     }
 
@@ -1196,7 +1016,7 @@ class MCPAppsRenderer(
         // 清理超时计时器
         cancelVisualReadyTimeout(info.id)
         // 清理高度调整状态
-        heightStates.remove(info.id)
+        heightAdjuster.reset(info.id)
         // 清理已发送追踪状态
         sentToolResults[info.serverId]?.remove(info.id)
         // 清理滚动状态
@@ -1279,7 +1099,7 @@ class MCPAppsRenderer(
                 webView.setInitialScale(100)
 
                 // 重置高度调整状态（全屏期间的尺寸上报历史已失效）
-                heightStates.remove(current.info.id)
+                heightAdjuster.reset(current.info.id)
 
                 Log.d(TAG, "Detached fullscreen WebView for restore, instanceId=${current.info.instanceId}")
                 return webView
