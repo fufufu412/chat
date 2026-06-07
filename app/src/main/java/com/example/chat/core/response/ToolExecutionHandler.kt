@@ -399,13 +399,20 @@ class ToolExecutionHandler @Inject constructor(
         return null
     }
 
+    companion object {
+        /** 剥离 <think>...</think> 标签的正则，与 LLMCaller 保持一致 */
+        private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
+    }
+
     /**
      * Extract text from LLM response
+     * 剥离 <think>...</think> 标签，避免推理过程泄露给用户
      */
     private fun extractResponseText(response: ChatCompletionResponse): String {
-        return response.choices.firstOrNull()?.message?.content
+        val raw = response.choices.firstOrNull()?.message?.content
             ?: response.choices.firstOrNull()?.message?.toString()
             ?: ""
+        return THINK_TAG_PATTERN.replace(raw, "").trim()
     }
 
     /**
