@@ -5,6 +5,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
@@ -166,9 +167,48 @@ class ModelConfigHelper(
     }
 
     /**
-     * 显示图片生成模型配置弹窗
+     * 显示图片生成策略选择弹窗（豆包 / OpenAI 兼容）
+     * 选择后再进入模型配置弹窗
      */
     fun showImageGenConfigDialog() {
+        val imageGenProviders = listOf(
+            ProviderInfo(
+                id = "doubao",
+                name = "豆包 (SeedDream)",
+                models = "doubao-seedream-4-5-251128",
+                defaultBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
+            ),
+            ProviderInfo(
+                id = "openai",
+                name = "OpenAI 兼容",
+                models = "dall-e-3 / gpt-image-1",
+                defaultBaseUrl = "https://api.openai.com/v1"
+            )
+        )
+
+        ModernDialogHelper.showProviderDialog(
+            context = activity,
+            title = "选择图片生成策略",
+            providers = imageGenProviders
+        ) { selected ->
+            imageGenProvider = selected.id
+            // 优先使用已保存的配置
+            val savedConfig = secureStorage.getImageGenModelConfig()
+            if (savedConfig != null && savedConfig.provider == selected.id) {
+                imageGenBaseUrl = savedConfig.baseUrl
+                imageGenModelId = savedConfig.modelId
+            } else {
+                imageGenBaseUrl = selected.defaultBaseUrl
+                imageGenModelId = selected.models
+            }
+            showImageGenModelConfigDialog(selected)
+        }
+    }
+
+    /**
+     * 显示图片生成模型参数配置弹窗
+     */
+    private fun showImageGenModelConfigDialog(provider: ProviderInfo) {
         val existingApiKey = secureStorage.getModelApiKey(imageGenProvider)
             ?: secureStorage.getApiKey()
 
@@ -184,7 +224,7 @@ class ModelConfigHelper(
             imageGenBaseUrl = newBaseUrl
             imageGenModelId = newModelId
 
-            binding.textImageGenProvider.text = "$newModelId @ $imageGenProvider"
+            binding.textImageGenProvider.text = "$newModelId @ ${provider.name}"
             showToast("图片生成模型配置已保存")
         }
     }
@@ -275,12 +315,17 @@ class ModelConfigHelper(
             imageGenProvider = config.provider
             imageGenBaseUrl = config.baseUrl
             imageGenModelId = config.modelId
-            binding.textImageGenProvider.text = "${config.modelId} @ ${config.provider}"
+            val providerName = when (config.provider) {
+                "doubao", "volcano", "ark" -> "豆包"
+                "openai" -> "OpenAI兼容"
+                else -> config.provider
+            }
+            binding.textImageGenProvider.text = "${config.modelId} @ $providerName"
         } else {
             imageGenProvider = "doubao"
             imageGenBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
             imageGenModelId = "doubao-seedream-4-5-251128"
-            binding.textImageGenProvider.text = imageGenModelId
+            binding.textImageGenProvider.text = "$imageGenModelId @ 豆包"
         }
     }
 

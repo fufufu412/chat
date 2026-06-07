@@ -7,6 +7,7 @@ import androidx.core.net.toUri
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageParams
+import com.example.chat.infra.image.ImageStrategyFactory
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
@@ -35,6 +36,7 @@ class ImageResponseGenerator @Inject constructor(
     private val gson: Gson,
     private val secureStorage: SecureStorage,
     private val imageService: DoubaoImageService,
+    private val strategyFactory: ImageStrategyFactory,
     private val chatLogger: ChatLogger,
     private val promptEnhancer: ImagePromptEnhancer,
     private val roleManager: RoleManager
@@ -211,12 +213,19 @@ class ImageResponseGenerator @Inject constructor(
                 )
             }
 
+            val provider = imageGenConfig?.provider ?: "doubao"
+            val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
+            val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
+            val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
+
             val params = ImageParams(
-                model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                model = imageGenConfig?.modelId ?: defaultModel,
                 apiKey = apiKey,
-                baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+                baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
+                size = defaultSize
             )
 
+            val strategy = strategyFactory.getStrategy(provider)
             val requestUrl = "${params.baseUrl.trimEnd('/')}/images/generations"
             val requestBody = gson.toJson(mapOf(
                 "model" to params.model,
@@ -225,8 +234,8 @@ class ImageResponseGenerator @Inject constructor(
                 "response_format" to params.responseFormat
             ))
 
-            Log.d("ImageResponseGenerator", "Calling imageService.generateImage...")
-            val result = imageService.generateImage(combinedPrompt, params, imageContext.referenceImages)
+            Log.d("ImageResponseGenerator", "Calling strategy: ${strategy.strategyName}...")
+            val result = strategy.generate(combinedPrompt, params, imageContext.referenceImages)
             Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
 
             result.fold(
@@ -344,10 +353,16 @@ class ImageResponseGenerator @Inject constructor(
                     return@withContext null
                 }
 
+                val provider = imageGenConfig?.provider ?: "doubao"
+                val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
+                val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
+                val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
+
                 val params = ImageParams(
-                    model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                    model = imageGenConfig?.modelId ?: defaultModel,
                     apiKey = apiKey,
-                    baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+                    baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
+                    size = defaultSize
                 )
 
                 // 加载角色参考图（与完整版逻辑一致）
@@ -356,9 +371,10 @@ class ImageResponseGenerator @Inject constructor(
                 } else {
                     emptyList()
                 }
-                Log.d("ImageResponseGenerator", "generateImageDirect: needsCharacter=$needsCharacter, referenceImages=${referenceImageBase64List.size}")
+                Log.d("ImageResponseGenerator", "generateImageDirect: provider=$provider, needsCharacter=$needsCharacter, referenceImages=${referenceImageBase64List.size}")
 
-                val result = imageService.generateImage(enhancedPrompt, params, referenceImageBase64List)
+                val strategy = strategyFactory.getStrategy(provider)
+                val result = strategy.generate(enhancedPrompt, params, referenceImageBase64List)
                 result.fold(
                     onSuccess = { generatedImage ->
                         val localPath = downloadAndSaveImage(generatedImage.url)
@@ -540,11 +556,19 @@ class ImageResponseGenerator @Inject constructor(
                 )
             }
 
+            val provider = imageGenConfig?.provider ?: "doubao"
+            val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
+            val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
+            val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
+
             val params = ImageParams(
-                model = imageGenConfig?.modelId ?: "doubao-seedream-4-5-251128",
+                model = imageGenConfig?.modelId ?: defaultModel,
                 apiKey = apiKey,
-                baseUrl = imageGenConfig?.baseUrl ?: "https://ark.cn-beijing.volces.com/api/v3"
+                baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
+                size = defaultSize
             )
+
+            val strategy = strategyFactory.getStrategy(provider)
 
             // 构建请求日志
             val requestUrl = "${params.baseUrl.trimEnd('/')}/images/generations"
@@ -555,8 +579,8 @@ class ImageResponseGenerator @Inject constructor(
                 "response_format" to params.responseFormat
             ))
 
-            Log.d("ImageResponseGenerator", "Calling imageService.generateImage...")
-            val result = imageService.generateImage(combinedPrompt, params, allReferenceImages)
+            Log.d("ImageResponseGenerator", "Calling strategy: ${strategy.strategyName}...")
+            val result = strategy.generate(combinedPrompt, params, allReferenceImages)
             Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
 
             result.fold(

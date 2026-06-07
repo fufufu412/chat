@@ -59,9 +59,19 @@ class DoubaoImageService @Inject constructor(
     private val context: Context,
     private val bitmapCache: BitmapCache,
     private val gson: Gson
-) : ImageGenerationService {
+) : ImageGenerationService, ImageGenerationStrategy {
 
     private val tag = "DoubaoImageService"
+
+    override val strategyName = "doubao"
+
+    override fun supportsReferenceImages() = true
+
+    override suspend fun generate(
+        prompt: String,
+        params: ImageParams,
+        referenceImages: List<String>
+    ): Result<GeneratedImage> = generateImage(prompt, params, referenceImages)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
