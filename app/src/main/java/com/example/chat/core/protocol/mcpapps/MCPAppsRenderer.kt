@@ -29,6 +29,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import androidx.core.net.toUri
 import com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback
+import com.example.chat.core.protocol.mcpapps.height.HeightAdjuster
 /**
  * MCP Apps 渲染管理器
  *
