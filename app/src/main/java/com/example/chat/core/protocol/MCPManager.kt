@@ -118,11 +118,7 @@ class MCPManager @Inject constructor(
                 val transport = createTransport(server)
                 transports[serverId] = transport
 
-                val protocolVersion = when (server.transportType) {
-                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
-                    TransportType.HTTP_SSE -> "2024-11-05"
-                    TransportType.STDIO -> "2025-03-26"
-                }
+                val protocolVersion = server.protocolVersion
 
                 // For Legacy SSE: Start SSE stream FIRST to get endpoint
                 if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
@@ -790,11 +786,7 @@ class MCPManager @Inject constructor(
             try {
                 transport = createTransport(server)
 
-                val protocolVersion = when (server.transportType) {
-                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
-                    TransportType.HTTP_SSE -> "2024-11-05"
-                    TransportType.STDIO -> "2025-03-26"
-                }
+                val protocolVersion = server.protocolVersion
 
                 // For Legacy SSE: Start SSE stream FIRST
                 if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
@@ -839,11 +831,7 @@ class MCPManager @Inject constructor(
                 val transport = createTransport(server)
                 transports[serverId] = transport
 
-                val protocolVersion = when (server.transportType) {
-                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
-                    TransportType.HTTP_SSE -> "2024-11-05"
-                    TransportType.STDIO -> "2025-03-26"
-                }
+                val protocolVersion = server.protocolVersion
 
                 // For Legacy SSE: Start SSE stream FIRST to get endpoint
                 if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
@@ -1023,11 +1011,7 @@ class MCPManager @Inject constructor(
                     TransportType.STDIO -> return@withContext null
                 }
 
-                val protocolVersion = when (server.transportType) {
-                    TransportType.HTTP_STREAMABLE -> "2025-03-26"
-                    TransportType.HTTP_SSE -> "2024-11-05"
-                    TransportType.STDIO -> "2025-03-26"
-                }
+                val protocolVersion = server.protocolVersion
 
                 // 对于 Legacy SSE，需要先启动 SSE 流
                 if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
@@ -1058,11 +1042,7 @@ class MCPManager @Inject constructor(
         transport: MCPTransport,
         server: MCPServerConfig,
         uri: String,
-        protocolVersion: String = when (server.transportType) {
-            TransportType.HTTP_STREAMABLE -> "2025-03-26"
-            TransportType.HTTP_SSE -> "2024-11-05"
-            TransportType.STDIO -> "2025-03-26"
-        }
+        protocolVersion: String = server.protocolVersion
     ): UIResource? {
         return withContext(Dispatchers.IO) {
             try {

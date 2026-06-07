@@ -193,3 +193,14 @@ data class PromptsCapability(
 class LoggingCapability(
     // No specific fields for logging capability
 )
+
+/**
+ * 根据传输类型返回 MCP 协议版本号
+ * 消除 MCPManager 中 5 处重复的 when 表达式
+ */
+val MCPServerConfig.protocolVersion: String
+    get() = when (transportType) {
+        TransportType.HTTP_STREAMABLE -> "2025-03-26"
+        TransportType.HTTP_SSE -> "2024-11-05"
+        TransportType.STDIO -> "2025-03-26"
+    }
