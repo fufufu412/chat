@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 import androidx.core.net.toUri
 import com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback
 import com.example.chat.core.protocol.mcpapps.height.HeightAdjuster
+import com.example.chat.core.protocol.mcpapps.metrics.RenderMetricsCollector
 import com.example.chat.core.protocol.mcpapps.scroll.ScrollStateManager
 /**
  * MCP Apps 渲染管理器
@@ -57,50 +58,16 @@ class MCPAppsRenderer(
         private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
     }
 
-    // ============ P1: 渲染性能指标 ============
+    // ============ P1: 渲染性能指标（委托到 RenderMetricsCollector） ============
 
-    /**
-     * 渲染性能指标（对标 Web Vitals）
-     * 记录从 WebView 创建到首帧可见的各阶段耗时
-     */
-    data class RenderMetrics(
-        val webViewId: String,
-        val serverId: String,
-        val createStart: Long = 0,
-        val poolAcquireDone: Long = 0,
-        val htmlWrapDone: Long = 0,
-        val loadUrlStart: Long = 0,
-        val pageCommitVisible: Long = 0,
-        val jsRafReady: Long = 0,
-        val sdkInitialized: Long = 0,
-        val skeletonFaded: Long = 0
-    ) {
-        val poolAcquireMs: Long get() = if (poolAcquireDone > 0) poolAcquireDone - createStart else -1
-        val htmlWrapMs: Long get() = if (htmlWrapDone > 0 && poolAcquireDone > 0) htmlWrapDone - poolAcquireDone else -1
-        val loadToVisibleMs: Long get() = if (pageCommitVisible > 0 && loadUrlStart > 0) pageCommitVisible - loadUrlStart else -1
-        val jsRenderMs: Long get() = if (jsRafReady > 0 && pageCommitVisible > 0) jsRafReady - pageCommitVisible else -1
-        val totalRenderMs: Long get() = if (skeletonFaded > 0) skeletonFaded - createStart else -1
+    private val renderMetricsCollector = RenderMetricsCollector()
 
-        fun toMap(): Map<String, Any> = mapOf(
-            "pool_acquire_ms" to poolAcquireMs,
-            "html_wrap_ms" to htmlWrapMs,
-            "load_to_visible_ms" to loadToVisibleMs,
-            "js_render_ms" to jsRenderMs,
-            "total_render_ms" to totalRenderMs,
-            "server_id" to serverId
-        )
+    private fun recordMetric(webViewId: String, serverId: String, update: (RenderMetricsCollector.RenderMetrics) -> RenderMetricsCollector.RenderMetrics) {
+        renderMetricsCollector.record(webViewId, serverId, update)
     }
 
-    private val renderMetrics = ConcurrentHashMap<String, RenderMetrics>()
-
-    private fun recordMetric(webViewId: String, serverId: String, update: (RenderMetrics) -> RenderMetrics) {
-        renderMetrics.compute(webViewId) { _, existing ->
-            update(existing ?: RenderMetrics(webViewId = webViewId, serverId = serverId))
-        }
-    }
-
-    fun getMetrics(webViewId: String): RenderMetrics? = renderMetrics[webViewId]
-    fun getAllMetrics(): List<RenderMetrics> = renderMetrics.values.toList()
+    fun getMetrics(webViewId: String): RenderMetricsCollector.RenderMetrics? = renderMetricsCollector.get(webViewId)
+    fun getAllMetrics(): List<RenderMetricsCollector.RenderMetrics> = renderMetricsCollector.getAll()
 
     // ============ P1: 错误页面模板缓存 ============
 
@@ -1004,7 +971,7 @@ class MCPAppsRenderer(
         // 清理滚动状态
         scrollStateManager.clearFor(info.instanceId)
         // 清理渲染指标
-        renderMetrics.remove(info.id)
+        renderMetricsCollector.remove(info.id)
 
         try {
             info.webView.apply {
@@ -1448,7 +1415,7 @@ class MCPAppsRenderer(
         sentToolResults.clear()
 
         // 清理渲染指标
-        renderMetrics.clear()
+        renderMetricsCollector.clear()
 
         // 清理所有活跃的 WebView（已包含全屏 WebView）
         val toDestroy = _activeWebViews.value
