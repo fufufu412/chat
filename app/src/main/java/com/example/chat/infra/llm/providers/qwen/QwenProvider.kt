@@ -8,14 +8,19 @@ import com.example.chat.core.protocol.MultimodalAPIMessage
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.providers.OpenAICompatibleProvider
+import javax.inject.Inject
 
 /**
  * Qwen Provider (Alibaba Cloud / DashScope)
  * API: https://help.aliyun.com/zh/dashscope/
  * 兼容 OpenAI 格式，支持视觉模型（qwen-vl-plus、qwen-vl-max 等）
  */
-class QwenProvider(config: ModelConfig) : OpenAICompatibleProvider(config) {
+class QwenProvider @Inject constructor(
+    config: ModelConfig,
+    connector: DefaultLLMConnector
+) : OpenAICompatibleProvider(config, connector) {
 
     override val tag: String = "QwenProvider"
 

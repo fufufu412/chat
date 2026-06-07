@@ -35,7 +35,8 @@ class AIAgentItineraryGenerator @Inject constructor(
     private val itineraryParser: ItineraryParser,
     private val eventEngine: EventEngine,
     private val promptRuntime: PromptRuntime,
-    private val gson: Gson
+    private val gson: Gson,
+    private val llmProviderFactory: LLMProviderFactory
 ) {
     private val tag = "AIAgentItineraryGenerator"
 
@@ -213,7 +214,7 @@ class AIAgentItineraryGenerator @Inject constructor(
         val modelConfig = getModelConfig(role)
             ?: throw Exception("No model configured for role: ${role.name}")
 
-        val connector = LLMProviderFactory.create(
+        val connector = llmProviderFactory.create(
             modelConfig.provider,
             ModelConfig(
                 modelId = modelConfig.modelId,

@@ -104,10 +104,16 @@ class DynamicIslandNotifier(private val gson: Gson) {
                         "agent_results" to agentResults
                     )), isError)
                 } else {
+                    val agentResults = action.agents.mapIndexed { index, _ ->
+                        mapOf(
+                            "agent_id" to "agent_$index",
+                            "summary" to observation.take(100),
+                            "success" to false
+                        )
+                    }
                     callback.onToolResult("spawn_parallel", gson.toJson(mapOf(
                         "session_id" to sessionId,
-                        "summary" to observation.take(100),
-                        "success" to false
+                        "agent_results" to agentResults
                     )), true)
                 }
             }

@@ -6,18 +6,25 @@ import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.databinding.ActivityDeviceInfoBinding
 import com.example.chat.infra.cli.core.LocalToolCenter
+import com.example.chat.infra.llm.LLMProviderFactory
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class DeviceInfoActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDeviceInfoBinding
     private lateinit var toolCenter: LocalToolCenter
+
+    @Inject
+    lateinit var llmProviderFactory: LLMProviderFactory
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityDeviceInfoBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        toolCenter = LocalToolCenter.getInstance(this)
+        toolCenter = LocalToolCenter.getInstance(this, llmProviderFactory)
 
         setupToolbar()
         loadAppCount()

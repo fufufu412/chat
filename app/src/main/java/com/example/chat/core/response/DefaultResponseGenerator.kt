@@ -32,6 +32,9 @@ interface ResponseGenerator {
 
         /** 子 Agent 内部工具事件，携带 agent 身份，供灵动岛更新对应卡片的当前工具 */
         fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {}
+
+        /** 单个子 Agent 执行完成，供灵动岛实时更新对应卡片（无需等待所有并行 agent 结束） */
+        fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {}
     }
 
     suspend fun saveHttpLog(

@@ -13,6 +13,7 @@ import com.example.chat.infra.cli.core.cache.CacheStats
 import com.example.chat.infra.cli.core.cache.MethodCacheRegistry
 import com.example.chat.infra.cli.core.cache.MethodInfo
 import com.example.chat.infra.cli.core.registry.LocalToolRegistry
+import com.example.chat.infra.llm.LLMProviderFactory
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -46,7 +47,7 @@ sealed class ToolResult {
  * 4. 完整日志 - 记录异常堆栈便于调试
  * 5. 规范挂起函数 (suspend) 的反射桥接
  */
-open class ToolInvoker(context: Context) {
+open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory) {
 
     companion object {
         private const val TAG = "ToolInvoker"
@@ -64,7 +65,7 @@ open class ToolInvoker(context: Context) {
         )
     }
 
-    private val toolRegistry = LocalToolRegistry.getInstance(context)
+    private val toolRegistry = LocalToolRegistry.getInstance(context, llmProviderFactory)
     private val appContext: Context = context.applicationContext
 
     /**

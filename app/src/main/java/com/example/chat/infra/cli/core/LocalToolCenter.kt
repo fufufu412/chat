@@ -14,6 +14,7 @@ import com.example.chat.infra.cli.tools.NetworkTool
 import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
+import com.example.chat.infra.llm.LLMProviderFactory
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -22,10 +23,13 @@ import kotlin.coroutines.resume
  * 提供统一的工具访问入口
  * 支持危险操作的授权确认
  */
-class LocalToolCenter private constructor(private val context: Context) {
+class LocalToolCenter private constructor(
+    private val context: Context,
+    private val llmProviderFactory: LLMProviderFactory
+) {
 
-    private val registry = LocalToolRegistry.getInstance(context)
-    private val invoker = ToolInvoker(context)
+    private val registry = LocalToolRegistry.getInstance(context, llmProviderFactory)
+    private val invoker = ToolInvoker(context, llmProviderFactory)
 
     // 待处理授权请求
     private val _pendingAuthorizations = MutableLiveData<List<PendingAuthorization>>(emptyList())
@@ -54,9 +58,9 @@ class LocalToolCenter private constructor(private val context: Context) {
         @Volatile
         private var INSTANCE: LocalToolCenter? = null
 
-        fun getInstance(context: Context): LocalToolCenter {
+        fun getInstance(context: Context, llmProviderFactory: LLMProviderFactory): LocalToolCenter {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: LocalToolCenter(context.applicationContext).also { INSTANCE = it }
+                INSTANCE ?: LocalToolCenter(context.applicationContext, llmProviderFactory).also { INSTANCE = it }
             }
         }
     }

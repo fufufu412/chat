@@ -8,6 +8,7 @@ import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.google.gson.Gson
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 子代理续接管理 + Prompt 增强组件
@@ -18,16 +19,16 @@ import com.google.gson.Gson
  * - injectContinuationContext（注入前次失败记录）
  * - 续接步骤压缩（compressStepsForContinuation 等）
  * - 跨步骤结构化数据传递（占位符替换）
+ *
+ * 线程安全：三个缓存使用 ConcurrentHashMap，支持 BSP 分层并行场景下的并发访问。
  */
 class ContinuationManager(
     private val gson: Gson = Gson()
 ) {
 
-    private val stepsCache = mutableMapOf<String, List<ReActStep>>()
-    /** 成功的子代理结果缓存（含结构化 output），供下游步骤精确引用 */
-    private val resultCache = mutableMapOf<String, SubAgentResult>()
-    /** 按步骤 ID 缓存结果（用于跨步骤精确引用，如 {{step1.output.city}}） */
-    private val stepResultCache = mutableMapOf<String, SubAgentResult>()
+    private val stepsCache = ConcurrentHashMap<String, List<ReActStep>>()
+    private val resultCache = ConcurrentHashMap<String, SubAgentResult>()
+    private val stepResultCache = ConcurrentHashMap<String, SubAgentResult>()
 
     /**
      * Prompt 增强入口：注入上下文信息 + 前序步骤结果 + 续接信息

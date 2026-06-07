@@ -15,6 +15,7 @@ import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.HumanAssistTool
 import com.example.chat.infra.cli.tools.FileTool
 import com.example.chat.infra.cli.tools.ImageGenerateTool
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 
@@ -22,7 +23,10 @@ import com.example.chat.infra.storage.SecureStorage
  * Android工具注册中心
  * 管理所有工具类的实例
  */
-class LocalToolRegistry private constructor(private val context: Context) {
+class LocalToolRegistry private constructor(
+    private val context: Context,
+    private val llmProviderFactory: LLMProviderFactory
+) {
 
     private val tools = mutableMapOf<String, Any>()
 
@@ -34,9 +38,9 @@ class LocalToolRegistry private constructor(private val context: Context) {
         @Volatile
         private var INSTANCE: LocalToolRegistry? = null
 
-        fun getInstance(context: Context): LocalToolRegistry {
+        fun getInstance(context: Context, llmProviderFactory: LLMProviderFactory): LocalToolRegistry {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: LocalToolRegistry(context.applicationContext).also { INSTANCE = it }
+                INSTANCE ?: LocalToolRegistry(context.applicationContext, llmProviderFactory).also { INSTANCE = it }
             }
         }
     }
@@ -52,7 +56,7 @@ class LocalToolRegistry private constructor(private val context: Context) {
         register("ScheduleTool", ScheduleTool(context))
         register("NewsTool", NewsTool(context))
         register("ScreenshotTool", ScreenshotTool(context))
-        register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context)))
+        register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context), llmProviderFactory))
         register("LocationTool", LocationTool(context))
         register("ShellTool", ShellTool(context))
         register("AccessibilityTool", AccessibilityTool(context))

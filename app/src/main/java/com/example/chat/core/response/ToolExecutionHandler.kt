@@ -26,7 +26,8 @@ class ToolExecutionHandler @Inject constructor(
     private val gson: Gson,
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
-    private val mcpManager: com.example.chat.core.protocol.MCPManager
+    private val mcpManager: com.example.chat.core.protocol.MCPManager,
+    private val llmProviderFactory: LLMProviderFactory
 ) {
 
     /**
@@ -48,7 +49,7 @@ class ToolExecutionHandler @Inject constructor(
         }
 
         // Execute local tools
-        val androidToolCenter = LocalToolCenter.getInstance(context)
+        val androidToolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
         for (tc in localToolCalls) {
             toolExecutionCallback?.onToolStart(tc.name, tc.arguments)
 
@@ -146,7 +147,7 @@ class ToolExecutionHandler @Inject constructor(
                     modelId = currentModelId,
                     apiKey = apiKey
                 )
-                val connector = LLMProviderFactory.create(currentProvider, effectiveConfig)
+                val connector = llmProviderFactory.create(currentProvider, effectiveConfig)
 
                 // Convert initial tool results to ToolResult format
                 var toolResultsForLLM = toolResults.mapNotNull { tr ->
@@ -249,7 +250,7 @@ class ToolExecutionHandler @Inject constructor(
                     // Execute new tool calls
                     Log.d("ToolExecutionHandler", "LLM requested ${responseToolCalls.size} more tool(s)")
                     val executedTools = mutableListOf<ResponseToolCall>()
-                    val androidToolCenter = LocalToolCenter.getInstance(androidContext)
+                    val androidToolCenter = LocalToolCenter.getInstance(androidContext, llmProviderFactory)
 
                     for (tc in responseToolCalls) {
                         val isLocalTool = tc.function.name in LocalToolProvider.LOCAL_TOOL_NAMES

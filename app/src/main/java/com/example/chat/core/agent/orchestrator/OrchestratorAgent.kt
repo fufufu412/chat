@@ -9,6 +9,7 @@ import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.BaseAgent
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ExecutionPlan
+import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.gateway.GatewayResult
@@ -31,6 +32,8 @@ import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -195,105 +198,169 @@ class OrchestratorAgent @Inject constructor(
             }
 
             var globalStepIndex = 0
-            var planStepCursor = 0
 
-            while (planStepCursor < plan.steps.size && globalStepIndex < maxSteps) {
+            // 按 DAG 依赖分层：同层步骤可并行执行，层间屏障同步
+            var tiers = StepDAGScheduler.schedule(plan.steps)
+            Log.d(FLOW_TAG, "DAG 分层: ${tiers.size} 层")
+
+            var tierCursor = 0
+            tierLoop@ while (tierCursor < tiers.size && globalStepIndex < maxSteps) {
                 ensureActive()
-                globalStepIndex++
-                val stepStart = System.currentTimeMillis()
-                val plannedStep = plan.steps[planStepCursor]
-                val action = plannedStep.action
-                val stepId = "step${plannedStep.stepIndex}"  // 生成步骤 ID，用于跨步骤引用
+                val tier = tiers[tierCursor]
 
-                Log.d(FLOW_TAG, "step=$globalStepIndex planStep=${plannedStep.stepIndex} stepId=$stepId action=${action::class.simpleName} desc=${plannedStep.description.take(100)}")
+                // ── 终止步骤处理（Finish / AskUser）──
+                val terminalStep = tier.firstOrNull { it.isTerminal() }
+                if (terminalStep != null) {
+                    globalStepIndex++
+                    val stepStart = System.currentTimeMillis()
+                    val action = terminalStep.action
 
-                // Finish 步骤：直接结束
-                if (action is AgentAction.Finish) {
-                    val totalTokens = plannerTokens + executorTokens
-                    Log.i(FLOW_TAG, "══════ EXECUTOR END (finish) ══════ executorTokens=$executorTokens")
-                    Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
-                    // 批量规划下 finish.answer 由 Planner 盲写，无法包含子代理真实结果。
-                    // 若上一步是成功的子代理执行且有真实 observation，则优先采用真实结果。
-                    val lastStep = scratchpad.lastOrNull { it.observation != null }
-                    val finalAnswer = selectFinalAnswer(
-                        plannerAnswer = action.answer,
-                        isPlaceholder = isPlaceholderAnswer(action.answer),
-                        lastAction = lastStep?.action,
-                        lastObservation = lastStep?.observation
-                    )
-                    Log.d(FLOW_TAG, "step=$globalStepIndex plan.finish finalAnswer=${finalAnswer.take(160)}")
-                    val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
-                    steps.add(step)
-                    val output = AgentOutput(
-                        finalAnswer = ToolExecutor.stripEmojis(finalAnswer),
-                        toolCalls = allToolCalls,
-                        steps = steps,
-                        totalTokensUsed = plannerTokens + executorTokens,
-                        plannerTokensUsed = plannerTokens,
-                        executorTokensUsed = executorTokens
-                    )
-                    agentCallback?.onFinish(output)
-                    return@withContext output
+                    if (action is AgentAction.Finish) {
+                        val totalTokens = plannerTokens + executorTokens
+                        Log.i(FLOW_TAG, "══════ EXECUTOR END (finish) ══════ executorTokens=$executorTokens")
+                        Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
+                        val lastStep = scratchpad.lastOrNull { it.observation != null }
+                        val finalAnswer = selectFinalAnswer(
+                            plannerAnswer = action.answer,
+                            isPlaceholder = isPlaceholderAnswer(action.answer),
+                            lastAction = lastStep?.action,
+                            lastObservation = lastStep?.observation
+                        )
+                        Log.d(FLOW_TAG, "step=$globalStepIndex plan.finish finalAnswer=${finalAnswer.take(160)}")
+                        val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
+                        steps.add(step)
+                        val output = AgentOutput(
+                            finalAnswer = ToolExecutor.stripEmojis(finalAnswer),
+                            toolCalls = allToolCalls,
+                            steps = steps,
+                            totalTokensUsed = totalTokens,
+                            plannerTokensUsed = plannerTokens,
+                            executorTokensUsed = executorTokens
+                        )
+                        agentCallback?.onFinish(output)
+                        return@withContext output
+                    }
+
+                    if (action is AgentAction.AskUser) {
+                        val totalTokens = plannerTokens + executorTokens
+                        Log.i(FLOW_TAG, "══════ EXECUTOR END (ask_user) ══════ executorTokens=$executorTokens")
+                        Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
+                        Log.d(FLOW_TAG, "step=$globalStepIndex plan.ask_user question=${action.question.take(100)}")
+                        val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
+                        steps.add(step)
+                        val output = AgentOutput(
+                            finalAnswer = action.question,
+                            toolCalls = allToolCalls,
+                            steps = steps,
+                            totalTokensUsed = totalTokens,
+                            plannerTokensUsed = plannerTokens,
+                            executorTokensUsed = executorTokens
+                        )
+                        agentCallback?.onFinish(output)
+                        return@withContext output
+                    }
                 }
 
-                // AskUser 步骤：直接返回
-                if (action is AgentAction.AskUser) {
-                    val totalTokens = plannerTokens + executorTokens
-                    Log.i(FLOW_TAG, "══════ EXECUTOR END (ask_user) ══════ executorTokens=$executorTokens")
-                    Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=$executorTokens total=$totalTokens")
-                    Log.d(FLOW_TAG, "step=$globalStepIndex plan.ask_user question=${action.question.take(100)}")
-                    val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
-                    steps.add(step)
-                    val output = AgentOutput(
-                        finalAnswer = action.question,
-                        toolCalls = allToolCalls,
-                        steps = steps,
-                        totalTokensUsed = plannerTokens + executorTokens,
-                        plannerTokensUsed = plannerTokens,
-                        executorTokensUsed = executorTokens
-                    )
-                    agentCallback?.onFinish(output)
-                    return@withContext output
-                }
+                // ── 同层步骤并行执行 ──
+                Log.d(FLOW_TAG, "执行层 $tierCursor: ${tier.size} 个步骤 [${tier.map { it.stepIndex }}]")
 
-                // 执行当前步骤
-                agentCallback?.onActionStart(globalStepIndex, action)
-                notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
-
-                val execution = executor.execute(
-                    action = action,
-                    thought = plannedStep.description,
-                    confidence = plan.confidence,
-                    protocolVersion = executionProtocol.version,
-                    input = input,
-                    config = config,
-                    stepIndex = globalStepIndex,
-                    stepId = stepId,
-                    continuationManager = continuationManager,
-                    agentCallback = agentCallback,
-                    toolExecutionCallback = toolExecutionCallback,
-                    messageId = messageId
+                data class TierStepResult(
+                    val plannedStep: PlannedStep,
+                    val execution: OrchestratorExecutor.ExecutionResult,
+                    val stepIndex: Int,
+                    val stepStart: Long
                 )
 
-                executorTokens += execution.tokensUsed
-                allToolCalls.addAll(execution.toolCalls)
-                reviewer.recordExecutionOutcome(terminationChecker, execution)
-                Log.d(FLOW_TAG, "  executor.step=$globalStepIndex tokens=${execution.tokensUsed} (累计 executorTokens=$executorTokens) success=${execution.success}")
-                Log.d(FLOW_TAG, "  observation=${execution.observation.take(220)}")
+                val tierResults: List<TierStepResult> = if (tier.size == 1) {
+                    // 单步骤层：直接串行执行（避免不必要的协程开销）
+                    val plannedStep = tier.first()
+                    val myStepIndex = ++globalStepIndex
+                    val stepStart = System.currentTimeMillis()
+                    val action = plannedStep.action
+                    val stepId = "step${plannedStep.stepIndex}"
 
-                execution.gatewayResult?.let { gatewayResult ->
-                    notifier.onActionResult(action, input.sessionId, execution.observation, gatewayResult, toolExecutionCallback)
+                    Log.d(FLOW_TAG, "step=$myStepIndex planStep=${plannedStep.stepIndex} stepId=$stepId action=${action::class.simpleName}")
+                    agentCallback?.onActionStart(myStepIndex, action)
+                    notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
+
+                    val execution = executor.execute(
+                        action = action, thought = plannedStep.description,
+                        confidence = plan.confidence, protocolVersion = executionProtocol.version,
+                        input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
+                        continuationManager = continuationManager, agentCallback = agentCallback,
+                        toolExecutionCallback = toolExecutionCallback, messageId = messageId
+                    )
+                    listOf(TierStepResult(plannedStep, execution, myStepIndex, stepStart))
+                } else {
+                    // 多步骤层：并行执行
+                    val stepIndexBase = globalStepIndex
+                    coroutineScope {
+                        tier.mapIndexed { indexInTier, plannedStep ->
+                            val myStepIndex = stepIndexBase + indexInTier + 1
+                            async {
+                                val stepStart = System.currentTimeMillis()
+                                val action = plannedStep.action
+                                val stepId = "step${plannedStep.stepIndex}"
+
+                                Log.d(FLOW_TAG, "step=$myStepIndex planStep=${plannedStep.stepIndex} stepId=$stepId action=${action::class.simpleName} [并行]")
+                                agentCallback?.onActionStart(myStepIndex, action)
+                                notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
+
+                                val execution = executor.execute(
+                                    action = action, thought = plannedStep.description,
+                                    confidence = plan.confidence, protocolVersion = executionProtocol.version,
+                                    input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
+                                    continuationManager = continuationManager, agentCallback = agentCallback,
+                                    toolExecutionCallback = toolExecutionCallback, messageId = messageId
+                                )
+                                TierStepResult(plannedStep, execution, myStepIndex, stepStart)
+                            }
+                        }.map { it.await() }
+                    }.also { globalStepIndex = stepIndexBase + tier.size }
                 }
-                agentCallback?.onObservation(globalStepIndex, execution.observation)
 
-                val step = ReActStep(globalStepIndex, plannedStep.description, action, execution.observation, System.currentTimeMillis() - stepStart)
-                steps.add(step)
-                scratchpad.add(step)
+                // ── 屏障点：本层全部完成后，批量更新状态 ──
+                var tierHasFailure = false
+                var failedStepIndex = -1
+                var failureObservation = ""
 
-                // 增量更新状态签名
-                stateSignatures.add(FailureDetector.extractSignature(execution.observation))
+                for (result in tierResults) {
+                    val execution = result.execution
+                    val plannedStep = result.plannedStep
+                    val action = plannedStep.action
 
-                // FailureDetector: 检测异常模式（工具循环、状态循环、token溢出）
+                    executorTokens += execution.tokensUsed
+                    allToolCalls.addAll(execution.toolCalls)
+                    reviewer.recordExecutionOutcome(terminationChecker, execution)
+                    Log.d(FLOW_TAG, "  executor.step=${result.stepIndex} tokens=${execution.tokensUsed} (累计 executorTokens=$executorTokens) success=${execution.success}")
+                    Log.d(FLOW_TAG, "  observation=${execution.observation.take(220)}")
+
+                    execution.gatewayResult?.let { gatewayResult ->
+                        notifier.onActionResult(action, input.sessionId, execution.observation, gatewayResult, toolExecutionCallback)
+                    }
+                    agentCallback?.onObservation(result.stepIndex, execution.observation)
+
+                    val step = ReActStep(result.stepIndex, plannedStep.description, action, execution.observation, System.currentTimeMillis() - result.stepStart)
+                    steps.add(step)
+                    scratchpad.add(step)
+                    stateSignatures.add(FailureDetector.extractSignature(execution.observation))
+
+                    if (!execution.success && !tierHasFailure) {
+                        val isRealFailure = execution.gatewayResult?.let { gr ->
+                            (gr as? GatewayResult.Success)?.rawSubAgentResults?.any {
+                                it.termination == SubAgentTermination.STUCK ||
+                                it.termination == SubAgentTermination.FAILED
+                            } ?: true
+                        } ?: true
+                        if (isRealFailure) {
+                            tierHasFailure = true
+                            failedStepIndex = plan.steps.indexOf(plannedStep)
+                            failureObservation = execution.observation
+                        }
+                    }
+                }
+
+                // ── FailureDetector 检查 ──
                 val totalTokens = plannerTokens + executorTokens
                 val detectionResult = FailureDetector.detect(
                     steps = steps,
@@ -304,23 +371,19 @@ class OrchestratorAgent @Inject constructor(
 
                 if (detectionResult.detected) {
                     Log.w(FLOW_TAG, "FailureDetector 检测到异常: ${detectionResult.reason}")
-                    // 通过 HumanAssistManager 询问用户
                     val userResponse = HumanAssistManager.askUser(
                         sessionId = input.sessionId,
                         reason = detectionResult.reason ?: AskUserReason.LOOP_DETECTED,
                         question = detectionResult.message,
                         options = emptyList(),
-                        context = "当前步骤: ${action::class.simpleName}"
+                        context = "当前层: $tierCursor"
                     )
 
                     if (userResponse != null) {
-                        // Token 溢出确认后不再重复弹窗
                         if (detectionResult.reason == AskUserReason.TOKEN_OVERFLOW) {
                             tokenOverflowConfirmed = true
                             Log.i(FLOW_TAG, "Token 溢出后用户选择继续，不再重复询问")
                         }
-
-                        // 用户提供了反馈，触发 replan 让 Planner 根据用户建议重新规划
                         replanCount++
                         if (replanCount <= maxReplans) {
                             Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #$replanCount/$maxReplans ══════")
@@ -338,11 +401,11 @@ class OrchestratorAgent @Inject constructor(
                             plan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
                             plannerTokens += plan.tokensUsed
                             Log.i(FLOW_TAG, "══════ USER FEEDBACK REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
-                            planStepCursor = 0
-                            continue
+                            tiers = StepDAGScheduler.schedule(plan.steps)
+                            tierCursor = 0
+                            continue@tierLoop
                         }
                     } else {
-                        // 用户未响应或关闭弹窗，终止任务
                         Log.w(FLOW_TAG, "用户未响应 FailureDetector 提示，终止任务")
                         val output = AgentOutput(
                             finalAnswer = detectionResult.message,
@@ -357,41 +420,28 @@ class OrchestratorAgent @Inject constructor(
                     }
                 }
 
-                // 执行失败时：区分"卡住"和"需要更多步骤"
-                if (!execution.success && replanCount < maxReplans) {
-                    // NEEDS_MORE_STEPS 不算失败，不 replan
-                    val isRealFailure = execution.gatewayResult?.let { gr ->
-                        (gr as? GatewayResult.Success)?.rawSubAgentResults?.any {
-                            it.termination == SubAgentTermination.STUCK ||
-                            it.termination == SubAgentTermination.FAILED
-                        } ?: true
-                    } ?: true
-
-                    if (isRealFailure) {
-                        replanCount++
-                        Log.w(FLOW_TAG, "══════ REPLAN #$replanCount/$maxReplans ══════")
-
-                        // 构建 replan 上下文：注入上一版计划和失败原因
-                        val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
-                        val replanInput = input.copy(
-                            userMessage = buildReplanPrompt(
-                                originalMessage = input.userMessage,
-                                failedPlan = plan,
-                                failedStepIndex = planStepCursor,
-                                failureReason = execution.observation
-                            )
+                // ── 失败时 replan ──
+                if (tierHasFailure && replanCount < maxReplans) {
+                    replanCount++
+                    Log.w(FLOW_TAG, "══════ REPLAN #$replanCount/$maxReplans ══════")
+                    val replanContext = contextCompressor.compress(scratchpad, config.contextCharBudget)
+                    val replanInput = input.copy(
+                        userMessage = buildReplanPrompt(
+                            originalMessage = input.userMessage,
+                            failedPlan = plan,
+                            failedStepIndex = failedStepIndex.coerceAtLeast(0),
+                            failureReason = failureObservation
                         )
-
-                        plan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
-                        plannerTokens += plan.tokensUsed
-                        Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
-                        planStepCursor = 0
-                        continue
-                    }
-                    // else: NEEDS_MORE_STEPS，正常推进
+                    )
+                    plan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
+                    plannerTokens += plan.tokensUsed
+                    Log.i(FLOW_TAG, "══════ REPLAN END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}")
+                    tiers = StepDAGScheduler.schedule(plan.steps)
+                    tierCursor = 0
+                    continue@tierLoop
                 }
 
-                planStepCursor++
+                tierCursor++
             }
 
             // 所有步骤执行完毕但没有 Finish 步骤

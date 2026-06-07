@@ -1,8 +1,11 @@
 package com.example.chat.core.error
 
 import android.util.Log
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class RetryExecutor(
+@Singleton
+class RetryExecutor @Inject constructor(
     private val classifier: ErrorClassifier,
     private val policy: RetryPolicy
 ) {

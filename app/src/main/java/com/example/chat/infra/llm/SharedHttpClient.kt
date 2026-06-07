@@ -12,19 +12,19 @@ object SharedHttpClient {
      * 共享 OkHttpClient 实例
      *
      * 超时配置原则：
-     * - callTimeout: 整体调用超时（包含连接、请求、响应），应略大于业务层超时
-     * - 业务层 withTimeout 通常为 30s，这里设为 60s 作为安全边界
-     * - 这样当业务层超时取消时，OkHttp 也能自动清理超时连接
+     * - callTimeout: 整体调用超时，略小于协程级 SubAgent 超时（180s）以便 OkHttp 先行清理
+     * - readTimeout: LLM 处理大上下文（如 webSearch 结果）可能需要较长时间
+     * - 协程取消时 OkHttp call 会被同步取消（见 DefaultLLMConnector）
      */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(connectionPool)
-            // 整体调用超时（包含所有阶段）- 略大于业务层 30s 超时
-            .callTimeout(60, TimeUnit.SECONDS)
+            // 整体调用超时（包含所有阶段）- 略小于协程级 180s 超时
+            .callTimeout(150, TimeUnit.SECONDS)
             // 连接超时
             .connectTimeout(30, TimeUnit.SECONDS)
-            // 读取超时（单个读取操作）
-            .readTimeout(60, TimeUnit.SECONDS)
+            // 读取超时 - LLM 大上下文场景需要充足时间
+            .readTimeout(120, TimeUnit.SECONDS)
             // 写入超时
             .writeTimeout(30, TimeUnit.SECONDS)
             // 失败时重试

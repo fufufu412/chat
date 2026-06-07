@@ -75,7 +75,8 @@ class FloatingChatManager @Inject constructor(
     private val mcpManager: MCPManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 ) {
     companion object {
         private const val TAG = "FloatingChatManager"
@@ -125,7 +126,7 @@ class FloatingChatManager @Inject constructor(
      * 设置设备控制授权回调
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = LocalToolCenter.getInstance(appContext)
+        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             // 检查本地工具是否开启
             if (!preferencesStorage.localToolEnabled) {

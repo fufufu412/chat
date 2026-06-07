@@ -50,10 +50,19 @@ Generate a complete multi-step plan that breaks down the user request into seque
    - `action_type`: finish / spawn_agent / spawn_parallel / ask_user
    - `description`: What this step accomplishes
    - `expected_outcome`: What result this step should produce
+   - `depends_on`: (可选) 整数数组，声明本步骤依赖哪些前置步骤（填入它们的 step_index）。Executor 会按依赖关系自动并行：无依赖的步骤同时执行，有依赖的步骤等待上游完成后再执行
 3. **Optimize the plan**: 
    - Merge steps that can be handled by one capability
-   - Use `spawn_parallel` for independent tasks
+   - Use `spawn_parallel` for independent sub-tasks that logically belong together
+   - **声明步骤间依赖以启用自动并行**：Executor 会分析所有步骤的 `depends_on`，将互不依赖的步骤放入同一层并行执行。只依赖已声明步骤的需要等待——这比把不相关任务强塞进一个 spawn_parallel 更灵活、更高效
    - Keep the total step count reasonable (typically 3-8 steps)
+4. **示例**——用户要同时查天气和新闻：
+   ```
+   step_index=1, action_type=spawn_agent, skill_id=weather, depends_on=[]
+   step_index=2, action_type=spawn_agent, skill_id=news, depends_on=[]
+   step_index=3, action_type=finish, depends_on=[1,2]
+   ```
+   step1 和 step2 无依赖，Executor 会自动并行执行；step3 必须等两者都完成。
 
 ## Action Types
 - `finish`: Only as the final step when all work is done and the answer is ready

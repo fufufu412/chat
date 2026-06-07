@@ -72,20 +72,23 @@ class DataflowDAGExecutor(
             agent.id?.let { idToIndex[it] = index }
         }
 
-        // 2. 环检测（Kahn 算法）
+        // 2. 环检测 + 打破环边（保留有效依赖）
         val hasCycle = detectCycle(agents, idToIndex)
-        if (hasCycle) {
-            Log.w(TAG, "DAG 检测到循环依赖，将强制执行所有节点（忽略依赖关系）")
-            // 降级到纯并行执行
-            return executeFallback(
-                agents, sessionId, maxStepsPerAgent, timeoutMs,
-                parentStepIndex, callback, toolExecutionCallback, enrichPrompt
-            )
+        val sanitizedAgents = if (hasCycle) {
+            Log.w(TAG, "DAG 检测到循环依赖，打破环边保留有效依赖")
+            breakCycleEdges(agents, idToIndex)
+        } else {
+            agents
+        }
+
+        val sanitizedIdToIndex = mutableMapOf<String, Int>()
+        sanitizedAgents.forEachIndexed { index, agent ->
+            agent.id?.let { sanitizedIdToIndex[it] = index }
         }
 
         // 3. 数据流执行
         return executeDataflow(
-            agents, idToIndex, sessionId, maxStepsPerAgent, timeoutMs,
+            sanitizedAgents, sanitizedIdToIndex, sessionId, maxStepsPerAgent, timeoutMs,
             parentStepIndex, callback, toolExecutionCallback, enrichPrompt
         )
     }
@@ -334,35 +337,68 @@ class DataflowDAGExecutor(
     }
 
     /**
-     * 降级执行：检测到环时，忽略依赖关系，纯并行执行
+     * 迭代贪心打破环边：每轮 Kahn 后找环内入度最高节点，移除一条环内依赖，直到无环。
+     *
+     * 保留所有非环依赖关系，仅移除构成循环的最少边数。
      */
-    private suspend fun executeFallback(
+    private fun breakCycleEdges(
         agents: List<AgentSpec>,
-        sessionId: String,
-        maxStepsPerAgent: Int,
-        timeoutMs: Long,
-        parentStepIndex: Int,
-        callback: AgentCallback?,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
-        enrichPrompt: (suspend (String) -> String)?
-    ): List<SubAgentResult> {
-        Log.w(TAG, "降级到纯并行执行（忽略依赖关系）")
-        val tasks = agents.map { agent ->
-            val prompt = if (enrichPrompt != null) {
-                enrichPrompt(agent.prompt)
-            } else {
-                agent.prompt
+        idToIndex: Map<String, Int>
+    ): List<AgentSpec> {
+        val mutableDeps = agents.map { it.dependsOn.toMutableList() }
+
+        for (iteration in 0 until agents.size) {
+            val inDegree = IntArray(agents.size)
+            val dependents = Array(agents.size) { mutableListOf<Int>() }
+            agents.forEachIndexed { index, _ ->
+                for (depId in mutableDeps[index]) {
+                    val depIndex = idToIndex[depId]
+                    if (depIndex != null) {
+                        inDegree[index]++
+                        dependents[depIndex].add(index)
+                    }
+                }
             }
-            SubAgentTask(
-                prompt = prompt,
-                maxSteps = SpawnAgentHandler.resolveMaxSteps(agent.skillId, maxStepsPerAgent),
-                timeoutMs = timeoutMs,
-                skillId = agent.skillId,
-                sessionId = sessionId,
-                contextBudget = config.subAgentContextWindowBudget,
-                maxOutputTokens = config.subAgentMaxOutputTokens
-            )
+
+            val queue = ArrayDeque<Int>()
+            for (i in agents.indices) {
+                if (inDegree[i] == 0) queue.add(i)
+            }
+            val processedSet = mutableSetOf<Int>()
+            while (queue.isNotEmpty()) {
+                val node = queue.removeFirst()
+                processedSet.add(node)
+                for (dep in dependents[node]) {
+                    inDegree[dep]--
+                    if (inDegree[dep] == 0) queue.add(dep)
+                }
+            }
+
+            if (processedSet.size == agents.size) {
+                if (iteration > 0) Log.i(TAG, "环已打破，共移除 $iteration 条边")
+                break
+            }
+
+            val remainingIndices = agents.indices.filter { it !in processedSet }.toSet()
+
+            val targetIndex = remainingIndices.maxByOrNull { idx ->
+                mutableDeps[idx].count { depId -> idToIndex[depId] in remainingIndices }
+            } ?: break
+
+            val cycleEdge = mutableDeps[targetIndex].firstOrNull { depId ->
+                idToIndex[depId] in remainingIndices
+            } ?: break
+
+            Log.w(TAG, "打破环边: '${agents[targetIndex].id}' 不再依赖 '$cycleEdge'")
+            mutableDeps[targetIndex].remove(cycleEdge)
         }
-        return spawner.spawnParallel(tasks, parentStepIndex, callback, toolExecutionCallback)
+
+        return agents.mapIndexed { index, agent ->
+            if (mutableDeps[index] != agent.dependsOn) {
+                agent.copy(dependsOn = mutableDeps[index])
+            } else {
+                agent
+            }
+        }
     }
 }

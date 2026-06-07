@@ -63,22 +63,22 @@ object MarkdownRenderer {
      */
     fun setMarkdown(textView: TextView, raw: String) {
         try {
+            val markwon = forContext(textView.context)
             val cacheKey = raw.hashCode()
             val cached = cache.get(cacheKey)
             if (cached != null) {
-                textView.setText(cached, TextView.BufferType.SPANNABLE)
+                // 必须走 setParsedMarkdown 而非 setText：TablePlugin.afterSetText()
+                // 依赖此调用在 TextView 布局后重新测量表格列宽，否则表格文字重叠
+                markwon.setParsedMarkdown(textView, cached)
                 return
             }
-            val markwon = forContext(textView.context)
             val prepared = MarkdownPreprocessor.preprocess(raw)
             val spanned = markwon.toMarkdown(prepared)
-            // Markwon 4.x 的 toMarkdown 返回 Spanned; 不可变快照, 可安全共享
             if (spanned is Spanned) {
                 cache.put(cacheKey, spanned)
             }
-            textView.setText(spanned, TextView.BufferType.SPANNABLE)
+            markwon.setParsedMarkdown(textView, spanned)
         } catch (t: Throwable) {
-            // 兜底渲染:把原文塞回去,不让坏 LaTeX / 坏 md 毁掉整条消息
             Log.w(TAG, "Markdown render failed, fallback to raw text", t)
             textView.text = raw
         }

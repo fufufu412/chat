@@ -31,7 +31,8 @@ class LLMCaller @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage,
     private val interceptorChain: LLMCallInterceptorChain,
-    private val gson: Gson
+    private val gson: Gson,
+    private val llmProviderFactory: LLMProviderFactory
 ) {
     companion object {
         private const val TAG = "LLMCaller"
@@ -74,7 +75,7 @@ class LLMCaller @Inject constructor(
             if (cachedConnectorKey != null && cachedConnectorKey != key) {
                 SharedHttpClient.evictAll()
             }
-            val connector = LLMProviderFactory.create(provider, modelConfig)
+            val connector = llmProviderFactory.create(provider, modelConfig)
             cachedConnector = connector
             cachedConnectorKey = key
             return connector

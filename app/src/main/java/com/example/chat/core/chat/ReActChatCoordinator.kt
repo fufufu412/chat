@@ -67,7 +67,7 @@ class ReActChatCoordinator @Inject constructor(
     private val gson = Gson()
 
     /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
-    private val emittedMcpAppTools = mutableSetOf<String>()
+    private val emittedMcpAppTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun processUserMessage(
         text: String,
@@ -296,6 +296,10 @@ class ReActChatCoordinator @Inject constructor(
 
                 override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
                     original.onSubAgentToolEvent(sessionId, agentId, toolName, isResult, isError)
+                }
+
+                override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
+                    original.onSubAgentComplete(sessionId, agentId, success, summary)
                 }
             }
         }

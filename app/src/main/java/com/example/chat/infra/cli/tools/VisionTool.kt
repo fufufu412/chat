@@ -23,7 +23,8 @@ import java.io.File
 class VisionTool(
     private val context: Context,
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val llmProviderFactory: LLMProviderFactory
 ) {
 
     companion object {
@@ -131,7 +132,7 @@ class VisionTool(
         }
 
         val modelConfig = ModelConfig.create(provider, modelId, apiKey, baseUrl)
-        val connector = LLMProviderFactory.create(provider, modelConfig)
+        val connector = llmProviderFactory.create(provider, modelConfig)
 
         // 通过 LLMConnector 抽象层调用
         val result = connector.completeWithImage(imageBase64, question ?: "", modelConfig.modelId)

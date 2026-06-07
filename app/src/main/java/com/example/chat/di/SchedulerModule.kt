@@ -1,19 +1,13 @@
 package com.example.chat.di
 
 import android.content.Context
-import com.example.chat.core.prompt.PromptRuntime
-import com.example.chat.core.role.RoleManager
-import com.example.chat.infra.scheduler.data.ItineraryDao
 import com.example.chat.infra.scheduler.engine.EventBus
 import com.example.chat.infra.scheduler.engine.TriggerDispatcher
 import com.example.chat.infra.scheduler.executor.PhotoPromptBuilder
 import com.example.chat.infra.scheduler.parser.IcsParser
-import com.example.chat.infra.scheduler.parser.ItineraryParser
 import com.example.chat.infra.scheduler.parser.ScheduleValidator
 import com.example.chat.infra.scheduler.trigger.LocationTriggerHandler
 import com.example.chat.infra.scheduler.trigger.TimeTriggerHandler
-import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import dagger.Module
 import dagger.Provides
@@ -41,17 +35,8 @@ object SchedulerModule {
         return ScheduleValidator(gson)
     }
 
-    @Provides
-    @Singleton
-    fun provideItineraryParser(
-        secureStorage: SecureStorage,
-        scheduleValidator: ScheduleValidator,
-        roleManager: RoleManager,
-        preferencesStorage: PreferencesStorage,
-        gson: Gson
-    ): ItineraryParser {
-        return ItineraryParser(secureStorage, scheduleValidator, roleManager, preferencesStorage, gson)
-    }
+    // ItineraryParser 现在使用 @Inject 构造函数注入
+    // Hilt 会自动处理依赖注入
 
     @Provides
     @Singleton

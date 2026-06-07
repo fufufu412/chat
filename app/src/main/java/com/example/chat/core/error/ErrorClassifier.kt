@@ -4,13 +4,16 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * 错误分类器 — Throwable + ErrorContext → AgentError | MediaError
  *
  * 纯函数，无状态，可测试。
  */
-class ErrorClassifier {
+@Singleton
+class ErrorClassifier @Inject constructor() {
 
     /**
      * 将原始异常分类为结构化错误。

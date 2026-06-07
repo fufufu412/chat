@@ -81,7 +81,8 @@ class FloatingAIPanelManager @Inject constructor(
     private val mcpManager: MCPManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 ) {
     companion object {
         private const val TAG = "FloatingAIPanel"
@@ -624,7 +625,7 @@ class FloatingAIPanelManager @Inject constructor(
      * 设置本地工具中心授权回调
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = LocalToolCenter.getInstance(appContext)
+        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             if (!preferencesStorage.localToolEnabled) {
                 android.widget.Toast.makeText(

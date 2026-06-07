@@ -15,6 +15,7 @@ import com.example.chat.R
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.ToolResult
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig
@@ -36,8 +37,11 @@ class FitnessAccountChatActivity : FragmentActivity() {
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
 
+    @Inject
+    lateinit var llmProviderFactory: LLMProviderFactory
+
     // LocalToolCenter 实例
-    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this) }
+    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this, llmProviderFactory) }
 
     // UI 状态
     private var fitnessData by mutableStateOf<FitnessData?>(null)

@@ -44,6 +44,6 @@
     ]
   },
   "enabledMcpjsonServers": [
-    "git"
+    "git","codegraph"
   ]
 }

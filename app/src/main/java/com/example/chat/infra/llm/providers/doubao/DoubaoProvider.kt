@@ -13,6 +13,7 @@ import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.protocol.Usage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.SharedHttpClient
 import com.example.chat.infra.llm.ToolResult
@@ -23,12 +24,16 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import javax.inject.Inject
 
 /**
  * Doubao Provider (ByteDance Volcano Engine / Ark)
  * API: https://www.volcengine.com/docs/82379/1263482
  */
-class DoubaoProvider(config: ModelConfig)  : OpenAICompatibleProvider(config) {
+class DoubaoProvider @Inject constructor(
+    config: ModelConfig,
+    connector: DefaultLLMConnector
+)  : OpenAICompatibleProvider(config, connector) {
 
     override val tag = "DoubaoProvider"
 

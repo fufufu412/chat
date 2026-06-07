@@ -28,7 +28,8 @@ class ItineraryParser @Inject constructor(
     internal val scheduleValidator: ScheduleValidator,
     private val roleManager: RoleManager,
     private val preferencesStorage: PreferencesStorage,
-    private val gson: Gson
+    private val gson: Gson,
+    private val llmProviderFactory: LLMProviderFactory
 ) {
     private val tag = "ItineraryParser"
 
@@ -123,7 +124,7 @@ $rawText
             ?: throw Exception("No model configured")
 
         // 使用 LLMProviderFactory 创建对应 Provider 的 Connector
-        val connector = LLMProviderFactory.create(
+        val connector = llmProviderFactory.create(
             modelConfig.provider,
             ModelConfig(
                 modelId = modelConfig.modelId,

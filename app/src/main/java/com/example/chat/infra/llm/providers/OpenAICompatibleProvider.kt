@@ -5,7 +5,6 @@ import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
-import com.google.gson.Gson
 
 /**
  * OpenAI 兼容 API 的抽象基类
@@ -13,7 +12,8 @@ import com.google.gson.Gson
  * 未来各 Provider 差异化时，只需 override 对应方法即可
  */
 abstract class OpenAICompatibleProvider(
-    protected val config: ModelConfig
+    protected val config: ModelConfig,
+    protected val connector: DefaultLLMConnector
 ) : LLMConnector {
 
     protected open val tag: String = "OpenAIProvider"
@@ -22,8 +22,6 @@ abstract class OpenAICompatibleProvider(
 
     protected val baseUrl: String
         get() = config.baseUrl.trimEnd('/') + endpointPath
-
-    protected val connector = DefaultLLMConnector(Gson())
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         android.util.Log.d(tag, "complete: provider=${config.provider}, model=${config.modelId}, url=$baseUrl")

@@ -244,6 +244,13 @@ class FloatingLiveIslandManager @Inject constructor(
             }
             // 单任务：spawn_agent / ask_user / 普通工具
             else -> {
+                // spawn_parallel 不应走此分支（应由前两个分支处理）；
+                // 若仍落到这里（如旧版数据），跳过以免创建多余的 "并行执行任务" 卡片
+                if (toolName == "spawn_parallel") {
+                    Log.w(TAG, "spawn_parallel fell through to else branch, skipping (isResult=$isResult)")
+                    updateTaskContainer()
+                    return
+                }
                 val agentId = data.optString("agent_id").takeIf { it.isNotEmpty() } ?: toolName
                 val taskId = TaskStateManager.TaskId(sessionId, agentId)
                 val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
@@ -288,6 +295,30 @@ class FloatingLiveIslandManager @Inject constructor(
             "found=${existing?.javaClass?.simpleName ?: "null"} | cards=[$allKeys]")
         if (existing is TaskStateManager.TaskState.Loading) {
             taskStateManager.updateTask(existing.copy(toolName = toolName))
+            updateTaskContainer()
+        }
+    }
+
+    /**
+     * 单个子 Agent 完成时实时更新对应卡片（无需等待所有并行 agent 结束）
+     */
+    fun completeSubAgent(sessionId: String, agentId: String, success: Boolean, summary: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { completeSubAgent(sessionId, agentId, success, summary) }
+            return
+        }
+        val taskId = TaskStateManager.TaskId(sessionId, agentId)
+        val existing = findTask(taskId)
+        Log.d(TAG, "[DIAG] completeSubAgent in=${sessionId.take(8)}/$agentId success=$success " +
+            "found=${existing?.javaClass?.simpleName ?: "null"}")
+        if (existing is TaskStateManager.TaskState.Loading) {
+            val displaySummary = summary.takeIf { it.isNotEmpty() } ?: if (success) "完成" else "失败"
+            val state = if (success) {
+                TaskStateManager.TaskState.Success(taskId, existing.skillId, existing.promptPreview, displaySummary)
+            } else {
+                TaskStateManager.TaskState.Error(taskId, existing.skillId, existing.promptPreview, displaySummary)
+            }
+            taskStateManager.updateTask(state)
             updateTaskContainer()
         }
     }

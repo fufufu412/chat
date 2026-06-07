@@ -13,7 +13,7 @@ data class AgentConfig(
     /** SubAgent 上下文窗口 Token 预算（消息历史累积上限，达到后触发压缩） */
     val subAgentContextWindowBudget: Int = 100_000,
     /** SubAgent 单次 LLM 调用最大输出 Token */
-    val subAgentMaxOutputTokens: Int = 4096,
+    val subAgentMaxOutputTokens: Int = 10000,
     /** DAG 执行器最大并发数（同时运行的 SubAgent 数量上限，避免资源耗尽） */
     val dagMaxConcurrency: Int = 5,
     /** 是否启用数据流 DAG 执行器（true=DataflowDAGExecutor, false=旧版 DAGExecutor） */

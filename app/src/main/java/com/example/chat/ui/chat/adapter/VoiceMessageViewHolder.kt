@@ -31,6 +31,10 @@ class VoiceMessageViewHolder(
         // 当前显示文本覆盖层的 ViewHolder 引用
         private var currentTextOverlayHolder: VoiceMessageViewHolder? = null
 
+        // LOADING 状态最大等待时长（10 分钟）—— 超过则自动停止计时器
+        // 防止 TTS 失败/未配置等异常路径下消息永久停留在 LOADING
+        private const val MAX_LOADING_DURATION_MS = 10L * 60L * 1000L
+
         /**
          * 关闭当前显示的文本覆盖层
          */
@@ -194,9 +198,18 @@ class VoiceMessageViewHolder(
         timerJob = scope.launch {
             Log.d("VoiceMessageViewHolder", "timerJob started")
             var waveIndex = 0
+            val maxElapsedMs = MAX_LOADING_DURATION_MS
             while (true) {
+                val elapsedMs = System.currentTimeMillis() - startTimestamp
+                // 防御：若消息因 TTS 失败/未配置等原因卡在 LOADING 状态，
+                // 超过最大等待时间后停止计时器，避免声波动画与秒表永远运行
+                if (elapsedMs > maxElapsedMs) {
+                    Log.w("VoiceMessageViewHolder", "timerJob exceeded max duration, stopping")
+                    stopTimerAndAnimation()
+                    return@launch
+                }
                 // 更新计时器
-                val elapsedSeconds = ((System.currentTimeMillis() - startTimestamp) / 1000).toInt()
+                val elapsedSeconds = (elapsedMs / 1000).toInt()
                 binding.textDuration.text = formatDuration(elapsedSeconds)
 
                 // 更新声波动画（三个声波依次闪烁）
