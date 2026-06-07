@@ -538,15 +538,17 @@ class MCPManager @Inject constructor(
                 Log.d(TAG, "invokeTool[$toolName] HTTP status=${response.status}")
 
                 // 流式阈值：超过 1MB 使用流式处理，避免 OOM
+                // 注意：contentLength == -1（未知大小，如 SSE）不走流式路径，
+                // 因为 SSE 响应通常不大，走流式会白创建临时文件 + 双重 IO
                 val streamingThreshold = 1 * 1024 * 1024L  // 1MB
                 val contentLength = response.headers["Content-Length"]?.toLongOrNull() ?: -1L
 
-                val body = if (contentLength > streamingThreshold || contentLength == -1L) {
-                    // 大响应或未知大小：流式读取到临时文件
-                    Log.d(TAG, "Large response detected, using streaming read for tool=$toolName")
+                val body = if (contentLength > streamingThreshold) {
+                    // 明确的大响应：流式读取到临时文件
+                    Log.d(TAG, "Large response detected (${contentLength}bytes), using streaming read for tool=$toolName")
                     readBodyWithStreaming(response, streamingThreshold)
                 } else {
-                    // 小响应：直接读取
+                    // 小响应或未知大小：直接读取
                     response.bodyAsText()
                 }
 
@@ -651,10 +653,15 @@ class MCPManager @Inject constructor(
                     }
                 }
 
-                Log.d(TAG, "Streamed response to temp file: ${tempFile.length() / 1024}KB")
+                val fileSize = tempFile.length()
+                Log.d(TAG, "Streamed response to temp file: ${fileSize / 1024}KB")
 
-                // 从文件读取（仍然需要完整字符串用于 JSON 解析）
-                // 但此时内存是逐步分配的，不会一次性分配巨大数组
+                // 安全检查：超过 10MB 拒绝全量读入内存（readText 会分配 ~2x 的 String）
+                if (fileSize > 10 * 1024 * 1024) {
+                    throw IllegalStateException("Response too large (${fileSize / 1024 / 1024}MB) to parse as JSON")
+                }
+
+                // 从文件读取完整内容用于 JSON 解析
                 tempFile.readText()
             } finally {
                 // 清理临时文件
