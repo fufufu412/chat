@@ -703,7 +703,7 @@ class MCPAppsRenderer(
         // P0 优化：传入 cacheKey 启用包装后 HTML 缓存，避免重复 Jsoup 解析
         val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}" else null
         val wrappedHtml = withContext(Dispatchers.Default) {
-            MCPAppsConfig.wrapHTMLContent(htmlContent, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
+            MCPAppsConfig.wrapHTMLContent(htmlContent, context, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
         }
         val baseUrl = if (instanceId != null) MCPAppsConfig.originForInstance(instanceId) else "https://mcp-apps.local/"
 
