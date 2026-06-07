@@ -1,4 +1,4 @@
-package com.example.chat.core.protocol.mcpapps
+package com.example.chat.core.protocol.mcpapps.config
 
 import android.content.Context
 import android.util.Log

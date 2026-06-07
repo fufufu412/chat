@@ -1,4 +1,4 @@
-package com.example.chat.core.protocol.mcpapps
+package com.example.chat.core.protocol.mcpapps.config
 
 import android.view.View
 import android.webkit.WebSettings

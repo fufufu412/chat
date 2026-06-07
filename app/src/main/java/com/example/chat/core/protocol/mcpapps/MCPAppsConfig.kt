@@ -2,6 +2,12 @@ package com.example.chat.core.protocol.mcpapps
 
 import android.content.Context
 import android.webkit.WebView
+import com.example.chat.core.protocol.mcpapps.config.CSSGenerator
+import com.example.chat.core.protocol.mcpapps.config.CSPolicy
+import com.example.chat.core.protocol.mcpapps.config.HTMLPackager
+import com.example.chat.core.protocol.mcpapps.config.HostContext
+import com.example.chat.core.protocol.mcpapps.config.RuntimeScriptProvider
+import com.example.chat.core.protocol.mcpapps.config.WebViewConfigurator
 
 /**
  * MCP Apps 配置门面

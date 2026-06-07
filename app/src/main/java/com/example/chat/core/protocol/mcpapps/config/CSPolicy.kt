@@ -1,4 +1,4 @@
-package com.example.chat.core.protocol.mcpapps
+package com.example.chat.core.protocol.mcpapps.config
 
 /**
  * Content Security Policy 内容生成

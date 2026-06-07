@@ -1,4 +1,4 @@
-package com.example.chat.core.protocol.mcpapps
+package com.example.chat.core.protocol.mcpapps.config
 
 /**
  * CSS 变量与基础样式生成
