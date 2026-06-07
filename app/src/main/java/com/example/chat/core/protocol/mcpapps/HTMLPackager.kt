@@ -5,6 +5,7 @@ import android.util.Log
 import android.util.LruCache
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.safety.Safelist
 
 /**
  * HTML 包装器
@@ -33,6 +34,21 @@ object HTMLPackager {
     )
 
     private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
+
+    /**
+     * HTML 净化白名单
+     *
+     * 允许大多数 HTML 元素和属性（结构、格式、链接、图片、列表、表格），
+     * 但阻止：
+     * - <script> 标签（宿主已注入 runtime 脚本，MCP 应用不应自行执行脚本）
+     * - on* 事件处理器（onclick、onerror 等 XSS 常见入口）
+     * - javascript: URL
+     *
+     * 与 CSP 配合形成双重防护：CSP 限制内联脚本，Safelist 直接移除脚本标签。
+     */
+    private val htmlSafelist: Safelist = Safelist.relaxed()
+        .removeTags("script", "iframe", "object", "embed", "form")
+        .removeAttributes("on*")
 
     /**
      * 使用 Jsoup 安全地包装 HTML 内容
@@ -69,9 +85,18 @@ object HTMLPackager {
             }
         }
 
+        // 净化 HTML 输入：移除 <script> 标签和 on* 事件处理器，防止 XSS
+        // 双重防护：CSP 限制内联脚本，Safelist 直接移除脚本标签
+        val safeHtml = try {
+            Jsoup.clean(html, baseUrl, htmlSafelist)
+        } catch (e: Exception) {
+            Log.e(TAG, "HTML cleaning failed, using empty HTML", e)
+            ""
+        }
+
         // 使用 Jsoup 解析 HTML
         val doc: Document = try {
-            Jsoup.parse(html, baseUrl)
+            Jsoup.parse(safeHtml, baseUrl)
         } catch (e: Exception) {
             // 解析失败，创建空文档
             Jsoup.parse("", baseUrl)

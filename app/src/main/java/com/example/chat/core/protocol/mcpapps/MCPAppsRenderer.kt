@@ -966,8 +966,11 @@ class MCPAppsRenderer(
         val webView = findWebViewByInstance(instanceId)?.webView ?: return
         val savedState = scrollStates[instanceId] ?: return
 
+        // 使用 Gson 安全序列化，避免字符串拼接导致的 JS 注入风险
+        // （旧的 replace("\"", "\\\"") 只能转义引号，无法处理反斜杠、换行符等）
+        val safeStateJson = rendererGson.toJson(savedState)
         val optionsJson = if (animate) "{\"animate\":true,\"duration\":200}" else "{}"
-        val jsCode = "window.MCPApps.restoreScrollState(\"${savedState.replace("\"", "\\\"")}\", $optionsJson)"
+        val jsCode = "window.MCPApps.restoreScrollState($safeStateJson, $optionsJson)"
 
         webView.evaluateJavascript(jsCode) { result ->
             Log.d(TAG, "restoreScrollState: restored for $instanceId, result=$result")

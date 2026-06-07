@@ -45,8 +45,9 @@ object WebViewConfigurator {
             // 混合内容模式
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
-            // User Agent
-            userAgentString = "MCP-Apps-Android/1.0"
+            // User Agent：追加而非覆盖，保留系统默认 UA（避免破坏依赖 UA 嗅探的 CDN 资源）
+            val defaultUA = System.getProperty("http.agent") ?: ""
+            userAgentString = if (defaultUA.isNotEmpty()) "$defaultUA MCP-Apps-Android/1.0" else "MCP-Apps-Android/1.0"
 
             // 缩放支持（全屏模式启用）
             if (enableZoom) {
