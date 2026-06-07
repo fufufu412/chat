@@ -87,7 +87,7 @@ class MCPManager @Inject constructor(
     }
 
     fun addServer(config: MCPServerConfig) {
-        _servers.value = _servers.value + config
+        _servers.value += config
         updateAvailableTools()
     }
 
@@ -793,25 +793,10 @@ class MCPManager @Inject constructor(
             try {
                 transport = createTransport(server)
 
-                val protocolVersion = server.protocolVersion
-
-                // For Legacy SSE: Start SSE stream FIRST
-                if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
-                    transport.startSSEStream { }
-                    val endpointReceived = transport.waitForEndpoint()
-                    if (!endpointReceived) {
-                        return@withContext ConnectionTestResult(false, "Failed to receive endpoint from SSE")
-                    }
-                }
-
-                // Send initialize request only
-                // M-07: 使用公共方法构建请求
-                val initRequest = buildInitRequest(protocolVersion)
-
-                val response = sendRequest(transport, initRequest)
-
-                if (response.status.value >= 400) {
-                    return@withContext ConnectionTestResult(false, "HTTP ${response.status.value}")
+                // 统一握手流程（initialize + notifications/initialized）
+                val initResponse = initializeTransport(transport, server)
+                if (initResponse == null) {
+                    return@withContext ConnectionTestResult(false, "Initialize failed")
                 }
 
                 ConnectionTestResult(true, "Connected")
@@ -838,51 +823,19 @@ class MCPManager @Inject constructor(
                 val transport = createTransport(server)
                 transports[serverId] = transport
 
-                val protocolVersion = server.protocolVersion
-
-                // For Legacy SSE: Start SSE stream FIRST to get endpoint
-                if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
+                // 统一握手流程（SSE 端点获取 → initialize → session ID → initialized）
+                val initResponse = initializeTransport(transport, server) { data ->
                     val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
                     serverMessageFlows[serverId] = messageFlow.asSharedFlow()
-                    transport.startSSEStream { data ->
-                        scope.launch { messageFlow.emit(data) }
-                    }
-
-                    val endpointReceived = transport.waitForEndpoint()
-                    if (!endpointReceived) {
-                        updateConnectionState(serverId, ConnectionState.Error("Failed to receive endpoint from SSE"))
-                        return@withContext ToolFetchResult(false, "Failed to receive endpoint from SSE", 0)
-                    }
+                    scope.launch { messageFlow.emit(data) }
                 }
-
-                // Step 1: Send initialize request
-                // M-07: 使用公共方法构建请求
-                val initRequest = buildInitRequest(protocolVersion)
-
-                val initResponse = sendRequest(transport, initRequest)
-
-                if (initResponse.status.value >= 400) {
-                    val errorMsg = "HTTP ${initResponse.status.value}: ${initResponse.status.description}"
+                if (initResponse == null) {
+                    val errorMsg = "Failed to initialize transport for $serverId"
                     updateConnectionState(serverId, ConnectionState.Error(errorMsg))
                     return@withContext ToolFetchResult(false, errorMsg, 0)
                 }
 
-                // Update session ID for Streamable HTTP
-                if (transport is StreamableHTTPTransport) {
-                    initResponse.headers["Mcp-Session-Id"]?.let { sessionId ->
-                        transport.updateSessionId(sessionId)
-                    }
-                }
-
-                // Step 2: Send initialized notification
-                sendNotification(transport, MCPRequest(
-                    jsonrpc = "2.0",
-                    id = null,
-                    method = "notifications/initialized",
-                    params = null
-                ))
-
-                // Step 3: List tools
+                // List tools
                 val tools = listToolsWithPagination(transport)
 
                 // Step 4: Update server config with tools
@@ -941,6 +894,58 @@ class MCPManager @Inject constructor(
             add("capabilities", JsonObject())
         }
     )
+
+    /**
+     * 统一的 MCP 握手流程：SSE 端点获取 → initialize → session ID → notifications/initialized
+     *
+     * 消除 connectAndFetchTools、fetchUIResourceWithTransport、testConnection 中的重复代码。
+     * connectServer 因有 auto-retry 逻辑，暂未使用此方法。
+     *
+     * @param transport MCP transport 实例
+     * @param server MCP 服务器配置
+     * @param onSSEMessage SSE 消息回调（null = 不注册 messageFlow，用于 fetchUIResource 等临时连接）
+     * @return initResponse 或 null（失败时已 Log）
+     */
+    private suspend fun initializeTransport(
+        transport: MCPTransport,
+        server: MCPServerConfig,
+        onSSEMessage: ((String) -> Unit)? = null
+    ): HttpResponse? {
+        val protocolVersion = server.protocolVersion
+
+        // Step 1: Legacy SSE 需要先获取 endpoint
+        if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
+            transport.startSSEStream { data -> onSSEMessage?.invoke(data) }
+            if (!transport.waitForEndpoint()) {
+                Log.e(TAG, "initializeTransport: Failed to receive SSE endpoint for ${server.id}")
+                return null
+            }
+        }
+
+        // Step 2: initialize 握手
+        val initRequest = buildInitRequest(protocolVersion)
+        val initResponse = sendRequest(transport, initRequest)
+
+        if (initResponse.status.value >= 400) {
+            Log.e(TAG, "initializeTransport: Init failed HTTP ${initResponse.status.value} for ${server.id}")
+            return null
+        }
+
+        // Step 3: 提取 sessionId（Streamable HTTP）
+        if (transport is StreamableHTTPTransport) {
+            initResponse.headers["Mcp-Session-Id"]?.let { transport.updateSessionId(it) }
+        }
+
+        // Step 4: notifications/initialized
+        sendNotification(transport, MCPRequest(
+            jsonrpc = "2.0",
+            id = null,
+            method = "notifications/initialized",
+            params = null
+        ))
+
+        return initResponse
+    }
 
     fun onCleared() {
         scope.cancel()
@@ -1018,19 +1023,8 @@ class MCPManager @Inject constructor(
                     TransportType.STDIO -> return@withContext null
                 }
 
-                val protocolVersion = server.protocolVersion
-
-                // 对于 Legacy SSE，需要先启动 SSE 流
-                if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
-                    transport.startSSEStream { }
-                    val endpointReceived = transport.waitForEndpoint()
-                    if (!endpointReceived) {
-                        Log.e(TAG, "fetchUIResource: Failed to receive endpoint from SSE")
-                        return@withContext null
-                    }
-                }
-
-                fetchUIResourceWithTransport(transport, server, uri, protocolVersion)
+                // 握手 + 资源获取（fetchUIResourceWithTransport 内部处理 SSE 初始化）
+                fetchUIResourceWithTransport(transport, server, uri)
             } catch (e: Exception) {
                 Log.e(TAG, "fetchUIResource: Exception", e)
                 null
@@ -1048,49 +1042,28 @@ class MCPManager @Inject constructor(
     private suspend fun fetchUIResourceWithTransport(
         transport: MCPTransport,
         server: MCPServerConfig,
-        uri: String,
-        protocolVersion: String = server.protocolVersion
+        uri: String
     ): UIResource? {
         return withContext(Dispatchers.IO) {
             try {
-                // Step 1: 发送初始化请求
-                val initRequest = buildInitRequest(protocolVersion)
-
-                Log.d(TAG, "fetchUIResource: Sending init request to ${server.url}")
-                Log.d(TAG, "fetchUIResource: Init request body: ${gson.toJson(initRequest)}")
-
-                val initResponse = sendRequest(transport, initRequest)
-                Log.d(TAG, "fetchUIResource: Init response status: ${initResponse.status.value}")
-                if (initResponse.status.value >= 400) {
-                    val errorBody = initResponse.bodyAsText()
-                    Log.e(TAG, "fetchUIResource: Init failed with HTTP ${initResponse.status.value}, body: $errorBody")
+                // 统一握手流程
+                val initResponse = initializeTransport(transport, server)
+                if (initResponse == null) {
+                    Log.e(TAG, "fetchUIResource: Init failed for ${server.id}")
                     return@withContext null
                 }
 
-                // 解析初始化响应中的能力
+                // 解析能力（resources/read 需要服务器支持 resources）
                 val initBody = initResponse.bodyAsText()
-                Log.d(TAG, "fetchUIResource init response body: $initBody")
-
                 if (initBody.isNotBlank()) {
                     val capabilities = parseServerCapabilities(initBody)
-                    Log.d(TAG, "fetchUIResource parsed capabilities: $capabilities")
-                    // 只有明确解析成功且没有 resources 时才拒绝
-                    // 解析失败（capabilities == null）时继续尝试
                     if (capabilities != null && capabilities.resources == null) {
                         Log.e(TAG, "fetchUIResource: Server does not support resources capability")
                         return@withContext null
                     }
                 }
 
-                // Step 2: 发送 initialized 通知
-                sendNotification(transport, MCPRequest(
-                    jsonrpc = "2.0",
-                    id = null,
-                    method = "notifications/initialized",
-                    params = null
-                ))
-
-                // Step 3: 发送 resources/read 请求
+                // 发送 resources/read 请求
                 val resourceRequest = MCPRequest(
                     jsonrpc = "2.0",
                     id = generateId(),
