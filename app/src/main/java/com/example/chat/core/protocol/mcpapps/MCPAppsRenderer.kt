@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 import androidx.core.net.toUri
 import com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback
 import com.example.chat.core.protocol.mcpapps.height.HeightAdjuster
+import com.example.chat.core.protocol.mcpapps.scroll.ScrollStateManager
 /**
  * MCP Apps 渲染管理器
  *
@@ -216,6 +217,18 @@ class MCPAppsRenderer(
             is FullscreenState.MovedFromActive -> s.info.webView === webView
             null -> false
         }
+    }
+
+    /**
+     * 滚动状态持久化管理器
+     * 独立组件，封装滚动状态的保存/恢复/清除逻辑
+     * 使用 lazy 避免与 rendererGson 的初始化顺序问题
+     */
+    private val scrollStateManager: ScrollStateManager by lazy {
+        ScrollStateManager(
+            findWebView = { instanceId -> findWebViewByInstance(instanceId)?.webView },
+            gson = rendererGson
+        )
     }
 
     /**
@@ -933,29 +946,14 @@ class MCPAppsRenderer(
         resetHeightState(webView)
     }
 
-    // ============ 滚动状态持久化 ============
-
-    /**
-     * 滚动状态存储
-     * 按 instanceId 存储，支持跨全屏切换恢复
-     */
-    private val scrollStates = mutableMapOf<String, String>()
+    // ============ 滚动状态持久化（委托到 ScrollStateManager） ============
 
     /**
      * 保存 WebView 滚动状态
      * @param instanceId 实例 ID
      */
     fun saveScrollState(instanceId: String) {
-        val webView = findWebViewByInstance(instanceId)?.webView ?: return
-
-        webView.evaluateJavascript("window.MCPApps.saveScrollState()", { result ->
-            if (result != "null" && result.isNotBlank()) {
-                // 移除 JSON 字符串的引号
-                val jsonString = result.trim('"').replace("\\\"", "\"")
-                scrollStates[instanceId] = jsonString
-                Log.d(TAG, "saveScrollState: saved for $instanceId, length=${jsonString.length}")
-            }
-        })
+        scrollStateManager.save(instanceId)
     }
 
     /**
@@ -964,18 +962,7 @@ class MCPAppsRenderer(
      * @param animate 是否使用动画过渡
      */
     fun restoreScrollState(instanceId: String, animate: Boolean = true) {
-        val webView = findWebViewByInstance(instanceId)?.webView ?: return
-        val savedState = scrollStates[instanceId] ?: return
-
-        // 使用 Gson 安全序列化，避免字符串拼接导致的 JS 注入风险
-        // （旧的 replace("\"", "\\\"") 只能转义引号，无法处理反斜杠、换行符等）
-        val safeStateJson = rendererGson.toJson(savedState)
-        val optionsJson = if (animate) "{\"animate\":true,\"duration\":200}" else "{}"
-        val jsCode = "window.MCPApps.restoreScrollState($safeStateJson, $optionsJson)"
-
-        webView.evaluateJavascript(jsCode) { result ->
-            Log.d(TAG, "restoreScrollState: restored for $instanceId, result=$result")
-        }
+        scrollStateManager.restore(instanceId, animate)
     }
 
     /**
@@ -983,30 +970,21 @@ class MCPAppsRenderer(
      * @param instanceId 实例 ID，为 null 时清除所有
      */
     fun clearScrollState(instanceId: String? = null) {
-        if (instanceId != null) {
-            scrollStates.remove(instanceId)
-            Log.d(TAG, "clearScrollState: cleared for $instanceId")
-        } else {
-            scrollStates.clear()
-            Log.d(TAG, "clearScrollState: cleared all")
-        }
+        scrollStateManager.clear(instanceId)
     }
 
     /**
      * 全屏切换前保存滚动状态（内部方法）
      */
     private fun saveScrollStateBeforeFullscreen(instanceId: String) {
-        saveScrollState(instanceId)
+        scrollStateManager.saveBeforeFullscreen(instanceId)
     }
 
     /**
      * 全屏切换后恢复滚动状态（内部方法）
      */
     private fun restoreScrollStateAfterFullscreen(instanceId: String) {
-        // 延迟恢复，等待布局完成
-        Handler(Looper.getMainLooper()).postDelayed({
-            restoreScrollState(instanceId, animate = true)
-        }, 100)
+        scrollStateManager.restoreAfterFullscreen(instanceId)
     }
 
     /**
@@ -1024,7 +1002,7 @@ class MCPAppsRenderer(
         // 清理已发送追踪状态
         sentToolResults[info.serverId]?.remove(info.id)
         // 清理滚动状态
-        scrollStates.remove(info.instanceId)
+        scrollStateManager.clearFor(info.instanceId)
         // 清理渲染指标
         renderMetrics.remove(info.id)
 
