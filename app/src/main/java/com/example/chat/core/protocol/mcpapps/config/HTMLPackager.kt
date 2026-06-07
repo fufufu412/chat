@@ -5,7 +5,6 @@ import android.util.Log
 import android.util.LruCache
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import org.jsoup.safety.Safelist
 
 /**
  * HTML 包装器
@@ -36,20 +35,16 @@ object HTMLPackager {
     private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
 
     /**
-     * HTML 净化白名单
+     * 需要从 HTML 中移除的危险标签
      *
-     * 策略：最小化移除，只去 XSS 最危险的入口。
-     * - 只移除 <script> 标签（宿主已注入 runtime 脚本，MCP 应用不应自执行脚本）
-     * - 其他元素（form、iframe 等）保留——很多 MCP应用把它们用作布局容器
-     * - on* 事件处理器：Safelist.relaxed() 默认就会拒绝
+     * 策略：白名单（Safelist.relaxed）会剥离 class/id/div 等合法元素和属性，
+     * 严重破坏现代 MCP应用（CSS 类名失效 → 界面"消失"）。
+     * 改用黑名单：仅移除确实会执行脚本的危险标签。
      *
-     * 与 CSP 配合形成防护：CSP 限制内联脚本，Safelist 直接移除脚本标签。
-     *
-     * 注意：这是 v2 修复。v1 额外移除了 form/iframe/object/embed 和二次 on* 清理，
-     * 实际测试发现 form 是 MCP应用常用容器，过度移除导致界面只剩标题文字。
+     * v3 修复：放弃 Safelist.clean()，改用 Jsoup.parse() + 手动删除。
+     * CSP 仍然提供二级防护。
      */
-    private val htmlSafelist: Safelist = Safelist.relaxed()
-        .removeTags("script")
+    private val dangerousTags = setOf("script", "iframe")
 
     /**
      * 使用 Jsoup 安全地包装 HTML 内容
@@ -86,21 +81,18 @@ object HTMLPackager {
             }
         }
 
-        // 净化 HTML 输入：仅移除 <script> 标签（XSS 主入口）
-        // 注意：Safelist.relaxed() 默认就会拒绝 on* 等危险属性，无需二次清理
-        val safeHtml = try {
-            Jsoup.clean(html, baseUrl, htmlSafelist)
-        } catch (e: Exception) {
-            Log.e(TAG, "HTML cleaning failed, using empty HTML", e)
-            ""
-        }
-
-        // 使用 Jsoup 解析 HTML
+        // 解析 HTML（不通过 Safelist.clean()，因为白名单会剥离 class/id 等合法属性，
+        // 严重破坏现代 MCP应用的 CSS）
         val doc: Document = try {
-            Jsoup.parse(safeHtml, baseUrl)
+            Jsoup.parse(html, baseUrl)
         } catch (e: Exception) {
             // 解析失败，创建空文档
             Jsoup.parse("", baseUrl)
+        }
+
+        // 黑名单：删除会执行脚本的危险标签
+        dangerousTags.forEach { tag ->
+            doc.select(tag).remove()
         }
 
         // 确保 <head> 存在
