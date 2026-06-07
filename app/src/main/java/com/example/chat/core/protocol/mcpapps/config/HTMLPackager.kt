@@ -41,14 +41,13 @@ object HTMLPackager {
      * 允许大多数 HTML 元素和属性（结构、格式、链接、图片、列表、表格），
      * 但阻止：
      * - <script> 标签（宿主已注入 runtime 脚本，MCP 应用不应自行执行脚本）
-     * - on* 事件处理器（onclick、onerror 等 XSS 常见入口）
-     * - javascript: URL
+     * - on* 事件处理器（onclick、onerror 等 XSS 常见入口）—— 在 wrap() 中通过 DOM
+     *   遍历手动删除（Jsoup Safelist.removeAttributes 不支持通配符）
      *
      * 与 CSP 配合形成双重防护：CSP 限制内联脚本，Safelist 直接移除脚本标签。
      */
     private val htmlSafelist: Safelist = Safelist.relaxed()
         .removeTags("script", "iframe", "object", "embed", "form")
-        .removeAttributes("on*")
 
     /**
      * 使用 Jsoup 安全地包装 HTML 内容
@@ -100,6 +99,16 @@ object HTMLPackager {
         } catch (e: Exception) {
             // 解析失败，创建空文档
             Jsoup.parse("", baseUrl)
+        }
+
+        // Post-clean：移除所有 on* 事件处理器属性（Safelist 不支持通配符）
+        // 遍历所有元素，删除 onclick/onload/onerror/onmouseover 等属性
+        doc.getAllElements().forEach { element ->
+            element.attributes().forEach { attr ->
+                if (attr.key.startsWith("on", ignoreCase = true)) {
+                    element.removeAttr(attr.key)
+                }
+            }
         }
 
         // 确保 <head> 存在
