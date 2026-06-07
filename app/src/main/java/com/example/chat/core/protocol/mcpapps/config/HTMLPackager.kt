@@ -35,16 +35,18 @@ object HTMLPackager {
     private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
 
     /**
-     * 需要从 HTML 中移除的危险标签
+     * HTML 净化策略
      *
-     * 策略：白名单（Safelist.relaxed）会剥离 class/id/div 等合法元素和属性，
-     * 严重破坏现代 MCP应用（CSS 类名失效 → 界面"消失"）。
-     * 改用黑名单：仅移除确实会执行脚本的危险标签。
+     * v4 修复：完全放弃 HTML 标签移除。
      *
-     * v3 修复：放弃 Safelist.clean()，改用 Jsoup.parse() + 手动删除。
-     * CSP 仍然提供二级防护。
+     * 原因：MCP 应用大量使用 inline scripts 通过 window.MCPApps API 渲染内容，
+     * 移除 <script> 会导致整个界面无法渲染（白屏）。v1 (Safelist 白名单)、
+     * v2 (黑名单 + form/iframe) 和 v3 (黑名单只剩 script/iframe) 都导致 MCP 应用
+     * 界面破坏（仅剩标题、完全白屏等）。
+     *
+     * 防护交给 CSP（script-src 限制可执行来源，'unsafe-inline' 保留兼容性）。
+     * 未来如需更严格防护，可引入 nonce-based CSP（需要为每个 app 生成随机 nonce）。
      */
-    private val dangerousTags = setOf("script", "iframe")
 
     /**
      * 使用 Jsoup 安全地包装 HTML 内容
@@ -81,18 +83,12 @@ object HTMLPackager {
             }
         }
 
-        // 解析 HTML（不通过 Safelist.clean()，因为白名单会剥离 class/id 等合法属性，
-        // 严重破坏现代 MCP应用的 CSS）
+        // 解析 HTML（v4：不再做任何标签移除，保留原样以兼容 MCP inline scripts）
         val doc: Document = try {
             Jsoup.parse(html, baseUrl)
         } catch (e: Exception) {
             // 解析失败，创建空文档
             Jsoup.parse("", baseUrl)
-        }
-
-        // 黑名单：删除会执行脚本的危险标签
-        dangerousTags.forEach { tag ->
-            doc.select(tag).remove()
         }
 
         // 确保 <head> 存在
