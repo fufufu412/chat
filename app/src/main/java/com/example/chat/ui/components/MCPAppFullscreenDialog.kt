@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -22,7 +23,6 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -185,23 +185,22 @@ class MCPAppFullscreenDialog(
                 )
             }
 
-            // edge-to-edge 模式下 adjustResize 被忽略，需要手动处理 IME insets：
+            // edge-to-edge 模式下 adjustResize 被忽略，需要手动处理键盘高度：
             // 键盘弹出时给根布局加 bottom padding，让 WebView 容器缩到键盘上方
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
 
-        contentView?.let { root ->
-            ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-                val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
-                val navInsets = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-                val bottomPadding = maxOf(imeInsets.bottom, navInsets.bottom)
-                view.setPadding(
-                    view.paddingLeft,
-                    view.paddingTop,
-                    view.paddingRight,
-                    bottomPadding
-                )
-                WindowInsetsCompat.CONSUMED
+        // 用 GlobalLayoutListener 检测键盘高度（不依赖 WindowInsets 分发，兼容 edge-to-edge）
+        val root = contentView ?: return
+        val rootView = window?.decorView ?: return
+        rootView.viewTreeObserver.addOnGlobalLayoutListener {
+            val rect = Rect()
+            rootView.getWindowVisibleDisplayFrame(rect)
+            val screenHeight = rootView.rootView.height
+            val keyboardHeight = screenHeight - rect.bottom
+            val bottomPadding = if (keyboardHeight > screenHeight * 0.15) keyboardHeight else 0
+            if (root.paddingBottom != bottomPadding) {
+                root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottomPadding)
             }
         }
     }
