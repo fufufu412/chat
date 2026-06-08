@@ -5,6 +5,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -21,6 +22,14 @@ import com.google.android.material.textfield.TextInputEditText
  * 现代化弹窗工具类
  */
 object ModernDialogHelper {
+
+    /**
+     * 为 Dialog 设置键盘适配，避免键盘覆盖弹窗内容
+     * 使用 SOFT_INPUT_ADJUST_RESIZE 让弹窗在键盘弹出时自动调整大小
+     */
+    private fun Dialog.setupKeyboardAdaptation() {
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
 
     /**
      * 显示列表选择弹窗
@@ -210,6 +219,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
@@ -281,6 +291,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
@@ -343,6 +354,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
@@ -417,6 +429,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
@@ -475,6 +488,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
@@ -548,6 +562,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
+            setupKeyboardAdaptation()
             show()
         }
     }
