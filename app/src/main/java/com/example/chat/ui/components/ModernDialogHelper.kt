@@ -16,6 +16,8 @@ import com.example.chat.R
 import com.example.chat.core.protocol.TransportType
 import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.ui.settings.ProviderAdapter
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.textfield.TextInputEditText
 
 /**
@@ -28,6 +30,22 @@ object ModernDialogHelper {
      * 使用 SOFT_INPUT_ADJUST_RESIZE 让弹窗在键盘弹出时自动调整大小
      */
     private fun Dialog.setupKeyboardAdaptation() {
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+
+    /**
+     * 为 BottomSheetDialog 配置键盘适配行为
+     * - 自动调整弹窗高度以适应键盘
+     * - 点击外部关闭
+     * - 支持拖拽关闭
+     */
+    private fun BottomSheetDialog.setupBottomSheetBehavior() {
+        behavior.apply {
+            isFitToContents = true
+            skipCollapsed = false
+            isHideable = true
+            state = BottomSheetBehavior.STATE_EXPANDED
+        }
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
@@ -174,17 +192,10 @@ object ModernDialogHelper {
         apiKey: String,
         onSave: (newBaseUrl: String, newModelId: String, newApiKey: String) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_model_config, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
@@ -219,7 +230,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
@@ -238,17 +249,10 @@ object ModernDialogHelper {
         hintText: String = "",
         onSave: (field1: String, field2: String) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_dual_input, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
@@ -291,7 +295,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
@@ -309,17 +313,10 @@ object ModernDialogHelper {
         isPassword: Boolean = true,
         onSave: (value: String) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_single_input, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
@@ -354,7 +351,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
@@ -370,17 +367,10 @@ object ModernDialogHelper {
         voices: Array<Pair<String, String>>,
         onSave: (appId: String, token: String, voiceId: String) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_tts_config, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 关闭按钮
             view.findViewById<ImageView>(R.id.btnClose).setOnClickListener {
@@ -429,7 +419,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
@@ -442,17 +432,10 @@ object ModernDialogHelper {
         title: String,
         onConfirm: (name: String, url: String, transportType: TransportType, token: String?) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_mcp_server, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
@@ -488,7 +471,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
@@ -502,17 +485,10 @@ object ModernDialogHelper {
         server: com.example.chat.core.protocol.MCPServerConfig,
         onConfirm: (name: String, url: String, transportType: TransportType, token: String?) -> Unit
     ) {
-        val dialog = Dialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_modern_mcp_server, null)
             setContentView(view)
-
-            window?.setLayout(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            window?.setGravity(android.view.Gravity.BOTTOM)
-            window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
@@ -562,7 +538,7 @@ object ModernDialogHelper {
             }
 
             setCanceledOnTouchOutside(true)
-            setupKeyboardAdaptation()
+            setupBottomSheetBehavior()
             show()
         }
     }
