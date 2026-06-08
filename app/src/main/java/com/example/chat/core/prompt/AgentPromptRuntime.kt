@@ -82,9 +82,20 @@ class AgentPromptRuntime @Inject constructor(
             }
         }
 
-        // 5-7. 跳过代词语义说明、回复风格指导、对话示例
-        // 这些对完整对话有用，但 Summarizer 只需角色身份即可润色，注入过多反而增加无效 token
-        // reactResult 和 conversationContext 已移至 user prompt，不再放入 system prompt
+        // 5. 渲染代词语义说明部分（润色阶段必须注入，避免"我/你"指代混乱）
+        val pronounContext = variableResolver.resolveRoleContext(role)
+        val pronounResult = promptRuntime.render(PromptRuntime.CHAT_PRONOUN_GUIDANCE, pronounContext)
+        if (pronounResult.success) {
+            sections["pronounGuidanceSection"] = pronounResult.result
+        }
+
+        // 6. 渲染回复风格指导部分（润色阶段必须注入，避免过度追问、客服感）
+        val styleResult = promptRuntime.render(PromptRuntime.CHAT_STYLE_GUIDANCE, emptyMap())
+        if (styleResult.success) {
+            sections["styleGuidanceSection"] = styleResult.result
+        }
+
+        // 7. 跳过对话示例 — Summarizer 只做润色，不需要 few-shot 示例
 
         if (errors.isNotEmpty()) {
             Log.w(TAG, "Agent summarize prompt render errors: $errors")

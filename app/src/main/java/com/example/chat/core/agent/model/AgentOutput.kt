@@ -11,5 +11,7 @@ data class AgentOutput(
     /** Planner 阶段消耗的 token 数 */
     val plannerTokensUsed: Int = 0,
     /** Executor 阶段消耗的 token 数 */
-    val executorTokensUsed: Int = 0
+    val executorTokensUsed: Int = 0,
+    /** 是否为快速路径（fast_finish），跳过 RolePersonalizerResponse 润色 */
+    val isFastPath: Boolean = false
 )

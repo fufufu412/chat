@@ -46,8 +46,14 @@ class OrchestratorExecutor @Inject constructor(
         val executable: Boolean = true
     )
 
-    private val gateway: AgentGateway by lazy {
-        val config = AgentConfig()
+    /**
+     * 根据传入的 config 创建 Gateway 实例
+     *
+     * 每次 execute() 调用时创建，确保使用调用方传入的配置
+     * （而非硬编码默认值）。Gateway 及其 Handler 均为无状态轻量对象，
+     * 创建开销可忽略。
+     */
+    private fun createGateway(config: AgentConfig): AgentGateway {
         val dagExecutor = DAGExecutor(spawner, gson, config)
         val dataflowDAGExecutor = DataflowDAGExecutor(spawner, gson, config)
         val spawnAgentHandler = SpawnAgentHandler(spawner, config)
@@ -55,7 +61,7 @@ class OrchestratorExecutor @Inject constructor(
         val finishHandler = FinishHandler()
         val askUserHandler = AskUserHandler()
         val router = ActionRouter(spawnAgentHandler, spawnParallelHandler, finishHandler, askUserHandler)
-        AgentGateway(RequestValidator(), router, ResponseFormatter())
+        return AgentGateway(RequestValidator(), router, ResponseFormatter())
     }
 
     suspend fun execute(
@@ -96,7 +102,7 @@ class OrchestratorExecutor @Inject constructor(
             }
         }
 
-        val gatewayResult = gateway.processRequest(
+        val gatewayResult = createGateway(config).processRequest(
             request = request,
             sessionId = input.sessionId,
             maxStepsPerAgent = config.subAgentMaxSteps,

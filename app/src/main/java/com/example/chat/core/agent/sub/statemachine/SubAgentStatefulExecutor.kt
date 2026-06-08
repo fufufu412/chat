@@ -12,6 +12,7 @@ import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
+import com.example.chat.core.agent.sub.SubAgentExecutionUtils
 import com.example.chat.core.agent.sub.SubAgentPromptBuilder
 import com.example.chat.core.agent.sub.SubAgentReviewer
 import com.example.chat.core.agent.sub.ToolDAGExecutor
@@ -28,7 +29,6 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -74,8 +74,6 @@ class SubAgentStatefulExecutor(
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
-        /** 检查最近 N 步是否有进展 */
-        private const val PROGRESS_WINDOW = 3
         /** 每次扩展的步数 */
         private const val EXTENSION_STEPS = 3
         /** 最大扩展次数 */
@@ -249,6 +247,9 @@ class SubAgentStatefulExecutor(
         ))
         totalTokens += llmResult.tokensUsed
 
+        // Token 校准：将 LLM 返回的真实 token 数反馈给估算器
+        messageHistory.recordRealTokenUsage(llmResult.tokensUsed)
+
         checkBudgetAndWarn()
 
         val action = decodeToolCalls(llmResult.toolCalls, llmResult.content, realToolNames)
@@ -336,7 +337,9 @@ class SubAgentStatefulExecutor(
             result = resultText, isSuccess = !isError
         ))
 
-        messageHistory.addMessage(APIMessage(role = "tool", content = resultText, toolCallId = callId))
+        // 空结果使用占位符，避免发送无意义内容给 LLM
+        val historyText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
+        messageHistory.addMessage(APIMessage(role = "tool", content = historyText, toolCallId = callId))
 
         // 快照去重：新 UI 树/截图使旧的过期，节省上下文 token
         messageHistory.invalidateOlderSnapshots(action.tool)
@@ -420,8 +423,10 @@ class SubAgentStatefulExecutor(
                 val nodeId = action.nodes.getOrNull(index)?.id ?: "tc_$index"
                 val output = dagResult.nodeOutputs[nodeId]
                 val resultText = output?.result ?: "无结果"
+                // 空结果使用占位符，避免发送无意义内容给 LLM
+                val historyText = if (output?.isEmpty == true) "执行成功（无返回内容）" else resultText
                 messageHistory.addMessage(APIMessage(
-                    role = "tool", content = resultText,
+                    role = "tool", content = historyText,
                     toolCallId = tc.id
                 ))
             }
@@ -484,21 +489,12 @@ class SubAgentStatefulExecutor(
     }
 
     /**
-     * 检查最近 PROGRESS_WINDOW 步是否有有效进展
+     * 检查最近 N 步是否有有效进展（窗口大小由 SubAgentExecutionUtils.PROGRESS_WINDOW 定义）
      *
      * 进展定义：至少有 1 个成功的工具调用
      */
-    private fun hasRecentProgress(): Boolean {
-        val recent = reActSteps.takeLast(PROGRESS_WINDOW)
-        if (recent.isEmpty()) return false
-
-        return recent.any { step ->
-            val obs = step.observation ?: ""
-            val isError = obs.startsWith("错误:") || obs.startsWith("错误：") ||
-                obs.contains("Error:") || obs.contains("error:")
-            !isError && obs.isNotBlank()
-        }
-    }
+    private fun hasRecentProgress(): Boolean =
+        SubAgentExecutionUtils.hasRecentProgress(reActSteps)
 
     /**
      * 扩展预算
@@ -645,55 +641,19 @@ class SubAgentStatefulExecutor(
         return SubAgentAction.ExecuteDAG(nodes)
     }
 
-    private fun parseArgs(argsJson: String): Map<String, Any?> = try {
-        gson.fromJson(argsJson, object : TypeToken<Map<String, Any?>>() {}.type) ?: emptyMap()
-    } catch (e: Exception) {
-        emptyMap()
-    }
+    private fun parseArgs(argsJson: String): Map<String, Any?> =
+        SubAgentExecutionUtils.parseArgs(gson, argsJson)
 
-    private fun describeAction(action: SubAgentAction): String = when (action) {
-        is SubAgentAction.Finish -> "finish: ${action.answer.take(50)}"
-        is SubAgentAction.ExecuteSingle -> "tool: ${action.tool}"
-        is SubAgentAction.ExecuteDAG -> "dag: ${action.nodes.joinToString(",") { it.tool }}"
-    }
+    private fun describeAction(action: SubAgentAction): String =
+        SubAgentExecutionUtils.describeAction(action)
 
-    private fun buildDAGResultSummary(nodes: List<ToolCallNode>, outputs: Map<String, ToolNodeOutput>): String = buildString {
-        for (node in nodes) {
-            val output = outputs[node.id]
-            val status = when {
-                output == null -> "未执行"
-                output.isError -> "失败"
-                else -> "成功"
-            }
-            appendLine("[${node.id}] ${node.tool} → $status: ${output?.result ?: "无结果"}")
-        }
-    }
+    private fun buildDAGResultSummary(nodes: List<ToolCallNode>, outputs: Map<String, ToolNodeOutput>): String =
+        SubAgentExecutionUtils.buildDAGResultSummary(nodes, outputs)
 
-    private fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> {
-        val aggregated = mutableMapOf<String, Any?>()
-        for (record in history) {
-            for ((nodeId, output) in record.results) {
-                if (output.isError) continue
-                val node = record.nodes.find { it.id == nodeId }
-                val key = node?.tool ?: nodeId
-                aggregated[key] = output.output.ifEmpty { output.result }
-            }
-        }
-        return aggregated
-    }
+    private fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> =
+        SubAgentExecutionUtils.aggregateStructuredOutput(history)
 
-    private fun buildPartialSummary(history: List<DAGIterationRecord>): String {
-        if (history.isEmpty()) return "任务未完成"
-        return buildString {
-            appendLine("任务未完全完成。已执行 ${history.size} 轮:")
-            for (record in history.takeLast(3)) {
-                appendLine("迭代 ${record.iteration}:")
-                for ((nodeId, output) in record.results) {
-                    val node = record.nodes.find { it.id == nodeId }
-                    appendLine("  - [${node?.tool ?: nodeId}] ${if (output.isError) "失败" else "成功"}: ${output.result.take(100)}")
-                }
-            }
-        }
-    }
+    private fun buildPartialSummary(history: List<DAGIterationRecord>): String =
+        SubAgentExecutionUtils.buildPartialSummary(history)
 
 }

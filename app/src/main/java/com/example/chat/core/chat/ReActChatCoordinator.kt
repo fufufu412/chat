@@ -372,24 +372,30 @@ class ReActChatCoordinator @Inject constructor(
         }
 
         // 使用 AgentSummarizer 注入角色风格润色
-        val summarizedAnswer = rolePersonalizerResponse.summarize(
-            RolePersonalizerResponse.SummaryContext(
-                rawAnswer = rawAnswer,
-                role = role,
-                conversationContext = conversationContext,
-                locationInfo = locationInfo,
-                userEmotionState = preprocessResult?.userEmotionState,
-                botEmotionState = preprocessResult?.botEmotionState,
-                emotionHistory = preprocessResult?.emotionHistory,
-                botEmotionHistory = preprocessResult?.botEmotionHistory,
-                behaviorParams = preprocessResult?.behaviorParams,
-                crisisDetected = preprocessResult?.crisisDetected == true,
-                kgEnhancedContext = kgEnhancedContext,
-                messageId = botMessageId
+        // 快速路径（fast_finish）的答案已是 LLM 角色风格输出，跳过润色器避免二次处理
+        val finalText = if (agentOutput.isFastPath) {
+            Log.d(TAG, "Fast path detected, skipping RolePersonalizerResponse")
+            rawAnswer
+        } else {
+            rolePersonalizerResponse.summarize(
+                RolePersonalizerResponse.SummaryContext(
+                    rawAnswer = rawAnswer,
+                    role = role,
+                    conversationContext = conversationContext,
+                    locationInfo = locationInfo,
+                    userEmotionState = preprocessResult?.userEmotionState,
+                    botEmotionState = preprocessResult?.botEmotionState,
+                    emotionHistory = preprocessResult?.emotionHistory,
+                    botEmotionHistory = preprocessResult?.botEmotionHistory,
+                    behaviorParams = preprocessResult?.behaviorParams,
+                    crisisDetected = preprocessResult?.crisisDetected == true,
+                    kgEnhancedContext = kgEnhancedContext,
+                    messageId = botMessageId
+                )
             )
-        )
+        }
         return Response.TextResponse(
-            text = summarizedAnswer,
+            text = finalText,
             metadata = metadata,
             toolCalls = agentOutput.toolCalls.ifEmpty { null }
         )

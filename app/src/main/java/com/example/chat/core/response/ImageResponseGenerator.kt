@@ -48,68 +48,14 @@ class ImageResponseGenerator @Inject constructor(
         .build()
 
     /**
-     * 判断用户请求是否需要展示人物形象
-     * 只有需要展示人物时才注入参考图片
-     */
-    private fun needsCharacterImage(userPrompt: String): Boolean {
-        val prompt = userPrompt.lowercase()
-
-        // 不需要人物形象的关键词（风景、物品、抽象等）
-        val noCharacterKeywords = listOf(
-            "风景", "景色", "风景照", "风景图",
-            "物品", "东西", "物体",
-            "食物", "美食", "菜品", "蛋糕", "甜点",
-            "建筑", "房子", "大楼",
-            "动物", "宠物", "猫", "狗",
-            "植物", "花", "树", "草",
-            "抽象", "图案", "纹理", "背景",
-            "纯色", "渐变", "壁纸",
-            "landscape", "scenery", "still life", "object", "food", "animal", "plant", "abstract"
-        )
-
-        // 如果明确不需要人物，返回 false
-        if (noCharacterKeywords.any { prompt.contains(it) }) {
-            return false
-        }
-
-        // 需要人物形象的关键词
-        val characterKeywords = listOf(
-            // 展示自己
-            "看看你", "看看我", "给我看看", "想看看",
-            "你长什么样", "你的样子", "你的照片",
-            "你在干嘛", "你在做什么", "你在哪里",
-            "你的状态", "今天的状态", "现在的样子",
-            // 展示穿搭
-            "穿", "衣服", "裙子", "裤子", "外套", "鞋子",
-            "新买的", "穿搭", "搭配",
-            "outfit", "dress", "wear", "clothes",
-            // 展示活动
-            "自拍", "照片", "合影", "拍照",
-            "在做饭", "在健身", "在运动", "在看书", "在工作",
-            "在睡觉", "在起床", "在洗澡", "在化妆",
-            // 情感表达
-            "想你了", "好想你", "思念", "想你",
-            "爱你", "喜欢你", "撒娇", "卖萌",
-            // 场景互动
-            "一起", "和你", "我们",
-            // 默认人物展示
-            "生成你", "画你", "你的图", "你的形象"
-        )
-
-        return characterKeywords.any { prompt.contains(it) }
-    }
-
-    /**
      * 准备图片生成所需的上下文信息
      * 返回增强提示词所需的全部信息
+     * @param needsCharacter 是否需要加载人物参考照片（由调用方决定）
      */
-    suspend fun prepareImageContext(request: GenerationRequest): ImageContext {
+    suspend fun prepareImageContext(request: GenerationRequest, needsCharacter: Boolean = true): ImageContext {
         val userPrompt = request.rawEntities["image_prompt"]
             ?: request.originalText
-
-        // 判断是否需要注入人物参考图
-        val needsCharacter = needsCharacterImage(userPrompt)
-        Log.d("ImageResponseGenerator", "Needs character image: $needsCharacter")
+        Log.d("ImageResponseGenerator", "prepareImageContext: needsCharacter=$needsCharacter")
 
         // 优先从当前角色获取参考图配置
         val activeRole = roleManager.getActiveRole()
@@ -365,16 +311,26 @@ class ImageResponseGenerator @Inject constructor(
                     size = defaultSize
                 )
 
-                // 加载角色参考图（与完整版逻辑一致）
-                val referenceImageBase64List = if (needsCharacter) {
-                    loadRoleReferenceImages()
+                // 加载角色参考图和系统提示词（与完整版逻辑一致）
+                val referenceImageBase64List: List<String>
+                val systemPrompt: String
+                if (needsCharacter) {
+                    referenceImageBase64List = loadRoleReferenceImages()
+                    systemPrompt = buildRoleSystemPrompt()
                 } else {
-                    emptyList()
+                    referenceImageBase64List = emptyList()
+                    systemPrompt = ""
+                }
+
+                val combinedPrompt = if (systemPrompt.isNotBlank()) {
+                    "$systemPrompt\n\n$enhancedPrompt"
+                } else {
+                    enhancedPrompt
                 }
                 Log.d("ImageResponseGenerator", "generateImageDirect: provider=$provider, needsCharacter=$needsCharacter, referenceImages=${referenceImageBase64List.size}")
 
                 val strategy = strategyFactory.getStrategy(provider)
-                val result = strategy.generate(enhancedPrompt, params, referenceImageBase64List)
+                val result = strategy.generate(combinedPrompt, params, referenceImageBase64List)
                 result.fold(
                     onSuccess = { generatedImage ->
                         val localPath = downloadAndSaveImage(generatedImage.url)
@@ -425,6 +381,26 @@ class ImageResponseGenerator @Inject constructor(
     }
 
     /**
+     * 构建当前角色的参考图系统提示词
+     */
+    private fun buildRoleSystemPrompt(): String {
+        val activeRole = roleManager.getActiveRole() ?: return ""
+        if (activeRole.referenceImagesJson.isNullOrEmpty()) return ""
+        val config = try {
+            gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
+        } catch (e: Exception) {
+            return ""
+        }
+        if (config.images.isEmpty()) {
+            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
+            return if (referenceResourceNames.isNotEmpty()) {
+                buildImageGenSystemPrompt(referenceResourceNames)
+            } else ""
+        }
+        return buildDynamicImageGenSystemPrompt(config)
+    }
+
+    /**
      * 图片生成上下文
      */
     data class ImageContext(
@@ -438,7 +414,7 @@ class ImageResponseGenerator @Inject constructor(
     /**
      * Generate image response
      */
-    suspend fun generateImageResponse(request: GenerationRequest): Response {
+    suspend fun generateImageResponse(request: GenerationRequest, needsCharacter: Boolean = true): Response {
         Log.d("ImageResponseGenerator", "generateImageResponse called")
         val startTime = System.currentTimeMillis()
         val messageId = request.messageId ?: java.util.UUID.randomUUID().toString()
@@ -446,16 +422,13 @@ class ImageResponseGenerator @Inject constructor(
         return try {
             val userPrompt = request.rawEntities["image_prompt"]
                 ?: request.originalText
-
-            // 判断是否需要注入人物参考图
-            val needsCharacter = needsCharacterImage(userPrompt)
-            Log.d("ImageResponseGenerator", "Needs character image: $needsCharacter")
+            Log.d("ImageResponseGenerator", "generateImageResponse: needsCharacter=$needsCharacter")
 
             // 优先从当前角色获取参考图配置
             val activeRole = roleManager.getActiveRole()
             val roleReferenceImages = if (!activeRole?.referenceImagesJson.isNullOrEmpty()) {
                 try {
-                    gson.fromJson(activeRole!!.referenceImagesJson, ReferenceImagesConfig::class.java)
+                    gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
                 } catch (e: Exception) {
                     null
                 }

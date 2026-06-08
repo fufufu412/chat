@@ -57,11 +57,30 @@ class MessageHistoryManager(
         /** 默认保留最近 3 轮 */
         const val DEFAULT_KEEP_RECENT_ROUNDS = 3
 
-        /** 压缩触发阈值（达到预算的 80% 时触发） */
+        /**
+         * 压缩触发阈值（达到预算的 80% 时触发）
+         *
+         * 取值依据：
+         * - 低于 70%：压缩过于频繁，丢失早期上下文，影响任务连续性
+         * - 高于 90%：压缩时剩余空间不足，可能来不及压缩就超限
+         * - 80% 是平衡点：预留 20% 缓冲区给压缩过程中的新消息，
+         *   同时确保在触发 LLM 调用前有足够空间
+         */
         const val COMPRESSION_TRIGGER_PERCENT = 80
 
-        /** 压缩目标（压缩到预算的 60%） */
+        /**
+         * 压缩目标（压缩到预算的 60%）
+         *
+         * 取值依据：
+         * - 与触发阈值 80% 形成 20% 的压缩幅度，
+         *   确保压缩后有足够空间继续执行 3-5 轮交互
+         * - 低于 50%：压缩过于激进，丢失过多上下文
+         * - 高于 70%：压缩效果不足，很快又会触发下一轮压缩
+         */
         const val COMPRESSION_TARGET_PERCENT = 60
+
+        /** 压缩目标强制执行的最大尝试次数 */
+        private const val MAX_COMPRESS_ATTEMPTS = 3
 
         /** 摘要消息标记 */
         const val SUMMARY_MESSAGE_NAME = "context_summary"
@@ -78,6 +97,9 @@ class MessageHistoryManager(
         private const val EXPIRED_SNAPSHOT_PLACEHOLDER = "[此快照已被更新的快照替代，请参考最近一次结果]"
     }
 
+    /** Token 估算校准器 */
+    private val calibrator = TokenCalibrator()
+
     /** 消息列表（包含 system, user, assistant, tool） */
     private val messages = mutableListOf<APIMessage>()
 
@@ -90,6 +112,14 @@ class MessageHistoryManager(
     /** 是否已经有摘要消息 */
     private var hasSummary = false
 
+    // ---- 索引：用于 O(1) 查找 toolCallId → assistant 消息位置 ----
+
+    /** toolCallId → 对应 assistant 消息在 messages 中的索引 */
+    private val toolCallIndex = mutableMapOf<String, Int>()
+
+    /** system 消息结束位置（第一个非 system 消息的索引） */
+    private var systemEndIdx = 0
+
     /**
      * 添加消息到历史
      *
@@ -97,13 +127,26 @@ class MessageHistoryManager(
      * @param autoCompress 是否自动触发压缩检查
      */
     fun addMessage(message: APIMessage, autoCompress: Boolean = true) {
+        val newIndex = messages.size
         messages.add(message)
 
-        // 估算 token 增量
-        val messageTokens = estimateMessageTokens(message)
-        currentTokens += messageTokens
+        // 维护索引
+        if (message.role == "system") {
+            systemEndIdx = messages.size
+        }
+        if (message.role == "assistant" && message.toolCalls != null) {
+            for (tc in message.toolCalls) {
+                toolCallIndex[tc.id] = newIndex
+            }
+        }
 
-        Log.d(TAG, "添加消息: role=${message.role}, tokens≈$messageTokens, 总计≈$currentTokens")
+        // 估算 token 增量（校准后）
+        val rawEstimate = estimateMessageTokens(message)
+        val messageTokens = calibrator.calibratedEstimate(rawEstimate)
+        currentTokens += messageTokens
+        calibrator.addEstimated(messageTokens)
+
+        Log.d(TAG, "添加消息: role=${message.role}, tokens≈$messageTokens(raw=$rawEstimate), 总计≈$currentTokens")
 
         // 自动压缩检查
         if (autoCompress && shouldCompress()) {
@@ -147,6 +190,16 @@ class MessageHistoryManager(
         lastCompressedCount = 0
         hasSummary = false
 
+        // 重建索引
+        toolCallIndex.clear()
+        systemEndIdx = 0
+        for ((i, msg) in messages.withIndex()) {
+            if (msg.role == "system") systemEndIdx = i + 1
+            if (msg.role == "assistant" && msg.toolCalls != null) {
+                for (tc in msg.toolCalls) toolCallIndex[tc.id] = i
+            }
+        }
+
         Log.i(TAG, "历史已清空，保留 ${systemMessages.size} 条 system 消息")
     }
 
@@ -154,8 +207,28 @@ class MessageHistoryManager(
      * 重新计算 token 数量（在直接操作消息列表后调用）
      */
     fun recalculateTokens() {
-        currentTokens = messages.sumOf { estimateMessageTokens(it) }
-        Log.d(TAG, "重新计算 tokens: $currentTokens")
+        val rawTotal = messages.sumOf { estimateMessageTokens(it) }
+        currentTokens = calibrator.calibratedEstimate(rawTotal)
+        // 重建索引（可能因直接操作消息列表导致索引失效）
+        rebuildIndex()
+        Log.d(TAG, "重新计算 tokens: $currentTokens (raw=$rawTotal)")
+    }
+
+    /**
+     * 将 LLM API 返回的真实 token 使用量反馈给校准器
+     *
+     * 在每次 LLM 调用后调用此方法，使估算值逐步逼近真实值。
+     *
+     * @param realTokens LLM API 返回的真实 token 数
+     */
+    fun recordRealTokenUsage(realTokens: Int) {
+        val estimated = calibrator.consumeEstimated()
+        if (estimated > 0 && realTokens > 0) {
+            calibrator.record(estimated, realTokens)
+            val stats = calibrator.getStats()
+            Log.d(TAG, "Token 校准: estimated=$estimated, real=$realTokens, " +
+                "factor=${String.format("%.3f", stats.calibrationFactor)}, samples=${stats.sampleCount}")
+        }
     }
 
     /**
@@ -218,18 +291,14 @@ class MessageHistoryManager(
 
     /**
      * 根据 tool response 的 toolCallId 反查对应的工具名
+     * 使用 toolCallIndex 实现 O(1) 查找
      */
     private fun findToolNameForResponse(toolMsg: APIMessage): String? {
         val callId = toolMsg.toolCallId ?: return null
-        // 向前搜索最近的 assistant 消息，找到匹配的 tool_call
-        for (i in messages.indices.reversed()) {
-            val msg = messages[i]
-            if (msg.role == "assistant" && msg.toolCalls != null) {
-                val matched = msg.toolCalls.find { it.id == callId }
-                if (matched != null) return matched.function.name
-            }
-        }
-        return null
+        val assistantIndex = toolCallIndex[callId] ?: return null
+        return messages.getOrNull(assistantIndex)
+            ?.toolCalls?.find { it.id == callId }
+            ?.function?.name
     }
 
     /**
@@ -263,11 +332,8 @@ class MessageHistoryManager(
             return
         }
 
-        // 找到 system 消息的结束位置
-        var systemEndIndex = 0
-        while (systemEndIndex < messages.size && messages[systemEndIndex].role == "system") {
-            systemEndIndex++
-        }
+        // 使用缓存的 system 消息结束位置
+        val systemEndIndex = systemEndIdx
 
         // 找到最近 N 轮完整交互的起始位置
         // 每轮 = assistant(tool_calls) + tool，必须成对保留
@@ -319,6 +385,9 @@ class MessageHistoryManager(
             messages.removeAt(i)
         }
 
+        // 重建索引（消息位置已全部改变）
+        rebuildIndex()
+
         // 插入摘要消息
         val summaryMessage = APIMessage(
             role = "user",
@@ -331,19 +400,80 @@ class MessageHistoryManager(
         // 重新计算 tokens
         recalculateTokens()
 
-        val newUsagePercent = (currentTokens.toFloat() / tokenBudget * 100).toInt()
+        var newUsagePercent = (currentTokens.toFloat() / tokenBudget * 100).toInt()
         Log.i(TAG, "压缩完成: 消息数 ${toCompress.size} → 1, tokens≈$currentTokens (${newUsagePercent}%)")
 
         lastCompressedCount = messages.size
+
+        // 强制执行压缩目标：如果仍超过目标阈值，继续压缩早期消息
+        var attempts = 0
+        while (newUsagePercent > COMPRESSION_TARGET_PERCENT && messages.size > 2 && attempts < MAX_COMPRESS_ATTEMPTS) {
+            attempts++
+            val compressed = compressEarlyMessages(systemEndIndex)
+            if (!compressed) break
+            recalculateTokens()
+            newUsagePercent = (currentTokens.toFloat() / tokenBudget * 100).toInt()
+            Log.i(TAG, "目标压缩 #$attempts: tokens≈$currentTokens (${newUsagePercent}%)")
+        }
+    }
+
+    /**
+     * 进一步压缩早期消息：将早期的 assistant+tool 配对替换为更短的摘要
+     *
+     * @return 是否执行了压缩
+     */
+    private fun compressEarlyMessages(systemEndIndex: Int): Boolean {
+        // 找到第一条非 system、非 summary 的消息
+        val firstNonSystem = messages.indexOfFirst {
+            it.role != "system" && it.name != SUMMARY_MESSAGE_NAME
+        }
+        if (firstNonSystem < 0 || firstNonSystem >= messages.size - keepRecentRounds * 2) return false
+
+        // 找到可以压缩的 assistant+tool 配对（跳过最近 N 轮）
+        val recentBoundary = findCompleteRoundBoundary(systemEndIndex, keepRecentRounds)
+        if (firstNonSystem >= recentBoundary) return false
+
+        // 将 [firstNonSystem, recentBoundary) 范围的消息替换为一条摘要
+        val toCompress = messages.subList(firstNonSystem, recentBoundary).toList()
+        if (toCompress.size < 2) return false
+
+        val summary = buildSmartSummary(toCompress)
+        for (i in recentBoundary - 1 downTo firstNonSystem) {
+            messages.removeAt(i)
+        }
+        messages.add(firstNonSystem, APIMessage(
+            role = "user", content = summary, name = SUMMARY_MESSAGE_NAME
+        ))
+
+        // 重建索引（消息位置已全部改变）
+        rebuildIndex()
+        return true
+    }
+
+    /**
+     * 重建 toolCallId → assistantIndex 索引
+     * 在消息列表发生结构性变化（删除/插入）后调用
+     */
+    private fun rebuildIndex() {
+        toolCallIndex.clear()
+        systemEndIdx = 0
+        for ((i, msg) in messages.withIndex()) {
+            if (msg.role == "system") systemEndIdx = i + 1
+            if (msg.role == "assistant" && msg.toolCalls != null) {
+                for (tc in msg.toolCalls) {
+                    toolCallIndex[tc.id] = i
+                }
+            }
+        }
     }
 
     /**
      * 找到最近 N 轮完整交互的边界
      *
      * 从后向前搜索，确保保留的消息中所有 assistant(tool_calls) 都有对应的 tool result
+     * 使用 toolCallIndex 实现 O(1) 查找（优化前为 O(n²)）
      */
     private fun findCompleteRoundBoundary(systemEndIndex: Int, keepRounds: Int): Int {
-        // 从最后一条消息向前搜索
         var roundsFound = 0
         var boundary = messages.size
 
@@ -351,23 +481,14 @@ class MessageHistoryManager(
             if (i < systemEndIndex) break
 
             val msg = messages[i]
-            if (msg.role == "tool") {
-                // 找到 tool result，向前找对应的 assistant
-                val toolCallId = msg.toolCallId
-                if (toolCallId != null) {
-                    // 检查是否有对应的 assistant 消息
-                    val hasMatchingAssistant = messages.indices.reversed().any { j ->
-                        j >= i && messages[j].role == "assistant" &&
-                        messages[j].toolCalls?.any { it.id == toolCallId } == true
-                    }
-                    if (hasMatchingAssistant) {
-                        roundsFound++
-                        if (roundsFound >= keepRounds) {
-                            // 找到足够的完整轮次，确定边界
-                            // 边界应该是这轮 assistant 之前的位置
-                            boundary = findAssistantStartForToolCall(toolCallId, i)
-                            break
-                        }
+            if (msg.role == "tool" && msg.toolCallId != null) {
+                // O(1) 查找对应的 assistant 消息
+                val assistantIndex = toolCallIndex[msg.toolCallId]
+                if (assistantIndex != null && assistantIndex < i) {
+                    roundsFound++
+                    if (roundsFound >= keepRounds) {
+                        boundary = assistantIndex
+                        break
                     }
                 }
             }
@@ -378,15 +499,10 @@ class MessageHistoryManager(
 
     /**
      * 找到 toolCallId 对应的 assistant 消息的起始位置
+     * 使用 toolCallIndex 实现 O(1) 查找
      */
     private fun findAssistantStartForToolCall(toolCallId: String, toolIndex: Int): Int {
-        for (j in toolIndex downTo 0) {
-            val msg = messages[j]
-            if (msg.role == "assistant" && msg.toolCalls?.any { it.id == toolCallId } == true) {
-                return j
-            }
-        }
-        return toolIndex
+        return toolCallIndex[toolCallId] ?: toolIndex
     }
 
     /**
@@ -509,20 +625,45 @@ class MessageHistoryManager(
     }
 
     /**
-     * 估算文本的 token 数量
+     * 估算文本的 token 数量（单次遍历 O(n)）
+     *
+     * 改进点：
+     * - 消除 Regex("\\s+") 每次调用的编译开销
+     * - CJK 字符逐字符计数（与 tiktoken cl100k_base 对中文的处理一致）
+     * - ASCII 段按字符数×0.3 估算（cl100k_base 平均 3.3 字符/token）
+     * - 时间复杂度从 O(n×m) 降为 O(n)
      */
     private fun estimateTextTokens(text: String): Int {
         if (text.isEmpty()) return 0
 
-        // 统计中文字符
-        val chineseChars = text.count { it.code in 0x4E00..0x9FFF }
-
-        // 统计英文单词（简化：按空格分割）
-        val englishWords = text.split(Regex("\\s+")).size
-
-        // 中文：1 字符 ≈ 2 tokens
-        // 英文：1 单词 ≈ 1.3 tokens
-        return (chineseChars * 2 + englishWords * 1.3).toInt()
+        var tokens = 0
+        var i = 0
+        while (i < text.length) {
+            val code = text[i].code
+            when {
+                // CJK 统一表意文字（基本区）
+                code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF -> {
+                    tokens += 2; i++
+                }
+                // CJK 扩展（surrogate pair，如 CJK 扩展 B-F）
+                code in 0xD800..0xDBFF -> {
+                    tokens += 2; i += 2  // 跳过 surrogate pair
+                }
+                // ASCII 可打印字符 → 按字符数 / 4 估算（BPE 近似：~3.3 chars/token）
+                code in 0x0020..0x007E -> {
+                    val start = i
+                    while (i < text.length && text[i].code in 0x0020..0x007E) i++
+                    val asciiLen = i - start
+                    tokens += maxOf(1, (asciiLen * 0.3).toInt())
+                }
+                // 其他（标点、emoji、特殊符号、空白控制字符）
+                else -> {
+                    tokens += 1; i++
+                }
+            }
+        }
+        // 结构开销（role、元数据等）
+        return tokens + 4
     }
 }
 

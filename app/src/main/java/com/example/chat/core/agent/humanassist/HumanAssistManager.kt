@@ -29,6 +29,10 @@ object HumanAssistManager {
     private const val MIN_INTERVAL_MS = 30_000L
     // 用户响应超时（毫秒）
     private const val USER_RESPONSE_TIMEOUT_MS = 120_000L
+    // 用户输入最大长度（防止超长输入攻击）
+    private const val MAX_INPUT_LENGTH = 2000
+    // 控制字符正则（保留换行 \n 和制表符 \t，过滤其他控制字符）
+    private val CONTROL_CHAR_REGEX = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]")
 
     private val _requestFlow = MutableSharedFlow<HumanAssistRequest>(extraBufferCapacity = 1)
     val requestFlow: SharedFlow<HumanAssistRequest> = _requestFlow.asSharedFlow()
@@ -39,6 +43,9 @@ object HumanAssistManager {
 
     // 等待用户响应的回调
     private val pendingCallbacks = ConcurrentHashMap<String, (HumanAssistResponse) -> Unit>()
+
+    // sessionId → 该会话关联的 requestId 集合（用于精确清理）
+    private val sessionToRequestIds = ConcurrentHashMap<String, MutableSet<String>>()
 
     private val FORBIDDEN_KEYWORDS = listOf(
         "密码", "password", "支付", "付款", "转账",
@@ -64,12 +71,19 @@ object HumanAssistManager {
             return null
         }
 
+        // 安全检查：问题长度限制（防止 Agent 生成超长问题）
+        val sanitizedQuestion = question.take(MAX_INPUT_LENGTH).trim()
+        if (sanitizedQuestion.isEmpty()) {
+            Log.w(TAG, "问题为空，拒绝请求")
+            return null
+        }
+
         val requestId = UUID.randomUUID().toString()
         val request = HumanAssistRequest(
             id = requestId,
             sessionId = sessionId,
             reason = reason,
-            question = question,
+            question = sanitizedQuestion,
             options = options,
             context = context
         )
@@ -77,8 +91,9 @@ object HumanAssistManager {
         // 记录请求
         sessionAskCount[sessionId] = (sessionAskCount[sessionId] ?: 0) + 1
         sessionLastAskTime[sessionId] = System.currentTimeMillis()
+        sessionToRequestIds.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
 
-        Log.i(TAG, "发出人工协助请求: reason=$reason, question=${question.take(50)}")
+        Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
 
         // 挂起等待用户响应
         val response = withTimeoutOrNull(USER_RESPONSE_TIMEOUT_MS) {
@@ -92,12 +107,14 @@ object HumanAssistManager {
 
                 continuation.invokeOnCancellation {
                     pendingCallbacks.remove(requestId)
+                    removeRequestIdFromSession(sessionId, requestId)
                     Log.d(TAG, "请求被取消: $requestId")
                 }
             }
         }
 
         pendingCallbacks.remove(requestId)
+        removeRequestIdFromSession(sessionId, requestId)
 
         if (response == null) {
             Log.w(TAG, "用户响应超时: $requestId")
@@ -115,13 +132,68 @@ object HumanAssistManager {
 
     /**
      * 提交用户响应（Overlay Service 调用）
+     *
+     * 安全校验：长度限制、控制字符过滤、内容净化
      */
     fun submitResponse(response: HumanAssistResponse) {
         val callback = pendingCallbacks[response.requestId]
-        if (callback != null) {
-            callback(response)
-        } else {
+        if (callback == null) {
             Log.w(TAG, "未找到对应请求: ${response.requestId}")
+            return
+        }
+
+        // 安全校验：净化用户输入
+        val sanitized = sanitizeInput(response.userInput)
+        if (sanitized == null) {
+            Log.w(TAG, "用户输入被安全策略拒绝: requestId=${response.requestId}")
+            // 返回一个 dismissed 响应，让调用方知道输入无效
+            callback(HumanAssistResponse(
+                requestId = response.requestId,
+                userInput = "",
+                dismissed = true
+            ))
+            return
+        }
+
+        // 使用净化后的输入
+        callback(response.copy(userInput = sanitized))
+    }
+
+    /**
+     * 净化用户输入
+     *
+     * @return 净化后的文本，如果输入被拒绝则返回 null
+     */
+    private fun sanitizeInput(input: String): String? {
+        // 1. 长度限制
+        if (input.length > MAX_INPUT_LENGTH) {
+            Log.w(TAG, "用户输入超长: ${input.length} > $MAX_INPUT_LENGTH")
+            return input.take(MAX_INPUT_LENGTH)
+        }
+
+        // 2. 过滤控制字符（保留 \n 和 \t）
+        val cleaned = input.replace(CONTROL_CHAR_REGEX, "")
+
+        // 3. 去除首尾空白
+        val trimmed = cleaned.trim()
+
+        // 4. 空输入检查
+        if (trimmed.isEmpty()) {
+            Log.w(TAG, "用户输入为空（净化后）")
+            return null
+        }
+
+        return trimmed
+    }
+
+    /**
+     * 从 sessionId → requestId 映射中移除指定 requestId
+     */
+    private fun removeRequestIdFromSession(sessionId: String, requestId: String) {
+        val ids = sessionToRequestIds[sessionId]
+        ids?.remove(requestId)
+        if (ids.isNullOrEmpty()) {
+            sessionToRequestIds.remove(sessionId)
         }
     }
 
@@ -160,10 +232,16 @@ object HumanAssistManager {
     fun resetSession(sessionId: String) {
         sessionAskCount.remove(sessionId)
         sessionLastAskTime.remove(sessionId)
-        // 取消该会话的所有待处理请求
-        pendingCallbacks.entries.removeAll { (_, _) ->
-            // 无法精确匹配 sessionId，由超时机制兜底
-            false
+
+        // 精确清理：通过 sessionId → requestId 映射移除该会话的所有待处理回调
+        val requestIds = sessionToRequestIds.remove(sessionId)
+        if (requestIds != null) {
+            for (requestId in requestIds) {
+                pendingCallbacks.remove(requestId)
+            }
+            if (requestIds.isNotEmpty()) {
+                Log.d(TAG, "清理会话 $sessionId 的 ${requestIds.size} 个待处理请求")
+            }
         }
     }
 

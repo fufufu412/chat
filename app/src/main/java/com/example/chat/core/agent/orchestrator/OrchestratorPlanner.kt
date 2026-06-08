@@ -199,9 +199,7 @@ class OrchestratorPlanner @Inject constructor(
      */
     private fun validatePlan(plan: ExecutionPlan, protocol: AgentProtocol): ExecutionPlan {
         val availableSkillIds = if (protocol is PlannerToolCallProtocol) {
-            // 从协议中提取可用的 skill_id 列表（通过反射或公开接口）
-            // 暂时跳过白名单校验，因为 PlannerToolCallProtocol 没有公开 availableSkillIds
-            emptySet<String>()
+            protocol.availableSkillIds.toSet()
         } else {
             emptySet()
         }
@@ -214,7 +212,8 @@ class OrchestratorPlanner @Inject constructor(
                 is AgentAction.SpawnAgent -> {
                     when {
                         action.prompt.isBlank() -> "步骤 ${step.stepIndex}: spawn_agent 的 prompt 为空"
-                        false ->
+                        action.skillId != null && availableSkillIds.isNotEmpty()
+                            && action.skillId !in availableSkillIds ->
                             "步骤 ${step.stepIndex}: skill_id '${action.skillId}' 不在白名单内"
                         else -> null
                     }
@@ -222,7 +221,7 @@ class OrchestratorPlanner @Inject constructor(
                 is AgentAction.Finish -> {
                     when {
                         action.answer.isBlank() -> "步骤 ${step.stepIndex}: finish 的 answer 为空"
-                        isPlaceholderAnswer(action.answer) -> "步骤 ${step.stepIndex}: finish 的 answer 是占位描述"
+                        OrchestratorOutputParser.isPlaceholderAnswer(action.answer) -> "步骤 ${step.stepIndex}: finish 的 answer 是占位描述"
                         else -> null
                     }
                 }
@@ -266,26 +265,6 @@ class OrchestratorPlanner @Inject constructor(
         return plan.copy(steps = validSteps)
     }
 
-    /**
-     * 判断 answer 是否是占位描述
-     */
-    private fun isPlaceholderAnswer(answer: String): Boolean {
-        val trimmed = answer.trim()
-        if (trimmed.isEmpty()) return true
-
-        val placeholderPatterns = listOf(
-            "根据.*查询",
-            "根据.*获取",
-            "返回.*天气",
-            "返回.*结果",
-            "expected.outcome",
-            "根据获取到的",
-            "根据用户所在",
-        )
-
-        return placeholderPatterns.any { pattern ->
-            trimmed.contains(Regex(pattern, RegexOption.IGNORE_CASE))
-        }
-    }
+    // isPlaceholderAnswer() 已移至 OrchestratorOutputParser.companion object 共享
 }
 

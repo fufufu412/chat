@@ -47,18 +47,65 @@ object ToolRiskAssessor {
     )
 
     // 操作确认类关键词 → CRITICAL（点击即可能触发不可逆资金操作）
+    // 同时包含简体和繁体变体，防止繁体字绕过
     private val CRITICAL_KEYWORDS = listOf(
-        "确认转账", "确认付款", "立即支付", "确认支付",
-        "向商家付款", "立即转账", "确认汇款",
-        "输入支付密码", "验证指纹", "刷脸支付"
+        "确认转账", "確認轉帳", "确认付款", "確認付款",
+        "立即支付", "確認支付", "确认支付",
+        "向商家付款", "立即转账", "立即轉帳",
+        "确认汇款", "確認匯款",
+        "输入支付密码", "輸入支付密碼",
+        "验证指纹", "驗證指紋",
+        "刷脸支付", "刷臉支付"
     )
 
     // 金融场景关键词 → HIGH（页面涉及金融但未到最终确认步骤）
+    // 同时包含简体和繁体变体
     private val HIGH_KEYWORDS = listOf(
-        "付款", "支付", "转账", "充值", "提现",
-        "发红包", "确认订单", "立即购买", "收款",
-        "转账金额", "付款金额"
+        "付款", "支付", "转账", "轉帳",
+        "充值", "提现", "提現",
+        "发红包", "發紅包",
+        "确认订单", "確認訂單",
+        "立即购买", "立即購買",
+        "收款", "转账金额", "轉帳金額",
+        "付款金额", "付款金額"
     )
+
+    // 全角 ASCII → 半角 ASCII 映射偏移量
+    private const val FULLWIDTH_OFFSET = 0xFEE0
+
+    /**
+     * 文本归一化：清除 Unicode 绕过手段
+     *
+     * 处理的绕过方式：
+     * 1. 零宽字符（U+200B 等不可见字符插入关键词中间）
+     * 2. 全角字符（如 ＂ｐａｙｍｅｎｔ＂ → "payment"）
+     * 3. 繁体字（已在关键词列表中覆盖简繁双写）
+     */
+    private fun normalizeText(text: String): String {
+        val sb = StringBuilder(text.length)
+        for (char in text) {
+            when {
+                // 零宽/不可见字符：跳过
+                char.code in setOf(
+                    0x200B, 0x200C, 0x200D, 0x200E, 0x200F, // 零宽空格/连接符/方向标记
+                    0xFEFF, // BOM / 零宽不换行空格
+                    0x00AD, // 软连字符
+                    0x034F, // 组合图形符连接符
+                    0x061C, // 阿拉伯字母标记
+                    0x115F, 0x1160, // 韩文填充符
+                    0x17B4, 0x17B5, // 高棉语元音继承符
+                    0x180E // 蒙古文元音分隔符
+                ) -> { /* 跳过 */ }
+                // 全角 ASCII → 半角 ASCII
+                char.code in 0xFF01..0xFF5E -> sb.append((char.code - FULLWIDTH_OFFSET).toChar())
+                // 全角空格 → 普通空格
+                char.code == 0x3000 -> sb.append(' ')
+                // 正常字符
+                else -> sb.append(char)
+            }
+        }
+        return sb.toString()
+    }
 
     // 文本输入工具（需要额外检查输入内容）
     private val TEXT_INPUT_TOOLS = setOf("inputText", "a11yInputText")
@@ -90,8 +137,8 @@ object ToolRiskAssessor {
             )
         }
 
-        // 第二层：页面文本关键词检查
-        val allText = pageContext.pageTexts.joinToString(" ")
+        // 第二层：页面文本关键词检查（归一化后匹配，防止 Unicode 绕过）
+        val allText = normalizeText(pageContext.pageTexts.joinToString(" "))
 
         // CRITICAL 关键词：操作确认类（点击即触发资金变动）
         for (kw in CRITICAL_KEYWORDS) {
@@ -120,7 +167,7 @@ object ToolRiskAssessor {
 
         // 第四层：文本输入内容检查（在金融页面输入数值）
         if (toolName in TEXT_INPUT_TOOLS) {
-            val text = args["text"]?.toString() ?: ""
+            val text = normalizeText(args["text"]?.toString() ?: "")
             if (text.matches(Regex("\\d+(\\.\\d{1,2})?"))) {
                 // 纯数字输入 + 页面含金融关键词 → HIGH
                 if (HIGH_KEYWORDS.any { allText.contains(it) }) {

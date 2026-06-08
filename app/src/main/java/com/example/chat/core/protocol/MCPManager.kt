@@ -556,8 +556,13 @@ class MCPManager @Inject constructor(
 
                 // Handle empty response (204 No Content)
                 if (body.isBlank()) {
-                    Log.w(TAG, "invokeTool[$toolName] body is blank, returning null result")
-                    return@withContext InvokeResult(true, null, null)
+                    Log.w(TAG, "invokeTool[$toolName] body is blank, returning empty result")
+                    // 返回空内容的 JSON 结构，而不是 null
+                    // 避免将 null 传递给 LLM 导致安全过滤器误判（如 MiniMax 422 错误）
+                    val emptyContent = JsonObject().apply {
+                        add("content", com.google.gson.JsonArray())
+                    }
+                    return@withContext InvokeResult(true, emptyContent, null)
                 }
 
                 // Parse SSE JSON if needed

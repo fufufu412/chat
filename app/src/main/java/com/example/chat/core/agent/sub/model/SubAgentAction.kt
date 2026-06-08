@@ -38,7 +38,9 @@ data class ToolNodeOutput(
     val isError: Boolean,
     /** 从 result 中提取的结构化数据 */
     val output: Map<String, Any?> = emptyMap(),
-    val durationMs: Long = 0
+    val durationMs: Long = 0,
+    /** 工具执行成功但无实际返回内容 */
+    val isEmpty: Boolean = false
 )
 
 /**

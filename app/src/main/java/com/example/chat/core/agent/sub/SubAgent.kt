@@ -61,8 +61,6 @@ class SubAgent(
             "app_manage_agent",
             "image_generate_agent"
         )
-        /** 检查最近 N 步是否有进展 */
-        private const val PROGRESS_WINDOW = 3
         /** 每次扩展的步数 */
         private const val EXTENSION_STEPS = 3
         /** 最大扩展次数 */
@@ -114,6 +112,9 @@ class SubAgent(
                 break
             }
             totalTokens += llmResult.tokensUsed
+
+            // Token 校准：将 LLM 返回的真实 token 数反馈给估算器
+            messageHistory.recordRealTokenUsage(llmResult.tokensUsed)
 
             // 2. DECODE
             val action = decodeToolCalls(llmResult.toolCalls, llmResult.content, realToolNames)
@@ -323,20 +324,8 @@ class SubAgent(
         )
     }
 
-    /**
-     * 检查最近 PROGRESS_WINDOW 步是否有有效进展
-     */
-    private fun hasRecentProgress(reActSteps: List<ReActStep>): Boolean {
-        val recent = reActSteps.takeLast(PROGRESS_WINDOW)
-        if (recent.isEmpty()) return false
-
-        return recent.any { step ->
-            val obs = step.observation ?: ""
-            val isError = obs.startsWith("错误:") || obs.startsWith("错误：") ||
-                obs.contains("Error:") || obs.contains("error:")
-            !isError && obs.isNotBlank()
-        }
-    }
+    private fun hasRecentProgress(reActSteps: List<ReActStep>): Boolean =
+        SubAgentExecutionUtils.hasRecentProgress(reActSteps)
 
     /**
      * 构建完整工具定义：skill 过滤后的真实工具 + 元工具
@@ -416,81 +405,20 @@ class SubAgent(
         return SubAgentAction.ExecuteDAG(nodes)
     }
 
-    private fun parseArgs(argsJson: String): Map<String, Any?> {
-        return try {
-            gson.fromJson<Map<String, Any?>>(
-                argsJson, object : TypeToken<Map<String, Any?>>() {}.type
-            ) ?: emptyMap()
-        } catch (e: Exception) {
-            Log.w(TAG, "参数解析失败: ${e.message}")
-            emptyMap()
-        }
-    }
+    private fun parseArgs(argsJson: String): Map<String, Any?> =
+        SubAgentExecutionUtils.parseArgs(gson, argsJson)
 
-    private fun describeAction(action: SubAgentAction): String {
-        return when (action) {
-            is SubAgentAction.Finish -> "finish: ${action.answer.take(50)}"
-            is SubAgentAction.ExecuteSingle -> "tool: ${action.tool}"
-            is SubAgentAction.ExecuteDAG -> "dag: ${action.nodes.joinToString(",") { it.tool }}"
-        }
-    }
+    private fun describeAction(action: SubAgentAction): String =
+        SubAgentExecutionUtils.describeAction(action)
 
-    /**
-     * 构建 DAG 执行结果摘要，作为 tool response 返回给 LLM
-     */
     private fun buildDAGResultSummary(
         nodes: List<ToolCallNode>,
         outputs: Map<String, ToolNodeOutput>
-    ): String {
-        val sb = StringBuilder()
-        for (node in nodes) {
-            val output = outputs[node.id]
-            val status = when {
-                output == null -> "未执行"
-                output.isError -> "失败"
-                else -> "成功"
-            }
-            sb.appendLine("[${node.id}] ${node.tool} → $status: ${output?.result ?: "无结果"}")
-        }
-        return sb.toString()
-    }
+    ): String = SubAgentExecutionUtils.buildDAGResultSummary(nodes, outputs)
 
-    /**
-     * 聚合所有迭代中成功工具调用的结构化输出
-     *
-     * 以工具名为 key，如果同一工具被调用多次，后者覆盖前者。
-     * 这样下游通过 {{nodeId.output.getLatestNews}} 就能精确引用工具原始结构化数据，
-     * 而不是靠 OutputExtractor 从 summary 文本里猜测。
-     */
-    private fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> {
-        val aggregated = mutableMapOf<String, Any?>()
-        for (record in history) {
-            for ((nodeId, output) in record.results) {
-                if (output.isError) continue
-                val node = record.nodes.find { it.id == nodeId }
-                val key = node?.tool ?: nodeId
-                // 优先使用已提取的结构化 output，否则保留原始 result 文本
-                if (output.output.isNotEmpty()) {
-                    aggregated[key] = output.output
-                } else if (output.result.isNotBlank()) {
-                    aggregated[key] = output.result
-                }
-            }
-        }
-        return aggregated
-    }
+    private fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> =
+        SubAgentExecutionUtils.aggregateStructuredOutput(history)
 
-    private fun buildPartialSummary(history: List<DAGIterationRecord>): String {
-        if (history.isEmpty()) return "任务未完成"
-        val sb = StringBuilder("任务未完全完成。已执行 ${history.size} 轮:\n")
-        for (record in history.takeLast(3)) {
-            sb.appendLine("迭代 ${record.iteration}:")
-            for ((nodeId, output) in record.results) {
-                val node = record.nodes.find { it.id == nodeId }
-                val status = if (output.isError) "失败" else "成功"
-                sb.appendLine("  - [${node?.tool ?: nodeId}] $status: ${output.result.take(100)}")
-            }
-        }
-        return sb.toString()
-    }
+    private fun buildPartialSummary(history: List<DAGIterationRecord>): String =
+        SubAgentExecutionUtils.buildPartialSummary(history)
 }

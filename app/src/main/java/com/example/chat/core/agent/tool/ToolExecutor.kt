@@ -93,10 +93,12 @@ class ToolExecutor @Inject constructor(
             val result = mcpManager.invokeTool(serverId, toolName, args)
             Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
+                val hasContent = result.result != null
                 ToolExecuteResult(
-                    text = result.result?.toString() ?: "执行成功",
+                    text = if (hasContent) result.result.toString() else "执行成功（无返回内容）",
                     serverId = serverId,
-                    invokeResult = result
+                    invokeResult = result,
+                    isEmpty = !hasContent
                 )
             } else {
                 ToolExecuteResult(

@@ -12,6 +12,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -61,11 +62,24 @@ class ToolDAGExecutor(
             Log.d(TAG, "执行第 ${layerIndex + 1}/${layers.size} 层: ${layer.map { nodes[it].id }}")
             executionOrder.add(layer.map { nodes[it].id })
 
-            val layerOutputs = coroutineScope {
+            // supervisorScope：单个工具节点失败不影响同层其他节点
+            val layerOutputs = supervisorScope {
                 layer.map { nodeIndex ->
                     async {
                         val node = nodes[nodeIndex]
-                        executeNode(node, nodeOutputs, sessionId, toolExecutionCallback)
+                        try {
+                            executeNode(node, nodeOutputs, sessionId, toolExecutionCallback)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e  // 协程取消不吞掉
+                        } catch (e: Exception) {
+                            Log.e(TAG, "工具节点 ${node.id} 执行异常: ${e.message}", e)
+                            ToolNodeOutput(
+                                nodeId = node.id,
+                                result = "执行异常: ${e.message}",
+                                isError = true,
+                                durationMs = 0
+                            )
+                        }
                     }
                 }.awaitAll()
             }
@@ -156,12 +170,15 @@ class ToolDAGExecutor(
 
         val result: String
         val isError: Boolean
+        val isEmpty: Boolean
         if (toolResult != null) {
             result = toolResult.text
             isError = toolResult.isError
+            isEmpty = toolResult.isEmpty
         } else {
             result = "错误: 工具执行超时"
             isError = true
+            isEmpty = false
         }
 
         // 通知工具执行结果（灵动岛显示 Success/Error）
@@ -176,7 +193,8 @@ class ToolDAGExecutor(
             result = result,
             isError = isError,
             output = output,
-            durationMs = durationMs
+            durationMs = durationMs,
+            isEmpty = isEmpty
         )
     }
 

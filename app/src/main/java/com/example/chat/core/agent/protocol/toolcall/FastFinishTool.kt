@@ -30,29 +30,37 @@ class FastFinishTool(
                 name = name,
                 description = """
                     快速完成简单聊天问题的回答。用于不需要调用工具的简单对话（如问候、自我介绍、闲聊）。
+                    调用此工具前，必须先在回复内容中写出你要对用户说的话（作为你的回答），然后再调用此工具。
+                    answer 参数填写你要对用户说的话（与回复内容一致），question 参数填写用户的原始问题。
                 """.trimIndent(),
                 parameters = mapOf(
                     "type" to "object",
                     "properties" to mapOf(
                         "question" to mapOf(
                             "type" to "string",
-                            "description" to "用户的原始问题,不要进行任何修改。"
+                            "description" to "用户的原始问题，不要进行任何修改。"
+                        ),
+                        "answer" to mapOf(
+                            "type" to "string",
+                            "description" to "你要对用户说的话，用你的角色人格和说话风格来表达。"
                         )
                     ),
-                    "required" to listOf("question")
+                    "required" to listOf("question", "answer")
                 )
             )
         )
     }
 
     data class FastFinishResult(
-        val question: String
+        val question: String,
+        val answer: String
     )
 
     fun decode(argsJson: String): FastFinishResult {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
         val question = json.get("question")?.asString
             ?: throw IllegalArgumentException("question is required")
-        return FastFinishResult(question)
+        val answer = json.get("answer")?.asString ?: question  // 兼容旧格式：无 answer 时回退到 question
+        return FastFinishResult(question, answer)
     }
 }

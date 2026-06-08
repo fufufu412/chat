@@ -21,6 +21,35 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
 
     companion object {
         private const val TAG = "OrchestratorOutputParser"
+
+        /**
+         * 判断 answer 是否是占位描述而非真正的最终回复。
+         *
+         * 占位描述的特征：
+         * - 包含 "根据...查询/获取" 等动作性描述
+         * - 包含 "返回..." 等指令性描述
+         * - 不包含实际的回答内容
+         *
+         * 共享逻辑：OrchestratorAgent 和 OrchestratorPlanner 都使用此方法。
+         */
+        fun isPlaceholderAnswer(answer: String): Boolean {
+            val trimmed = answer.trim()
+            if (trimmed.isEmpty()) return true
+
+            val placeholderPatterns = listOf(
+                "根据.*查询",
+                "根据.*获取",
+                "返回.*天气",
+                "返回.*结果",
+                "expected.outcome",
+                "根据获取到的",
+                "根据用户所在",
+            )
+
+            return placeholderPatterns.any { pattern ->
+                trimmed.contains(Regex(pattern, RegexOption.IGNORE_CASE))
+            }
+        }
     }
 
     data class ParsedOutput(

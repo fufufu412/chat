@@ -10,6 +10,7 @@ import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
+import com.example.chat.core.memory.Sender
 import com.example.chat.core.personality.ResponseLengthType
 import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.role.BotRole
@@ -113,10 +114,9 @@ class RolePersonalizerResponse @Inject constructor(
     /**
      * 构建系统 Prompt
      *
-     * 使用 OrchestratorPromptBuilder 构建完整的系统提示词
-     *
-     * 注意：不传递 behaviorParams 到 system prompt，避免与 user prompt 中的
-     * 完整行为参数指导冲突。System prompt 只包含静态的角色身份信息。
+     * 使用 OrchestratorPromptBuilder 构建完整的系统提示词。
+     * System prompt 包含：核心身份 + 代词语义说明 + 对话风格指导 + 位置时间 + 记忆线索。
+     * 情感行为参数（isCold/isWarm 等）放在 user prompt 中，避免与 system prompt 冲突。
      */
     private fun buildSystemPrompt(context: SummaryContext): String {
         return promptBuilder.buildSummarizePrompt(
@@ -125,7 +125,7 @@ class RolePersonalizerResponse @Inject constructor(
             conversationContext = buildConversationContextSection(context),
             locationInfo = context.locationInfo,
             memoryFragments = buildMemoryFragments(context),
-            behaviorParams = emptyMap()  // 不传递，避免与 user prompt 冲突
+            behaviorParams = emptyMap()  // 情感行为参数在 user prompt 中传递
         )
     }
 
@@ -147,25 +147,24 @@ class RolePersonalizerResponse @Inject constructor(
 
     /**
      * 任务说明部分
+     *
+     * 精简为核心指令，避免过多否定约束导致 LLM 困惑。
+     * 风格指导已由 system prompt 中的代词指导和对话风格指导覆盖。
      */
     private fun StringBuilder.appendTaskInstructions(context: SummaryContext) {
-        appendLine("请根据你的角色风格、角色说话配置、当前情绪状态和行为参数，将下面的内容转化为你的自然回复。")
+        appendLine("## 任务")
+        appendLine("下面的内容是工具执行的结果，代表「你要对用户说的话」，不是用户说的话。")
+        appendLine("请用你的角色人格和说话风格，把这些内容重新表达出来，作为你自己的回复。")
         appendLine()
-        appendLine("注意：")
-        appendLine("- 下面的内容是你要回复给用户的答案，不是用户说的话，是你使用工具帮用户执行任务得到的结果")
-        appendLine("- 这是已经得出的最终答案，请直接表达出来；不要质疑、反问、纠错或评论内容本身的对错与完整性")
-        appendLine("- 即使内容看起来不完整或有疑点，也要把已有信息完整传达给用户，不要因此拒绝表达或只输出反问")
-        appendLine("- 你需要用你的角色人格和说话风格来表达这些内容")
-        appendLine("- 信息必须准确，不要编造工具或 Agent 未返回的内容")
-        appendLine("- 必须完整保留所有关键数据和查询结果，不得为了口语化省略事实")
-        appendLine("- 对公式、代码、列表、数据、步骤等结构化内容，必须原样保留其结构与数值，只在外层包装符合角色的语气，不得改写、简化或省略")
-        appendLine("- 回复要像真实会话，不要生硬复述工具日志")
-        appendLine("- 当前情感和人格只影响表达方式，不得改变事实结论")
-        appendLine("- 严格遵守角色配置中的回复长度、语气词和 emoji 开关；但当内容包含结构化信息（公式/代码/列表/标题/数据/分析报告）时，信息完整性优先于长度限制，长度限制只约束叙述性包装文字")
-        appendLine("- 重要：如果要回复的内容超过 5 行或包含多个要点/列表/分析，必须完整保留所有要点，只调整语气和措辞，不得压缩、合并或省略任何条目")
+        appendLine("## 规则")
+        appendLine("- 这些内容是你自己的输出，不是用户的消息，不要回应或评论这些内容")
+        appendLine("- 直接表达结果，像在和朋友聊天一样自然")
+        appendLine("- 完整保留所有关键数据、公式、代码、列表等结构化信息，只在外层包装角色语气")
+        appendLine("- 信息完整性优先于长度限制（长度限制只约束叙述性文字）")
+        appendLine("- 情感和人格只影响表达方式，不改变事实结论")
 
         if (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true) {
-            appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴和安全建议，避免调侃、冷淡或攻击性表达")
+            appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡")
         }
     }
 
@@ -293,10 +292,7 @@ class RolePersonalizerResponse @Inject constructor(
         val personalityConfig = parseRolePersonalityConfig(role)
 
         // 判断情绪是否已恢复
-        val isEmotionRecovered = context.crisisDetected == false &&
-                                  botEmotion.angerLevel < 0.5f &&
-                                  botEmotion.sadnessLevel < 0.5f &&
-                                  botEmotionHistory?.hasUnresolvedNegativeEvents() == true
+        val isEmotionRecovered = !context.crisisDetected && botEmotion.angerLevel < 0.5f && botEmotion.sadnessLevel < 0.5f && botEmotionHistory?.hasUnresolvedNegativeEvents() == true
 
         // 使用 BehaviorExecutionEngine 生成完整的行为指导
         val behaviorPrompt = behaviorExecutionEngine.buildBehaviorPrompt(
@@ -319,6 +315,19 @@ class RolePersonalizerResponse @Inject constructor(
      */
     private fun buildConversationContextSection(context: SummaryContext): String {
         val parts = mutableListOf<String>()
+
+        // 短期记忆：近期对话消息
+        val recentMessages = context.conversationContext?.messages
+            ?.takeIf { it.isNotEmpty() }
+            ?.takeLast(6)
+        if (recentMessages != null) {
+            val historyText = recentMessages.joinToString("\n") { msg ->
+                val sender = if (msg.sender == Sender.USER) "用户" else "助手"
+                "$sender：${msg.content}"
+            }
+            parts.add("近期对话：\n$historyText")
+        }
+
         context.conversationContext?.longTermSummary
             ?.takeIf { it.isNotBlank() }
             ?.let { parts.add("长期摘要：$it") }

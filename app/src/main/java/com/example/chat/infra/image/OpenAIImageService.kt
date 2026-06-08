@@ -1,9 +1,7 @@
 package com.example.chat.infra.image
 
-import android.content.Context
 import android.util.Base64
 import android.util.Log
-import com.example.chat.infra.cache.BitmapCache
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
@@ -28,8 +26,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class OpenAIImageService @Inject constructor(
-    private val context: Context,
-    private val bitmapCache: BitmapCache,
     private val gson: Gson
 ) : ImageGenerationStrategy {
 
@@ -255,7 +251,26 @@ class OpenAIImageService @Inject constructor(
                 }
             }
             else -> {
-                Log.w(tag, "Unsupported image format: ${imageData.take(50)}")
+                // 尝试作为本地文件路径处理
+                try {
+                    val file = java.io.File(imageData)
+                    if (file.exists() && file.isFile) {
+                        val bytes = file.readBytes()
+                        val ext = file.extension.lowercase()
+                        val mediaType = when (ext) {
+                            "png" -> "image/png"
+                            "jpg", "jpeg" -> "image/jpeg"
+                            "webp" -> "image/webp"
+                            else -> "image/png"
+                        }.toMediaTypeOrNull()
+                        val requestBody = bytes.toRequestBody(mediaType)
+                        builder.addFormDataPart(fieldName, file.name, requestBody)
+                    } else {
+                        Log.w(tag, "Unsupported image format or file not found: ${imageData.take(100)}")
+                    }
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to read local image file: ${imageData.take(100)}", e)
+                }
             }
         }
     }

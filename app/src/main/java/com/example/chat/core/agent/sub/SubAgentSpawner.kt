@@ -18,6 +18,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -156,7 +157,7 @@ class SubAgentSpawner @Inject constructor(
         Log.d(TAG, "Spawning ${tasks.size} parallel sub-agents, mode=$executionMode")
         callback?.onParallelStart(parentStepIndex, tasks)
 
-        val results = coroutineScope {
+        val results = supervisorScope {
             tasks.mapIndexed { index, task ->
                 async {
                     val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
