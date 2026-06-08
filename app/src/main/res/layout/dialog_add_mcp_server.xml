@@ -65,7 +65,7 @@
         android:background="@drawable/miku_input_bg"
         android:hint="Bearer token for authentication"
         android:inputType="textPassword"
-        android:importantForAutofill="noExcludeAssistAutofill"
+        android:importantForAutofill="no"
         android:padding="12dp"
         android:textColor="@color/miku_text"
         android:textColorHint="@color/miku_input_hint"
