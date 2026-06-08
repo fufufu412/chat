@@ -60,6 +60,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"
             android:inputType="textPassword"
+            android:importantForAutofill="noExcludeAssistAutofill"
             android:textColor="@color/text_primary"
             android:textSize="15sp" />
     </com.google.android.material.textfield.TextInputLayout>

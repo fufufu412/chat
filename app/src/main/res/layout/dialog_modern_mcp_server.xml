@@ -119,6 +119,7 @@
                 android:background="@drawable/miku_input_bg"
                 android:hint="Bearer token for authentication"
                 android:inputType="textPassword"
+                android:importantForAutofill="noExcludeAssistAutofill"
                 android:padding="12dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_hint"
