@@ -28,7 +28,7 @@ fun AgentAction.toRequestAction(): RequestAction? = when (this) {
             )
         }
     )
-    is AgentAction.Finish -> RequestAction.Finish(answer = answer)
+    is AgentAction.Finish -> RequestAction.Finish(answer = answer, question = question)
     is AgentAction.AskUser -> RequestAction.AskUser(
         question = question,
         options = options,
@@ -55,7 +55,7 @@ fun RequestAction.toAgentAction(): AgentAction = when (this) {
             )
         }
     )
-    is RequestAction.Finish -> AgentAction.Finish(answer = answer)
+    is RequestAction.Finish -> AgentAction.Finish(answer = answer, question = question)
     is RequestAction.AskUser -> AgentAction.AskUser(
         question = question,
         options = options ?: emptyList(),

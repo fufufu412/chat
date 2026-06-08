@@ -24,8 +24,6 @@ import com.example.chat.core.personality.PersonalityProfileBuilder
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.MemoryApiClient
-import com.example.chat.core.response.DefaultResponseGenerator
-import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.PersistentRoleManager
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.role.SkillRouter
@@ -331,20 +329,6 @@ object AppModule {
     @Provides
     @Singleton
     fun provideMemoryApiClient(gson: Gson, preferencesStorage: PreferencesStorage): MemoryApiClient = MemoryApiClient(gson, preferencesStorage)
-
-    @Provides
-    @Singleton
-    fun provideResponseGenerator(
-        @ApplicationContext context: Context,
-        gson: Gson,
-        secureStorage: SecureStorage,
-        preferencesStorage: PreferencesStorage,
-        chatLogger: ChatLogger,
-        toolExecutionHandler: com.example.chat.core.response.ToolExecutionHandler
-    ): ResponseGenerator = DefaultResponseGenerator(
-        context, gson, secureStorage, preferencesStorage, chatLogger,
-        toolExecutionHandler
-    )
 
     @Provides
     @Singleton

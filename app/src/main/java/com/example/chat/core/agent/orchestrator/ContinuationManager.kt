@@ -2,6 +2,7 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.gateway.handler.DotPathResolver
 import com.example.chat.core.agent.gateway.handler.NodeOutput
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.AgentInput
@@ -342,7 +343,7 @@ class ContinuationManager(
             is AgentAction.ToolCall -> {
                 sb.appendLine("- ${action.tool}(${formatArgs(action.args, maxLength = 60)})")
                 step.observation?.let { obs ->
-                    val isError = obs.startsWith("错误:") || obs.startsWith("错误：")
+                    val isError = ObservationUtils.isErrorObservation(obs)
                     val limit = if (isError) 400 else 200
                     sb.appendLine("  → ${obs.take(limit)}")
                 }
@@ -380,7 +381,7 @@ class ContinuationManager(
 
         val errorSteps = recent.filter { step ->
             val obs = step.observation ?: ""
-            obs.startsWith("错误:") || obs.startsWith("错误：") ||
+            ObservationUtils.isErrorObservation(obs) ||
                 obs.contains("Error") || obs.contains("error:")
         }
         if (errorSteps.size >= 2) {

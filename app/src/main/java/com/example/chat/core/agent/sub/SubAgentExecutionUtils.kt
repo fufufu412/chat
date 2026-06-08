@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub
 
 import android.util.Log
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.sub.model.DAGIterationRecord
 import com.example.chat.core.agent.sub.model.SubAgentAction
@@ -137,7 +138,7 @@ object SubAgentExecutionUtils {
 
         return recent.any { step ->
             val obs = step.observation ?: ""
-            val isError = obs.startsWith("错误:") || obs.startsWith("错误：") ||
+            val isError = ObservationUtils.isErrorObservation(obs) ||
                 obs.contains("Error:") || obs.contains("error:")
             !isError && obs.isNotBlank()
         }

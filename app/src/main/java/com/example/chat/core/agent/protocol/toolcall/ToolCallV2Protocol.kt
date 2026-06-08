@@ -67,7 +67,7 @@ class ToolCallV2Protocol(
         val functionName = toolCall.function.name
         val argsJson = toolCall.function.arguments
 
-        Log.d(TAG, "解码 tool_call: $functionName, args: ${argsJson.take(200)}")
+        Log.d(TAG, "解码 tool_call: $functionName, args length: ${argsJson.length}")
 
         val tool = tools[functionName]
         if (tool == null) {

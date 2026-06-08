@@ -91,7 +91,7 @@ object HumanAssistManager {
         // 记录请求
         sessionAskCount[sessionId] = (sessionAskCount[sessionId] ?: 0) + 1
         sessionLastAskTime[sessionId] = System.currentTimeMillis()
-        sessionToRequestIds.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
+        sessionToRequestIds.computeIfAbsent(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
 
         Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
 
@@ -237,7 +237,15 @@ object HumanAssistManager {
         val requestIds = sessionToRequestIds.remove(sessionId)
         if (requestIds != null) {
             for (requestId in requestIds) {
-                pendingCallbacks.remove(requestId)
+                val callback = pendingCallbacks.remove(requestId)
+                if (callback != null) {
+                    // resume 挂起的 continuation，防止 askUser() 永久挂起
+                    callback(HumanAssistResponse(
+                        requestId = requestId,
+                        userInput = "",
+                        dismissed = true
+                    ))
+                }
             }
             if (requestIds.isNotEmpty()) {
                 Log.d(TAG, "清理会话 $sessionId 的 ${requestIds.size} 个待处理请求")

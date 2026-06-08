@@ -7,23 +7,31 @@ import android.util.Log
  *
  * autoDetect 按注册顺序（新版本优先）逐个尝试 decode，
  * 返回第一个成功的。这解决了"无法区分旧格式和解析失败"的核心问题。
+ *
+ * 线程安全：register/get/current/autoDetect 可能在不同协程中并发调用，
+ * 内部使用 synchronized 保护 LinkedHashMap 的读写一致性。
  */
 object ProtocolRegistry {
     private const val TAG = "ProtocolRegistry"
 
+    private val lock = Any()
     // 按注册顺序保存，新版本后注册
     private val protocols = linkedMapOf<String, AgentProtocol>()
 
     fun register(protocol: AgentProtocol) {
-        protocols[protocol.version] = protocol
+        synchronized(lock) {
+            protocols[protocol.version] = protocol
+        }
         Log.d(TAG, "注册协议: ${protocol.version}")
     }
 
-    fun get(version: String): AgentProtocol? = protocols[version]
+    fun get(version: String): AgentProtocol? = synchronized(lock) {
+        protocols[version]
+    }
 
     /** 获取最新注册的协议 */
-    fun current(): AgentProtocol {
-        return protocols.values.lastOrNull()
+    fun current(): AgentProtocol = synchronized(lock) {
+        protocols.values.lastOrNull()
             ?: throw IllegalStateException("没有注册任何协议")
     }
 
@@ -31,8 +39,9 @@ object ProtocolRegistry {
      * 自动检测协议版本：新版本优先尝试 decode，返回第一个成功的
      */
     fun autoDetect(llmOutput: String): Pair<AgentProtocol, AgentRequest>? {
-        // 新版本优先
-        for (protocol in protocols.values.reversed()) {
+        val snapshot = synchronized(lock) { protocols.values.toList() }
+        // 新版本优先（在快照上迭代，避免持锁时间过长）
+        for (protocol in snapshot.reversed()) {
             try {
                 protocol.decode(llmOutput)?.let {
                     Log.d(TAG, "协议自动检测命中: ${protocol.version}")
@@ -48,6 +57,8 @@ object ProtocolRegistry {
 
     /** 清除所有注册（用于测试） */
     fun clear() {
-        protocols.clear()
+        synchronized(lock) {
+            protocols.clear()
+        }
     }
 }

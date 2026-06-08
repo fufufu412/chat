@@ -215,7 +215,8 @@ class SubAgentSpawner @Inject constructor(
                             }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw AgentError.SubAgentError.Cancelled(index, e)
+                        Log.d(TAG, "Parallel sub-agent #$index cancelled")
+                        throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Parallel sub-agent #$index failed: ${e.message}", e)
                         errorClassifier.classify(e, ErrorContext.SubAgent(index))

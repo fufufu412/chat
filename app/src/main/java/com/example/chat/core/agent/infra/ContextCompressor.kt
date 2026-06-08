@@ -96,9 +96,7 @@ class ContextCompressor @Inject constructor() {
      * 错误步骤保留更多 observation 内容
      */
     private fun condenseStep(step: ReActStep): ReActStep {
-        val isError = step.observation?.let {
-            it.startsWith("错误:") || it.startsWith("错误：")
-        } ?: false
+        val isError = ObservationUtils.isErrorObservation(step.observation)
 
         val maxObsLength = if (isError) ERROR_OBSERVATION_LENGTH else CONDENSED_OBSERVATION_LENGTH
 

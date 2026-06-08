@@ -26,6 +26,10 @@ class FinishTool(
                         "answer" to mapOf(
                             "type" to "string",
                             "description" to "返回给用户的最终答案"
+                        ),
+                        "question" to mapOf(
+                            "type" to "string",
+                            "description" to "用户的原始问题，用于上下文理解"
                         )
                     ),
                     "required" to listOf("answer")
@@ -37,7 +41,8 @@ class FinishTool(
     override fun decode(argsJson: String): RequestAction.Finish {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
         return RequestAction.Finish(
-            answer = json.get("answer")?.asString ?: ""
+            answer = json.get("answer")?.asString ?: "",
+            question = json.get("question")?.asString
         )
     }
 }

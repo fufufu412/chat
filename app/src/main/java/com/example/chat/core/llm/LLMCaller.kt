@@ -241,6 +241,93 @@ class LLMCaller @Inject constructor(
     }
 
     /**
+     * 带工具调用循环的 LLM 调用
+     *
+     * 通用模式：调用 LLM → 检查 toolCalls → 执行工具 → 将结果追加到 messages → 循环。
+     * 调用方只需提供 toolExecutor lambda 来执行具体工具。
+     *
+     * @param messages 初始消息列表（会被追加 assistant/tool 消息，调用方可传 MutableList）
+     * @param tools 工具定义列表，null 表示不使用工具
+     * @param maxTokens 最大输出 token
+     * @param callerTag 日志标签
+     * @param maxRounds 最大工具调用轮数
+     * @param messageId 消息 ID
+     * @param toolExecutor 工具执行函数：(toolName, arguments) → resultText
+     * @return ToolLoopResult 包含最终文本、工具调用记录、总 token 消耗
+     */
+    suspend fun callWithToolLoop(
+        messages: MutableList<APIMessage>,
+        tools: List<ToolDefinition>?,
+        maxTokens: Int = DEFAULT_MAX_TOKENS,
+        callerTag: String = "tool_loop",
+        maxRounds: Int = 5,
+        messageId: String? = null,
+        toolExecutor: suspend (toolName: String, arguments: String) -> String
+    ): ToolLoopResult {
+        val allToolCalls = mutableListOf<ToolCall>()
+        var totalTokens = 0
+        var rounds = 0
+
+        while (rounds < maxRounds) {
+            rounds++
+            val llmResult = callWithMessages(messages, tools, maxTokens, callerTag, messageId)
+            if (llmResult == null) {
+                Log.w(TAG, "Tool loop: LLM call failed at round $rounds")
+                break
+            }
+            totalTokens += llmResult.tokensUsed
+
+            // 无工具调用 → 返回文本结果
+            val toolCalls = llmResult.toolCalls
+            if (toolCalls.isNullOrEmpty()) {
+                return ToolLoopResult(
+                    content = llmResult.content,
+                    toolCalls = allToolCalls,
+                    totalTokens = totalTokens
+                )
+            }
+
+            // 有工具调用 → 追加 assistant 消息（含 tool_calls）
+            allToolCalls.addAll(toolCalls)
+            messages.add(APIMessage(
+                role = "assistant",
+                content = llmResult.content,
+                toolCalls = toolCalls
+            ))
+
+            // 执行每个工具调用，追加 tool 结果消息
+            for (toolCall in toolCalls) {
+                val resultText = try {
+                    toolExecutor(toolCall.function.name, toolCall.function.arguments)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Tool ${toolCall.function.name} execution failed: ${e.message}")
+                    "工具执行失败：${e.message}"
+                }
+                messages.add(APIMessage(
+                    role = "tool",
+                    content = resultText,
+                    toolCallId = toolCall.id
+                ))
+            }
+        }
+
+        // 超过最大轮数，返回最后一轮 assistant 内容或空
+        Log.w(TAG, "Tool loop exceeded max rounds ($maxRounds)")
+        val lastAssistantContent = messages.lastOrNull { it.role == "assistant" }?.content ?: ""
+        return ToolLoopResult(
+            content = lastAssistantContent,
+            toolCalls = allToolCalls,
+            totalTokens = totalTokens
+        )
+    }
+
+    data class ToolLoopResult(
+        val content: String,
+        val toolCalls: List<ToolCall>,
+        val totalTokens: Int
+    )
+
+    /**
      * 通用 LLM 调用方法（供其他组件使用）
      *
      * 接受自定义的 ChatCompletionRequest，适用于需要完全控制请求参数的场景。

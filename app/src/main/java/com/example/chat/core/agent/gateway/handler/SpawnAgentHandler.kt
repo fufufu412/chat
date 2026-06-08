@@ -125,6 +125,8 @@ class SpawnAgentHandler(
                 error = if (!result.success) "子代理执行失败" else null
             )
             HandlerResult(response, listOf(result))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "SpawnAgent 执行异常", e)
             HandlerResult(

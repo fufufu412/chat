@@ -41,6 +41,8 @@ class AskUserHandler {
                     )
                 )
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "用户协助请求失败", e)
             AgentResponse(

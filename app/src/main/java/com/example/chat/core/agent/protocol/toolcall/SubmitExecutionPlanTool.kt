@@ -134,7 +134,6 @@ class SubmitExecutionPlanTool(
 
     fun decode(argsJson: String): ExecutionPlan {
         Log.d(TAG, "decode args length=${argsJson.length}")
-        Log.d(TAG, "decode args full=${argsJson}")
 
         val json = try {
             gson.fromJson(argsJson, JsonObject::class.java)

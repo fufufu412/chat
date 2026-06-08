@@ -85,16 +85,23 @@ object ToolRiskAssessor {
         val sb = StringBuilder(text.length)
         for (char in text) {
             when {
-                // 零宽/不可见字符：跳过
+                // 零宽/不可见字符：跳过（覆盖 Unicode Cf/Cc/Cs 范围）
+                char.category == CharCategory.FORMAT ||
+                char.category == CharCategory.CONTROL ||
+                char.category == CharCategory.SURROGATE ||
                 char.code in setOf(
                     0x200B, 0x200C, 0x200D, 0x200E, 0x200F, // 零宽空格/连接符/方向标记
+                    0x2060, 0x2061, 0x2062, 0x2063, 0x2064, // Word Joiner / 不可见运算符
                     0xFEFF, // BOM / 零宽不换行空格
                     0x00AD, // 软连字符
                     0x034F, // 组合图形符连接符
                     0x061C, // 阿拉伯字母标记
                     0x115F, 0x1160, // 韩文填充符
                     0x17B4, 0x17B5, // 高棉语元音继承符
-                    0x180E // 蒙古文元音分隔符
+                    0x180E, // 蒙古文元音分隔符
+                    0x2800, // 盲文空白
+                    0xFFF0, 0xFFF1, 0xFFF2, 0xFFF3, 0xFFF4, // 特殊
+                    0xFFF8, 0xFFF9, 0xFFFA, 0xFFFB, 0xFFFC, 0xFFFD // 特殊
                 ) -> { /* 跳过 */ }
                 // 全角 ASCII → 半角 ASCII
                 char.code in 0xFF01..0xFF5E -> sb.append((char.code - FULLWIDTH_OFFSET).toChar())

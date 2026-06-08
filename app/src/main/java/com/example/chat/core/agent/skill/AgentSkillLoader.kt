@@ -32,7 +32,7 @@ class AgentSkillLoader @Inject constructor(
         private const val FRONTMATTER_DELIMITER = "---"
     }
 
-    private val contentCache = mutableMapOf<String, String>()
+    private val contentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val entryCache = java.util.concurrent.ConcurrentHashMap<String, SkillEntry>()
     private val dynamicSkills = java.util.concurrent.ConcurrentHashMap<String, SkillEntry>()
 

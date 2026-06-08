@@ -45,7 +45,7 @@ class CheckpointManager(
     private val checkpoints = ConcurrentHashMap<String, SubAgentCheckpoint>()
 
     /** 任务索引：taskId -> List<checkpointId> */
-    private val taskIndex = ConcurrentHashMap<String, MutableList<String>>()
+    private val taskIndex = ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<String>>()
 
     /**
      * 保存检查点
@@ -86,7 +86,7 @@ class CheckpointManager(
         checkpoints[checkpointId] = checkpoint
 
         // 更新任务索引
-        taskIndex.getOrPut(taskId) { mutableListOf() }.add(checkpointId)
+        taskIndex.getOrPut(taskId) { java.util.concurrent.CopyOnWriteArrayList<String>() }.add(checkpointId)
 
         // 清理过多的检查点
         trimCheckpointsForTask(taskId)

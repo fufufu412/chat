@@ -13,7 +13,8 @@ import com.google.gson.Gson
 
 /** Planner 专用 ToolCall 协议：只暴露 submit_execution_plan（批量规划模式）。 */
 class PlannerToolCallProtocol(
-    availableSkillIds: List<String> = emptyList(),
+    /** 可用的 skill_id 列表（供外部校验使用） */
+    val availableSkillIds: List<String> = emptyList(),
     private val gson: Gson = Gson(),
     private val plannerFormatContent: String = ""
 ) : AgentProtocol {
@@ -22,9 +23,6 @@ class PlannerToolCallProtocol(
     }
 
     override val version: String = "planner-toolcall-v2"
-
-    /** 可用的 skill_id 列表（供外部校验使用） */
-    val availableSkillIds: List<String> = availableSkillIds
 
     private val submitPlanTool = SubmitExecutionPlanTool(availableSkillIds, gson)
     private val fastFinishTool = FastFinishTool(gson)
@@ -82,7 +80,6 @@ class PlannerToolCallProtocol(
         val toolCall = toolCalls.first()
         Log.d(TAG, "decodeToPlan name=${toolCall.function.name}")
         Log.d(TAG, "decodeToPlan args length=${toolCall.function.arguments.length}")
-        Log.d(TAG, "decodeToPlan args full=${toolCall.function.arguments}")
 
         return try {
             when (toolCall.function.name) {
@@ -91,13 +88,16 @@ class PlannerToolCallProtocol(
                 }
                 fastFinishTool.name -> {
                     // 解码 fast_finish，转换为单步 Finish 的 ExecutionPlan
+                    // 只传递原始问题，让润色器根据问题生成回答
                     val fastFinish = fastFinishTool.decode(toolCall.function.arguments)
-                    Log.d(TAG, "Fast finish: question=${fastFinish.question.take(100)}, answer=${fastFinish.answer.take(100)}")
+                    Log.d(TAG, "Fast finish: question=${fastFinish.question.take(100)}")
+                    // 使用前缀标记，让润色器识别这是 fastFinish 场景
+                    val questionWithPrefix = "【question】：${fastFinish.question}"
                     ExecutionPlan(
                         steps = listOf(
                             com.example.chat.core.agent.model.action.PlannedStep(
                                 stepIndex = 1,
-                                action = com.example.chat.core.agent.model.action.AgentAction.Finish(fastFinish.answer),
+                                action = com.example.chat.core.agent.model.action.AgentAction.Finish(questionWithPrefix),
                                 description = "快速回答简单聊天问题",
                                 expectedOutcome = "直接返回答案给用户"
                             )

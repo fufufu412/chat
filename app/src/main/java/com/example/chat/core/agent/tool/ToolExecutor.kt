@@ -2,6 +2,7 @@ package com.example.chat.core.agent.tool
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
@@ -21,7 +22,7 @@ import javax.inject.Singleton
 class ToolExecutor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mcpManager: MCPManager,
-    val circuitBreaker: ToolCircuitBreaker,
+    private val circuitBreaker: ToolCircuitBreaker,
     private val llmProviderFactory: LLMProviderFactory,
     private val errorClassifier: ErrorClassifier
 ) {
@@ -144,7 +145,7 @@ class ToolExecutor @Inject constructor(
         }
 
         // 记录成功/失败到熔断器
-        if (result.text.startsWith("错误:") || result.text.startsWith("错误：")) {
+        if (ObservationUtils.isErrorObservation(result.text)) {
             circuitBreaker.recordFailure(sessionId, toolName)
         } else {
             circuitBreaker.recordSuccess(sessionId, toolName)
@@ -166,7 +167,7 @@ class ToolExecutor @Inject constructor(
         return try {
             block()
         } catch (e: kotlinx.coroutines.CancellationException) {
-            throw AgentError.ToolError.Cancelled(toolName, e)
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "执行工具 $toolName 失败: ${e.message}", e)
             val classified = errorClassifier.classify(e, ErrorContext.Tool(toolName))

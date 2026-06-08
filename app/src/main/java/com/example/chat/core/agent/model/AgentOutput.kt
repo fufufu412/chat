@@ -12,6 +12,8 @@ data class AgentOutput(
     val plannerTokensUsed: Int = 0,
     /** Executor 阶段消耗的 token 数 */
     val executorTokensUsed: Int = 0,
-    /** 是否为快速路径（fast_finish），跳过 RolePersonalizerResponse 润色 */
-    val isFastPath: Boolean = false
+    /** 是否为快速路径（fast_finish）*/
+    val isFastPath: Boolean = false,
+    /** 用户的原始问题，用于润色器上下文 */
+    val question: String? = null
 )

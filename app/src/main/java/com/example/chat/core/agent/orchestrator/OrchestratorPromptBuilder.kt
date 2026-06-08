@@ -11,6 +11,7 @@ import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.AgentPromptRuntime
+import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
 import javax.inject.Inject
@@ -286,6 +287,171 @@ class OrchestratorPromptBuilder @Inject constructor(
         sb.appendLine("请输出第 $stepIndex 步：")
 
         return sb.toString()
+    }
+
+    /**
+     * 构建多轮对话的 messages 列表
+     *
+     * 将对话历史作为独立的 user/assistant message 对注入，
+     * 而不是压缩到一个 user message 中。
+     *
+     * @return 包含 system、历史对话、当前用户消息的完整 messages 列表
+     */
+    fun buildMessages(
+        systemPrompt: String,
+        userMessage: String,
+        conversationHistory: ConversationContext,
+        compressedContext: CompressedContext,
+        stepIndex: Int,
+        imageFilePaths: List<String> = emptyList(),
+        attachedFilePaths: List<AttachedFileInfo> = emptyList()
+    ): List<APIMessage> {
+        val messages = mutableListOf<APIMessage>()
+
+        // 1. System message
+        messages.add(APIMessage(role = "system", content = systemPrompt))
+
+        // 2. 历史对话作为独立的 user/assistant message 对
+        val recentMessages = conversationHistory.messages.takeLast(6)
+        for (msg in recentMessages) {
+            val role = if (msg.sender == Sender.USER) "user" else "assistant"
+            val content = buildString {
+                append(msg.content)
+
+                // 渲染用户消息中的图片信息
+                if (msg.sender == Sender.USER) {
+                    @Suppress("UNCHECKED_CAST")
+                    val paths = msg.metadata["imageFilePaths"] as? List<String>
+                    if (!paths.isNullOrEmpty()) {
+                        appendLine()
+                        append("[用户附带了 ${paths.size} 张图片]")
+                    }
+
+                    @Suppress("UNCHECKED_CAST")
+                    val attachedFiles = msg.metadata["attachedFilePaths"] as? List<AttachedFileInfo>
+                    if (!attachedFiles.isNullOrEmpty()) {
+                        val summary = attachedFiles.joinToString("; ") {
+                            "${it.fileName}(${it.fileType.uppercase()}) @ ${it.filePath}"
+                        }
+                        appendLine()
+                        append("[用户附带了 ${attachedFiles.size} 个文件: $summary]")
+                    }
+                }
+
+                // 渲染助手消息中保存的视觉分析结果
+                if (msg.sender == Sender.BOT) {
+                    @Suppress("UNCHECKED_CAST")
+                    val visionResults = msg.metadata["visionAnalysis"] as? List<String>
+                    if (!visionResults.isNullOrEmpty()) {
+                        appendLine()
+                        append("[图片分析结果: ${visionResults.joinToString("; ") { it.take(500) }}]")
+                    }
+                }
+            }
+            messages.add(APIMessage(role = role, content = content.trim()))
+        }
+
+        // 3. 当前用户消息（附带上下文信息）
+        val currentUserContent = buildString {
+            // 汇总本会话中所有出现过的文件（去重）
+            val allHistoricalFiles = conversationHistory.messages
+                .filter { it.sender == Sender.USER }
+                .mapNotNull { it.metadata["attachedFilePaths"] as? List<AttachedFileInfo> }
+                .flatten()
+            if (allHistoricalFiles.isNotEmpty()) {
+                val deduped = allHistoricalFiles.distinctBy { it.filePath }
+                appendLine("## 本会话中已出现过的文件")
+                appendLine("以下文件路径在本会话历史上已被用户提供，可随时使用 readFile 工具读取：")
+                deduped.forEachIndexed { index, file ->
+                    val sizeStr = FileParser.formatFileSize(file.fileSize)
+                    appendLine("${index + 1}. ${file.fileName} (${file.fileType.uppercase()}, $sizeStr) - 路径: ${file.filePath}")
+                }
+                appendLine()
+            }
+
+            // 注入用户附带的图片文件路径
+            if (imageFilePaths.isNotEmpty()) {
+                appendLine("## 用户附带的图片")
+                appendLine("用户发送了 ${imageFilePaths.size} 张图片，文件路径如下：")
+                imageFilePaths.forEachIndexed { index, path ->
+                    appendLine("${index + 1}. $path")
+                }
+                appendLine("请使用 analyzeImage 工具分析这些图片内容后再回答用户问题。")
+                appendLine()
+            }
+
+            // 注入用户附带的文件
+            if (attachedFilePaths.isNotEmpty()) {
+                appendLine("## 用户附带的文件")
+                appendLine("用户发送了 ${attachedFilePaths.size} 个文件，文件信息如下：")
+                attachedFilePaths.forEachIndexed { index, file ->
+                    val sizeStr = FileParser.formatFileSize(file.fileSize)
+                    appendLine("${index + 1}. ${file.fileName} (${file.fileType.uppercase()}, $sizeStr) - 路径: ${file.filePath}")
+                }
+                appendLine("请使用 readFile 工具读取这些文件内容后再回答用户问题。")
+                appendLine()
+            }
+
+            // 渲染分层压缩的执行记录
+            val hasSteps = compressedContext.summaryLine != null
+                    || compressedContext.condensedSteps.isNotEmpty()
+                    || compressedContext.recentSteps.isNotEmpty()
+
+            if (hasSteps) {
+                appendLine("## 已执行的步骤")
+
+                compressedContext.summaryLine?.let {
+                    appendLine("[早期摘要] $it")
+                    appendLine()
+                }
+
+                for (step in compressedContext.condensedSteps) {
+                    appendLine("### Step ${step.index}")
+                    appendLine("Thought: ${step.thought}")
+                    renderOrchestratorActionTo(this, step)
+                    if (step.observation != null) {
+                        appendLine("Observation: ${step.observation}")
+                    }
+                    appendLine()
+                }
+
+                for (step in compressedContext.recentSteps) {
+                    appendLine("### Step ${step.index}")
+                    appendLine("Thought: ${step.thought}")
+                    renderOrchestratorActionTo(this, step)
+                    if (step.observation != null) {
+                        appendLine("Observation: ${step.observation.take(MAX_OBSERVATION_LENGTH)}")
+                    }
+                    appendLine()
+                }
+            }
+
+            appendLine("## 用户消息")
+            appendLine(userMessage)
+            appendLine()
+            appendLine("请输出第 $stepIndex 步：")
+        }
+        messages.add(APIMessage(role = "user", content = currentUserContent))
+
+        return messages
+    }
+
+    /**
+     * 渲染编排器动作到 StringBuilder（辅助方法）
+     */
+    private fun renderOrchestratorActionTo(sb: StringBuilder, step: ReActStep) {
+        when (step.action) {
+            is AgentAction.SpawnAgent -> {
+                sb.appendLine("Action: spawn_agent(skill=${step.action.skillId ?: "auto"})")
+            }
+            is AgentAction.SpawnParallel -> {
+                sb.appendLine("Action: spawn_parallel(${step.action.agents.size} agents)")
+            }
+            is AgentAction.AskUser -> {
+                sb.appendLine("Action: ask_user(question=${step.action.question.take(50)})")
+            }
+            else -> {}
+        }
     }
 
     private fun renderOrchestratorAction(sb: StringBuilder, step: ReActStep) {

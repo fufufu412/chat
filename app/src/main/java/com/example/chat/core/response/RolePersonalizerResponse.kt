@@ -1,6 +1,7 @@
 ﻿package com.example.chat.core.response
 
 import android.util.Log
+import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
@@ -11,11 +12,14 @@ import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
-import com.example.chat.core.personality.ResponseLengthType
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.protocol.APIMessage
+import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
-import com.example.chat.core.role.ResponseLength
 import com.example.chat.core.role.SpeakingStyle
+import com.example.chat.core.response.strategy.FastFinishStrategy
+import com.example.chat.core.response.strategy.PersonalizerStrategyFactory
+import com.example.chat.infra.cli.core.LocalToolProvider
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,13 +36,16 @@ import javax.inject.Singleton
 class RolePersonalizerResponse @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: LLMCaller,
-    private val behaviorExecutionEngine: BehaviorExecutionEngine
+    private val behaviorExecutionEngine: BehaviorExecutionEngine,
+    private val toolExecutor: ToolExecutor
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
         private const val SHORT_CONTENT_TIMEOUT_MS = 30_000L  // 短内容超时
         private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
+        private const val MAX_TOOL_ROUNDS = 3                 // 工具调用最大轮数
+        private const val SUMMARIZER_TOOL_NAME = "createFile" // 注入的 file tool 方法名
     }
 
     private val gson = Gson()
@@ -55,7 +62,8 @@ class RolePersonalizerResponse @Inject constructor(
         val behaviorParams: BehaviorParams? = null,
         val crisisDetected: Boolean = false,
         val kgEnhancedContext: String? = null,
-        val messageId: String? = null
+        val messageId: String? = null,
+        val question: String? = null  // 用户的原始问题，用于润色器上下文
     )
 
     suspend fun summarize(context: SummaryContext): String = withContext(Dispatchers.IO) {
@@ -70,28 +78,18 @@ class RolePersonalizerResponse @Inject constructor(
         try {
             withTimeout(timeoutMs) {
                 val systemPrompt = buildSystemPrompt(context)
-                val userPrompt = buildUserPrompt(context)
-                Log.d(TAG, "========== Summarize Prompt ==========")
-                Log.d(TAG, "System:\n$systemPrompt")
-                Log.d(TAG, "User:\n$userPrompt")
-                Log.d(TAG, "======================================")
-                val llmResult = llmCaller.call(
-                    systemPrompt,
-                    userPrompt,
-                    maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
-                    callerTag = "summarizer",
-                    messageId = context.messageId
-                )
-                if (llmResult == null) {
-                    Log.w(TAG, "Summarize LLM call failed, using raw answer")
-                    rawAnswer
-                } else {
-                    val result = llmResult.content.trim()
-                    result.ifEmpty {
-                        Log.w(TAG, "Summarize result is empty, using raw answer")
-                        rawAnswer
-                    }
+                val messages = buildMessages(systemPrompt, context)
+                Log.d(TAG, "========== Summarize Messages ==========")
+                messages.forEach { msg ->
+                    Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
                 }
+                Log.d(TAG, "======================================")
+
+                // 根据策略决定是否注入工具
+                val strategy = PersonalizerStrategyFactory.create(rawAnswer)
+                val tools = if (strategy !is FastFinishStrategy) buildSummarizerTools() else null
+
+                callWithToolLoop(messages, tools, context.messageId, rawAnswer)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
@@ -99,17 +97,92 @@ class RolePersonalizerResponse @Inject constructor(
         }
     }
 
-    suspend fun summarize(
-        rawAnswer: String,
-        role: BotRole,
-        locationInfo: LocationInfo? = null
-    ): String = summarize(
-        SummaryContext(
-            rawAnswer = rawAnswer,
-            role = role,
-            locationInfo = locationInfo
+    /**
+     * 带工具调用循环的 LLM 调用
+     *
+     * 委托给 LLMCaller.callWithToolLoop() 复用通用工具循环，
+     * 通过 toolExecutor lambda 注入润色器特有的执行逻辑（hint、sessionId 等）。
+     */
+    private suspend fun callWithToolLoop(
+        messages: MutableList<APIMessage>,
+        tools: List<ToolDefinition>?,
+        messageId: String?,
+        fallbackAnswer: String
+    ): String {
+        val loopResult = llmCaller.callWithToolLoop(
+            messages = messages,
+            tools = tools,
+            maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
+            callerTag = "summarizer",
+            maxRounds = MAX_TOOL_ROUNDS,
+            messageId = messageId,
+            toolExecutor = { toolName, arguments ->
+                executeSummarizerTool(toolName, arguments)
+            }
         )
-    )
+        val content = loopResult.content.trim()
+        return content.ifEmpty {
+            Log.w(TAG, "Summarize result is empty, using raw answer")
+            fallbackAnswer
+        }
+    }
+
+    /**
+     * 执行润色器场景下的工具调用
+     *
+     * 复用 ToolExecutor 统一走熔断、风险评估、错误处理。
+     */
+    private suspend fun executeSummarizerTool(toolName: String, arguments: String): String {
+        return try {
+            val args = gson.fromJson(arguments, Map::class.java) as Map<String, Any?>
+            val result = toolExecutor.execute(
+                toolName = toolName,
+                args = args,
+                sessionId = "summarizer"
+            )
+            // 引导 LLM 在收到工具结果后，回复用户时简要说明并附上文件路径
+            val hint = if (toolName == SUMMARIZER_TOOL_NAME) {
+                "\n\n请向用户简要说明内容已保存为文件，并附上返回的文件路径即可，无需复述保存的内容。"
+            } else ""
+            result.text + hint
+        } catch (e: Exception) {
+            Log.w(TAG, "Summarizer tool execution failed: ${e.message}")
+            "工具执行失败：${e.message}"
+        }
+    }
+
+    /**
+     * 构建多轮对话的 messages 列表
+     *
+     * 将对话历史作为独立的 user/assistant message 对注入，
+     * 而不是压缩到一个 user message 中。
+     *
+     * 返回 MutableList 以便 callWithToolLoop 追加 assistant/tool 消息。
+     */
+    private fun buildMessages(systemPrompt: String, context: SummaryContext): MutableList<APIMessage> {
+        val messages = mutableListOf<APIMessage>()
+
+        // 1. System message
+        messages.add(APIMessage(role = "system", content = systemPrompt))
+
+        // 2. 历史对话作为独立的 user/assistant message 对
+        val recentMessages = context.conversationContext?.messages
+            ?.takeIf { it.isNotEmpty() }
+            ?.takeLast(6)
+        if (recentMessages != null) {
+            for (msg in recentMessages) {
+                val role = if (msg.sender == Sender.USER) "user" else "assistant"
+                messages.add(APIMessage(role = role, content = msg.content))
+            }
+        }
+
+        // 3. 当前用户消息（包含任务指令和要回复的内容）
+        val currentUserContent = buildUserPrompt(context)
+        messages.add(APIMessage(role = "user", content = currentUserContent))
+
+        return messages
+    }
+
 
     /**
      * 构建系统 Prompt
@@ -132,41 +205,20 @@ class RolePersonalizerResponse @Inject constructor(
     /**
      * 构建用户 Prompt
      *
-     * 包含任务说明、角色配置、情感状态和要回复的内容
+     * 使用策略模式委托差异化部分（任务说明、内容、风格规则），
+     * 共享部分（角色配置、情感上下文）由本类统一处理。
      */
     private fun buildUserPrompt(context: SummaryContext): String {
+        val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
         return buildString {
-            appendTaskInstructions(context)
+            with(strategy) { appendTaskInstructions(context) }
             appendRoleConfigSection(context)
             appendEmotionalContextSection(context)
-            appendContentToReply(context)
+            with(strategy) { appendContentToReply(context.rawAnswer) }
         }
     }
 
     // ========== Section Builders ==========
-
-    /**
-     * 任务说明部分
-     *
-     * 精简为核心指令，避免过多否定约束导致 LLM 困惑。
-     * 风格指导已由 system prompt 中的代词指导和对话风格指导覆盖。
-     */
-    private fun StringBuilder.appendTaskInstructions(context: SummaryContext) {
-        appendLine("## 任务")
-        appendLine("下面的内容是工具执行的结果，代表「你要对用户说的话」，不是用户说的话。")
-        appendLine("请用你的角色人格和说话风格，把这些内容重新表达出来，作为你自己的回复。")
-        appendLine()
-        appendLine("## 规则")
-        appendLine("- 这些内容是你自己的输出，不是用户的消息，不要回应或评论这些内容")
-        appendLine("- 直接表达结果，像在和朋友聊天一样自然")
-        appendLine("- 完整保留所有关键数据、公式、代码、列表等结构化信息，只在外层包装角色语气")
-        appendLine("- 信息完整性优先于长度限制（长度限制只约束叙述性文字）")
-        appendLine("- 情感和人格只影响表达方式，不改变事实结论")
-
-        if (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true) {
-            appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡")
-        }
-    }
 
     /**
      * 角色配置部分
@@ -188,31 +240,24 @@ class RolePersonalizerResponse @Inject constructor(
         }
     }
 
-    /**
-     * 要回复的内容部分
-     */
-    private fun StringBuilder.appendContentToReply(context: SummaryContext) {
-        appendLine()
-        appendLine("## 要回复的内容")
-        appendLine(context.rawAnswer)
-    }
-
     // ========== Role Style Section ==========
 
     /**
      * 角色说话配置部分
+     *
+     * 共享的风格配置（说话风格、emoji、语气词等）由本方法处理，
+     * 差异化的规则（回复长度、信息完整性）委托给策略。
      */
     private fun StringBuilder.appendRoleStyleSection(context: SummaryContext) {
         val role = context.role
         val config = parseRolePersonalityConfig(role)
+        val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
 
         appendLine()
         appendLine("## 角色说话配置（必须优先遵守）")
         appendLine("- 说话风格：${describeSpeakingStyle(role.personality.speakingStyle)}")
-        appendLine("- 默认回复长度：${describeResponseLength(role.personality.responseLength)}")
 
         config?.let {
-            appendLine("- 配置回复长度：${describeConfigResponseLength(it.responseLength)}")
             if (it.toneKeywords.isNotEmpty()) {
                 appendLine("- 常用语气词/口癖：${it.toneKeywords.joinToString("、")}")
             }
@@ -240,8 +285,11 @@ class RolePersonalizerResponse @Inject constructor(
             }
         }
 
-        appendLine("- 若角色说话配置与行为参数冲突，以角色配置的回复长度和 emoji 开关为准")
+        appendLine("- 若角色说话配置与行为参数冲突，以角色配置的 emoji 开关为准")
         appendLine("- 不要使用未确认的亲昵称呼，例如’妹妹/弟弟’，除非用户或角色配置明确要求")
+
+        // 委托给策略：回复长度限制 / 信息完整性等差异化规则
+        with(strategy) { appendStyleRules(role, config) }
     }
 
     // ========== Emotion & Behavior Sections ==========
@@ -312,37 +360,36 @@ class RolePersonalizerResponse @Inject constructor(
 
     /**
      * 构建对话上下文部分
+     *
+     * 注意：短期对话历史已作为独立的 user/assistant message 对注入，
+     * 这里只保留长期记忆、知识图谱、情绪历史等上下文信息。
      */
     private fun buildConversationContextSection(context: SummaryContext): String {
         val parts = mutableListOf<String>()
 
-        // 短期记忆：近期对话消息
-        val recentMessages = context.conversationContext?.messages
-            ?.takeIf { it.isNotEmpty() }
-            ?.takeLast(6)
-        if (recentMessages != null) {
-            val historyText = recentMessages.joinToString("\n") { msg ->
-                val sender = if (msg.sender == Sender.USER) "用户" else "助手"
-                "$sender：${msg.content}"
-            }
-            parts.add("近期对话：\n$historyText")
-        }
-
+        // 长期摘要
         context.conversationContext?.longTermSummary
             ?.takeIf { it.isNotBlank() }
             ?.let { parts.add("长期摘要：$it") }
+
+        // 知识图谱增强上下文
         context.kgEnhancedContext
             ?.takeIf { it.isNotBlank() }
             ?.let { parts.add("知识图谱增强上下文：$it") }
+
+        // 用户情绪历史
         context.emotionHistory
             ?.getRecentHistory(5)
             ?.takeIf { it.isNotEmpty() }
             ?.joinToString("；") { "${it.emotionType.name}(${formatFloat(it.intensity)})" }
             ?.let { parts.add("近期用户情绪：$it") }
+
+        // 角色情绪记忆
         context.botEmotionHistory
             ?.generateBriefStatus(context.crisisDetected)
             ?.takeIf { it.isNotBlank() }
             ?.let { parts.add("角色情绪记忆：$it") }
+
         return parts.joinToString("\n")
     }
 
@@ -357,6 +404,18 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     // ========== Helper Methods ==========
+
+    /**
+     * 构建润色器可用的工具列表
+     *
+     * 复用 LocalToolProvider（KSP 从 FileTool.@ToolMethod 注解自动生成的工具定义），
+     * 不再手写 JSON Schema。这样与 ChatActivity 中能看到的工具保持一致。
+     */
+    private fun buildSummarizerTools(): List<ToolDefinition> {
+        return LocalToolProvider.getToolByName(SUMMARIZER_TOOL_NAME)
+            ?.let { listOf(it) }
+            ?: emptyList()
+    }
 
     /**
      * 解析角色的人格配置
@@ -376,24 +435,6 @@ class RolePersonalizerResponse @Inject constructor(
         SpeakingStyle.CASUAL -> "轻松、随意，像日常聊天"
         SpeakingStyle.FRIENDLY -> "友好、亲切，有温度但不过度亲昵"
         SpeakingStyle.PROFESSIONAL -> "专业、清晰、严谨，减少闲聊"
-    }
-
-    /**
-     * 描述回复长度
-     */
-    private fun describeResponseLength(length: ResponseLength): String = when (length) {
-        ResponseLength.SHORT -> "简短回复，通常 1-2 句；只保留关键结论和必要数据"
-        ResponseLength.MEDIUM -> "适中回复，通常 2-4 句；自然说明关键数据"
-        ResponseLength.LONG -> "详细回复，可分点展开；保留更多解释和建议"
-    }
-
-    /**
-     * 描述配置的回复长度
-     */
-    private fun describeConfigResponseLength(length: ResponseLengthType): String = when (length) {
-        ResponseLengthType.SHORT -> "简短回复，通常 1-2 句；避免追加无关寒暄或追问"
-        ResponseLengthType.MEDIUM -> "适中回复，通常 2-4 句"
-        ResponseLengthType.LONG -> "详细回复，可充分展开"
     }
 
     /**

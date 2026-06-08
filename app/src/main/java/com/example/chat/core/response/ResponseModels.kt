@@ -150,34 +150,6 @@ data class ResponseMetadata(
 )
 
 /**
- * Data class representing a single LLM interaction round for logging purposes
- */
-data class RoundLogEntry(
-    val roundIndex: Int,
-    val responseStatusCode: Int,
-    val modelUsed: String,
-    val tokensUsed: Int,
-    val processingTimeMs: Long,
-    val toolCalls: List<ResponseToolCall>?,
-    val responseSummary: String?,  // Extracted text summary from response
-    val requestBody: String? = null,  // Full request body
-    val responseBody: String? = null,  // Full response body
-    val roundType: String = "INITIAL_CALL"  // Type of this round for UI display
-)
-
-/**
- * Collector for gathering round logs during multi-round LLM interactions
- */
-class RoundLogCollector {
-    private val _logs = mutableListOf<RoundLogEntry>()
-    val logs: List<RoundLogEntry> get() = _logs
-
-    fun addLog(log: RoundLogEntry) {
-        _logs.add(log)
-    }
-}
-
-/**
  * 统一响应出口的处理结果
  *
  * 包含经过情感/人格增强润色后的文本、可选贴纸、更新后的 Bot 情绪状态。
@@ -197,3 +169,32 @@ data class ProcessingMetadata(
     val emotionApplied: Boolean = false,
     val processingTimeMs: Long = 0
 )
+
+/**
+ * Response generator 接口
+ *
+ * 仅保留 ToolExecutionCallback（被 Agent/ChatCoordinator/UI 广泛引用）。
+ * 日志记录已由 ChatLogger 直接承担，不再需要 saveHttpLog 中间层。
+ */
+interface ResponseGenerator {
+
+    interface ToolExecutionCallback {
+        fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
+        fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
+
+        /** MCP App 工具执行成功后立即回调，供 UI 层即时渲染 WebView */
+        fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {}
+
+        /** 图片生成完成后立即回调，供 UI 层即时显示图片消息 */
+        fun onImageGenerated(imagePath: String) {}
+
+        /** 文件创建完成后立即回调，供 UI 层即时显示文件卡片 */
+        fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {}
+
+        /** 子 Agent 内部工具事件，携带 agent 身份，供灵动岛更新对应卡片的当前工具 */
+        fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {}
+
+        /** 单个子 Agent 执行完成，供灵动岛实时更新对应卡片（无需等待所有并行 agent 结束） */
+        fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {}
+    }
+}

@@ -1,0 +1,39 @@
+package com.example.chat.core.response.strategy
+
+import com.example.chat.core.response.RolePersonalizerResponse.SummaryContext
+import com.example.chat.core.role.BotRole
+import com.example.chat.core.personality.RolePersonalityConfig
+
+/**
+ * 润色器策略接口
+ *
+ * 封装 fastFinish 和 toolResult 两种场景的差异化 prompt 构建逻辑。
+ * 共享逻辑（情感、行为、上下文、记忆）由 RolePersonalizerResponse 本身负责。
+ */
+interface PersonalizerStrategy {
+
+    /** 构建任务说明部分（## 任务 + ## 规则） */
+    fun StringBuilder.appendTaskInstructions(context: SummaryContext)
+
+    /** 构建要回复的内容部分（## 要回复的内容 或 ## 用户的问题） */
+    fun StringBuilder.appendContentToReply(rawAnswer: String)
+
+    /** 构建角色风格特有规则（回复长度限制、信息完整性等） */
+    fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?)
+}
+
+/**
+ * 策略工厂：根据 rawAnswer 前缀选择策略
+ */
+object PersonalizerStrategyFactory {
+
+    private const val FAST_FINISH_PREFIX = "【question】："
+
+    fun create(rawAnswer: String): PersonalizerStrategy {
+        return if (rawAnswer.startsWith(FAST_FINISH_PREFIX)) {
+            FastFinishStrategy
+        } else {
+            ToolResultStrategy
+        }
+    }
+}

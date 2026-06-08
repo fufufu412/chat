@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
 
@@ -177,7 +178,7 @@ class MessageHistoryManager(
      *
      * 注意：直接操作后需要调用 recalculateTokens()
      */
-    fun getMutableMessages(): MutableList<APIMessage> = messages
+    fun getMutableMessages(): MutableList<APIMessage> = messages.toMutableList()
 
     /**
      * 清空历史（保留 system 消息）
@@ -562,9 +563,7 @@ class MessageHistoryManager(
                             val args = toolCall.function.arguments.take(80)
                             val result = message.content ?: ""
 
-                            // 判断是否是错误
-                            val isError = result.startsWith("错误:") ||
-                                         result.startsWith("错误：") ||
+                            val isError = ObservationUtils.isErrorObservation(result) ||
                                          result.contains("Error:") ||
                                          result.contains("error:")
 

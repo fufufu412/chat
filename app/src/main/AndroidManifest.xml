@@ -328,6 +328,12 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
+        <!-- Tool Files Activity (工具文件管理) -->
+        <activity
+            android:name=".ui.settings.tools.ToolFilesActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
         <!-- Wake Word Manage Activity (唤醒词管理) -->
         <activity
             android:name=".ui.wakeword.WakeWordManageActivity"

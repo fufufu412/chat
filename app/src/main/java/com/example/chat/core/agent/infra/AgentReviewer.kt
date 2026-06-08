@@ -50,7 +50,7 @@ class AgentReviewer @Inject constructor() {
         }
 
         // 规则 1: 错误结果
-        if (observation.startsWith("错误:") || observation.startsWith("错误：")) {
+        if (ObservationUtils.isErrorObservation(observation)) {
             return if (toolKey !in retriedTools) {
                 retriedTools.add(toolKey)
                 Log.d(TAG, "Retry: $toolKey (首次失败)")

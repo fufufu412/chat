@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.humanassist
 
 import android.util.Log
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.ReActStep
 
 /**
@@ -120,8 +121,7 @@ object FailureDetector {
             val toolName = toolNames.first()
             // 检查是否都是失败的
             val allFailed = recentSteps.all { step ->
-                val obs = step.observation ?: ""
-                obs.startsWith("错误:") || obs.startsWith("错误：") || obs.contains("失败")
+                ObservationUtils.hasFailureSignal(step.observation)
             }
 
             if (allFailed) {
@@ -157,8 +157,7 @@ object FailureDetector {
             val skillId = spawnSkillIds.first()
             // 检查是否都是失败的
             val allFailed = recentSteps.all { step ->
-                val obs = step.observation ?: ""
-                obs.startsWith("错误:") || obs.startsWith("错误：") || obs.contains("失败") || obs.contains("STUCK")
+                ObservationUtils.hasFailureSignal(step.observation)
             }
 
             if (allFailed) {

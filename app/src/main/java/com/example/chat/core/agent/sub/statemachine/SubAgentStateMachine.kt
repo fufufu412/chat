@@ -295,14 +295,6 @@ class SubAgentStateMachine(
     fun getContext(): SubAgentContext = context
 
     /**
-     * 获取状态历史（可扩展）
-     */
-    fun getStateHistory(): List<TransitionLog> {
-        // 当前简化实现，可扩展为完整历史追踪
-        return emptyList()
-    }
-
-    /**
      * 检查是否应该终止
      */
     fun checkShouldTerminate(): TerminationReason? {

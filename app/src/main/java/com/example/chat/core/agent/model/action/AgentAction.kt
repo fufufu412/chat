@@ -27,7 +27,8 @@ sealed class AgentAction {
     ) : AgentAction()
 
     data class Finish(
-        val answer: String
+        val answer: String,
+        val question: String? = null  // 用户的原始问题，用于润色器上下文
     ) : AgentAction()
 
     data class AskUser(

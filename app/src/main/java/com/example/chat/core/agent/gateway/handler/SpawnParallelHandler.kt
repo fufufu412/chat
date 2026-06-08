@@ -122,6 +122,8 @@ class SpawnParallelHandler(
                 ),
                 rawSubAgentResults = results
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "SpawnParallel 执行异常", e)
             HandlerResult(

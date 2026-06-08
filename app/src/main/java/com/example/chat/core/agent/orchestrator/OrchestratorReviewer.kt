@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.orchestrator
 
 import android.util.Log
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.PlanResult
 import com.example.chat.core.agent.model.action.ReActStep
@@ -78,7 +79,7 @@ class OrchestratorReviewer @Inject constructor() {
         if (stepIndex <= 1 || finishInterceptCount >= MAX_FAILED_FINISH_INTERCEPTS) return false
         val lastStep = scratchpad.lastOrNull() ?: return false
         val lastWasAgentAction = lastStep.action is AgentAction.SpawnAgent || lastStep.action is AgentAction.SpawnParallel
-        val lastFailed = lastStep.observation?.contains("失败") == true || lastStep.observation?.contains("failed", ignoreCase = true) == true
+        val lastFailed = ObservationUtils.hasFailureSignal(lastStep.observation) || lastStep.observation?.contains("failed", ignoreCase = true) == true
         return lastWasAgentAction && lastFailed
     }
 

@@ -48,7 +48,10 @@ class OrchestratorPlanner @Inject constructor(
             behaviorDescription = input.behaviorDescription,
             kgEnhancedContext = input.kgEnhancedContext
         )
-        val userPrompt = promptBuilder.buildUserPrompt(
+
+        // 使用多轮对话格式构建 messages
+        val messages = promptBuilder.buildMessages(
+            systemPrompt = systemPrompt,
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
@@ -65,8 +68,8 @@ class OrchestratorPlanner @Inject constructor(
         // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
         var lastResult: LLMCaller.LLMCallResult? = null
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
-            val llmResult = llmCaller.call(
-                systemPrompt, userPrompt, tools,
+            val llmResult = llmCaller.callWithMessages(
+                messages, tools,
                 maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
                 callerTag = "orchestrator:planner:batch",
                 messageId = messageId
@@ -130,9 +133,12 @@ class OrchestratorPlanner @Inject constructor(
             behaviorDescription = input.behaviorDescription,
             kgEnhancedContext = input.kgEnhancedContext
         )
+
+        // 使用多轮对话格式构建 messages
         val imageFilePaths = if (stepIndex == 1) input.imageFilePaths else emptyList()
         val attachedFilePaths = if (stepIndex == 1) input.attachedFilePaths else emptyList()
-        val userPrompt = promptBuilder.buildUserPrompt(
+        val messages = promptBuilder.buildMessages(
+            systemPrompt = systemPrompt,
             userMessage = input.userMessage,
             conversationHistory = input.conversationContext,
             compressedContext = compressedContext,
@@ -144,8 +150,8 @@ class OrchestratorPlanner @Inject constructor(
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
-        val llmResult = llmCaller.call(
-            systemPrompt, userPrompt, tools,
+        val llmResult = llmCaller.callWithMessages(
+            messages, tools,
             maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
             callerTag = "orchestrator:planner",
             messageId = messageId

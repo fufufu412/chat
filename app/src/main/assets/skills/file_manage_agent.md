@@ -20,6 +20,12 @@ toolNames: [createFile, readFile]
 - 当用户附带文件时，prompt 中会给出文件路径与元信息；需要先使用 readFile 工具读取内容再回答，避免凭空推测
 - readFile 一次只读取一个文件；多文件场景按需多次调用
 
+### ⚠️ 任务完成协议（重要）
+- 任务完成后**必须**调用 `finish` 工具返回 answer，answer 中描述任务结果（创建了哪些文件、关键内容等）
+- **禁止**使用 `createFile` 创建 `finish.json`、`result.json`、`task_result.json` 等元数据/汇报文件
+- **禁止**用 `createFile` 存储任务执行状态、对话总结、结果描述等非用户请求的内容
+- 任务结果只通过 `finish.answer` 一个通道返回，文件存储只用于用户明确要求保存的实际内容
+
 ### 错误处理
 - 文件名非法时，返回明确提示
 - 内容超过 5MB 时，提示用户精简内容

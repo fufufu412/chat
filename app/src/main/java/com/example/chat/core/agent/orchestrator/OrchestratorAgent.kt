@@ -3,6 +3,7 @@ package com.example.chat.core.agent.orchestrator
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.agent.infra.ContextCompressor
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
@@ -81,7 +82,7 @@ class OrchestratorAgent @Inject constructor(
             val lastWasSuccessfulAgent =
                 (lastAction is AgentAction.SpawnAgent || lastAction is AgentAction.SpawnParallel) &&
                     !lastObservation.isNullOrBlank() &&
-                    !lastObservation.contains("失败")
+                    !ObservationUtils.hasFailureSignal(lastObservation)
             return when {
                 lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> lastObservation
                 plannerAnswer.isNotBlank() && !isPlaceholder -> plannerAnswer
@@ -206,7 +207,8 @@ class OrchestratorAgent @Inject constructor(
                     totalTokensUsed = plannerTokens,
                     plannerTokensUsed = plannerTokens,
                     executorTokensUsed = 0,
-                    isFastPath = true  // 标记为快速路径，跳过 RolePersonalizerResponse 润色
+                    isFastPath = true,
+                    question = input.userMessage  // 传递用户的原始问题
                 )
                 agentCallback?.onFinish(output)
                 return@withContext output
@@ -250,7 +252,8 @@ class OrchestratorAgent @Inject constructor(
                             steps = steps,
                             totalTokensUsed = totalTokens,
                             plannerTokensUsed = plannerTokens,
-                            executorTokensUsed = ctx.executorTokens
+                            executorTokensUsed = ctx.executorTokens,
+                            question = input.userMessage  // 传递用户的原始问题
                         )
                         agentCallback?.onFinish(output)
                         return@withContext output
@@ -393,14 +396,7 @@ class OrchestratorAgent @Inject constructor(
             logW("编排器被用户取消")
             val totalTokens = plannerTokens + ctx.executorTokens
             Log.w(FLOW_TAG, "run.cancelled steps=${steps.size} tokens=$totalTokens")
-            AgentOutput(
-                finalAnswer = "任务已取消",
-                toolCalls = allToolCalls,
-                steps = steps,
-                totalTokensUsed = totalTokens,
-                plannerTokensUsed = plannerTokens,
-                executorTokensUsed = ctx.executorTokens
-            )
+            throw e
         }
     }
 

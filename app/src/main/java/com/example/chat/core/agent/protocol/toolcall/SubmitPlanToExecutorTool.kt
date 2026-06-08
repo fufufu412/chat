@@ -10,8 +10,10 @@ import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 
 /**
- * Planner 涓撶敤宸ュ叿锛氭彁浜や笅涓€姝ヨ鍒掔粰 Executor銆? *
- * 娉ㄦ剰锛氳繖涓伐鍏蜂笉鐩存帴鎵ц浠诲姟锛屽彧鎶婄粨鏋勫寲璁″垝瑙ｇ爜鎴?RequestAction锛岀湡姝ｆ淳鍙戜粛鐢?OrchestratorExecutor 璐熻矗銆? */
+ * Planner 专用工具：提交下一步计划给 Executor。
+ * 
+ * 注意：这个工具不直接执行任务，只把结构化计划解码为 RequestAction，真正派发由 OrchestratorExecutor 负责。
+ */
 class SubmitPlanToExecutorTool(
     private val availableSkillIds: List<String> = emptyList(),
     private val gson: Gson = Gson()
@@ -77,7 +79,7 @@ class SubmitPlanToExecutorTool(
 
     override fun decode(argsJson: String): RequestAction {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
-        Log.d(TAG, "decode args=${argsJson.take(500)}")
+        Log.d(TAG, "decode args length=${argsJson.length}")
         return when (val actionType = json.get("action_type")?.asString ?: "") {
             "spawn_agent" -> RequestAction.SpawnAgent(
                 skillId = json.get("skill_id")?.asString ?: "",
