@@ -659,6 +659,8 @@ object SecurityValidator {
                 "⚠️ 危险操作：将通过 Shizuku 执行 Shell 命令"
             DangerousOperation.ACCESS_UI_TREE ->
                 "⚠️ 注意：将通过无障碍服务读取当前屏幕 UI 结构，密码等敏感信息已自动隐藏"
+            DangerousOperation.EXECUTE_TERMUX ->
+                "⚠️ 危险操作：将通过 Termux 执行 Bash 命令，命令在沙盒目录中运行"
         }
     }
 }

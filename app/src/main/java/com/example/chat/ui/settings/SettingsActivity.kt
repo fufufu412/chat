@@ -29,7 +29,9 @@ import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
 import com.example.chat.ui.settings.device.UITreeBlacklistActivity
+import com.example.chat.ui.settings.skill.SkillsActivity
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import android.widget.Toast
 import dagger.hilt.android.AndroidEntryPoint
@@ -72,6 +74,9 @@ class SettingsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var mcpManager: MCPManager
+
+    @Inject
+    lateinit var agentSkillLoader: AgentSkillLoader
 
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
@@ -127,6 +132,7 @@ class SettingsActivity : AppCompatActivity() {
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
             textTokenOverflowAskStatus.text = if (preferencesStorage.tokenOverflowAskEnabled) "已开启" else "已关闭"
             textLocalToolCount.text = "${com.example.chat.generated.GeneratedToolRegistry.displayInfo.size}个"
+            textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
             updateUITreeBlacklistCount()
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
@@ -333,6 +339,10 @@ class SettingsActivity : AppCompatActivity() {
                 showLocalToolsDialog()
             }
 
+            btnViewSkills.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, SkillsActivity::class.java))
+            }
+
             // ==================== 用户头像 ====================
             imageUserAvatar.setOnClickListener {
                 avatarPickerLauncher.launch("image/*")
@@ -343,6 +353,8 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateUITreeBlacklistCount()
+        // 刷新技能数量（动态 skill 可能变化）
+        binding.textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

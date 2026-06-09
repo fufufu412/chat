@@ -2,24 +2,41 @@ package com.example.chat.core.agent.skill
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.agent.parser.FrontmatterParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 从 assets/skills/ 目录加载 Agent 的 Skill 指导文件（.md）
+ * 从 assets/skills/ 目录加载 Agent 的 Skill 指导文件
  *
- * 支持 YAML frontmatter 元数据：
+ * 目录结构：每个 skill 一个子目录，目录名即 skill id，目录内包含 SKILL.md：
+ * ```
+ * assets/skills/
+ *   news_query/
+ *     SKILL.md              # 主指令文件（必须）
+ *     scripts/              # 可选 - 可执行脚本
+ *       helper.py
+ *     references/           # 可选 - 按需加载的参考文档
+ *       patterns.md
+ *     assets/               # 可选 - 模板、图片等资源
+ *       template.html
+ * ```
+ *
+ * SKILL.md frontmatter 字段对齐 Claude Code 规范：
  * ```
  * ---
- * id: device_control_agent
- * name: 设备操控指南
- * domain: local
- * triggerKeywords: [屏幕, 点击, 搜索]
- * priority: 10
- * appendable: true
+ * name: 新闻查询
+ * description: 新闻查询：提供最新、体育、科技、娱乐、健康、财经新闻。
+ * allowed-tools: getLatestNews, getSportsNews, getTechNews
+ * argument-hint: "[类别]"
+ * version: "1.0.0"
+ * metadata:
+ *   domain: local
+ *   priority: 5
+ *   appendable: true
+ *   triggerKeywords: [新闻, 资讯, 头条]
  * ---
- * # 正文内容...
  * ```
  */
 @Singleton
@@ -29,7 +46,7 @@ class AgentSkillLoader @Inject constructor(
     companion object {
         private const val TAG = "AgentSkillLoader"
         private const val SKILLS_DIR = "skills"
-        private const val FRONTMATTER_DELIMITER = "---"
+        private const val SKILL_FILE = "SKILL.md"
     }
 
     private val contentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -40,8 +57,8 @@ class AgentSkillLoader @Inject constructor(
      * 注册动态生成的 skill（运行时生成，非 assets 文件）
      */
     fun registerDynamic(entry: SkillEntry) {
-        dynamicSkills[entry.metadata.id] = entry
-        entryCache[entry.metadata.id] = entry
+        dynamicSkills[entry.skillDir] = entry
+        entryCache[entry.skillDir] = entry
     }
 
     /**
@@ -60,6 +77,11 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
+     * 获取所有动态 skill 的 id 集合（用于 UI 区分静态/动态）
+     */
+    fun getDynamicIds(): Set<String> = dynamicSkills.keys.toSet()
+
+    /**
      * 根据 agentId 加载 skill 正文内容（向后兼容）
      */
     fun loadSkill(agentId: String): String? {
@@ -67,13 +89,22 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 加载完整的 SkillEntry（元数据 + 正文）
+     * 加载完整的 SkillEntry（元数据 + 正文 + 子资源列表）
      */
     fun loadSkillEntry(agentId: String): SkillEntry? {
         entryCache[agentId]?.let { return it }
 
         val rawContent = loadRawContent(agentId) ?: return null
-        val entry = parseFrontmatter(rawContent, agentId)
+        val result = FrontmatterParser.parse(rawContent)
+        val metadata = fieldsToMetadata(result.fields)
+        val base = SkillEntry(metadata = metadata, content = result.content)
+        // 扫描可选子目录（scripts/references/assets）
+        val entry = base.copy(
+            skillDir = agentId,
+            scripts = listSkillResources(agentId, "scripts"),
+            references = listSkillResources(agentId, "references"),
+            assets = listSkillResources(agentId, "assets")
+        )
         entryCache[agentId] = entry
         return entry
     }
@@ -92,19 +123,21 @@ class AgentSkillLoader @Inject constructor(
      */
     fun loadAllSkillEntries(): List<SkillEntry> {
         val staticEntries = try {
-            val files = context.assets.list(SKILLS_DIR) ?: emptyArray()
-            files.filter { it.endsWith(".md") }
-                .mapNotNull { fileName ->
-                    val agentId = fileName.removeSuffix(".md")
-                    loadSkillEntry(agentId)
-                }
+            val dirs = context.assets.list(SKILLS_DIR) ?: emptyArray()
+            dirs.filter { dir ->
+                // 只保留包含 SKILL.md 的子目录
+                context.assets.list("$SKILLS_DIR/$dir")
+                    ?.contains(SKILL_FILE) == true
+            }.mapNotNull { dirName ->
+                loadSkillEntry(dirName)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to list skills directory: ${e.message}")
             emptyList()
         }
         // 追加动态 skill（去重：动态 skill 覆盖同 id 的静态 skill）
-        val staticIds = staticEntries.map { it.metadata.id }.toSet()
-        val extraDynamic = dynamicSkills.values.filter { it.metadata.id !in staticIds }
+        val staticIds = staticEntries.map { it.skillDir }.toSet()
+        val extraDynamic = dynamicSkills.values.filter { it.skillDir !in staticIds }
         return staticEntries + extraDynamic
     }
 
@@ -113,15 +146,14 @@ class AgentSkillLoader @Inject constructor(
      */
     fun loadAvailableSkillEntries(): List<SkillEntry> {
         val entries = loadAllSkillEntries().filter { it.metadata.domain != "system" }
-        Log.d(TAG, "available.skills=${entries.joinToString { "${it.metadata.id}:${it.metadata.domain}" }}")
+        Log.d(TAG, "available.skills=${entries.joinToString { "${it.skillDir}:${it.metadata.domain}" }}")
         return entries
     }
-
 
     private fun loadRawContent(agentId: String): String? {
         contentCache[agentId]?.let { return it }
         return try {
-            val filePath = "$SKILLS_DIR/$agentId.md"
+            val filePath = "$SKILLS_DIR/$agentId/$SKILL_FILE"
             val content = context.assets.open(filePath).bufferedReader().use { it.readText() }
             contentCache[agentId] = content
             Log.d(TAG, "Loaded skill: $agentId (${content.length} chars)")
@@ -133,93 +165,74 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 解析 frontmatter + 正文
+     * 加载 skill 目录下的子资源文件
      *
-     * 手动解析简易 YAML，不引入外部库。
+     * 用于访问 skill 捆绑的脚本、参考文档、资源等：
+     * ```
+     * loadSkillResource("pdf", "scripts/check_fillable_fields.py")
+     * loadSkillResource("pdf", "references/api-docs.md")
+     * ```
+     *
+     * @param skillId skill 目录名
+     * @param relativePath 相对于 skill 目录的路径（如 "scripts/helper.py"）
+     * @return 文件内容，不存在时返回 null
      */
-    private fun parseFrontmatter(rawContent: String, agentId: String): SkillEntry {
-        val trimmed = rawContent
-            .removePrefix("\uFEFF")
-            .trimStart()
-        if (!trimmed.startsWith(FRONTMATTER_DELIMITER)) {
-            return SkillEntry(
-                metadata = SkillMetadata(id = agentId),
-                content = rawContent
-            )
+    fun loadSkillResource(skillId: String, relativePath: String): String? {
+        val cacheKey = "$skillId/$relativePath"
+        contentCache[cacheKey]?.let { return it }
+        return try {
+            val filePath = "$SKILLS_DIR/$skillId/$relativePath"
+            val content = context.assets.open(filePath).bufferedReader().use { it.readText() }
+            contentCache[cacheKey] = content
+            Log.d(TAG, "Loaded resource: $skillId/$relativePath (${content.length} chars)")
+            content
+        } catch (e: Exception) {
+            Log.d(TAG, "No resource: $skillId/$relativePath")
+            null
         }
-
-        val afterFirst = trimmed.substring(3).trimStart('\n', '\r')
-        val endIndex = afterFirst.indexOf("\n$FRONTMATTER_DELIMITER")
-        if (endIndex < 0) {
-            return SkillEntry(
-                metadata = SkillMetadata(id = agentId),
-                content = rawContent
-            )
-        }
-
-        val yamlBlock = afterFirst.substring(0, endIndex)
-        val content = afterFirst.substring(endIndex + 4).trimStart('\n', '\r')
-        val metadata = parseYamlBlock(yamlBlock, agentId)
-
-        return SkillEntry(metadata = metadata, content = content)
     }
 
     /**
-     * 简易 YAML 解析器，仅支持：
-     * - key: value（字符串/整数/布尔）
-     * - key: [a, b, c]（字符串列表）
+     * 列出 skill 目录下某个子目录中的文件名
+     *
+     * @param skillId skill 目录名
+     * @param subDir 子目录名（如 "scripts", "references", "assets"）
+     * @return 文件名列表，子目录不存在时返回空列表
      */
-    private fun parseYamlBlock(yaml: String, defaultId: String): SkillMetadata {
-        var id = defaultId
-        var name = ""
-        var domain = ""
-        var triggerKeywords = emptyList<String>()
-        var priority = 0
-        var appendable = false
-        var capabilitySummary = ""
-        var toolNames = emptyList<String>()
+    fun listSkillResources(skillId: String, subDir: String): List<String> {
+        return try {
+            context.assets.list("$SKILLS_DIR/$skillId/$subDir")?.toList() ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 
-        for (line in yaml.lines()) {
-            val trimLine = line.trim()
-            if (trimLine.isEmpty() || trimLine.startsWith("#")) continue
-
-            val colonIndex = trimLine.indexOf(':')
-            if (colonIndex < 0) continue
-
-            val key = trimLine.substring(0, colonIndex).trim()
-            val value = trimLine.substring(colonIndex + 1).trim()
-
-            when (key) {
-                "id" -> id = value
-                "name" -> name = value
-                "priority" -> priority = value.toIntOrNull() ?: 0
-                "appendable" -> appendable = value.toBooleanStrictOrNull() ?: false
-                "domain" -> domain = value
-                "triggerKeywords" -> triggerKeywords = parseList(value)
-                "capabilitySummary" -> capabilitySummary = value
-                "toolNames" -> toolNames = parseList(value)
-            }
+    /**
+     * 将 FrontmatterParser 解析出的扁平字段转为 SkillMetadata
+     *
+     * 嵌套块字段以 "parent.child" 形式传入（如 "metadata.domain"）。
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun fieldsToMetadata(fields: Map<String, Any>): SkillMetadata {
+        fun str(key: String) = fields[key]?.toString() ?: ""
+        fun int(key: String) = (fields[key] as? Number)?.toInt() ?: 0
+        fun bool(key: String) = fields[key] as? Boolean ?: false
+        fun strList(key: String): List<String> = when (val v = fields[key]) {
+            is List<*> -> v.mapNotNull { it?.toString() }
+            is String -> FrontmatterParser.parseList(v)
+            else -> emptyList()
         }
 
         return SkillMetadata(
-            id = id,
-            name = name,
-            domain = domain,
-            triggerKeywords = triggerKeywords,
-            priority = priority,
-            appendable = appendable,
-            capabilitySummary = capabilitySummary,
-            toolNames = toolNames
+            name = str("name"),
+            description = str("description"),
+            allowedTools = strList("allowed-tools"),
+            argumentHint = str("argument-hint"),
+            version = str("version"),
+            domain = str("metadata.domain"),
+            priority = int("metadata.priority"),
+            appendable = bool("metadata.appendable"),
+            triggerKeywords = strList("metadata.triggerKeywords")
         )
     }
-
-    /**
-     * 解析 [a, b, c] 格式的列表
-     */
-    private fun parseList(value: String): List<String> {
-        val inner = value.trim().removeSurrounding("[", "]")
-        if (inner.isBlank()) return emptyList()
-        return inner.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-    }
-
 }

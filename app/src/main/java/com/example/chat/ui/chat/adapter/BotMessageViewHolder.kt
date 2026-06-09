@@ -14,13 +14,12 @@ import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
 import com.example.chat.databinding.ItemMessageBotBinding
+import com.example.chat.infra.llm.SharedHttpClient
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 
 class BotMessageViewHolder(
     private val binding: ItemMessageBotBinding,
@@ -30,15 +29,8 @@ class BotMessageViewHolder(
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
-
-    // 双击检测相关（实例级别）
-    private var lastClickTime = 0L
-    private var lastClickedMessageId: String? = null
-    private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
+    // 双击检测
+    private val doubleClickDetector = DoubleClickDetector()
 
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         // 调试日志：检查 logMessageId
@@ -89,20 +81,11 @@ class BotMessageViewHolder(
 
         // 双击头像显示日志
         binding.avatar.setOnClickListener {
-            val currentTime = System.currentTimeMillis()
-            val isDoubleClick = lastClickedMessageId == message.id &&
-                (currentTime - lastClickTime) < doubleClickThreshold
-
-            if (isDoubleClick) {
+            if (doubleClickDetector.isDoubleClick(message.id)) {
                 // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
                 val logId = message.logMessageId ?: message.id
                 Log.d("ChatMessageAdapter", "Avatar double click triggered for message: ${message.id}, using logId: $logId")
                 onBotMessageDoubleClick?.invoke(logId)
-                lastClickedMessageId = null
-                lastClickTime = 0L
-            } else {
-                lastClickedMessageId = message.id
-                lastClickTime = currentTime
             }
         }
 
@@ -225,7 +208,7 @@ class BotMessageViewHolder(
                     return@Thread
                 }
                 val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
+                val response = SharedHttpClient.client.newCall(request).execute()
                 if (response.isSuccessful) {
                     val inputStream = response.body?.byteStream()
                     val tempFile = File(context.cacheDir, "img_${System.currentTimeMillis()}.jpg")

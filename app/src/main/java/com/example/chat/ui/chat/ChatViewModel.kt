@@ -32,8 +32,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import javax.inject.Inject
@@ -705,17 +707,13 @@ class ChatViewModel @Inject constructor(
             }
 
             // 等待 TTS 开始播放（最多等待 5 秒）
-            var startWaitCount = 0
-            while (!_uiState.value.isSpeaking && startWaitCount < 50) {
-                delay(100)
-                startWaitCount++
+            withTimeoutOrNull(5000L) {
+                _uiState.first { it.isSpeaking }
             }
 
-            // 等待 TTS 完成（监听 isSpeaking 状态）
-            var waitCount = 0
-            while (_uiState.value.isSpeaking && waitCount < 120) {
-                delay(1000)
-                waitCount++
+            // 等待 TTS 完成（监听 isSpeaking 状态，最多等待 120 秒）
+            withTimeoutOrNull(120_000L) {
+                _uiState.first { !it.isSpeaking }
             }
 
             // 保存 TTS 音频文件

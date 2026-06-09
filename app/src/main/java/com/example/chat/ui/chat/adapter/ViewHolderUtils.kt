@@ -65,3 +65,34 @@ class ChatDiffCallback : DiffUtil.ItemCallback<ChatUiMessage>() {
 // Payload 常量（用于部分更新）
 const val PAYLOAD_CACHE_EXPIRED = "cache_expired"
 const val PAYLOAD_CACHE_REFRESHED = "cache_refreshed"
+
+/**
+ * 双击检测器
+ * 用于 ViewHolder 中的头像/消息双击检测逻辑
+ */
+class DoubleClickDetector(
+    private val thresholdMs: Long = 300L
+) {
+    private var lastClickTime = 0L
+    private var lastClickedId: String? = null
+
+    /**
+     * 检测是否为双击
+     * @param id 当前点击的消息 ID
+     * @return true 表示是双击
+     */
+    fun isDoubleClick(id: String): Boolean {
+        val currentTime = System.currentTimeMillis()
+        val isDoubleClick = lastClickedId == id &&
+            (currentTime - lastClickTime) < thresholdMs
+        lastClickedId = id
+        lastClickTime = currentTime
+        return isDoubleClick
+    }
+
+    /** 重置状态 */
+    fun reset() {
+        lastClickTime = 0L
+        lastClickedId = null
+    }
+}

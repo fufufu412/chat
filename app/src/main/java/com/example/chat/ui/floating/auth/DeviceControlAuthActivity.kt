@@ -349,6 +349,19 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 },
                 R.drawable.ic_preview
             )
+            DangerousOperation.EXECUTE_TERMUX -> Triple(
+                "执行 Bash 命令",
+                buildString {
+                    appendLine("即将通过 Termux 执行 Bash 命令")
+                    if (!targetPackage.isNullOrBlank()) {
+                        appendLine()
+                        appendLine(targetPackage)
+                    }
+                    appendLine()
+                    appendLine("沙盒限制：工作目录限制在 app files 目录内，30 秒超时")
+                },
+                R.drawable.ic_info
+            )
         }
     }
 

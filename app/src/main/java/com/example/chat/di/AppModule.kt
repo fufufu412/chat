@@ -563,12 +563,15 @@ object AppModule {
         promptRuntime: PromptRuntime,
         orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
         rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse,
-        botMessageBuilder: com.example.chat.core.chat.BotMessageBuilder
+        botMessageBuilder: com.example.chat.core.chat.BotMessageBuilder,
+        toolResultSummarizer: com.example.chat.core.chat.ToolResultSummarizer,
+        botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor
     ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent, rolePersonalizerResponse, botMessageBuilder
+        orchestratorAgent, rolePersonalizerResponse, botMessageBuilder,
+        toolResultSummarizer, botResponseProcessor
     )
 
     // BotMessageBuilder - Bot 消息构造器（不再分句，由 Markdown 渲染层处理）

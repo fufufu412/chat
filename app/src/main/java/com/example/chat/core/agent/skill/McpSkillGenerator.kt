@@ -38,7 +38,7 @@ class McpSkillGenerator @Inject constructor(
         for (server in servers) {
             val entry = buildSkillEntry(server)
             agentSkillLoader.registerDynamic(entry)
-            Log.d(TAG, "注册动态 MCP skill: ${entry.metadata.id}（${server.tools.size}个工具）")
+            Log.d(TAG, "注册动态 MCP skill: ${entry.skillDir}（${server.tools.size}个工具）")
         }
 
         Log.d(TAG, "MCP skill 刷新完成，共 ${servers.size} 个服务器")
@@ -58,21 +58,20 @@ class McpSkillGenerator @Inject constructor(
         }
 
         val metadata = SkillMetadata(
-            id = skillId,
             name = server.name,
+            description = "MCP服务 ${server.name}（${toolNames.size}个工具）：$toolSummaries",
+            allowedTools = toolNames,
             domain = "mcp",
-            triggerKeywords = toolNames,
             priority = 0,
             appendable = false,
-            capabilitySummary = "MCP服务 ${server.name}（${toolNames.size}个工具）：$toolSummaries",
-            toolNames = toolNames
+            triggerKeywords = toolNames
         )
 
         Log.d(TAG, "metadata: $metadata")
 
 
         val content = buildPromptContent(server)
-        return SkillEntry(metadata, content)
+        return SkillEntry(metadata = metadata, content = content, skillDir = skillId)
     }
 
     private fun buildPromptContent(server: MCPServerConfig): String {

@@ -15,7 +15,6 @@ import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.memory.ToolContextManager
 import com.example.chat.core.memory.model.ToolExecutionRecord
-import com.example.chat.core.memory.model.ToolType
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
@@ -23,11 +22,9 @@ import com.example.chat.core.response.Response
 import com.example.chat.core.response.RolePersonalizerResponse
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
-import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.cache.LocationCache
-import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage
@@ -58,6 +55,8 @@ class ReActChatCoordinator @Inject constructor(
     private val orchestratorAgent: OrchestratorAgent,
     private val rolePersonalizerResponse: RolePersonalizerResponse,
     private val botMessageBuilder: BotMessageBuilder,
+    private val toolResultSummarizer: ToolResultSummarizer,
+    private val botResponseProcessor: BotResponseProcessor,
 ) : ChatCoordinator {
 
     companion object {
@@ -65,9 +64,6 @@ class ReActChatCoordinator @Inject constructor(
     }
 
     private val gson = Gson()
-
-    /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
-    private val emittedMcpAppTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun processUserMessage(
         text: String,
@@ -258,7 +254,7 @@ class ReActChatCoordinator @Inject constructor(
                         if (uiUri != null) {
                             val sid = serverId ?: mcpManager.getServerIdByToolName(toolName)
                             val sName = sid?.let { mcpManager.getServerNameById(it) } ?: toolName
-                            emittedMcpAppTools.add(toolName)
+                            botResponseProcessor.emittedMcpAppTools.add(toolName)
                             original.onMcpAppReady(uiUri, sid, sName)
                         }
 
@@ -333,9 +329,9 @@ class ReActChatCoordinator @Inject constructor(
             if (tc.isSuccess && tc.result != null) {
                 val record = ToolExecutionRecord(
                     toolName = tc.name,
-                    toolType = determineToolType(tc.name),
-                    argumentsSummary = summarizeArguments(tc.arguments),
-                    resultSummary = sanitizeAndTruncateResult(tc.result),
+                    toolType = toolResultSummarizer.determineToolType(tc.name),
+                    argumentsSummary = toolResultSummarizer.summarizeArguments(tc.arguments),
+                    resultSummary = toolResultSummarizer.sanitizeAndTruncateResult(tc.result),
                     sequenceIndex = toolContextManager.nextSequenceIndex(sessionId),
                     timestamp = System.currentTimeMillis()
                 )
@@ -612,489 +608,12 @@ class ReActChatCoordinator @Inject constructor(
         }
     }
 
-    // ============================================================
-    // processBotResponse: 与 DefaultChatCoordinator 完全相同
-    // ============================================================
-
     override suspend fun processBotResponse(
         response: Response,
         sessionId: String,
         messageId: String
     ): Result<List<ChatUiMessage>> {
-        return try {
-            val messages = mutableListOf<ChatUiMessage>()
-
-            when (response) {
-                is Response.TextResponse -> {
-                    val baseTimestamp = System.currentTimeMillis()
-                    val sharedLogMessageId = messageId
-
-                    val mcpAppMessages = handleMCPAppToolCalls(response.toolCalls, messageId, baseTimestamp)
-                    if (mcpAppMessages.isNotEmpty()) {
-                        Log.d(TAG, "Found ${mcpAppMessages.size} MCP App tool calls")
-                        messages.addAll(mcpAppMessages)
-                    }
-
-                    val successCalls = response.toolCalls?.filter { it.isSuccess && it.result != null } ?: emptyList()
-                    for (call in successCalls) {
-                        val record = ToolExecutionRecord(
-                            toolName = call.name,
-                            toolType = determineToolType(call.name),
-                            argumentsSummary = summarizeArguments(call.arguments),
-                            resultSummary = sanitizeAndTruncateResult(call.result!!),
-                            sequenceIndex = toolContextManager.nextSequenceIndex(sessionId),
-                            timestamp = System.currentTimeMillis()
-                        )
-                        toolContextManager.recordToolExecution(sessionId, record)
-                        Log.d(TAG, "Recorded tool execution: ${call.name} (seq=${record.sequenceIndex}, sessionId=$sessionId)")
-                    }
-
-                    if (response.text.isNotBlank()) {
-                        val textStartIndex = mcpAppMessages.size
-                        val newSentences = botMessageBuilder.buildSentences(
-                            text = response.text,
-                            ctx = BotMessageBuilder.Context(
-                                messageId = messageId,
-                                sessionId = sessionId,
-                                baseTimestamp = baseTimestamp,
-                                startIndex = textStartIndex,
-                                intent = response.metadata.intent,
-                            ),
-                        )
-                        Log.d(TAG, "Split response into ${newSentences.size} sentence units")
-                        messages.addAll(newSentences)
-
-                        if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
-                            val fullContent = newSentences.first().content
-
-                            // 提取视觉分析结果，存入 bot 消息 metadata，供后续对话引用
-                            val botMetadata = mutableMapOf<String, Any>()
-                            val visionResults = response.toolCalls
-                                ?.filter { it.name == "analyzeImage" && it.isSuccess && !it.result.isNullOrBlank() }
-                                ?.map { it.result!! }
-                                ?: emptyList()
-                            if (visionResults.isNotEmpty()) {
-                                botMetadata["visionAnalysis"] = visionResults
-                                Log.d(TAG, "Stored ${visionResults.size} vision analysis results in bot message metadata")
-                            }
-
-                            val botMsg = Message(
-                                id = messageId,
-                                sessionId = sessionId,
-                                sender = Sender.BOT,
-                                type = MessageType.TEXT,
-                                content = fullContent,
-                                timestamp = System.currentTimeMillis(),
-                                metadata = botMetadata.toMap()
-                            )
-                            slidingWindowMemory.remember(botMsg)
-
-                            // 存储 Bot 回复到知识图谱
-                            preprocessor.postprocess(sessionId, botMsg)
-                        }
-                    }
-                }
-
-                is Response.ImageResponse -> {
-                    messages.add(
-                        ChatUiMessage(
-                            id = messageId,
-                            sender = Sender.BOT,
-                            type = "IMAGE",
-                            content = "图片",
-                            timestamp = System.currentTimeMillis(),
-                            imageUrl = response.imageUrl,
-                            intent = response.metadata.intent,
-                            logMessageId = messageId
-                        )
-                    )
-
-                    if (sessionId.isNotEmpty()) {
-                        val imageBase64 = if (response.imageUrl.startsWith("/") ||
-                            response.imageUrl.startsWith("file://")) {
-                            try {
-                                val file = java.io.File(response.imageUrl)
-                                if (file.exists()) {
-                                    val bytes = file.readBytes()
-                                    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                                } else {
-                                    null
-                                }
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Failed to read local image: ${e.message}")
-                                null
-                            }
-                        } else {
-                            null
-                        }
-
-                        val botMsg = Message(
-                            id = messageId,
-                            sessionId = sessionId,
-                            sender = Sender.BOT,
-                            type = MessageType.IMAGE,
-                            content = "图片",
-                            timestamp = System.currentTimeMillis(),
-                            metadata = mapOf(
-                                "imageUrl" to response.imageUrl,
-                                "imageBase64" to (imageBase64 ?: "")
-                            )
-                        )
-                        slidingWindowMemory.remember(botMsg)
-                    }
-                }
-
-                is Response.EmojiResponse -> {
-                    messages.add(
-                        ChatUiMessage(
-                            id = messageId,
-                            sender = Sender.BOT,
-                            type = "EMOJI",
-                            content = response.emojis.joinToString(""),
-                            timestamp = System.currentTimeMillis(),
-                            emojis = response.emojis,
-                            intent = response.metadata.intent,
-                            logMessageId = messageId
-                        )
-                    )
-                }
-
-                is Response.VoiceResponse -> {
-                    messages.add(
-                        ChatUiMessage(
-                            id = messageId,
-                            sender = Sender.BOT,
-                            type = "VOICE",
-                            content = "[语音]",
-                            timestamp = System.currentTimeMillis(),
-                            intent = response.metadata.intent,
-                            logMessageId = messageId
-                        )
-                    )
-                }
-
-                is Response.MultiModalResponse -> {
-                    val baseTimestamp = System.currentTimeMillis()
-                    val textContents = mutableListOf<String>()
-                    val sharedLogMessageId = messageId
-
-                    response.components.forEachIndexed { index, component ->
-                        when (component) {
-                            is Response.ImageResponse -> {
-                                messages.add(
-                                    ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
-                                        sender = Sender.BOT,
-                                        type = "IMAGE",
-                                        content = "图片",
-                                        timestamp = baseTimestamp + index,
-                                        imageUrl = component.imageUrl,
-                                        intent = response.metadata.intent,
-                                        logMessageId = sharedLogMessageId
-                                    )
-                                )
-                            }
-                            is Response.TextResponse -> {
-                                messages.add(
-                                    ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
-                                        sender = Sender.BOT,
-                                        type = "TEXT",
-                                        content = component.text,
-                                        timestamp = baseTimestamp + index,
-                                        intent = response.metadata.intent,
-                                        logMessageId = sharedLogMessageId
-                                    )
-                                )
-                                if (component.text.isNotBlank()) {
-                                    textContents.add(component.text)
-                                }
-                            }
-                            is Response.EmojiResponse -> {
-                                messages.add(
-                                    ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
-                                        sender = Sender.BOT,
-                                        type = "EMOJI",
-                                        content = component.emojis.joinToString(""),
-                                        timestamp = baseTimestamp + index,
-                                        emojis = component.emojis,
-                                        intent = response.metadata.intent,
-                                        logMessageId = sharedLogMessageId
-                                    )
-                                )
-                            }
-                            is Response.VoiceResponse -> {
-                                messages.add(
-                                    ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
-                                        sender = Sender.BOT,
-                                        type = "VOICE",
-                                        content = "[语音]",
-                                        timestamp = baseTimestamp + index,
-                                        intent = response.metadata.intent,
-                                        logMessageId = sharedLogMessageId
-                                    )
-                                )
-                            }
-                            is Response.ErrorResponse -> {
-                                messages.add(
-                                    ChatUiMessage(
-                                        id = UUID.randomUUID().toString(),
-                                        sender = Sender.BOT,
-                                        type = "TEXT",
-                                        content = "错误: ${component.message}",
-                                        timestamp = baseTimestamp + index,
-                                        intent = response.metadata.intent,
-                                        logMessageId = sharedLogMessageId
-                                    )
-                                )
-                            }
-                            else -> {
-                                Log.w(TAG, "Unknown component type in MultiModalResponse: ${component::class.simpleName}")
-                            }
-                        }
-                    }
-
-                    if (sessionId.isNotEmpty() && messages.isNotEmpty()) {
-                        if (textContents.isNotEmpty()) {
-                            val fullText = textContents.joinToString("")
-                            val botMsg = Message(
-                                id = messageId,
-                                sessionId = sessionId,
-                                sender = Sender.BOT,
-                                type = MessageType.TEXT,
-                                content = fullText,
-                                timestamp = System.currentTimeMillis()
-                            )
-                            slidingWindowMemory.remember(botMsg)
-                        }
-
-                        val imageComponent = response.components.filterIsInstance<Response.ImageResponse>().firstOrNull()
-                        if (imageComponent != null) {
-                            val imageBase64 = if (imageComponent.imageUrl.startsWith("/") ||
-                                imageComponent.imageUrl.startsWith("file://")) {
-                                try {
-                                    val file = java.io.File(imageComponent.imageUrl)
-                                    if (file.exists()) {
-                                        val bytes = file.readBytes()
-                                        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                                    } else {
-                                        null
-                                    }
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Failed to read local image: ${e.message}")
-                                    null
-                                }
-                            } else {
-                                null
-                            }
-
-                            val imageMsg = Message(
-                                id = "${messageId}_image",
-                                sessionId = sessionId,
-                                sender = Sender.BOT,
-                                type = MessageType.IMAGE,
-                                content = "图片",
-                                timestamp = System.currentTimeMillis(),
-                                metadata = mapOf(
-                                    "imageUrl" to imageComponent.imageUrl,
-                                    "imageBase64" to (imageBase64 ?: "")
-                                )
-                            )
-                            slidingWindowMemory.remember(imageMsg)
-                        }
-                    }
-                }
-
-                is Response.ErrorResponse -> {
-                    messages.add(
-                        ChatUiMessage(
-                            id = messageId,
-                            sender = Sender.BOT,
-                            type = "TEXT",
-                            content = "错误: ${response.message}",
-                            timestamp = System.currentTimeMillis()
-                        )
-                    )
-                }
-            }
-
-            Result.success(messages)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to process bot response", e)
-            Result.failure(e)
-        }
+        return botResponseProcessor.processResponse(response, sessionId, messageId)
     }
 
-    // ============================================================
-    // 以下私有方法与 DefaultChatCoordinator 完全相同
-    // ============================================================
-
-    private fun handleMCPAppToolCalls(
-        toolCalls: List<ResponseToolCall>?,
-        messageId: String,
-        baseTimestamp: Long
-    ): List<ChatUiMessage> {
-        if (toolCalls.isNullOrEmpty()) return emptyList()
-
-        val successfulCalls = toolCalls.filter { tc ->
-            tc.result != null && !tc.result.contains("错误") &&
-            tc.name !in emittedMcpAppTools  // 跳过已通过 onMcpAppReady 即时渲染的工具
-        }
-
-        if (successfulCalls.isEmpty()) {
-            Log.d(TAG, "No successful MCP App tool calls, skip rendering")
-            return emptyList()
-        }
-
-        val lastSuccessfulCalls = successfulCalls
-            .reversed()
-            .distinctBy { it.name }
-            .reversed()
-
-        Log.d(TAG, "Filtered MCP App tool calls: ${toolCalls.size} -> ${lastSuccessfulCalls.size}")
-
-        val mcpAppMessages = mutableListOf<ChatUiMessage>()
-
-        lastSuccessfulCalls.forEachIndexed { index, toolCall ->
-            val tool = mcpManager.getToolByName(toolCall.name)
-
-            val uiUri = tool?.meta?.ui?.resourceUri
-            if (uiUri != null) {
-                val serverId = mcpManager.getServerIdByToolName(toolCall.name)
-                val serverName = serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
-
-                mcpAppMessages.add(
-                    ChatUiMessage(
-                        id = UUID.randomUUID().toString(),
-                        sender = Sender.BOT,
-                        type = "MCP_APP",
-                        content = tool.description,
-                        timestamp = baseTimestamp + index,
-                        intent = null,
-                        logMessageId = messageId,
-                        mcpAppUri = uiUri,
-                        mcpAppServerId = serverId,
-                        mcpAppToolName = serverName,
-                        mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
-                    )
-                )
-            }
-        }
-
-        // 清除本轮已发射记录
-        emittedMcpAppTools.clear()
-
-        return mcpAppMessages
-    }
-
-    private fun summarizeArguments(args: String): String {
-        return try {
-            val json = gson.fromJson(args, Map::class.java) as? Map<*, *>
-            val summary = json?.entries?.take(5)?.joinToString(", ") { (k, v) ->
-                "${k}=${v.toString().take(30)}"
-            } ?: args.take(ToolContextManager.MAX_ARGS_LENGTH)
-            if (summary.length > ToolContextManager.MAX_ARGS_LENGTH) {
-                summary.take(ToolContextManager.MAX_ARGS_LENGTH) + "..."
-            } else summary
-        } catch (e: Exception) {
-            args.take(ToolContextManager.MAX_ARGS_LENGTH)
-        }
-    }
-
-    private fun sanitizeAndTruncateResult(result: String): String {
-        val summarized = try {
-            val json = gson.fromJson(result, Any::class.java)
-            summarizeJsonResult(json)
-        } catch (e: Exception) {
-            result
-        }
-
-        var sanitized = summarized
-            .replace("{{", " ")
-            .replace("}}", " ")
-            .replace("【", "[")
-            .replace("】", "]")
-            .replace(Regex("(?i)(忽略|ignore)\\s*(以上|above)?\\s*(所有|all)?\\s*(指令|instruction)"), "[已过滤]")
-            .replace(Regex("(?i)(你现在是|you are now)"), "[已过滤]")
-
-        if (sanitized.length > ToolContextManager.MAX_RESULT_LENGTH) {
-            sanitized = sanitized.take(ToolContextManager.MAX_RESULT_LENGTH) + "..."
-        }
-        return sanitized
-    }
-
-    private fun summarizeJsonResult(json: Any?): String {
-        return when (json) {
-            is Map<*, *> -> summarizeJsonObject(json)
-            is List<*> -> {
-                if (json.isEmpty()) "[]"
-                else if (json.size <= 3) json.joinToString(", ") { summarizeJsonResult(it) }
-                else "[${json.size}项: ${json.take(2).joinToString(", ") { summarizeJsonResult(it) }}...]"
-            }
-            null -> "null"
-            else -> json.toString()
-        }
-    }
-
-    private fun summarizeJsonObject(obj: Map<*, *>): String {
-        val priorityKeys = listOf(
-            "error", "error_message", "message", "msg",
-            "result", "data", "content", "value", "output",
-            "status", "success", "code",
-            "weather", "temperature", "temp", "condition", "description",
-            "city", "location", "cityName",
-            "name", "title", "text"
-        )
-
-        val ignoreKeys = setOf(
-            "raw", "raw_response", "debug", "trace", "stack",
-            "metadata", "extra", "extensions", "timestamp", "time"
-        )
-
-        for (key in priorityKeys) {
-            val value = obj.entries.find { it.key.toString().equals(key, ignoreCase = true) }?.value
-            if (value != null && value.toString().isNotBlank()) {
-                return when {
-                    key in listOf("error", "error_message") -> "错误: ${summarizeJsonResult(value)}"
-                    key in listOf("success", "status") -> {
-                        val otherInfo = obj.entries
-                            .filter { it.key.toString() !in ignoreKeys && it.key.toString() !in priorityKeys }
-                            .take(2)
-                            .map { "${it.key}=${summarizeJsonResult(it.value)}" }
-                        if (otherInfo.isNotEmpty()) "${value}: ${otherInfo.joinToString(", ")}"
-                        else value.toString()
-                    }
-                    key == "temperature" || key == "temp" -> {
-                        val city = obj["city"] ?: obj["location"] ?: obj["cityName"]
-                        val condition = obj["condition"] ?: obj["weather"] ?: obj["description"]
-                        buildString {
-                            if (city != null) append("${city}: ")
-                            append("${value}°C")
-                            if (condition != null) append(", $condition")
-                        }
-                    }
-                    value is Map<*, *> -> summarizeJsonObject(value)
-                    value is List<*> -> summarizeJsonResult(value)
-                    else -> value.toString()
-                }
-            }
-        }
-
-        val topEntries = obj.entries
-            .filter { it.key.toString() !in ignoreKeys }
-            .take(3)
-            .map { "${it.key}=${summarizeJsonResult(it.value)}" }
-
-        return if (topEntries.isNotEmpty()) topEntries.joinToString(", ") else "{}"
-    }
-
-    private fun determineToolType(toolName: String): ToolType {
-        return if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
-            ToolType.LOCAL
-        } else {
-            ToolType.MCP
-        }
-    }
 }

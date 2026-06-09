@@ -13,11 +13,10 @@ import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.example.chat.infra.llm.SharedHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,10 +41,150 @@ class ImageResponseGenerator @Inject constructor(
     private val roleManager: RoleManager
 ) {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .build()
+    /**
+     * 图片生成配置解析结果
+     */
+    private data class ResolvedImageConfig(
+        val apiKey: String,
+        val provider: String,
+        val params: ImageParams
+    )
+
+    /**
+     * 解析图片生成配置（API key + Provider 默认值）
+     * @return 配置解析结果，API key 为空时返回 null
+     */
+    private fun resolveImageConfig(): ResolvedImageConfig? {
+        val imageGenConfig = secureStorage.getImageGenModelConfig()
+        val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
+        if (apiKey.isBlank()) {
+            Log.e("ImageResponseGenerator", "API Key is empty!")
+            return null
+        }
+        val provider = imageGenConfig?.provider ?: "doubao"
+        val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
+        val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
+        val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
+        return ResolvedImageConfig(
+            apiKey = apiKey,
+            provider = provider,
+            params = ImageParams(
+                model = imageGenConfig?.modelId ?: defaultModel,
+                apiKey = apiKey,
+                baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
+                size = defaultSize
+            )
+        )
+    }
+
+    /**
+     * 构建 API key 缺失的错误响应
+     */
+    private fun buildApiKeyErrorResponse(messageId: String): Response.ErrorResponse {
+        return Response.ErrorResponse(
+            errorCode = -1,
+            message = "未配置API Key，请在设置中配置图片生成模型",
+            metadata = ResponseMetadata(intent = "IMAGE_GENERATE", logMessageId = messageId)
+        )
+    }
+
+    /**
+     * 加载参考图上下文（参考图 Base64 + 系统提示词 + 描述）
+     */
+    private data class ReferenceContext(
+        val images: List<String>,
+        val systemPrompt: String,
+        val description: String?
+    )
+
+    private suspend fun loadReferenceContext(needsCharacter: Boolean): ReferenceContext {
+        val activeRole = roleManager.getActiveRole()
+        val roleConfig = if (!activeRole?.referenceImagesJson.isNullOrEmpty()) {
+            try { gson.fromJson(activeRole!!.referenceImagesJson, ReferenceImagesConfig::class.java) } catch (e: Exception) { null }
+        } else null
+
+        val images = if (needsCharacter && roleConfig != null && roleConfig.images.isNotEmpty()) {
+            val localPaths = roleConfig.getSortedImages().map { it.localPath }
+            Log.d("ImageResponseGenerator", "Using role reference images: ${localPaths.size}")
+            imageService.localImagesToBase64List(localPaths)
+        } else if (needsCharacter) {
+            val resourceNames = secureStorage.getImageGenReferenceResources()
+            if (resourceNames.isNotEmpty()) imageService.resourcesToBase64List(resourceNames) else emptyList()
+        } else emptyList()
+
+        val systemPrompt = if (needsCharacter && roleConfig != null && roleConfig.images.isNotEmpty()) {
+            buildDynamicImageGenSystemPrompt(roleConfig)
+        } else if (needsCharacter) {
+            val resourceNames = secureStorage.getImageGenReferenceResources()
+            if (resourceNames.isNotEmpty()) buildImageGenSystemPrompt(resourceNames) else ""
+        } else ""
+
+        val description = if (needsCharacter && roleConfig != null && roleConfig.images.isNotEmpty()) {
+            buildDynamicReferenceImageDescription(roleConfig)
+        } else if (needsCharacter) {
+            val resourceNames = secureStorage.getImageGenReferenceResources()
+            if (resourceNames.isNotEmpty()) buildReferenceImageDescription(resourceNames) else null
+        } else null
+
+        return ReferenceContext(images, systemPrompt, description)
+    }
+
+    /**
+     * 执行图片生成策略调用 + 日志记录
+     * 统一 generateImageResponse / generateImageWithEnhancedPrompt 中的结果处理逻辑
+     */
+    private suspend fun executeGenerationStrategy(
+        combinedPrompt: String,
+        config: ResolvedImageConfig,
+        referenceImages: List<String>,
+        messageId: String,
+        startTime: Long,
+        userPrompt: String
+    ): Response {
+        val strategy = strategyFactory.getStrategy(config.provider)
+        val requestUrl = "${config.params.baseUrl.trimEnd('/')}/images/generations"
+        val requestBody = gson.toJson(mapOf(
+            "model" to config.params.model, "prompt" to combinedPrompt,
+            "size" to config.params.size, "response_format" to config.params.responseFormat
+        ))
+
+        Log.d("ImageResponseGenerator", "Calling strategy: ${strategy.strategyName}...")
+        val result = strategy.generate(combinedPrompt, config.params, referenceImages)
+        Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
+
+        return result.fold(
+            onSuccess = { generatedImage ->
+                Log.d("ImageResponseGenerator", "Image generated: ${generatedImage.url}")
+                val localPath = downloadAndSaveImage(generatedImage.url)
+                val imageUrl = localPath ?: generatedImage.url
+                val processingTimeMs = System.currentTimeMillis() - startTime
+                val responseBody = gson.toJson(mapOf("url" to generatedImage.url, "revised_prompt" to (generatedImage.revisedPrompt ?: "")))
+                chatLogger.saveCompleteLog(
+                    messageId = messageId, requestUrl = requestUrl, requestMethod = "POST",
+                    requestBody = requestBody, responseStatusCode = 200, responseBody = responseBody,
+                    intentType = "IMAGE_GENERATE", modelUsed = config.params.model,
+                    processingTimeMs = processingTimeMs, tokensUsed = 0,
+                    responseSummary = responseBody.take(200), roundIndex = 0
+                )
+                Response.ImageResponse(imageUrl = imageUrl, prompt = userPrompt,
+                    metadata = ResponseMetadata(intent = "IMAGE_GENERATE", logMessageId = messageId))
+            },
+            onFailure = { error ->
+                Log.e("ImageResponseGenerator", "Image generation failed: ${error.message}")
+                val processingTimeMs = System.currentTimeMillis() - startTime
+                val responseBody = gson.toJson(mapOf("error" to error.message))
+                chatLogger.saveCompleteLog(
+                    messageId = messageId, requestUrl = requestUrl, requestMethod = "POST",
+                    requestBody = requestBody, responseStatusCode = 500, responseBody = responseBody,
+                    intentType = "IMAGE_GENERATE", modelUsed = config.params.model,
+                    processingTimeMs = processingTimeMs, tokensUsed = 0,
+                    responseSummary = responseBody.take(200), roundIndex = 0
+                )
+                Response.ErrorResponse(errorCode = -1, message = "图片生成失败: ${error.message}",
+                    metadata = ResponseMetadata(intent = "IMAGE_GENERATE", logMessageId = messageId))
+            }
+        )
+    }
 
     /**
      * 准备图片生成所需的上下文信息
@@ -53,70 +192,15 @@ class ImageResponseGenerator @Inject constructor(
      * @param needsCharacter 是否需要加载人物参考照片（由调用方决定）
      */
     suspend fun prepareImageContext(request: GenerationRequest, needsCharacter: Boolean = true): ImageContext {
-        val userPrompt = request.rawEntities["image_prompt"]
-            ?: request.originalText
+        val userPrompt = request.rawEntities["image_prompt"] ?: request.originalText
         Log.d("ImageResponseGenerator", "prepareImageContext: needsCharacter=$needsCharacter")
-
-        // 优先从当前角色获取参考图配置
-        val activeRole = roleManager.getActiveRole()
-        val roleReferenceImages = if (!activeRole?.referenceImagesJson.isNullOrEmpty()) {
-            try {
-                gson.fromJson(activeRole!!.referenceImagesJson, ReferenceImagesConfig::class.java)
-            } catch (e: Exception) {
-                null
-            }
-        } else null
-
-        // 只有需要展示人物形象时才加载参考图
-        val referenceImageBase64List = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-            val localPaths = roleReferenceImages.getSortedImages().map { it.localPath }
-            Log.d("ImageResponseGenerator", "Using role reference images: ${localPaths.size}")
-            imageService.localImagesToBase64List(localPaths)
-        } else if (needsCharacter) {
-            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-            if (referenceResourceNames.isNotEmpty()) {
-                imageService.resourcesToBase64List(referenceResourceNames)
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-
-        // Build reference image description for prompt enhancement
-        val referenceImageDesc = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-            buildDynamicReferenceImageDescription(roleReferenceImages)
-        } else if (needsCharacter) {
-            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-            if (referenceResourceNames.isNotEmpty()) {
-                buildReferenceImageDescription(referenceResourceNames)
-            } else {
-                null
-            }
-        } else {
-            null
-        }
-
-        // Build system prompt describing the reference images
-        val systemPrompt = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-            buildDynamicImageGenSystemPrompt(roleReferenceImages)
-        } else if (needsCharacter) {
-            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-            if (referenceResourceNames.isNotEmpty()) {
-                buildImageGenSystemPrompt(referenceResourceNames)
-            } else {
-                ""
-            }
-        } else {
-            ""
-        }
-
+        val refCtx = loadReferenceContext(needsCharacter)
         return ImageContext(
             userPrompt = userPrompt,
             needsCharacter = needsCharacter,
-            referenceImages = referenceImageBase64List,
-            referenceImageDesc = referenceImageDesc,
-            systemPrompt = systemPrompt
+            referenceImages = refCtx.images,
+            referenceImageDesc = refCtx.description,
+            systemPrompt = refCtx.systemPrompt
         )
     }
 
@@ -133,153 +217,27 @@ class ImageResponseGenerator @Inject constructor(
         val messageId = request.messageId ?: java.util.UUID.randomUUID().toString()
 
         return try {
-            // 合并系统提示词和增强后的提示词
             val combinedPrompt = if (imageContext.systemPrompt.isNotBlank()) {
                 "${imageContext.systemPrompt}\n\n$enhancedPrompt"
-            } else {
-                enhancedPrompt
-            }
+            } else enhancedPrompt
 
             Log.d("ImageResponseGenerator", "Generating image with prompt: $combinedPrompt")
             Log.d("ImageResponseGenerator", "Reference images count: ${imageContext.referenceImages.size}")
 
-            // Get image generation model config
-            val imageGenConfig = secureStorage.getImageGenModelConfig()
-            val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
-
-            if (apiKey.isBlank()) {
-                Log.e("ImageResponseGenerator", "API Key is empty!")
-                return Response.ErrorResponse(
-                    errorCode = -1,
-                    message = "未配置API Key，请在设置中配置图片生成模型",
-                    metadata = ResponseMetadata(
-                        intent = "IMAGE_GENERATE",
-                        logMessageId = messageId
-                    )
-                )
-            }
-
-            val provider = imageGenConfig?.provider ?: "doubao"
-            val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
-            val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
-            val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
-
-            val params = ImageParams(
-                model = imageGenConfig?.modelId ?: defaultModel,
-                apiKey = apiKey,
-                baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
-                size = defaultSize
-            )
-
-            val strategy = strategyFactory.getStrategy(provider)
-            val requestUrl = "${params.baseUrl.trimEnd('/')}/images/generations"
-            val requestBody = gson.toJson(mapOf(
-                "model" to params.model,
-                "prompt" to combinedPrompt,
-                "size" to params.size,
-                "response_format" to params.responseFormat
-            ))
-
-            Log.d("ImageResponseGenerator", "Calling strategy: ${strategy.strategyName}...")
-            val result = strategy.generate(combinedPrompt, params, imageContext.referenceImages)
-            Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
-
-            result.fold(
-                onSuccess = { generatedImage ->
-                    Log.d("ImageResponseGenerator", "Image generated: ${generatedImage.url}")
-                    val localPath = downloadAndSaveImage(generatedImage.url)
-                    val imageUrl = localPath ?: generatedImage.url
-                    Log.d("ImageResponseGenerator", "Image saved locally: $imageUrl")
-
-                    // 保存 HTTP 日志
-                    val processingTimeMs = System.currentTimeMillis() - startTime
-                    val responseBody = gson.toJson(mapOf(
-                        "url" to generatedImage.url,
-                        "revised_prompt" to (generatedImage.revisedPrompt ?: "")
-                    ))
-                    chatLogger.saveCompleteLog(
-                        messageId = messageId,
-                        requestUrl = requestUrl,
-                        requestMethod = "POST",
-                        requestBody = requestBody,
-                        responseStatusCode = 200,
-                        responseBody = responseBody,
-                        intentType = "IMAGE_GENERATE",
-                        modelUsed = params.model,
-                        processingTimeMs = processingTimeMs,
-                        tokensUsed = 0,
-                        responseSummary = responseBody.take(200),
-                        roundIndex = 0
-                    )
-
-                    Response.ImageResponse(
-                        imageUrl = imageUrl,
-                        prompt = imageContext.userPrompt,
-                        metadata = ResponseMetadata(
-                            intent = "IMAGE_GENERATE",
-                            logMessageId = messageId
-                        )
-                    )
-                },
-                onFailure = { error ->
-                    Log.e("ImageResponseGenerator", "Image generation failed: ${error.message}")
-
-                    val processingTimeMs = System.currentTimeMillis() - startTime
-                    val responseBody = gson.toJson(mapOf("error" to error.message))
-                    chatLogger.saveCompleteLog(
-                        messageId = messageId,
-                        requestUrl = requestUrl,
-                        requestMethod = "POST",
-                        requestBody = requestBody,
-                        responseStatusCode = 500,
-                        responseBody = responseBody,
-                        intentType = "IMAGE_GENERATE",
-                        modelUsed = params.model,
-                        processingTimeMs = processingTimeMs,
-                        tokensUsed = 0,
-                        responseSummary = responseBody.take(200),
-                        roundIndex = 0
-                    )
-
-                    Response.ErrorResponse(
-                        errorCode = -1,
-                        message = "图片生成失败: ${error.message}",
-                        metadata = ResponseMetadata(
-                            intent = "IMAGE_GENERATE",
-                            logMessageId = messageId
-                        )
-                    )
-                }
-            )
+            val config = resolveImageConfig() ?: return buildApiKeyErrorResponse(messageId)
+            executeGenerationStrategy(combinedPrompt, config, imageContext.referenceImages, messageId, startTime, imageContext.userPrompt)
         } catch (e: Exception) {
             Log.e("ImageResponseGenerator", "Image generation exception: ${e.message}", e)
-
             val processingTimeMs = System.currentTimeMillis() - startTime
-            val requestUrl = "image-generation"
             val responseBody = gson.toJson(mapOf("error" to e.message))
             chatLogger.saveCompleteLog(
-                messageId = messageId,
-                requestUrl = requestUrl,
-                requestMethod = "POST",
-                requestBody = null,
-                responseStatusCode = 500,
-                responseBody = responseBody,
-                intentType = "IMAGE_GENERATE",
-                modelUsed = "",
-                processingTimeMs = processingTimeMs,
-                tokensUsed = 0,
-                responseSummary = responseBody.take(200),
-                roundIndex = 0
+                messageId = messageId, requestUrl = "image-generation", requestMethod = "POST",
+                requestBody = null, responseStatusCode = 500, responseBody = responseBody,
+                intentType = "IMAGE_GENERATE", modelUsed = "", processingTimeMs = processingTimeMs,
+                tokensUsed = 0, responseSummary = responseBody.take(200), roundIndex = 0
             )
-
-            Response.ErrorResponse(
-                errorCode = -1,
-                message = "图片生成异常: ${e.message}",
-                metadata = ResponseMetadata(
-                    intent = "IMAGE_GENERATE",
-                    logMessageId = messageId
-                )
-            )
+            Response.ErrorResponse(errorCode = -1, message = "图片生成异常: ${e.message}",
+                metadata = ResponseMetadata(intent = "IMAGE_GENERATE", logMessageId = messageId))
         }
     }
 
@@ -292,45 +250,16 @@ class ImageResponseGenerator @Inject constructor(
     suspend fun generateImageDirect(enhancedPrompt: String, needsCharacter: Boolean = false): String? {
         return withContext(Dispatchers.IO) {
             try {
-                val imageGenConfig = secureStorage.getImageGenModelConfig()
-                val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
-                if (apiKey.isBlank()) {
-                    Log.e("ImageResponseGenerator", "generateImageDirect: API Key is empty")
-                    return@withContext null
-                }
+                val config = resolveImageConfig() ?: return@withContext null
+                val refCtx = loadReferenceContext(needsCharacter)
 
-                val provider = imageGenConfig?.provider ?: "doubao"
-                val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
-                val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
-                val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
+                val combinedPrompt = if (refCtx.systemPrompt.isNotBlank()) {
+                    "${refCtx.systemPrompt}\n\n$enhancedPrompt"
+                } else enhancedPrompt
+                Log.d("ImageResponseGenerator", "generateImageDirect: provider=${config.provider}, needsCharacter=$needsCharacter, referenceImages=${refCtx.images.size}")
 
-                val params = ImageParams(
-                    model = imageGenConfig?.modelId ?: defaultModel,
-                    apiKey = apiKey,
-                    baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
-                    size = defaultSize
-                )
-
-                // 加载角色参考图和系统提示词（与完整版逻辑一致）
-                val referenceImageBase64List: List<String>
-                val systemPrompt: String
-                if (needsCharacter) {
-                    referenceImageBase64List = loadRoleReferenceImages()
-                    systemPrompt = buildRoleSystemPrompt()
-                } else {
-                    referenceImageBase64List = emptyList()
-                    systemPrompt = ""
-                }
-
-                val combinedPrompt = if (systemPrompt.isNotBlank()) {
-                    "$systemPrompt\n\n$enhancedPrompt"
-                } else {
-                    enhancedPrompt
-                }
-                Log.d("ImageResponseGenerator", "generateImageDirect: provider=$provider, needsCharacter=$needsCharacter, referenceImages=${referenceImageBase64List.size}")
-
-                val strategy = strategyFactory.getStrategy(provider)
-                val result = strategy.generate(combinedPrompt, params, referenceImageBase64List)
+                val strategy = strategyFactory.getStrategy(config.provider)
+                val result = strategy.generate(combinedPrompt, config.params, refCtx.images)
                 result.fold(
                     onSuccess = { generatedImage ->
                         val localPath = downloadAndSaveImage(generatedImage.url)
@@ -364,43 +293,6 @@ class ImageResponseGenerator @Inject constructor(
     }
 
     /**
-     * 加载当前角色的参考图 Base64 列表
-     */
-    private fun loadRoleReferenceImages(): List<String> {
-        val activeRole = roleManager.getActiveRole() ?: return emptyList()
-        if (activeRole.referenceImagesJson.isNullOrEmpty()) return emptyList()
-        val config = try {
-            gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
-        } catch (e: Exception) {
-            return emptyList()
-        }
-        if (config.images.isEmpty()) return emptyList()
-        val localPaths = config.getSortedImages().map { it.localPath }
-        Log.d("ImageResponseGenerator", "loadRoleReferenceImages: ${localPaths.size} images")
-        return imageService.localImagesToBase64List(localPaths)
-    }
-
-    /**
-     * 构建当前角色的参考图系统提示词
-     */
-    private fun buildRoleSystemPrompt(): String {
-        val activeRole = roleManager.getActiveRole() ?: return ""
-        if (activeRole.referenceImagesJson.isNullOrEmpty()) return ""
-        val config = try {
-            gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
-        } catch (e: Exception) {
-            return ""
-        }
-        if (config.images.isEmpty()) {
-            val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-            return if (referenceResourceNames.isNotEmpty()) {
-                buildImageGenSystemPrompt(referenceResourceNames)
-            } else ""
-        }
-        return buildDynamicImageGenSystemPrompt(config)
-    }
-
-    /**
      * 图片生成上下文
      */
     data class ImageContext(
@@ -420,241 +312,51 @@ class ImageResponseGenerator @Inject constructor(
         val messageId = request.messageId ?: java.util.UUID.randomUUID().toString()
 
         return try {
-            val userPrompt = request.rawEntities["image_prompt"]
-                ?: request.originalText
+            val userPrompt = request.rawEntities["image_prompt"] ?: request.originalText
             Log.d("ImageResponseGenerator", "generateImageResponse: needsCharacter=$needsCharacter")
 
-            // 优先从当前角色获取参考图配置
-            val activeRole = roleManager.getActiveRole()
-            val roleReferenceImages = if (!activeRole?.referenceImagesJson.isNullOrEmpty()) {
-                try {
-                    gson.fromJson(activeRole.referenceImagesJson, ReferenceImagesConfig::class.java)
-                } catch (e: Exception) {
-                    null
-                }
-            } else null
+            // 加载参考图上下文
+            val refCtx = loadReferenceContext(needsCharacter)
 
-            // 只有需要展示人物形象时才加载参考图
-            val referenceImageBase64List = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-                // 使用角色配置的本地参考图
-                val localPaths = roleReferenceImages.getSortedImages().map { it.localPath }
-                Log.d("ImageResponseGenerator", "Using role reference images: ${localPaths.size}")
-                imageService.localImagesToBase64List(localPaths)
-            } else if (needsCharacter) {
-                // 回退到旧的资源方式
-                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-                if (referenceResourceNames.isNotEmpty()) {
-                    imageService.resourcesToBase64List(referenceResourceNames)
-                } else {
-                    emptyList()
-                }
-            } else {
-                // 不需要人物形象，不加载参考图
-                Log.d("ImageResponseGenerator", "No character needed, skipping reference images")
-                emptyList()
-            }
-
-            // Get explicitly provided reference images (URL or path as string)
+            // 合并显式提供的参考图
             val explicitReferenceImages = request.rawEntities["reference_images"]
                 ?.let { listOf(it) }
                 ?: request.rawEntities["reference_image_url"]?.let { listOf(it) }
                 ?: emptyList()
+            val allReferenceImages = refCtx.images + explicitReferenceImages
 
-            // Merge: reference images first, then explicit references
-            val allReferenceImages = referenceImageBase64List + explicitReferenceImages
-
-            // Build reference image description for prompt enhancement (only when character is needed)
-            val referenceImageDesc = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-                buildDynamicReferenceImageDescription(roleReferenceImages)
-            } else if (needsCharacter) {
-                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-                if (referenceResourceNames.isNotEmpty()) {
-                    buildReferenceImageDescription(referenceResourceNames)
-                } else {
-                    null
-                }
-            } else {
-                null
-            }
-
-            // 使用 LLM 增强提示词（添加环境、光影、细节等描述）
+            // 使用 LLM 增强提示词
             Log.d("ImageResponseGenerator", "原始提示词: $userPrompt")
             val enhancedPromptResult = promptEnhancer.enhancePrompt(
                 userPrompt = userPrompt,
                 conversationContext = request.context.messages,
-                referenceImageDesc = referenceImageDesc
+                referenceImageDesc = refCtx.description
             )
-
-            // 获取增强后的提示词，如果增强失败则使用原始提示词
             val enhancedPrompt = enhancedPromptResult.getOrDefault(userPrompt)
             Log.d("ImageResponseGenerator", "增强后的提示词: $enhancedPrompt")
 
-            // Build system prompt describing the reference images (only when character is needed)
-            val systemPrompt = if (needsCharacter && roleReferenceImages != null && roleReferenceImages.images.isNotEmpty()) {
-                buildDynamicImageGenSystemPrompt(roleReferenceImages)
-            } else if (needsCharacter) {
-                val referenceResourceNames = secureStorage.getImageGenReferenceResources()
-                if (referenceResourceNames.isNotEmpty()) {
-                    buildImageGenSystemPrompt(referenceResourceNames)
-                } else {
-                    ""
-                }
-            } else {
-                ""
-            }
-
             // 合并系统提示词和增强后的提示词
-            val combinedPrompt = if (systemPrompt.isNotBlank()) {
-                "$systemPrompt\n\n$enhancedPrompt"
-            } else {
-                enhancedPrompt
-            }
+            val combinedPrompt = if (refCtx.systemPrompt.isNotBlank()) {
+                "${refCtx.systemPrompt}\n\n$enhancedPrompt"
+            } else enhancedPrompt
 
             Log.d("ImageResponseGenerator", "Generating image with prompt: $combinedPrompt")
             Log.d("ImageResponseGenerator", "Reference images count: ${allReferenceImages.size}")
 
-            // Get image generation model config
-            val imageGenConfig = secureStorage.getImageGenModelConfig()
-            val apiKey = imageGenConfig?.apiKey ?: secureStorage.getApiKey() ?: ""
-
-            if (apiKey.isBlank()) {
-                Log.e("ImageResponseGenerator", "API Key is empty!")
-                return Response.ErrorResponse(
-                    errorCode = -1,
-                    message = "未配置API Key，请在设置中配置图片生成模型",
-                    metadata = ResponseMetadata(
-                        intent = "IMAGE_GENERATE",
-                        logMessageId = messageId
-                    )
-                )
-            }
-
-            val provider = imageGenConfig?.provider ?: "doubao"
-            val defaultModel = if (provider in listOf("doubao", "volcano", "ark")) "doubao-seedream-4-5-251128" else "dall-e-3"
-            val defaultBaseUrl = if (provider in listOf("doubao", "volcano", "ark")) "https://ark.cn-beijing.volces.com/api/v3" else "https://api.openai.com/v1"
-            val defaultSize = if (provider in listOf("doubao", "volcano", "ark")) "2K" else "1024x1024"
-
-            val params = ImageParams(
-                model = imageGenConfig?.modelId ?: defaultModel,
-                apiKey = apiKey,
-                baseUrl = imageGenConfig?.baseUrl ?: defaultBaseUrl,
-                size = defaultSize
-            )
-
-            val strategy = strategyFactory.getStrategy(provider)
-
-            // 构建请求日志
-            val requestUrl = "${params.baseUrl.trimEnd('/')}/images/generations"
-            val requestBody = gson.toJson(mapOf(
-                "model" to params.model,
-                "prompt" to combinedPrompt,
-                "size" to params.size,
-                "response_format" to params.responseFormat
-            ))
-
-            Log.d("ImageResponseGenerator", "Calling strategy: ${strategy.strategyName}...")
-            val result = strategy.generate(combinedPrompt, params, allReferenceImages)
-            Log.d("ImageResponseGenerator", "Image generation result: ${result.isSuccess}")
-
-            result.fold(
-                onSuccess = { generatedImage ->
-                    Log.d("ImageResponseGenerator", "Image generated: ${generatedImage.url}")
-                    // Download and save image to app's filesDir
-                    val localPath = downloadAndSaveImage(generatedImage.url)
-                    val imageUrl = localPath ?: generatedImage.url
-                    Log.d("ImageResponseGenerator", "Image saved locally: $imageUrl")
-
-                    // 保存 HTTP 日志到数据库
-                    val processingTimeMs = System.currentTimeMillis() - startTime
-                    val responseBody = gson.toJson(mapOf(
-                        "url" to generatedImage.url,
-                        "revised_prompt" to (generatedImage.revisedPrompt ?: "")
-                    ))
-                    chatLogger.saveCompleteLog(
-                        messageId = messageId,
-                        requestUrl = requestUrl,
-                        requestMethod = "POST",
-                        requestBody = requestBody,
-                        responseStatusCode = 200,
-                        responseBody = responseBody,
-                        intentType = "IMAGE_GENERATE",
-                        modelUsed = params.model,
-                        processingTimeMs = processingTimeMs,
-                        tokensUsed = 0,
-                        responseSummary = responseBody.take(200),
-                        roundIndex = 0
-                    )
-
-                    Response.ImageResponse(
-                        imageUrl = imageUrl,
-                        prompt = userPrompt,
-                        metadata = ResponseMetadata(
-                            intent = "IMAGE_GENERATE",
-                            logMessageId = messageId
-                        )
-                    )
-                },
-                onFailure = { error ->
-                    Log.e("ImageResponseGenerator", "Image generation failed: ${error.message}")
-
-                    // 保存 HTTP 日志到数据库
-                    val processingTimeMs = System.currentTimeMillis() - startTime
-                    val responseBody = gson.toJson(mapOf("error" to error.message))
-                    chatLogger.saveCompleteLog(
-                        messageId = messageId,
-                        requestUrl = requestUrl,
-                        requestMethod = "POST",
-                        requestBody = requestBody,
-                        responseStatusCode = 500,
-                        responseBody = responseBody,
-                        intentType = "IMAGE_GENERATE",
-                        modelUsed = params.model,
-                        processingTimeMs = processingTimeMs,
-                        tokensUsed = 0,
-                        responseSummary = responseBody.take(200),
-                        roundIndex = 0
-                    )
-
-                    Response.ErrorResponse(
-                        errorCode = -1,
-                        message = "图片生成失败: ${error.message}",
-                        metadata = ResponseMetadata(
-                            intent = "IMAGE_GENERATE",
-                            logMessageId = messageId
-                        )
-                    )
-                }
-            )
+            val config = resolveImageConfig() ?: return buildApiKeyErrorResponse(messageId)
+            executeGenerationStrategy(combinedPrompt, config, allReferenceImages, messageId, startTime, userPrompt)
         } catch (e: Exception) {
             Log.e("ImageResponseGenerator", "Image generation exception: ${e.message}", e)
-
-            // 保存 HTTP 日志到数据库
             val processingTimeMs = System.currentTimeMillis() - startTime
-            val requestUrl = "image-generation"
             val responseBody = gson.toJson(mapOf("error" to e.message))
             chatLogger.saveCompleteLog(
-                messageId = messageId,
-                requestUrl = requestUrl,
-                requestMethod = "POST",
-                requestBody = null,
-                responseStatusCode = 500,
-                responseBody = responseBody,
-                intentType = "IMAGE_GENERATE",
-                modelUsed = "",
-                processingTimeMs = processingTimeMs,
-                tokensUsed = 0,
-                responseSummary = responseBody.take(200),
-                roundIndex = 0
+                messageId = messageId, requestUrl = "image-generation", requestMethod = "POST",
+                requestBody = null, responseStatusCode = 500, responseBody = responseBody,
+                intentType = "IMAGE_GENERATE", modelUsed = "", processingTimeMs = processingTimeMs,
+                tokensUsed = 0, responseSummary = responseBody.take(200), roundIndex = 0
             )
-
-            Response.ErrorResponse(
-                errorCode = -1,
-                message = "图片生成异常: ${e.message}",
-                metadata = ResponseMetadata(
-                    intent = "IMAGE_GENERATE",
-                    logMessageId = messageId
-                )
-            )
+            Response.ErrorResponse(errorCode = -1, message = "图片生成异常: ${e.message}",
+                metadata = ResponseMetadata(intent = "IMAGE_GENERATE", logMessageId = messageId))
         }
     }
 
@@ -676,7 +378,7 @@ class ImageResponseGenerator @Inject constructor(
                 val request = Request.Builder()
                     .url(imageUrl)
                     .build()
-                val response = httpClient.newCall(request).execute()
+                val response = SharedHttpClient.client.newCall(request).execute()
                 if (!response.isSuccessful) {
                     Log.e("ImageResponseGenerator", "Failed to download image: ${response.code}")
                     return@withContext null

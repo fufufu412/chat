@@ -77,15 +77,15 @@
             android:id="@+id/cardSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.7"
+            android:alpha="0.85"
             android:ellipsize="marquee"
             android:marqueeRepeatLimit="marquee_forever"
             android:scrollHorizontally="true"
             android:singleLine="true"
-            android:fontFamily="sans-serif"
+            android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:visibility="gone" />
 
     </LinearLayout>

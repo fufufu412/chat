@@ -119,7 +119,7 @@ class OrchestratorPromptBuilder @Inject constructor(
     /**
      * 构建能力域描述（渐进式披露）
      *
-     * 编排器只看各 skill 的元数据摘要（capabilitySummary），不看具体工具列表和详细指南。
+     * 编排器只看各 skill 的 description 摘要，不看具体工具列表和详细指南。
      * 具体工具参数和完整指南只在 SubAgent 的 prompt 中注入。
      */
     private fun buildCapabilityDescriptions(): String {
@@ -128,25 +128,25 @@ class OrchestratorPromptBuilder @Inject constructor(
         // 根据无障碍服务状态过滤设备操控 skill，只保留匹配当前状态的那个
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
         val filteredSkills = localSkills.filter { skill ->
-            when (skill.metadata.id) {
-                "device_control_a11y_agent" -> a11yEnabled
-                "device_control_vision_agent" -> !a11yEnabled
+            when (skill.skillDir) {
+                "device_control_a11y" -> a11yEnabled
+                "device_control_vision" -> !a11yEnabled
                 else -> true
             }
         }
         if (filteredSkills.isNotEmpty()) {
             sb.appendLine()
             for (skill in filteredSkills) {
-                val summary = skill.metadata.capabilitySummary.ifEmpty { skill.metadata.name }
-                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
+                val summary = skill.metadata.description.ifEmpty { skill.metadata.name }
+                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.skillDir}`)：$summary")
             }
         }
         val mcpSkills = agentSkillLoader.findSkills("mcp")
         if (mcpSkills.isNotEmpty()) {
             sb.appendLine()
             for (skill in mcpSkills) {
-                val summary = skill.metadata.capabilitySummary.ifEmpty { skill.metadata.name }
-                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.metadata.id}`)：$summary")
+                val summary = skill.metadata.description.ifEmpty { skill.metadata.name }
+                sb.appendLine("- **${skill.metadata.name}** (skill_id: `${skill.skillDir}`)：$summary")
             }
         } else {
             sb.appendLine("当前无已连接的MCP服务")

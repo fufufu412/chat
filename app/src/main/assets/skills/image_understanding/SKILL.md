@@ -1,12 +1,12 @@
 ---
-id: image_understanding_agent
 name: 图片理解
-domain: local
-priority: 9
-appendable: false
-capabilitySummary: 分析用户发送的图片内容，识别图片中的物体、文字、场景等信息，回答用户关于图片的问题
-triggerKeywords: [看看这张图, 这是什么, 图片里有什么, 分析图片, 识别图片, 图片内容, 帮我看看, 这张照片, 图中, 看图]
-toolNames: [analyzeImage]
+description: 分析用户发送的图片内容，识别图片中的物体、文字、场景等信息，回答用户关于图片的问题
+allowed-tools: analyzeImage
+metadata:
+  domain: local
+  priority: 9
+  appendable: false
+  triggerKeywords: [看看这张图, 这是什么, 图片里有什么, 分析图片, 识别图片, 图片内容, 帮我看看, 这张照片, 图中, 看图]
 ---
 
 # 图片理解 Agent

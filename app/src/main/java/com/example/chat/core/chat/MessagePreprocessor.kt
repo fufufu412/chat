@@ -67,47 +67,93 @@ class MessagePreprocessor @Inject constructor(
         sessionId: String,
         userMessage: Message
     ): PreprocessResult {
-        return try {
-            // 0. 解析并设置人格特质
+        // 0. 解析并设置人格特质
+        try {
             updatePersonalityFromRole()
+        } catch (e: Exception) {
+            Log.e(TAG, "Personality parsing failed", e)
+        }
 
-            // 0.5 构建短期记忆上下文，用于情感分析
-            val recentContext = buildRecentContextForEmotion(sessionId)
+        // 0.5 构建短期记忆上下文，用于情感分析
+        val recentContext = try {
+            buildRecentContextForEmotion(sessionId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Building recent context failed", e)
+            null
+        }
 
-            // 1. 分析用户情感（结合短期记忆上下文）
-            val userEmotionState = emotionAnalyzer.analyzeUserInput(userMessage.content, recentContext)
-            Log.d(TAG, "User emotion: ${userEmotionState.getEmotionLabel()}, intensity: ${userEmotionState.intensity}")
+        // 1. 分析用户情感（结合短期记忆上下文）
+        val userEmotionState = try {
+            emotionAnalyzer.analyzeUserInput(userMessage.content, recentContext).also {
+                Log.d(TAG, "User emotion: ${it.getEmotionLabel()}, intensity: ${it.intensity}")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Emotion analysis failed", e)
+            null
+        }
 
-            // 2. 记录情感历史
-            userEmotionHistory.addEmotion(userEmotionState)
+        // 2. 记录情感历史
+        if (userEmotionState != null) {
+            try {
+                userEmotionHistory.addEmotion(userEmotionState)
+            } catch (e: Exception) {
+                Log.e(TAG, "Emotion history recording failed", e)
+            }
+        }
 
-            // 3. 更新 Bot 情绪状态
+        // 3. 更新 Bot 情绪状态
+        try {
             botEmotionManager.updateOnUserMessage(userMessage.content, userEmotionState)
+        } catch (e: Exception) {
+            Log.e(TAG, "Bot emotion update failed", e)
+        }
 
-            // 4. 获取 Bot 当前情绪状态
-            val botEmotionState = botEmotionManager.getCurrentState()
+        // 4. 获取 Bot 当前情绪状态
+        val botEmotionState = try {
+            botEmotionManager.getCurrentState()
+        } catch (e: Exception) {
+            Log.e(TAG, "Getting bot emotion state failed", e)
+            null
+        }
 
-            // 5. 危机检测
-            val hasCrisis = userEmotionState.textPreview.let { preview ->
+        // 5. 危机检测（安全优先：失败时默认检测到危机）
+        val hasCrisis = try {
+            userEmotionState?.textPreview.let { preview ->
+                if (preview == null) return@let true  // 情感分析失败，安全起见默认为危机
                 val crisisKeywords = listOf("自杀", "不想活", "活着没意思", "想死", "自残")
                 crisisKeywords.any { keyword -> preview.contains(keyword) }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Crisis detection failed, defaulting to crisis=true for safety", e)
+            true  // 危机检测失败时默认为 true，安全优先
+        }
 
-            // 6. 计算行为参数
-            val behaviorParams = behaviorStateMachine.updateParams(
-                botEmotion = botEmotionState,
-                userEmotion = userEmotionState,
-                hasCrisis = hasCrisis
-            )
+        // 6. 计算行为参数（依赖非空的 botEmotionState）
+        val behaviorParams = try {
+            if (botEmotionState != null) {
+                behaviorStateMachine.updateParams(
+                    botEmotion = botEmotionState,
+                    userEmotion = userEmotionState,
+                    hasCrisis = hasCrisis
+                ).also {
+                    Log.d(TAG, "Behavior params: warmth=${String.format("%.2f", it.warmth)}, " +
+                            "coldness=${String.format("%.2f", it.coldness)}, " +
+                            "restricted=${it.isRestrictedOutputMode}, " +
+                            "desc=${it.behaviorDescription}")
+                }
+            } else {
+                Log.w(TAG, "Skipping behavior params: botEmotionState is null")
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Behavior params calculation failed", e)
+            null
+        }
 
-            Log.d(TAG, "Behavior params: warmth=${String.format("%.2f", behaviorParams.warmth)}, " +
-                    "coldness=${String.format("%.2f", behaviorParams.coldness)}, " +
-                    "restricted=${behaviorParams.isRestrictedOutputMode}, " +
-                    "desc=${behaviorParams.behaviorDescription}")
-
-            // 7. 存入知识图谱
-            var enhancedContext: ConversationContext? = null
-            if (sessionId.isNotEmpty()) {
+        // 7. 存入知识图谱
+        var enhancedContext: ConversationContext? = null
+        if (sessionId.isNotEmpty()) {
+            try {
                 val userNickname = preferencesStorage.userNickname ?: "用户"
                 val botName = roleManager.getActiveRole()?.name ?: "助手"
                 contextManager.rememberWithKG(
@@ -120,24 +166,28 @@ class MessagePreprocessor @Inject constructor(
 
                 // 8. 获取增强上下文
                 enhancedContext = contextManager.getEnhancedContext(sessionId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Knowledge graph storage failed", e)
             }
-
-            // 9. 获取 Bot 情感历史
-            val botEmotionHistory = botEmotionManager.getEmotionHistory()
-
-            PreprocessResult(
-                userEmotionState = userEmotionState,
-                botEmotionState = botEmotionState,
-                emotionHistory = userEmotionHistory,
-                botEmotionHistory = botEmotionHistory,
-                behaviorParams = behaviorParams,
-                enhancedContext = enhancedContext,
-                crisisDetected = hasCrisis
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Preprocess failed, using defaults", e)
-            PreprocessResult()
         }
+
+        // 9. 获取 Bot 情感历史
+        val botEmotionHistory = try {
+            botEmotionManager.getEmotionHistory()
+        } catch (e: Exception) {
+            Log.e(TAG, "Getting bot emotion history failed", e)
+            null
+        }
+
+        return PreprocessResult(
+            userEmotionState = userEmotionState,
+            botEmotionState = botEmotionState,
+            emotionHistory = userEmotionHistory,
+            botEmotionHistory = botEmotionHistory,
+            behaviorParams = behaviorParams,
+            enhancedContext = enhancedContext,
+            crisisDetected = hasCrisis
+        )
     }
 
     /** Agent 完成后存储 Bot 回复到知识图谱 */

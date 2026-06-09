@@ -334,6 +334,12 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
+        <!-- Skills Activity (技能管理) -->
+        <activity
+            android:name=".ui.settings.skill.SkillsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
         <!-- Wake Word Manage Activity (唤醒词管理) -->
         <activity
             android:name=".ui.wakeword.WakeWordManageActivity"

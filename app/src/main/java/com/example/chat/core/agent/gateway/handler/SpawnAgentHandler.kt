@@ -37,8 +37,8 @@ class SpawnAgentHandler(
 
         /** 设备操控类 skill，需要更多迭代步数 */
         private val DEVICE_CONTROL_SKILL_IDS = setOf(
-            "device_control_a11y_agent",
-            "device_control_vision_agent"
+            "device_control_a11y",
+            "device_control_vision"
         )
 
         /** 根据 skillId 确定合适的 maxSteps（设备操控需要更多步数） */
@@ -82,7 +82,7 @@ class SpawnAgentHandler(
                         AgentResultEntry(
                             agentId = null,
                             skillId = action.skillId,
-                            summary = "错误: ${action.skillId} 是系统内部 skill，不可作为委派目标。请从可用能力域中选择正确的 skill_id（如 info_query_agent、app_manage_agent 等）",
+                            summary = "错误: ${action.skillId} 是系统内部 skill，不可作为委派目标。请从可用能力域中选择正确的 skill_id（如 news_query、app_manage 等）",
                             status = ResultStatus.FAILED
                         )
                     ),

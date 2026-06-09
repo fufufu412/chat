@@ -112,13 +112,13 @@ class OrchestratorAgent @Inject constructor(
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
         val skillIds = agentSkillLoader.loadAvailableSkillEntries()
             .filter { skill ->
-                when (skill.metadata.id) {
-                    "device_control_a11y_agent" -> a11yEnabled
-                    "device_control_vision_agent" -> !a11yEnabled
+                when (skill.skillDir) {
+                    "device_control_a11y" -> a11yEnabled
+                    "device_control_vision" -> !a11yEnabled
                     else -> true
                 }
             }
-            .map { it.metadata.id }
+            .map { it.skillDir }
 
         // 仅在 skill 列表变化时重新注册 Planner/ToolCall 协议
         if (skillIds == lastRegisteredSkillIds) return

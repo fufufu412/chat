@@ -1,12 +1,12 @@
 ---
-id: file_manage_agent
 name: 文件管理
-domain: local
-priority: 5
-appendable: true
-triggerKeywords: [创建文件, 写文件, 生成文件, 保存文件, 文件, 写入, 导出, 笔记, 备忘录, 读取文件, 读文件, 打开文件, 查看文件]
-capabilitySummary: 文件管理：创建文本文件（txt/md/json/csv/xml/html/代码文件等）保存到设备本地；按需读取用户附带的文件内容（支持 txt/md/json/csv/xml/html/代码/pdf/docx/xlsx/pptx）。
-toolNames: [createFile, readFile]
+description: 文件管理：创建文本文件（txt/md/json/csv/xml/html/代码文件等）保存到设备本地；按需读取用户附带的文件内容（支持 txt/md/json/csv/xml/html/代码/pdf/docx/xlsx/pptx）。
+allowed-tools: createFile, readFile
+metadata:
+  domain: local
+  priority: 5
+  appendable: true
+  triggerKeywords: [创建文件, 写文件, 生成文件, 保存文件, 文件, 写入, 导出, 笔记, 备忘录, 读取文件, 读文件, 打开文件, 查看文件]
 ---
 # 文件管理 Agent 工作指南
 

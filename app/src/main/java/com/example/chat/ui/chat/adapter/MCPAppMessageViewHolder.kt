@@ -46,11 +46,17 @@ class MCPAppMessageViewHolder(
                 closedMessageIds.remove(messageId)
             }
         }
+
+        /**
+         * 清除所有关闭状态（会话切换时调用，防止状态过期）
+         */
+        fun clearAllClosedStates() {
+            closedMessageIds.clear()
+        }
     }
 
     private var webView: WebView? = null
-    private var lastClickTime = 0L
-    private val doubleClickThreshold = 300L
+    private val doubleClickDetector = DoubleClickDetector()
     private var currentServerId: String? = null
     private var currentUiUri: String? = null
     private var currentMessageId: String? = null
@@ -343,11 +349,9 @@ class MCPAppMessageViewHolder(
 
         // 双击头像显示日志
         binding.imageAvatar.setOnClickListener {
-            val now = System.currentTimeMillis()
-            if (now - lastClickTime < doubleClickThreshold) {
+            if (doubleClickDetector.isDoubleClick(message.id)) {
                 onDoubleClick?.invoke(message.id)
             }
-            lastClickTime = now
         }
     }
 

@@ -122,6 +122,7 @@ class ToolSecurityChecker(private val context: Context) {
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息 ($targetPackage)"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
             DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
+            DangerousOperation.EXECUTE_TERMUX -> "执行 Bash 命令"
         }
     }
 
@@ -309,6 +310,20 @@ object DangerousOperationConfirmDialog {
                     appendLine("即将通过无障碍服务读取当前屏幕的 UI 结构信息")
                     appendLine()
                     appendLine("密码等敏感信息已自动隐藏，银行/支付类应用将被自动拦截")
+                },
+                R.drawable.ic_info
+            )
+
+            DangerousOperation.EXECUTE_TERMUX -> Triple(
+                "确认执行 Bash 命令",
+                buildString {
+                    appendLine("即将通过 Termux 执行 Bash 命令")
+                    if (!targetPackage.isNullOrBlank()) {
+                        appendLine()
+                        appendLine(targetPackage)
+                    }
+                    appendLine()
+                    appendLine("沙盒限制：工作目录限制在 app files 目录内，30 秒超时")
                 },
                 R.drawable.ic_info
             )

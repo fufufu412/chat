@@ -78,10 +78,9 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun showLoading(state: TaskStateManager.TaskState.Loading) {
-        cardIcon.isVisible = true
+        // Loading 状态：隐藏图标，仅显示 ProgressBar 旋转圆圈
+        cardIcon.isVisible = false
         cardProgress.isVisible = true
-        cardIcon.setImageResource(R.drawable.ic_tool)
-        cardIcon.setColorFilter(0xFFFFFFFF.toInt())
 
         // 副标题显示当前内部工具的原始名称
         val toolName = state.toolName
@@ -126,7 +125,7 @@ class TaskCardView @JvmOverloads constructor(
     private fun startRippleAnimation() {
         rippleAnimator?.cancel()
 
-        // 波纹扩散
+        // 仅保留波纹扩散动画（移除图标旋转，Loading 状态已隐藏图标）
         val rippleScale = ValueAnimator.ofFloat(0.6f, 1.2f).apply {
             duration = 1000
             repeatMode = ValueAnimator.RESTART
@@ -140,24 +139,14 @@ class TaskCardView @JvmOverloads constructor(
             }
         }
 
-        // 图标旋转
-        val iconRotation = ObjectAnimator.ofFloat(cardIcon, "rotation", 0f, 360f).apply {
-            duration = 1500
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-        }
-
-        val set = AnimatorSet()
-        set.playTogether(rippleScale, iconRotation)
-        rippleAnimator = set
-        set.start()
+        rippleAnimator = rippleScale
+        rippleScale.start()
     }
 
     private fun stopRippleAnimation() {
         rippleAnimator?.cancel()
         rippleAnimator = null
         rippleBackground.alpha = 0f
-        cardIcon.rotation = 0f
     }
 
     private fun startSuccessAnimation() {

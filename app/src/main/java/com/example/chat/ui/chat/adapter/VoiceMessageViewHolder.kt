@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -50,14 +51,12 @@ class VoiceMessageViewHolder(
     private var waveAnimationJob: Job? = null
     private var stateCollectionJob: Job? = null
     private var timerJob: Job? = null  // 计时器 + 动画
-    private val scope = CoroutineScope(
+    private var scope = CoroutineScope(
         Dispatchers.Main + SupervisorJob()
     )
 
-    // 双击检测相关
-    private var lastClickTime = 0L
-    private var lastClickedMessageId: String? = null
-    private val doubleClickThreshold = 300L  // 双击时间阈值（毫秒）
+    // 双击检测
+    private val doubleClickDetector = DoubleClickDetector()
     private var currentMessage: ChatUiMessage? = null
 
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
@@ -100,20 +99,11 @@ class VoiceMessageViewHolder(
 
         // 双击头像显示日志
         binding.avatarContainer.setOnClickListener {
-            val currentTime = System.currentTimeMillis()
-            val isDoubleClick = lastClickedMessageId == message.id &&
-                (currentTime - lastClickTime) < doubleClickThreshold
-
-            if (isDoubleClick) {
+            if (doubleClickDetector.isDoubleClick(message.id)) {
                 // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
                 val logId = message.logMessageId ?: message.id
                 Log.d("ChatMessageAdapter", "VoiceMessage avatar double click triggered for message: ${message.id}, using logId: $logId")
                 onBotMessageDoubleClick?.invoke(logId)
-                lastClickedMessageId = null
-                lastClickTime = 0L
-            } else {
-                lastClickedMessageId = message.id
-                lastClickTime = currentTime
             }
         }
 
@@ -262,11 +252,18 @@ class VoiceMessageViewHolder(
         stateCollectionJob = null
         timerJob?.cancel()
         timerJob = null
+        // 取消整个 scope，防止协程泄漏（包括任何未被单独追踪的子协程）
+        scope.cancel()
+        scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         // 清除点击监听器，避免内存泄漏
         binding.root.setOnClickListener(null)
         binding.voiceContainer.setOnClickListener(null)
         binding.voiceContainer.setOnLongClickListener(null)
         binding.avatarContainer.setOnClickListener(null)
+        // 清除静态引用，防止已回收的 ViewHolder 被持有
+        if (currentTextOverlayHolder === this) {
+            currentTextOverlayHolder = null
+        }
         currentMessage = null
     }
 }

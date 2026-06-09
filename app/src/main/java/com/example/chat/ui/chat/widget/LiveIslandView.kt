@@ -206,10 +206,8 @@ class LiveIslandView @JvmOverloads constructor(
             subtitleView.isVisible = false
         }
 
-        // 图标设置 - 白色图标
-        iconView.setImageResource(R.drawable.ic_tool)
-        iconView.setColorFilter(0xFFFFFFFF.toInt())
-        iconView.isVisible = true
+        // Loading 状态：隐藏图标，仅显示 ProgressBar 旋转圆圈
+        iconView.isVisible = false
         progressIndicator.isVisible = true
 
         // 状态点 - 不显示，更简洁
@@ -410,7 +408,7 @@ class LiveIslandView @JvmOverloads constructor(
     private fun startRippleAnimation() {
         rippleAnimator?.cancel()
 
-        // 波纹扩散
+        // 仅保留波纹扩散动画（移除图标旋转，Loading 状态已隐藏图标）
         val rippleScale = ValueAnimator.ofFloat(0.6f, 1.2f).apply {
             duration = 1000
             repeatMode = ValueAnimator.RESTART
@@ -424,24 +422,14 @@ class LiveIslandView @JvmOverloads constructor(
             }
         }
 
-        // 图标旋转
-        val iconRotation = ObjectAnimator.ofFloat(iconView, "rotation", 0f, 360f).apply {
-            duration = 1500
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-        }
-
-        val set = AnimatorSet()
-        set.playTogether(rippleScale, iconRotation)
-        rippleAnimator = set
-        set.start()
+        rippleAnimator = rippleScale
+        rippleScale.start()
     }
 
     private fun stopRippleAnimation() {
         rippleAnimator?.cancel()
         rippleAnimator = null
         rippleBackground.alpha = 0f
-        iconView.rotation = 0f
     }
 
     /**

@@ -12,8 +12,9 @@ enum class DangerousOperation {
     OPEN_APP_SETTINGS,  // 打开应用设置
     INSTALL_APP,        // 安装应用
     QUERY_APP_INFO,     // 查询任意应用信息
-    EXECUTE_SHELL,      // 执行非白名单 Shell 命令
+    EXECUTE_SHELL,      // 执行非白名单 Shell 命令（Shizuku）
     ACCESS_UI_TREE,     // 访问无障碍 UI 树
+    EXECUTE_TERMUX,     // 执行 Termux Bash 命令
 }
 
 /**
@@ -33,7 +34,9 @@ val DANGEROUS_METHODS: Map<String, DangerousOperation> = mapOf(
     "getAppInfo" to DangerousOperation.QUERY_APP_INFO,
     "getInstalledApps" to DangerousOperation.QUERY_APP_INFO,
     "getAppPermissions" to DangerousOperation.QUERY_APP_INFO,
-    "executeCommand" to DangerousOperation.EXECUTE_SHELL
+    "executeCommand" to DangerousOperation.EXECUTE_SHELL,
+    "executeBash" to DangerousOperation.EXECUTE_TERMUX,
+    "executeScript" to DangerousOperation.EXECUTE_TERMUX
 )
 
 /**

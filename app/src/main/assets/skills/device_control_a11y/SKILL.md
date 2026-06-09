@@ -1,12 +1,12 @@
 ---
-id: device_control_a11y_agent
 name: 设备操控
-domain: local
-priority: 10
-appendable: true
-triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
-capabilitySummary: 设备操控专家（无障碍模式）：打开应用并且在应用内执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用
-toolNames: [launchApp, searchApp, getUITree, getCurrentPageInfo, captureScreen, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, keyEvent, analyzeImage, askUser]
+description: 设备操控专家（无障碍模式）：打开应用并且在应用内执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用
+allowed-tools: launchApp, searchApp, getUITree, getCurrentPageInfo, captureScreen, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, keyEvent, analyzeImage, askUser
+metadata:
+  domain: local
+  priority: 10
+  appendable: true
+  triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
 ---
 # 设备操控 Agent（无障碍模式）
 

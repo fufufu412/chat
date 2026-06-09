@@ -1,12 +1,12 @@
-﻿---
-id: news_query_agent
+---
 name: 新闻查询
-domain: local
-priority: 5
-appendable: true
-triggerKeywords: [新闻, 资讯, 头条, 体育, 科技, 娱乐, 健康, 财经, news]
-capabilitySummary: 新闻查询：提供最新、体育、科技、娱乐、健康、财经新闻。
-toolNames: [getLatestNews, getSportsNews, getTechNews, getEntertainmentNews, getHealthNews, getBusinessNews]
+description: 新闻查询：提供最新、体育、科技、娱乐、健康、财经新闻。
+allowed-tools: getLatestNews, getSportsNews, getTechNews, getEntertainmentNews, getHealthNews, getBusinessNews
+metadata:
+  domain: local
+  priority: 5
+  appendable: true
+  triggerKeywords: [新闻, 资讯, 头条, 体育, 科技, 娱乐, 健康, 财经, news]
 ---
 # 执行规范
 

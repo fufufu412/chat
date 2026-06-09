@@ -28,9 +28,9 @@ class SubAgentPromptBuilder(
         /** 简单 skill：使用精简 prompt，跳过 DAG/batch 策略 */
         private val SIMPLE_SKILL_IDS = setOf(
             "info_query_agent",
-            "reminder_agent",
-            "app_manage_agent",
-            "image_generate_agent"
+            "reminder",
+            "app_manage",
+            "image_generate"
         )
     }
 
@@ -213,7 +213,7 @@ $toolDescriptions
         loadedSkills: List<SkillEntry>,
         task: SubAgentTask
     ): List<ToolDefinition> {
-        val requiredToolNames = loadedSkills.flatMap { it.metadata.toolNames }.toSet()
+        val requiredToolNames = loadedSkills.flatMap { it.metadata.allowedTools }.toSet()
         if (requiredToolNames.isEmpty()) return tools
 
         val filtered = tools.filter { it.function.name in requiredToolNames }
@@ -242,7 +242,7 @@ $toolDescriptions
     }
 
     private fun hasDeviceControlTools(skill: SkillEntry): Boolean {
-        return skill.metadata.toolNames.any { it in DEVICE_CONTROL_TOOLS }
+        return skill.metadata.allowedTools.any { it in DEVICE_CONTROL_TOOLS }
     }
 
     private fun matchesTask(prompt: String, metadata: SkillMetadata): Boolean {

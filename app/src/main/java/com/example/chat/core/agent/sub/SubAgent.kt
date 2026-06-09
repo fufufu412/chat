@@ -57,9 +57,9 @@ class SubAgent(
         /** 简单 skill：通常 1-2 个工具调用即可完成，不需要 DAG/batch */
         private val SIMPLE_SKILL_IDS = setOf(
             "info_query_agent",
-            "reminder_agent",
-            "app_manage_agent",
-            "image_generate_agent"
+            "reminder",
+            "app_manage",
+            "image_generate"
         )
         /** 每次扩展的步数 */
         private const val EXTENSION_STEPS = 3

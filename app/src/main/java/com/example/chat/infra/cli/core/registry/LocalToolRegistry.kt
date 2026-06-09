@@ -15,6 +15,7 @@ import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.HumanAssistTool
 import com.example.chat.infra.cli.tools.FileTool
 import com.example.chat.infra.cli.tools.ImageGenerateTool
+import com.example.chat.infra.cli.tools.TermuxTool
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -63,6 +64,7 @@ class LocalToolRegistry private constructor(
         register("HumanAssistTool", HumanAssistTool(context))
         register("ImageGenerateTool", ImageGenerateTool(context))
         register("FileTool", FileTool(context))
+        register("TermuxTool", TermuxTool(context))
     }
 
     /**
