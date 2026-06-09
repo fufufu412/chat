@@ -352,6 +352,8 @@ class FitnessNotificationService : Service() {
         val today = getTodayDateString()
         val lastRecordDate = prefs.getString("last_date", "") ?: ""
 
+        val editor = prefs.edit()
+
         // 处理跨天逻辑
         if (lastRecordDate != today) {
             // 新的一天到来
@@ -359,29 +361,23 @@ class FitnessNotificationService : Service() {
 
             if (dailyStart == -1 || totalSteps < dailyStart) {
                 // 首次使用或设备重启，当前累计步数作为起点
-                prefs.edit().apply {
-                    putInt("daily_start_steps", totalSteps)
-                    putInt("steps_$today", 0)
-                    putString("last_date", today)
-                    apply()
-                }
+                editor.putInt("daily_start_steps", totalSteps)
+                editor.putInt("steps_$today", 0)
+                editor.putString("last_date", today)
                 currentSteps = 0
                 Log.d(TAG, "首次启动/设备重启，设置今日起点: $totalSteps")
             } else {
                 // 正常跨天：保存昨天的最终步数
                 val yesterdaySteps = totalSteps - dailyStart
                 if (lastRecordDate.isNotEmpty()) {
-                    prefs.edit().putInt("steps_$lastRecordDate", yesterdaySteps).apply()
+                    editor.putInt("steps_$lastRecordDate", yesterdaySteps)
                     Log.d(TAG, "保存昨天步数: steps_$lastRecordDate = $yesterdaySteps")
                 }
 
                 // 更新今天的起点
-                prefs.edit().apply {
-                    putInt("daily_start_steps", totalSteps)
-                    putInt("steps_$today", 0)
-                    putString("last_date", today)
-                    apply()
-                }
+                editor.putInt("daily_start_steps", totalSteps)
+                editor.putInt("steps_$today", 0)
+                editor.putString("last_date", today)
                 currentSteps = 0
                 Log.d(TAG, "新的一天开始，今日起点设为: $totalSteps")
             }
@@ -390,7 +386,7 @@ class FitnessNotificationService : Service() {
             val dailyStart = prefs.getInt("daily_start_steps", 0)
             if (totalSteps >= dailyStart && dailyStart >= 0) {
                 currentSteps = totalSteps - dailyStart
-                prefs.edit().putInt("steps_$today", currentSteps).apply()
+                editor.putInt("steps_$today", currentSteps)
             }
         }
 
@@ -398,14 +394,12 @@ class FitnessNotificationService : Service() {
         currentCalories = (currentSteps * 0.04).toInt()
         currentActiveMinutes = (currentSteps / 100).coerceAtMost(180)
 
-        prefs.edit().apply {
-            putInt(KEY_STEPS, currentSteps)
-            putInt(KEY_CALORIES, currentCalories)
-            putInt(KEY_ACTIVE_MINUTES, currentActiveMinutes)
-            putFloat(KEY_DISTANCE, currentDistance)
-            putLong(KEY_LAST_UPDATE, System.currentTimeMillis())
-            apply()
-        }
+        editor.putInt(KEY_STEPS, currentSteps)
+        editor.putInt(KEY_CALORIES, currentCalories)
+        editor.putInt(KEY_ACTIVE_MINUTES, currentActiveMinutes)
+        editor.putFloat(KEY_DISTANCE, currentDistance)
+        editor.putLong(KEY_LAST_UPDATE, System.currentTimeMillis())
+        editor.apply()
 
         Log.d(TAG, "今日步数: $currentSteps, 卡路里: $currentCalories, 距离: $currentDistance")
         updateNotificationContent()

@@ -274,8 +274,9 @@ class VoiceAssistantService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "onDestroy: 服务销毁")
         ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleObserver)
-        serviceScope.cancel()
+        // 先停 AudioRecord 释放 read() 阻塞，再 cancel scope
         stopRecording()
+        serviceScope.cancel()
         wakeWordService.release()
         speakerService.release()
         // 释放唤醒提示音播放器
@@ -411,12 +412,18 @@ class VoiceAssistantService : Service() {
         if (!isRecording.get()) return
 
         Log.i(TAG, "停止录音")
-        recordingJob?.cancel()
-        recordingJob = null
 
-        audioRecord?.stop()
+        // 先停止 AudioRecord（解除 read() 阻塞），再取消协程，最后释放资源
+        try {
+            audioRecord?.stop()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "AudioRecord.stop() 异常: ${e.message}")
+        }
         audioRecord?.release()
         audioRecord = null
+
+        recordingJob?.cancel()
+        recordingJob = null
 
         isRecording.set(false)
     }

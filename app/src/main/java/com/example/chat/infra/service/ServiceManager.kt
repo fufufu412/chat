@@ -27,6 +27,9 @@ class ServiceManager @Inject constructor(
         private const val TAG = "ServiceManager"
     }
 
+    // 复用同一个 CoroutineScope，避免频繁创建造成资源浪费
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
      * Start the background service
      */
@@ -51,7 +54,7 @@ class ServiceManager @Inject constructor(
      */
     fun scheduleAllTasks() {
         // Launch coroutine to avoid blocking main thread
-        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        scope.launch {
             try {
                 val scheduler = TaskScheduler(context)
 

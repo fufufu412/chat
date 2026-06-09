@@ -62,11 +62,11 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
-        // 截图回调
-        private var captureCallback: ((Bitmap?) -> Unit)? = null
+        // 截图回调 - 使用 WeakReference 避免内存泄漏
+        private var captureCallbackRef: java.lang.ref.WeakReference<((Bitmap?) -> Unit)>? = null
 
-        // 服务状态回调
-        private var serviceStateCallback: ((Boolean) -> Unit)? = null
+        // 服务状态回调 - 使用 WeakReference 避免内存泄漏
+        private var serviceStateCallbackRef: java.lang.ref.WeakReference<((Boolean) -> Unit)>? = null
 
         /**
          * 启动屏幕截取服务
@@ -98,7 +98,7 @@ class ScreenCaptureService : Service() {
          * @param callback 截图回调，返回 Bitmap 或 null（失败时）
          */
         fun captureScreen(context: Context, callback: (Bitmap?) -> Unit) {
-            captureCallback = callback
+            captureCallbackRef = java.lang.ref.WeakReference(callback)
             val intent = Intent(context, ScreenCaptureService::class.java).apply {
                 action = ACTION_CAPTURE
             }
@@ -109,15 +109,17 @@ class ScreenCaptureService : Service() {
          * 设置服务状态回调
          */
         fun setServiceStateCallback(callback: (Boolean) -> Unit) {
-            serviceStateCallback = callback
+            serviceStateCallbackRef = java.lang.ref.WeakReference(callback)
         }
 
         /**
          * 清除回调
          */
         fun clearCallbacks() {
-            captureCallback = null
-            serviceStateCallback = null
+            captureCallbackRef?.clear()
+            captureCallbackRef = null
+            serviceStateCallbackRef?.clear()
+            serviceStateCallbackRef = null
         }
 
         /**
@@ -217,7 +219,7 @@ class ScreenCaptureService : Service() {
         Log.i(TAG, "onDestroy: 服务销毁")
         stopProjection()
         serviceScope.cancel()
-        serviceStateCallback?.invoke(false)
+        serviceStateCallbackRef?.get()?.invoke(false)
         clearCallbacks()
         _instance = null
         super.onDestroy()
@@ -276,7 +278,7 @@ class ScreenCaptureService : Service() {
             )
 
             isRunning.set(true)
-            serviceStateCallback?.invoke(true)
+            serviceStateCallbackRef?.get()?.invoke(true)
 
             Log.i(TAG, "屏幕投影启动成功")
 
@@ -305,7 +307,7 @@ class ScreenCaptureService : Service() {
         mediaProjection = null
 
         isRunning.set(false)
-        serviceStateCallback?.invoke(false)
+        serviceStateCallbackRef?.get()?.invoke(false)
     }
 
     /**
@@ -409,8 +411,9 @@ class ScreenCaptureService : Service() {
      * 调用截图回调
      */
     private fun invokeCaptureCallback(bitmap: Bitmap?) {
-        captureCallback?.invoke(bitmap)
-        captureCallback = null
+        captureCallbackRef?.get()?.invoke(bitmap)
+        captureCallbackRef?.clear()
+        captureCallbackRef = null
     }
 
     /**

@@ -70,6 +70,7 @@ class HumanAssistOverlayService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var requestFlowJob: kotlinx.coroutines.Job? = null
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var currentRequestId: String? = null
@@ -103,7 +104,7 @@ class HumanAssistOverlayService : Service() {
         cachedLayoutParams = createWindowLayoutParams()
 
         // 监听协助请求
-        scope.launch {
+        requestFlowJob = scope.launch {
             HumanAssistManager.requestFlow.collect { request ->
                 showOverlayAsync(request)
             }
@@ -122,6 +123,9 @@ class HumanAssistOverlayService : Service() {
         isDismissing = false
         asyncInflater = null
         cachedLayoutParams = null
+        // 显式取消 requestFlow 收集 Job，确保 Flow 订阅被释放
+        requestFlowJob?.cancel()
+        requestFlowJob = null
         scope.cancel()
         Log.i(TAG, "HumanAssistOverlayService 已停止")
     }

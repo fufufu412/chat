@@ -98,10 +98,13 @@ class BackgroundTaskExecutor @Inject constructor(
                             errorClassifier.classify(error, ErrorContext.Generic)
                         }
                         withContext(Dispatchers.Main) {
-                            onFailure(classified as Throwable)
+                            onFailure(classified)
                         }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 协程取消时不视为错误，直接抛出让上层处理
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Message processing failed", e)
                 withContext(Dispatchers.Main) {
@@ -228,10 +231,13 @@ class BackgroundTaskExecutor @Inject constructor(
                             errorClassifier.classify(error, ErrorContext.Generic)
                         }
                         withContext(Dispatchers.Main) {
-                            onFailure(classified as Throwable)
+                            onFailure(classified)
                         }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 协程取消时不视为错误，直接抛出让上层处理
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Bot response processing failed", e)
                 withContext(Dispatchers.Main) {
@@ -257,6 +263,9 @@ class BackgroundTaskExecutor @Inject constructor(
             try {
                 chatOrchestrator.saveMessage(message, sessionId)
                 Log.d(TAG, "Saved message in background: id=${message.id}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 协程取消时不视为错误，静默忽略
+                Log.d(TAG, "Message save cancelled")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save message in background", e)
             }

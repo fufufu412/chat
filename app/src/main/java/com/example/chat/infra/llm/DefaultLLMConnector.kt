@@ -48,7 +48,7 @@ class DefaultLLMConnector @Inject constructor(
                 Result.success(resp)
             },
             onFailure = { e ->
-                val err = if (e is AgentError) e else errorClassifier.classify(e, ErrorContext.LLM) as? AgentError ?: AgentError.Unknown(e)
+                val err = if (e is AgentError) e else errorClassifier.classify(e, ErrorContext.LLM) as AgentError
                 if (err is Retryable) {
                     circuitBreaker.recordLLMFailure(provider, modelId)
                 }

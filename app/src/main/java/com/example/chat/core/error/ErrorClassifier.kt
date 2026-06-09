@@ -22,7 +22,7 @@ class ErrorClassifier @Inject constructor() {
      * @param context  调用方语境（决定 Cancelled 归属哪一层）
      * @return 永远返回非 null；未识别异常映射为 AgentError.Unknown
      */
-    fun classify(throwable: Throwable, context: ErrorContext): Any {
+    fun classify(throwable: Throwable, context: ErrorContext): Throwable {
         // 1) 取消异常
         if (throwable is kotlinx.coroutines.CancellationException) {
             return when (context) {
