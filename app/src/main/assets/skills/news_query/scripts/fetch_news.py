@@ -6,52 +6,51 @@ import subprocess
 import sys
 import time
 
+NEWSDATA_API_KEY = os.environ.get("NEWSDATA_API_KEY", "").strip()
 
-def _load_api_key():
-    """从环境变量或 .env 文件读取 API Key（多路径尝试）"""
-    key = os.environ.get("NEWSDATA_API_KEY", "").strip()
-    if key:
-        return key
-    # 尝试从脚本同目录或 Termux home 下的 .env 文件读取
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    for path in [
-        os.path.join(script_dir, ".env"),
-        os.path.expanduser("~/.chatapp_skills/.env"),
-        os.path.expanduser("~/.env"),
-    ]:
-        try:
-            with open(path) as f:
-                for line in f:
-                    line = line.strip()
-                    if line.startswith("NEWSDATA_API_KEY="):
-                        val = line.split("=", 1)[1].strip().strip("'\"")
-                        if val:
-                            return val
-        except FileNotFoundError:
-            continue
-    # 最终兜底：硬编码（与 NewsUtils.kt 一致）
-    return "pub_f85732d14f4749f39d43d46b79f913b7"
-
-
-NEWSDATA_API_KEY = _load_api_key()
-
-# 类别映射
+# 类别映射：用户输入 → newsdata.io API category
 CATEGORY_MAP = {
     "latest": "top",
+    "breaking": "breaking",
+    "business": "business",
+    "crime": "crime",
+    "domestic": "domestic",
+    "education": "education",
+    "entertainment": "entertainment",
+    "environment": "environment",
+    "food": "food",
+    "health": "health",
+    "lifestyle": "lifestyle",
+    "politics": "politics",
+    "science": "science",
     "sports": "sports",
     "tech": "technology",
-    "entertainment": "entertainment",
-    "health": "health",
-    "business": "business",
+    "top": "top",
+    "tourism": "tourism",
+    "world": "world",
+    "other": "other",
 }
 
 CATEGORY_CN = {
     "latest": "最新",
+    "breaking": "突发",
+    "business": "财经",
+    "crime": "犯罪",
+    "domestic": "国内",
+    "education": "教育",
+    "entertainment": "娱乐",
+    "environment": "环境",
+    "food": "美食",
+    "health": "健康",
+    "lifestyle": "生活",
+    "politics": "政治",
+    "science": "科学",
     "sports": "体育",
     "tech": "科技",
-    "entertainment": "娱乐",
-    "health": "健康",
-    "business": "财经",
+    "top": "头条",
+    "tourism": "旅游",
+    "world": "国际",
+    "other": "其他",
 }
 
 
@@ -87,7 +86,9 @@ def fetch_from_newsdata(category: str, limit: int, retries: int = 2) -> list:
     if not NEWSDATA_API_KEY:
         return []
     api_category = CATEGORY_MAP.get(category, "top")
-    url = f"https://newsdata.io/api/1/latest?apikey={NEWSDATA_API_KEY}&country=cn&language=zh&category={api_category}&size={limit}"
+    # newsdata.io 免费版 size 上限为 10
+    api_size = min(limit, 10)
+    url = f"https://newsdata.io/api/1/latest?apikey={NEWSDATA_API_KEY}&country=cn&language=zh&category={api_category}&size={api_size}"
 
     for attempt in range(1, retries + 1):
         try:
@@ -95,11 +96,10 @@ def fetch_from_newsdata(category: str, limit: int, retries: int = 2) -> list:
             articles = data.get("results", [])
             return [
                 {
-                    "title": a.get("title", ""),
-                    "description": a.get("description", ""),
-                    "source": a.get("source_name", ""),
-                    "url": a.get("link", ""),
-                    "publishedAt": a.get("pubDate", ""),
+                    "title": a.get("title") or "",
+                    "source": a.get("source_name") or "",
+                    "publishedAt": a.get("pubDate") or "",
+                    "url": a.get("link") or "",
                 }
                 for a in articles[:limit]
             ]
@@ -109,17 +109,12 @@ def fetch_from_newsdata(category: str, limit: int, retries: int = 2) -> list:
             else:
                 print(f"newsdata.io 请求失败: {e}", file=sys.stderr)
                 return []
-    return None
-
 
 def fetch_news(category: str, limit: int) -> list:
     """按优先级尝试多个 API"""
-    # 优先 newsdata.io
     articles = fetch_from_newsdata(category, limit)
     if articles:
         return articles
-
-    # 无 API Key 或请求失败，使用模拟数据
     return []
 
 
@@ -128,8 +123,7 @@ def filter_by_keyword(articles: list, keyword: str) -> list:
     keyword_lower = keyword.lower()
     return [
         a for a in articles
-        if keyword_lower in a.get("title", "").lower()
-           or keyword_lower in a.get("description", "").lower()
+        if keyword_lower in (a.get("title") or "").lower()
     ]
 
 
@@ -142,13 +136,11 @@ def format_output(articles: list, category: str) -> str:
     lines = [f"## {category_cn}新闻\n"]
 
     for i, article in enumerate(articles, 1):
-        title = article.get("title", "无标题")
-        source = article.get("source", "未知来源")
-        desc = article.get("description", "")
+        title = article.get("title") or "无标题"
+        source = article.get("source") or "未知来源"
+        pub = article.get("publishedAt") or ""
         lines.append(f"**{i}. {title}**")
-        lines.append(f"   来源: {source}")
-        if desc:
-            lines.append(f"   {desc}")
+        lines.append(f"   来源: {source}" + (f"  |  {pub}" if pub else ""))
         lines.append("")
 
     return "\n".join(lines)
@@ -163,27 +155,21 @@ def main():
                         help="返回条数")
     parser.add_argument("--keyword", "-k", default="",
                         help="关键词过滤")
-    parser.add_argument("--json", "-j", action="store_true",
-                        help="输出 JSON 格式")
     args = parser.parse_args()
 
-    # 获取新闻（优先 API，降级到模拟数据）
+    # 获取新闻
     articles = fetch_news(args.category, args.limit)
     if not articles:
-        # 检查是否有 API Key
         has_key = bool(NEWSDATA_API_KEY)
         if not has_key:
-            print("提示: 未配置 API Key，使用模拟数据。请在 .env 文件中设置 NEWSDATA_API_KEY", file=sys.stderr)
+            print("提示: 未配置 API Key，请在 .env 文件中设置 NEWSDATA_API_KEY", file=sys.stderr)
 
     # 关键词过滤
     if args.keyword:
         articles = filter_by_keyword(articles, args.keyword)
 
     # 输出
-    if args.json:
-        print(json.dumps(articles, ensure_ascii=False, indent=2))
-    else:
-        print(format_output(articles, args.category))
+    print(format_output(articles, args.category))
 
 
 if __name__ == "__main__":

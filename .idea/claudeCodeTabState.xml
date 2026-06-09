@@ -7,9 +7,9 @@
           <value>
             <TabSessionState>
               <option name="provider" value="claude" />
-              <option name="sessionId" value="8115917c-79cc-41f6-956f-2656fff62a6e" />
+              <option name="sessionId" value="9a739b13-7823-47a7-bf93-9f419ec738d9" />
               <option name="cwd" value="$PROJECT_DIR$" />
-              <option name="model" value="claude-opus-4-6[1m]" />
+              <option name="model" value="claude-opus-4-7" />
               <option name="permissionMode" value="acceptEdits" />
               <option name="reasoningEffort" value="high" />
             </TabSessionState>

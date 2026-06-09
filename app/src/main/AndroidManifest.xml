@@ -348,6 +348,18 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
+        <!-- Skill Detail Activity (技能详情) -->
+        <activity
+            android:name=".ui.settings.skill.SkillDetailActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.skill.SkillsActivity" />
+
+        <!-- Folder Files Activity (子目录文件列表) -->
+        <activity
+            android:name=".ui.settings.skill.FolderFilesActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.skill.SkillDetailActivity" />
+
         <!-- Env Config Activity (.env 环境变量配置) -->
         <activity
             android:name=".ui.settings.env.EnvConfigActivity"

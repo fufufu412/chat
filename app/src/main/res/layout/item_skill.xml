@@ -9,14 +9,15 @@
     android:paddingHorizontal="16dp"
     android:paddingVertical="10dp">
 
-    <!-- Domain 标签 -->
+    <!-- Domain 标签（固定最小宽度，避免长短不一导致错位） -->
     <TextView
         android:id="@+id/textDomain"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="10dp"
-        android:background="@drawable/settings_card_bg"
         android:fontFamily="sans-serif-medium"
+        android:minWidth="56dp"
+        android:gravity="center"
         android:paddingHorizontal="8dp"
         android:paddingVertical="3dp"
         android:textColor="@color/primary"

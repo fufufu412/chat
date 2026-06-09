@@ -101,7 +101,7 @@ class McpSkillGenerator @Inject constructor(
             appendLine("- 遵循最小权限原则，只传递工具所需的必要参数")
             appendLine()
             appendLine("### 请求用户协助")
-            appendLine("- 当缺少必要信息（如城市、关键词等）时，使用 `askUser` 工具向用户提问")
+            appendLine("- 当缺少调用工具时必要的信息时，使用 `askUser` 工具向用户提问")
             appendLine("- 当工具连续调用失败时，使用 `askUser` 请求用户帮助")
             appendLine("- 每个任务最多请求 3 次，禁止询问密码、支付等敏感信息")
         }.trimEnd()
