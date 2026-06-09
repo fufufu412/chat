@@ -28,6 +28,7 @@ class SettingsHelper(
     fun loadSettings() {
         updateParamsSummary()
         updateMaxRecursionsDisplay()
+        updateTermuxTimeoutDisplay()
         loadMemoryApiUrlSettings()
         loadArkApiKeySettings()
         loadUserAvatar()
@@ -261,6 +262,32 @@ class SettingsHelper(
             else -> "有点难的东东（15次）"
         }
         binding.textCurrentMaxRecursions.text = displayText
+    }
+
+    /**
+     * 显示 Termux 脚本超时时间配置弹窗
+     */
+    fun showTermuxTimeoutDialog() {
+        val options = arrayOf("60秒", "90秒", "120秒", "180秒", "300秒")
+        val values = intArrayOf(60_000, 90_000, 120_000, 180_000, 300_000)
+        val currentTimeout = preferencesStorage.termuxMaxTimeoutMs
+        val currentIndex = values.indexOfFirst { it >= currentTimeout }.coerceAtLeast(0)
+
+        ModernDialogHelper.showListDialog(
+            context = activity,
+            title = "脚本最大超时时间",
+            items = options,
+            selectedIndex = currentIndex
+        ) { which ->
+            preferencesStorage.termuxMaxTimeoutMs = values[which]
+            updateTermuxTimeoutDisplay()
+            showToast("超时时间已保存：${options[which]}")
+        }
+    }
+
+    private fun updateTermuxTimeoutDisplay() {
+        val timeoutMs = preferencesStorage.termuxMaxTimeoutMs
+        binding.textTermuxTimeout.text = "${timeoutMs / 1000}秒"
     }
 
     private fun loadMemoryApiUrlSettings() {

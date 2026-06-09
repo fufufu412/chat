@@ -99,9 +99,14 @@ class AgentSkillLoader @Inject constructor(
         val metadata = fieldsToMetadata(result.fields)
         val base = SkillEntry(metadata = metadata, content = result.content)
         // 扫描可选子目录（scripts/references/assets）
+        val scripts = listSkillResources(agentId, "scripts")
+        // 有脚本时提取到文件系统（供 TermuxTool 执行）
+        if (scripts.isNotEmpty()) {
+            extractScripts(agentId, scripts)
+        }
         val entry = base.copy(
             skillDir = agentId,
-            scripts = listSkillResources(agentId, "scripts"),
+            scripts = scripts,
             references = listSkillResources(agentId, "references"),
             assets = listSkillResources(agentId, "assets")
         )
@@ -161,6 +166,35 @@ class AgentSkillLoader @Inject constructor(
         } catch (e: Exception) {
             Log.d(TAG, "No skill file: $agentId")
             null
+        }
+    }
+
+    /**
+     * 将 assets 中的脚本提取到 filesDir（供 TermuxTool 执行）
+     *
+     * 每次启动都覆盖，确保脚本与 assets 保持同步。
+     */
+    private fun extractScripts(skillId: String, scriptFiles: List<String>) {
+        try {
+            val targetDir = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/scripts")
+            if (!targetDir.exists()) targetDir.mkdirs()
+
+            for (fileName in scriptFiles) {
+                val targetFile = java.io.File(targetDir, fileName)
+                val assetPath = "$SKILLS_DIR/$skillId/scripts/$fileName"
+                try {
+                    context.assets.open(assetPath).use { input ->
+                        targetFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    Log.d(TAG, "Extracted script: $skillId/scripts/$fileName")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to extract script: $assetPath - ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to extract scripts for $skillId: ${e.message}")
         }
     }
 

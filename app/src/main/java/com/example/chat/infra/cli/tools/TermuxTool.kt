@@ -1,153 +1,76 @@
 package com.example.chat.infra.cli.tools
 
-import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.util.Base64
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.termux.EnvLoader
+import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
+import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
+import com.example.chat.infra.cli.termux.TermuxConstants.INITIAL_TIMEOUT_MS
+import com.example.chat.infra.cli.termux.TermuxConstants.TIMEOUT_INCREMENT_MS
+import com.example.chat.infra.cli.termux.TermuxConstants.MAX_OUTPUT_LENGTH
+import com.example.chat.infra.cli.termux.TermuxConstants.SKILLS_DIR_NAME
+import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_PKG
+import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_SERVICE
+import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_BASH
+import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
+import com.example.chat.infra.cli.termux.TermuxConstants.EXTRA_PATH
+import com.example.chat.infra.cli.termux.TermuxConstants.EXTRA_ARGUMENTS
+import com.example.chat.infra.cli.termux.TermuxConstants.EXTRA_WORKDIR
+import com.example.chat.infra.cli.termux.TermuxConstants.EXTRA_BACKGROUND
+import com.example.chat.infra.cli.termux.TermuxConstants.RESULT_DIR
+import com.example.chat.infra.cli.termux.TermuxConstants.POLL_INTERVAL_MS
+import com.example.chat.infra.storage.PreferencesStorage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 
-/**
- * Termux Bash 命令执行工具
- *
- * 通过 Termux 的 bash 环境执行 shell 命令和脚本。
- * 适用于 skill 脚本执行、数据处理等非设备操控场景。
- *
- * 安全机制：
- * - 黑名单：禁止危险命令（rm -rf /, su, reboot 等）
- * - 沙箱：工作目录限制在 app files 和 skill scripts 目录内
- * - 白名单：安全命令前缀可直接执行（python, ls, cat, grep 等）
- * - 非白名单命令需用户授权（@DangerousOp）
- * - 超时控制：默认 30 秒，最大 120 秒
- * - 输出截断：最大 10000 字符
- */
-@Tool(name = "TermuxTool", category = "脚本执行")
-class TermuxTool(private val context: Context) {
+@Tool(name = "TermuxTool",category = "脚本执行")
+class TermuxTool(
+    private val context: Context,
+    private val preferencesStorage: PreferencesStorage
+) {
+
+    // 自动管理的超时时间：初始 60s，每次超时递增 30s，最大值从设置读取
+    private var currentTimeoutMs = INITIAL_TIMEOUT_MS
 
     companion object {
         private const val TAG = "TermuxTool"
-        private const val DEFAULT_TIMEOUT_MS = 30_000L
-        private const val MAX_TIMEOUT_MS = 120_000L
-        private const val MAX_OUTPUT_LENGTH = 10_000
-        private const val SKILLS_DIR_NAME = "skills"
-
-        /** Termux bash 可能的路径 */
-        @SuppressLint("SdCardPath")
-        private val BASH_CANDIDATES = listOf(
-            "/data/data/com.termux/files/usr/bin/bash",
-            "bash"
-        )
-
-        /** 始终禁止的危险命令片段 */
-        private val BLOCKED_COMMANDS = listOf(
-            "rm -rf /",
-            "rm -r /",
-            "rm -rf ~",
-            "mkfs",
-            "dd if=",
-            "reboot",
-            "shutdown",
-            "su ",
-            "su\n",
-            "> /dev/",
-            "chmod 777 /",
-            "chmod -R 777 /",
-            ":(){ :|:& };:",   // fork bomb
-            "curl | sh",
-            "curl | bash",
-            "wget | sh",
-            "wget | bash"
-        )
-
-        /** 安全命令白名单前缀（可直接执行，无需授权） */
-        private val ALLOWED_PREFIXES = listOf(
-            "python",
-            "python3",
-            "bash ",
-            "sh ",
-            "ls",
-            "cat",
-            "head",
-            "tail",
-            "grep",
-            "find",
-            "wc",
-            "sort",
-            "uniq",
-            "cut",
-            "awk",
-            "sed",
-            "echo",
-            "pwd",
-            "whoami",
-            "date",
-            "env",
-            "which",
-            "file",
-            "du",
-            "df",
-            "tar ",
-            "zip ",
-            "unzip ",
-            "curl",
-            "wget",
-            "pip",
-            "pip3",
-            "node",
-            "npm"
-        )
     }
 
-    // ========== 公开 API ==========
+    suspend fun execute(skillId: String, script: String, args: String): String {
+        return executeScript(skillId, script, args)
+    }
+    
 
-    /**
-     * 执行简单命令（白名单内，无需授权）
-     *
-     * 仅接受安全白名单前缀的命令：python, ls, cat, grep, find, echo 等。
-     * 非白名单命令会被拒绝，请使用 executeBash（需授权）。
-     */
     @ToolMethod(
         title = "执行简单命令",
         description = "执行安全白名单内的命令(python/ls/cat/grep等)，无需授权。非白名单命令请用 executeBash。"
     )
     suspend fun run(
         @ToolParam("command", description = "要执行的命令（必须以白名单前缀开头）") command: String,
-        @ToolParam("workDir", description = "工作目录（绝对路径）", defaultValue = "") workDir: String = "",
-        @ToolParam("timeout", description = "超时时间(毫秒)，默认 30000", defaultValue = "30000") timeout: Long = DEFAULT_TIMEOUT_MS
-    ): String = withContext(Dispatchers.IO) {
-        // 1. 黑名单检查
+        @ToolParam("workDir", description = "工作目录（绝对路径）", defaultValue = "") workDir: String = ""
+    ): String {
         val validation = validateCommand(command)
-        if (!validation.isValid) {
-            return@withContext "错误: ${validation.errorMessage}"
-        }
+        if (!validation.isValid) return "错误: ${validation.errorMessage}"
 
-        // 2. 白名单检查（非白名单直接拒绝）
         if (!isAllowedCommand(command)) {
-            return@withContext "错误: 命令不在安全白名单中，请使用 executeBash（需授权）\n白名单前缀: ${ALLOWED_PREFIXES.joinToString(", ")}"
+            return "错误: 命令不在安全白名单中，请使用 executeBash（需授权）\n白名单前缀: ${ALLOWED_PREFIXES.joinToString(", ")}"
         }
 
-        // 3. 解析工作目录
-        val dir = resolveWorkDir(workDir)
-
-        // 4. 执行
-        executeViaBash(command, dir, timeout)
+        return executeViaTermux(command, workDir.ifBlank { TERMUX_HOME })
     }
 
-    /**
-     * 执行 Bash 命令（任意命令，需授权）
-     *
-     * - 白名单命令直接执行
-     * - 非白名单命令需用户授权
-     * - 工作目录限制在沙箱内
-     */
     @ToolMethod(
         title = "执行 Bash 命令",
         description = "通过 Termux bash 执行任意 shell 命令。白名单命令直接执行，其他命令需授权。"
@@ -155,263 +78,279 @@ class TermuxTool(private val context: Context) {
     @DangerousOp(DangerousOperation.EXECUTE_TERMUX)
     suspend fun executeBash(
         @ToolParam("command", description = "要执行的 bash 命令") command: String,
-        @ToolParam("workDir", description = "工作目录（绝对路径），默认为 app files 目录", defaultValue = "") workDir: String = "",
-        @ToolParam("timeout", description = "超时时间(毫秒)，默认 30000", defaultValue = "30000") timeout: Long = DEFAULT_TIMEOUT_MS
-    ): String = withContext(Dispatchers.IO) {
-        // 1. 命令验证
+        @ToolParam("workDir", description = "工作目录（绝对路径），默认为 Termux home 目录", defaultValue = "") workDir: String = ""
+    ): String {
         val validation = validateCommand(command)
-        if (!validation.isValid) {
-            return@withContext "错误: ${validation.errorMessage}"
-        }
+        if (!validation.isValid) return "错误: ${validation.errorMessage}"
 
-        // 2. 解析工作目录
-        val dir = resolveWorkDir(workDir)
-
-        // 3. 执行
-        executeViaBash(command, dir, timeout)
+        return executeViaTermux(command, workDir.ifBlank { TERMUX_HOME })
     }
 
-    /**
-     * 执行 skill 捆绑的脚本
-     *
-     * 自动定位 skill 的 scripts 目录，按文件扩展名选择解释器：
-     * - .py → python3
-     * - .sh → bash
-     * - 其他 → 直接执行
-     */
     @ToolMethod(
         title = "执行 Skill 脚本",
-        description = "执行 skill 捆绑的脚本文件（.py/.sh），自动在 skill 脚本目录下运行。"
+        description = "执行 skill 捆绑的脚本文件（.py/.sh），通过 Termux RunCommandService 运行。"
     )
     @DangerousOp(DangerousOperation.EXECUTE_TERMUX)
     suspend fun executeScript(
         @ToolParam("skillId", description = "skill 目录名，如 news_query") skillId: String,
-        @ToolParam("script", description = "脚本相对路径，如 scripts/fetch_news.py") script: String,
-        @ToolParam("args", description = "命令行参数", defaultValue = "") args: String = "",
-        @ToolParam("timeout", description = "超时时间(毫秒)，默认 30000", defaultValue = "30000") timeout: Long = DEFAULT_TIMEOUT_MS
-    ): String = withContext(Dispatchers.IO) {
-        // 1. 定位脚本文件
-        val scriptsDir = File(context.filesDir, "$SKILLS_DIR_NAME/$skillId/scripts")
-        if (!scriptsDir.exists()) {
-            return@withContext "错误: skill '$skillId' 没有 scripts 目录\n路径: ${scriptsDir.absolutePath}"
+        @ToolParam("script", description = "脚本文件名，如 fetch_news.py") script: String,
+        @ToolParam("args", description = "命令行参数", defaultValue = "") args: String = ""
+    ): String {
+        Log.d(TAG, "executeScript START: skillId=$skillId, script=$script, args=$args")
+
+        // 1. 定位源脚本
+        val srcDir = File(context.filesDir, "$SKILLS_DIR_NAME/$skillId/scripts")
+        if (!srcDir.exists()) {
+            return "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}"
         }
 
-        val scriptFile = File(scriptsDir, script)
-        // 安全检查：防止路径遍历
-        if (!scriptFile.canonicalPath.startsWith(scriptsDir.canonicalPath)) {
-            return@withContext "错误: 脚本路径不合法（路径遍历检测）"
+        val cleanScript = script.removePrefix("scripts/").removePrefix("./")
+        val srcFile = File(srcDir, cleanScript)
+
+        if (!srcFile.canonicalPath.startsWith(srcDir.canonicalPath)) {
+            return "错误: 脚本路径不合法（路径遍历检测）"
         }
-        if (!scriptFile.exists()) {
-            return@withContext "错误: 脚本不存在 - ${scriptFile.absolutePath}"
+        if (!srcFile.exists()) {
+            return "错误: 脚本不存在 - ${srcFile.absolutePath}"
         }
 
-        // 2. 根据扩展名选择解释器
-        val command = when (scriptFile.extension.lowercase()) {
-            "py" -> {
-                val python = findPython()
-                    ?: return@withContext "错误: 未找到 Python 解释器，请安装 Termux 并运行 pkg install python"
-                buildString {
-                    append("$python -u ${scriptFile.absolutePath}")
-                    if (args.isNotBlank()) append(" $args")
-                }
+        // 2. 读取脚本内容，base64 编码后通过 bash 写入 Termux home 目录再执行
+        val scriptContent = srcFile.readBytes()
+        val b64 = Base64.encodeToString(scriptContent, Base64.NO_WRAP)
+        val termuxScriptDir = "$TERMUX_HOME/.chatapp_skills/$skillId"
+        val termuxScriptPath = "$termuxScriptDir/$cleanScript"
+
+        // 3. 选择解释器
+        val interpreter = when (srcFile.extension.lowercase()) {
+            "py" -> "python3"
+            "sh" -> "bash"
+            else -> ""
+        }
+
+        // 4. 构建命令：创建目录 → 解码脚本 → 复制 .env → 执行
+        val envContent = EnvLoader.readEnvContent(context)
+        val envB64 = if (envContent.isNotBlank()) {
+            Base64.encodeToString(envContent.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        } else ""
+
+        val command = buildString {
+            append("mkdir -p '$termuxScriptDir'")
+            append(" && echo '$b64' | base64 -d > '$termuxScriptPath'")
+            if (envB64.isNotBlank()) {
+                // 将 .env 写入脚本目录，脚本可直接读取
+                append(" && echo '$envB64' | base64 -d > '$termuxScriptDir/.env'")
             }
-            "sh" -> {
-                val bash = findBash()
-                    ?: return@withContext "错误: 未找到 bash"
-                buildString {
-                    append("$bash ${scriptFile.absolutePath}")
-                    if (args.isNotBlank()) append(" $args")
-                }
+            if (interpreter.isNotEmpty()) {
+                append(" && $interpreter '$termuxScriptPath'")
+            } else {
+                append(" && chmod +x '$termuxScriptPath' && '$termuxScriptPath'")
             }
-            else -> {
-                if (!scriptFile.canExecute()) {
-                    return@withContext "错误: 脚本没有执行权限 - ${scriptFile.name}"
-                }
-                buildString {
-                    append(scriptFile.absolutePath)
-                    if (args.isNotBlank()) append(" $args")
-                }
-            }
+            if (args.isNotBlank()) append(" $args")
         }
 
-        Log.d(TAG, "执行 skill 脚本: skillId=$skillId, script=$script")
+        Log.d(TAG, "执行 skill 脚本: skillId=$skillId, script=$cleanScript, interpreter=$interpreter")
 
-        // 3. 在 scripts 目录下执行
-        executeViaBash(command, scriptsDir, timeout)
+        val result = executeViaTermux(command, termuxScriptDir)
+        Log.d(TAG, "executeScript END: result.length=${result.length} , result = $result")
+        return result
     }
 
-    /**
-     * 检查 Termux bash 环境是否可用
-     */
     @ToolMethod(
         title = "检查 Termux 环境",
-        description = "检查 Termux bash 和 Python 是否可用"
+        description = "检查 Termux 是否已安装且 RunCommandService 可用"
     )
     suspend fun checkEnvironment(): String = withContext(Dispatchers.IO) {
-        val bash = findBash()
-        val python = findPython()
-
         buildString {
             appendLine("=== Termux 环境检查 ===")
-            appendLine("Bash: ${bash ?: "未找到"}")
-            appendLine("Python: ${python ?: "未找到"}")
 
-            if (bash != null) {
-                try {
-                    val process = ProcessBuilder(bash, "--version")
-                        .redirectErrorStream(true)
-                        .start()
-                    val output = process.inputStream.bufferedReader().readText().trim().lines().first()
-                    process.waitFor()
-                    appendLine("Bash 版本: $output")
-                } catch (e: Exception) {
-                    appendLine("Bash 版本: 检测失败 - ${e.message}")
-                }
-            }
+            val termuxInstalled = isTermuxInstalled()
+            appendLine("Termux 安装: ${if (termuxInstalled) "已安装" else "未安装"}")
 
-            if (python != null) {
-                try {
-                    val process = ProcessBuilder(python, "--version")
-                        .redirectErrorStream(true)
-                        .start()
-                    val output = process.inputStream.bufferedReader().readText().trim()
-                    process.waitFor()
-                    appendLine("Python 版本: $output")
-                } catch (e: Exception) {
-                    appendLine("Python 版本: 检测失败 - ${e.message}")
-                }
-            }
-
-            if (bash == null) {
+            if (!termuxInstalled) {
                 appendLine()
                 appendLine("安装指南:")
                 appendLine("1. 从 F-Droid 安装 Termux")
-                appendLine("2. 打开 Termux 运行: pkg update && pkg install bash python")
+                appendLine("2. 打开 Termux 运行: pkg update && pkg install python")
+                appendLine("3. 设置允许外部调用:")
+                appendLine("   echo 'allow-external-apps=true' >> ~/.termux/termux.properties")
+                appendLine("4. 在系统设置中授予本 App RUN_COMMAND 权限")
+                return@buildString
+            }
+
+            val hasPermission = hasRunCommandPermission()
+            appendLine("RUN_COMMAND 权限: ${if (hasPermission) "已授予" else "未授予"}")
+            if (!hasPermission) {
+                appendLine()
+                appendLine("请授予 RUN_COMMAND 权限:")
+                appendLine("1. 打开系统「设置 → 应用 → 本应用 → 权限」")
+                appendLine("2. 找到并授予「RUN_COMMAND」权限")
+                appendLine("3. 部分设备需要先打开一次 Termux 才能看到该权限")
+                return@buildString
+            }
+
+            try {
+                val result = executeViaTermux("echo 'termux_ok' && python3 --version 2>&1", TERMUX_HOME)
+                if (result.contains("termux_ok")) {
+                    appendLine("RunCommandService: 可用")
+                    val pythonLine = result.lines().find { it.startsWith("Python") }
+                    if (pythonLine != null) {
+                        appendLine("Python: $pythonLine")
+                    } else {
+                        appendLine("Python: 未安装（请运行 pkg install python）")
+                    }
+                } else {
+                    appendLine("RunCommandService: 不可用")
+                    appendLine("返回: $result")
+                }
+            } catch (e: Exception) {
+                appendLine("RunCommandService: 测试失败 - ${e.message}")
+                appendLine()
+                appendLine("请确认:")
+                appendLine("1. Termux 中已设置 allow-external-apps=true")
+                appendLine("2. 已在系统设置中授予 RUN_COMMAND 权限")
+            }
+
+            appendLine("脚本传输方式: base64 编码后在 Termux 内部解码执行")
+        }
+    }
+
+    // ========== 核心执行引擎 ==========
+
+    private suspend fun executeViaTermux(
+        command: String,
+        workDir: String
+    ): String = withContext(Dispatchers.IO) {
+        if (!isTermuxInstalled()) {
+            return@withContext buildTermuxNotFoundMessage()
+        }
+
+        if (!hasRunCommandPermission()) {
+            return@withContext buildPermissionDeniedMessage()
+        }
+
+        val maxTimeout = preferencesStorage.termuxMaxTimeoutMs.toLong().coerceIn(INITIAL_TIMEOUT_MS, 300_000L)
+        val safeTimeout = currentTimeoutMs.coerceIn(INITIAL_TIMEOUT_MS, maxTimeout)
+        val requestId = java.util.UUID.randomUUID().toString().take(8)
+        val resultFile = "$RESULT_DIR/result_$requestId.txt"
+        val exitFile = "$RESULT_DIR/exit_$requestId.txt"
+
+        // 包装命令：脚本输出写到共享存储文件，并 chmod 使本 App 可读
+        val wrappedCommand = "mkdir -p '$RESULT_DIR' && $command > '$resultFile' 2>&1; echo \$? > '$exitFile'; chmod 644 '$resultFile' '$exitFile'"
+
+        val envVars = EnvLoader.load(context)
+        val fullCommand = buildCommandWithEnv(wrappedCommand, envVars)
+        Log.d(TAG, "executeViaTermux: requestId=$requestId, timeout=${safeTimeout}ms")
+        Log.d(TAG, "完整命令长度: ${fullCommand.length}")
+
+        // 发送命令到 Termux
+        try {
+            val serviceIntent = Intent().apply {
+                component = ComponentName(TERMUX_PKG, TERMUX_SERVICE)
+                setAction("com.termux.RUN_COMMAND")
+                putExtra(EXTRA_PATH, TERMUX_BASH)
+                putExtra(EXTRA_ARGUMENTS, arrayOf("-c", fullCommand))
+                putExtra(EXTRA_WORKDIR, workDir)
+                putExtra(EXTRA_BACKGROUND, true)
+            }
+            context.startService(serviceIntent)
+            Log.d(TAG, "已发送命令到 Termux RunCommandService")
+        } catch (e: Exception) {
+            Log.e(TAG, "启动 Termux 服务失败", e)
+            return@withContext "错误: 启动 Termux 服务失败 - ${e.message}"
+        }
+
+        // 轮询结果文件
+        val startTime = System.currentTimeMillis()
+        val outFile = File(resultFile)
+        val exitCodeFile = File(exitFile)
+
+        while (System.currentTimeMillis() - startTime < safeTimeout) {
+            delay(POLL_INTERVAL_MS)
+
+            if (exitCodeFile.exists() && outFile.exists()) {
+                Log.d(TAG, "exit 文件已出现，耗时 ${System.currentTimeMillis() - startTime}ms")
+                Log.d(TAG, "exit 文件路径: ${exitCodeFile.absolutePath}, 大小: ${exitCodeFile.length()}")
+                Log.d(TAG, "result 文件路径: ${outFile.absolutePath}, 存在: ${outFile.exists()}, 大小: ${outFile.length()}")
+
+                // 等待 result 文件写入完成（exit 出现时 result 可能还在 flush）
+                delay(500)
+
+                Log.d(TAG, "延迟后 result 文件大小: ${outFile.length()}")
+
+                val rawExit = try { exitCodeFile.readText() } catch (e: Exception) { Log.e(TAG, "读取 exit 文件失败", e); "" }
+                val rawStdout = try { if (outFile.exists()) outFile.readText() else "" } catch (e: Exception) { Log.e(TAG, "读取 result 文件失败", e); "" }
+                Log.d(TAG, "原始 exit 文件内容: '${rawExit.trim()}'")
+                Log.d(TAG, "原始 stdout 文件内容 (前500字): '${rawStdout.take(500)}'")
+
+                val stdout = rawStdout.trim()
+                val exitCode = rawExit.trim().toIntOrNull() ?: -1
+
+                // 清理临时文件
+                try { outFile.delete() } catch (_: Exception) {}
+                try { exitCodeFile.delete() } catch (_: Exception) {}
+
+                Log.d(TAG, "Termux 结果: exitCode=$exitCode, stdout.len=${stdout.length}")
+                // 成功：重置超时为初始值
+                currentTimeoutMs = INITIAL_TIMEOUT_MS
+                return@withContext buildResult(exitCode, stdout, "")
             }
         }
+
+        // 超时：递增超时时间
+        currentTimeoutMs = (currentTimeoutMs + TIMEOUT_INCREMENT_MS).coerceAtMost(maxTimeout)
+        try { outFile.delete() } catch (_: Exception) {}
+        try { exitCodeFile.delete() } catch (_: Exception) {}
+        Log.w(TAG, "Termux 执行超时: ${safeTimeout}ms，下次超时: ${currentTimeoutMs}ms")
+        "错误: 执行超时（${safeTimeout}ms），可能 Termux 未运行或命令耗时过长"
+    }
+
+    // ========== 命令构建 ==========
+
+    private fun buildCommandWithEnv(command: String, envVars: Map<String, String>): String {
+        if (envVars.isEmpty()) return command
+        val exports = envVars.entries.joinToString("; ") { (k, v) ->
+            "export ${k}='${v.replace("'", "'\\''")}'"
+        }
+        return "$exports; $command"
     }
 
     // ========== 命令验证 ==========
 
-    private data class ValidationResult(
-        val isValid: Boolean,
-        val errorMessage: String? = null
-    )
+    private data class ValidationResult(val isValid: Boolean, val errorMessage: String? = null)
 
-    /**
-     * 验证命令安全性
-     */
     private fun validateCommand(command: String): ValidationResult {
-        if (command.isBlank()) {
-            return ValidationResult(false, "命令不能为空")
-        }
-
+        if (command.isBlank()) return ValidationResult(false, "命令不能为空")
         val trimmed = command.trim()
-
-        // 黑名单检查
         for (blocked in BLOCKED_COMMANDS) {
             if (trimmed.contains(blocked, ignoreCase = true)) {
                 return ValidationResult(false, "命令被禁止：包含危险操作 [$blocked]")
             }
         }
-
         return ValidationResult(true)
     }
 
-    /**
-     * 检查命令是否在白名单内
-     */
     private fun isAllowedCommand(command: String): Boolean {
         val trimmed = command.trim()
         return ALLOWED_PREFIXES.any { trimmed.startsWith(it, ignoreCase = true) }
     }
 
-    // ========== 沙箱 ==========
+    // ========== 工具方法 ==========
 
-    /**
-     * 解析并验证工作目录
-     *
-     * 允许的目录：
-     * - app filesDir（默认）
-     * - app cacheDir
-     * - skill scripts 目录
-     */
-    private fun resolveWorkDir(workDir: String): File {
-        if (workDir.isBlank()) {
-            return context.filesDir
-        }
-
-        val dir = File(workDir)
-
-        // 安全检查：路径遍历
-        val canonicalPath = dir.canonicalPath
-        val filesPath = context.filesDir.canonicalPath
-        val cachePath = context.cacheDir.canonicalPath
-
-        if (canonicalPath.startsWith(filesPath) || canonicalPath.startsWith(cachePath)) {
-            return dir
-        }
-
-        // 不在允许范围内，回退到 filesDir
-        Log.w(TAG, "工作目录不在沙箱内，回退到 filesDir: $workDir")
-        return context.filesDir
-    }
-
-    // ========== 执行引擎 ==========
-
-    /**
-     * 通过 Termux bash 执行命令
-     */
-    @SuppressLint("SdCardPath")
-    private suspend fun executeViaBash(
-        command: String,
-        workDir: File,
-        timeout: Long
-    ): String = withContext(Dispatchers.IO) {
-        val bash = findBash() ?: return@withContext buildBashNotFoundMessage()
-        val safeTimeout = timeout.coerceIn(1_000, MAX_TIMEOUT_MS)
-
-        try {
-            withTimeout(safeTimeout) {
-                Log.d(TAG, "执行: bash -c '$command' (workDir=$workDir)")
-
-                val processBuilder = ProcessBuilder(bash, "-c", command)
-                    .directory(workDir)
-                    .redirectErrorStream(false)
-
-                // 设置安全的环境变量
-                processBuilder.environment().apply {
-                    put("HOME", context.filesDir.absolutePath)
-                    put("TMPDIR", context.cacheDir.absolutePath)
-                    put("TERM", "xterm-256color")
-                    // 确保 PATH 包含 Termux
-                    val termuxPath = "/data/data/com.termux/files/usr/bin"
-                    val currentPath = System.getenv("PATH") ?: ""
-                    put("PATH", if (currentPath.contains(termuxPath)) currentPath else "$termuxPath:$currentPath")
-                }
-
-                val process = processBuilder.start()
-
-                val stdout = BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8))
-                    .use { it.readText() }
-                val stderr = BufferedReader(InputStreamReader(process.errorStream, Charsets.UTF_8))
-                    .use { it.readText() }
-
-                val exitCode = process.waitFor()
-
-                buildResult(exitCode, stdout.trim(), stderr.trim())
-            }
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            "错误: 执行超时（${safeTimeout}ms），可能存在死循环或耗时操作"
-        } catch (e: Exception) {
-            Log.e(TAG, "Bash 执行失败", e)
-            "错误: Bash 执行失败 - ${e.message}"
+    private fun isTermuxInstalled(): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(TERMUX_PKG, 0)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
-    /**
-     * 构建执行结果
-     */
+    private fun hasRunCommandPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context, "com.termux.permission.RUN_COMMAND"
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun buildResult(exitCode: Int, stdout: String, stderr: String): String {
         val output = buildString {
             if (stdout.isNotEmpty()) append(stdout)
@@ -421,7 +360,6 @@ class TermuxTool(private val context: Context) {
             }
         }
 
-        // 输出截断
         val truncated = if (output.length > MAX_OUTPUT_LENGTH) {
             output.take(MAX_OUTPUT_LENGTH) + "\n... (输出已截断，共 ${output.length} 字符)"
         } else {
@@ -435,69 +373,29 @@ class TermuxTool(private val context: Context) {
         }
     }
 
-    // ========== 解释器查找 ==========
-
-    /**
-     * 查找 Termux bash
-     */
-    private fun findBash(): String? {
-        for (cmd in BASH_CANDIDATES) {
-            try {
-                val process = ProcessBuilder(cmd, "--version")
-                    .redirectErrorStream(true)
-                    .start()
-                val exitCode = process.waitFor()
-                if (exitCode == 0) {
-                    Log.d(TAG, "找到 bash: $cmd")
-                    return cmd
-                }
-            } catch (_: Exception) {
-                // 继续尝试
-            }
-        }
-        return null
-    }
-
-    /**
-     * 查找 Python
-     */
-    @SuppressLint("SdCardPath")
-    private fun findPython(): String? {
-        val candidates = listOf(
-            "python3",
-            "python",
-            "/data/data/com.termux/files/usr/bin/python3",
-            "/data/data/com.termux/files/usr/bin/python"
-        )
-        for (cmd in candidates) {
-            try {
-                val process = ProcessBuilder(cmd, "--version")
-                    .redirectErrorStream(true)
-                    .start()
-                val exitCode = process.waitFor()
-                if (exitCode == 0) {
-                    Log.d(TAG, "找到 python: $cmd")
-                    return cmd
-                }
-            } catch (_: Exception) {
-                // 继续尝试
-            }
-        }
-        return null
-    }
-
-    /**
-     * bash 未找到时的提示
-     */
-    private fun buildBashNotFoundMessage(): String {
+    private fun buildPermissionDeniedMessage(): String {
         return buildString {
-            append("未找到 Termux bash\n\n")
+            append("错误: 未获得 Termux RUN_COMMAND 权限\n\n")
+            append("请按以下步骤授权：\n")
+            append("1. 打开系统「设置 → 应用 → 本应用 → 权限」\n")
+            append("2. 找到「RUN_COMMAND」或「Termux」相关权限并授予\n")
+            append("3. 如果找不到该权限，请在 Termux 中执行：\n")
+            append("   echo 'allow-external-apps=true' >> ~/.termux/termux.properties\n")
+            append("4. 然后重启 Termux 并重新打开本应用\n")
+            append("\n提示：部分设备需要在 Termux 首次启动后才会注册该权限。")
+        }
+    }
+
+    private fun buildTermuxNotFoundMessage(): String {
+        return buildString {
+            append("未找到 Termux\n\n")
             append("请按以下步骤安装：\n")
             append("1. 从 F-Droid 安装 Termux\n")
-            append("2. 打开 Termux 运行：\n")
-            append("   pkg update && pkg install bash\n")
-            append("3. 验证安装：bash --version\n")
-            append("\n安装完成后重新尝试执行。")
+            append("2. 打开 Termux 运行：pkg update && pkg install python\n")
+            append("3. 设置允许外部调用：\n")
+            append("   echo 'allow-external-apps=true' >> ~/.termux/termux.properties\n")
+            append("4. 在系统设置中授予本 App「RUN_COMMAND」权限\n")
+            append("\n完成后重新尝试执行。")
         }
     }
 }

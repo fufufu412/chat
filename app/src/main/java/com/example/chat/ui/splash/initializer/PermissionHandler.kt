@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.util.Log
@@ -47,7 +48,8 @@ enum class PermissionType {
     EXACT_ALARM,
     OVERLAY,
     LOCATION,
-    ACCESSIBILITY
+    ACCESSIBILITY,
+    ALL_FILES_ACCESS
 }
 
 /**
@@ -206,6 +208,18 @@ class PermissionHandler @Inject constructor() {
     }
 
     /**
+     * 检查所有文件访问权限 (Android 11+)
+     */
+    fun hasAllFilesAccessPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            // Android 10 及以下不需要此权限
+            true
+        }
+    }
+
+    /**
      * 显示健身运动权限请求对话框（阻塞式）
      * @return 用户是否授权
      */
@@ -341,6 +355,30 @@ class PermissionHandler @Inject constructor() {
             context.startActivity(intent)
         } catch (e: Exception) {
             Log.e(TAG, "无法打开无障碍设置页面: ${e.message}")
+        }
+    }
+
+    /**
+     * 打开所有文件访问设置页面 (Android 11+)
+     */
+    fun openAllFilesAccessSettings(context: Context) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "无法打开所有文件访问设置页面: ${e.message}")
+            // 回退到通用设置页
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                context.startActivity(intent)
+            } catch (e2: Exception) {
+                Log.e(TAG, "无法打开通用文件访问设置页面: ${e2.message}")
+            }
         }
     }
 
@@ -564,6 +602,18 @@ class PermissionHandler @Inject constructor() {
             isGranted = accessibilityGranted
         ))
 
+        // 所有文件访问权限 (Android 11+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val allFilesGranted = hasAllFilesAccessPermission(context)
+            items.add(PermissionItem(
+                type = PermissionType.ALL_FILES_ACCESS,
+                name = "所有文件访问",
+                description = "读取 Termux 脚本执行结果",
+                iconRes = R.drawable.ic_gallery,
+                isGranted = allFilesGranted
+            ))
+        }
+
         return items
     }
 
@@ -715,6 +765,7 @@ class PermissionHandler @Inject constructor() {
                 PermissionType.EXACT_ALARM -> 2
                 PermissionType.OVERLAY -> 3
                 PermissionType.ACCESSIBILITY -> 4
+                PermissionType.ALL_FILES_ACCESS -> 5
             }
         }
 
@@ -778,6 +829,10 @@ class PermissionHandler @Inject constructor() {
                 // 打开无障碍服务设置页
                 openAccessibilitySettings(context)
             }
+            PermissionType.ALL_FILES_ACCESS -> {
+                // 打开所有文件访问设置页
+                openAllFilesAccessSettings(context)
+            }
         }
     }
 
@@ -791,6 +846,7 @@ class PermissionHandler @Inject constructor() {
             PermissionType.OVERLAY -> hasOverlayPermission(context)
             PermissionType.LOCATION -> hasLocationPermission(context)
             PermissionType.ACCESSIBILITY -> hasAccessibilityPermission(context)
+            PermissionType.ALL_FILES_ACCESS -> hasAllFilesAccessPermission(context)
         }
     }
 
@@ -833,7 +889,7 @@ class PermissionHandler @Inject constructor() {
         val currentPermission = pendingPermissionRequests.getOrNull(currentPermissionIndex) ?: return
 
         // 检查当前权限是否是设置页类型的
-        if (currentPermission.type == PermissionType.EXACT_ALARM || currentPermission.type == PermissionType.OVERLAY || currentPermission.type == PermissionType.ACCESSIBILITY) {
+        if (currentPermission.type == PermissionType.EXACT_ALARM || currentPermission.type == PermissionType.OVERLAY || currentPermission.type == PermissionType.ACCESSIBILITY || currentPermission.type == PermissionType.ALL_FILES_ACCESS) {
             val granted = checkPermissionGranted(context, currentPermission.type)
             Log.d(TAG, "从设置页返回，${currentPermission.name} 权限: ${if (granted) "已授权" else "未授权"}")
 

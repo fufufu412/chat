@@ -6,8 +6,8 @@
     },
     "codegraph": {
       "type": "stdio",
-      "command": "codegraph",
-      "args": ["serve", "--mcp"]
+      "command": "npx",
+      "args": ["codegraph", "serve", "--mcp"]
     }
   }
 }

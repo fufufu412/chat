@@ -671,6 +671,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
+        private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
     }
 
     var userAvatarPath: String?
@@ -702,6 +703,11 @@ class PreferencesStorage @Inject constructor(
     var uiTreeBlacklistApps: Set<String>
         get() = prefs.getStringSet(KEY_UI_TREE_BLACKLIST, emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_UI_TREE_BLACKLIST, value).apply()
+
+    // Termux 脚本最大超时时间（毫秒），默认 120s
+    var termuxMaxTimeoutMs: Int
+        get() = prefs.getInt(KEY_TERMUX_MAX_TIMEOUT, 120_000)
+        set(value) = prefs.edit().putInt(KEY_TERMUX_MAX_TIMEOUT, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

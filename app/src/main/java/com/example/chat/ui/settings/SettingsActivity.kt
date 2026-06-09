@@ -30,6 +30,7 @@ import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
 import com.example.chat.ui.settings.device.UITreeBlacklistActivity
 import com.example.chat.ui.settings.skill.SkillsActivity
+import com.example.chat.ui.settings.env.EnvConfigActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
@@ -279,6 +280,10 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showMaxRecursionsDialog()
             }
 
+            btnTermuxTimeout.setOnClickListener {
+                settingsHelper.showTermuxTimeoutDialog()
+            }
+
             btnConfigArkApiKey.setOnClickListener {
                 settingsHelper.showArkApiKeyConfigDialog()
             }
@@ -341,6 +346,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnViewSkills.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, SkillsActivity::class.java))
+            }
+
+            btnEnvConfig.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, EnvConfigActivity::class.java))
             }
 
             // ==================== 用户头像 ====================

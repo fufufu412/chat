@@ -7,7 +7,6 @@ import com.example.chat.infra.cli.tools.SystemTool
 import com.example.chat.infra.cli.tools.NetworkTool
 import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
-import com.example.chat.infra.cli.tools.NewsTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
 import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
@@ -55,7 +54,6 @@ class LocalToolRegistry private constructor(
         register("NetworkTool", NetworkTool(context))
         register("AppTool", AppTool(context))
         register("ScheduleTool", ScheduleTool(context))
-        register("NewsTool", NewsTool(context))
         register("ScreenshotTool", ScreenshotTool(context))
         register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context), llmProviderFactory))
         register("LocationTool", LocationTool(context))
@@ -64,7 +62,7 @@ class LocalToolRegistry private constructor(
         register("HumanAssistTool", HumanAssistTool(context))
         register("ImageGenerateTool", ImageGenerateTool(context))
         register("FileTool", FileTool(context))
-        register("TermuxTool", TermuxTool(context))
+        register("TermuxTool", TermuxTool(context, PreferencesStorage(context)))
     }
 
     /**
