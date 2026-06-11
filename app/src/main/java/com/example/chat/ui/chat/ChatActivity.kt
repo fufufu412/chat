@@ -867,6 +867,37 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private fun submitDisplayMessages(
+        displayMessages: List<ChatUiMessage>,
+        state: ChatUiState,
+        oldItemCount: Int,
+        wasAtBottom: Boolean
+    ) {
+        val newDisplayCount = displayMessages.sumOf { msg ->
+            if (msg.sender == Sender.USER && msg.localImageUri != null && msg.content.isNotBlank() && !msg.hideTextInBubble) 2L else 1L
+        }
+        val hasNewMessages = newDisplayCount > oldItemCount
+
+        adapter.submitList(displayMessages) {
+            val shouldScroll = when {
+                isFirstMessagesLoad && displayMessages.isNotEmpty() -> true
+                wasAtBottom && hasNewMessages -> true
+                state.isTyping && wasAtBottom -> true
+                else -> false
+            }
+            if (shouldScroll) {
+                binding.recyclerMessages.post {
+                    binding.recyclerMessages.post {
+                        scrollToBottomWithImageSupport()
+                    }
+                }
+            }
+            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
+                isFirstMessagesLoad = false
+            }
+        }
+    }
+
     private fun updateSendButtonState() {
         val state = viewModel.uiState.value
         val isGenerating = state.isLoading || state.isTyping
@@ -1005,6 +1036,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private var isFirstMessagesLoad = true
+    private var wasTyping = false
 
     private fun updateUI(state: ChatUiState) {
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
@@ -1026,49 +1058,36 @@ class ChatActivity : AppCompatActivity() {
                 .start()
         }
 
-        // Messages - NO typing indicator in message list anymore (显示在顶部栏)
-        val displayMessages = state.messages.toList()
-
-        // 在 submitList 前记录旧的 itemCount 和用户是否在底部
-        // 注意：adapter.submitList 会调用 splitUserMessages 拆分消息，所以需要比较拆分后的数量
-        val oldItemCount = adapter.itemCount
-        val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
-        val wasAtBottom = lm?.let {
-            val lastVisible = it.findLastVisibleItemPosition()
-            oldItemCount == 0 || lastVisible >= oldItemCount - 3
-        } ?: true
-
-        // 计算拆分后的消息数量，用于准确判断是否有新消息
-        val newDisplayCount = displayMessages.sumOf { msg ->
-            if (msg.sender == Sender.USER && msg.localImageUri != null && msg.content.isNotBlank() && !msg.hideTextInBubble) 2L else 1L
+        // Messages - typing indicator as video in message list
+        val displayMessages = if (state.isTyping) {
+            state.messages.toList() + ChatUiMessage(
+                id = "typing_indicator",
+                sender = Sender.TYPING,
+                type = "TEXT",
+                content = "",
+                timestamp = System.currentTimeMillis()
+            )
+        } else {
+            state.messages.toList()
         }
-        val hasNewMessages = newDisplayCount > oldItemCount
 
-        adapter.submitList(displayMessages) {
-            // commitCallback: diff 已应用到 adapter
-            // 使用嵌套 post 确保在布局完成后再滚动
-            val shouldScroll = when {
-                // 首次加载：滚动到底部（最新的消息）
-                isFirstMessagesLoad && displayMessages.isNotEmpty() -> {
-                    true
-                }
-                // 新消息到达且用户在底部：自动滚动到底部（最新的消息）
-                wasAtBottom && hasNewMessages -> true
-                // 流式输出时：如果用户在底部，持续滚动到底部
-                state.isTyping && wasAtBottom -> true
-                else -> false
+        // typing 结束时先淡出再提交列表
+        val typingJustEnded = wasTyping && !state.isTyping
+        wasTyping = state.isTyping
+
+        if (typingJustEnded) {
+            adapter.fadeOutTyping(binding.recyclerMessages) {
+                submitDisplayMessages(displayMessages, state, oldItemCount = adapter.itemCount, wasAtBottom = true)
             }
-            if (shouldScroll) {
-                binding.recyclerMessages.post {
-                    binding.recyclerMessages.post {
-                        scrollToBottomWithImageSupport()
-                    }
-                }
-            }
-            // 在滚动处理后再标记首次加载完成
-            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
-                isFirstMessagesLoad = false
-            }
+        } else {
+            // 在 submitList 前记录旧的 itemCount 和用户是否在底部
+            val oldItemCount = adapter.itemCount
+            val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
+            val wasAtBottom = lm?.let {
+                val lastVisible = it.findLastVisibleItemPosition()
+                oldItemCount == 0 || lastVisible >= oldItemCount - 3
+            } ?: true
+            submitDisplayMessages(displayMessages, state, oldItemCount, wasAtBottom)
         }
 
         // Top bar typing status (类似微信)

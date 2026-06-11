@@ -243,7 +243,7 @@ class ChatMessageAdapter(
         when (holder) {
             is UserMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
             is BotMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
-            is TypingMessageViewHolder -> holder.bind(message)
+            is TypingMessageViewHolder -> holder.bind(message, botAvatarPath)
             is ImageGenLoadingViewHolder -> holder.bind(message)
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
@@ -307,5 +307,20 @@ class ChatMessageAdapter(
 
     fun setUserAvatarPath(path: String?) {
         userAvatarPath = path
+    }
+
+    fun fadeOutTyping(recyclerView: RecyclerView, onEnd: () -> Unit) {
+        val count = itemCount
+        if (count == 0) {
+            onEnd()
+            return
+        }
+        val lastPos = count - 1
+        val holder = recyclerView.findViewHolderForAdapterPosition(lastPos)
+        if (holder is TypingMessageViewHolder) {
+            holder.fadeOut(onEnd)
+        } else {
+            onEnd()
+        }
     }
 }

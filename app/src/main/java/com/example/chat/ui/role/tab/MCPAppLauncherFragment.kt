@@ -732,8 +732,14 @@ class MCPAppLauncherFragment : Fragment() {
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             window?.setGravity(Gravity.BOTTOM)
             window?.setWindowAnimations(R.style.DialogSlideAnimation)
+            window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
             setCanceledOnTouchOutside(true)
             show()
+            editInput.requestFocus()
+            editInput.post {
+                val imm = ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(editInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
         }
     }
 

@@ -337,6 +337,9 @@ class SecureStorage @Inject constructor(
         private const val KEY_WAKE_WORD_CONFIGS = "wake_word_configs"
         private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
 
+        // 环境配置界面访问密码
+        private const val KEY_ENV_CONFIG_PASSWORD = "env_config_password"
+
         // 豆包实时语音大模型
         private const val KEY_REALTIME_VOICE_APP_ID = "realtime_voice_app_id"
         private const val KEY_REALTIME_VOICE_TOKEN = "realtime_voice_token"
@@ -431,6 +434,15 @@ class SecureStorage @Inject constructor(
 
     fun getRegisteredSpeakersJson(): String? =
         encryptedPrefs.getString(KEY_REGISTERED_SPEAKERS, null)
+
+    // ==================== 环境配置界面访问密码 ====================
+
+    fun storeEnvConfigPassword(password: String) {
+        encryptedPrefs.edit().putString(KEY_ENV_CONFIG_PASSWORD, password).apply()
+    }
+
+    fun getEnvConfigPassword(): String? =
+        encryptedPrefs.getString(KEY_ENV_CONFIG_PASSWORD, null)
 
     // 说话人验证开关
     var speakerVerificationEnabled: Boolean

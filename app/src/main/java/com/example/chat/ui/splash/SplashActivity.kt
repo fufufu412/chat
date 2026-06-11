@@ -3,9 +3,14 @@ package com.example.chat.ui.splash
 import android.Manifest
 import android.app.Dialog
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.Surface
+import android.view.TextureView
+import android.widget.VideoView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
@@ -37,11 +42,9 @@ class SplashActivity : AppCompatActivity() {
     @Inject
     lateinit var permissionHandler: PermissionHandler
 
-    // 用于确保只导航一次，防止重复导航
     private val hasNavigated = AtomicBoolean(false)
-
-    // 权限对话框
     private var permissionDialog: Dialog? = null
+    private var mediaPlayer: MediaPlayer? = null
 
     companion object {
         private const val TAG = "SplashActivity"
@@ -55,6 +58,7 @@ class SplashActivity : AppCompatActivity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
 
         setContentView(R.layout.activity_splash)
+        setupVideo()
 
         // 确保状态栏图标为白色（深色状态栏）
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -159,8 +163,67 @@ class SplashActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupVideo() {
+        val textureView = findViewById<TextureView>(R.id.splashVideo)
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                createAndPlayVideo(textureView, Surface(st))
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                releaseVideo()
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+    }
+
+    private fun createAndPlayVideo(textureView: TextureView, surface: Surface) {
+        releaseVideo()
+        try {
+            mediaPlayer = MediaPlayer().apply {
+                val videoUri = Uri.parse("android.resource://${packageName}/${R.raw.loading}")
+                setDataSource(this@SplashActivity, videoUri)
+                setSurface(surface)
+                isLooping = true
+                setOnPreparedListener { mp ->
+                    val videoWidth = mp.videoWidth.toFloat()
+                    val videoHeight = mp.videoHeight.toFloat()
+                    if (videoWidth > 0 && videoHeight > 0) {
+                        val screenWidth = resources.displayMetrics.widthPixels
+                        val targetWidth = (screenWidth * 0.5f).toInt()
+                        val targetHeight = (targetWidth * videoHeight / videoWidth).toInt()
+                        textureView.layoutParams = textureView.layoutParams.apply {
+                            width = targetWidth
+                            height = targetHeight
+                        }
+                    }
+                    mp.start()
+                }
+                prepareAsync()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "视频播放失败: ${e.message}")
+        }
+    }
+
+    private fun releaseVideo() {
+        try {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) mp.stop()
+                mp.reset()
+                mp.release()
+            }
+        } catch (_: Exception) {}
+        mediaPlayer = null
+    }
+
     private fun navigateToRoleConfig() {
         dismissPermissionDialog()
+        releaseVideo()
         startActivity(Intent(this, RoleConfigActivity::class.java))
         finish()
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)

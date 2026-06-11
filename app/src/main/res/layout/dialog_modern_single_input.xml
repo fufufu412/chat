@@ -43,53 +43,67 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
-    <!-- 提示文字 -->
-    <TextView
-        android:id="@+id/textHint"
+    <!-- 可滚动内容区域 -->
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fontFamily="sans-serif"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="16dp"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp"
-        android:visibility="gone" />
+        android:layout_height="wrap_content">
 
-    <!-- 输入区域 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="18dp">
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/inputLayout"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:boxBackgroundColor="@color/surface"
-            app:boxStrokeColor="@color/primary"
-            app:endIconMode="password_toggle"
-            app:hintTextColor="@color/text_secondary">
+            android:orientation="vertical">
 
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/editInput"
+            <!-- 提示文字 -->
+            <TextView
+                android:id="@+id/textHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif"
-                android:inputType="textPassword"
-                android:importantForAutofill="no"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp" />
-        </com.google.android.material.textfield.TextInputLayout>
+                android:paddingHorizontal="20dp"
+                android:paddingTop="16dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
-    </LinearLayout>
+            <!-- 输入区域 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingTop="18dp">
 
-    <!-- 按钮区域 -->
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/inputLayout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:boxBackgroundColor="@color/surface"
+                    app:boxStrokeColor="@color/primary"
+                    app:endIconMode="password_toggle"
+                    app:hintTextColor="@color/text_secondary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif"
+                        android:inputType="textPassword"
+                        android:importantForAutofill="no"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+            </LinearLayout>
+
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 按钮区域 - 固定在底部，不随内容滚动 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="end"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
         android:paddingTop="22dp"
@@ -99,8 +113,10 @@
             android:id="@+id/btnCancel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="36dp"
             android:background="@drawable/miku_button_secondary"
             android:fontFamily="sans-serif-medium"
+            android:gravity="center"
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
             android:text="取消"
@@ -110,9 +126,11 @@
             android:id="@+id/btnSave"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="36dp"
             android:layout_marginStart="12dp"
             android:background="@drawable/miku_button_primary"
             android:fontFamily="sans-serif-medium"
+            android:gravity="center"
             android:paddingHorizontal="20dp"
             android:paddingVertical="10dp"
             android:text="保存"

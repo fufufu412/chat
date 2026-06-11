@@ -5,7 +5,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/miku_bg">
+    android:background="#FFFFFF">
 
     <!-- Main Content: LinearLayout for vertical arrangement -->
     <LinearLayout
@@ -19,7 +19,7 @@
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:layout_marginTop="24dp"
-            android:background="@color/miku_bg"
+            android:background="#FFFFFF"
             android:paddingHorizontal="16dp">
 
             <!-- 返回按钮（左侧） -->
@@ -294,7 +294,7 @@
                 android:id="@+id/imagePreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@color/miku_bg"
+                android:background="#FFFFFF"
                 android:padding="10dp"
                 android:visibility="gone"
                 tools:visibility="visible">
@@ -316,7 +316,7 @@
                 android:id="@+id/filePreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@color/miku_bg"
+                android:background="#FFFFFF"
                 android:padding="10dp"
                 android:visibility="gone"
                 tools:visibility="visible">
@@ -452,7 +452,7 @@
                 android:id="@+id/expandMenuContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#F8F8F8"
+                android:background="#FFFFFF"
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:paddingHorizontal="8dp"
@@ -602,7 +602,7 @@
                 android:id="@+id/emojiPickerContainer"
                 android:layout_width="match_parent"
                 android:layout_height="200dp"
-                android:background="#F8F8F8"
+                android:background="#FFFFFF"
                 android:orientation="vertical"
                 android:padding="12dp"
                 android:visibility="gone"
@@ -642,7 +642,7 @@
         android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/miku_bg"
+        android:background="#FFFFFF"
         android:visibility="visible">
 
         <LinearLayout

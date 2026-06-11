@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingHorizontal="12dp"
     android:paddingVertical="10dp">
 
-    <!-- Avatar Container - Modern style -->
+    <!-- Avatar Container -->
     <FrameLayout
         android:id="@+id/avatarContainer"
         android:layout_width="44dp"
@@ -21,72 +20,17 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:layout_gravity="center"
-            android:background="@drawable/miku_avatar_bg"
-            android:padding="8dp"
-            android:src="@drawable/ic_bot"
-            android:visibility="gone"
-            app:tint="@color/miku_white" />
+            android:src="@drawable/icon"
+            android:scaleType="centerCrop" />
     </FrameLayout>
 
-    <!-- Typing Bubble -->
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
+    <!-- Thinking Video -->
+    <TextureView
+        android:id="@+id/thinkingVideo"
+        android:layout_width="169dp"
+        android:layout_height="300dp"
         android:layout_marginStart="8dp"
-        android:layout_marginEnd="56dp"
-        android:background="@drawable/miku_bubble_bot"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="14dp"
         app:layout_constraintStart_toEndOf="@id/avatarContainer"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <!-- 思考动画点 -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <View
-                android:id="@+id/dot1"
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/miku_dot_green" />
-
-            <View
-                android:id="@+id/dot2"
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/miku_dot_green" />
-
-            <View
-                android:id="@+id/dot3"
-                android:layout_width="6dp"
-                android:layout_height="6dp"
-                android:background="@drawable/miku_dot_green" />
-        </LinearLayout>
-
-        <!-- Desk Pet Animation View (隐藏) -->
-        <ImageView
-            android:id="@+id/imageThinkingAnimation"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone"
-            tools:ignore="ContentDescription" />
-
-        <TextView
-            android:id="@+id/textTypingMessage"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:fontFamily="sans-serif"
-            android:text="思考中..."
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
-
-    </LinearLayout>
+        app:layout_constraintTop_toTopOf="@id/avatarContainer" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

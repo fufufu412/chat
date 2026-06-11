@@ -35,7 +35,7 @@ object ModernDialogHelper {
 
     /**
      * 为 BottomSheetDialog 配置键盘适配行为
-     * - 自动调整弹窗高度以适应键盘
+     * - 使用 SOFT_INPUT_ADJUST_PAN 避免键盘弹出时整体压缩导致按钮变形
      * - 点击外部关闭
      * - 支持拖拽关闭
      */
@@ -46,7 +46,7 @@ object ModernDialogHelper {
             isHideable = true
             state = BottomSheetBehavior.STATE_EXPANDED
         }
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
     }
 
     /**
