@@ -566,7 +566,7 @@ object AppModule {
         botMessageBuilder: com.example.chat.core.chat.BotMessageBuilder,
         toolResultSummarizer: com.example.chat.core.chat.ToolResultSummarizer,
         botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor
-    ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
+    ): ChatCoordinator = com.example.chat.core.chat.AgentChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,

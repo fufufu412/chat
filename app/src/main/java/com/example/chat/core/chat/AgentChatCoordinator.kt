@@ -44,7 +44,7 @@ import com.google.gson.Gson
  * MessagePreprocessor 负责情感分析、KG 存储等预处理；情绪分析可使用独立 LLM 情绪层。
  */
 @Singleton
-class ReActChatCoordinator @Inject constructor(
+class AgentChatCoordinator @Inject constructor(
     private val preprocessor: MessagePreprocessor,
     private val roleManager: RoleManager,
     private val mcpManager: MCPManager,
@@ -63,7 +63,7 @@ class ReActChatCoordinator @Inject constructor(
 ) : ChatCoordinator {
 
     companion object {
-        private const val TAG = "ReActCoordinator"
+        private const val TAG = "AgentChatCoordinator"
     }
 
     private val gson = Gson()
