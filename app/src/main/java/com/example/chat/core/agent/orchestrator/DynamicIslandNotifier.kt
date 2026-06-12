@@ -26,21 +26,20 @@ class DynamicIslandNotifier(private val gson: Gson) {
     /**
      * 规划阶段开始通知
      *
-     * 在 Planner 生成计划期间，显示"正在思考"的灵动岛卡片，
+     * 在 Planner 生成计划期间，显示"正在规划"的灵动岛卡片，
      * 让用户在规划阶段也能看到进度反馈。
-     * 规划完成后通过 onPlanningEnd 更新卡片状态，
-     * 后续的 spawn_agent 卡片会自然替换此卡片（同一 sessionId/agent_id）。
+     *
+     * 不传用户问题作为 prompt_preview，避免与聊天界面语义重复。
+     * 卡片标题直接显示"正在规划任务"，用户一看就知道当前在做什么。
      */
     fun onPlanningStart(
         sessionId: String,
-        userMessage: String,
         callback: ResponseGenerator.ToolExecutionCallback?
     ) {
         if (callback == null) return
         callback.onToolStart("planning", gson.toJson(mapOf(
             "session_id" to sessionId,
-            "agent_id" to "planner",
-            "prompt_preview" to userMessage.take(50)
+            "agent_id" to "planner"
         )))
     }
 

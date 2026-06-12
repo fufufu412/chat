@@ -24,7 +24,7 @@ object ToolDisplayInfo {
         // 编排器动作（非 KSP 管理，保留硬编码）
         "spawn_agent" to DisplayInfo("分派子任务", "任务编排"),
         "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排"),
-        "planning" to DisplayInfo("正在思考", "任务编排")
+        "planning" to DisplayInfo("正在规划任务", "任务规划")
     )
 
     /**
@@ -55,10 +55,7 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getTitle(toolName)
 
         return when (toolName) {
-            "planning" -> {
-                val preview = extractJsonField(arguments, "prompt_preview")
-                if (preview != null) "思考中: ${truncate(preview, 15)}" else "正在思考"
-            }
+            "planning" -> "正在规划任务"
             "spawn_agent" -> {
                 val prompt = extractJsonField(arguments, "prompt")
                 if (prompt != null) "子任务: ${truncate(prompt, 15)}" else getTitle(toolName)
@@ -82,10 +79,7 @@ object ToolDisplayInfo {
     fun getContextLabel(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return ""
         return when (toolName) {
-            "planning" -> {
-                val preview = extractJsonField(arguments, "prompt_preview")
-                if (preview != null) "▸ 编排器 — ${truncate(preview, 20)}" else ""
-            }
+            "planning" -> "▸ 编排器 — 规划执行步骤"
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
@@ -132,10 +126,7 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getSubtitle(toolName)
 
         return when (toolName) {
-            "planning" -> {
-                val preview = extractJsonField(arguments, "prompt_preview")
-                if (preview != null) "任务编排 · ${truncate(preview, 20)}" else getSubtitle(toolName)
-            }
+            "planning" -> "任务规划 · 分析需求中"
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
