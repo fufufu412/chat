@@ -82,10 +82,10 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = false
         cardProgress.isVisible = true
 
-        // 副标题显示当前内部工具的原始名称
+        // 副标题显示当前内部工具的友好名称
         val toolName = state.toolName
         if (!toolName.isNullOrEmpty()) {
-            cardSubtitle.text = toolName
+            cardSubtitle.text = ToolDisplayInfo.getToolDisplayName(toolName)
             cardSubtitle.isVisible = true
             cardSubtitle.kickMarquee()
         } else {
