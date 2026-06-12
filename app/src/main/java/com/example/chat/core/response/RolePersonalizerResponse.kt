@@ -335,6 +335,7 @@ class RolePersonalizerResponse @Inject constructor(
         val botEmotion = context.botEmotionState ?: return
         val userEmotion = context.userEmotionState
         val botEmotionHistory = context.botEmotionHistory
+        val userEmotionHistory = context.emotionHistory
 
         // 解析角色的 personalityConfigJson
         val personalityConfig = parseRolePersonalityConfig(role)
@@ -348,6 +349,7 @@ class RolePersonalizerResponse @Inject constructor(
             botEmotionState = botEmotion,
             userEmotionState = userEmotion,
             emotionHistory = botEmotionHistory,
+            userEmotionHistory = userEmotionHistory,
             isEmotionRecovered = isEmotionRecovered,
             personalityConfig = personalityConfig
         )

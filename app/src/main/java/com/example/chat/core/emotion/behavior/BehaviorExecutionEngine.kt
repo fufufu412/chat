@@ -2,6 +2,8 @@ package com.example.chat.core.emotion.behavior
 
 import android.util.Log
 import com.example.chat.core.emotion.manager.BotEmotionHistory
+import com.example.chat.core.emotion.manager.EmotionSnapshot
+import com.example.chat.core.emotion.manager.UserEmotionHistory
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.personality.EmotionStyleConfig
@@ -46,6 +48,7 @@ class BehaviorExecutionEngine @Inject constructor() {
         botEmotionState: BotEmotionState? = null,
         userEmotionState: UserEmotionState? = null,
         emotionHistory: BotEmotionHistory? = null,
+        userEmotionHistory: UserEmotionHistory? = null,
         isEmotionRecovered: Boolean = false,
         personalityConfig: RolePersonalityConfig? = null
     ): String {
@@ -67,11 +70,84 @@ class BehaviorExecutionEngine @Inject constructor() {
                 appendRestrictedOutputGuidance(params, personalityConfig)
             }
 
-            // 5. 简洁的回复指导
+            // 5. 用户情感趋势（让 Bot 知道用户当前情绪的来龙去脉）
+            if (userEmotionHistory != null) {
+                appendUserEmotionTrend(userEmotionHistory, userEmotionState)
+            }
+
+            // 6. 简洁的回复指导
             appendLine()
             appendLine("请基于以上状态自然回复。")
         }
     }
+
+    /**
+     * 注入用户情感趋势，让 Bot 看到用户情绪的演变过程
+     *
+     * 输出格式示例：
+     * - 用户情感趋势：最近 5 次为 JOY(0.7) → JOY(0.5) → ANNOYANCE(0.4) → DISAPPOINTMENT(0.5) → SADNESS(0.6)
+     * - 趋势判断：情感在升温，需要重点关注
+     */
+    private fun StringBuilder.appendUserEmotionTrend(
+        userEmotionHistory: UserEmotionHistory,
+        currentEmotion: UserEmotionState?
+    ) {
+        val recent = userEmotionHistory.getRecentHistory(5)
+        if (recent.isEmpty()) return
+
+        appendLine()
+        appendLine("【用户情感趋势】")
+
+        // 列出最近 5 次情感
+        val trendText = recent.joinToString(" → ") { snapshot ->
+            "${snapshot.emotionType.name}(${formatIntensity(snapshot.intensity)})"
+        }
+        appendLine("- 历史：$trendText")
+
+        // 趋势判断
+        val trendJudgment = judgeUserEmotionTrend(recent)
+        appendLine("- 趋势：$trendJudgment")
+
+        // 当前情感状态（用于行为目标参考）
+        if (currentEmotion != null && currentEmotion.intensity >= 0.5f) {
+            appendLine("- 当前用户情感：${currentEmotion.getEmotionLabel()}（${currentEmotion.getIntensityDescription()}）")
+            if (currentEmotion.cause != null && currentEmotion.cause.cause.isNotBlank()) {
+                appendLine("- 可能原因：${currentEmotion.cause.cause}")
+            }
+        }
+    }
+
+    /**
+     * 判断用户情感趋势
+     */
+    private fun judgeUserEmotionTrend(recent: List<EmotionSnapshot>): String {
+        if (recent.size < 2) return "数据不足"
+
+        val latest = recent.last()
+        val previous = recent[recent.size - 2]
+
+        // 连续负面
+        val consecutiveNegative = recent.reversed().takeWhile { it.isNegative() }.size
+        if (consecutiveNegative >= 3) {
+            return "用户连续 $consecutiveNegative 次负面情绪，需要重点关注和安抚"
+        }
+
+        // 强度变化
+        val intensityDelta = latest.intensity - previous.intensity
+        val sameEmotion = recent.count { it.emotionType == latest.emotionType }
+
+        return when {
+            sameEmotion >= 3 -> "用户情绪稳定在 ${latest.emotionType.name}，延续此前的状态"
+            intensityDelta > 0.2f -> "情绪在升温（强度 ${previous.intensity} → ${latest.intensity}）"
+            intensityDelta < -0.2f -> "情绪在降温（强度 ${previous.intensity} → ${latest.intensity}），趋于缓和"
+            latest.isNegative() && previous.isPositive() -> "情绪出现转折，从正面转向负面"
+            latest.isPositive() && previous.isNegative() -> "情绪出现转折，从负面转向正面"
+            recent.map { it.emotionType }.toSet().size >= 3 -> "情绪波动较大，类型频繁变化"
+            else -> "情绪相对稳定"
+        }
+    }
+
+    private fun formatIntensity(intensity: Float): String = "%.2f".format(intensity)
 
     /**
      * 限制输出模式的特殊指导

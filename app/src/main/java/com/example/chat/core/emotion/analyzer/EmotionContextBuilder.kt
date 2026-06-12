@@ -333,7 +333,13 @@ class EmotionContextBuilder @Inject constructor(
         // 构建行为指导（如果有行为参数）
         val behaviorPrompt = if (behaviorParams != null && botEmotionState != null) {
             val behaviorEngine = BehaviorExecutionEngine()
-            behaviorEngine.buildBehaviorPrompt(behaviorParams, botEmotionState, userEmotionState, botEmotionHistory, isEmotionRecovered)
+            behaviorEngine.buildBehaviorPrompt(
+                params = behaviorParams,
+                botEmotionState = botEmotionState,
+                userEmotionState = userEmotionState,
+                emotionHistory = botEmotionHistory,
+                isEmotionRecovered = isEmotionRecovered
+            )
         } else ""
 
         // 组装最终的 prompt
