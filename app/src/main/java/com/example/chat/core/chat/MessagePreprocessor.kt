@@ -221,6 +221,9 @@ class MessagePreprocessor @Inject constructor(
     /**
      * 从短期记忆中构建最近对话上下文，供情感分析使用。
      * 取最近4条消息（不含当前消息），让 LLM 能结合对话走向判断情感。
+     *
+     * 同时拼接用户/机器人的历史情感记录，让 LLM 能识别情感变化趋势
+     * （如用户从开心→沮丧，或机器人的持续负面情绪未被安抚）。
      */
     private fun buildRecentContextForEmotion(sessionId: String): String? {
         if (sessionId.isEmpty()) return null
@@ -229,15 +232,47 @@ class MessagePreprocessor @Inject constructor(
         val history = if (recentMessages.size > 1) {
             recentMessages.dropLast(1).takeLast(4)
         } else {
-            return null
+            emptyList()
         }
-        if (history.isEmpty()) return null
+
+        // 拼接用户历史情感（最近5条）
+        val userEmotionTrend = userEmotionHistory.getRecentHistory(5).joinToString("；") { snapshot ->
+            val causeSuffix = snapshot.cause?.takeIf { it.cause.isNotBlank() }?.let { "（${it.cause}）" } ?: ""
+            "${snapshot.emotionType.name}(${String.format("%.2f", snapshot.intensity)})$causeSuffix"
+        }
+
+        // 拼接角色历史情感记忆（最近负面事件摘要）
+        val botEmotionBrief = try {
+            botEmotionManager.getEmotionHistory().generateBriefStatus(isEmotionRecovered = false)
+        } catch (e: Exception) {
+            ""
+        }
+
+        val hasDialog = history.isNotEmpty()
+        val hasUserEmotion = userEmotionTrend.isNotBlank()
+        val hasBotEmotion = botEmotionBrief.isNotBlank()
+
+        if (!hasDialog && !hasUserEmotion && !hasBotEmotion) return null
 
         return buildString {
-            appendLine("最近对话记录：")
-            for (msg in history) {
-                val role = if (msg.sender == Sender.USER) "用户" else "助手"
-                appendLine("$role: ${msg.content.take(150)}")
+            if (hasDialog) {
+                appendLine("【最近对话记录】")
+                for (msg in history) {
+                    val role = if (msg.sender == Sender.USER) "用户" else "助手"
+                    appendLine("$role: ${msg.content.take(150)}")
+                }
+                appendLine()
+            }
+            if (hasUserEmotion) {
+                appendLine("【用户历史情感（按时间从早到晚）】")
+                appendLine(userEmotionTrend)
+                appendLine("请结合历史情感判断当前消息的情感走向：是升温、降温、波动还是延续。")
+                appendLine()
+            }
+            if (hasBotEmotion) {
+                appendLine("【角色当前情绪记忆】")
+                appendLine(botEmotionBrief)
+                appendLine()
             }
         }.trimEnd()
     }
