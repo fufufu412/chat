@@ -280,6 +280,7 @@ class ChatViewModel @Inject constructor(
         currentGenerationJob?.cancel()
         currentGenerationJob = null
         AgentStopSignal.isAgentRunning = false
+        floatingLiveIslandManager.hideAll()
         _uiState.update {
             it.copy(
                 isLoading = false,
