@@ -35,6 +35,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.core.error.UiErrorAction
@@ -79,6 +80,9 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_SCROLL_TO_LATEST = "scroll_to_latest"
+
+        // 共享 OkHttpClient，复用连接池
+        private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
     }
 
     private lateinit var binding: ActivityChatBinding
@@ -100,6 +104,10 @@ class ChatActivity : AppCompatActivity() {
     lateinit var llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 
     private lateinit var adapter: ChatMessageAdapter
+
+    // 滚动状态管理
+    private lateinit var scrollStateManager: ScrollStateManager
+    private lateinit var autoScrollController: AutoScrollController
 
     // Pending image URIs (not sent yet) - max 5 images
     private val pendingImageUris = mutableListOf<Uri>()
@@ -257,6 +265,20 @@ class ChatActivity : AppCompatActivity() {
         Log.d("ChatActivity", "onCreate started")
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // 动态设置顶部栏 paddingTop 为状态栏高度，避免与系统状态栏重叠
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (statusBarResId > 0) {
+            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
+            val contentHeight = (48 * resources.displayMetrics.density).toInt()
+            binding.topBar.setPadding(
+                binding.topBar.paddingLeft,
+                statusBarHeight,
+                binding.topBar.paddingRight,
+                binding.topBar.paddingBottom
+            )
+            binding.topBar.minimumHeight = statusBarHeight + contentHeight
+        }
 
         // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
         ToolDisplayInfo.skillLoader = agentSkillLoader
@@ -670,6 +692,36 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.RefreshTools)
         }
 
+        // 初始化滚动控制器（替代旧的 post + postDelayed 模式）
+        scrollStateManager = ScrollStateManager(binding.recyclerMessages)
+        autoScrollController = AutoScrollController(
+            recyclerView = binding.recyclerMessages,
+            scrollStateManager = scrollStateManager,
+            onNewMessageWhileAway = { count ->
+                // 显示新消息提示 Badge
+                binding.badgeNewMessage.isVisible = true
+                binding.textNewMessageCount.text = "$count 条新消息"
+            }
+        )
+
+        // 注册 AdapterDataObserver：检测新消息插入，驱动自动滚动
+        adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                autoScrollController.onItemsInserted(positionStart, itemCount)
+            }
+        })
+
+        // 新消息 Badge 点击 → 滚动到底部
+        binding.badgeNewMessage.setOnClickListener {
+            autoScrollController.onScrollToBottomRequested()
+            binding.badgeNewMessage.isVisible = false
+        }
+
+        // 用户滚回底部时自动隐藏 Badge
+        scrollStateManager.onUserReturnBottom = {
+            binding.badgeNewMessage.isVisible = false
+        }
+
         // Load user avatar for chat messages
         val avatarPath = preferencesStorage.userAvatarPath
         if (avatarPath != null) {
@@ -867,35 +919,26 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 提交显示消息到 Adapter
+     *
+     * 滚动逻辑已由 AutoScrollController + AdapterDataObserver 驱动，
+     * 此方法只负责提交列表数据，不再处理滚动决策。
+     */
     private fun submitDisplayMessages(
         displayMessages: List<ChatUiMessage>,
-        state: ChatUiState,
-        oldItemCount: Int,
-        wasAtBottom: Boolean
+        state: ChatUiState
     ) {
-        val newDisplayCount = displayMessages.sumOf { msg ->
-            if (msg.sender == Sender.USER && msg.localImageUri != null && msg.content.isNotBlank() && !msg.hideTextInBubble) 2L else 1L
-        }
-        val hasNewMessages = newDisplayCount > oldItemCount
-
-        adapter.submitList(displayMessages) {
-            val shouldScroll = when {
-                isFirstMessagesLoad && displayMessages.isNotEmpty() -> true
-                wasAtBottom && hasNewMessages -> true
-                state.isTyping && wasAtBottom -> true
-                else -> false
-            }
-            if (shouldScroll) {
-                binding.recyclerMessages.post {
-                    binding.recyclerMessages.post {
-                        scrollToBottomWithImageSupport()
-                    }
-                }
-            }
-            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
+        // 首次加载：提交后通知 AutoScrollController 滚到底部
+        if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
+            adapter.submitList(displayMessages) {
+                autoScrollController.onInitialLoad()
                 isFirstMessagesLoad = false
             }
+            return
         }
+
+        adapter.submitList(displayMessages)
     }
 
     private fun updateSendButtonState() {
@@ -994,47 +1037,6 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun scrollToBottom(animate: Boolean = false) {
-        val itemCount = adapter.itemCount
-        if (itemCount > 0) {
-            val position = itemCount - 1 // 最新消息在最后
-            // 使用 post 确保在列表更新完成后再滚动
-            binding.recyclerMessages.post {
-                if (animate) {
-                    binding.recyclerMessages.smoothScrollToPosition(position)
-                } else {
-                    binding.recyclerMessages.scrollToPosition(position)
-                }
-            }
-        }
-    }
-
-    /**
-     * 滚动到底部，支持图片/表情包消息
-     * 由于图片是异步加载的，需要延迟重新滚动以确保图片加载完成后高度变化能正确处理
-     */
-    private fun scrollToBottomWithImageSupport() {
-        val layoutManager = binding.recyclerMessages.layoutManager as? LinearLayoutManager ?: return
-        val itemCount = adapter.itemCount
-        if (itemCount == 0) return
-
-        val lastPosition = itemCount - 1
-
-        // 第一次滚动：立即滚动到最新消息
-        layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-
-        // 延迟重新滚动：等待图片加载完成后重新调整滚动位置
-        // 图片加载通常需要 100-300ms，这里使用 200ms 延迟
-        binding.recyclerMessages.postDelayed({
-            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-        }, 200)
-
-        // 再次延迟滚动：确保 GIF 动画表情包也能正确处理
-        binding.recyclerMessages.postDelayed({
-            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-        }, 500)
-    }
-
     private var isFirstMessagesLoad = true
     private var wasTyping = false
 
@@ -1077,31 +1079,37 @@ class ChatActivity : AppCompatActivity() {
 
         if (typingJustEnded) {
             adapter.fadeOutTyping(binding.recyclerMessages) {
-                submitDisplayMessages(displayMessages, state, oldItemCount = adapter.itemCount, wasAtBottom = true)
+                submitDisplayMessages(displayMessages, state)
             }
         } else {
-            // 在 submitList 前记录旧的 itemCount 和用户是否在底部
-            val oldItemCount = adapter.itemCount
-            val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
-            val wasAtBottom = lm?.let {
-                val lastVisible = it.findLastVisibleItemPosition()
-                oldItemCount == 0 || lastVisible >= oldItemCount - 3
-            } ?: true
-            submitDisplayMessages(displayMessages, state, oldItemCount, wasAtBottom)
+            submitDisplayMessages(displayMessages, state)
         }
 
-        // Top bar typing status (类似微信)
-        binding.textTypingStatus.apply {
-            isVisible = state.isTyping
-            text = when {
+        // 流式更新时通知 AutoScrollController（节流滚动）
+        if (state.isTyping) {
+            autoScrollController.onStreamingUpdate()
+        }
+
+        // Top bar typing status (类似微信) - 防抖：只在值变化时更新
+        if (binding.textTypingStatus.isVisible != state.isTyping) {
+            binding.textTypingStatus.isVisible = state.isTyping
+        }
+        if (state.isTyping) {
+            val newTypingText = when {
                 state.isGeneratingImage -> "正在火急火燎的绘制中..."
                 state.typingMessage.isNotBlank() -> state.typingMessage
                 else -> "思考中..."
             }
+            if (binding.textTypingStatus.text?.toString() != newTypingText) {
+                binding.textTypingStatus.text = newTypingText
+            }
         }
 
-        // 思考时隐藏昵称，不思考时显示昵称
-        binding.textRoleName.isVisible = !state.isTyping
+        // 思考时隐藏昵称，不思考时显示昵称 - 防抖
+        val shouldShowRoleName = !state.isTyping
+        if (binding.textRoleName.isVisible != shouldShowRoleName) {
+            binding.textRoleName.isVisible = shouldShowRoleName
+        }
 
         // 更新发送/停止按钮状态
         updateSendButtonState()
@@ -1133,10 +1141,12 @@ class ChatActivity : AppCompatActivity() {
         // Voice input mode state
         updateVoiceInputModeUI(state.isVoiceInputMode, state.isRecording)
 
-        // Speaker icon - shows speaker_off when TTS is disabled or speaking, speaker when TTS enabled and idle
-        binding.btnSpeaker.setImageResource(
-            if (!state.ttsEnabled || state.isSpeaking) R.drawable.ic_speaker_off else R.drawable.ic_speaker
-        )
+        // Speaker icon - 防抖：只在状态变化时更新图标
+        val speakerResId = if (!state.ttsEnabled || state.isSpeaking) R.drawable.ic_speaker_off else R.drawable.ic_speaker
+        if (binding.btnSpeaker.tag != speakerResId) {
+            binding.btnSpeaker.setImageResource(speakerResId)
+            binding.btnSpeaker.tag = speakerResId
+        }
 
         // Recording duration timer - update Compose overlay
         if (state.isRecording) {
@@ -1164,8 +1174,10 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        // Speaking indicator
-        binding.speakingIndicator.isVisible = state.isSpeaking
+        // Speaking indicator - 防抖
+        if (binding.speakingIndicator.isVisible != state.isSpeaking) {
+            binding.speakingIndicator.isVisible = state.isSpeaking
+        }
 
         // Tools panel
         if (state.isToolsExpanded) {
@@ -1576,11 +1588,10 @@ class ChatActivity : AppCompatActivity() {
                         imageBytes = file.readBytes()
                     }
                 } else {
-                    // 网络 URL：下载图片
-                    val client = okhttp3.OkHttpClient()
+                    // 网络 URL：下载图片（复用共享 OkHttpClient）
                     val request = okhttp3.Request.Builder().url(imageUrl).build()
                     imageBytes = withContext(Dispatchers.IO) {
-                        val response = client.newCall(request).execute()
+                        val response = sharedOkHttpClient.newCall(request).execute()
                         android.util.Log.d("ChatActivity", "Download response code: ${response.code}")
 
                         if (!response.isSuccessful) {
