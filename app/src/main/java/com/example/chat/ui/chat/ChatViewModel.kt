@@ -71,6 +71,8 @@ class ChatViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ChatViewModel"
+        // 复用 Gson 实例，避免 onToolStart 中每次创建新实例
+        private val ARGS_GSON = com.google.gson.Gson()
     }
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -215,12 +217,17 @@ class ChatViewModel @Inject constructor(
                             // 过滤掉只有 mcpAppTtlExpiresAt 变化的更新，避免触发不必要的 UI 重绘
                             if (old.size != new.size) return@distinctUntilChanged false
                             old.zip(new).all { (oldMsg, newMsg) ->
-                                // 比较除 TTL 外的所有字段
+                                // 比较除 TTL 外的所有字段（TTL 变化有独立处理路径）
                                 oldMsg.id == newMsg.id &&
                                 oldMsg.sender == newMsg.sender &&
                                 oldMsg.type == newMsg.type &&
                                 oldMsg.content == newMsg.content &&
                                 oldMsg.timestamp == newMsg.timestamp &&
+                                oldMsg.imageUrl == newMsg.imageUrl &&
+                                oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                oldMsg.audioDuration == newMsg.audioDuration &&
+                                oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                oldMsg.quotedMessage == newMsg.quotedMessage &&
                                 oldMsg.mcpAppUri == newMsg.mcpAppUri &&
                                 oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
                                 oldMsg.mcpAppToolName == newMsg.mcpAppToolName
@@ -390,7 +397,7 @@ class ChatViewModel @Inject constructor(
                 // 通知 MCP Apps WebView 工具开始执行
                 serverId?.let { sid ->
                     try {
-                        val argsMap = com.google.gson.Gson().fromJson(arguments, Map::class.java) as Map<String, Any?>
+                        val argsMap = ARGS_GSON.fromJson(arguments, Map::class.java) as Map<String, Any?>
                         mcpAppsRenderer?.notifyToolInput(sid, argsMap)
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to parse tool arguments for notification: ${e.message}")
@@ -1079,5 +1086,7 @@ class ChatViewModel @Inject constructor(
         mediaController.release()
         audioPlayerController.release()
         ttsAudioRecorder.cancelSession()
+        // 移除 TTS 回调，防止单例 TTSService 持有对已销毁 ViewModel 的引用
+        ttsService.setAudioDataCallback(null)
     }
 }

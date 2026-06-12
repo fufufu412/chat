@@ -59,6 +59,34 @@ class VoiceMessageViewHolder(
     private val doubleClickDetector = DoubleClickDetector()
     private var currentMessage: ChatUiMessage? = null
 
+    /**
+     * 音频状态增量更新：仅更新加载/播放状态，不重载头像/布局。
+     * 用于 PAYLOAD_AUDIO_CHANGED 场景。
+     */
+    fun updateAudioState(message: ChatUiMessage) {
+        currentMessage = message
+        val audioPath = message.audioFilePath
+
+        if (message.type == "TTS_AUDIO_LOADING" || message.isAudioLoading) {
+            binding.voiceContainer.isEnabled = false
+            startTimerWithAnimation(message.timestamp)
+        } else if (audioPath != null) {
+            binding.voiceContainer.isEnabled = true
+            binding.textDuration.text = formatDuration(message.audioDuration)
+            stopTimerAndAnimation()
+            binding.voiceContainer.setOnClickListener {
+                audioPlayerController?.togglePlay(audioPath, message.id)
+            }
+            binding.voiceContainer.setOnLongClickListener {
+                showTextOverlay(message.content)
+                true
+            }
+        } else {
+            binding.textDuration.text = formatDuration(message.audioDuration)
+            stopTimerAndAnimation()
+        }
+    }
+
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         val audioPath = message.audioFilePath
         currentMessage = message

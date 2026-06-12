@@ -80,6 +80,18 @@ class ChatActivity : AppCompatActivity() {
 
         // 共享 OkHttpClient，复用连接池
         private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
+
+        // 缓存 typing indicator，避免每次 updateUI 重复分配对象
+        private val TYPING_INDICATOR = ChatUiMessage(
+            id = "typing_indicator",
+            sender = Sender.TYPING,
+            type = "TEXT",
+            content = "",
+            timestamp = 0L
+        )
+
+        // 复用 Gson 实例，避免 formatJsonConcise 每次创建新实例
+        private val CONCISE_GSON = com.google.gson.GsonBuilder().create()
     }
 
     private lateinit var binding: ActivityChatBinding
@@ -245,7 +257,9 @@ class ChatActivity : AppCompatActivity() {
             val inputStream = contentResolver.openInputStream(uri) ?: return null
             val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${uri.lastPathSegment}")
             file.parentFile?.mkdirs()
-            file.outputStream().use { out -> inputStream.copyTo(out) }
+            inputStream.use { input ->  // 确保 inputStream 关闭
+                file.outputStream().use { out -> input.copyTo(out) }
+            }
             Uri.fromFile(file)
         } catch (e: Exception) {
             android.util.Log.e("ChatActivity", "Failed to copy URI to local: $uri", e)
@@ -1059,18 +1073,11 @@ class ChatActivity : AppCompatActivity() {
         }
 
         // Messages - typing indicator as video in message list
-        // 使用固定时间戳 0L，避免每次 updateUI 时生成不同 timestamp
-        // 导致 DiffUtil 误判内容变化、触发 onBindViewHolder 重建 MediaPlayer
+        // 使用缓存的 TYPING_INDICATOR 对象，避免每次 updateUI 重复分配
         val displayMessages = if (state.isTyping) {
-            state.messages.toList() + ChatUiMessage(
-                id = "typing_indicator",
-                sender = Sender.TYPING,
-                type = "TEXT",
-                content = "",
-                timestamp = 0L
-            )
+            state.messages + TYPING_INDICATOR
         } else {
-            state.messages.toList()
+            state.messages
         }
 
         // typing 结束时先淡出再提交列表
@@ -1245,7 +1252,14 @@ class ChatActivity : AppCompatActivity() {
     }
 
 
+    private var lastToolsHash = 0
+
     private fun updateToolsChips(state: ChatUiState) {
+        // 变化检测：tools 列表未变时跳过重建，减少流式输出期间的不必要分配
+        val currentHash = state.availableTools.map { it.tool.name to it.enabled }.hashCode()
+        if (currentHash == lastToolsHash) return
+        lastToolsHash = currentHash
+
         binding.chipGroupTools.removeAllViews()
 
         if (state.availableTools.isEmpty()) {
@@ -1351,8 +1365,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun formatJsonConcise(json: String): String {
         return try {
-            val gson = com.google.gson.GsonBuilder().create()
-            val parsed = gson.fromJson(json, Map::class.java)
+            val parsed = CONCISE_GSON.fromJson(json, Map::class.java)
             parsed.entries.joinToString(", ") { "${it.key}: ${it.value}" }
         } catch (e: Exception) {
             json

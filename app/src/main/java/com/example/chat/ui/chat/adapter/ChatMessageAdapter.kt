@@ -278,6 +278,24 @@ class ChatMessageAdapter(
                         holder.hideExpiredOverlay()
                     }
                 }
+                PAYLOAD_CONTENT_CHANGED -> {
+                    // 流式文本内容增量更新：仅重渲染 Markdown，不重载头像/布局
+                    if (holder is BotMessageViewHolder) {
+                        holder.updateContent(message)
+                    }
+                }
+                PAYLOAD_AUDIO_CHANGED -> {
+                    // 音频状态变化：仅更新播放控件
+                    if (holder is VoiceMessageViewHolder) {
+                        holder.updateAudioState(message)
+                    }
+                }
+                PAYLOAD_TTL_CHANGED -> {
+                    // MCP App TTL 变化
+                    if (holder is MCPAppMessageViewHolder) {
+                        holder.updateExpiredState(message, mcpManager)
+                    }
+                }
             }
         }
     }

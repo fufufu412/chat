@@ -60,11 +60,44 @@ class ChatDiffCallback : DiffUtil.ItemCallback<ChatUiMessage>() {
     override fun areContentsTheSame(oldItem: ChatUiMessage, newItem: ChatUiMessage): Boolean {
         return oldItem == newItem
     }
+
+    /**
+     * 增量 payload：当仅部分字段变化时返回具体 payload，避免全量 rebind。
+     * 未识别的变化组合返回 null，走全量 rebind。
+     */
+    override fun getChangePayload(oldItem: ChatUiMessage, newItem: ChatUiMessage): Any? {
+        // 只有 content 变化 → 流式增量更新（最高频场景）
+        if (oldItem.content != newItem.content &&
+            oldItem.copy(content = newItem.content) == newItem) {
+            return PAYLOAD_CONTENT_CHANGED
+        }
+        // 只有音频状态变化
+        if ((oldItem.isAudioLoading != newItem.isAudioLoading ||
+             oldItem.audioFilePath != newItem.audioFilePath ||
+             oldItem.audioDuration != newItem.audioDuration) &&
+            oldItem.copy(
+                isAudioLoading = newItem.isAudioLoading,
+                audioFilePath = newItem.audioFilePath,
+                audioDuration = newItem.audioDuration
+            ) == newItem) {
+            return PAYLOAD_AUDIO_CHANGED
+        }
+        // 只有 TTL 变化（兜底，已有独立处理路径）
+        if (oldItem.mcpAppTtlExpiresAt != newItem.mcpAppTtlExpiresAt &&
+            oldItem.copy(mcpAppTtlExpiresAt = newItem.mcpAppTtlExpiresAt) == newItem) {
+            return PAYLOAD_TTL_CHANGED
+        }
+        // 其他任何组合变化 → 走全量 rebind
+        return null
+    }
 }
 
 // Payload 常量（用于部分更新）
 const val PAYLOAD_CACHE_EXPIRED = "cache_expired"
 const val PAYLOAD_CACHE_REFRESHED = "cache_refreshed"
+const val PAYLOAD_CONTENT_CHANGED = "content_changed"    // 流式文本内容变化
+const val PAYLOAD_AUDIO_CHANGED = "audio_changed"        // 音频状态变化
+const val PAYLOAD_TTL_CHANGED = "ttl_changed"            // MCP App TTL 变化
 
 /**
  * 双击检测器

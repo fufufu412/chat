@@ -36,11 +36,11 @@ object MarkdownRenderer {
 
     private const val TAG = "MarkdownRenderer"
 
-    /** Spanned 缓存容量, 32 条足以覆盖单会话当前可见窗口 + 流式 token 增量 */
-    private const val CACHE_SIZE = 32
+    /** Spanned 缓存容量, 64 条覆盖流式增量 token + 历史消息回访 */
+    private const val CACHE_SIZE = 64
 
-    /** raw -> 已渲染 Spanned 的 LRU 缓存(按 content hash 索引) */
-    private val cache = LruCache<Int, Spanned>(CACHE_SIZE)
+    /** raw -> 已渲染 Spanned 的 LRU 缓存(按完整字符串索引，避免 hashCode 碰撞) */
+    private val cache = LruCache<String, Spanned>(CACHE_SIZE)
 
     /**
      * 获取全局复用的 Markwon 实例。使用 applicationContext 避免持有 Activity。
@@ -64,7 +64,7 @@ object MarkdownRenderer {
     fun setMarkdown(textView: TextView, raw: String) {
         try {
             val markwon = forContext(textView.context)
-            val cacheKey = raw.hashCode()
+            val cacheKey = raw
             val cached = cache.get(cacheKey)
             if (cached != null) {
                 // 必须走 setParsedMarkdown 而非 setText：TablePlugin.afterSetText()

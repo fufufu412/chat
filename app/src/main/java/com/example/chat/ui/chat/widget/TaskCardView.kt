@@ -150,6 +150,9 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startSuccessAnimation() {
+        // 启用硬件加速层，与 LiveIslandView 保持一致
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         val iconBounceX = ObjectAnimator.ofFloat(cardIcon, "scaleX", 0f, 1.3f, 1f).apply {
             duration = 400
             interpolator = OvershootInterpolator(3f)
@@ -161,11 +164,19 @@ class TaskCardView @JvmOverloads constructor(
 
         val set = AnimatorSet()
         set.playTogether(iconBounceX, iconBounceY)
+        set.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = set
         set.start()
     }
 
     private fun startErrorAnimation() {
+        // 启用硬件加速层，与 LiveIslandView 保持一致
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         val shake = ValueAnimator.ofFloat(0f, 8f, -8f, 6f, -6f, 4f, -4f, 2f, -2f, 0f).apply {
             duration = 400
             interpolator = AccelerateDecelerateInterpolator()
@@ -174,6 +185,11 @@ class TaskCardView @JvmOverloads constructor(
             }
         }
 
+        shake.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = shake
         shake.start()
     }
@@ -184,6 +200,8 @@ class TaskCardView @JvmOverloads constructor(
         currentAnimator?.cancel()
         currentAnimator = null
         translationX = 0f
+        // 安全释放硬件层（与 LiveIslandView 保持一致）
+        setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
     /**

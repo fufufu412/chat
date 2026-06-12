@@ -32,6 +32,14 @@ class BotMessageViewHolder(
     // 双击检测
     private val doubleClickDetector = DoubleClickDetector()
 
+    /**
+     * 流式增量更新：仅重渲染 Markdown 文本。
+     * 用于 PAYLOAD_CONTENT_CHANGED 场景，避免全量 rebind 时的头像重载、布局重算等开销。
+     */
+    fun updateContent(message: ChatUiMessage) {
+        MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
+    }
+
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         // 调试日志：检查 logMessageId
         Log.d("ChatMessageAdapter", "========== bind BotMessage ==========")
