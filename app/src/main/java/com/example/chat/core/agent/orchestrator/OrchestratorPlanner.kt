@@ -43,10 +43,7 @@ class OrchestratorPlanner @Inject constructor(
             role = input.role,
             maxSteps = config.globalMaxSteps,
             protocol = protocol,
-            locationInfo = input.locationInfo,
-            emotionContext = input.emotionContext,
-            behaviorDescription = input.behaviorDescription,
-            kgEnhancedContext = input.kgEnhancedContext
+            locationInfo = input.locationInfo
         )
 
         // 使用多轮对话格式构建 messages
@@ -128,10 +125,7 @@ class OrchestratorPlanner @Inject constructor(
             role = input.role,
             maxSteps = config.globalMaxSteps,
             protocol = protocol,
-            locationInfo = input.locationInfo,
-            emotionContext = input.emotionContext,
-            behaviorDescription = input.behaviorDescription,
-            kgEnhancedContext = input.kgEnhancedContext
+            locationInfo = input.locationInfo
         )
 
         // 使用多轮对话格式构建 messages

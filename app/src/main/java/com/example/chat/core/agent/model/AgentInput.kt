@@ -12,11 +12,7 @@ data class AgentInput(
     val imageFilePaths: List<String> = emptyList(),
     val attachedFilePaths: List<AttachedFileInfo> = emptyList(),
     val quotedImageBase64: String? = null,
-    val locationInfo: LocationInfo? = null,
-    // 预处理结果：情感/行为/KG 上下文
-    val emotionContext: String? = null,
-    val behaviorDescription: String? = null,
-    val kgEnhancedContext: String? = null
+    val locationInfo: LocationInfo? = null
 )
 
 data class AttachedFileInfo(

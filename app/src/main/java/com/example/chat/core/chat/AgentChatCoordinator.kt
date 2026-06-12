@@ -143,32 +143,22 @@ class AgentChatCoordinator @Inject constructor(
                 ?: return Result.failure(IllegalStateException("No active role"))
 
             // 6. 并行执行：预处理（情感分析 + KG）与 Agent 调用
-            //    预处理结果仅用于角色润色，Agent 无需等待即可开始生成回复
-            //    这样用户发送消息后 Agent 立即开始工作，不再等待 2-7s 的预处理
+            //    Agent 只负责"把事做对"，不涉及情感/KG/长期记忆。
+            //    预处理结果仅用于角色润色，Agent 无需等待即可开始生成回复。
+            val conversationContext = ConversationContext(
+                sessionId = sessionId,
+                messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
+                longTermSummary = "",
+                metadata = ContextMetadata()
+            )
+
             val (preprocessResult, rawResponse) = if (skipExtraProcessing) {
                 Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
                 val emptyPreprocess = MessagePreprocessor.PreprocessResult()
-                // 不需要预处理，直接获取上下文
-                val conversationContext = if (sessionId.isNotEmpty()) {
-                    ConversationContext(
-                        sessionId = sessionId,
-                        messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
-                        longTermSummary = "",
-                        metadata = ContextMetadata()
-                    )
-                } else {
-                    ConversationContext(
-                        sessionId = sessionId,
-                        messages = emptyList(),
-                        longTermSummary = "",
-                        metadata = ContextMetadata()
-                    )
-                }
                 val response = generateViaAgent(
                     text, conversationContext, role, imageFilePaths,
                     attachedFiles, quotedImageBase64, sessionId,
-                    toolExecutionCallback,
-                    preprocessResult = emptyPreprocess
+                    toolExecutionCallback
                 )
                 Pair(emptyPreprocess, response)
             } else {
@@ -182,24 +172,12 @@ class AgentChatCoordinator @Inject constructor(
                         }
                     }
 
-                    // Agent 不等待预处理结果，立即开始（使用空情感上下文，跳过润色）
-                    val conversationContext = ConversationContext(
-                        sessionId = sessionId,
-                        messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
-                        longTermSummary = "",
-                        metadata = ContextMetadata()
-                    )
-
+                    // Agent 不等待预处理结果，立即开始（真正的并行）
                     val agentDeferred = async {
                         generateViaAgent(
                             text, conversationContext, role, imageFilePaths,
                             attachedFiles, quotedImageBase64, sessionId,
-                            toolExecutionCallback,
-                            emotionContext = null,
-                            behaviorDescription = null,
-                            kgEnhancedContext = null,
-                            preprocessResult = null,
-                            performPersonalization = false  // 跳过润色，后续用预处理结果做润色
+                            toolExecutionCallback
                         )
                     }
 
@@ -250,10 +228,10 @@ class AgentChatCoordinator @Inject constructor(
 
     /**
      * 统一 Agent 路径
-     * 所有消息通过 OrchestratorAgent 处理
+     * 所有消息通过 OrchestratorAgent 处理。
      *
-     * @param performPersonalization 是否在 Agent 完成后执行角色润色。
-     *   并行模式下先跳过润色（拿到原始回复），润色由调用方在预处理完成后执行。
+     * Agent 只负责"把事做对"（生成原始回复），不涉及情感/行为/KG/长期记忆。
+     * 情感注入和角色润色由调用方在 processUserMessage() 中通过 RolePersonalizerResponse 处理。
      */
     private suspend fun generateViaAgent(
         userText: String,
@@ -263,12 +241,7 @@ class AgentChatCoordinator @Inject constructor(
         attachedFiles: List<AttachedFileInfo>,
         quotedImageBase64: String?,
         sessionId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
-        emotionContext: String? = null,
-        behaviorDescription: String? = null,
-        kgEnhancedContext: String? = null,
-        preprocessResult: MessagePreprocessor.PreprocessResult? = null,
-        performPersonalization: Boolean = true
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
     ): Response {
         val locationInfo = locationCache.getCachedLocation()
 
@@ -280,10 +253,7 @@ class AgentChatCoordinator @Inject constructor(
             imageFilePaths = imageFilePaths,
             attachedFilePaths = attachedFiles,
             quotedImageBase64 = quotedImageBase64,
-            locationInfo = locationInfo,
-            emotionContext = emotionContext,
-            behaviorDescription = behaviorDescription,
-            kgEnhancedContext = kgEnhancedContext
+            locationInfo = locationInfo
         )
 
         // 每次调用时实时构建 config，确保读到最新设置值
@@ -422,35 +392,9 @@ class AgentChatCoordinator @Inject constructor(
             )
         }
 
-        // 使用 AgentSummarizer 注入角色风格润色
-        // 并行模式下可能跳过润色，由调用方在预处理完成后执行
-        if (!performPersonalization) {
-            return Response.TextResponse(
-                text = rawAnswer,
-                metadata = metadata,
-                toolCalls = agentOutput.toolCalls.ifEmpty { null }
-            )
-        }
-
-        val finalText = rolePersonalizerResponse.summarize(
-            RolePersonalizerResponse.SummaryContext(
-                rawAnswer = rawAnswer,
-                role = role,
-                conversationContext = conversationContext,
-                locationInfo = locationInfo,
-                userEmotionState = preprocessResult?.userEmotionState,
-                botEmotionState = preprocessResult?.botEmotionState,
-                emotionHistory = preprocessResult?.emotionHistory,
-                botEmotionHistory = preprocessResult?.botEmotionHistory,
-                behaviorParams = preprocessResult?.behaviorParams,
-                crisisDetected = preprocessResult?.crisisDetected == true,
-                kgEnhancedContext = kgEnhancedContext,
-                messageId = botMessageId,
-                question = agentOutput.question  // 传递用户的原始问题
-            )
-        )
+        // 直接返回原始回复，情感注入和角色润色由调用方处理
         return Response.TextResponse(
-            text = finalText,
+            text = rawAnswer,
             metadata = metadata,
             toolCalls = agentOutput.toolCalls.ifEmpty { null }
         )
