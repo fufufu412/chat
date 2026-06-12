@@ -151,6 +151,9 @@ dependencies {
     // SwipeRefreshLayout
     implementation(libs.androidx.swiperefreshlayout)
 
+    // Transition (AutoTransition, TransitionManager)
+    implementation(libs.androidx.transition)
+
     // Gson
     implementation(libs.gson)
     // 无需外部模板引擎依赖

@@ -4,20 +4,19 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingHorizontal="8dp"
-    android:paddingVertical="4dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
 
-    <!-- 时间戳 -->
+    <!-- Time - subtle design -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:background="@drawable/bg_timestamp"
-        android:fontFamily="sans-serif-medium"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:textColor="#819387"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:fontFamily="sans-serif"
+        android:paddingHorizontal="10dp"
+        android:textColor="#B0B0B0"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -26,54 +25,44 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- 用户头像（右侧） -->
+    <!-- User Avatar - Right side -->
     <FrameLayout
         android:id="@+id/userAvatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginTop="4dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:layout_marginTop="2dp"
         android:background="@drawable/miku_avatar_modern"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <ImageView
             android:id="@+id/imageUserAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:layout_gravity="center"
             android:scaleType="centerCrop"
             android:src="@drawable/icon"
             tools:ignore="ContentDescription" />
     </FrameLayout>
 
-    <!-- 文件卡片（右对齐，位于头像左侧） -->
+    <!-- File Card - User Style -->
     <LinearLayout
         android:id="@+id/fileCard"
         android:layout_width="280dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp"
-        android:layout_marginTop="4dp"
+        android:layout_marginEnd="8dp"
         android:background="@drawable/bg_file_card_user"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="24dp"
+        android:padding="16dp"
         app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
-        app:layout_constraintHorizontal_bias="1"
         app:layout_constraintTop_toBottomOf="@id/textTime">
 
-        <!-- 文件类型图标 -->
-        <ImageView
-            android:id="@+id/imageFileIcon"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
-            android:src="@drawable/ic_file"
-            tools:ignore="ContentDescription" />
-
-        <!-- 文件信息 -->
+        <!-- File Info -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="20dp"
+            android:layout_marginEnd="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -81,22 +70,33 @@
                 android:id="@+id/textFileName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
+                android:ellipsize="middle"
                 android:fontFamily="sans-serif-medium"
+                android:gravity="end"
                 android:maxLines="1"
-                android:textColor="#4A4A4A"
-                android:textSize="16sp"
-                tools:text="report.pdf" />
+                android:textColor="#3D3D3D"
+                android:textSize="14sp"
+                tools:text="project_specs.docx" />
 
             <TextView
                 android:id="@+id/textFileInfo"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="#8A8A8A"
-                android:textSize="14sp"
-                tools:text="128 KB · PDF" />
+                android:layout_marginTop="2dp"
+                android:gravity="end"
+                android:textColor="#5A7060"
+                android:textSize="12sp"
+                tools:text="4.5 MB · DOCX" />
         </LinearLayout>
+
+        <!-- File Icon -->
+        <ImageView
+            android:id="@+id/imageFileIcon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_file"
+            app:tint="#5A7060"
+            tools:ignore="ContentDescription" />
 
     </LinearLayout>
 

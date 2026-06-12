@@ -1,16 +1,21 @@
 package com.example.chat.ui.splash
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import android.view.TextureView
-import android.widget.VideoView
+import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
@@ -45,9 +50,48 @@ class SplashActivity : AppCompatActivity() {
     private val hasNavigated = AtomicBoolean(false)
     private var permissionDialog: Dialog? = null
     private var mediaPlayer: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastPosition = 0L
+    private var isFadingOut = false
+    private var alphaAnimator: ValueAnimator? = null
+    private var splashTextureView: TextureView? = null
 
     companion object {
         private const val TAG = "SplashActivity"
+        private const val FADE_OUT_MS = 500L
+        private const val FADE_IN_MS = 300L
+        private const val CHECK_INTERVAL_MS = 60L
+        private const val LOOP_DETECT_THRESHOLD_MS = 500L
+        private const val FADE_OUT_START_OFFSET_MS = 600L
+    }
+
+    private val positionChecker = object : Runnable {
+        override fun run() {
+            val mp = mediaPlayer ?: return
+            val tv = splashTextureView ?: return
+            try {
+                if (!mp.isPlaying) { handler.postDelayed(this, CHECK_INTERVAL_MS); return }
+
+                val pos = mp.currentPosition.toLong()
+                val dur = mp.duration.toLong()
+                if (dur <= 0) { handler.postDelayed(this, CHECK_INTERVAL_MS); return }
+
+                // 接近结尾 → 淡出
+                if (!isFadingOut && pos >= dur - FADE_OUT_START_OFFSET_MS) {
+                    isFadingOut = true
+                    animateAlpha(tv, tv.alpha, 0f, FADE_OUT_MS)
+                }
+
+                // 位置大幅回落 → 循环发生，淡入
+                if (isFadingOut && lastPosition > dur / 2 && pos < LOOP_DETECT_THRESHOLD_MS) {
+                    isFadingOut = false
+                    animateAlpha(tv, tv.alpha, 1f, FADE_IN_MS)
+                }
+
+                lastPosition = pos
+            } catch (_: Exception) {}
+            handler.postDelayed(this, CHECK_INTERVAL_MS)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,9 +158,6 @@ class SplashActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 请求定位权限
-     */
     private fun requestLocationPermission() {
         ActivityCompat.requestPermissions(
             this,
@@ -128,16 +169,12 @@ class SplashActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * 权限请求结果回调
-     */
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // 处理结果并继续下一个权限请求
         permissionHandler.handlePermissionResultAndContinue(
             context = this,
             requestCode = requestCode,
@@ -145,18 +182,11 @@ class SplashActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * 从设置页返回时检查权限状态并继续
-     */
     override fun onResume() {
         super.onResume()
-        // 检查设置页权限结果并继续下一个权限请求
         permissionHandler.checkSettingsResultAndContinue(this)
     }
 
-    /**
-     * 安全导航，确保只导航一次
-     */
     private fun navigateIfNotYet() {
         if (hasNavigated.compareAndSet(false, true)) {
             navigateToRoleConfig()
@@ -165,6 +195,8 @@ class SplashActivity : AppCompatActivity() {
 
     private fun setupVideo() {
         val textureView = findViewById<TextureView>(R.id.splashVideo)
+        splashTextureView = textureView
+        textureView.alpha = 0f
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                 createAndPlayVideo(textureView, Surface(st))
@@ -183,6 +215,8 @@ class SplashActivity : AppCompatActivity() {
 
     private fun createAndPlayVideo(textureView: TextureView, surface: Surface) {
         releaseVideo()
+        lastPosition = 0L
+        isFadingOut = false
         try {
             mediaPlayer = MediaPlayer().apply {
                 val videoUri = Uri.parse("android.resource://${packageName}/${R.raw.loading}")
@@ -202,6 +236,8 @@ class SplashActivity : AppCompatActivity() {
                         }
                     }
                     mp.start()
+                    animateAlpha(textureView, 0f, 1f, FADE_IN_MS)
+                    handler.post(positionChecker)
                 }
                 prepareAsync()
             }
@@ -210,15 +246,34 @@ class SplashActivity : AppCompatActivity() {
         }
     }
 
+    private fun animateAlpha(view: TextureView, from: Float, to: Float, duration: Long) {
+        alphaAnimator?.cancel()
+        alphaAnimator = ValueAnimator.ofFloat(from, to).apply {
+            this.duration = duration
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { view.alpha = it.animatedValue as Float }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    alphaAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     private fun releaseVideo() {
-        try {
-            mediaPlayer?.let { mp ->
-                if (mp.isPlaying) mp.stop()
-                mp.reset()
-                mp.release()
-            }
-        } catch (_: Exception) {}
+        handler.removeCallbacks(positionChecker)
+        alphaAnimator?.cancel()
+        alphaAnimator = null
+        val player = mediaPlayer ?: return
         mediaPlayer = null
+        isFadingOut = false
+        lastPosition = 0L
+        try {
+            if (player.isPlaying) player.stop()
+            player.reset()
+            player.release()
+        } catch (_: Exception) {}
     }
 
     private fun navigateToRoleConfig() {
@@ -237,8 +292,7 @@ class SplashActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         dismissPermissionDialog()
-
-        // 取消当前权限请求会话，防止 Activity 销毁后 Deferred 永不完成
+        releaseVideo()
         permissionHandler.cancelCurrentSession()
         permissionHandler.cleanup()
     }
