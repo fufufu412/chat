@@ -28,7 +28,7 @@ class ToolExecutor @Inject constructor(
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
-        const val DEFAULT_TIMEOUT_MS = 30_000L
+        const val DEFAULT_TIMEOUT_MS = 60_000L
         private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "askUser", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
         private const val LONG_TIMEOUT_MS = 120_000L
         /** 设备写操作后等待 UI 稳定的延迟时间（保险延迟，AccessibilityTool 内部已有验证） */

@@ -41,7 +41,7 @@ class RolePersonalizerResponse @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
-        private const val SHORT_CONTENT_TIMEOUT_MS = 30_000L  // 短内容超时
+        private const val SHORT_CONTENT_TIMEOUT_MS = 60_000L  // 短内容超时
         private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
         private const val MAX_TOOL_ROUNDS = 3                 // 工具调用最大轮数
