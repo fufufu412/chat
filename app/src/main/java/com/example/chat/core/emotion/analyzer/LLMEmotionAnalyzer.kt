@@ -56,7 +56,9 @@ class LLMEmotionAnalyzer @Inject constructor(
                 temperature = 0.1f,
                 maxTokens = 800,
                 apiKey = config.apiKey.orEmpty(),
-                url = config.baseUrl
+                url = config.baseUrl,
+                // 关闭推理模型的深度思考，情感分析不需要 reasoning，可从 40s 降到 2-3s
+                extraParams = mapOf("thinking" to mapOf("type" to "disabled"))
             )
 
             val result = llmCaller.callWithCustomRequest(request, callerTag = "emotion_analyzer")

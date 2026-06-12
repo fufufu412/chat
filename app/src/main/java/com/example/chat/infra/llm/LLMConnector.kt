@@ -57,7 +57,9 @@ data class ChatCompletionRequest(
     val tools: List<ToolDefinition>? = null,
     val contextWindow: Int = 10,
     val apiKey: String,
-    val url: String
+    val url: String,
+    /** 额外请求参数，如 thinking={"type":"disabled"} 关闭推理模型的深度思考 */
+    val extraParams: Map<String, Any>? = null
 )
 
 /**

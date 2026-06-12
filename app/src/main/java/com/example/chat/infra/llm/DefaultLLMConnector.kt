@@ -71,7 +71,7 @@ class DefaultLLMConnector @Inject constructor(
                     }
                 }
 
-                val json = gson.toJson(request)
+                val json = buildRequestBody(request)
                 android.util.Log.d(TAG, "Request body size: ${json.length} chars")
                 val body = json.toRequestBody("application/json".toMediaTypeOrNull())
 
@@ -212,5 +212,29 @@ class DefaultLLMConnector @Inject constructor(
                 Result.failure(e)
             }
         }
+    }
+
+    /**
+     * 构建发往 API 的请求体 JSON
+     *
+     * 只包含 API 需要的字段，排除 apiKey/url 等内部字段。
+     * extraParams 中的键值对会直接合并到顶层（如 thinking={"type":"disabled"}）。
+     */
+    private fun buildRequestBody(request: ChatCompletionRequest): String {
+        val body = mutableMapOf<String, Any>(
+            "model" to request.model,
+            "messages" to request.messages,
+            "stream" to request.stream,
+            "temperature" to request.temperature,
+            "max_tokens" to request.maxTokens
+        )
+        request.tools?.takeIf { it.isNotEmpty() }?.let {
+            body["tools"] = it
+        }
+        // 合并额外参数（如 thinking）
+        request.extraParams?.forEach { (key, value) ->
+            body[key] = value
+        }
+        return gson.toJson(body)
     }
 }
