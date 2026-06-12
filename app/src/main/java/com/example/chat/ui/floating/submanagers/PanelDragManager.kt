@@ -6,6 +6,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import com.example.chat.R
+import com.example.chat.ui.floating.util.Constants
 
 /**
  * AI 面板拖动和焦点管理器
@@ -22,7 +23,6 @@ class PanelDragManager(
 ) {
     companion object {
         private const val TAG = "PanelDragManager"
-        private const val DRAG_THRESHOLD = 10
     }
 
     private var lastTouchX = 0f
@@ -47,7 +47,7 @@ class PanelDragManager(
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val deltaY = (event.rawY - dragStartY).toInt()
-                    if (kotlin.math.abs(deltaY) > DRAG_THRESHOLD) {
+                    if (kotlin.math.abs(deltaY) > Constants.DRAG_THRESHOLD_PX) {
                         isDragging = true
                     }
                     if (isDragging) {

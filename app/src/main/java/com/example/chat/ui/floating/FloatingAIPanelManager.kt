@@ -15,15 +15,15 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.model.AiStatus
 import com.example.chat.ui.floating.model.TimelineItem
 import com.example.chat.ui.floating.model.ToolCallStatus
-import com.example.chat.ui.floating.submanagers.PanelAnimations
+import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.ui.floating.submanagers.PanelDragManager
+import com.example.chat.ui.floating.util.AvatarLoader
+import com.example.chat.ui.floating.util.TempFileCleaner
 import com.example.chat.ui.floating.submanagers.PanelImagePickerManager
 import com.example.chat.ui.floating.submanagers.PanelMinimizedManager
 import com.example.chat.ui.floating.submanagers.PanelScreenShareManager
@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -70,7 +69,7 @@ import javax.inject.Singleton
  * - PanelImagePickerManager: 图片选择
  * - PanelScreenShareManager: 屏幕共享
  * - PanelMinimizedManager: 最小化视图
- * - PanelAnimations: 动画
+ * - FloatingChatAnimations: 动画
  */
 @Singleton
 class FloatingAIPanelManager @Inject constructor(
@@ -139,6 +138,9 @@ class FloatingAIPanelManager @Inject constructor(
         sessionId = "floating_${config.roleId}_${System.currentTimeMillis()}"
         slidingWindowMemory.forget(sessionId)
 
+        // 清理过期的临时文件
+        TempFileCleaner.cleanExpired(appContext)
+
         _uiState.value = FloatingChatUiState(ttsEnabled = preferencesStorage.ttsEnabled)
 
         setupLocalToolCenter()
@@ -148,7 +150,7 @@ class FloatingAIPanelManager @Inject constructor(
         initSubManagers()
 
         _uiState.update { it.copy(isVisible = true) }
-        PanelAnimations.animateEnter(floatingView!!)
+        floatingView?.let { FloatingChatAnimations.animateEnter(it) }
     }
 
     /**
@@ -265,33 +267,7 @@ class FloatingAIPanelManager @Inject constructor(
     private fun setupRoleInfo(view: View) {
         currentRole?.let { role ->
             view.findViewById<android.widget.TextView>(R.id.textName)?.text = role.name
-
-            val avatarView = view.findViewById<android.widget.ImageView>(R.id.imageAvatar)
-            loadAvatar(avatarView, role)
-        }
-    }
-
-    /**
-     * 加载头像
-     */
-    private fun loadAvatar(avatarView: android.widget.ImageView?, role: BotRole) {
-        if (!role.avatar.isNullOrBlank()) {
-            val avatarFile = File(appContext.filesDir, role.avatar)
-            if (avatarFile.exists()) {
-                avatarView?.load(avatarFile) {
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.default_avatar)
-                    error(R.drawable.default_avatar)
-                }
-            } else {
-                avatarView?.load(role.avatar) {
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.default_avatar)
-                    error(R.drawable.default_avatar)
-                }
-            }
-        } else {
-            avatarView?.setImageResource(R.drawable.default_avatar)
+            AvatarLoader.load(view.findViewById(R.id.imageAvatar), role, appContext)
         }
     }
 
@@ -580,8 +556,10 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun restore() {
         minimizedManager.hide()
-        floatingView?.visibility = View.VISIBLE
-        PanelAnimations.animateEnter(floatingView!!)
+        floatingView?.let {
+            it.visibility = View.VISIBLE
+            FloatingChatAnimations.animateEnter(it)
+        }
     }
 
     // ==================== 隐藏 ====================
@@ -599,8 +577,9 @@ class FloatingAIPanelManager @Inject constructor(
 
         minimizedManager.hide()
 
-        PanelAnimations.animateExit(floatingView!!) {
-            floatingView?.let { windowManager?.removeViewImmediate(it) }
+        val view = floatingView ?: return
+        FloatingChatAnimations.animateExit(view) {
+            windowManager?.removeViewImmediate(view)
             floatingView = null
             _uiState.update { it.copy(isVisible = false) }
 

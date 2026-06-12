@@ -11,7 +11,6 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -21,8 +20,6 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.model.AiStatus
@@ -31,6 +28,9 @@ import com.example.chat.ui.floating.model.ToolCallStatus
 import com.example.chat.ui.floating.adapter.TimelineAdapter
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.ui.floating.auth.DeviceControlAuthActivity
+import com.example.chat.ui.floating.util.AvatarLoader
+import com.example.chat.ui.floating.util.Constants
+import com.example.chat.ui.floating.util.TempFileCleaner
 import com.example.chat.core.chat.ChatCoordinator
 import com.example.chat.core.media.MediaManager
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -101,7 +101,8 @@ class FloatingChatManager @Inject constructor(
     private val _isVisible = MutableStateFlow(false)
     val isVisible: StateFlow<Boolean> = _isVisible.asStateFlow()
 
-    // 是否最小化
+    // 是否最小化（可能在动画回调中读写，需要 volatile 保证可见性）
+    @Volatile
     private var isMinimized = false
 
     // 窗口焦点监听器
@@ -159,6 +160,9 @@ class FloatingChatManager @Inject constructor(
         // 创建临时 sessionId
         sessionId = "floating_${config.roleId}_${System.currentTimeMillis()}"
 
+        // 清理过期的临时文件
+        TempFileCleaner.cleanExpired(appContext)
+
         // 清空之前的对话历史
         slidingWindowMemory.forget(sessionId)
 
@@ -183,7 +187,7 @@ class FloatingChatManager @Inject constructor(
         // 获取屏幕尺寸，悬浮窗高度固定为屏幕的50%
         val displayMetrics = appContext.resources.displayMetrics
         val screenHeight = displayMetrics.heightPixels
-        val floatingHeight = (screenHeight * 0.5f).toInt()
+        val floatingHeight = (screenHeight * Constants.DEFAULT_HEIGHT_RATIO).toInt()
 
         val horizontalMargin = (displayMetrics.widthPixels * 0.025f).toInt()
 
@@ -205,7 +209,7 @@ class FloatingChatManager @Inject constructor(
             // 悬浮窗靠左显示，左右留出等宽间距（最大宽度95%屏幕，左右各2.5%）
             gravity = Gravity.TOP or Gravity.START
             x = horizontalMargin
-            y = 48 // 顶部留出状态栏空间
+            y = (Constants.STATUS_BAR_OFFSET_DP * displayMetrics.density).toInt()
         }
 
         floatingView = createFloatingView(context, floatingHeight)
@@ -229,7 +233,7 @@ class FloatingChatManager @Inject constructor(
         _isVisible.value = true
 
         // 入场动画
-        FloatingChatAnimations.animateEnter(floatingView!!)
+        floatingView?.let { FloatingChatAnimations.animateEnter(it) }
     }
 
     /**
@@ -265,9 +269,10 @@ class FloatingChatManager @Inject constructor(
         floatingView?.let { sidebarManager?.init(it, _uiState) }
 
         // 最小化视图管理器
+        val wm = windowManager ?: return
         minimizedViewManager = MinimizedViewManager(
             context = appContext,
-            windowManager = windowManager!!,
+            windowManager = wm,
             onRestore = { restore() }
         )
 
@@ -336,8 +341,9 @@ class FloatingChatManager @Inject constructor(
             isMinimized = false
         }
 
-        FloatingChatAnimations.animateExit(floatingView!!) {
-            windowManager?.removeViewImmediate(floatingView)
+        val view = floatingView ?: return
+        FloatingChatAnimations.animateExit(view) {
+            windowManager?.removeViewImmediate(view)
             floatingView = null
             _isVisible.value = false
 
@@ -396,8 +402,10 @@ class FloatingChatManager @Inject constructor(
         minimizedViewManager?.hide()
 
         // 显示主悬浮窗
-        floatingView?.visibility = View.VISIBLE
-        FloatingChatAnimations.animateEnter(floatingView!!)
+        floatingView?.let {
+            it.visibility = View.VISIBLE
+            FloatingChatAnimations.animateEnter(it)
+        }
 
         isMinimized = false
     }
@@ -412,27 +420,7 @@ class FloatingChatManager @Inject constructor(
         // 设置角色信息
         currentRole?.let { role ->
             view.findViewById<TextView>(R.id.textRoleName)?.text = role.name
-
-            // 加载头像
-            val avatarView = view.findViewById<ImageView>(R.id.imageAvatar)
-            if (!role.avatar.isNullOrBlank()) {
-                val avatarFile = File(appContext.filesDir, role.avatar)
-                if (avatarFile.exists()) {
-                    avatarView?.load(avatarFile) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                } else {
-                    avatarView?.load(role.avatar) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                }
-            } else {
-                avatarView?.setImageResource(R.drawable.default_avatar)
-            }
+            AvatarLoader.load(view.findViewById(R.id.imageAvatar), role, appContext)
         }
 
         // 输入框
@@ -554,7 +542,7 @@ class FloatingChatManager @Inject constructor(
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val deltaY = (event.rawY - dragStartY).toInt()
-                    if (Math.abs(deltaY) > 10) {
+                    if (Math.abs(deltaY) > Constants.DRAG_THRESHOLD_PX) {
                         isDragging = true
                     }
                     if (isDragging) {
@@ -591,10 +579,10 @@ class FloatingChatManager @Inject constructor(
         val density = appContext.resources.displayMetrics.density
         val screenWidth = appContext.resources.displayMetrics.widthPixels
         val screenHeight = appContext.resources.displayMetrics.heightPixels
-        val minWidth = (200 * density).toInt()
-        val maxWidth = (screenWidth * 0.95f).toInt()
-        val minHeight = (250 * density).toInt()
-        val maxHeight = (screenHeight * 0.85f).toInt()
+        val minWidth = (Constants.MIN_WIDTH_DP * density).toInt()
+        val maxWidth = (screenWidth * Constants.MAX_WIDTH_RATIO).toInt()
+        val minHeight = (Constants.MIN_HEIGHT_DP * density).toInt()
+        val maxHeight = (screenHeight * Constants.MAX_HEIGHT_RATIO).toInt()
         var lastX = 0f
         var lastY = 0f
         // 记录实际像素宽度，避免 MATCH_PARENT(-1) 导致首次缩放跳变

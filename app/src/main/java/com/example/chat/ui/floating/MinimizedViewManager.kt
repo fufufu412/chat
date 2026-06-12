@@ -7,13 +7,11 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
+import com.example.chat.ui.floating.util.AvatarLoader
+import com.example.chat.ui.floating.util.Constants
 import com.example.chat.core.role.BotRole
-import java.io.File
 
 /**
  * 最小化视图管理器
@@ -52,27 +50,7 @@ class MinimizedViewManager(
         minimizedView = inflater.inflate(R.layout.floating_chat_minimized, null)
 
         // 加载角色头像
-        role?.let { r ->
-            val avatarView = minimizedView?.findViewById<ImageView>(R.id.imageAvatar)
-            if (!r.avatar.isNullOrBlank()) {
-                val avatarFile = File(context.filesDir, r.avatar)
-                if (avatarFile.exists()) {
-                    avatarView?.load(avatarFile) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                } else {
-                    avatarView?.load(r.avatar) {
-                        transformations(CircleCropTransformation())
-                        placeholder(R.drawable.default_avatar)
-                        error(R.drawable.default_avatar)
-                    }
-                }
-            } else {
-                avatarView?.setImageResource(R.drawable.default_avatar)
-            }
-        }
+        AvatarLoader.load(minimizedView?.findViewById(R.id.imageAvatar), role, context)
 
         // 设置触摸监听 - 点击恢复，拖动移动
         minimizedView?.setOnTouchListener { v, event ->
@@ -95,14 +73,15 @@ class MinimizedViewManager(
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             // 使用缓存的位置，如果没有缓存则使用默认位置
-            x = cachedMinimizedX ?: (screenWidth - 80)
-            y = cachedMinimizedY ?: (screenHeight / 2 - 32)
+            val density = context.resources.displayMetrics.density
+            x = cachedMinimizedX ?: (screenWidth - (Constants.MINIMIZED_DEFAULT_RIGHT_MARGIN_DP * density).toInt())
+            y = cachedMinimizedY ?: (screenHeight / 2 - (Constants.MINIMIZED_DEFAULT_VERTICAL_OFFSET_DP * density).toInt())
         }
 
         windowManager.addView(minimizedView, minimizedLayoutParams)
 
         // 入场动画
-        FloatingChatAnimations.animateMinimizedEnter(minimizedView!!)
+        minimizedView?.let { FloatingChatAnimations.animateMinimizedEnter(it) }
     }
 
     /**
@@ -120,8 +99,9 @@ class MinimizedViewManager(
             Log.d(TAG, "保存最小化位置: x=${params.x}, y=${params.y}")
         }
 
-        FloatingChatAnimations.animateMinimizedExit(minimizedView!!) {
-            windowManager.removeViewImmediate(minimizedView)
+        val view = minimizedView ?: return
+        FloatingChatAnimations.animateMinimizedExit(view) {
+            windowManager.removeViewImmediate(view)
             minimizedView = null
         }
     }
@@ -160,7 +140,7 @@ class MinimizedViewManager(
                 }
 
                 // 如果移动距离很小，视为点击，恢复悬浮窗
-                if (deltaX < 15 && deltaY < 15) {
+                if (deltaX < Constants.TAP_THRESHOLD_PX && deltaY < Constants.TAP_THRESHOLD_PX) {
                     Log.d(TAG, "点击头像，恢复悬浮窗")
                     onRestore()
                 }

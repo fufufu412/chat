@@ -40,7 +40,8 @@ class VoiceInputManager(
         private const val TAG = "VoiceInputManager"
     }
 
-    // 录音状态
+    // 录音状态（可能在协程中读写，需要 volatile 保证可见性）
+    @Volatile
     private var isRecording = false
 
     // 语音输入模式
@@ -155,7 +156,7 @@ class VoiceInputManager(
         }
 
         // 启动录音动画
-        FloatingChatAnimations.startRecordingAnimation(getFloatingView()!!)
+        getFloatingView()?.let { FloatingChatAnimations.startRecordingAnimation(it) }
 
         scope.launch {
             val result = mediaManager.startRecording()
@@ -163,7 +164,7 @@ class VoiceInputManager(
                 Log.e(TAG, "录音启动失败", result.exceptionOrNull())
                 _state.update { it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败") }
                 isRecording = false
-                FloatingChatAnimations.stopRecordingAnimation(getFloatingView()!!)
+                getFloatingView()?.let { FloatingChatAnimations.stopRecordingAnimation(it) }
                 withContext(Dispatchers.Main) {
                     getFloatingView()?.let { view ->
                         view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE

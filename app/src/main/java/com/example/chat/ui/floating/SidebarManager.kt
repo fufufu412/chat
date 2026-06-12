@@ -14,6 +14,7 @@ import com.example.chat.ui.floating.adapter.SidebarAdapter
 import com.example.chat.ui.floating.adapter.SidebarSummaryItem
 import com.example.chat.ui.floating.adapter.TimelineAdapter
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
+import com.example.chat.ui.floating.util.Constants
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -86,18 +87,18 @@ class SidebarManager(
      * 切换侧边栏
      */
     fun toggleSidebar(view: View, open: Boolean) {
-        val sidebarContainer = view.findViewById<LinearLayout>(R.id.sidebarContainer)
-        val mainContentArea = view.findViewById<LinearLayout>(R.id.mainContentArea)
+        val sidebarContainer = view.findViewById<LinearLayout>(R.id.sidebarContainer) ?: return
+        val mainContentArea = view.findViewById<LinearLayout>(R.id.mainContentArea) ?: return
 
         if (open == isSidebarOpen) return
 
         isSidebarOpen = open
 
         // 使用 FloatingChatAnimations 的动画方法
-        val sidebarWidth = 140 * view.resources.displayMetrics.density
+        val sidebarWidth = Constants.SIDEBAR_WIDTH_DP * view.resources.displayMetrics.density
         FloatingChatAnimations.animateSidebar(
-            sidebarContainer = sidebarContainer!!,
-            mainContentArea = mainContentArea!!,
+            sidebarContainer = sidebarContainer,
+            mainContentArea = mainContentArea,
             sidebarWidth = sidebarWidth,
             open = open
         ) {
@@ -117,8 +118,9 @@ class SidebarManager(
         items.forEachIndexed { index, item ->
             if (item is TimelineItem.UserMessage) {
                 messagePositionMap[item.id] = index
-                // 生成摘要（取前20个字符）
-                val summary = item.content.take(20) + if (item.content.length > 20) "..." else ""
+                // 生成摘要
+                val maxLen = Constants.SIDEBAR_SUMMARY_MAX_LENGTH
+                val summary = item.content.take(maxLen) + if (item.content.length > maxLen) "..." else ""
                 sidebarItems.add(
                     SidebarSummaryItem(
                         id = "sidebar_${item.id}",
