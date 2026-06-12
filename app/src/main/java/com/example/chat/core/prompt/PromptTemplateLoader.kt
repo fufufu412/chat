@@ -265,6 +265,7 @@ data class PromptTemplateDto(
     fun toPromptTemplate(): PromptTemplate? {
         // 验证必要字段（category 可能为 null）
         if (id.isBlank() || category.isNullOrBlank()) {
+            android.util.Log.w("PromptTemplateLoader", "DIAG: toPromptTemplate rejected - id='$id', category='$category'")
             return null
         }
 
@@ -275,6 +276,7 @@ data class PromptTemplateDto(
             PromptCategory.valueOf(categoryValue.uppercase())
         } catch (e: IllegalArgumentException) {
             // category 值不在枚举范围内
+            android.util.Log.w("PromptTemplateLoader", "DIAG: toPromptTemplate rejected - unknown category '$categoryValue'")
             null
         }
 
@@ -282,16 +284,21 @@ data class PromptTemplateDto(
             return null
         }
 
-        return PromptTemplate(
-            id = id,
-            name = name,
-            description = description,
-            category = resolvedCategory,
-            version = version,
-            template = template,
-            variables = variables.map { it.toPromptVariable() },
-            metadata = metadata?.toPromptMetadata() ?: PromptMetadata()
-        )
+        return try {
+            PromptTemplate(
+                id = id,
+                name = name,
+                description = description,
+                category = resolvedCategory,
+                version = version,
+                template = template,
+                variables = variables.map { it.toPromptVariable() },
+                metadata = metadata?.toPromptMetadata() ?: PromptMetadata()
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("PromptTemplateLoader", "DIAG: toPromptTemplate failed at PromptTemplate construction: ${e.message}", e)
+            null
+        }
     }
 }
 

@@ -32,6 +32,94 @@ class LLMEmotionAnalyzer @Inject constructor(
 ) {
     companion object {
         private const val TAG = "LLMEmotionAnalyzer"
+
+        /**
+         * 内置的 v2.0 情感分析 prompt 模板
+         *
+         * 当 PromptRuntime 加载的 emotion_analysis 模板不可用时使用此兜底版本。
+         * 包含历史情感对比、混合情感识别、详细情感类型分类。
+         */
+        private val BUILTIN_EMOTION_PROMPT_V2 = """
+你是一个情感分析专家。请结合对话上下文和用户历史情感，分析用户最新一条消息的真实情感。
+
+## 分析步骤
+
+1. **字面理解**：先理解消息的字面含义
+2. **语境推断**：结合上下文判断真实意图（如反讽、隐含情绪、礼貌性回复等）
+3. **历史对比**：对比用户历史情感，判断情感走向（升温/降温/波动/延续）
+4. **混合识别**：判断是否同时存在多种情感
+5. **强度评估**：根据表达力度和上下文评估情感强度
+
+## 关键原则
+
+- **不要仅看字面意思**：单独一条消息可能看起来平淡，但结合上下文可能隐含不满、失望、期待等情绪
+- **默认不是中性**：用户主动发送消息本身就是一种表达，除非确实毫无情绪倾向，否则不应归类为 NEUTRAL
+- **反讽/讽刺很常见**：表面上正面的话在负面语境下可能是讽刺，如"你可真行"在批评语境下是 SARCASM
+- **短消息也可能有情绪**："哦""嗯""算了""随便"等短消息在特定语境下往往有明确情绪
+
+## 情感类型（选择最匹配的一个作为主导情感）
+
+### 正面情感
+- JOY(开心): 快乐、愉悦、高兴
+- EXCITEMENT(兴奋): 激动、热血沸腾
+- CONTENTMENT(满足): 满意、安心
+- AFFECTION(喜欢): 温暖、喜欢、爱慕
+- LOVE(爱): 深情、依恋、深爱
+- GRATITUDE(感激): 感谢、感恩
+- HOPE(希望): 期待、乐观
+- PRIDE(自豪): 骄傲、有成就感
+- SERENITY(平静): 宁静、放松
+- AMUSEMENT(有趣): 好玩、逗乐
+
+### 悲伤类
+- SADNESS(伤心): 悲伤、难过
+- GRIEF(悲痛): 伤心欲绝、哀伤
+- LONELINESS(孤独): 寂寞、无人陪伴
+- DISAPPOINTMENT(失望): 期望落空、沮丧
+- MELANCHOLY(忧郁): 淡淡的忧伤
+
+### 愤怒类
+- ANGER(愤怒): 生气、恼火
+- FRUSTRATION(挫败): 受挫、无奈
+- ANNOYANCE(烦恼): 不耐烦、小不满
+- RESENTMENT(怨恨): 厌恶、气愤
+
+### 恐惧/焦虑类
+- FEAR(恐惧): 害怕、威胁感
+- ANXIETY(焦虑): 紧张不安、担心
+- WORRY(忧虑): 担心、操心
+- INSECURITY(不安): 忐忑、慌张
+- OVERWHELMED(无力): 压力过大、崩溃边缘
+
+### 其他负面
+- DISGUST(厌恶): 反感、嫌弃
+- ENVY(嫉妒): 羡慕、眼红
+- SHAME(羞耻): 惭愧、丢脸
+- GUILT(内疚): 愧疚、自责
+- EMBARRASSMENT(尴尬): 不好意思、窘迫
+- EXHAUSTION(疲惫): 累、精疲力竭
+
+### 中性/复杂
+- SURPRISE(惊讶): 意外、震惊
+- CONFUSION(困惑): 迷茫、不解
+- CURIOSITY(好奇): 想了解、感兴趣
+- NEUTRAL(中性): 确实无明显情绪
+
+### 特殊
+- IRONY(反讽): 说反话
+- SARCASM(讽刺): 嘲笑
+
+## 返回格式
+
+请直接返回JSON，不要有其他内容：
+{"emotion":"主导情感类型英文大写","intensity":0.0-1.0,"secondary_emotions":{"情感类型":强度},"cause":"情感原因简述或null","confidence":0.0-1.0}
+
+- emotion: 最强烈的主导情感
+- intensity: 主导情感强度，0.0=无，1.0=极强
+- secondary_emotions: 次要情感及其强度（可为空对象）
+- cause: 情感原因的简短描述，无法判断时为null
+- confidence: 分析置信度，0.0=非常不确定，1.0=非常确定
+        """.trimIndent()
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -77,15 +165,20 @@ class LLMEmotionAnalyzer @Inject constructor(
     }
 
     private suspend fun buildSystemPrompt(): String {
-        promptRuntime.ensureInitialized()
-        Log.w(TAG, "DIAG: buildSystemPrompt entered, initialized=${promptRuntime.isInitialized()}, hasTemplate=${promptRuntime.hasTemplate(PromptRuntime.EMOTION_ANALYSIS)}, stats=${promptRuntime.getStats()}")
-        val result = promptRuntime.render(PromptRuntime.EMOTION_ANALYSIS, emptyMap())
-        Log.w(TAG, "DIAG: render result success=${result.success}, resultLen=${result.result.length}, errors=${result.errors}")
-        return if (result.success) {
-            result.result
-        } else {
-            Log.w(TAG, "prompt render failed: ${result.errors}")
-            buildFallbackSystemPrompt()
+        // 优先使用 PromptRuntime 加载的 emotion_analysis 模板（如果已加载）
+        // 失败时使用内置 v2.0 prompt 兜底，不再依赖 assets 模板加载
+        return try {
+            promptRuntime.ensureInitialized()
+            val result = promptRuntime.render(PromptRuntime.EMOTION_ANALYSIS, emptyMap())
+            if (result.success) {
+                result.result
+            } else {
+                Log.w(TAG, "prompt render failed: ${result.errors}, using built-in v2.0 prompt")
+                BUILTIN_EMOTION_PROMPT_V2
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "prompt render exception: ${e.message}, using built-in v2.0 prompt")
+            BUILTIN_EMOTION_PROMPT_V2
         }
     }
 
@@ -96,30 +189,6 @@ class LLMEmotionAnalyzer @Inject constructor(
             appendLine()
         }
         appendLine("【需要分析情感的最新消息】：$text")
-    }
-
-    private fun buildFallbackSystemPrompt(): String {
-        return """
-你是一个情感分析专家。请结合对话上下文分析用户最新消息的真实情感，只返回 JSON，不要输出解释。
-
-关键原则：
-- 不要仅看字面意思，结合上下文判断真实情感
-- 默认不是中性：用户主动发消息本身就有表达，除非确实毫无情绪倾向
-- 反讽/讽刺很常见：表面上正面的话在负面语境下可能是讽刺
-- 短消息也可能有情绪："算了""随便""哦"等在特定语境下有明确情绪
-
-可选情感类型（英文大写）：
-正面：JOY, EXCITEMENT, CONTENTMENT, AFFECTION, LOVE, GRATITUDE, HOPE, PRIDE, SERENITY, AMUSEMENT
-悲伤：SADNESS, GRIEF, LONELINESS, DISAPPOINTMENT, MELANCHOLY
-愤怒：ANGER, FRUSTRATION, ANNOYANCE, RESENTMENT
-恐惧/焦虑：FEAR, ANXIETY, WORRY, INSECURITY, OVERWHELMED
-其他负面：DISGUST, ENVY, SHAME, GUILT, EMBARRASSMENT, EXHAUSTION
-中性/复杂：SURPRISE, CONFUSION, CURIOSITY, NEUTRAL
-特殊：IRONY, SARCASM
-
-返回格式：{"emotion":"NEUTRAL","intensity":0.0,"secondary_emotions":{},"cause":null,"confidence":0.0}
-intensity 范围 0.0-1.0，confidence 范围 0.0-1.0。
-        """.trimIndent()
     }
 
     private fun parseResponse(content: String): EmotionResult {
