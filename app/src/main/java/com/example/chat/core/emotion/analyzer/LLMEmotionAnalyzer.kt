@@ -78,8 +78,9 @@ class LLMEmotionAnalyzer @Inject constructor(
 
     private suspend fun buildSystemPrompt(): String {
         promptRuntime.ensureInitialized()
-        Log.d(TAG, "buildSystemPrompt: initialized=${promptRuntime.isInitialized()}, hasTemplate=${promptRuntime.hasTemplate(PromptRuntime.EMOTION_ANALYSIS)}, stats=${promptRuntime.getStats()}")
+        Log.w(TAG, "DIAG: buildSystemPrompt entered, initialized=${promptRuntime.isInitialized()}, hasTemplate=${promptRuntime.hasTemplate(PromptRuntime.EMOTION_ANALYSIS)}, stats=${promptRuntime.getStats()}")
         val result = promptRuntime.render(PromptRuntime.EMOTION_ANALYSIS, emptyMap())
+        Log.w(TAG, "DIAG: render result success=${result.success}, resultLen=${result.result.length}, errors=${result.errors}")
         return if (result.success) {
             result.result
         } else {
