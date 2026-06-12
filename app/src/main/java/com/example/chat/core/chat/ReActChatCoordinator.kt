@@ -15,7 +15,6 @@ import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.memory.ToolContextManager
 import com.example.chat.core.memory.model.ToolExecutionRecord
-import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.Response
@@ -29,10 +28,14 @@ import com.example.chat.infra.logging.ChatLogger
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
-import com.google.gson.Gson
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import androidx.core.net.toUri
+import com.example.chat.core.message.MessageContextBuilder
+import com.google.gson.Gson
 
 /**
  * 聊天协调器
@@ -88,7 +91,7 @@ class ReActChatCoordinator @Inject constructor(
             // 2. 提取图片文件路径（不再转换为 Base64，由 VisionTool 按需分析）
             val imageFilePaths = mutableListOf<String>()
             imageUris.forEach { imageUri ->
-                val path = android.net.Uri.parse(imageUri).path
+                val path = imageUri.toUri().path
                 if (!path.isNullOrBlank()) {
                     imageFilePaths.add(path)
                     Log.d(TAG, "Image file path extracted: $path")
@@ -135,21 +138,18 @@ class ReActChatCoordinator @Inject constructor(
                 slidingWindowMemory.remember(userMessage)
             }
 
-            // 5. 预处理（情感分析、KG 存储，替代意图识别）
-            val preprocessResult = if (skipExtraProcessing) {
-                Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
-                MessagePreprocessor.PreprocessResult()
-            } else {
-                preprocessor.preprocess(sessionId, userMessage)
-            }
-
-            // 6. 获取角色
+            // 5. 获取角色（轻量本地操作，提前获取）
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
 
-            // 7. 获取对话上下文
-            val conversationContext = preprocessResult.enhancedContext
-                ?: if (sessionId.isNotEmpty()) {
+            // 6. 并行执行：预处理（情感分析 + KG）与 Agent 调用
+            //    预处理结果仅用于角色润色，Agent 无需等待即可开始生成回复
+            //    这样用户发送消息后 Agent 立即开始工作，不再等待 2-7s 的预处理
+            val (preprocessResult, rawResponse) = if (skipExtraProcessing) {
+                Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
+                val emptyPreprocess = MessagePreprocessor.PreprocessResult()
+                // 不需要预处理，直接获取上下文
+                val conversationContext = if (sessionId.isNotEmpty()) {
                     ConversationContext(
                         sessionId = sessionId,
                         messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
@@ -164,33 +164,84 @@ class ReActChatCoordinator @Inject constructor(
                         metadata = ContextMetadata()
                     )
                 }
+                val response = generateViaAgent(
+                    text, conversationContext, role, imageFilePaths,
+                    attachedFiles, quotedImageBase64, sessionId,
+                    toolExecutionCallback,
+                    preprocessResult = emptyPreprocess
+                )
+                Pair(emptyPreprocess, response)
+            } else {
+                coroutineScope {
+                    val preprocessDeferred = async {
+                        try {
+                            preprocessor.preprocess(sessionId, userMessage)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Preprocessing failed, using empty result", e)
+                            MessagePreprocessor.PreprocessResult()
+                        }
+                    }
 
-            // 8. 构建情感/行为上下文描述（增强版，包含强度描述和情感倾向）
-            val emotionContext = preprocessResult.userEmotionState?.let { emotion ->
-                buildString {
-                    append("情感: ${emotion.getEmotionLabel()}, 强度: ${emotion.getIntensityDescription()}(${emotion.intensity})")
-                    if (emotion.needsEmotionalResponse()) {
-                        append(", 需要情感回应")
+                    // Agent 不等待预处理结果，立即开始（使用空情感上下文，跳过润色）
+                    val conversationContext = ConversationContext(
+                        sessionId = sessionId,
+                        messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
+                        longTermSummary = "",
+                        metadata = ContextMetadata()
+                    )
+
+                    val agentDeferred = async {
+                        generateViaAgent(
+                            text, conversationContext, role, imageFilePaths,
+                            attachedFiles, quotedImageBase64, sessionId,
+                            toolExecutionCallback,
+                            emotionContext = null,
+                            behaviorDescription = null,
+                            kgEnhancedContext = null,
+                            preprocessResult = null,
+                            performPersonalization = false  // 跳过润色，后续用预处理结果做润色
+                        )
                     }
-                    if (emotion.isNegative()) {
-                        append(", 用户当前情绪偏负面，回复时请注意共情")
-                    }
+
+                    // 等待两者都完成（Agent 通常先完成，预处理后补结果给角色润色）
+                    Pair(preprocessDeferred.await(), agentDeferred.await())
                 }
             }
-            val behaviorDescription = preprocessResult.behaviorParams?.behaviorDescription
 
-            // 9. 统一走 Agent 路径
-            Log.d(TAG, "Agent path: unified")
-            val response = generateViaAgent(
-                text, conversationContext, role, imageFilePaths,
-                attachedFiles,
-                quotedImageBase64, sessionId, toolExecutionCallback,
-                emotionContext, behaviorDescription,
-                preprocessResult.enhancedContext?.longTermSummary,
-                preprocessResult
-            )
+            // 7. 角色润色：用预处理结果增强润色（Agent 已完成，原始回复在 rawResponse 中）
+            val agentResponse = if (rawResponse is Response.TextResponse && rawResponse.text.isNotBlank()) {
+                val locationInfo = locationCache.getCachedLocation()
 
-            Result.success(response)
+                val kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary
+
+                val finalText = rolePersonalizerResponse.summarize(
+                    RolePersonalizerResponse.SummaryContext(
+                        rawAnswer = rawResponse.text,
+                        role = role,
+                        conversationContext = ConversationContext(
+                            sessionId = sessionId,
+                            messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
+                            longTermSummary = preprocessResult.enhancedContext?.longTermSummary ?: "",
+                            metadata = ContextMetadata()
+                        ),
+                        locationInfo = locationInfo,
+                        userEmotionState = preprocessResult.userEmotionState,
+                        botEmotionState = preprocessResult.botEmotionState,
+                        emotionHistory = preprocessResult.emotionHistory,
+                        botEmotionHistory = preprocessResult.botEmotionHistory,
+                        behaviorParams = preprocessResult.behaviorParams,
+                        crisisDetected = preprocessResult.crisisDetected,
+                        kgEnhancedContext = kgEnhancedContext,
+                        messageId = rawResponse.metadata.logMessageId,
+                        question = text
+                    )
+                )
+                rawResponse.copy(text = finalText)
+            } else {
+                rawResponse
+            }
+
+            Result.success(agentResponse)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process user message", e)
             Result.failure(e)
@@ -200,6 +251,9 @@ class ReActChatCoordinator @Inject constructor(
     /**
      * 统一 Agent 路径
      * 所有消息通过 OrchestratorAgent 处理
+     *
+     * @param performPersonalization 是否在 Agent 完成后执行角色润色。
+     *   并行模式下先跳过润色（拿到原始回复），润色由调用方在预处理完成后执行。
      */
     private suspend fun generateViaAgent(
         userText: String,
@@ -213,7 +267,8 @@ class ReActChatCoordinator @Inject constructor(
         emotionContext: String? = null,
         behaviorDescription: String? = null,
         kgEnhancedContext: String? = null,
-        preprocessResult: MessagePreprocessor.PreprocessResult? = null
+        preprocessResult: MessagePreprocessor.PreprocessResult? = null,
+        performPersonalization: Boolean = true
     ): Response {
         val locationInfo = locationCache.getCachedLocation()
 
@@ -264,7 +319,7 @@ class ReActChatCoordinator @Inject constructor(
                         }
 
                         // 文件创建完成后即时通知 UI
-                        if (toolName == "createFile" && result.isNotBlank() && !isError) {
+                        if (toolName == "createFile" && result.isNotBlank()) {
                             try {
                                 val json = org.json.JSONObject(result)
                                 original.onFileCreated(
@@ -368,6 +423,15 @@ class ReActChatCoordinator @Inject constructor(
         }
 
         // 使用 AgentSummarizer 注入角色风格润色
+        // 并行模式下可能跳过润色，由调用方在预处理完成后执行
+        if (!performPersonalization) {
+            return Response.TextResponse(
+                text = rawAnswer,
+                metadata = metadata,
+                toolCalls = agentOutput.toolCalls.ifEmpty { null }
+            )
+        }
+
         val finalText = rolePersonalizerResponse.summarize(
             RolePersonalizerResponse.SummaryContext(
                 rawAnswer = rawAnswer,
@@ -491,8 +555,7 @@ class ReActChatCoordinator @Inject constructor(
     }
 
     private fun buildStepSummary(step: com.example.chat.core.agent.model.action.ReActStep): String {
-        val action = step.action
-        return when (action) {
+        return when (val action = step.action) {
             is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.skillId ?: "auto"}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.SpawnParallel -> "Step${step.index}: parallel(${action.agents.size}) → ${step.observation?.take(100) ?: "无结果"}"
             is AgentAction.ToolCall -> "Step${step.index}: ${action.tool} → ${step.observation?.take(100) ?: "无结果"}"
