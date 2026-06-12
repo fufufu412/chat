@@ -32,18 +32,29 @@ class TypingMessageViewHolder(
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
-        private const val FADE_OUT_MS = 500L
-        private const val FADE_IN_MS = 300L
-        private const val FADE_OUT_START_OFFSET_MS = 600L
+        /** 淡出持续时间 */
+        private const val FADE_OUT_MS = 600L
+        /** 淡入持续时间 */
+        private const val FADE_IN_MS = 500L
+        /** 在视频结束前多久开始淡出（需 > FADE_OUT_MS 以确保淡出在循环前完成） */
+        private const val FADE_OUT_START_OFFSET_MS = 800L
+        /** 淡出完成后到淡入开始的交叉区域（淡出还没完全结束时就开始淡入） */
+        private const val CROSSFADE_OVERLAP_MS = 150L
     }
 
     /**
      * 视频循环时的淡入回调
      * 替代旧的 60ms positionChecker 轮询，避免 MediaPlayer native 日志轰炸
+     *
+     * 使用交叉淡入淡出（crossfade）：
+     * 淡出尚未完全结束时就开始淡入，消除循环接缝处的黑屏间隙
      */
     private val onLoopFadeIn = Runnable {
         if (isFadingOut) {
             isFadingOut = false
+            // 从当前 alpha 平滑过渡到 1.0，而非从 0 开始
+            // 配合 CROSSFADE_OVERLAP_MS，淡入在淡出尚未完全结束时启动，
+            // 实现交叉过渡，消除视觉间隙
             animateAlpha(binding.thinkingVideo.alpha, 1f, FADE_IN_MS)
         }
         // 重新安排淡出检测
@@ -70,9 +81,10 @@ class TypingMessageViewHolder(
                         isFadingOut = true
                         animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
                     }
-                    // 视频即将循环，安排淡入回调
-                    val fadeInDelay = FADE_OUT_START_OFFSET_MS - FADE_OUT_MS + FADE_IN_MS
-                    handler.postDelayed(onLoopFadeIn, fadeInDelay.coerceAtLeast(100))
+                    // 交叉淡入淡出：淡出完成前 CROSSFADE_OVERLAP_MS 就启动淡入
+                    // 这样淡入和淡出在时间上重叠，消除循环接缝的黑屏间隙
+                    val fadeInDelay = (FADE_OUT_MS - CROSSFADE_OVERLAP_MS).coerceAtLeast(50)
+                    handler.postDelayed(onLoopFadeIn, fadeInDelay)
                 }, remaining)
             } else {
                 // 已经在淡出区间，直接开始淡出
@@ -80,8 +92,9 @@ class TypingMessageViewHolder(
                     isFadingOut = true
                     animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
                 }
-                // 视频即将循环，安排淡入
-                handler.postDelayed(onLoopFadeIn, FADE_IN_MS)
+                // 交叉淡入淡出
+                val fadeInDelay = (FADE_OUT_MS - CROSSFADE_OVERLAP_MS).coerceAtLeast(50)
+                handler.postDelayed(onLoopFadeIn, fadeInDelay)
             }
         } catch (_: Exception) {}
     }

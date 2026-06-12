@@ -178,10 +178,12 @@ class OrchestratorAgent @Inject constructor(
 
             // Phase 1: 批量规划 — 一次生成完整计划
             Log.i(FLOW_TAG, "══════ PLANNER START ══════")
+            notifier.onPlanningStart(input.sessionId, input.userMessage, toolExecutionCallback)
             val compressedContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
             var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
             plannerTokens += plan.tokensUsed
             Log.i(FLOW_TAG, "══════ PLANNER END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}, confidence=${plan.confidence}")
+            notifier.onPlanningEnd(input.sessionId, plan.steps.size, toolExecutionCallback)
             plan.steps.forEachIndexed { i, s ->
                 Log.d(FLOW_TAG, "  plan[$i] action=${s.action::class.simpleName} desc=${s.description.take(80)}")
             }

@@ -23,7 +23,8 @@ object ToolDisplayInfo {
     private val toolMap = mapOf(
         // 编排器动作（非 KSP 管理，保留硬编码）
         "spawn_agent" to DisplayInfo("分派子任务", "任务编排"),
-        "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排")
+        "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排"),
+        "planning" to DisplayInfo("正在思考", "任务编排")
     )
 
     /**
@@ -54,6 +55,10 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getTitle(toolName)
 
         return when (toolName) {
+            "planning" -> {
+                val preview = extractJsonField(arguments, "prompt_preview")
+                if (preview != null) "思考中: ${truncate(preview, 15)}" else "正在思考"
+            }
             "spawn_agent" -> {
                 val prompt = extractJsonField(arguments, "prompt")
                 if (prompt != null) "子任务: ${truncate(prompt, 15)}" else getTitle(toolName)
@@ -62,7 +67,7 @@ object ToolDisplayInfo {
                 val count = extractJsonField(arguments, "count")
                 val hasDAG = extractJsonField(arguments, "has_dag") == "true"
                 if (count != null) {
-                    if (hasDAG) "依赖编排 ${count} 个子任务" else "并行 ${count} 个子任务"
+                    if (hasDAG) "依赖编排 $count 个子任务" else "并行 $count 个子任务"
                 } else getTitle(toolName)
             }
             else -> getTitle(toolName)
@@ -77,6 +82,10 @@ object ToolDisplayInfo {
     fun getContextLabel(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return ""
         return when (toolName) {
+            "planning" -> {
+                val preview = extractJsonField(arguments, "prompt_preview")
+                if (preview != null) "▸ 编排器 — ${truncate(preview, 20)}" else ""
+            }
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
@@ -123,6 +132,10 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getSubtitle(toolName)
 
         return when (toolName) {
+            "planning" -> {
+                val preview = extractJsonField(arguments, "prompt_preview")
+                if (preview != null) "任务编排 · ${truncate(preview, 20)}" else getSubtitle(toolName)
+            }
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
