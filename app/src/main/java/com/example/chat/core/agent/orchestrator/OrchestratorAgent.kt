@@ -183,7 +183,7 @@ class OrchestratorAgent @Inject constructor(
             var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
             plannerTokens += plan.tokensUsed
             Log.i(FLOW_TAG, "══════ PLANNER END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}, confidence=${plan.confidence}")
-            notifier.onPlanningEnd(input.sessionId, plan.steps.size, toolExecutionCallback)
+            notifier.onPlanningEnd(input.sessionId, plan.steps, toolExecutionCallback)
             plan.steps.forEachIndexed { i, s ->
                 Log.d(FLOW_TAG, "  plan[$i] action=${s.action::class.simpleName} desc=${s.description.take(80)}")
             }

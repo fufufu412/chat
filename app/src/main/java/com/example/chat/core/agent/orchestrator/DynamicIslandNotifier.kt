@@ -2,6 +2,7 @@ package com.example.chat.core.agent.orchestrator
 
 import com.example.chat.core.agent.gateway.GatewayResult
 import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.response.ResponseGenerator
 import com.google.gson.Gson
 
@@ -46,23 +47,49 @@ class DynamicIslandNotifier(private val gson: Gson) {
     /**
      * 规划阶段完成通知
      *
-     * 将规划卡片更新为完成状态。
-     * 如果后续有 spawn_agent 执行步骤，其 agent_id 与 planner 不同，
-     * 所以规划卡片会保留直到被 hideAll 清除。
+     * 将规划卡片更新为完成状态，附带规划结果摘要。
+     * summary 中包含具体步骤描述，让用户知道 Planner 决定调用什么工具。
      */
     fun onPlanningEnd(
         sessionId: String,
-        planStepsCount: Int,
+        planSteps: List<PlannedStep>,
         callback: ResponseGenerator.ToolExecutionCallback?
     ) {
         if (callback == null) return
-        val summary = if (planStepsCount > 0) "生成 ${planStepsCount} 步计划" else "直接回答"
+        val summary = buildPlanSummary(planSteps)
         callback.onToolResult("planning", gson.toJson(mapOf(
             "session_id" to sessionId,
             "agent_id" to "planner",
             "summary" to summary,
             "success" to true
         )), isError = false)
+    }
+
+    /**
+     * 构建规划结果摘要
+     *
+     * 格式：步骤概要，让用户知道 Planner 决定做什么。
+     * 例如："①天气查询 ②路线规划" 或 "直接回答"
+     */
+    private fun buildPlanSummary(steps: List<PlannedStep>): String {
+        if (steps.isEmpty()) return "直接回答"
+        val nonTerminal = steps.filter { !it.isTerminal() }
+        if (nonTerminal.isEmpty()) return "直接回答"
+        val labels = nonTerminal.mapIndexed { i, step ->
+            val label = when (val action = step.action) {
+                is AgentAction.SpawnAgent -> {
+                    val skill = action.skillId ?: "通用"
+                    "${skill}→${step.description.take(8)}"
+                }
+                is AgentAction.SpawnParallel -> {
+                    val count = action.agents.size
+                    "并行${count}任务"
+                }
+                else -> step.description.take(10)
+            }
+            "${i + 1}.$label"
+        }
+        return labels.joinToString(" ")
     }
 
     /**

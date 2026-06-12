@@ -255,9 +255,14 @@ class FloatingLiveIslandManager @Inject constructor(
                 val taskId = TaskStateManager.TaskId(sessionId, agentId)
                 val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
                     ?: findTask(taskId)?.skillId
-                val preview = data.optString("prompt_preview").takeIf { it.isNotEmpty() }
-                    ?: findTask(taskId)?.promptPreview
-                    ?: ToolDisplayInfo.getTitle(toolName, arguments)
+                // 规划完成时标题改为"规划完成"，其他场景保持原逻辑
+                val preview = when {
+                    toolName == "planning" && isResult -> "规划完成"
+                    data.optString("prompt_preview").takeIf { it.isNotEmpty() } != null ->
+                        data.optString("prompt_preview")
+                    findTask(taskId)?.promptPreview != null -> findTask(taskId)!!.promptPreview
+                    else -> ToolDisplayInfo.getTitle(toolName, arguments)
+                }
                 val state = when {
                     isResult && isError -> TaskStateManager.TaskState.Error(
                         taskId, skillId, preview, data.optString("summary", "执行失败")

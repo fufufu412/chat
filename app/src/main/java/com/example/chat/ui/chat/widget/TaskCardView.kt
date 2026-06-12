@@ -102,7 +102,15 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = true
         cardIcon.setImageResource(R.drawable.ic_check)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
-        cardSubtitle.isVisible = false
+
+        // 有 summary 时显示为副标题，让用户看到结果详情（如规划的具体步骤）
+        if (state.summary.isNotEmpty() && state.summary != "完成") {
+            cardSubtitle.text = state.summary
+            cardSubtitle.isVisible = true
+            cardSubtitle.kickMarquee()
+        } else {
+            cardSubtitle.isVisible = false
+        }
 
         // 成功动画
         startSuccessAnimation()
