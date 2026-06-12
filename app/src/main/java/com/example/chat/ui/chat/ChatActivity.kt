@@ -65,11 +65,8 @@ import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.adapter.FilePreviewAdapter
 import com.example.chat.ui.chat.manager.FilePreviewManager
-import com.example.chat.ui.chat.model.PendingFile
-import com.example.chat.ui.chat.AttachedFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
-import com.example.chat.ui.chat.widget.ErrorBannerView
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import javax.inject.Inject
@@ -259,6 +256,7 @@ class ChatActivity : AppCompatActivity() {
     // Camera manager
     private lateinit var cameraManager: CameraManager
 
+    @SuppressLint("InternalInsetResource")
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1061,13 +1059,15 @@ class ChatActivity : AppCompatActivity() {
         }
 
         // Messages - typing indicator as video in message list
+        // 使用固定时间戳 0L，避免每次 updateUI 时生成不同 timestamp
+        // 导致 DiffUtil 误判内容变化、触发 onBindViewHolder 重建 MediaPlayer
         val displayMessages = if (state.isTyping) {
             state.messages.toList() + ChatUiMessage(
                 id = "typing_indicator",
                 sender = Sender.TYPING,
                 type = "TEXT",
                 content = "",
-                timestamp = System.currentTimeMillis()
+                timestamp = 0L
             )
         } else {
             state.messages.toList()
