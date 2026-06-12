@@ -26,45 +26,64 @@ class TypingMessageViewHolder(
 
     private var mediaPlayer: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
-    private var lastPosition = 0L
     private var isFadingOut = false
     private var alphaAnimator: ValueAnimator? = null
+    private var videoDuration = 0L
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
         private const val FADE_OUT_MS = 500L
         private const val FADE_IN_MS = 300L
-        private const val CHECK_INTERVAL_MS = 60L
-        private const val LOOP_DETECT_THRESHOLD_MS = 500L
         private const val FADE_OUT_START_OFFSET_MS = 600L
     }
 
-    private val positionChecker = object : Runnable {
-        override fun run() {
-            val mp = mediaPlayer ?: return
-            try {
-                if (!mp.isPlaying) { handler.postDelayed(this, CHECK_INTERVAL_MS); return }
+    /**
+     * 视频循环时的淡入回调
+     * 替代旧的 60ms positionChecker 轮询，避免 MediaPlayer native 日志轰炸
+     */
+    private val onLoopFadeIn = Runnable {
+        if (isFadingOut) {
+            isFadingOut = false
+            animateAlpha(binding.thinkingVideo.alpha, 1f, FADE_IN_MS)
+        }
+        // 重新安排淡出检测
+        scheduleFadeOutCheck()
+    }
 
-                val pos = mp.currentPosition.toLong()
-                val dur = mp.duration.toLong()
-                if (dur <= 0) { handler.postDelayed(this, CHECK_INTERVAL_MS); return }
+    /**
+     * 安排淡出检测：在视频接近结尾时触发淡出
+     * 使用单次 postDelayed 替代持续轮询 isPlaying
+     */
+    private fun scheduleFadeOutCheck() {
+        handler.removeCallbacks(onLoopFadeIn)
+        val mp = mediaPlayer ?: return
+        val dur = videoDuration
+        if (dur <= 0) return
 
-                // 接近结尾 → 淡出
-                if (!isFadingOut && pos >= dur - FADE_OUT_START_OFFSET_MS) {
+        try {
+            val pos = mp.currentPosition.toLong()
+            val remaining = dur - pos - FADE_OUT_START_OFFSET_MS
+            if (remaining > 0) {
+                // 在淡出触发点之前安排回调
+                handler.postDelayed({
+                    if (!isFadingOut) {
+                        isFadingOut = true
+                        animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
+                    }
+                    // 视频即将循环，安排淡入回调
+                    val fadeInDelay = FADE_OUT_START_OFFSET_MS - FADE_OUT_MS + FADE_IN_MS
+                    handler.postDelayed(onLoopFadeIn, fadeInDelay.coerceAtLeast(100))
+                }, remaining)
+            } else {
+                // 已经在淡出区间，直接开始淡出
+                if (!isFadingOut) {
                     isFadingOut = true
                     animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
                 }
-
-                // 位置大幅回落 → 循环发生，淡入
-                if (isFadingOut && lastPosition > dur / 2 && pos < LOOP_DETECT_THRESHOLD_MS) {
-                    isFadingOut = false
-                    animateAlpha(binding.thinkingVideo.alpha, 1f, FADE_IN_MS)
-                }
-
-                lastPosition = pos
-            } catch (_: Exception) {}
-            handler.postDelayed(this, CHECK_INTERVAL_MS)
-        }
+                // 视频即将循环，安排淡入
+                handler.postDelayed(onLoopFadeIn, FADE_IN_MS)
+            }
+        } catch (_: Exception) {}
     }
 
     private val surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -108,7 +127,6 @@ class TypingMessageViewHolder(
     private fun startPlayback(surface: Surface) {
         releasePlayer()
         binding.thinkingVideo.alpha = 0f
-        lastPosition = 0L
         isFadingOut = false
         try {
             val context = binding.root.context
@@ -118,9 +136,11 @@ class TypingMessageViewHolder(
                 setSurface(surface)
                 isLooping = true
                 setOnPreparedListener { mp ->
+                    videoDuration = mp.duration.toLong()
                     mp.start()
                     animateAlpha(0f, 1f, FADE_IN_MS)
-                    handler.post(positionChecker)
+                    // 开始淡出检测调度（替代旧的 60ms 轮询）
+                    scheduleFadeOutCheck()
                 }
                 prepareAsync()
             }
@@ -143,7 +163,7 @@ class TypingMessageViewHolder(
     }
 
     fun fadeOut(onEnd: () -> Unit) {
-        handler.removeCallbacks(positionChecker)
+        handler.removeCallbacks(onLoopFadeIn)
         alphaAnimator?.cancel()
         alphaAnimator = null
         binding.root.animate()
@@ -154,7 +174,7 @@ class TypingMessageViewHolder(
     }
 
     fun unbind() {
-        handler.removeCallbacks(positionChecker)
+        handler.removeCallbacks(onLoopFadeIn)
         alphaAnimator?.cancel()
         alphaAnimator = null
         binding.root.animate().cancel()
@@ -164,13 +184,13 @@ class TypingMessageViewHolder(
     }
 
     private fun releasePlayer() {
-        handler.removeCallbacks(positionChecker)
+        handler.removeCallbacks(onLoopFadeIn)
         alphaAnimator?.cancel()
         alphaAnimator = null
         val player = mediaPlayer ?: return
         mediaPlayer = null
         isFadingOut = false
-        lastPosition = 0L
+        videoDuration = 0L
         releaseExecutor.execute {
             try {
                 if (player.isPlaying) player.stop()
