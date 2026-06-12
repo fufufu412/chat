@@ -54,7 +54,7 @@ class LLMEmotionAnalyzer @Inject constructor(
                 ),
                 stream = false,
                 temperature = 0.1f,
-                maxTokens = 500,
+                maxTokens = 800,
                 apiKey = config.apiKey.orEmpty(),
                 url = config.baseUrl
             )
@@ -96,14 +96,25 @@ class LLMEmotionAnalyzer @Inject constructor(
 
     private fun buildFallbackSystemPrompt(): String {
         return """
-你是一个情绪分析专家。请结合对话上下文分析用户最新消息的真实情绪，只返回 JSON，不要输出解释。
+你是一个情感分析专家。请结合对话上下文分析用户最新消息的真实情感，只返回 JSON，不要输出解释。
 
-重要：不要仅看字面意思，要结合上下文判断真实情感。例如"算了"在反复请求后表示失望，而非中性。
+关键原则：
+- 不要仅看字面意思，结合上下文判断真实情感
+- 默认不是中性：用户主动发消息本身就有表达，除非确实毫无情绪倾向
+- 反讽/讽刺很常见：表面上正面的话在负面语境下可能是讽刺
+- 短消息也可能有情绪："算了""随便""哦"等在特定语境下有明确情绪
 
-可选情绪类型：JOY, SADNESS, ANGER, ANXIETY, FRUSTRATION, DISAPPOINTMENT, AFFECTION, LOVE, NEUTRAL
+可选情感类型（英文大写）：
+正面：JOY, EXCITEMENT, CONTENTMENT, AFFECTION, LOVE, GRATITUDE, HOPE, PRIDE, SERENITY, AMUSEMENT
+悲伤：SADNESS, GRIEF, LONELINESS, DISAPPOINTMENT, MELANCHOLY
+愤怒：ANGER, FRUSTRATION, ANNOYANCE, RESENTMENT
+恐惧/焦虑：FEAR, ANXIETY, WORRY, INSECURITY, OVERWHELMED
+其他负面：DISGUST, ENVY, SHAME, GUILT, EMBARRASSMENT, EXHAUSTION
+中性/复杂：SURPRISE, CONFUSION, CURIOSITY, NEUTRAL
+特殊：IRONY, SARCASM
 
-返回格式：{"emotion":"NEUTRAL","intensity":0.0}
-intensity 范围为 0.0 到 1.0。
+返回格式：{"emotion":"NEUTRAL","intensity":0.0,"secondary_emotions":{},"cause":null,"confidence":0.0}
+intensity 范围 0.0-1.0，confidence 范围 0.0-1.0。
         """.trimIndent()
     }
 
