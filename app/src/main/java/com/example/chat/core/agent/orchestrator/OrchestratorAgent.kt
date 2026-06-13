@@ -152,6 +152,9 @@ class OrchestratorAgent @Inject constructor(
         agentCallback: AgentCallback? = null,
         messageId: String? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
+        // 同步 AskUser 超时配置到 HumanAssistManager
+        HumanAssistManager.userResponseTimeoutMs = preferencesStorage.askUserTimeoutSeconds * 1000L
+
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var plannerTokens = 0

@@ -123,7 +123,8 @@ $toolDescriptions
 
 ## 规则
 - 调用合适的工具获取结果
-- 完成后立即调用 finish，answer 包含关键结果"""
+- 完成后立即调用 finish，answer 包含关键结果
+- 仅在所有工具都无法获取信息时，才使用 ask_user 向用户提问"""
     }
 
     private fun buildFallbackSystemPrompt(
@@ -153,7 +154,8 @@ $toolDescriptions
 ## 可用操作
 1. execute_tools: 批量调用多个工具
 2. finish: 任务完成，answer 包含关键结果
-3. 直接调用单个工具：仅当需要等待结果再决定时使用
+3. ask_user: 向用户提问获取信息（仅在所有工具都无法获取时使用，会暂停执行等待用户回复）
+4. 直接调用单个工具：仅当需要等待结果再决定时使用
 
 ## 规则
 - 尽量在一轮内通过 execute_tools 完成多个操作

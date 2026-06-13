@@ -13,6 +13,9 @@ import com.example.chat.core.agent.sub.statemachine.MessageHistoryManager
 import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.sub.model.ToolNodeOutput
 import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
+import com.example.chat.core.agent.sub.protocol.SubAgentAskUserTool
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.sub.protocol.SubAgentFinishTool
 import com.example.chat.core.agent.sub.protocol.SubAgentTool
 import com.example.chat.core.llm.LLMCaller
@@ -298,6 +301,63 @@ class SubAgent(
                         }
                     }
                 }
+
+                is SubAgentAction.AskUser -> {
+                    Log.d(TAG, "迭代 $iteration: AskUser ${action.question.take(50)}")
+
+                    val callId = "call_${UUID.randomUUID().toString().take(8)}"
+                    messageHistory.addMessage(APIMessage(
+                        role = "assistant",
+                        content = "",
+                        toolCalls = listOf(ToolCall(
+                            id = callId,
+                            type = "function",
+                            function = ToolCallFunction(
+                                name = "ask_user",
+                                arguments = gson.toJson(mapOf(
+                                    "question" to action.question,
+                                    "options" to action.options,
+                                    "context" to action.context
+                                ))
+                            )
+                        ))
+                    ))
+
+                    val userResponse = HumanAssistManager.askUser(
+                        sessionId = task.sessionId,
+                        reason = AskUserReason.AGENT_ASK,
+                        question = action.question,
+                        options = action.options,
+                        context = action.context
+                    )
+
+                    val responseText = userResponse ?: "用户未回复（超时或跳过）"
+                    messageHistory.addMessage(APIMessage(
+                        role = "tool",
+                        content = responseText,
+                        toolCallId = callId
+                    ))
+
+                    history.add(DAGIterationRecord(
+                        iteration = iteration,
+                        nodes = listOf(ToolCallNode("ask_user", "ask_user", mapOf("question" to action.question))),
+                        results = mapOf("ask_user" to ToolNodeOutput("ask_user", responseText, userResponse == null))
+                    ))
+
+                    reActSteps.add(ReActStep(
+                        index = iteration,
+                        thought = "向用户提问: ${action.question}",
+                        action = AgentAction.AskUser(action.question, action.options, action.context),
+                        observation = responseText,
+                        durationMs = 0
+                    ))
+
+                    allToolCalls.add(ResponseToolCall(
+                        id = callId, name = "ask_user",
+                        arguments = gson.toJson(mapOf("question" to action.question, "options" to action.options)),
+                        result = responseText, isSuccess = userResponse != null
+                    ))
+                }
             }
 
             // 检查是否达到迭代上限，尝试扩展
@@ -351,7 +411,8 @@ class SubAgent(
     private fun buildMetaTools(): Map<String, SubAgentTool> {
         val tools = listOf(
             ExecuteToolsTool(gson),
-            SubAgentFinishTool(gson)
+            SubAgentFinishTool(gson),
+            SubAgentAskUserTool(gson)
         )
         return tools.associateBy { it.name }
     }

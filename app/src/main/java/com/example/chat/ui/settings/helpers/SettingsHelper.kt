@@ -29,6 +29,7 @@ class SettingsHelper(
         updateParamsSummary()
         updateMaxRecursionsDisplay()
         updateTermuxTimeoutDisplay()
+        updateAskUserTimeoutDisplay()
         loadMemoryApiUrlSettings()
         loadArkApiKeySettings()
         loadUserAvatar()
@@ -288,6 +289,32 @@ class SettingsHelper(
     private fun updateTermuxTimeoutDisplay() {
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs
         binding.textTermuxTimeout.text = "${timeoutMs / 1000}秒"
+    }
+
+    /**
+     * 显示 AskUser 弹窗超时配置
+     */
+    fun showAskUserTimeoutDialog() {
+        val options = arrayOf("15秒", "30秒", "60秒", "120秒", "300秒")
+        val values = intArrayOf(15, 30, 60, 120, 300)
+        val currentTimeout = preferencesStorage.askUserTimeoutSeconds
+        val currentIndex = values.indexOfFirst { it >= currentTimeout }.coerceAtLeast(0)
+
+        ModernDialogHelper.showListDialog(
+            context = activity,
+            title = "用户回复超时时间",
+            items = options,
+            selectedIndex = currentIndex
+        ) { which ->
+            preferencesStorage.askUserTimeoutSeconds = values[which]
+            updateAskUserTimeoutDisplay()
+            showToast("超时时间已保存：${options[which]}")
+        }
+    }
+
+    fun updateAskUserTimeoutDisplay() {
+        val timeoutSeconds = preferencesStorage.askUserTimeoutSeconds
+        binding.textAskUserTimeout.text = "${timeoutSeconds}秒"
     }
 
     private fun loadMemoryApiUrlSettings() {

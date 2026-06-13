@@ -63,6 +63,7 @@ object SubAgentExecutionUtils {
             is SubAgentAction.Finish -> "finish: ${action.answer.take(50)}"
             is SubAgentAction.ExecuteSingle -> "tool: ${action.tool}"
             is SubAgentAction.ExecuteDAG -> "dag: ${action.nodes.joinToString(",") { it.tool }}"
+            is SubAgentAction.AskUser -> "ask_user: ${action.question.take(50)}"
         }
     }
 

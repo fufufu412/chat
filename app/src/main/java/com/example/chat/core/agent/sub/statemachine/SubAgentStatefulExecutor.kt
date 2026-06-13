@@ -28,6 +28,9 @@ import com.example.chat.core.protocol.ToolCallFunction
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
+import com.example.chat.core.agent.sub.protocol.SubAgentAskUserTool
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -153,7 +156,10 @@ class SubAgentStatefulExecutor(
                 }
 
                 SubAgentState.WAITING_USER -> {
-                    stateMachine.transition(SubAgentEvent.Cancel)
+                    // 安全网：正常流程中 AskUser 在 executeAction 内处理，
+                    // 此处仅处理意外进入 WAITING_USER 的情况
+                    Log.w(TAG, "意外进入 WAITING_USER 状态，尝试等待用户回复")
+                    executeAskUser("需要您的输入", emptyList(), "")
                 }
 
                 else -> break
@@ -191,7 +197,7 @@ class SubAgentStatefulExecutor(
     }
 
     private fun prepareExecution() {
-        val tools = toolRegistry.getAllToolDefinitions()
+        val tools = toolRegistry.getAllToolDefinitions() + SubAgentAskUserTool(gson).definition()
         val statusContext = toolRegistry.getLocalStatusContext()
 
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
@@ -220,7 +226,7 @@ class SubAgentStatefulExecutor(
         iteration: Int,
         callback: AgentCallback?
     ) {
-        val tools = toolRegistry.getAllToolDefinitions()
+        val tools = toolRegistry.getAllToolDefinitions() + SubAgentAskUserTool(gson).definition()
         val toolDefs = promptBuilder.getFilteredTools(task, tools)
 
         stateMachine.transition(SubAgentEvent.LLMCallStart)
@@ -298,6 +304,10 @@ class SubAgentStatefulExecutor(
 
             is SubAgentAction.ExecuteDAG -> {
                 executeDAGTools(action, iteration, llmResult, parentStepIndex, callback)
+            }
+
+            is SubAgentAction.AskUser -> {
+                executeAskUser(action.question, action.options, action.context)
             }
         }
     }
@@ -467,6 +477,90 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.ReviewComplete(reviewDecision))
     }
 
+    /**
+     * 执行 AskUser：向用户提问并等待回复
+     *
+     * 流程：
+     * 1. 记录 assistant 的 ask_user 工具调用到消息历史
+     * 2. 调用 HumanAssistManager 挂起等待用户回复
+     * 3. 记录用户回复到消息历史
+     * 4. 状态机通过 ReviewComplete.Continue 从 EXECUTING 转回 PLANNING
+     *
+     * 注意：跳过 REVIEWING 阶段（AskUser 不需要审阅），
+     * ReviewComplete.Continue 会从 EXECUTING 直接转到 PLANNING（状态机已支持）。
+     */
+    private suspend fun executeAskUser(
+        question: String,
+        options: List<String>,
+        context: String
+    ) {
+        Log.d(TAG, "AskUser: ${question.take(100)}")
+
+        val callId = "call_${UUID.randomUUID().toString().take(8)}"
+
+        // 记录 assistant 的 ask_user 工具调用
+        messageHistory.addMessage(APIMessage(
+            role = "assistant",
+            content = "",
+            toolCalls = listOf(ToolCall(
+                id = callId,
+                type = "function",
+                function = ToolCallFunction(
+                    name = "ask_user",
+                    arguments = gson.toJson(mapOf(
+                        "question" to question,
+                        "options" to options,
+                        "context" to context
+                    ))
+                )
+            ))
+        ))
+
+        // 调用 HumanAssistManager 挂起等待用户回复
+        val userResponse = HumanAssistManager.askUser(
+            sessionId = task.sessionId,
+            reason = AskUserReason.AGENT_ASK,
+            question = question,
+            options = options,
+            context = context
+        )
+
+        // 记录用户回复（或超时）到消息历史
+        val responseText = userResponse ?: "用户未回复（超时或跳过）"
+        messageHistory.addMessage(APIMessage(
+            role = "tool",
+            content = responseText,
+            toolCallId = callId
+        ))
+
+        // 记录到执行历史
+        val iteration = stateMachine.getContext().iteration
+        history.add(DAGIterationRecord(
+            iteration = iteration,
+            nodes = listOf(ToolCallNode("ask_user", "ask_user", mapOf("question" to question))),
+            results = mapOf("ask_user" to ToolNodeOutput("ask_user", responseText, userResponse == null))
+        ))
+
+        reActSteps.add(ReActStep(
+            index = iteration,
+            thought = "向用户提问: $question",
+            action = AgentAction.AskUser(question, options, context),
+            observation = responseText,
+            durationMs = 0
+        ))
+
+        allToolCalls.add(ResponseToolCall(
+            id = callId, name = "ask_user",
+            arguments = gson.toJson(mapOf("question" to question, "options" to options)),
+            result = responseText, isSuccess = userResponse != null
+        ))
+
+        // 状态机：EXECUTING → PLANNING（通过 ReviewComplete.Continue，跳过 REVIEWING）
+        stateMachine.transition(SubAgentEvent.ReviewComplete(
+            ReviewDecision.Continue(if (userResponse != null) "" else "用户未回复")
+        ))
+    }
+
     private fun checkTerminationConditions(): TerminationReason? {
         val reason = stateMachine.checkShouldTerminate()
 
@@ -628,6 +722,15 @@ class SubAgentStatefulExecutor(
                 SubAgentAction.Finish(args["answer"] as? String ?: "任务完成")
             } catch (e: Exception) {
                 SubAgentAction.Finish(textContent ?: "任务完成")
+            }
+        }
+
+        if (funcName == "ask_user") {
+            return try {
+                SubAgentAskUserTool(gson).decode(first.function.arguments)
+            } catch (e: Exception) {
+                Log.w(TAG, "ask_user 解析失败: ${e.message}")
+                SubAgentAction.AskUser(question = textContent ?: "需要您的输入")
             }
         }
 

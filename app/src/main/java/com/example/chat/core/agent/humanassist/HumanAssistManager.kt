@@ -27,8 +27,8 @@ object HumanAssistManager {
     private const val MAX_ASKS_PER_SESSION = 3
     // 两次请求最小间隔（毫秒）
     private const val MIN_INTERVAL_MS = 30_000L
-    // 用户响应超时（毫秒）
-    private const val USER_RESPONSE_TIMEOUT_MS = 120_000L
+    // 用户响应超时（毫秒），可通过设置页面动态调整
+    var userResponseTimeoutMs: Long = 120_000L
     // 用户输入最大长度（防止超长输入攻击）
     private const val MAX_INPUT_LENGTH = 2000
     // 控制字符正则（保留换行 \n 和制表符 \t，过滤其他控制字符）
@@ -96,7 +96,7 @@ object HumanAssistManager {
         Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
 
         // 挂起等待用户响应
-        val response = withTimeoutOrNull(USER_RESPONSE_TIMEOUT_MS) {
+        val response = withTimeoutOrNull(userResponseTimeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 pendingCallbacks[requestId] = { resp ->
                     continuation.resume(resp)

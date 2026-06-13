@@ -284,6 +284,10 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showTermuxTimeoutDialog()
             }
 
+            btnAskUserTimeout.setOnClickListener {
+                settingsHelper.showAskUserTimeoutDialog()
+            }
+
             btnConfigArkApiKey.setOnClickListener {
                 settingsHelper.showArkApiKeyConfigDialog()
             }

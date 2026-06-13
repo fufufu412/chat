@@ -161,6 +161,9 @@ class SubAgentStateMachine(
             currentState == SubAgentState.WAITING_USER && event is SubAgentEvent.Cancel ->
                 SubAgentState.TERMINATED
 
+            currentState == SubAgentState.WAITING_USER && event is SubAgentEvent.UserResponse ->
+                SubAgentState.PLANNING
+
             // LLM 调用事件
             currentState == SubAgentState.PLANNING && event is SubAgentEvent.LLMCallComplete ->
                 SubAgentState.EXECUTING
@@ -308,29 +311,6 @@ class SubAgentStateMachine(
         context = context.copy(maxIterations = newMax)
         Log.i(TAG, "最大迭代数更新: $newMax")
     }
-
-    /**
-     * 创建检查点
-     */
-    fun createCheckpoint(
-        messageHistory: List<APIMessage>,
-        toolResults: Map<String, ToolNodeOutput>
-    ): SubAgentCheckpoint {
-        return SubAgentCheckpoint(
-            checkpointId = generateCheckpointId(),
-            taskId = context.taskId,
-            iteration = context.iteration,
-            state = currentState,
-            messageHistory = messageHistory,
-            toolResults = toolResults,
-            tokensUsed = context.tokensUsed,
-            createdAt = System.currentTimeMillis()
-        )
-    }
-
-    private fun generateCheckpointId(): String {
-        return "ckpt_${context.taskId}_${System.currentTimeMillis()}"
-    }
 }
 
 /**
@@ -350,9 +330,6 @@ sealed class TransitionResult {
     data class Success(val newState: SubAgentState) : TransitionResult()
     data class Invalid(val error: StateTransitionError) : TransitionResult()
     data class Failed(val exception: Exception) : TransitionResult()
-
-    fun isSuccess(): Boolean = this is Success
-    fun newStateOrNull(): SubAgentState? = (this as? Success)?.newState
 }
 
 /**
@@ -373,45 +350,5 @@ data class TransitionLog(
 class InvalidTransitionException(val error: StateTransitionError) : Exception(error.message)
 
 /**
- * 状态机构建器
- *
- * 用于简化状态机创建
+ * 状态机构建器（未使用，已删除）
  */
-class SubAgentStateMachineBuilder {
-    private var taskId: String = ""
-    private var skillId: String? = null
-    private var sessionId: String = ""
-    private var maxIterations: Int = 10
-    private var maxTokens: Int = 10000
-    private var timeoutMs: Long = 60_000L
-    private var onStateChange: ((SubAgentState, SubAgentState, SubAgentEvent) -> Unit)? = null
-    private var onError: ((StateTransitionError) -> Unit)? = null
-
-    fun taskId(id: String) = apply { taskId = id }
-    fun skillId(id: String?) = apply { skillId = id }
-    fun sessionId(id: String) = apply { sessionId = id }
-    fun maxIterations(max: Int) = apply { maxIterations = max }
-    fun maxTokens(max: Int) = apply { maxTokens = max }
-    fun timeoutMs(timeout: Long) = apply { timeoutMs = timeout }
-    fun onStateChange(callback: (SubAgentState, SubAgentState, SubAgentEvent) -> Unit) = apply { onStateChange = callback }
-    fun onError(callback: (StateTransitionError) -> Unit) = apply { onError = callback }
-
-    fun build(): SubAgentStateMachine {
-        val context = SubAgentContext(
-            taskId = taskId,
-            skillId = skillId,
-            sessionId = sessionId,
-            maxIterations = maxIterations,
-            maxTokens = maxTokens,
-            timeoutMs = timeoutMs,
-            startTime = System.currentTimeMillis(),
-            currentState = SubAgentState.CREATED,
-            iteration = 0,
-            tokensUsed = 0
-        )
-        val machine = SubAgentStateMachine(context)
-        machine.onStateChange = onStateChange
-        machine.onError = onError
-        return machine
-    }
-}
