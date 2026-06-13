@@ -55,6 +55,20 @@ class RolePersonalizerResponse @Inject constructor(
 
     private val gson = Gson()
 
+    /** 润色过程中生成的文件元数据 */
+    data class CreatedFile(
+        val filePath: String,
+        val fileName: String,
+        val fileType: String,
+        val fileSize: Long
+    )
+
+    /** summarize 的结构化返回值：含润色后的文本 + 过程中创建的文件 */
+    data class SummaryResult(
+        val text: String,
+        val createdFiles: List<CreatedFile> = emptyList()
+    )
+
     data class SummaryContext(
         val rawAnswer: String,
         val role: BotRole,
@@ -71,7 +85,7 @@ class RolePersonalizerResponse @Inject constructor(
         val question: String? = null  // 用户的原始问题，用于润色器上下文
     )
 
-    suspend fun summarize(context: SummaryContext): String = withContext(Dispatchers.IO) {
+    suspend fun summarize(context: SummaryContext): SummaryResult {
         val rawAnswer = context.rawAnswer
         // 动态超时：根据内容长度选择超时时间
         val timeoutMs = if (rawAnswer.length >= LONG_CONTENT_THRESHOLD) {
@@ -80,26 +94,30 @@ class RolePersonalizerResponse @Inject constructor(
         } else {
             SHORT_CONTENT_TIMEOUT_MS
         }
-        try {
-            withTimeout(timeoutMs) {
-                val systemPrompt = buildSystemPrompt(context)
-                val messages = buildMessages(systemPrompt, context)
-                Log.d(TAG, "========== Summarize Messages ==========")
-                messages.forEach { msg ->
-                    Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
+        val createdFiles = mutableListOf<CreatedFile>()
+        val summarizedText = try {
+            withContext(Dispatchers.IO) {
+                withTimeout(timeoutMs) {
+                    val systemPrompt = buildSystemPrompt(context)
+                    val messages = buildMessages(systemPrompt, context)
+                    Log.d(TAG, "========== Summarize Messages ==========")
+                    messages.forEach { msg ->
+                        Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
+                    }
+                    Log.d(TAG, "======================================")
+
+                    // 根据策略决定是否注入工具
+                    val strategy = PersonalizerStrategyFactory.create(rawAnswer)
+                    val tools = if (strategy !is FastFinishStrategy) buildSummarizerTools() else null
+
+                    callWithToolLoop(messages, tools, context.messageId, rawAnswer, createdFiles).text
                 }
-                Log.d(TAG, "======================================")
-
-                // 根据策略决定是否注入工具
-                val strategy = PersonalizerStrategyFactory.create(rawAnswer)
-                val tools = if (strategy !is FastFinishStrategy) buildSummarizerTools() else null
-
-                callWithToolLoop(messages, tools, context.messageId, rawAnswer)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
             rawAnswer
         }
+        return SummaryResult(text = summarizedText, createdFiles = createdFiles.toList())
     }
 
     /**
@@ -112,8 +130,9 @@ class RolePersonalizerResponse @Inject constructor(
         messages: MutableList<APIMessage>,
         tools: List<ToolDefinition>?,
         messageId: String?,
-        fallbackAnswer: String
-    ): String {
+        fallbackAnswer: String,
+        createdFiles: MutableList<CreatedFile>
+    ): SummaryResult {
         val loopResult = llmCaller.callWithToolLoop(
             messages = messages,
             tools = tools,
@@ -122,22 +141,28 @@ class RolePersonalizerResponse @Inject constructor(
             maxRounds = MAX_TOOL_ROUNDS,
             messageId = messageId,
             toolExecutor = { toolName, arguments ->
-                executeSummarizerTool(toolName, arguments)
+                executeSummarizerTool(toolName, arguments, createdFiles)
             }
         )
         val content = loopResult.content.trim()
-        return content.ifEmpty {
+        val text = content.ifEmpty {
             Log.w(TAG, "Summarize result is empty, using raw answer")
             fallbackAnswer
         }
+        return SummaryResult(text = text, createdFiles = createdFiles.toList())
     }
 
     /**
      * 执行润色器场景下的工具调用
      *
      * 复用 ToolExecutor 统一走熔断、风险评估、错误处理。
+     * 拦截 createFile 结果，解析为 CreatedFile 存入累加器供 UI 渲染文件卡片。
      */
-    private suspend fun executeSummarizerTool(toolName: String, arguments: String): String {
+    private suspend fun executeSummarizerTool(
+        toolName: String,
+        arguments: String,
+        createdFiles: MutableList<CreatedFile>
+    ): String {
         return try {
             val args = gson.fromJson(arguments, Map::class.java) as Map<String, Any?>
             val result = toolExecutor.execute(
@@ -145,6 +170,10 @@ class RolePersonalizerResponse @Inject constructor(
                 args = args,
                 sessionId = "summarizer"
             )
+            // 拦截 createFile：解析 JSON 存入累加器
+            if (toolName == SUMMARIZER_TOOL_NAME && result.text.isNotBlank()) {
+                parseCreatedFile(result.text)?.let { createdFiles.add(it) }
+            }
             // 引导 LLM 在收到工具结果后，回复用户时简要说明并附上文件路径
             val hint = if (toolName == SUMMARIZER_TOOL_NAME) {
                 "\n\n请向用户简要说明内容已保存为文件，并附上返回的文件路径即可，无需复述保存的内容。"
@@ -153,6 +182,24 @@ class RolePersonalizerResponse @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Summarizer tool execution failed: ${e.message}")
             "工具执行失败：${e.message}"
+        }
+    }
+
+    /**
+     * 解析 createFile 工具返回的 JSON 为 CreatedFile
+     */
+    private fun parseCreatedFile(jsonText: String): CreatedFile? {
+        return try {
+            val json = org.json.JSONObject(jsonText)
+            CreatedFile(
+                filePath = json.getString("filePath"),
+                fileName = json.getString("fileName"),
+                fileType = json.optString("fileType", "txt"),
+                fileSize = json.optLong("size", 0L)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "解析 createFile 结果失败: ${e.message}")
+            null
         }
     }
 
