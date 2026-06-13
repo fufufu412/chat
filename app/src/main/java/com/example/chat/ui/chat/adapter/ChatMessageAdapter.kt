@@ -304,6 +304,7 @@ class ChatMessageAdapter(
         super.onViewRecycled(holder)
         when (holder) {
             is UserMessageViewHolder -> holder.unbind()
+            is BotMessageViewHolder -> holder.unbind()  // 清理头像/气泡监听器，避免复用串扰
             is TypingMessageViewHolder -> holder.unbind()
             is ImageGenLoadingViewHolder -> holder.unbind()
             is VoiceMessageViewHolder -> holder.unbind()  // TTS_AUDIO 和 TTS_AUDIO_LOADING

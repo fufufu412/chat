@@ -23,7 +23,7 @@ class SubAgentAskUserTool(
         return ToolDefinition(
             function = FunctionDefinition(
                 name = name,
-                description = "向用户提问以获取更多信息或确认。仅在所有可用工具都无法获取所需信息时使用。调用后会暂停执行等待用户回复。",
+                description = "向用户提问以获取更多信息或确认。在所有可用工具都无法获取所需信息时，或者执行一个工具是遇到了多个可能的参数时可以进行使用。调用后会暂停执行等待用户回复。",
                 parameters = mapOf(
                     "type" to "object",
                     "properties" to mapOf(

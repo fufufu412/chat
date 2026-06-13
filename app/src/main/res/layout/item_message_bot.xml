@@ -103,18 +103,21 @@
         app:layout_constraintWidth_max="280dp">
 
         <!-- Message Content -->
+        <!--
+            maxWidth = bubble.layout_constraintWidth_max(280dp) - 2 * paddingHorizontal(14dp) = 252dp
+            显式约束子 TextView 宽度，避免长串无空格文本撑爆气泡导致截断混乱。
+            链接识别由 Markwon LinkifyPlugin 统一处理，移除 autoLink 防止与 Markwon 重复检测造成样式冲突。
+        -->
         <TextView
             android:id="@+id/textMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"
             android:lineSpacingExtra="3dp"
+            android:maxWidth="252dp"
             android:textColor="@color/miku_text"
             android:textSize="15.5sp"
             android:textIsSelectable="true"
-            android:autoLink="web"
-            android:textColorLink="#1E88E5"
-            android:linksClickable="true"
             tools:text="Hello, this is the AI response." />
 
         <!-- Emojis -->
