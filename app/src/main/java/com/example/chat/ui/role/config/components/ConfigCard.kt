@@ -55,83 +55,75 @@ fun PersonalityTopBar(
     onPreview: () -> Unit
 ) {
     Surface(
-        color = MorandiColors.Surface,
+        color = MorandiColors.Background,
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
-            Row(
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 返回按钮 — 圆形触摸区域
+            Box(
                 modifier = Modifier
-                    .statusBarsPadding()
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
             ) {
-                // 返回按钮 — 圆形触摸区域
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        tint = MorandiColors.TextPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                // 标题
-                Text(
-                    text = title,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    color = MorandiColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                Icon(
+                    imageVector = Icons.Outlined.ArrowBack,
+                    contentDescription = "返回",
+                    tint = MorandiColors.TextPrimary,
+                    modifier = Modifier.size(22.dp)
                 )
-
-                // 预览按钮 — 胶囊形
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MorandiColors.PrimaryLight.copy(alpha = 0.35f),
-                    modifier = Modifier
-                        .height(32.dp)
-                        .clickable(onClick = onPreview)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Visibility,
-                            contentDescription = null,
-                            tint = MorandiColors.PrimaryDark,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "预览",
-                            fontSize = 13.sp,
-                            color = MorandiColors.PrimaryDark,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
             }
 
-            // 底部细分割线
-            androidx.compose.material3.HorizontalDivider(
-                thickness = 0.5.dp,
-                color = MorandiColors.Divider
+            // 标题
+            Text(
+                text = title,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+                color = MorandiColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
+
+            // 预览按钮 — 胶囊形
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MorandiColors.PrimaryLight.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .height(32.dp)
+                    .clickable(onClick = onPreview)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Visibility,
+                        contentDescription = null,
+                        tint = MorandiColors.PrimaryDark,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "预览",
+                        fontSize = 13.sp,
+                        color = MorandiColors.PrimaryDark,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }
@@ -143,8 +135,8 @@ fun PersonalityTopBar(
 fun AvatarCard(avatarPath: String?, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MorandiColors.Surface,
-        shadowElevation = 1.dp,
+        color = MorandiColors.Background,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -187,7 +179,10 @@ fun AvatarCard(avatarPath: String?, onClick: () -> Unit) {
 }
 
 /**
- * 配置卡片 — 统一的列表项样式
+ * 配置卡片 — 与主背景融合的列表项样式
+ *
+ * 视觉设计：与主背景同色，无阴影、无边框，完全嵌入背景中。
+ * 通过图标颜色和文字层级区分内容。
  */
 @Composable
 fun ConfigCard(
@@ -199,8 +194,8 @@ fun ConfigCard(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MorandiColors.Surface,
-        shadowElevation = 1.dp,
+        color = MorandiColors.Background,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
