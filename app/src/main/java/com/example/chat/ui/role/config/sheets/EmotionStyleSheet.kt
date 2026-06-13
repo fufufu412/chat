@@ -1,13 +1,10 @@
 package com.example.chat.ui.role.config.sheets
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,11 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.core.personality.EmotionStyleConfig
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.ui.components.LabeledPercentageSlider
 import com.example.chat.ui.role.config.components.LabeledField
 import com.example.chat.ui.role.config.components.MorandiChip
 import com.example.chat.ui.role.config.components.SheetScaffold
@@ -132,24 +129,16 @@ fun EmotionStyleSheet(
             )
         }
         LabeledField("Emoji 频率") {
-            Column {
-                Slider(
-                    value = emojiFreq.toFloat(),
-                    onValueChange = { emojiFreq = it.toInt() },
-                    valueRange = 0f..100f,
-                    steps = 19,
-                    colors = SliderDefaults.colors(
-                        thumbColor = emotionTint,
-                        activeTrackColor = emotionTint,
-                        inactiveTrackColor = MorandiColors.SliderTrack
-                    )
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("从不", fontSize = 11.sp, color = MorandiColors.TextHint)
-                    Text("$emojiFreq%", fontSize = 13.sp, color = MorandiColors.TextPrimary, fontWeight = FontWeight.Medium)
-                    Text("频繁", fontSize = 11.sp, color = MorandiColors.TextHint)
-                }
-            }
+            LabeledPercentageSlider(
+                label = "",
+                description = "",
+                value = emojiFreq,
+                lowLabel = "从不",
+                highLabel = "频繁",
+                tint = emotionTint,
+                onValueChange = { emojiFreq = it },
+                showBubble = true
+            )
         }
     }
 }

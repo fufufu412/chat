@@ -16,13 +16,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chat.core.personality.CareStyleType
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.ui.components.LabeledPercentageSlider
 import com.example.chat.ui.role.config.components.MorandiChip
-import com.example.chat.ui.role.config.components.ParamSlider
 import com.example.chat.ui.role.config.components.SheetScaffold
 import com.example.chat.ui.role.config.theme.MorandiColors
 
 /**
- * Sheet: 性格参数 — 滑块调节
+ * Sheet: 性格参数 — 4 个百分比滑块调节
+ *
+ * 使用 ui/components/PercentageSlider 中的 LabeledPercentageSlider：
+ * - 自定义颜色（每个滑块不同 tint）
+ * - 拖动时显示气泡
+ * - 端点圆点刻度
+ * - 数值在右侧大字号显示
  */
 @Composable
 fun PersonalityParamsSheet(
@@ -51,26 +57,42 @@ fun PersonalityParamsSheet(
             )
         }
     ) {
-        ParamSlider(
-            "温柔程度", "决定角色的亲和力",
-            warmth, "冷淡疏远", "温柔体贴",
-            MorandiColors.Primary
-        ) { warmth = (it / 5 * 5).toInt().coerceIn(0, 100) }
-        ParamSlider(
-            "活泼程度", "决定角色的活跃度",
-            liveliness, "沉稳内敛", "活泼外向",
-            MorandiColors.Secondary
-        ) { liveliness = (it / 5 * 5).toInt().coerceIn(0, 100) }
-        ParamSlider(
-            "成熟程度", "决定角色的稳重感",
-            maturity, "可爱撒娇", "成熟稳重",
-            MorandiColors.AccentWarm
-        ) { maturity = (it / 5 * 5).toInt().coerceIn(0, 100) }
-        ParamSlider(
-            "关心主动性", "决定角色的主动程度",
-            proactiveness, "被动回应", "主动关心",
-            MorandiColors.CaringTint
-        ) { proactiveness = (it / 5 * 5).toInt().coerceIn(0, 100) }
+        LabeledPercentageSlider(
+            label = "温柔程度",
+            description = "决定角色的亲和力",
+            value = warmth,
+            lowLabel = "冷淡疏远",
+            highLabel = "温柔体贴",
+            tint = MorandiColors.Primary,
+            onValueChange = { warmth = it }
+        )
+        LabeledPercentageSlider(
+            label = "活泼程度",
+            description = "决定角色的活跃度",
+            value = liveliness,
+            lowLabel = "沉稳内敛",
+            highLabel = "活泼外向",
+            tint = MorandiColors.Secondary,
+            onValueChange = { liveliness = it }
+        )
+        LabeledPercentageSlider(
+            label = "成熟程度",
+            description = "决定角色的稳重感",
+            value = maturity,
+            lowLabel = "可爱撒娇",
+            highLabel = "成熟稳重",
+            tint = MorandiColors.AccentWarm,
+            onValueChange = { maturity = it }
+        )
+        LabeledPercentageSlider(
+            label = "关心主动性",
+            description = "决定角色的主动程度",
+            value = proactiveness,
+            lowLabel = "被动回应",
+            highLabel = "主动关心",
+            tint = MorandiColors.CaringTint,
+            onValueChange = { proactiveness = it }
+        )
 
         // 关心风格
         Text("关心风格", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MorandiColors.TextPrimary)
