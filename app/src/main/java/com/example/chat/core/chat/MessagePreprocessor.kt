@@ -101,9 +101,10 @@ class MessagePreprocessor @Inject constructor(
             }
         }
 
-        // 3. 更新 Bot 情绪状态
+        // 3. 更新 Bot 情绪状态（传入性格调节参数）
         try {
-            botEmotionManager.updateOnUserMessage(userMessage.content, userEmotionState)
+            val personality = behaviorStateMachine.getPersonality()
+            botEmotionManager.updateOnUserMessage(userMessage.content, userEmotionState, personality)
         } catch (e: Exception) {
             Log.e(TAG, "Bot emotion update failed", e)
         }

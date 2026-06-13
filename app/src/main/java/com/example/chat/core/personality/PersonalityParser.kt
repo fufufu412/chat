@@ -80,7 +80,87 @@ data class ParsedPersonality(
      * 特殊行为规则（从 promptTemplate 解析）
      */
     val behaviorRules: List<String> = emptyList()
-)
+) {
+    /**
+     * 愤怒敏感度 — 对侮辱/批评的情绪反应强度
+     *
+     * 基于 Big Five 人格模型的 Agreeableness 维度：
+     * - 高亲和性（温柔型）：被批评时更容易受伤，anger 增量放大
+     * - 低亲和性（冷淡型/成熟型）：不容易被激怒，anger 增量缩小
+     * - canExpressAnger=false 时，极低敏感度（几乎不生气）
+     */
+    fun angerSensitivity(): Float = when (personalityType) {
+        PersonalityType.WARM_SISTER -> 1.5f
+        PersonalityType.PROTECTIVE -> 1.3f
+        PersonalityType.NEEDY_CLINGY -> 1.4f
+        PersonalityType.COLD_COOL -> if (canExpressAnger) 0.6f else 0.2f
+        PersonalityType.CALM_STEADY -> 0.7f
+        PersonalityType.MATURE_MENTOR -> 0.5f
+        else -> 1.0f
+    }
+
+    /**
+     * 批评敏感度 — 比愤怒更温和的负面反应
+     */
+    fun criticismSensitivity(): Float = angerSensitivity() * 0.7f
+
+    /**
+     * 情绪恢复速度 — 负面情绪消退的速率乘数
+     *
+     * - 高恢复 = 情绪稳定（冷淡型/冷静型/成熟型）
+     * - 低恢复 = 情绪持续（温柔型/粘人型）
+     */
+    fun recoverySpeed(): Float = when (personalityType) {
+        PersonalityType.WARM_SISTER -> 0.8f
+        PersonalityType.NEEDY_CLINGY -> 0.6f
+        PersonalityType.COLD_COOL -> 1.3f
+        PersonalityType.CALM_STEADY -> 1.4f
+        PersonalityType.MATURE_MENTOR -> 1.5f
+        PersonalityType.PROTECTIVE -> 1.0f
+        else -> 1.0f
+    }
+
+    /**
+     * 共情增强系数 — 用户正面/负面情绪对 bot 情绪的传导强度
+     *
+     * 高共情型角色：用户开心→bot更开心，用户难过→bot更焦虑
+     */
+    fun empathyBoost(): Float = when (personalityType) {
+        PersonalityType.WARM_SISTER -> 1.4f
+        PersonalityType.PROTECTIVE -> 1.3f
+        PersonalityType.NEEDY_CLINGY -> 1.3f
+        PersonalityType.COLD_COOL -> 0.5f
+        PersonalityType.CALM_STEADY -> 0.8f
+        PersonalityType.MATURE_MENTOR -> 0.7f
+        else -> 1.0f
+    }
+
+    /**
+     * 行为参数激活因子 — 负面情绪转为行为参数的速度
+     * 高值 = 快速响应（易怒型），低值 = 缓慢响应（沉稳型）
+     */
+    fun behaviorActivationFactor(): Float = when (personalityType) {
+        PersonalityType.WARM_SISTER -> 0.8f
+        PersonalityType.NEEDY_CLINGY -> 0.85f
+        PersonalityType.COLD_COOL -> 0.5f
+        PersonalityType.CALM_STEADY -> 0.6f
+        PersonalityType.MATURE_MENTOR -> 0.55f
+        else -> 0.7f
+    }
+
+    /**
+     * 行为参数恢复因子 — 从极端行为参数恢复到正常的速度
+     * 高值 = 恢复快（冷静型），低值 = 恢复慢（敏感型）
+     */
+    fun behaviorRecoveryFactor(): Float = when (personalityType) {
+        PersonalityType.WARM_SISTER -> 0.2f
+        PersonalityType.NEEDY_CLINGY -> 0.15f
+        PersonalityType.COLD_COOL -> 0.4f
+        PersonalityType.CALM_STEADY -> 0.35f
+        PersonalityType.MATURE_MENTOR -> 0.4f
+        else -> 0.25f
+    }
+}
 
 /**
  * 性格类型枚举

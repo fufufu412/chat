@@ -5,6 +5,8 @@ import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.BotMood
 import com.example.chat.core.emotion.model.EmotionCategory
 import com.example.chat.core.emotion.model.UserEmotionState
+import com.example.chat.core.personality.ParsedPersonality
+import com.example.chat.core.personality.RolePersonalityConfig
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -234,7 +236,11 @@ class BotEmotionManager @Inject constructor(
      * @param userEmotion 用户情感状态（可选）
      * @return 更新后的情绪状态
      */
-    fun updateOnUserMessage(userText: String, userEmotion: UserEmotionState? = null): BotEmotionState {
+    fun updateOnUserMessage(
+        userText: String,
+        userEmotion: UserEmotionState? = null,
+        personality: ParsedPersonality = ParsedPersonality()
+    ): BotEmotionState {
         // 先应用时间衰减（如果超过30分钟）
         applyTimeDecay()
 
@@ -279,26 +285,26 @@ class BotEmotionManager @Inject constructor(
 
         // 检查负面消息（触发负面情绪）
         if (containsAny(lowerText, negativeKeywords)) {
-            // 骂人、侮辱 - 愤怒大幅上升
-            angerDelta += 0.3f
+            // 骂人、侮辱 - 愤怒大幅上升（受性格调节）
+            angerDelta += 0.3f * personality.angerSensitivity()
             reason = "收到侮辱性消息"
 
             // 记录被冒犯事件
             emotionHistory.recordOffended(
                 triggerMessage = userText,
                 reason = "用户说了伤人的话",
-                intensity = 0.3f
+                intensity = 0.3f * personality.angerSensitivity()
             )
         } else if (containsAny(lowerText, criticismKeywords)) {
-            // 批评Bot - 愤怒小幅上升
-            angerDelta += 0.15f
+            // 批评Bot - 愤怒小幅上升（受性格调节）
+            angerDelta += 0.15f * personality.criticismSensitivity()
             reason = "收到批评"
 
             // 记录被批评事件
             emotionHistory.recordCriticized(
                 triggerMessage = userText,
                 reason = "用户批评了你",
-                intensity = 0.15f
+                intensity = 0.15f * personality.criticismSensitivity()
             )
         }
 
@@ -313,16 +319,16 @@ class BotEmotionManager @Inject constructor(
             if (intensity >= 0.4f) {
                 when (emotionType.category) {
                     EmotionCategory.POSITIVE -> {
-                        // 用户开心 → Bot 也开心（共情快乐）
-                        joyDelta += intensity * 0.3f
+                        // 用户开心 → Bot 也开心（共情快乐，受性格调节）
+                        joyDelta += intensity * 0.3f * personality.empathyBoost()
                         sadnessDelta -= intensity * 0.1f
                         lonelinessDelta -= intensity * 0.1f
                         reason = "为用户感到开心"
                     }
                     EmotionCategory.NEGATIVE -> {
-                        // 用户难过 → Bot 关心/担忧（不是自己也难过，而是产生保护欲）
-                        anxietyDelta += intensity * 0.2f  // 担心用户
-                        sadnessDelta += intensity * 0.1f  // 轻微的共情悲伤
+                        // 用户难过 → Bot 关心/担忧（受性格调节）
+                        anxietyDelta += intensity * 0.2f * personality.empathyBoost()
+                        sadnessDelta += intensity * 0.1f * personality.empathyBoost()
                         reason = "担心用户"
                     }
                     else -> {
@@ -483,9 +489,17 @@ class BotEmotionManager @Inject constructor(
      * 获取冷淡回复内容
      * 根据愤怒等级和情感历史生成多样化的冷淡回复
      */
-    fun getColdResponse(): String {
+    /**
+     * 获取冷回复
+     *
+     * @param personalityConfig 角色性格配置（可选），影响冷回复的语气词
+     */
+    fun getColdResponse(personalityConfig: RolePersonalityConfig? = null): String {
         // 获取最近的未解决事件，用于定制回复
         val unresolvedEvent = emotionHistory.getLatestUnresolvedEvent()
+
+        // 从角色配置中获取生气时的语气词
+        val angryToneKw = personalityConfig?.angryStyle?.toneKeywords ?: listOf("哼", "哦")
 
         return when {
             currentState.angerLevel >= 0.9f -> {
@@ -494,32 +508,32 @@ class BotEmotionManager @Inject constructor(
                     "……",
                     "……算了。",
                     "没什么好说的。",
-                    "不想理你。",
-                    "哼。"
+                    "${angryToneKw.first()}。",
+                    "不想理你。"
                 )
                 responses.random()
             }
             currentState.angerLevel >= 0.8f -> {
-                // 很生气 - 非常冷淡
-                val responses = if (unresolvedEvent != null) {
+                // 很生气 - 非常冷淡，使用角色特有的语气词
+                val baseResponses = if (unresolvedEvent != null) {
                     listOf(
-                        "嗯。",
+                        "${angryToneKw.getOrNull(0) ?: "嗯"}。",
                         "知道了。",
                         "随便你。",
-                        "哦。",
+                        "${angryToneKw.getOrNull(1) ?: "哦"}。",
                         "行吧。",
                         "你说了算。",
                         "无所谓了。"
                     )
                 } else {
                     listOf(
-                        "嗯。",
+                        "${angryToneKw.getOrNull(0) ?: "嗯"}。",
                         "知道了。",
-                        "哦。",
+                        "${angryToneKw.getOrNull(1) ?: "哦"}。",
                         "行吧。"
                     )
                 }
-                responses.random()
+                baseResponses.random()
             }
             currentState.angerLevel >= 0.7f -> {
                 // 生气 - 冷淡但有回应
@@ -528,7 +542,7 @@ class BotEmotionManager @Inject constructor(
                         "好吧，知道了。",
                         "行，我知道了。",
                         "嗯，知道了。",
-                        "哦，行吧。",
+                        "${angryToneKw.getOrNull(0) ?: "哦"}，行吧。",
                         "知道了，不用再说。",
                         "好吧。",
                         "嗯哼。"
@@ -538,7 +552,7 @@ class BotEmotionManager @Inject constructor(
                         "好吧，知道了。",
                         "行，知道了。",
                         "嗯，知道了。",
-                        "哦。"
+                        "${angryToneKw.getOrNull(0) ?: "哦"}。"
                     )
                 }
                 responses.random()
@@ -546,7 +560,7 @@ class BotEmotionManager @Inject constructor(
             currentState.angerLevel >= 0.5f -> {
                 // 有点不高兴 - 稍微冷淡
                 val responses = listOf(
-                    "哦。",
+                    "${angryToneKw.getOrNull(1) ?: "哦"}。",
                     "嗯。",
                     "知道了。",
                     "好吧。",
@@ -557,7 +571,7 @@ class BotEmotionManager @Inject constructor(
             else -> {
                 // 轻微不高兴
                 val responses = listOf(
-                    "哦。",
+                    "${angryToneKw.getOrNull(1) ?: "哦"}。",
                     "嗯。",
                     "好。",
                     "知道了。"
