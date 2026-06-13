@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,10 +16,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +40,13 @@ import java.io.File
 
 /**
  * 顶栏 — 标题 + 返回 + 预览按钮
+ *
+ * 设计要点：
+ * - 顶部状态栏透明，整体融入背景
+ * - 返回按钮：圆形 36dp 触摸区域，箭头图标 20dp
+ * - 标题居中截断，字号 17sp，半粗体
+ * - 预览按钮：胶囊形 28dp 高度，图标+文字
+ * - 底部 0.5dp 分割线，颜色 Divider
  */
 @Composable
 fun PersonalityTopBar(
@@ -46,31 +56,82 @@ fun PersonalityTopBar(
 ) {
     Surface(
         color = MorandiColors.Surface,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .height(52.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onBack) {
-                Text("← 返回", color = MorandiColors.Primary, fontWeight = FontWeight.Medium)
+        Column {
+            Row(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 返回按钮 — 圆形触摸区域
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        tint = MorandiColors.TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                // 标题
+                Text(
+                    text = title,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    color = MorandiColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+
+                // 预览按钮 — 胶囊形
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MorandiColors.PrimaryLight.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clickable(onClick = onPreview)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Visibility,
+                            contentDescription = null,
+                            tint = MorandiColors.PrimaryDark,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "预览",
+                            fontSize = 13.sp,
+                            color = MorandiColors.PrimaryDark,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 17.sp,
-                color = MorandiColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+
+            // 底部细分割线
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MorandiColors.Divider
             )
-            TextButton(onClick = onPreview) {
-                Text("预览", color = MorandiColors.Primary, fontWeight = FontWeight.Medium)
-            }
         }
     }
 }

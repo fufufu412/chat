@@ -2,6 +2,8 @@ package com.example.chat.ui.role.config
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,14 +47,17 @@ import com.example.chat.ui.role.config.sheets.EmotionStyleSheet
 import com.example.chat.ui.role.config.sheets.PersonalityParamsSheet
 import com.example.chat.ui.role.config.sheets.PersonalityTypeSheet
 import com.example.chat.ui.role.config.sheets.PreviewSheet
+import com.example.chat.ui.role.config.sheets.ReferenceImagesSheet
 import com.example.chat.ui.role.config.sheets.SheetType
 import com.example.chat.ui.role.config.sheets.SpeakingStyleSheet
 import com.example.chat.ui.role.config.theme.MorandiColors
+import com.example.chat.ui.role.config.util.copyUriToInternalStorage
 import com.example.chat.ui.role.config.util.parseFromPromptTemplate
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.net.Uri
 
 /**
  * 角色配置主屏幕 — 7 张配置卡片 + 头像 + 底部弹窗
@@ -148,7 +153,20 @@ fun PersonalityConfigScreen(
         }
     }
 
-    val avatarPickerLauncher = (activity as RolePersonalityConfigActivity).avatarPickerLauncher
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        activity.lifecycleScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                copyUriToInternalStorage(activity, uri, "avatars")
+            }
+            if (path != null) {
+                avatarPath = path
+                saveConfig()
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(MorandiColors.Background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -357,10 +375,15 @@ fun PersonalityConfigScreen(
                     config = currentConfig,
                     onDismiss = { activeSheet = null }
                 )
-                SheetType.REFERENCE_IMAGES -> {
-                    LaunchedEffect(Unit) { activeSheet = null }
-                    Spacer(Modifier)
-                }
+                SheetType.REFERENCE_IMAGES -> ReferenceImagesSheet(
+                    config = referenceImagesConfig,
+                    onConfirm = { newConfig ->
+                        referenceImagesConfig = newConfig
+                        saveConfig()
+                        activeSheet = null
+                    },
+                    onDismiss = { activeSheet = null }
+                )
                 else -> Spacer(Modifier)
             }
         }
