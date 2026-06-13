@@ -12,8 +12,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
+import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.databinding.ActivitySkillDetailBinding
 import com.example.chat.databinding.ItemSkillSubfolderCardBinding
+import com.example.chat.infra.cli.core.LocalToolProvider
+import com.google.gson.GsonBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -29,6 +32,9 @@ class SkillDetailActivity : AppCompatActivity() {
 
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
+
+    @Inject
+    lateinit var toolRegistry: ToolRegistry
 
     private lateinit var entry: SkillEntry
 
@@ -124,8 +130,48 @@ class SkillDetailActivity : AppCompatActivity() {
      * 预览 SKILL.md 内容
      */
     private fun showSkillMdPreview() {
-        val content = entry.content.ifBlank { "（无内容）" }
+        val base = entry.content.ifBlank { "（无内容）" }
+        val tail = buildToolsAppendix()
+        val content = if (tail.isBlank()) base else "$base\n\n$tail"
         showContentDialog("SKILL.md", content, isMarkdown = true)
+    }
+
+    /**
+     * 构造追加在 SKILL.md 末尾的工具详情 Markdown 片段。
+     * 当 skill 未声明 allowed-tools 时返回空串，调用方按原样展示原文。
+     */
+    private fun buildToolsAppendix(): String {
+        val names = entry.metadata.allowedTools
+        if (names.isEmpty()) return ""
+
+        val defsByName = toolRegistry.getAllToolDefinitions().associateBy { it.function.name }
+        val localNames = LocalToolProvider.LOCAL_TOOL_NAMES
+        val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+        val sb = StringBuilder()
+        sb.append("---\n\n")
+        sb.append("## 拥有的工具\n\n")
+        names.forEach { name ->
+            val def = defsByName[name]
+            if (def == null) {
+                sb.append("### `${name}`\n\n")
+                sb.append("> ⚠️ 该工具未注册到当前环境\n\n")
+                return@forEach
+            }
+            val source = if (name in localNames) "local" else "mcp"
+            sb.append("### `${def.function.name}`\n\n")
+            sb.append("- **来源**: $source\n")
+            sb.append("- **描述**: ${def.function.description.ifBlank { "（无描述）" }}\n")
+            val params = def.function.parameters
+            if (params.isNotEmpty()) {
+                sb.append("- **参数**:\n\n")
+                sb.append("```json\n")
+                sb.append(gson.toJson(params))
+                sb.append("\n```\n")
+            }
+            sb.append("\n")
+        }
+        return sb.toString().trimEnd()
     }
 
     /**
