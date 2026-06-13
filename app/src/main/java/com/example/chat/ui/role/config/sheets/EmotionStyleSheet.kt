@@ -1,6 +1,8 @@
 package com.example.chat.ui.role.config.sheets
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,7 @@ import com.example.chat.ui.role.config.theme.MorandiColors
  *
  * 修复：切换情绪 chip 时先保存当前编辑，避免数据丢失
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmotionStyleSheet(
     config: RolePersonalityConfig,
@@ -85,10 +88,10 @@ fun EmotionStyleSheet(
         }
     ) {
         // 情绪切换芯片
-        Row(
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
                 "开心" to "happy",

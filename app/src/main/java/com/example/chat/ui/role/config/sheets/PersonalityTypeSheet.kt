@@ -1,9 +1,9 @@
 package com.example.chat.ui.role.config.sheets
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +22,11 @@ import com.example.chat.ui.role.config.util.matchesPreset
 
 /**
  * Sheet: 性格类型 — 选择预设模板
+ *
+ * 使用 FlowRow 让 6 个 chip 在宽度不足时自然换行，
+ * 避免 "自定义" 被挤到第二行但只显示部分。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalityTypeSheet(
     config: RolePersonalityConfig,
@@ -46,11 +50,10 @@ fun PersonalityTypeSheet(
             "粘人撒娇" to PersonalityType.NEEDY_CLINGY
         )
 
-        Row(
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight()
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             presets.forEach { (name, _) ->
                 val preset = RolePersonalityConfig.PRESETS[name]

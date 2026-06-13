@@ -2,6 +2,8 @@ package com.example.chat.ui.role.config.sheets
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,7 @@ import com.example.chat.ui.role.config.theme.MorandiColors
 /**
  * Sheet: 说话风格 — 语气词/口头禅/回复长度/Emoji
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeakingStyleSheet(
     config: RolePersonalityConfig,
@@ -76,7 +79,11 @@ fun SpeakingStyleSheet(
             )
         }
         LabeledField("回复长度") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 listOf(
                     "简短" to ResponseLengthType.SHORT,
                     "适中" to ResponseLengthType.MEDIUM,

@@ -1,9 +1,9 @@
 package com.example.chat.ui.role.config.sheets
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +30,7 @@ import com.example.chat.ui.role.config.theme.MorandiColors
  * - 端点圆点刻度
  * - 数值在右侧大字号显示
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PersonalityParamsSheet(
     config: RolePersonalityConfig,
@@ -96,11 +97,10 @@ fun PersonalityParamsSheet(
 
         // 关心风格
         Text("关心风格", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MorandiColors.TextPrimary)
-        Row(
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight()
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
                 "主动关心" to CareStyleType.PROACTIVE,
