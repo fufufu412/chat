@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -210,9 +211,12 @@ fun ConfigCard(
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
+        // 显式 heightIn(min = ...) 锁定 Card 最小高度，
+        // 避免 Text 测量时在 1 行 / 2 行之间跳变导致 Card 高度抖动
         Row(
             modifier = Modifier
                 .clickable(onClick = onClick)
+                .heightIn(min = 64.dp)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -228,10 +232,20 @@ fun ConfigCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MorandiColors.TextPrimary)
+                // 显式 lineHeight 锁定单行高度，避免在 1/2 行之间跳变
+                Text(
+                    title,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = MorandiColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     subtitle,
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     color = MorandiColors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
