@@ -1,10 +1,10 @@
 {
   "id": "chat_system",
   "name": "聊天系统 Prompt",
-  "description": "完整的聊天系统 Prompt，组合所有子模板",
+  "description": "聊天系统 Prompt。结构：信息 → 身份 → 性格 → 关系/记忆 → 当前状态 → 示例 → 约束（PHI 收尾）",
   "category": "CHAT",
-  "version": "1.0.0",
-  "template": "{{locationTimeSection}}\n\n{{coreIdentitySection}}\n\n{{personalityTraitsSection}}\n\n{{dynamicProfileSection}}\n\n{{behaviorSection}}\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n{{examplesSection}}\n\n{{pronounGuidanceSection}}\n\n{{styleGuidanceSection}}\n\n{{phiSection}}",
+  "version": "2.0.0",
+  "template": "{{locationTimeSection}}\n\n{{coreIdentitySection}}\n\n{{personalityTraitsSection}}\n\n{{dynamicProfileSection}}\n\n{{memorySection}}\n\n{{toolContextSection}}\n\n{{behaviorSection}}\n\n{{examplesSection}}\n\n{{pronounGuidanceSection}}\n{{styleGuidanceSection}}\n{{phiSection}}",
   "variables": [
     {
       "name": "locationTimeSection",
@@ -86,16 +86,17 @@
     "tags": [
       "chat",
       "system",
-      "composite"
+      "composite",
+      "humanize"
     ],
     "composition": [
       "chat_location_time",
       "chat_core_identity",
       "chat_personality_traits",
       "chat_dynamic_profile",
-      "chat_behavior_params",
       "chat_memory_hints",
       "chat_tool_context",
+      "chat_behavior_params",
       "chat_examples",
       "chat_pronoun_guidance",
       "chat_style_guidance",

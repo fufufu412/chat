@@ -284,48 +284,47 @@ class RolePersonalizerResponse @Inject constructor(
     /**
      * 角色说话配置部分
      *
-     * 共享的风格配置（说话风格、emoji、语气词等）由本方法处理，
-     * 差异化的规则（回复长度、信息完整性）委托给策略。
+     * 设计原则：
+     * - 用叙述代替条款，避免"必须优先遵守"的合同口吻让模型把对话变成执行
+     * - emoji 总开关由 system PHI 控制，此处仅在允许 emoji 时给频率参考
+     * - 差异化的回复长度/信息完整性规则委托给策略
      */
     private fun StringBuilder.appendRoleStyleSection(context: SummaryContext) {
         val role = context.role
         val config = parseRolePersonalityConfig(role)
         val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
 
-        appendLine()
-        appendLine("## 角色说话配置（必须优先遵守）")
-        appendLine("- 说话风格：${describeSpeakingStyle(role.personality.speakingStyle)}")
-
-        config?.let {
-            if (it.toneKeywords.isNotEmpty()) {
-                appendLine("- 常用语气词/口癖：${it.toneKeywords.joinToString("、")}")
-            }
-            // Emoji 使用规则 - useEmoji 作为总开关
-            if (it.useEmoji) {
-                appendLine("- 表情符号：可以使用 emoji，根据情绪状态调整频率")
-                // 输出各情绪状态下的 emoji 频率
-                val emojiInfo = buildList {
-                    if (it.happyStyle.emojiFrequency > 0) add("开心${it.happyStyle.emojiFrequency}%")
-                    if (it.sadStyle.emojiFrequency > 0) add("难过${it.sadStyle.emojiFrequency}%")
-                    if (it.angryStyle.emojiFrequency > 0) add("生气${it.angryStyle.emojiFrequency}%")
-                    if (it.caringStyle.emojiFrequency > 0) add("安慰${it.caringStyle.emojiFrequency}%")
-                }
-                if (emojiInfo.isNotEmpty()) {
-                    appendLine("- 各情绪Emoji频率：${emojiInfo.joinToString("、")}")
-                }
-            } else {
-                appendLine("- 表情符号：禁止使用 emoji 和图标")
-            }
-            if (it.normalStyle.responseStyle.isNotBlank()) {
-                appendLine("- 常态表达方式：${it.normalStyle.responseStyle}")
-            }
-            if (it.normalStyle.toneKeywords.isNotEmpty()) {
-                appendLine("- 常态语气关键词：${it.normalStyle.toneKeywords.joinToString("、")}")
-            }
+        val styleDesc = describeSpeakingStyle(role.personality.speakingStyle)
+        val toneKw = config?.toneKeywords
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+        val normalStyle = config?.normalStyle?.responseStyle
+            ?.takeIf { it.isNotBlank() }
+            ?.trim()
+            ?.trimEnd('。', '，')
+        val normalKw = config?.normalStyle?.toneKeywords
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+        val emojiHint = config?.takeIf { it.useEmoji }?.let { cfg ->
+            buildList {
+                if (cfg.happyStyle.emojiFrequency > 0) add("开心${cfg.happyStyle.emojiFrequency}%")
+                if (cfg.sadStyle.emojiFrequency > 0) add("难过${cfg.sadStyle.emojiFrequency}%")
+                if (cfg.angryStyle.emojiFrequency > 0) add("生气${cfg.angryStyle.emojiFrequency}%")
+                if (cfg.caringStyle.emojiFrequency > 0) add("安慰${cfg.caringStyle.emojiFrequency}%")
+            }.takeIf { it.isNotEmpty() }?.joinToString("、")
         }
 
-        appendLine("- 若角色说话配置与行为参数冲突，以角色配置的 emoji 开关为准")
-        appendLine("- 不要使用未确认的亲昵称呼，例如’妹妹/弟弟’，除非用户或角色配置明确要求")
+        appendLine()
+        appendLine("## ${role.name} 的说话方式")
+        appendLine(buildString {
+            append(styleDesc.trim().trimEnd('。', '，'))
+            if (toneKw != null) append("；常用语气词如「${toneKw}」")
+            if (normalStyle != null) append("；常态是${normalStyle}")
+            if (normalKw != null) append("（${normalKw}）")
+            append("。")
+            if (emojiHint != null) append("emoji 频率可参考：${emojiHint}。")
+        })
+        appendLine("除非角色配置或对方明确给出，否则不要使用未确认的亲昵称呼（例如妹妹/弟弟）。")
 
         // 委托给策略：回复长度限制 / 信息完整性等差异化规则
         with(strategy) { appendStyleRules(role, config) }

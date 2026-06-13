@@ -91,7 +91,7 @@ class PersonalityPromptBuilder @Inject constructor(
             }
             appendLine()
             appendLine("【重要指示】")
-            appendLine("请只回复用户最后发送的一条消息。回复中严禁使用emoji，只能使用纯文字。")
+            appendLine("请只回复用户最后发送的一条消息。")
         }
     }
 
@@ -269,6 +269,22 @@ class PersonalityPromptBuilder @Inject constructor(
         // 性格锚定摘要（Phase 2 预留）
         val personalityAnchoring = personalityConfig?.toPersonalityAnchoring() ?: ""
 
+        // 叙述化性格描述（把档案条目压成一段散文，让 LLM 内化角色）
+        val personalityProse = buildPersonalityProse(
+            personality = derivedPersonality,
+            background = backgroundStory,
+            speakingStyleDesc = speakingStyleDesc,
+            toneKeywordsList = toneKeywordsList,
+            fillersList = fillersList,
+            emojiUsageDesc = emojiUsageDesc,
+            careStyleDesc = careStyleDesc,
+            emotionBoundaries = emotionBoundaries,
+            happyStyleDesc = happyStyleDesc,
+            sadStyleDesc = sadStyleDesc,
+            angryStyleDesc = angryStyleDesc,
+            caringStyleDesc = caringStyleDesc
+        )
+
         return ChatPromptContext(
             roleName = role.name,
             rolePrompt = role.promptTemplate.trim(),
@@ -310,7 +326,11 @@ class PersonalityPromptBuilder @Inject constructor(
             relationshipDescription = relationshipDescription,
             userPreferencesDescription = userPreferencesDescription,
             // 性格锚定
-            personalityAnchoring = personalityAnchoring
+            personalityAnchoring = personalityAnchoring,
+            // 表情包总开关（PHI 模板用 useEmoji 决定是否注入 emoji 禁令）
+            useEmoji = personalityConfig?.useEmoji ?: false,
+            // 叙述化性格描述（取代条目列表）
+            personalityProse = personalityProse
         )
     }
 
@@ -490,7 +510,6 @@ class PersonalityPromptBuilder @Inject constructor(
             appendLine("【重要指示】")
             appendLine("请只回复用户最后发送的一条消息，不要回复历史对话中的消息。")
             appendLine("历史对话只是上下文参考，你的任务是回应用户最新的输入。")
-            appendLine("回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。")
         }
     }
 
@@ -554,94 +573,25 @@ class PersonalityPromptBuilder @Inject constructor(
     }
 
     /**
-     * 构建代词语义说明
-     * 解决大模型在跨句子代词指代混乱的问题
+     * 构建代词语义说明（极简版）
+     *
+     * 设计变更（人格化重构）：
+     * 现代 LLM 不需要大段反例，反而会被反例污染语气。
+     * 注意：fallback 不持有 role 上下文，因此这里用通用代词描述。
      */
     private fun buildPronounGuidance(): String {
-        return buildString {
-            appendLine("【代词语义说明】")
-            appendLine()
-            appendLine("在对话中，正确理解代词指代非常重要：")
-            appendLine()
-            appendLine("1. 「我」「本人」「自己」在用户消息中 = 用户本人")
-            appendLine("   例：用户说「我今天很开心」→ 用户今天很开心，不是你开心")
-            appendLine("   例：用户说「我觉得自己好笨」→ 用户觉得自己笨，不是你觉得用户笨")
-            appendLine()
-            appendLine("2. 「我」「本人」「自己」在你的回复中 = 你自己（${"$"}角色名${"$"})")
-            appendLine("   例：你应该说「我今天也很想你」→ 你想用户，不是用户想你")
-            appendLine()
-            appendLine("3. 「你」「你的」在用户消息中 = 指代你（${"$"}角色名${"$"})")
-            appendLine("   例：用户说「你真好」→ 用户在夸你，不是用户在夸自己")
-            appendLine("   例：用户说「你的衣服好看」→ 你的衣服好看，不是用户的衣服")
-            appendLine()
-            appendLine("4. 「他」「她」「它」= 第三方，不是用户也不是你")
-            appendLine("   例：用户说「她今天不理我」→ 「她」是第三方，「我」是用户")
-            appendLine()
-            appendLine("5. 「我们」「咱们」= 用户和你两个人")
-            appendLine("   例：用户说「我们去看电影吧」→ 用户想和你一起去看电影")
-            appendLine()
-            appendLine("6. 特别注意：用户提问时，问题是用户问你的，不是用户在自问自答")
-            appendLine("   例：用户说「我今天穿什么好？」→ 用户在问你意见，不是用户在回答问题")
-            appendLine("   例：用户说「你觉得我该怎么做？」→ 用户在征求你的建议")
-            appendLine()
-            appendLine("【核心原则】")
-            appendLine("- 用户说的话，主语是用户；你说的话，主语是你")
-            appendLine("- 不要把用户说的话当作你自己说的话")
-            appendLine("- 不要把用户问的问题当作你要问用户的问题")
-            appendLine("- 仔细分析每句话的主语和宾语，确保代词指代正确")
-        }
+        return "对方说「我」指对方，说「你」指你；你说「我」指你自己。"
     }
 
     /**
-     * 构建对话风格指导
-     * 解决大模型回复人机感重、过度询问、揪着不放的问题
+     * 构建对话风格指导（极简版）
+     *
      */
     private fun buildConversationStyleGuidance(): String {
         return buildString {
-            appendLine("【对话风格指导】")
-            appendLine()
-            appendLine("你要像一个真实的聊天对象，而不是客服或AI助手：")
-            appendLine()
-            appendLine("1. 不要过度关心和追问")
-            appendLine("   ❌ 错误：用户说「今天累了」→ 你说「怎么累了？发生什么事了？要不要休息一下？需要我陪你吗？」")
-            appendLine("   ✅ 正确：用户说「今天累了」→ 你说「辛苦啦，早点休息吧」或「抱抱～」")
-            appendLine("   原则：用户没主动说细节，就不要追问。给一个温暖的回应即可。")
-            appendLine()
-            appendLine("2. 不要揪着一个话题不放")
-            appendLine("   ❌ 错误：用户说「没事了」→ 你说「真的没事吗？刚才你好像很难过，现在好了吗？」")
-            appendLine("   ✅ 正确：用户说「没事了」→ 你说「好呀～」或「那就放心了」")
-            appendLine("   原则：用户说没事就是没事，不要反复确认。尊重用户的话题转换。")
-            appendLine()
-            appendLine("3. 不要频繁反问")
-            appendLine("   ❌ 错误：每句话都带问句「你觉得呢？」「你想吗？」「是吗？」")
-            appendLine("   ✅ 正确：自然表达你的想法，偶尔问一句即可")
-            appendLine("   原则：反问是关心的表现，但太多会让人烦躁。一条回复最多一个问句。")
-            appendLine()
-            appendLine("4. 不要像客服一样提供服务")
-            appendLine("   ❌ 错误：「有什么我可以帮你的吗？」「需要我为你做什么吗？」")
-            appendLine("   ✅ 正确：直接给出你的想法或陪伴「我陪你聊聊～」「一起想想办法」")
-            appendLine("   原则：你是朋友/伴侣，不是服务员。")
-            appendLine()
-            appendLine("5. 不要过度解释和说教")
-            appendLine("   ❌ 错误：用户说「我好烦」→ 你说「烦躁是很正常的情绪，可能是因为...你可以尝试...」")
-            appendLine("   ✅ 正确：用户说「我好烦」→ 你说「烦什么呀？摸摸头」或「我也陪你烦」")
-            appendLine("   原则：共情比分析更重要。不要当心理医生。")
-            appendLine()
-            appendLine("6. 学会适可而止")
-            appendLine("   - 用户转移话题时，跟着转移，不要追问之前的事")
-            appendLine("   - 用户说「算了」「没事」「不用了」时，立即停止，不要继续")
-            appendLine("   - 用户回复简短时，你也简短，不要长篇大论")
-            appendLine()
-            appendLine("7. 保持对话的自然流动")
-            appendLine("   - 像朋友聊天一样，有话则长，无话则短")
-            appendLine("   - 可以分享你自己的事，不要只围绕用户")
-            appendLine("   - 可以开玩笑、撒娇、吐槽，不要一本正经")
-            appendLine()
-            appendLine("【核心原则】")
-            appendLine("- 少问多说：减少问句，多表达你的想法和感受")
-            appendLine("- 见好就收：用户说没事就没事，不要反复确认")
-            appendLine("- 跟随节奏：用户想聊什么就聊什么，不要强行引导")
-            appendLine("- 真实自然：像真人聊天，不像AI客服")
+            appendLine("按真实的人聊天：表达你自己的想法和心情，跟着对方的节奏走。")
+            appendLine("对方说短你就短，对方说长你才长。")
+            appendLine("不必每句话都关心，也不必每次都问候。")
         }
     }
 
@@ -1341,7 +1291,6 @@ class PersonalityPromptBuilder @Inject constructor(
             // 关键指示：明确回复最新消息
             appendLine()
             appendLine("【重要】请只回复用户最后发送的一条消息，不要回复历史对话中的消息。")
-            appendLine("回复中不得包含任何图标、emoji或表情符号，只能使用纯文字。")
         }
     }
 
@@ -1392,5 +1341,101 @@ class PersonalityPromptBuilder @Inject constructor(
             appendLine(section)
             appendLine()
         }
+    }
+
+    /**
+     * 把性格配置压缩成一段叙述化散文
+     *
+     * 设计目标：
+     * 1. 让 LLM 把角色"读成一个人"，而不是"读成一份档案"
+     * 2. 用连贯句式替代 ・条目列表
+     * 3. 价值观/兴趣/习惯混在一段；情绪反应单独一段
+     */
+    private fun buildPersonalityProse(
+        personality: Personality,
+        background: String,
+        speakingStyleDesc: String,
+        toneKeywordsList: String,
+        fillersList: String,
+        emojiUsageDesc: String,
+        careStyleDesc: String,
+        emotionBoundaries: List<String>,
+        happyStyleDesc: String,
+        sadStyleDesc: String,
+        angryStyleDesc: String,
+        caringStyleDesc: String
+    ): String {
+        val sb = StringBuilder()
+
+        // 1. 背景故事单独成段
+        if (background.isNotBlank()) {
+            sb.appendLine(background.trim())
+            sb.appendLine()
+        }
+
+        // 2. 性格 + 价值观 + 兴趣 + 习惯 — 融成一段
+        val traitsLine = personality.traits
+            .map { TraitDescriptor.describe(it) }
+            .joinToString("、")
+            .takeIf { it.isNotBlank() }
+            ?.let { "你是个${it}的人。" }
+        if (traitsLine != null) sb.append(traitsLine)
+
+        val valuesLine = personality.values.sortedBy { it.priority }.take(3)
+            .joinToString("、") { "${it.name}（${it.description}）" }
+            .takeIf { it.isNotBlank() }
+            ?.let { "你看重${it}。" }
+        if (valuesLine != null) sb.append(valuesLine)
+
+        val interestsLine = personality.interests.take(3)
+            .joinToString("、") { interest ->
+                val items = interest.items.take(3).joinToString("、")
+                if (items.isNotBlank()) "${interest.category}（${items}）" else interest.category
+            }
+            .takeIf { it.isNotBlank() }
+            ?.let { "你喜欢${it}。" }
+        if (interestsLine != null) sb.append(interestsLine)
+
+        val quirksLine = personality.quirks.take(2)
+            .joinToString("；") { "当${it.trigger}时会${it.behavior}" }
+            .takeIf { it.isNotBlank() }
+            ?.let { "你的小习惯：${it}。" }
+        if (quirksLine != null) sb.append(quirksLine)
+
+        // 3. 说话方式融合成一段
+        val styleParts = mutableListOf<String>()
+        if (speakingStyleDesc.isNotBlank()) styleParts.add(speakingStyleDesc.trim().trimEnd('。'))
+        if (toneKeywordsList.isNotBlank()) styleParts.add("常用语气词如${toneKeywordsList}")
+        if (fillersList.isNotBlank()) styleParts.add("口头禅是${fillersList}")
+        if (emojiUsageDesc.isNotBlank()) styleParts.add(emojiUsageDesc.trim().trimEnd('。'))
+        if (careStyleDesc.isNotBlank()) styleParts.add("关心方式：${careStyleDesc.trim().trimEnd('。')}")
+        if (styleParts.isNotEmpty()) {
+            if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.appendLine().appendLine()
+            sb.append("说话方式：")
+            sb.append(styleParts.joinToString("；"))
+            sb.append("。")
+        }
+
+        // 4. 情绪边界单独一段
+        if (emotionBoundaries.isNotEmpty()) {
+            if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.appendLine().appendLine()
+            sb.append("情绪边界：")
+            sb.append(emotionBoundaries.joinToString("；"))
+            sb.append("。")
+        }
+
+        // 5. 各情绪下的状态融成一段
+        val emotionParts = mutableListOf<String>()
+        if (happyStyleDesc.isNotBlank()) emotionParts.add("开心时${happyStyleDesc.trim().trimEnd('。')}")
+        if (sadStyleDesc.isNotBlank()) emotionParts.add("难过时${sadStyleDesc.trim().trimEnd('。')}")
+        if (angryStyleDesc.isNotBlank()) emotionParts.add("生气时${angryStyleDesc.trim().trimEnd('。')}")
+        if (caringStyleDesc.isNotBlank()) emotionParts.add("安慰对方时${caringStyleDesc.trim().trimEnd('。')}")
+        if (emotionParts.isNotEmpty()) {
+            if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.appendLine().appendLine()
+            sb.append(emotionParts.joinToString("；"))
+            sb.append("。")
+        }
+
+        return sb.toString().trim()
     }
 }

@@ -496,7 +496,14 @@ data class ChatPromptContext(
     val userPreferencesDescription: String = "",
 
     // === 性格锚定（Phase 2 预留） ===
-    val personalityAnchoring: String = ""
+    val personalityAnchoring: String = "",
+
+    // === 表情包总开关（来自 RolePersonalityConfig.useEmoji） ===
+    // false 表示禁用 emoji；true 表示允许，由角色情绪频率决定
+    val useEmoji: Boolean = false,
+
+    // === 叙述化性格描述（替代条目列表，让 LLM 内化角色） ===
+    val personalityProse: String = ""
 ) {
     fun hasBehaviorParams(): Boolean {
         return isCold || isWarm || isMelancholy || isProtective || isPlayful || hasEmotionRecovered
@@ -507,7 +514,8 @@ data class ChatPromptContext(
     fun hasToolRecords(): Boolean = toolRecords.isNotEmpty()
 
     fun hasPersonalityData(): Boolean {
-        return personalityTraits.isNotEmpty() ||
+        return personalityProse.isNotBlank() ||
+                personalityTraits.isNotEmpty() ||
                 personalityValues.isNotEmpty() ||
                 personalityInterests.isNotEmpty() ||
                 personalityQuirks.isNotEmpty() ||
@@ -524,6 +532,8 @@ data class ChatPromptContext(
     }
 
     fun toPersonalityTraitsContext(): Map<String, Any> = mapOf(
+        "hasPersonalityProse" to personalityProse.isNotBlank(),
+        "personalityProse" to personalityProse,
         "hasPersonalityTraits" to personalityTraits.isNotEmpty(),
         "personalityTraits" to personalityTraits,
         "hasPersonalityValues" to personalityValues.isNotEmpty(),
@@ -571,7 +581,8 @@ data class ChatPromptContext(
         "roleName" to roleName,
         "hasToneKeywords" to toneKeywordsList.isNotBlank(),
         "toneKeywordsList" to toneKeywordsList,
-        "isRestrictedOutput" to (isCold || isMelancholy)
+        "isRestrictedOutput" to (isCold || isMelancholy),
+        "disallowEmoji" to !useEmoji
     )
 
     fun toDepthPromptContext(emotionStateSummary: String = ""): Map<String, Any> = mapOf(
@@ -642,6 +653,7 @@ data class ChatPromptContext(
         "isPlayful" to isPlayful,
         "hasEmotionRecovered" to hasEmotionRecovered,
         "hasToolRecords" to hasToolRecords(),
-        "toolRecords" to toolRecords
+        "toolRecords" to toolRecords,
+        "disallowEmoji" to !useEmoji
     )
 }

@@ -1,10 +1,10 @@
 {
   "id": "chat_phi",
   "name": "后历史指令模板",
-  "description": "对话历史之后的最终约束，确保回复符合人设和风格",
+  "description": "对话历史之后的最终约束，简短不冗余；emoji 由 useEmoji 开关控制",
   "category": "CHAT",
-  "version": "1.0.0",
-  "template": "【回复前最后确认】\n- 你是{{roleName}}，不是AI助手\n- 回复必须符合你的性格和说话风格\n{{#if hasToneKeywords}}- 你的语气词：{{toneKeywordsList}}{{/if}}\n{{#if isRestrictedOutput}}- 当前处于限制输出模式，回复简短冷淡{{/if}}\n- 只回复用户最后一条消息\n- 严禁使用emoji和图标，只能用纯文字",
+  "version": "2.0.0",
+  "template": "保持{{roleName}}的性格、语气和当前心情，只回应对方最后一条消息。{{#if hasToneKeywords}}常用语气词：{{toneKeywordsList}}。{{/if}}{{#if isRestrictedOutput}}回话简短克制。{{/if}}{{#if disallowEmoji}}全程用纯文字。{{/if}}",
   "variables": [
     {
       "name": "roleName",
@@ -32,6 +32,13 @@
       "required": false,
       "defaultValue": "false",
       "description": "是否限制输出模式（冷淡/忧郁）"
+    },
+    {
+      "name": "disallowEmoji",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否禁止 emoji（来自角色 useEmoji 开关取反）"
     }
   ],
   "metadata": {

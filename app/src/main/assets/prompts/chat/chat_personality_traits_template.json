@@ -1,219 +1,28 @@
 {
   "id": "chat_personality_traits",
   "name": "性格特质模板",
-  "description": "角色的性格特质、说话风格、情绪边界等结构化性格数据",
+  "description": "角色的性格、说话风格、情绪反应（叙述化散文，避免条目列表）",
   "category": "CHAT",
-  "version": "1.0.0",
-  "template": "{{#if hasBackground}}\n{{backgroundStory}}\n{{/if}}{{#if hasPersonalityTraits}}\n\n【你的性格】\n{{#each personalityTraits}}・{{this}}\n{{/each}}{{/if}}{{#if hasPersonalityValues}}\n\n你看重：\n{{#each personalityValues}}・{{name}}：{{description}}\n{{/each}}{{/if}}{{#if hasPersonalityInterests}}\n\n你喜欢：\n{{#each personalityInterests}}・{{category}}：{{items}}\n{{/each}}{{/if}}{{#if hasPersonalityQuirks}}\n\n你的小习惯：\n{{#each personalityQuirks}}・当{{trigger}}时，你会{{behavior}}\n{{/each}}{{/if}}{{#if hasSpeakingStyle}}\n\n【说话风格】\n{{speakingStyleDesc}}{{/if}}{{#if hasToneKeywords}}\n你说话时常用语气词：{{toneKeywordsList}}{{/if}}{{#if hasFillers}}\n你的口头禅：{{fillersList}}{{/if}}{{#if hasEmojiUsage}}\n{{emojiUsageDesc}}{{/if}}{{#if hasCareStyle}}\n关心方式：{{careStyleDesc}}{{/if}}{{#if hasEmotionBoundaries}}\n\n【情绪边界】\n{{#each emotionBoundaries}}・{{this}}\n{{/each}}{{/if}}{{#if hasHappyStyle}}\n\n开心时：{{happyStyleDesc}}{{/if}}{{#if hasSadStyle}}\n难过时：{{sadStyleDesc}}{{/if}}{{#if hasAngryStyle}}\n生气时：{{angryStyleDesc}}{{/if}}{{#if hasCaringStyle}}\n安慰用户时：{{caringStyleDesc}}{{/if}}",
+  "version": "2.0.0",
+  "template": "{{#if hasPersonalityProse}}{{personalityProse}}{{/if}}",
   "variables": [
     {
-      "name": "hasBackground",
+      "name": "hasPersonalityProse",
       "type": "BOOLEAN",
       "required": false,
       "defaultValue": "false",
-      "description": "是否有背景故事"
+      "description": "是否有叙述化性格描述"
     },
     {
-      "name": "backgroundStory",
+      "name": "personalityProse",
       "type": "STRING",
       "required": false,
       "defaultValue": "",
-      "description": "背景故事"
-    },
-    {
-      "name": "hasPersonalityTraits",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有性格特质"
-    },
-    {
-      "name": "personalityTraits",
-      "type": "LIST",
-      "required": false,
-      "description": "性格特质描述列表"
-    },
-    {
-      "name": "hasPersonalityValues",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有价值观"
-    },
-    {
-      "name": "personalityValues",
-      "type": "LIST",
-      "required": false,
-      "description": "价值观列表 [{name, description}]"
-    },
-    {
-      "name": "hasPersonalityInterests",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有兴趣爱好"
-    },
-    {
-      "name": "personalityInterests",
-      "type": "LIST",
-      "required": false,
-      "description": "兴趣爱好列表 [{category, items}]"
-    },
-    {
-      "name": "hasPersonalityQuirks",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有小习惯"
-    },
-    {
-      "name": "personalityQuirks",
-      "type": "LIST",
-      "required": false,
-      "description": "小习惯列表 [{trigger, behavior}]"
-    },
-    {
-      "name": "hasSpeakingStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有说话风格描述"
-    },
-    {
-      "name": "speakingStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "说话风格描述"
-    },
-    {
-      "name": "hasToneKeywords",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有语气词"
-    },
-    {
-      "name": "toneKeywordsList",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "逗号分隔语气词"
-    },
-    {
-      "name": "hasFillers",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有填充词/口头禅"
-    },
-    {
-      "name": "fillersList",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "逗号分隔填充词"
-    },
-    {
-      "name": "hasEmojiUsage",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有 emoji 使用描述"
-    },
-    {
-      "name": "emojiUsageDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "emoji 使用描述"
-    },
-    {
-      "name": "hasCareStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有关心风格描述"
-    },
-    {
-      "name": "careStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "关心风格描述"
-    },
-    {
-      "name": "hasEmotionBoundaries",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有情绪边界"
-    },
-    {
-      "name": "emotionBoundaries",
-      "type": "LIST",
-      "required": false,
-      "description": "情绪边界描述列表"
-    },
-    {
-      "name": "hasHappyStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有开心时风格描述"
-    },
-    {
-      "name": "happyStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "开心时的说话风格"
-    },
-    {
-      "name": "hasSadStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有难过时风格描述"
-    },
-    {
-      "name": "sadStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "难过时的说话风格"
-    },
-    {
-      "name": "hasAngryStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有生气时风格描述"
-    },
-    {
-      "name": "angryStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "生气时的说话风格"
-    },
-    {
-      "name": "hasCaringStyle",
-      "type": "BOOLEAN",
-      "required": false,
-      "defaultValue": "false",
-      "description": "是否有安慰时风格描述"
-    },
-    {
-      "name": "caringStyleDesc",
-      "type": "STRING",
-      "required": false,
-      "defaultValue": "",
-      "description": "安慰用户时的说话风格"
+      "description": "叙述化性格描述（取代条目列表）"
     }
   ],
   "metadata": {
     "author": "system",
-    "tags": ["chat", "personality", "traits", "dynamic"]
+    "tags": ["chat", "personality", "traits", "humanize"]
   }
 }
