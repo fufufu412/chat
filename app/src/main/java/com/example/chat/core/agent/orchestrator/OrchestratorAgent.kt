@@ -227,7 +227,7 @@ class OrchestratorAgent @Inject constructor(
                 ensureActive()
                 val tier = tiers[tierCursor]
 
-                // ── 终止步骤处理（Finish / AskUser）──
+                // ── 终止步骤处理（Finish）──
                 val terminalStep = tier.firstOrNull { it.isTerminal() }
                 if (terminalStep != null) {
                     globalStepIndex++
@@ -261,24 +261,6 @@ class OrchestratorAgent @Inject constructor(
                         return@withContext output
                     }
 
-                    if (action is AgentAction.AskUser) {
-                        val totalTokens = plannerTokens + ctx.executorTokens
-                        Log.i(FLOW_TAG, "══════ EXECUTOR END (ask_user) ══════ executorTokens=${ctx.executorTokens}")
-                        Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=${ctx.executorTokens} total=$totalTokens")
-                        Log.d(FLOW_TAG, "step=$globalStepIndex plan.ask_user question=${action.question.take(100)}")
-                        val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
-                        steps.add(step)
-                        val output = AgentOutput(
-                            finalAnswer = action.question,
-                            toolCalls = allToolCalls,
-                            steps = steps,
-                            totalTokensUsed = totalTokens,
-                            plannerTokensUsed = plannerTokens,
-                            executorTokensUsed = ctx.executorTokens
-                        )
-                        agentCallback?.onFinish(output)
-                        return@withContext output
-                    }
                 }
 
                 // ── 同层步骤并行执行 ──

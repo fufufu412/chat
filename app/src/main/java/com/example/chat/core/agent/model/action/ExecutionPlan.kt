@@ -40,7 +40,7 @@ data class PlannedStep(
     val dependsOn: List<Int> = emptyList()
 ) {
     /** 是否为终止步骤 */
-    fun isTerminal(): Boolean = action is AgentAction.Finish || action is AgentAction.AskUser
+    fun isTerminal(): Boolean = action is AgentAction.Finish
 }
 
 /**
