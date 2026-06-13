@@ -84,12 +84,20 @@ class OrchestratorAgent @Inject constructor(
                     !lastObservation.isNullOrBlank() &&
                     !ObservationUtils.hasFailureSignal(lastObservation)
             return when {
-                lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> lastObservation
+                lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> stripInternalLabels(lastObservation)
                 plannerAnswer.isNotBlank() && !isPlaceholder -> plannerAnswer
-                !lastObservation.isNullOrBlank() -> lastObservation
+                !lastObservation.isNullOrBlank() -> stripInternalLabels(lastObservation)
                 else -> plannerAnswer
             }
         }
+
+        /**
+         * 剥离 observation 文本开头的内部标签，如 [成功 子agent xxx]、[失败 子agent xxx]、[超时 子agent xxx]
+         * 这些标签是 ToolCallV2Protocol.encodeResponse() 注入的，不应暴露给用户
+         */
+        private val INTERNAL_LABEL_REGEX = Regex("^\\[[^\\]]+\\]\\s*")
+        private fun stripInternalLabels(observation: String): String =
+            INTERNAL_LABEL_REGEX.replace(observation, "").trimStart()
     }
 
     override val id: String = "orchestrator_agent"

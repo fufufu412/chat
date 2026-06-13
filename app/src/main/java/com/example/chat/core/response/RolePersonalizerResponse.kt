@@ -174,9 +174,9 @@ class RolePersonalizerResponse @Inject constructor(
             if (toolName == SUMMARIZER_TOOL_NAME && result.text.isNotBlank()) {
                 parseCreatedFile(result.text)?.let { createdFiles.add(it) }
             }
-            // 引导 LLM 在收到工具结果后，回复用户时简要说明并附上文件路径
+            // 文件已保存：让 LLM 简单告知用户即可，路径/卡片由系统自动处理
             val hint = if (toolName == SUMMARIZER_TOOL_NAME) {
-                "\n\n请向用户简要说明内容已保存为文件，并附上返回的文件路径即可，无需复述保存的内容。"
+                "\n\n文件已保存，告知用户即可，无需提及具体路径（文件路径由系统处理）。"
             } else ""
             result.text + hint
         } catch (e: Exception) {
