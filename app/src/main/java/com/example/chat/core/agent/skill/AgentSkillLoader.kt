@@ -47,16 +47,6 @@ class AgentSkillLoader @Inject constructor(
         private const val TAG = "AgentSkillLoader"
         private const val SKILLS_DIR = "skills"
         private const val SKILL_FILE = "SKILL.md"
-
-        /**
-         * LOCAL 工具 askUser 的 KSP 编译期名（HumanAssistTool.askUser，驼峰）
-         *
-         * 统一注入到所有 skill 的 allowedTools，使 LLM 在白名单过滤后仍可调用 ask_user
-         * 向用户提问。SubAgentPromptBuilder.filterToolsBySkills 按此名做白名单匹配。
-         *
-         * 动态 skill 的注入由 McpSkillGenerator.buildSkillEntry 负责（保持一致）。
-         */
-        private const val LOCAL_ASK_USER_TOOL = "askUser"
     }
 
     private val contentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -270,8 +260,8 @@ class AgentSkillLoader @Inject constructor(
         return SkillMetadata(
             name = str("name"),
             description = str("description"),
-            // 统一注入 LOCAL askUser；去重防止 SKILL.md 手动声明时重复
-            allowedTools = (strList("allowed-tools") + LOCAL_ASK_USER_TOOL).distinct(),
+            // 基类默认工具（如 askUser）由 SkillEntry.BASE_TOOLS + effectiveAllowedTools 统一注入
+            allowedTools = strList("allowed-tools"),
             argumentHint = str("argument-hint"),
             version = str("version"),
             domain = str("metadata.domain"),

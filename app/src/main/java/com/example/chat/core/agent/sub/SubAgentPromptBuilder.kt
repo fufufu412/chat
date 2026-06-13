@@ -215,7 +215,7 @@ $toolDescriptions
         loadedSkills: List<SkillEntry>,
         task: SubAgentTask
     ): List<ToolDefinition> {
-        val requiredToolNames = loadedSkills.flatMap { it.metadata.allowedTools }.toSet()
+        val requiredToolNames = loadedSkills.flatMap { it.effectiveAllowedTools }.toSet()
         if (requiredToolNames.isEmpty()) return tools
 
         val filtered = tools.filter { it.function.name in requiredToolNames }

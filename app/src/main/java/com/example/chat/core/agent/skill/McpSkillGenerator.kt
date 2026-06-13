@@ -45,7 +45,8 @@ class McpSkillGenerator @Inject constructor(
     }
 
     private fun buildSkillEntry(server: MCPServerConfig): SkillEntry {
-        val toolNames = server.tools.map { it.name } + "askUser"
+        // 基类默认工具（如 askUser）由 SkillEntry.BASE_TOOLS + effectiveAllowedTools 统一注入
+        val toolNames = server.tools.map { it.name }
         val skillId = "mcp_${server.id}"
 
         val toolSummaries = server.tools.joinToString("；") { tool ->

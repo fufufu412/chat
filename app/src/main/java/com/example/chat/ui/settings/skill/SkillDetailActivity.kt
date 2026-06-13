@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
+import com.example.chat.core.agent.skill.SkillMetadata
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.databinding.ActivitySkillDetailBinding
 import com.example.chat.databinding.ItemSkillSubfolderCardBinding
@@ -138,10 +139,12 @@ class SkillDetailActivity : AppCompatActivity() {
 
     /**
      * 构造追加在 SKILL.md 末尾的工具详情 Markdown 片段。
-     * 当 skill 未声明 allowed-tools 时返回空串，调用方按原样展示原文。
+     *
+     * 使用 [SkillEntry.effectiveAllowedTools] 而非 [SkillMetadata.allowedTools]，
+     * 以保证展示的工具列表与 LLM 实际可见的工具池一致（包含基类默认工具如 askUser）。
      */
     private fun buildToolsAppendix(): String {
-        val names = entry.metadata.allowedTools
+        val names = entry.effectiveAllowedTools
         if (names.isEmpty()) return ""
 
         val defsByName = toolRegistry.getAllToolDefinitions().associateBy { it.function.name }
