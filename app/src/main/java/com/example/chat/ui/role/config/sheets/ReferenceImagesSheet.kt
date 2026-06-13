@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -107,7 +109,9 @@ fun ReferenceImagesSheet(
         shadowElevation = 16.dp,
         modifier = Modifier.fillMaxWidth().heightIn(max = 720.dp)
     ) {
-        Column {
+        // Column 必须 fillMaxWidth + fillMaxHeight，
+        // 否则内部 LazyVerticalGrid 的 2 列宽度和 weight(1f) 高度都会异常
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
             // 把手
             Box(
                 modifier = Modifier
@@ -175,9 +179,13 @@ fun ReferenceImagesSheet(
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
                     items(localConfig.images, key = { it.id }) { image ->
+                        // wrapContentHeight 让 items 自然撑开
+                        // aspectRatio(1f) 在 fillMaxWidth 上才能正常计算
                         ReferenceImageItem(
                             image = image,
                             onDescriptionChange = { newDesc ->
@@ -344,12 +352,16 @@ private fun ReferenceImageItem(
         color = MorandiColors.SurfaceVariant,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
+        // Column 必须 fillMaxWidth，否则内部子项在网格中会被压缩
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 图片区域：aspectRatio(1f) 保证正方形，
+            // 在 2 列网格中宽度 = (父宽度 - 间距) / 2，高度自然等于宽度
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .aspectRatio(1f)
                     .background(MorandiColors.Divider)
+                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
             ) {
                 if (image.localPath.startsWith("content://")) {
                     AsyncImage(

@@ -5,9 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -169,6 +173,7 @@ fun PersonalityConfigScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MorandiColors.Background)) {
+        // 1. 主内容层
         Column(modifier = Modifier.fillMaxSize()) {
             PersonalityTopBar(
                 title = currentConfig.name.ifBlank { "角色配置" },
@@ -294,11 +299,11 @@ fun PersonalityConfigScreen(
             }
         }
 
-        // 遮罩
+        // 2. 遮罩层 — 淡入淡出
         AnimatedVisibility(
             visible = activeSheet != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -309,11 +314,19 @@ fun PersonalityConfigScreen(
             )
         }
 
-        // 底部弹窗
+        // 3. 底部弹窗 — 滑入滑出
+        // 用 Column 包裹让 AnimatedVisibility 自然撑开/收起，
+        // 通过 Modifier.align(BottomCenter) 把内容对齐到底部
         AnimatedVisibility(
             visible = activeSheet != null,
-            enter = slideInVertically { it },
-            exit = androidx.compose.animation.slideOutVertically { it },
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                initialOffsetY = { it }
+            ),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                targetOffsetY = { it }
+            ),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             when (activeSheet) {
