@@ -13,6 +13,9 @@ import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.prompt.ChatPromptContext
+import com.example.chat.core.prompt.DepthPromptInjector
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
@@ -37,7 +40,9 @@ class RolePersonalizerResponse @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: LLMCaller,
     private val behaviorExecutionEngine: BehaviorExecutionEngine,
-    private val toolExecutor: ToolExecutor
+    private val toolExecutor: ToolExecutor,
+    private val depthPromptInjector: DepthPromptInjector,
+    private val promptRuntime: PromptRuntime
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
@@ -173,6 +178,40 @@ class RolePersonalizerResponse @Inject constructor(
             for (msg in recentMessages) {
                 val role = if (msg.sender == Sender.USER) "user" else "assistant"
                 messages.add(APIMessage(role = role, content = msg.content))
+            }
+        }
+
+        // 2.5 深度锚定（Depth Prompt）：当历史对话足够长时，在中间插入性格提醒
+        // 参考 SillyTavern 的 depth=4 设计，防止长对话中角色人设漂移
+        val historyMsgCount = recentMessages?.size ?: 0
+        if (depthPromptInjector.shouldInject(historyMsgCount)) {
+            val personalityConfig = try {
+                context.role.personalityConfigJson?.let { json ->
+                    gson.fromJson(json, RolePersonalityConfig::class.java)
+                }
+            } catch (_: Exception) { null }
+
+            val chatContext = ChatPromptContext(
+                roleName = context.role.name,
+                personalityAnchoring = personalityConfig?.toPersonalityAnchoring() ?: ""
+            )
+
+            val emotionSummary = context.botEmotionState?.let { state ->
+                buildString {
+                    when {
+                        state.angerLevel >= 0.5f -> append("有些生气")
+                        state.sadnessLevel >= 0.5f -> append("有点难过")
+                        state.joyLevel >= 0.5f -> append("心情不错")
+                        state.anxietyLevel >= 0.6f -> append("有些焦虑")
+                        else -> append("情绪平稳")
+                    }
+                }
+            } ?: ""
+
+            val depthContent = depthPromptInjector.renderDepthPrompt(chatContext, emotionSummary)
+            val insertIndex = depthPromptInjector.getInsertIndex(messages.size)
+            if (insertIndex >= 0) {
+                messages.add(insertIndex, APIMessage(role = "system", content = depthContent))
             }
         }
 

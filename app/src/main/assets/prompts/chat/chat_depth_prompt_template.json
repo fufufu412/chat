@@ -1,0 +1,48 @@
+{
+  "id": "chat_depth_prompt",
+  "name": "深度锚定提示模板",
+  "description": "在对话历史中间插入，防止角色人设漂移",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "[系统提醒] 你是{{roleName}}。{{#if hasPersonalityAnchoring}}{{personalityAnchoring}}{{/if}}{{#if hasEmotionState}}当前情绪：{{emotionStateSummary}}{{/if}}请保持角色一致性，不要偏离你的人设和说话风格。",
+  "variables": [
+    {
+      "name": "roleName",
+      "type": "STRING",
+      "required": true,
+      "description": "角色名称"
+    },
+    {
+      "name": "hasPersonalityAnchoring",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有性格锚定摘要"
+    },
+    {
+      "name": "personalityAnchoring",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "性格极简摘要（2-3关键词+语气词）"
+    },
+    {
+      "name": "hasEmotionState",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有情绪状态摘要"
+    },
+    {
+      "name": "emotionStateSummary",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "当前情绪状态简短描述"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "depth-prompt", "anti-drift", "anchoring"]
+  }
+}

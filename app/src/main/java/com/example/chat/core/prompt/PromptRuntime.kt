@@ -44,6 +44,8 @@ class PromptRuntime @Inject constructor(
         const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
         const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
         const val CHAT_TOOL_CONTEXT = "chat_tool_context"
+        const val CHAT_DEPTH_PROMPT = "chat_depth_prompt"
+        const val CHAT_PHI = "chat_phi"
 
         // Agent 模板 ID
         const val AGENT_SUMMARIZE = "agent_summarize"     // Agent 结果归纳模板（角色润色）
@@ -388,6 +390,12 @@ class PromptRuntime @Inject constructor(
             errors.addAll(styleResult.errors)
         }
 
+        // 9. 渲染 PHI（Post-History Instructions）— 最终约束
+        val phiResult = render(CHAT_PHI, context.toPhiContext())
+        if (phiResult.success) {
+            sections["phiSection"] = phiResult.result
+        }
+
         // 如果有错误，返回失败
         if (errors.isNotEmpty()) {
             return RenderResult(false, "", errors)
@@ -557,6 +565,21 @@ data class ChatPromptContext(
         "relationshipDescription" to relationshipDescription,
         "hasUserPreferences" to userPreferencesDescription.isNotBlank(),
         "userPreferencesDescription" to userPreferencesDescription
+    )
+
+    fun toPhiContext(): Map<String, Any> = mapOf(
+        "roleName" to roleName,
+        "hasToneKeywords" to toneKeywordsList.isNotBlank(),
+        "toneKeywordsList" to toneKeywordsList,
+        "isRestrictedOutput" to (isCold || isMelancholy)
+    )
+
+    fun toDepthPromptContext(emotionStateSummary: String = ""): Map<String, Any> = mapOf(
+        "roleName" to roleName,
+        "hasPersonalityAnchoring" to personalityAnchoring.isNotBlank(),
+        "personalityAnchoring" to personalityAnchoring,
+        "hasEmotionState" to emotionStateSummary.isNotBlank(),
+        "emotionStateSummary" to emotionStateSummary
     )
 
     fun toLocationTimeContext(): Map<String, Any> = mapOf(
