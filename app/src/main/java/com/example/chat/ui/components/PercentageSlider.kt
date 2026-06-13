@@ -267,32 +267,37 @@ fun LabeledPercentageSlider(
     showBubble: Boolean = true
 ) {
     Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        // 标签行：仅在 label 非空时显示，避免空 Text 导致布局异常
+        if (label.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        label,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MorandiColors.TextPrimary
+                    )
+                    if (description.isNotBlank()) {
+                        Text(
+                            description,
+                            fontSize = 11.sp,
+                            color = MorandiColors.TextSecondary
+                        )
+                    }
+                }
                 Text(
-                    label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MorandiColors.TextPrimary
-                )
-                Text(
-                    description,
-                    fontSize = 11.sp,
-                    color = MorandiColors.TextSecondary
+                    "$value%",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = tint
                 )
             }
-            Text(
-                "$value%",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = tint
-            )
+            Spacer(Modifier.height(6.dp))
         }
-        Spacer(Modifier.height(6.dp))
         PercentageSlider(
             value = value,
             onValueChange = onValueChange,

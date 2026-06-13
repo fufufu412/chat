@@ -131,17 +131,15 @@ fun EmotionStyleSheet(
                 singleLine = true
             )
         }
-        LabeledField("Emoji 频率") {
-            LabeledPercentageSlider(
-                label = "",
-                description = "",
-                value = emojiFreq,
-                lowLabel = "从不",
-                highLabel = "频繁",
-                tint = emotionTint,
-                onValueChange = { emojiFreq = it },
-                showBubble = true
-            )
-        }
+        LabeledPercentageSlider(
+            label = "Emoji 频率",
+            description = "控制该情绪下的 Emoji 使用频率",
+            value = emojiFreq,
+            lowLabel = "从不",
+            highLabel = "频繁",
+            tint = emotionTint,
+            onValueChange = { emojiFreq = it },
+            showBubble = true
+        )
     }
 }
