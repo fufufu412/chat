@@ -97,29 +97,29 @@ fun PersonalityTopBar(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
 
-            // 预览按钮 — 胶囊形
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MorandiColors.PrimaryLight.copy(alpha = 0.35f),
+            // 预览按钮 — 与主背景同色，仅靠图标和文字提示
+            Box(
                 modifier = Modifier
                     .height(32.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onPreview)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
                         contentDescription = null,
-                        tint = MorandiColors.PrimaryDark,
-                        modifier = Modifier.size(15.dp)
+                        tint = MorandiColors.Primary,
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "预览",
                         fontSize = 13.sp,
-                        color = MorandiColors.PrimaryDark,
+                        color = MorandiColors.Primary,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -238,12 +238,6 @@ fun ConfigCard(
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
-            Icon(
-                PersonalityIcons.ChevronRight,
-                contentDescription = "展开",
-                tint = MorandiColors.TextHint,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }

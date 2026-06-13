@@ -2,7 +2,6 @@ package com.example.chat.ui.role.config.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Image
@@ -21,5 +20,4 @@ object PersonalityIcons {
     val Chat = Icons.Outlined.ChatBubbleOutline
     val Emotion = Icons.Outlined.EmojiEmotions
     val Image = Icons.Outlined.Image
-    val ChevronRight = Icons.Outlined.ChevronRight
 }
