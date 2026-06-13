@@ -164,7 +164,15 @@ enum class RelationshipStage {
     ACQUAINTANCE,   // 熟人
     FRIEND,         // 朋友
     CLOSE_FRIEND,   // 密友
-    CONFIDANT       // 知己
+    CONFIDANT;      // 知己
+
+    fun toChinese(): String = when (this) {
+        STRANGER -> "陌生人"
+        ACQUAINTANCE -> "熟人"
+        FRIEND -> "朋友"
+        CLOSE_FRIEND -> "密友"
+        CONFIDANT -> "知己"
+    }
 }
 
 /**

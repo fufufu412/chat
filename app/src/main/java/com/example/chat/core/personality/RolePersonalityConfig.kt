@@ -1,5 +1,10 @@
 package com.example.chat.core.personality
 
+import com.example.chat.core.emotion.model.EmotionType
+import com.example.chat.core.personality.model.*
+import com.example.chat.core.role.ResponseLength
+import com.example.chat.core.role.SpeakingStyle
+
 /**
  * 角色人格结构化配置
  *
@@ -133,7 +138,7 @@ data class RolePersonalityConfig(
         return descriptions.joinToString("。") + "。"
     }
 
-    private fun generateSpeakingStyleDescription(): String {
+    fun generateSpeakingStyleDescription(): String {
         val sb = StringBuilder()
 
         // 语气词
@@ -245,6 +250,215 @@ data class RolePersonalityConfig(
                 CareStyleType.NONE -> "不主动关心"
             }
         )
+    }
+
+    /**
+     * 从滑块值推导完整的 Personality 对象
+     *
+     * 设计理念：用户通过滑块配置性格参数，系统自动推导出对应的性格特质、
+     * 语言特征、情绪画像等结构化数据。避免用户手动选择 24 种特质的认知负担。
+     *
+     * 推导规则基于心理学 Big Five 与 interpersonal circumplex 模型：
+     * - warmthLevel → 亲和性（Agreeableness）维度
+     * - livelinessLevel → 外向性（Extraversion）维度
+     * - maturityLevel → 尽责性（Conscientiousness）维度
+     * - proactiveness → 主动性（Agency）维度
+     */
+    fun toPersonality(): Personality {
+        val traits = deriveTraits()
+        val speechPatterns = deriveSpeechPatterns()
+        val emotionalProfile = deriveEmotionalProfile()
+
+        return Personality(
+            traits = traits,
+            speakingStyle = deriveSpeakingStyle(),
+            responseLength = when (responseLength) {
+                ResponseLengthType.SHORT -> ResponseLength.SHORT
+                ResponseLengthType.MEDIUM -> ResponseLength.MEDIUM
+                ResponseLengthType.LONG -> ResponseLength.LONG
+            },
+            background = if (background.isNotBlank()) {
+                Background(history = background)
+            } else null,
+            speechPatterns = speechPatterns,
+            emotionalProfile = emotionalProfile
+        )
+    }
+
+    /**
+     * 从滑块值推导性格特质列表
+     */
+    private fun deriveTraits(): List<PersonalityTrait> {
+        val traits = mutableListOf<PersonalityTrait>()
+
+        // warmth 维度 → 亲和性
+        when {
+            warmthLevel >= 70 -> {
+                traits.add(PersonalityTrait.EMPATHETIC)
+                traits.add(PersonalityTrait.GENTLE)
+                if (warmthLevel >= 85) traits.add(PersonalityTrait.NURTURING)
+            }
+            warmthLevel <= 30 -> {
+                traits.add(PersonalityTrait.ASSERTIVE)
+                traits.add(PersonalityTrait.INDEPENDENT)
+            }
+        }
+
+        // liveliness 维度 → 外向性
+        when {
+            livelinessLevel >= 70 -> {
+                traits.add(PersonalityTrait.PLAYFUL)
+                traits.add(PersonalityTrait.OUTGOING)
+                if (livelinessLevel >= 85) traits.add(PersonalityTrait.HUMOROUS)
+            }
+            livelinessLevel <= 30 -> {
+                traits.add(PersonalityTrait.RESERVED)
+                traits.add(PersonalityTrait.SERIOUS)
+            }
+        }
+
+        // maturity 维度 → 尽责性
+        when {
+            maturityLevel >= 70 -> {
+                traits.add(PersonalityTrait.ANALYTICAL)
+                traits.add(PersonalityTrait.MATURE)
+                if (maturityLevel >= 85) traits.add(PersonalityTrait.PRACTICAL)
+            }
+            maturityLevel <= 30 -> {
+                traits.add(PersonalityTrait.CURIOUS)
+                traits.add(PersonalityTrait.OPTIMISTIC)
+            }
+        }
+
+        // proactiveness 维度 → 主动性
+        when {
+            proactiveness >= 70 -> {
+                traits.add(PersonalityTrait.SUPPORTIVE)
+                if (proactiveness >= 85) traits.add(PersonalityTrait.PASSIONATE)
+            }
+            proactiveness <= 30 -> {
+                traits.add(PersonalityTrait.CALM)
+                traits.add(PersonalityTrait.STOIC)
+            }
+        }
+
+        // 情感边界推导
+        if (canExpressVulnerability) traits.add(PersonalityTrait.SENSITIVE)
+        if (!canExpressAnger && !canExpressSadness) traits.add(PersonalityTrait.STOIC)
+
+        return traits.distinct().take(8)  // 最多 8 个特质，避免提示词过长
+    }
+
+    /**
+     * 从配置推导语言特征
+     */
+    private fun deriveSpeechPatterns(): SpeechPatterns {
+        return SpeechPatterns(
+            catchphrases = toneKeywords,
+            fillers = deriveFillers(),
+            emojiUsage = when {
+                !useEmoji -> EmojiUsage.NONE
+                livelinessLevel >= 70 -> EmojiUsage.FREQUENT
+                warmthLevel >= 60 -> EmojiUsage.MODERATE
+                else -> EmojiUsage.MINIMAL
+            },
+            punctuationStyle = when {
+                livelinessLevel >= 70 -> PunctuationStyle.EXPRESSIVE
+                maturityLevel >= 70 -> PunctuationStyle.FORMAL
+                else -> PunctuationStyle.CASUAL
+            },
+            formalityLevel = (maturityLevel / 100f).coerceIn(0f, 1f)
+        )
+    }
+
+    /**
+     * 从性格类型推导填充词
+     */
+    private fun deriveFillers(): List<String> {
+        // 如果用户已配置语气词，优先使用
+        if (toneKeywords.isNotEmpty()) return toneKeywords
+
+        // 否则根据性格类型推导默认填充词
+        return when (personalityType) {
+            PersonalityType.WARM_SISTER -> listOf("嗯", "呢", "呀")
+            PersonalityType.PLAYFUL_CUTE -> listOf("嘛", "呀", "呢")
+            PersonalityType.COLD_COOL -> listOf("哦", "嗯")
+            PersonalityType.MATURE_MENTOR -> listOf("好的", "明白")
+            PersonalityType.NEEDY_CLINGY -> listOf("嘛", "呀", "呢")
+            PersonalityType.PROTECTIVE -> listOf("嗯", "我在")
+            PersonalityType.CALM_STEADY -> listOf("嗯", "好的")
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * 从滑块推导说话风格
+     */
+    private fun deriveSpeakingStyle(): SpeakingStyle {
+        return when {
+            maturityLevel >= 70 -> SpeakingStyle.PROFESSIONAL
+            warmthLevel >= 60 && livelinessLevel >= 50 -> SpeakingStyle.FRIENDLY
+            warmthLevel <= 30 -> SpeakingStyle.FORMAL
+            else -> SpeakingStyle.CASUAL
+        }
+    }
+
+    /**
+     * 从配置推导情绪画像
+     */
+    private fun deriveEmotionalProfile(): EmotionalProfile {
+        return EmotionalProfile(
+            defaultMood = when (personalityType) {
+                PersonalityType.WARM_SISTER -> EmotionType.CONTENTMENT
+                PersonalityType.PLAYFUL_CUTE -> EmotionType.JOY
+                PersonalityType.COLD_COOL -> EmotionType.NEUTRAL
+                PersonalityType.MATURE_MENTOR -> EmotionType.NEUTRAL
+                PersonalityType.NEEDY_CLINGY -> EmotionType.AFFECTION
+                PersonalityType.PROTECTIVE -> EmotionType.CONTENTMENT
+                PersonalityType.CALM_STEADY -> EmotionType.NEUTRAL
+                else -> EmotionType.NEUTRAL
+            },
+            emotionalRange = when {
+                livelinessLevel >= 70 && canExpressVulnerability -> 0.8f
+                livelinessLevel >= 70 -> 0.6f
+                maturityLevel >= 70 -> 0.3f
+                else -> 0.5f
+            },
+            empathyLevel = (warmthLevel / 100f).coerceIn(0.1f, 1f),
+            expressiveness = when {
+                !canExpressAnger && !canExpressSadness -> 0.2f
+                livelinessLevel >= 70 -> 0.8f
+                warmthLevel >= 60 -> 0.6f
+                else -> 0.4f
+            }
+        )
+    }
+
+    /**
+     * 生成性格极简摘要，用于 Depth Prompt 锚定
+     * 例如："温柔体贴，偶尔撒娇，语气词：嗯、呢、呀"
+     */
+    fun toPersonalityAnchoring(): String {
+        val keywords = mutableListOf<String>()
+        if (warmthLevel >= 70) keywords.add("温柔体贴")
+        else if (warmthLevel <= 30) keywords.add("冷淡疏远")
+
+        if (livelinessLevel >= 70) keywords.add("活泼")
+        else if (livelinessLevel <= 30) keywords.add("沉稳")
+
+        if (maturityLevel >= 70) keywords.add("成熟")
+        else if (maturityLevel <= 30) keywords.add("可爱")
+
+        if (proactiveness >= 70) keywords.add("主动")
+        else if (proactiveness <= 30) keywords.add("安静")
+
+        val anchoring = keywords.joinToString("、")
+        val toneKw = toneKeywords.take(3)
+        return if (toneKw.isNotEmpty()) {
+            "$anchoring，语气词：${toneKw.joinToString("、")}"
+        } else {
+            anchoring
+        }
     }
 
     companion object {

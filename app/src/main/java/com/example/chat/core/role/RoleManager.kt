@@ -37,7 +37,14 @@ enum class SpeakingStyle {
     FORMAL,
     CASUAL,
     FRIENDLY,
-    PROFESSIONAL
+    PROFESSIONAL;
+
+    fun toDescription(): String = when (this) {
+        FORMAL -> "说话正式、规范"
+        CASUAL -> "说话随意、自然"
+        FRIENDLY -> "说话亲切、温暖"
+        PROFESSIONAL -> "说话专业、稳重"
+    }
 }
 
 /**

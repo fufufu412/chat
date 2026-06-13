@@ -79,10 +79,20 @@ class PersonalityPromptBuilder @Inject constructor(
         }
 
         // 渲染失败，记录警告并降级
-        Log.w(TAG, "PromptRuntime 渲染失败，使用降级逻辑: ${result.errors}")
+        Log.w(TAG, "PromptRuntime 渲染失败，使用最小降级: ${result.errors}")
 
-        // 降级到原有的 buildString 逻辑
-        return buildPersonalityPromptFallback(request)
+        // 最小降级：只包含核心身份，避免维护两套完整逻辑
+        val role = request.role
+        return buildString {
+            appendLine("【你是谁】")
+            appendLine("你的名字是${role.name}。")
+            if (role.promptTemplate.isNotBlank()) {
+                appendLine(role.promptTemplate.trim())
+            }
+            appendLine()
+            appendLine("【重要指示】")
+            appendLine("请只回复用户最后发送的一条消息。回复中严禁使用emoji，只能使用纯文字。")
+        }
     }
 
     /**
@@ -137,6 +147,128 @@ class PersonalityPromptBuilder @Inject constructor(
             )
         }
 
+        // === 构建结构化性格数据（Phase 1 新增） ===
+        val personalityConfig = try {
+            role.personalityConfigJson?.let { json ->
+                gson.fromJson(json, RolePersonalityConfig::class.java)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "解析 personalityConfigJson 失败", e)
+            null
+        }
+
+        // 从 RolePersonalityConfig 推导 Personality 对象
+        val derivedPersonality = personalityConfig?.toPersonality() ?: role.personality
+
+        // 性格特质描述列表
+        val personalityTraits = derivedPersonality.traits.map { TraitDescriptor.describe(it) }
+
+        // 价值观（最多3个）
+        val personalityValues = derivedPersonality.values.sortedBy { it.priority }.take(3).map {
+            mapOf("name" to it.name, "description" to it.description)
+        }
+
+        // 兴趣爱好（最多3个类目）
+        val personalityInterests = derivedPersonality.interests.take(3).map {
+            mapOf("category" to it.category, "items" to it.items.take(3).joinToString("、"))
+        }
+
+        // 小习惯（最多2个）
+        val personalityQuirks = derivedPersonality.quirks.take(2).map {
+            mapOf("trigger" to it.trigger, "behavior" to it.behavior)
+        }
+
+        // 说话风格描述
+        val speakingStyleDesc = personalityConfig?.generateSpeakingStyleDescription()
+            ?: derivedPersonality.speakingStyle.toDescription()
+
+        // 语气词列表
+        val toneKeywordsList = (personalityConfig?.toneKeywords
+            ?: derivedPersonality.speechPatterns?.catchphrases
+            ?: derivedPersonality.speechPatterns?.fillers
+            ?: emptyList()).joinToString("、")
+
+        // 填充词/口头禅
+        val fillersList = derivedPersonality.speechPatterns?.fillers?.joinToString("、") ?: ""
+
+        // emoji 使用描述
+        val emojiUsageDesc = when (derivedPersonality.speechPatterns?.emojiUsage) {
+            EmojiUsage.NONE -> "不使用 emoji"
+            EmojiUsage.MINIMAL -> "极少使用 emoji"
+            EmojiUsage.MODERATE -> "适度使用 emoji"
+            EmojiUsage.FREQUENT -> "可以频繁使用 emoji"
+            null -> ""
+        }
+
+        // 关心风格描述
+        val careStyleDesc = when (personalityConfig?.careStyle) {
+            CareStyleType.PROACTIVE -> "主动关心用户，询问感受"
+            CareStyleType.MODERATE -> "适度关心，观察式回应而非例行提问"
+            CareStyleType.RESPONSIVE -> "被动回应，安静陪伴"
+            CareStyleType.NONE -> "不主动关心，等待用户引导"
+            null -> derivedPersonality.emotionalProfile?.let { "共情关心" } ?: ""
+        }
+
+        // 情绪边界描述
+        val emotionBoundaries = buildList {
+            if (personalityConfig?.canExpressAnger == true) add("可以表达不满，但不要无礼攻击")
+            else add("不表达愤怒，始终保持温和")
+            if (personalityConfig?.canExpressSadness == true) add("可以表达低落情绪，不强装开心")
+            if (personalityConfig?.canExpressVulnerability == true) add("可以表达脆弱，适度撒娇")
+        }
+
+        // 各情绪风格描述
+        val happyStyleDesc = personalityConfig?.happyStyle?.let {
+            buildString { append(it.responseStyle); if (it.toneKeywords.isNotEmpty()) append("，常用语气词：${it.toneKeywords.joinToString("、")}") }
+        } ?: ""
+        val sadStyleDesc = personalityConfig?.sadStyle?.let {
+            buildString { append(it.responseStyle); if (it.toneKeywords.isNotEmpty()) append("，常用语气词：${it.toneKeywords.joinToString("、")}") }
+        } ?: ""
+        val angryStyleDesc = personalityConfig?.angryStyle?.let {
+            buildString { append(it.responseStyle); if (it.toneKeywords.isNotEmpty()) append("，常用语气词：${it.toneKeywords.joinToString("、")}") }
+        } ?: ""
+        val caringStyleDesc = personalityConfig?.caringStyle?.let {
+            buildString { append(it.responseStyle); if (it.toneKeywords.isNotEmpty()) append("，常用语气词：${it.toneKeywords.joinToString("、")}") }
+        } ?: ""
+
+        // 背景故事
+        val backgroundStory = derivedPersonality.background?.history
+            ?: personalityConfig?.background
+            ?: ""
+
+        // === 构建动态画像数据 ===
+        val dynamicProfile = try {
+            val recentMsgs = slidingWindowMemory.getRecentMessages(sessionId, 30)
+            if (recentMsgs.size >= 10) {
+                profileBuilder.buildProfile(derivedPersonality, role.id, sessionId, recentMsgs)
+            } else null
+        } catch (e: Exception) {
+            Log.w(TAG, "构建动态画像失败", e)
+            null
+        }
+
+        val learnedTraits = dynamicProfile?.learnedTraits?.map { it.description } ?: emptyList()
+        val behavioralPatterns = dynamicProfile?.behavioralPatterns?.map { it.description } ?: emptyList()
+        val relationshipDescription = dynamicProfile?.currentRelationship?.let {
+            "${it.relationshipStage.toChinese()}（亲密度${(it.intimacy * 100).toInt()}%，信任度${(it.trust * 100).toInt()}%）"
+        } ?: ""
+        val userPreferencesDescription = dynamicProfile?.userPreferences?.let { pref ->
+            buildString {
+                if (pref.interests.isNotEmpty()) append("兴趣：${pref.interests.take(3).joinToString("、")}")
+                if (pref.emotionalNeeds.isNotEmpty()) {
+                    if (isNotBlank()) append("；")
+                    append("情感需求：${pref.emotionalNeeds.take(2).joinToString("、")}")
+                }
+                if (pref.petNames.isNotEmpty()) {
+                    if (isNotBlank()) append("；")
+                    append("昵称：${pref.petNames.joinToString("、")}")
+                }
+            }
+        } ?: ""
+
+        // 性格锚定摘要（Phase 2 预留）
+        val personalityAnchoring = personalityConfig?.toPersonalityAnchoring() ?: ""
+
         return ChatPromptContext(
             roleName = role.name,
             rolePrompt = role.promptTemplate.trim(),
@@ -155,7 +287,30 @@ class PersonalityPromptBuilder @Inject constructor(
             hasEmotionRecovered = isEmotionRecovered,
             memoryFragments = memoryContents,
             examples = examples,
-            toolRecords = toolRecords
+            toolRecords = toolRecords,
+            // 结构化性格数据
+            personalityTraits = personalityTraits,
+            personalityValues = personalityValues,
+            personalityInterests = personalityInterests,
+            personalityQuirks = personalityQuirks,
+            speakingStyleDesc = speakingStyleDesc,
+            toneKeywordsList = toneKeywordsList,
+            fillersList = fillersList,
+            emojiUsageDesc = emojiUsageDesc,
+            careStyleDesc = careStyleDesc,
+            emotionBoundaries = emotionBoundaries,
+            happyStyleDesc = happyStyleDesc,
+            sadStyleDesc = sadStyleDesc,
+            angryStyleDesc = angryStyleDesc,
+            caringStyleDesc = caringStyleDesc,
+            backgroundStory = backgroundStory,
+            // 动态画像数据
+            learnedTraits = learnedTraits,
+            behavioralPatterns = behavioralPatterns,
+            relationshipDescription = relationshipDescription,
+            userPreferencesDescription = userPreferencesDescription,
+            // 性格锚定
+            personalityAnchoring = personalityAnchoring
         )
     }
 

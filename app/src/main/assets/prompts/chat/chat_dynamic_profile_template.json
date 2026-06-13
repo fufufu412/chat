@@ -1,0 +1,68 @@
+{
+  "id": "chat_dynamic_profile",
+  "name": "动态人物画像模板",
+  "description": "从互动中学到的特质、行为模式、关系状态、用户偏好",
+  "category": "CHAT",
+  "version": "1.0.0",
+  "template": "{{#if hasLearnedTraits}}\n【从互动中学到的】\n{{#each learnedTraits}}・{{this}}\n{{/each}}{{/if}}{{#if hasBehavioralPatterns}}\n\n【你的行为习惯】\n{{#each behavioralPatterns}}・{{this}}\n{{/each}}{{/if}}{{#if hasRelationship}}\n\n【你们的关系】\n{{relationshipDescription}}{{/if}}{{#if hasUserPreferences}}\n\n【你了解的用户】\n{{userPreferencesDescription}}{{/if}}",
+  "variables": [
+    {
+      "name": "hasLearnedTraits",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有学习到的特质"
+    },
+    {
+      "name": "learnedTraits",
+      "type": "LIST",
+      "required": false,
+      "description": "学习到的特质列表"
+    },
+    {
+      "name": "hasBehavioralPatterns",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有行为模式"
+    },
+    {
+      "name": "behavioralPatterns",
+      "type": "LIST",
+      "required": false,
+      "description": "行为模式列表"
+    },
+    {
+      "name": "hasRelationship",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有关系描述"
+    },
+    {
+      "name": "relationshipDescription",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "关系状态描述"
+    },
+    {
+      "name": "hasUserPreferences",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有用户偏好"
+    },
+    {
+      "name": "userPreferencesDescription",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "用户偏好描述"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "personality", "dynamic", "profile"]
+  }
+}
