@@ -314,6 +314,27 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
             currentConfig = currentConfig.copy(proactiveness = value.toInt())
         }
 
+        // 关心风格选项
+        when (currentConfig.careStyle) {
+            CareStyleType.PROACTIVE -> dialogBinding.chipCareProactive.isChecked = true
+            CareStyleType.MODERATE -> dialogBinding.chipCareModerate.isChecked = true
+            CareStyleType.RESPONSIVE -> dialogBinding.chipCareResponsive.isChecked = true
+            CareStyleType.NONE -> dialogBinding.chipCareNone.isChecked = true
+        }
+
+        dialogBinding.chipGroupCareStyle.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            currentConfig = currentConfig.copy(
+                careStyle = when (checkedId) {
+                    R.id.chipCareProactive -> CareStyleType.PROACTIVE
+                    R.id.chipCareModerate -> CareStyleType.MODERATE
+                    R.id.chipCareResponsive -> CareStyleType.RESPONSIVE
+                    R.id.chipCareNone -> CareStyleType.NONE
+                    else -> CareStyleType.MODERATE
+                }
+            )
+        }
+
         dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
         dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
 
@@ -380,6 +401,9 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
 
         dialogBinding.editToneKeywords.setText(currentConfig.toneKeywords.joinToString(" "))
 
+        // 口头禅
+        dialogBinding.editCatchphrases.setText(currentConfig.catchphrases.joinToString(" "))
+
         when (currentConfig.responseLength) {
             ResponseLengthType.SHORT -> dialogBinding.radioShort.isChecked = true
             ResponseLengthType.MEDIUM -> dialogBinding.radioMedium.isChecked = true
@@ -397,6 +421,10 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 .split(Regex("\\s+"))
                 .filter { it.isNotBlank() }
 
+            val catchphrases = dialogBinding.editCatchphrases.text.toString()
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+
             val responseLength = when {
                 dialogBinding.radioShort.isChecked -> ResponseLengthType.SHORT
                 dialogBinding.radioLong.isChecked -> ResponseLengthType.LONG
@@ -407,6 +435,7 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
 
             currentConfig = currentConfig.copy(
                 toneKeywords = toneKeywords,
+                catchphrases = catchphrases,
                 responseLength = responseLength,
                 useEmoji = useEmoji
             )
@@ -434,48 +463,8 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
         // 当前选中的情绪类型
         var currentEmotionType = "happy"
 
-        // 更新 UI 显示当前情绪的配置
-        fun updateEmotionUI(emotionType: String) {
-            val style = when (emotionType) {
-                "happy" -> currentConfig.happyStyle
-                "sad" -> currentConfig.sadStyle
-                "angry" -> currentConfig.angryStyle
-                "caring" -> currentConfig.caringStyle
-                else -> currentConfig.happyStyle
-            }
-
-            dialogBinding.editResponseStyle.setText(style.responseStyle)
-            dialogBinding.editToneKeywords.setText(style.toneKeywords.joinToString(" "))
-            dialogBinding.sliderEmojiFrequency.value = style.emojiFrequency.toFloat()
-            dialogBinding.textEmojiValue.text = "${style.emojiFrequency}%"
-        }
-
-        // 初始化显示
-        updateEmotionUI(currentEmotionType)
-
-        // 情绪类型切换
-        dialogBinding.chipGroupEmotion.setOnCheckedStateChangeListener { _, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
-            currentEmotionType = when (checkedId) {
-                R.id.chipHappy -> "happy"
-                R.id.chipSad -> "sad"
-                R.id.chipAngry -> "angry"
-                R.id.chipCaring -> "caring"
-                else -> "happy"
-            }
-            updateEmotionUI(currentEmotionType)
-        }
-
-        // Emoji 频率滑块
-        dialogBinding.sliderEmojiFrequency.addOnChangeListener { _, value, _ ->
-            dialogBinding.textEmojiValue.text = "${value.toInt()}%"
-        }
-
-        dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
-        dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
-
-        dialogBinding.btnConfirm.setOnClickListener {
-            // 保存当前情绪的配置
+        // 保存当前情绪编辑到 config（在切换 chip 前调用）
+        fun saveCurrentEmotionEdit() {
             val responseStyle = dialogBinding.editResponseStyle.text.toString()
             val toneKeywords = dialogBinding.editToneKeywords.text.toString()
                 .split(Regex("\\s+"))
@@ -495,7 +484,56 @@ class RolePersonalityConfigActivity : AppCompatActivity() {
                 "caring" -> currentConfig.copy(caringStyle = newStyle)
                 else -> currentConfig
             }
+        }
 
+        // 更新 UI 显示当前情绪的配置
+        fun updateEmotionUI(emotionType: String) {
+            val style = when (emotionType) {
+                "happy" -> currentConfig.happyStyle
+                "sad" -> currentConfig.sadStyle
+                "angry" -> currentConfig.angryStyle
+                "caring" -> currentConfig.caringStyle
+                else -> currentConfig.happyStyle
+            }
+
+            dialogBinding.editResponseStyle.setText(style.responseStyle)
+            dialogBinding.editToneKeywords.setText(style.toneKeywords.joinToString(" "))
+            dialogBinding.sliderEmojiFrequency.value = style.emojiFrequency.toFloat()
+            dialogBinding.textEmojiValue.text = "${style.emojiFrequency}%"
+        }
+
+        // 初始化显示
+        updateEmotionUI(currentEmotionType)
+
+        // 情绪类型切换（先保存当前编辑，再切换）
+        dialogBinding.chipGroupEmotion.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+            val newEmotionType = when (checkedId) {
+                R.id.chipHappy -> "happy"
+                R.id.chipSad -> "sad"
+                R.id.chipAngry -> "angry"
+                R.id.chipCaring -> "caring"
+                else -> "happy"
+            }
+            // 切换前保存当前情绪的编辑内容，防止数据丢失
+            if (newEmotionType != currentEmotionType) {
+                saveCurrentEmotionEdit()
+            }
+            currentEmotionType = newEmotionType
+            updateEmotionUI(currentEmotionType)
+        }
+
+        // Emoji 频率滑块
+        dialogBinding.sliderEmojiFrequency.addOnChangeListener { _, value, _ ->
+            dialogBinding.textEmojiValue.text = "${value.toInt()}%"
+        }
+
+        dialogBinding.btnClose.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnCancel.setOnClickListener { dialog.dismiss() }
+
+        dialogBinding.btnConfirm.setOnClickListener {
+            // 保存当前情绪的编辑内容
+            saveCurrentEmotionEdit()
             updateConfigDescriptions()
             saveCurrentConfig()
             dialog.dismiss()

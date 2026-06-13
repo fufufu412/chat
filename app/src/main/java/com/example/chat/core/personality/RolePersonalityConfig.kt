@@ -58,7 +58,11 @@ data class RolePersonalityConfig(
     val careStyle: CareStyleType = CareStyleType.MODERATE,
     val responseLength: ResponseLengthType = ResponseLengthType.MEDIUM,
     val useEmoji: Boolean = false,
-    val toneKeywords: List<String> = emptyList()
+    val toneKeywords: List<String> = emptyList(),
+
+    // ========== 语言特征扩展 ==========
+    val catchphrases: List<String> = emptyList(),  // 口头禅
+    val fillers: List<String> = emptyList()        // 填充词（与 toneKeywords 合并使用）
 ) {
     /**
      * 生成用于预览的完整 promptTemplate
@@ -354,8 +358,8 @@ data class RolePersonalityConfig(
      */
     private fun deriveSpeechPatterns(): SpeechPatterns {
         return SpeechPatterns(
-            catchphrases = toneKeywords,
-            fillers = deriveFillers(),
+            catchphrases = catchphrases.ifEmpty { toneKeywords },
+            fillers = fillers.ifEmpty { deriveFillers() },
             emojiUsage = when {
                 !useEmoji -> EmojiUsage.NONE
                 livelinessLevel >= 70 -> EmojiUsage.FREQUENT
