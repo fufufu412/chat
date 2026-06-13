@@ -15,6 +15,7 @@ import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -113,6 +114,17 @@ class ToolExecutor @Inject constructor(
     }
 
     suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String = "default"): ToolExecuteResult {
+        // 把 sessionId 装入协程上下文，供 HumanAssistTool 等需要 sessionId 的工具读取
+        return withContext(ToolSessionContext(sessionId)) {
+            executeInternal(toolName, args, sessionId)
+        }
+    }
+
+    private suspend fun executeInternal(
+        toolName: String,
+        args: Map<String, Any?>,
+        sessionId: String
+    ): ToolExecuteResult {
         // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
         if (!circuitBreaker.canCall(sessionId, toolName)) {
             Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
