@@ -129,7 +129,10 @@ fun PersonalityTopBar(
 }
 
 /**
- * 头像卡片
+ * 头像卡片 — 居中布局
+ *
+ * 垂直堆叠：上方大圆形头像，下方标题 + 副标题，全部水平居中。
+ * 视觉上像微信/QQ 头像设置区域的样式。
  */
 @Composable
 fun AvatarCard(avatarPath: String?, onClick: () -> Unit) {
@@ -139,15 +142,16 @@ fun AvatarCard(avatarPath: String?, onClick: () -> Unit) {
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .clickable(onClick = onClick)
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxWidth()
+                .padding(vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(88.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -166,14 +170,22 @@ fun AvatarCard(avatarPath: String?, onClick: () -> Unit) {
                         contentScale = ContentScale.Crop
                     )
                 } else {
-                    Text("📷", fontSize = 24.sp)
+                    Text("📷", fontSize = 32.sp)
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            Column {
-                Text("角色头像", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = MorandiColors.TextPrimary)
-                Text("点击更换头像", fontSize = 12.sp, color = MorandiColors.TextSecondary)
-            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "角色头像",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = MorandiColors.TextPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "点击更换头像",
+                fontSize = 12.sp,
+                color = MorandiColors.TextSecondary
+            )
         }
     }
 }

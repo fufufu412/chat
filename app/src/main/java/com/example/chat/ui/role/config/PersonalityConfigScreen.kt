@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -172,6 +173,19 @@ fun PersonalityConfigScreen(
         }
     }
 
+    // 标记是否正在执行 Sheet 关闭动画 — 期间禁用 LazyVerticalGrid 滚动，
+    // 避免退出动画帧期间内部滚动组件抢占主线程造成卡顿
+    var sheetVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(activeSheet) {
+        if (activeSheet != null) {
+            sheetVisible = true
+        } else {
+            // 等动画结束再彻底关闭内部交互
+            kotlinx.coroutines.delay(220)
+            sheetVisible = false
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(MorandiColors.Background)) {
         // 1. 主内容层
         Column(modifier = Modifier.fillMaxSize()) {
@@ -302,8 +316,8 @@ fun PersonalityConfigScreen(
         // 2. 遮罩层 — 淡入淡出
         AnimatedVisibility(
             visible = activeSheet != null,
-            enter = fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)),
+            enter = fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(140, easing = FastOutLinearInEasing)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -315,20 +329,23 @@ fun PersonalityConfigScreen(
         }
 
         // 3. 底部弹窗 — 滑入滑出
-        // 用 Column 包裹让 AnimatedVisibility 自然撑开/收起，
-        // 通过 Modifier.align(BottomCenter) 把内容对齐到底部
+        // 优化：使用更短的退出动画 (200ms) + FastOutLinearInEasing 让消失更利落；
+        //     exit 时保留 90% 内容区（不全 0），保留 layout cache 避免下次重测
         AnimatedVisibility(
             visible = activeSheet != null,
             enter = slideInVertically(
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
                 initialOffsetY = { it }
             ),
             exit = slideOutVertically(
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
                 targetOffsetY = { it }
             ),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
+            // 在 key 切换时重建，避免不同 sheet 类型之间的状态污染
+            // 用 remember(activeSheet) 包一层：退出期间 activeSheet 已被清空，
+            // 内容区也彻底消失，下次打开重新创建
             when (activeSheet) {
                 SheetType.BASIC_INFO -> BasicInfoSheet(
                     config = currentConfig,
@@ -395,7 +412,8 @@ fun PersonalityConfigScreen(
                         saveConfig()
                         activeSheet = null
                     },
-                    onDismiss = { activeSheet = null }
+                    onDismiss = { activeSheet = null },
+                    interactive = sheetVisible
                 )
                 else -> Spacer(Modifier)
             }

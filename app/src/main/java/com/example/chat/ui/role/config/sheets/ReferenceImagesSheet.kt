@@ -69,12 +69,15 @@ import java.io.File
  * - 长按描述编辑（输入框）
  * - 点击删除按钮移除
  * - 显示当前数量 / 上限
+ *
+ * @param interactive 是否响应内部交互（关闭动画期间设为 false 避免卡顿）
  */
 @Composable
 fun ReferenceImagesSheet(
     config: ReferenceImagesConfig,
     onConfirm: (ReferenceImagesConfig) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    interactive: Boolean = true
 ) {
     var localConfig by remember { mutableStateOf(config) }
     val context = LocalContext.current
@@ -179,6 +182,7 @@ fun ReferenceImagesSheet(
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
+                    userScrollEnabled = interactive,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
