@@ -1,7 +1,6 @@
 package com.example.chat.core.agent.protocol.toolcall
 
 import com.example.chat.core.agent.protocol.RequestAction
-import com.example.chat.core.protocol.FunctionDefinition
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -25,39 +24,15 @@ class SpawnAgentTool(
             "子代理使用的技能 ID"
         }
 
-        return ToolDefinition(
-            function = FunctionDefinition(
-                name = name,
-                description = "委派单个子代理执行任务。子代理将根据指定的技能独立完成任务并返回结果。",
-                parameters = mapOf(
-                    "type" to "object",
-                    "properties" to mapOf(
-                        "skill_id" to mapOf(
-                            "type" to "string",
-                            "description" to skillIdDesc
-                        ),
-                        "prompt" to mapOf(
-                            "type" to "string",
-                            "description" to "给子代理的详细任务描述，应包含足够的上下文信息"
-                        ),
-                        "max_steps" to mapOf(
-                            "type" to "integer",
-                            "description" to "子代理最大执行步数。简单查询=5, 中等操作=10, 设备自动化=20",
-                            "default" to 10
-                        )
-                    ),
-                    "required" to listOf("skill_id", "prompt")
-                )
-            )
-        )
+        return ToolSchema.tool(name, "委派单个子代理执行任务。子代理将根据指定的技能独立完成任务并返回结果。") {
+            string("skill_id", skillIdDesc, required = true)
+            string("prompt", "给子代理的详细任务描述，应包含足够的上下文信息", required = true)
+            integer("max_steps", "子代理最大执行步数。简单查询=5, 中等操作=10, 设备自动化=20", default = 10)
+        }
     }
 
     override fun decode(argsJson: String): RequestAction.SpawnAgent {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
-        return RequestAction.SpawnAgent(
-            skillId = json.get("skill_id")?.asString ?: "",
-            prompt = json.get("prompt")?.asString ?: "",
-            maxSteps = json.get("max_steps")?.asInt ?: 10
-        )
+        return ActionDecoder.decodeSpawnAgent(json)
     }
 }

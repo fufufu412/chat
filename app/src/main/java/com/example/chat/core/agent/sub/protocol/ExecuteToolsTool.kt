@@ -1,14 +1,18 @@
 package com.example.chat.core.agent.sub.protocol
 
 import android.util.Log
+import com.example.chat.core.agent.protocol.toolcall.ActionDecoder
+import com.example.chat.core.agent.protocol.toolcall.JsonExt.getString
+import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringOrNull
+import com.example.chat.core.agent.protocol.toolcall.JsonExt.getJsonArray
+import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringListOrEmpty
+import com.example.chat.core.agent.protocol.toolcall.JsonExt.getJsonObject
+import com.example.chat.core.agent.protocol.toolcall.ToolSchema
 import com.example.chat.core.agent.sub.model.SubAgentAction
 import com.example.chat.core.agent.sub.model.ToolCallNode
-import com.example.chat.core.protocol.FunctionDefinition
-import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.google.gson.reflect.TypeToken
 
 /**
  * execute_tools 元工具：规划并执行多个工具调用，支持 DAG 依赖关系
@@ -26,89 +30,47 @@ class ExecuteToolsTool(
 
     override val name: String = "execute_tools"
 
-    override fun definition(): ToolDefinition {
-        return ToolDefinition(
-            function = FunctionDefinition(
-                name = name,
-                description = "规划并执行多个工具调用，支持依赖关系。工具按依赖拓扑排序后分层并行执行。依赖节点的结果可通过 {{nodeId}} 在后续节点的 args 中引用。",
-                parameters = mapOf(
-                    "type" to "object",
-                    "properties" to mapOf(
-                        "tools" to mapOf(
-                            "type" to "array",
-                            "description" to "工具调用列表",
-                            "items" to mapOf(
-                                "type" to "object",
-                                "properties" to mapOf(
-                                    "id" to mapOf(
-                                        "type" to "string",
-                                        "description" to "节点 ID，供其他节点声明依赖和引用结果"
-                                    ),
-                                    "tool" to mapOf(
-                                        "type" to "string",
-                                        "description" to "要调用的工具名称"
-                                    ),
-                                    "args" to mapOf(
-                                        "type" to "object",
-                                        "description" to "工具参数"
-                                    ),
-                                    "depends_on" to mapOf(
-                                        "type" to "array",
-                                        "items" to mapOf("type" to "string"),
-                                        "description" to "依赖的前置节点 ID 列表，前置节点完成后才执行本节点"
-                                    )
-                                ),
-                                "required" to listOf("id", "tool", "args")
-                            )
-                        )
-                    ),
-                    "required" to listOf("tools")
-                )
-            )
-        )
+    override fun definition() = ToolSchema.tool(name, "规划并执行多个工具调用，支持依赖关系。工具按依赖拓扑排序后分层并行执行。依赖节点的结果可通过 {{nodeId}} 在后续节点的 args 中引用。") {
+        array("tools", "工具调用列表", required = true) {
+            string("id", "节点 ID，供其他节点声明依赖和引用结果", required = true)
+            string("tool", "要调用的工具名称", required = true)
+            obj("args", "工具参数") {}
+            array("depends_on", "依赖的前置节点 ID 列表，前置节点完成后才执行本节点", itemsType = "string")
+        }
     }
 
     override fun decode(argsJson: String): SubAgentAction.ExecuteDAG {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
 
         // 提取顶层的 id 和 tool（LLM 有时把这两个字段放错位置，放到了与 tools 同级）
-        // 例如: {"tools": "[{\"args\": {...}}, ...]", "id": "search1", "tool": "bing_search"}
-        val topLevelTool = json.get("tool")?.asString
-        val topLevelId = json.get("id")?.asString
+        val topLevelTool = json.getStringOrNull("tool")
+        val topLevelId = json.getStringOrNull("id")
 
         val toolsArray = parseToolsArray(json)
 
         val rawNodes = toolsArray.map { element ->
             val obj = element.asJsonObject
-            val dependsOnArray = obj.getAsJsonArray("depends_on")
-            val dependsOn = if (dependsOnArray != null) {
-                gson.fromJson<List<String>>(dependsOnArray, object : TypeToken<List<String>>() {}.type)
-            } else {
-                emptyList()
-            }
+            val dependsOn = obj.getStringListOrEmpty("depends_on")
 
-            val argsObj = obj.getAsJsonObject("args")
+            val argsObj = obj.getJsonObject("args")
             val args: Map<String, Any?> = if (argsObj != null) {
-                gson.fromJson(argsObj, object : TypeToken<Map<String, Any?>>() {}.type)
+                gson.fromJson(argsObj, object : com.google.gson.reflect.TypeToken<Map<String, Any?>>() {}.type)
             } else {
                 emptyMap()
             }
 
             ToolCallNode(
-                id = obj.get("id")?.asString ?: "",
-                tool = obj.get("tool")?.asString ?: "",
+                id = obj.getString("id"),
+                tool = obj.getString("tool"),
                 args = args,
                 dependsOn = dependsOn
             )
         }
 
         // 兼容处理：LLM 可能将每个工具调用的字段拆分到两个相邻的 JSON 对象中
-        // 例如: [{"args": {...}}, {"id": "...", "tool": "..."}, {"args": {...}}, {"id": "...", "tool": "..."}]
-        // 需要智能合并：args-only 元素与紧随其后的 tool-only 元素合并
         var nodes = mergeSplitNodes(rawNodes)
 
         // 兼容处理：如果数组元素都缺少 tool，但顶层有 tool 字段，则用顶层值填充
-        // 例如: {"tools": [{args1}, {args2}], "tool": "bing_search", "id": "search1"}
         if (topLevelTool != null && nodes.any { it.tool.isBlank() }) {
             Log.w(TAG, "数组元素缺少 tool 字段，使用顶层 tool=$topLevelTool 填充")
             nodes = nodes.mapIndexed { i, node ->
@@ -351,7 +313,7 @@ class ExecuteToolsTool(
     /**
      * 从畸形字符串中逐个提取花括号平衡的 JSON 对象
      *
-     * 不依赖整体 JSON 数组结构，而是扫描字符串找到每个 `{...}` 平衡块，
+     * 不依赖整体 JSON 数组结构，而是扫描字符串找到每个 {...} 平衡块，
      * 逐个尝试 gson 解析。能解析的保留，不能的跳过。
      *
      * 这是最终兜底策略，能处理各种畸形模式：
