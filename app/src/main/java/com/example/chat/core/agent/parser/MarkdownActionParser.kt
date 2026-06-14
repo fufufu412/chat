@@ -211,11 +211,17 @@ object MarkdownActionParser {
 
     /**
      * 剥离外层代码块围栏（```markdown ... ``` 或 ``` ... ```）
+     *
+     * 修复历史：之前仅剥最外层一对围栏，LLM 输出含多个代码块时，
+     * 内层代码块中的 `## Thought` 等仍会被 extractSections 误识别。
+     * 改为剥除所有成对围栏。
      */
     private fun stripCodeFences(content: String): String {
         val trimmed = content.trim()
-        val fencePattern = Regex("^```(?:markdown)?\\s*\\n?(.*?)\\n?```$", RegexOption.DOT_MATCHES_ALL)
-        fencePattern.find(trimmed)?.let { return it.groupValues[1].trim() }
+        val fencePattern = Regex("```(?:markdown)?\\s*\\n?(.*?)\\n?```", RegexOption.DOT_MATCHES_ALL)
+        if (fencePattern.containsMatchIn(trimmed)) {
+            return fencePattern.replace(trimmed) { it.groupValues[1] }.trim()
+        }
         return trimmed
     }
 }
