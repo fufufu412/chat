@@ -1,6 +1,8 @@
 package com.example.chat.ui.common
 
-import android.animation.ObjectAnimator
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -35,6 +37,9 @@ object ToastTop {
 
     /** 当前正显示的容器,用于重入时收起 */
     private var currentContainer: FrameLayout? = null
+
+    /** 当前容器的 WindowManager.LayoutParams 引用,用于走窗口级 alpha 动画 */
+    private var currentParams: WindowManager.LayoutParams? = null
 
     fun show(context: Context, message: CharSequence, duration: Int = android.widget.Toast.LENGTH_SHORT) {
         showInternal(context.applicationContext, message, null, null, duration)
@@ -76,7 +81,7 @@ object ToastTop {
     ) {
         val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
 
-        // 权限检查:无 SYSTEM_ALERT_WINDOW 运行时权限时,降级到系统 Toast
+        // 权限检查:无 SYSTEM_ALERT_WINDOW 运行时权限时,降级为系统 Toast
         if (!Settings.canDrawOverlays(appContext)) {
             fallbackSystemToast(appContext, message, duration)
             return
@@ -85,12 +90,9 @@ object ToastTop {
         // 收起上一个,避免叠在一起
         dismissCurrent(windowManager)
 
-        val density = appContext.resources.displayMetrics.density
         val maxWidth = (appContext.resources.displayMetrics.widthPixels * 0.8f).toInt()
 
         val container = createContainer(appContext, message, actionLabel, onAction)
-        // 关键:maxWidth 走 WindowManager.LayoutParams.width(不是 view.layoutParams,
-        // 后者在 addView 时被覆盖,前面的版本是死代码)
         val params = WindowManager.LayoutParams(
             maxWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -102,13 +104,11 @@ object ToastTop {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = snackbarTopOffset(appContext)
-            // 8.0+ 必须显式指定 packageName,无障碍/截屏服务对未声明包名的浮窗有更严限制
             packageName = appContext.packageName
+            // 关键:起始 alpha=0,让 SurfaceFlinger 在窗口层做淡入合成,
+            // 避免 view.alpha 在硬件层上 addView 后第一帧以 alpha=1 短暂绘制
+            alpha = 0f
         }
-
-        // 关键:在 addView 之前把 alpha 设为 0,避免 addView 后第一帧以 alpha=1
-        // 绘制出来再被动画压回 0,造成起始"闪一下"。
-        container.alpha = 0f
 
         try {
             windowManager.addView(container, params)
@@ -119,20 +119,19 @@ object ToastTop {
         }
 
         currentContainer = container
+        currentParams = params
 
-        // 淡入
-        ObjectAnimator.ofFloat(container, View.ALPHA, 0f, 1f).apply {
-            setDuration(FADE_IN_MS)
-            start()
-        }
+        // 窗口级淡入:ValueAnimator 改 params.alpha 并 updateViewLayout,
+        // 让 SurfaceFlinger 在窗口层做合成,而不是 view 级别的硬件层
+        animateWindowAlpha(params, container, windowManager, from = 0f, to = 1f, FADE_IN_MS, onEnd = null)
 
-        // 自动消失。带 action 时延长 1s(原 Snackbar 的 LENGTH_LONG 即 3.5s 节奏)
+        // 自动消失。带 action 时延长 1s
         val baseHold = if (duration == android.widget.Toast.LENGTH_LONG) DURATION_LONG_MS else DURATION_SHORT_MS
         val hold = if (actionLabel != null && onAction != null) baseHold + 1000L else baseHold
         container.postDelayed({
             // 二次校验:仍是同一个容器才淡出,防止中途被新 Toast 替换后还误删新 Toast
             if (currentContainer === container) {
-                startFadeOut(container, windowManager)
+                startFadeOut(container, params, windowManager)
             }
         }, hold)
     }
@@ -157,6 +156,7 @@ object ToastTop {
             maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
             isFocusable = false
+            // view.alpha 保持默认 1f;真正的淡入淡出走窗口级 params.alpha
             if (actionLabel != null && onAction != null) {
                 movementMethod = LinkMovementMethod.getInstance()
                 highlightColor = Color.TRANSPARENT
@@ -173,16 +173,18 @@ object ToastTop {
                 )
                 displayed.setSpan(object : ClickableSpan() {
                     override fun onClick(widget: View) {
-                        // 先执行用户回调(数据/UI 变更),再平滑淡出,
-                        // 让 LinkMovementMethod 的点击反馈有 160ms 视觉过渡,
+                        // 先执行用户回调(数据/UI 变更),再走窗口级淡出,
+                        // 让用户能看到 LinkMovementMethod 的点击反馈 + 平滑消失,
                         // 避免"点击瞬间砰地消失"造成一闪。
                         onAction.invoke()
                         val cur = currentContainer
+                        val curParams = currentParams
                         currentContainer = null
-                        if (cur != null) {
+                        currentParams = null
+                        if (cur != null && curParams != null) {
                             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                             if (wm != null) {
-                                startFadeOut(cur, wm)
+                                startFadeOut(cur, curParams, wm)
                             } else {
                                 try { (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(cur) } catch (_: Throwable) {}
                             }
@@ -209,41 +211,91 @@ object ToastTop {
     }
 
     private fun dismissCurrent(windowManager: WindowManager) {
-        val prev = currentContainer ?: return
+        val prev = currentContainer
+        val prevParams = currentParams
         currentContainer = null
-        // 走统一的 fade-out,避免新 Toast 顶替时旧 Toast 瞬间消失造成一闪
-        startFadeOut(prev, windowManager)
+        currentParams = null
+        if (prev != null && prevParams != null) {
+            // 走统一的窗口级 fade-out,避免新 Toast 顶替时旧 Toast 瞬间消失造成一闪
+            startFadeOut(prev, prevParams, windowManager)
+        } else if (prev != null) {
+            // 兜底:没有 params 时直接 remove
+            try { windowManager.removeView(prev) } catch (_: Throwable) {}
+        }
     }
 
     /**
      * 平滑淡出 [container] 后从 WindowManager 移除。
      *
-     * 修复"消失时闪一下":
-     * 1. **alpha 与 elevation 用 [AnimatorSet] 同步动画**(关键)——直接把 elevation
-     *    设为 0 会让 shadow 在 alpha 还接近 1 时瞬间消失,造成视觉跳变;让 elevation
-     *    跟 alpha 一起线性淡出,shadow 与主体同步消失,过渡连续无断层
-     * 2. onAnimationEnd 校验 currentContainer 身份后再 removeView,防止与并发 show 冲突
+     * 修复"消失时闪一下"的关键:
+     * 用 [WindowManager.LayoutParams.alpha] 在**窗口级别**做淡出,
+     * 让整个 overlay 表面在 SurfaceFlinger 层做 alpha 合成,而不是依赖
+     * view 级别的 alpha。移除时窗口已经是 alpha=0 的全透明 surface,
+     * removeView 不会在合成层产生"突然少了一层"的帧跳变。
      */
-    private fun startFadeOut(container: View, windowManager: WindowManager) {
-        val startAlpha = container.alpha
-        val startElevation = container.elevation
-        val fadeAlpha = ObjectAnimator.ofFloat(container, View.ALPHA, startAlpha, 0f)
-        val fadeElevation = ObjectAnimator.ofFloat(container, "elevation", startElevation, 0f)
-        val animatorSet = android.animation.AnimatorSet()
-        animatorSet.playTogether(fadeAlpha, fadeElevation)
-        animatorSet.setDuration(FADE_OUT_MS)
-        animatorSet.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
+    private fun startFadeOut(
+        container: View,
+        params: WindowManager.LayoutParams,
+        windowManager: WindowManager
+    ) {
+        animateWindowAlpha(
+            params = params,
+            container = container,
+            windowManager = windowManager,
+            from = params.alpha,
+            to = 0f,
+            duration = FADE_OUT_MS,
+            onEnd = {
                 if (currentContainer === container) {
                     currentContainer = null
+                    currentParams = null
                 }
                 try {
                     windowManager.removeView(container)
                 } catch (_: Throwable) {
                 }
             }
-        })
-        animatorSet.start()
+        )
+    }
+
+    /**
+     * 通用窗口级 alpha 动画:ValueAnimator 改 [params] 的 alpha 字段,
+     * 每帧调 [WindowManager.updateViewLayout] 让 SurfaceFlinger 用最新 alpha 合成。
+     * 比 view.alpha 更适合 overlay 窗口,因为后者在硬件层合成,移除瞬间
+     * 容易出现 view 没了但 surface 还在合成队列里的帧跳变。
+     */
+    private fun animateWindowAlpha(
+        params: WindowManager.LayoutParams,
+        container: View,
+        windowManager: WindowManager,
+        from: Float,
+        to: Float,
+        duration: Long,
+        onEnd: (() -> Unit)?
+    ) {
+        val animator = ValueAnimator.ofFloat(from, to)
+        animator.setDuration(duration)
+        animator.addUpdateListener {
+            val newAlpha = it.animatedValue as Float
+            // 同一个 params 引用,每次 updateViewLayout 都会让 WindowManager
+            // 用新的 alpha 重新合成 surface
+            if (params.alpha != newAlpha) {
+                params.alpha = newAlpha
+                try {
+                    windowManager.updateViewLayout(container, params)
+                } catch (_: Throwable) {
+                    // 视图已被移除/替换,后续帧跳过
+                }
+            }
+        }
+        if (onEnd != null) {
+            animator.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    onEnd()
+                }
+            })
+        }
+        animator.start()
     }
 
     private fun fallbackSystemToast(context: Context, message: CharSequence, duration: Int) {
