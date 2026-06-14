@@ -79,4 +79,15 @@ object RoleFileStore {
         listFiles(filesDir, roleId).forEach { if (it.delete()) count++ }
         return count
     }
+
+    /**
+     * 删除角色时调用：递归删除该角色的图片目录和创建文件目录。
+     * default 角色不删除（其目录混有历史兜底文件，且 default 不可删）。
+     */
+    fun deleteRoleDir(filesDir: File, roleId: String) {
+        val id = roleId.ifBlank { DEFAULT_ROLE_ID }
+        if (id == DEFAULT_ROLE_ID) return
+        File(File(filesDir, IMAGE_ROOT), id).deleteRecursively()
+        File(File(filesDir, CREATED_ROOT), id).deleteRecursively()
+    }
 }

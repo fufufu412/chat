@@ -333,10 +333,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideRoleManager(
+        @ApplicationContext context: Context,
         database: ChatDatabase,
         gson: Gson,
         secureStorage: SecureStorage
-    ): RoleManager = PersistentRoleManager(database, gson, secureStorage)
+    ): RoleManager = PersistentRoleManager(context, database, gson, secureStorage)
 
     @Provides
     @Singleton
