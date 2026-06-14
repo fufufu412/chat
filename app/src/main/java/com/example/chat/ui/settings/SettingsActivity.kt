@@ -266,10 +266,6 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, TokenUsageActivity::class.java))
             }
 
-            btnManageToolFiles.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.settings.tools.ToolFilesActivity::class.java))
-            }
-
             // ==================== 导航 ====================
             btnOpenMCPManager.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, MCPManagerActivity::class.java))

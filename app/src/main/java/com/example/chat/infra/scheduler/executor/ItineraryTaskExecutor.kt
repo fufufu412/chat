@@ -379,7 +379,7 @@ class ItineraryTaskExecutor @Inject constructor(
 
                 // 下载并保存图片到本地，返回本地路径
                 if (imageUrl != null) {
-                    downloadAndSaveImage(context, imageUrl)
+                    downloadAndSaveImage(context, imageUrl, role.id)
                 } else {
                     Log.e(tag, "Image generation failed: ${result.exceptionOrNull()?.message}")
                     null
@@ -470,7 +470,7 @@ class ItineraryTaskExecutor @Inject constructor(
     /**
      * 下载并保存图片到 app 的 filesDir
      */
-    private suspend fun downloadAndSaveImage(context: Context, imageUrl: String): String? {
+    private suspend fun downloadAndSaveImage(context: Context, imageUrl: String, roleId: String): String? {
         return withContext(Dispatchers.IO) {
             try {
                 if (imageUrl.startsWith("content://") || imageUrl.startsWith("file://")) {
@@ -490,7 +490,7 @@ class ItineraryTaskExecutor @Inject constructor(
                 val imageBytes = response.body?.bytes() ?: return@withContext null
                 val filename = "selfie_${System.currentTimeMillis()}.png"
                 val file = java.io.File(
-                    context.filesDir,
+                    com.example.chat.infra.file.RoleFileStore.imageDir(context.filesDir, roleId),
                     filename
                 )
                 java.io.FileOutputStream(file).use { output ->

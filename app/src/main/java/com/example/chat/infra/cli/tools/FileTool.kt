@@ -5,7 +5,13 @@ import android.net.Uri
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.file.FileParser
+import com.example.chat.infra.file.RoleFileStore
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -20,7 +26,19 @@ class FileTool(private val context: Context) {
 
     companion object {
         private const val MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
-        private const val DIR_NAME = "created_files"
+    }
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface FileToolEntryPoint {
+        fun roleManager(): RoleManager
+    }
+
+    private val roleManager: RoleManager by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            FileToolEntryPoint::class.java
+        ).roleManager()
     }
 
     @ToolMethod(
@@ -42,8 +60,9 @@ class FileTool(private val context: Context) {
             return@withContext "错误：文件名非法"
         }
 
-        val dir = File(context.filesDir, DIR_NAME)
-        if (!dir.exists()) dir.mkdirs()
+        // 按当前角色分目录归属
+        val roleId = roleManager.getActiveRole()?.id ?: RoleFileStore.DEFAULT_ROLE_ID
+        val dir = RoleFileStore.createdFileDir(context.filesDir, roleId)
 
         val timestamp = System.currentTimeMillis()
         val finalName = "${timestamp}_$sanitized"

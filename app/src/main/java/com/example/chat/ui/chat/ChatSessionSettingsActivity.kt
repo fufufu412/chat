@@ -10,8 +10,8 @@ import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.databinding.ActivityChatSessionSettingsBinding
 import com.example.chat.infra.cache.ShortTermMemoryStorage
+import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageDao
-import com.example.chat.infra.storage.MessageLogDao
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.ui.chat.session.SessionDataCleaner
@@ -58,7 +58,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityChatSessionSettingsBinding
 
     @Inject lateinit var messageDao: MessageDao
-    @Inject lateinit var messageLogDao: MessageLogDao
+    @Inject lateinit var chatDatabase: ChatDatabase
     @Inject lateinit var ttsAudioRecorder: TTSAudioRecorder
     @Inject lateinit var shortTermMemoryStorage: ShortTermMemoryStorage
     @Inject lateinit var slidingWindowMemory: SlidingWindowMemory
@@ -110,10 +110,21 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.rowRealtimeVoice.setOnClickListener { showRealtimeVoiceDialog() }
+        binding.rowChatFiles.setOnClickListener { openChatFiles() }
         binding.rowClearChat.setOnClickListener { confirmClearChat() }
         binding.rowClearTtsAudio.setOnClickListener { confirmClearTtsAudio() }
         binding.rowClearShortTermMemory.setOnClickListener { confirmClearShortTermMemory() }
         binding.rowClearLogs.setOnClickListener { confirmClearLogs() }
+    }
+
+    // ==================== 聊天文件 ====================
+
+    private fun openChatFiles() {
+        val intent = Intent(this, com.example.chat.ui.chat.files.ChatFilesActivity::class.java).apply {
+            putExtra(com.example.chat.ui.chat.files.ChatFilesActivity.EXTRA_ROLE_ID, roleId)
+            putExtra(com.example.chat.ui.chat.files.ChatFilesActivity.EXTRA_ROLE_NAME, roleName)
+        }
+        startActivity(intent)
     }
 
     // ==================== 实时语音音色 ====================
@@ -178,7 +189,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         val cleaner = SessionDataCleaner(
             sessionId = sessionId,
             messageDao = messageDao,
-            messageLogDao = messageLogDao,
+            messageLogDao = chatDatabase.messageLogDao(),
             ttsAudioRecorder = ttsAudioRecorder,
             shortTermMemoryStorage = shortTermMemoryStorage,
             slidingWindowMemory = slidingWindowMemory,

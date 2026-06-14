@@ -1,4 +1,4 @@
-package com.example.chat.ui.settings.tools
+package com.example.chat.ui.chat.files
 
 import android.net.Uri
 import android.view.LayoutInflater
@@ -15,13 +15,14 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 工具生成文件列表适配器
+ * 聊天文件列表适配器
+ * （由原 settings.tools.ToolFileAdapter 迁移而来，逻辑不变）
  */
-class ToolFileAdapter(
-    private val onPreview: (ToolFileInfo) -> Unit,
-    private val onShare: (ToolFileInfo) -> Unit,
-    private val onDelete: (ToolFileInfo) -> Unit
-) : ListAdapter<ToolFileInfo, ToolFileAdapter.ViewHolder>(DiffCallback()) {
+class ChatFileAdapter(
+    private val onPreview: (ChatFileInfo) -> Unit,
+    private val onShare: (ChatFileInfo) -> Unit,
+    private val onDelete: (ChatFileInfo) -> Unit
+) : ListAdapter<ChatFileInfo, ChatFileAdapter.ViewHolder>(DiffCallback()) {
 
     companion object {
         private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
@@ -42,12 +43,12 @@ class ToolFileAdapter(
         private val binding: ItemToolFileBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(item: ToolFileInfo) {
+        fun bind(item: ChatFileInfo) {
             binding.textFileName.text = item.displayName
             binding.textFileInfo.text = "${formatSize(item.size)} · ${dateFormat.format(Date(item.lastModified))}"
 
             // 图片类型显示缩略图
-            if (item.category == FileCategory.IMAGE) {
+            if (item.category == ChatFileCategory.IMAGE) {
                 binding.imageThumbnail.visibility = View.VISIBLE
                 binding.imageFileIcon.visibility = View.GONE
                 binding.imageThumbnail.setImageURI(Uri.fromFile(File(item.path)))
@@ -67,14 +68,14 @@ class ToolFileAdapter(
             binding.btnDelete.setOnClickListener { onDelete(item) }
         }
 
-        private fun getFileIcon(type: FileType): Int = when (type) {
-            FileType.MARKDOWN -> R.drawable.ic_file_md
-            FileType.TEXT -> R.drawable.ic_file_txt
-            FileType.JSON -> R.drawable.ic_file_json
-            FileType.CSV -> R.drawable.ic_file_csv
-            FileType.CODE -> R.drawable.ic_file_code
-            FileType.IMAGE -> R.drawable.ic_image
-            FileType.OTHER -> R.drawable.ic_file
+        private fun getFileIcon(type: ChatFileType): Int = when (type) {
+            ChatFileType.MARKDOWN -> R.drawable.ic_file_md
+            ChatFileType.TEXT -> R.drawable.ic_file_txt
+            ChatFileType.JSON -> R.drawable.ic_file_json
+            ChatFileType.CSV -> R.drawable.ic_file_csv
+            ChatFileType.CODE -> R.drawable.ic_file_code
+            ChatFileType.IMAGE -> R.drawable.ic_image
+            ChatFileType.OTHER -> R.drawable.ic_file
         }
 
         private fun formatSize(bytes: Long): String = when {
@@ -84,11 +85,11 @@ class ToolFileAdapter(
         }
     }
 
-    class DiffCallback : DiffUtil.ItemCallback<ToolFileInfo>() {
-        override fun areItemsTheSame(oldItem: ToolFileInfo, newItem: ToolFileInfo) =
+    class DiffCallback : DiffUtil.ItemCallback<ChatFileInfo>() {
+        override fun areItemsTheSame(oldItem: ChatFileInfo, newItem: ChatFileInfo) =
             oldItem.path == newItem.path
 
-        override fun areContentsTheSame(oldItem: ToolFileInfo, newItem: ToolFileInfo) =
+        override fun areContentsTheSame(oldItem: ChatFileInfo, newItem: ChatFileInfo) =
             oldItem == newItem
     }
 }
@@ -96,27 +97,27 @@ class ToolFileAdapter(
 /**
  * 文件类型枚举
  */
-enum class FileType {
+enum class ChatFileType {
     IMAGE, MARKDOWN, TEXT, JSON, CSV, CODE, OTHER
 }
 
 /**
  * 文件分类枚举（用于筛选）
  */
-enum class FileCategory {
+enum class ChatFileCategory {
     IMAGE, FILE
 }
 
 /**
- * 工具文件信息数据类
+ * 聊天文件信息数据类
  */
-data class ToolFileInfo(
+data class ChatFileInfo(
     val name: String,
     val path: String,
     val size: Long,
     val lastModified: Long,
-    val type: FileType,
-    val category: FileCategory
+    val type: ChatFileType,
+    val category: ChatFileCategory
 ) {
     /** 显示用的文件名（去掉时间戳前缀） */
     val displayName: String
@@ -129,13 +130,13 @@ data class ToolFileInfo(
 
     companion object {
         /**
-         * 从文件创建 ToolFileInfo
+         * 从文件创建 ChatFileInfo
          */
-        fun fromFile(file: File): ToolFileInfo {
+        fun fromFile(file: File): ChatFileInfo {
             val name = file.name
             val type = detectFileType(name)
-            val category = if (type == FileType.IMAGE) FileCategory.IMAGE else FileCategory.FILE
-            return ToolFileInfo(
+            val category = if (type == ChatFileType.IMAGE) ChatFileCategory.IMAGE else ChatFileCategory.FILE
+            return ChatFileInfo(
                 name = name,
                 path = file.absolutePath,
                 size = file.length(),
@@ -145,16 +146,16 @@ data class ToolFileInfo(
             )
         }
 
-        private fun detectFileType(name: String): FileType {
+        private fun detectFileType(name: String): ChatFileType {
             val ext = name.substringAfterLast('.', "").lowercase()
             return when {
-                ext in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> FileType.IMAGE
-                ext == "md" -> FileType.MARKDOWN
-                ext == "json" -> FileType.JSON
-                ext == "csv" -> FileType.CSV
-                ext in listOf("kt", "java", "py", "js", "ts", "xml", "html", "css", "sh") -> FileType.CODE
-                ext in listOf("txt", "log", "text") -> FileType.TEXT
-                else -> FileType.OTHER
+                ext in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> ChatFileType.IMAGE
+                ext == "md" -> ChatFileType.MARKDOWN
+                ext == "json" -> ChatFileType.JSON
+                ext == "csv" -> ChatFileType.CSV
+                ext in listOf("kt", "java", "py", "js", "ts", "xml", "html", "css", "sh") -> ChatFileType.CODE
+                ext in listOf("txt", "log", "text") -> ChatFileType.TEXT
+                else -> ChatFileType.OTHER
             }
         }
     }

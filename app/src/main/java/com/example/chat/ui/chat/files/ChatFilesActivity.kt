@@ -1,4 +1,4 @@
-package com.example.chat.ui.settings.tools
+package com.example.chat.ui.chat.files
 
 import android.app.Dialog
 import android.content.Intent
@@ -15,7 +15,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
-import com.example.chat.databinding.ActivityToolFilesBinding
+import com.example.chat.databinding.ActivityChatFilesBinding
+import com.example.chat.infra.file.RoleFileStore
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -25,26 +26,38 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * 工具生成文件管理界面
+ * 聊天文件界面
  *
- * 管理 ImageGenerateTool 生成的图片和 FileTool / RolePersonalizerResponse 创建的文件。
+ * 从 ChatSessionSettingsActivity 进入，仅展示当前角色（roleId）生成的文件：
+ * 大模型回复创建的文件（FileTool）和生成的图片（ImageGenerateTool / 自拍）。
  */
 @AndroidEntryPoint
-class ToolFilesActivity : AppCompatActivity() {
+class ChatFilesActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityToolFilesBinding
-    private lateinit var adapter: ToolFileAdapter
+    companion object {
+        const val EXTRA_ROLE_ID = "role_id"
+        const val EXTRA_ROLE_NAME = "role_name"
+    }
+
+    private lateinit var binding: ActivityChatFilesBinding
+    private lateinit var adapter: ChatFileAdapter
 
     @Inject
     lateinit var context: android.content.Context
 
-    private var allFiles: List<ToolFileInfo> = emptyList()
+    private var roleId: String = RoleFileStore.DEFAULT_ROLE_ID
+    private var roleName: String = "当前角色"
+
+    private var allFiles: List<ChatFileInfo> = emptyList()
     private var currentFilter = FileFilter.ALL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityToolFilesBinding.inflate(layoutInflater)
+        binding = ActivityChatFilesBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        roleId = intent.getStringExtra(EXTRA_ROLE_ID).orEmpty().ifBlank { RoleFileStore.DEFAULT_ROLE_ID }
+        roleName = intent.getStringExtra(EXTRA_ROLE_NAME).orEmpty().ifBlank { "当前角色" }
 
         setupToolbar()
         setupRecyclerView()
@@ -58,12 +71,12 @@ class ToolFilesActivity : AppCompatActivity() {
         supportActionBar?.apply {
             setDisplayHomeAsUpEnabled(true)
             setDisplayShowHomeEnabled(true)
-            title = "工具文件管理"
+            title = "「$roleName」的聊天文件"
         }
     }
 
     private fun setupRecyclerView() {
-        adapter = ToolFileAdapter(
+        adapter = ChatFileAdapter(
             onPreview = { previewFile(it) },
             onShare = { shareFile(it) },
             onDelete = { deleteFile(it) }
@@ -95,28 +108,10 @@ class ToolFilesActivity : AppCompatActivity() {
     private fun loadFiles() {
         lifecycleScope.launch {
             allFiles = withContext(Dispatchers.IO) {
-                val files = mutableListOf<ToolFileInfo>()
-
-                // 扫描 filesDir 根目录中的生成图片
-                val rootDir = context.filesDir
-                rootDir.listFiles()?.forEach { file ->
-                    if (file.isFile && (file.name.startsWith("generated_image_") || file.name.startsWith("selfie_"))) {
-                        files.add(ToolFileInfo.fromFile(file))
-                    }
-                }
-
-                // 扫描 created_files 目录
-                val createdDir = File(rootDir, "created_files")
-                if (createdDir.exists()) {
-                    createdDir.listFiles()?.forEach { file ->
-                        if (file.isFile) {
-                            files.add(ToolFileInfo.fromFile(file))
-                        }
-                    }
-                }
-
-                // 按修改时间倒序
-                files.sortedByDescending { it.lastModified }
+                RoleFileStore.listFiles(context.filesDir, roleId)
+                    .filter { it.isFile }
+                    .map { ChatFileInfo.fromFile(it) }
+                    .sortedByDescending { it.lastModified }
             }
 
             updateStats()
@@ -127,8 +122,8 @@ class ToolFilesActivity : AppCompatActivity() {
     private fun applyFilter() {
         val filtered = when (currentFilter) {
             FileFilter.ALL -> allFiles
-            FileFilter.IMAGES -> allFiles.filter { it.category == FileCategory.IMAGE }
-            FileFilter.FILES -> allFiles.filter { it.category == FileCategory.FILE }
+            FileFilter.IMAGES -> allFiles.filter { it.category == ChatFileCategory.IMAGE }
+            FileFilter.FILES -> allFiles.filter { it.category == ChatFileCategory.FILE }
         }
 
         adapter.submitList(filtered)
@@ -144,15 +139,15 @@ class ToolFilesActivity : AppCompatActivity() {
         binding.textTotalSize.text = "总大小: ${formatSize(totalSize)}"
     }
 
-    private fun previewFile(item: ToolFileInfo) {
-        if (item.category == FileCategory.IMAGE) {
+    private fun previewFile(item: ChatFileInfo) {
+        if (item.category == ChatFileCategory.IMAGE) {
             showImagePreviewDialog(item)
         } else {
             showFilePreviewDialog(item)
         }
     }
 
-    private fun showImagePreviewDialog(item: ToolFileInfo) {
+    private fun showImagePreviewDialog(item: ChatFileInfo) {
         val dialog = Dialog(this, R.style.FilePreviewDialog)
         dialog.setContentView(R.layout.dialog_file_preview)
         dialog.setCancelable(true)
@@ -192,7 +187,7 @@ class ToolFilesActivity : AppCompatActivity() {
         )
     }
 
-    private fun showFilePreviewDialog(item: ToolFileInfo) {
+    private fun showFilePreviewDialog(item: ChatFileInfo) {
         val file = File(item.path)
         if (!file.exists()) return
 
@@ -259,16 +254,16 @@ class ToolFilesActivity : AppCompatActivity() {
         )
     }
 
-    private fun shareFile(item: ToolFileInfo) {
+    private fun shareFile(item: ChatFileInfo) {
         val file = File(item.path)
         if (!file.exists()) return
 
         val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
         val mimeType = when (item.type) {
-            FileType.IMAGE -> "image/png"
-            FileType.MARKDOWN -> "text/markdown"
-            FileType.JSON -> "application/json"
-            FileType.CSV -> "text/csv"
+            ChatFileType.IMAGE -> "image/png"
+            ChatFileType.MARKDOWN -> "text/markdown"
+            ChatFileType.JSON -> "application/json"
+            ChatFileType.CSV -> "text/csv"
             else -> "text/plain"
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -279,7 +274,7 @@ class ToolFilesActivity : AppCompatActivity() {
         startActivity(Intent.createChooser(intent, "分享文件"))
     }
 
-    private fun deleteFile(item: ToolFileInfo) {
+    private fun deleteFile(item: ChatFileInfo) {
         ModernDialogHelper.showConfirmDialog(
             context = this,
             title = "删除文件",
@@ -297,17 +292,17 @@ class ToolFilesActivity : AppCompatActivity() {
     }
 
     private fun showClearAllDialog() {
-        val imageCount = allFiles.count { it.category == FileCategory.IMAGE }
-        val fileCount = allFiles.count { it.category == FileCategory.FILE }
+        val imageCount = allFiles.count { it.category == ChatFileCategory.IMAGE }
+        val fileCount = allFiles.count { it.category == ChatFileCategory.FILE }
 
         ModernDialogHelper.showConfirmDialog(
             context = this,
             title = "清理全部文件",
-            message = "将删除所有工具生成的文件：\n· $imageCount 张图片\n· $fileCount 个文件\n\n此操作不可撤销。"
+            message = "将删除「$roleName」的所有聊天文件：\n· $imageCount 张图片\n· $fileCount 个文件\n\n此操作不可撤销。"
         ) {
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
-                    allFiles.forEach { File(it.path).delete() }
+                    RoleFileStore.clearRole(context.filesDir, roleId)
                 }
                 loadFiles()
             }
@@ -327,11 +322,11 @@ class ToolFilesActivity : AppCompatActivity() {
             else -> super.onOptionsItemSelected(item)
         }
     }
-}
 
-/**
- * 文件筛选类型
- */
-private enum class FileFilter {
-    ALL, IMAGES, FILES
+    /**
+     * 文件筛选类型
+     */
+    private enum class FileFilter {
+        ALL, IMAGES, FILES
+    }
 }
