@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.gateway.handler
 
 import android.util.Log
+import com.example.chat.core.agent.parser.JsonRepairer
 import com.google.gson.Gson
 
 /**
@@ -8,14 +9,13 @@ import com.google.gson.Gson
  *
  * 提取策略：
  * 1. 优先提取 ```json ... ``` 代码块
- * 2. 回退：正则匹配最外层 {...} JSON 对象
+ * 2. 回退：花括号平衡扫描定位最外层 {...}（避免贪婪正则跨块吞并）
  * 3. 解析成功 → Map；失败 → emptyMap()
  */
 object OutputExtractor {
 
     private const val TAG = "OutputExtractor"
     private val CODE_BLOCK_REGEX = Regex("```json\\s*\\n?(.*?)\\n?```", RegexOption.DOT_MATCHES_ALL)
-    private val JSON_OBJECT_REGEX = Regex("\\{.*\\}", RegexOption.DOT_MATCHES_ALL)
 
     /**
      * 从 summary 中提取结构化数据
@@ -40,17 +40,21 @@ object OutputExtractor {
 
     /**
      * 从文本中提取 JSON 字符串
+     *
+     * 修复历史：之前用 `\{.*\}` 贪婪正则，多 JSON 块或含括号文本场景下
+     * 跨块吞并出非法结构。现改用 JsonRepairer 的花括号平衡扫描，
+     * 准确找到最外层 {...} 边界。
      */
     private fun extractJsonText(content: String): String? {
         // 优先：```json 代码块
         CODE_BLOCK_REGEX.find(content)?.let {
             return it.groupValues[1].trim()
         }
-        // 回退：匹配 {...}
-        JSON_OBJECT_REGEX.find(content)?.let {
-            return it.value.trim()
-        }
-        return null
+        // 回退：花括号平衡扫描
+        val firstBrace = content.indexOf('{')
+        if (firstBrace < 0) return null
+        val balanced = JsonRepairer.extractBalancedSubstring(content.toCharArray(), firstBrace)
+        return balanced?.trim()
     }
 
     /**

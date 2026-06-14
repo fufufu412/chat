@@ -609,7 +609,12 @@ class SubAgentStatefulExecutor(
         val event = when (reason) {
             TerminationReason.MAX_ITERATIONS -> SubAgentEvent.MaxIterationsReached(stateMachine.getContext().iteration)
             TerminationReason.BUDGET_EXHAUSTED -> SubAgentEvent.BudgetExhausted(totalTokens, task.contextBudget)
-            TerminationReason.TIMEOUT -> SubAgentEvent.Timeout(System.currentTimeMillis() - stateMachine.getContext().startTime, 60_000L)
+            TerminationReason.TIMEOUT -> {
+                // 修复历史：之前硬编码 60_000L，导致 Timeout 事件中的 timeoutMs
+                // 与实际 task.timeoutMs 不一致，日志/审计不可信。改用 context 字段。
+                val ctx = stateMachine.getContext()
+                SubAgentEvent.Timeout(System.currentTimeMillis() - ctx.startTime, ctx.timeoutMs)
+            }
             else -> SubAgentEvent.Cancel
         }
         stateMachine.tryTransition(event)
