@@ -91,6 +91,14 @@ class FileTool(private val context: Context) {
     suspend fun readFile(
         @ToolParam("filePath", description = "文件的完整路径") filePath: String
     ): String = withContext(Dispatchers.IO) {
+        // 校验：仅支持本地文件路径，不支持 URL/网络路径
+        if (filePath.startsWith("http://", ignoreCase = true) ||
+            filePath.startsWith("https://", ignoreCase = true) ||
+            filePath.startsWith("ftp://", ignoreCase = true)
+        ) {
+            return@withContext "错误：readFile 仅支持读取本地文件，不支持网络路径 - $filePath"
+        }
+
         val file = File(filePath)
         if (!file.exists()) {
             return@withContext "错误：文件不存在 - $filePath"
