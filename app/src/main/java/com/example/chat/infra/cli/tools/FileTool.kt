@@ -86,7 +86,7 @@ class FileTool(private val context: Context) {
     @ToolMethod(
         name = "readFile",
         title = "读取文件",
-        description = "读取并解析文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。传入文件路径，返回解析后的文本内容。"
+        description = "读取并解析本地文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。传入本地文件路径，返回解析后的文本内容。仅支持本地文件路径，不支持 http/https/ftp 等网络路径。"
     )
     suspend fun readFile(
         @ToolParam("filePath", description = "文件的完整路径") filePath: String
