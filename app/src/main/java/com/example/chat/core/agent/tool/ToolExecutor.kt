@@ -113,7 +113,11 @@ class ToolExecutor @Inject constructor(
         }
     }
 
-    suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String = "default"): ToolExecuteResult {
+    /**
+     * 修复历史：原签名为 `sessionId: String = "default"`，所有未传 sessionId
+     * 的调用方共享同一熔断计数，互相污染。改为必填参数后编译期强制传入。
+     */
+    suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String): ToolExecuteResult {
         // 把 sessionId 装入协程上下文，供 HumanAssistTool 等需要 sessionId 的工具读取
         return withContext(ToolSessionContext(sessionId)) {
             executeInternal(toolName, args, sessionId)
@@ -157,7 +161,10 @@ class ToolExecutor @Inject constructor(
         }
 
         // 记录成功/失败到熔断器
-        if (ObservationUtils.isErrorObservation(result.text)) {
+        // 优先用 result.isError 布尔（工具自身标记，最稳），
+        // 文本前缀仅作兜底（兼容 isError 漏标的旧路径）
+        val isFailure = result.isError || ObservationUtils.isErrorObservation(result.text)
+        if (isFailure) {
             circuitBreaker.recordFailure(sessionId, toolName)
         } else {
             circuitBreaker.recordSuccess(sessionId, toolName)
