@@ -46,10 +46,15 @@ class SubAgentSpawner @Inject constructor(
     companion object {
         private const val TAG = "SubAgentSpawner"
 
+        // 修复历史：原 var 无并发保护，并发 spawn 同一 session 在不同时刻
+        // 可能读到不同 defaultExecutionMode，导致同一会话内 LEGACY/STATE_MACHINE
+        // 混用。改为 @Volatile 保证单写多读下的可见性。
         /** 默认执行模式（可通过配置修改） */
+        @Volatile
         var defaultExecutionMode: ExecutionMode = ExecutionMode.STATE_MACHINE
 
         /** 是否启用检查点功能（状态机模式下生效） */
+        @Volatile
         var enableCheckpoint: Boolean = false
     }
 

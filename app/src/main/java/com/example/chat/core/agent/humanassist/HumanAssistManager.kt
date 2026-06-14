@@ -45,9 +45,15 @@ object HumanAssistManager {
     )
     val requestFlow: SharedFlow<HumanAssistRequest> = _requestFlow.asSharedFlow()
 
-    // 会话级计数器
-    private val sessionAskCount = ConcurrentHashMap<String, Int>()
-    private val sessionLastAskTime = ConcurrentHashMap<String, Long>()
+    // 频率限制的复合 key：(sessionId, actorId)
+    // 修复历史：之前 key 仅为 sessionId，多个 subagent 共享同一 sessionId 时
+    // 互相消耗配额。引入 actorId（默认 null，向后兼容），独立子代理的
+    // 配额互不影响。
+    private data class QuotaKey(val sessionId: String, val actorId: String?)
+
+    // 会话级计数器（按 sessionId × actorId 复合 key）
+    private val sessionAskCount = ConcurrentHashMap<QuotaKey, Int>()
+    private val sessionLastAskTime = ConcurrentHashMap<QuotaKey, Long>()
 
     // 等待用户响应的回调
     private val pendingCallbacks = ConcurrentHashMap<String, (HumanAssistResponse) -> Unit>()
@@ -70,10 +76,12 @@ object HumanAssistManager {
         reason: AskUserReason,
         question: String,
         options: List<String> = emptyList(),
-        context: String = ""
+        context: String = "",
+        actorId: String? = null
     ): String? {
-        // 安全检查：频率限制
-        val policyResult = checkPolicy(sessionId, question)
+        // 安全检查：频率限制（按 sessionId × actorId 复合 key）
+        val quotaKey = QuotaKey(sessionId, actorId)
+        val policyResult = checkPolicy(quotaKey, question)
         if (policyResult != null) {
             Log.w(TAG, "安全策略拒绝: $policyResult")
             return null
@@ -97,8 +105,8 @@ object HumanAssistManager {
         )
 
         // 记录请求
-        sessionAskCount[sessionId] = (sessionAskCount[sessionId] ?: 0) + 1
-        sessionLastAskTime[sessionId] = System.currentTimeMillis()
+        sessionAskCount[quotaKey] = (sessionAskCount[quotaKey] ?: 0) + 1
+        sessionLastAskTime[quotaKey] = System.currentTimeMillis()
         sessionToRequestIds.computeIfAbsent(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
 
         Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
@@ -211,15 +219,15 @@ object HumanAssistManager {
      * 安全策略检查
      * @return 拒绝原因，null 表示通过
      */
-    private fun checkPolicy(sessionId: String, question: String): String? {
+    private fun checkPolicy(quotaKey: QuotaKey, question: String): String? {
         // 频率限制
-        val count = sessionAskCount[sessionId] ?: 0
+        val count = sessionAskCount[quotaKey] ?: 0
         if (count >= MAX_ASKS_PER_SESSION) {
             return "已达到单任务最大请求次数 ($MAX_ASKS_PER_SESSION)"
         }
 
         // 间隔限制
-        val lastTime = sessionLastAskTime[sessionId] ?: 0
+        val lastTime = sessionLastAskTime[quotaKey] ?: 0
         val elapsed = System.currentTimeMillis() - lastTime
         if (lastTime > 0 && elapsed < MIN_INTERVAL_MS) {
             return "请求过于频繁，距上次请求仅 ${elapsed / 1000}s（最小间隔 ${MIN_INTERVAL_MS / 1000}s）"
@@ -240,8 +248,10 @@ object HumanAssistManager {
      * 重置会话状态（会话结束时调用）
      */
     fun resetSession(sessionId: String) {
-        sessionAskCount.remove(sessionId)
-        sessionLastAskTime.remove(sessionId)
+        // 修复历史：之前 key 就是 sessionId，一行 remove 即可。
+        // 现 key 是 (sessionId, actorId)，需遍历清空该 sessionId 下的所有 actor 配额。
+        sessionAskCount.keys.removeAll { it.sessionId == sessionId }
+        sessionLastAskTime.keys.removeAll { it.sessionId == sessionId }
 
         // 精确清理：通过 sessionId → requestId 映射移除该会话的所有待处理回调
         val requestIds = sessionToRequestIds.remove(sessionId)
