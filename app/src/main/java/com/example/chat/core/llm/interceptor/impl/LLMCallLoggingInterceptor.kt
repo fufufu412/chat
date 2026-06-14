@@ -31,7 +31,8 @@ class LLMCallLoggingInterceptor(
         exception: Throwable?
     ) {
         try {
-            // 记录完整的 LLM 调用日志
+            // 使用 request.startTimeMs 作为时间戳，确保日志按真实调用时间排序
+            // 使用 request.logRoundIndex 作为轮次序号，确保同一消息内多次 LLM 调用可排序
             chatLogger.saveLLMCallLog(
                 messageId = request.messageId,
                 callerTag = request.callerTag,
@@ -44,7 +45,9 @@ class LLMCallLoggingInterceptor(
                 processingTimeMs = response?.durationMs ?: 0,
                 tokensUsed = response?.totalTokens ?: 0,
                 success = response?.success ?: false,
-                errorMessage = exception?.message
+                errorMessage = exception?.message,
+                timestamp = request.startTimeMs,
+                roundIndex = request.logRoundIndex
             )
         } catch (e: Exception) {
             Log.e(TAG, "记录 LLM 调用日志失败: ${e.message}", e)

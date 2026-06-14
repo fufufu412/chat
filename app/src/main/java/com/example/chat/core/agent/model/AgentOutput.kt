@@ -15,5 +15,7 @@ data class AgentOutput(
     /** 是否为快速路径（fast_finish）*/
     val isFastPath: Boolean = false,
     /** 用户的原始问题，用于润色器上下文 */
-    val question: String? = null
+    val question: String? = null,
+    /** Agent 执行开始时间戳（毫秒），用于日志排序 */
+    val startedAt: Long = 0L
 )

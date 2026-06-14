@@ -121,7 +121,8 @@ class LLMCaller @Inject constructor(
         tools: List<ToolDefinition>?,
         maxTokens: Int = DEFAULT_MAX_TOKENS,
         callerTag: String = "unknown",
-        messageId: String? = null
+        messageId: String? = null,
+        logRoundIndex: Int = 0
     ): LLMCallResult? {
         // 先获取配置信息用于构建 URL
         val currentProvider = preferencesStorage.currentProvider
@@ -158,7 +159,8 @@ class LLMCaller @Inject constructor(
             rawRequestBody = requestBodyJson,
             requestUrl = requestUrl,
             requestMethod = "POST",
-            messageId = messageId
+            messageId = messageId,
+            logRoundIndex = logRoundIndex
         )
         return interceptorChain.execute(request) {
             doCallWithMessages(messages, tools, maxTokens)
@@ -336,7 +338,8 @@ class LLMCaller @Inject constructor(
     suspend fun callWithCustomRequest(
         request: ChatCompletionRequest,
         callerTag: String = "custom",
-        messageId: String? = null
+        messageId: String? = null,
+        logRoundIndex: Int = 0
     ): LLMCallResult? {
         // 构建拦截器请求上下文
         val interceptorRequest = LLMCallRequest(
@@ -348,7 +351,8 @@ class LLMCaller @Inject constructor(
             rawRequestBody = gson.toJson(request),
             requestUrl = request.url,
             requestMethod = "POST",
-            messageId = messageId
+            messageId = messageId,
+            logRoundIndex = logRoundIndex
         )
 
         return interceptorChain.execute(interceptorRequest) {

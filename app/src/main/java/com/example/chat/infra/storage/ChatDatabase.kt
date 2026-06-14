@@ -39,7 +39,7 @@ import kotlinx.parcelize.Parcelize
         // Token 用量统计
         TokenUsageEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -557,7 +557,10 @@ data class MessageLogEntity(
 
     // Content hash for integrity check (SHA-256, first 16 chars)
     @ColumnInfo(name = "requestBodyHash") val requestBodyHash: String? = null,
-    @ColumnInfo(name = "responseBodyHash") val responseBodyHash: String? = null
+    @ColumnInfo(name = "responseBodyHash") val responseBodyHash: String? = null,
+
+    // 调用方标签，区分并行步骤来源（如 "orchestrator:planner:batch", "subagent:news_query"）
+    @ColumnInfo(name = "callerTag", defaultValue = "") val callerTag: String = ""
 ) : Parcelable
 
 /**

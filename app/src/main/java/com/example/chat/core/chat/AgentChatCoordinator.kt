@@ -442,7 +442,8 @@ class AgentChatCoordinator @Inject constructor(
                 toolCalls = agentOutput.toolCalls.ifEmpty { null },
                 responseSummary = agentOutput.finalAnswer.take(200),
                 roundType = "AGENT_SINGLE",
-                roundIndex = 0
+                roundIndex = 0,
+                timestamp = agentOutput.startedAt
             )
         } else {
             // 多步执行，逐步记录
@@ -465,11 +466,12 @@ class AgentChatCoordinator @Inject constructor(
                     toolCalls = stepToolCalls.ifEmpty { null },
                     responseSummary = buildStepSummary(step),
                     roundType = "AGENT_STEP",
-                    roundIndex = index
+                    roundIndex = index,
+                    timestamp = step.startedAt
                 )
             }
 
-            // 最终汇总日志
+            // 最终汇总日志：使用 Agent 整体开始时间
             chatLogger.saveCompleteLog(
                 messageId = messageId,
                 requestUrl = "react://$sessionId",
@@ -484,7 +486,8 @@ class AgentChatCoordinator @Inject constructor(
                 toolCalls = agentOutput.toolCalls.ifEmpty { null },
                 responseSummary = "Agent ${agentOutput.steps.size}步完成, ${agentOutput.toolCalls.size}次工具调用",
                 roundType = "AGENT_SUMMARY",
-                roundIndex = agentOutput.steps.size
+                roundIndex = agentOutput.steps.size,
+                timestamp = agentOutput.startedAt
             )
         }
 

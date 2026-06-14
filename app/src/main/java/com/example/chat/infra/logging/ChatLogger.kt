@@ -51,6 +51,9 @@ class ChatLogger @Inject constructor(
     /**
      * 保存完整的HTTP请求日志
      * 这是主要的日志保存方法，一次性保存所有信息
+     *
+     * @param timestamp 事件发生的绝对时间戳（毫秒），调用时确定，不在协程内部取值
+     * @param callerTag 调用方标签，用于区分并行步骤来源
      */
     fun saveCompleteLog(
         messageId: String,
@@ -66,7 +69,9 @@ class ChatLogger @Inject constructor(
         toolCalls: List<ResponseToolCall>? = null,
         responseSummary: String? = null,
         roundType: String = "INITIAL_CALL",
-        roundIndex: Int = 0
+        roundIndex: Int = 0,
+        timestamp: Long = System.currentTimeMillis(),
+        callerTag: String = ""
     ) {
         Log.d(TAG, "========== saveCompleteLog called ==========")
         Log.d(TAG, "messageId: $messageId")
@@ -103,7 +108,7 @@ class ChatLogger @Inject constructor(
                 val logEntity = MessageLogEntity(
                     id = UUID.randomUUID().toString(),
                     messageId = messageId,
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = timestamp,
                     roundIndex = roundIndex,
                     roundType = roundType,
                     requestUrl = requestUrl,
@@ -123,7 +128,8 @@ class ChatLogger @Inject constructor(
                     processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
                     requestBodyHash = requestBody?.let { computeHash(it) },
-                    responseBodyHash = responseBody?.let { computeHash(it) }
+                    responseBodyHash = responseBody?.let { computeHash(it) },
+                    callerTag = callerTag
                 )
 
                 Log.d(TAG, "准备插入数据库...")
@@ -440,6 +446,9 @@ class ChatLogger @Inject constructor(
      *
      * 这是一个简化的日志保存方法，专门用于记录底层 LLM 调用的完整请求和响应。
      * 如果提供了 messageId，则关联到该消息；否则使用独立的日志 ID。
+     *
+     * @param timestamp LLM 调用开始时间戳（毫秒），调用时确定，不在协程内部取值
+     * @param roundIndex 该 LLM 调用在同一消息中的轮次序号
      */
     fun saveLLMCallLog(
         messageId: String?,
@@ -453,7 +462,9 @@ class ChatLogger @Inject constructor(
         processingTimeMs: Long,
         tokensUsed: Int,
         success: Boolean,
-        errorMessage: String? = null
+        errorMessage: String? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        roundIndex: Int = 0
     ) {
         scope.launch {
             try {
@@ -462,7 +473,7 @@ class ChatLogger @Inject constructor(
                 val processedResponseBody = processResponseBody(responseBody)
 
                 // 如果提供了 messageId，使用它；否则生成独立的日志 ID
-                val finalMessageId = messageId ?: "llm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                val finalMessageId = messageId ?: "llm_${timestamp}_${UUID.randomUUID().toString().take(8)}"
                 val logId = if (messageId != null) {
                     // 关联到消息的日志，使用唯一 ID
                     UUID.randomUUID().toString()
@@ -474,8 +485,8 @@ class ChatLogger @Inject constructor(
                 val logEntity = MessageLogEntity(
                     id = logId,
                     messageId = finalMessageId,
-                    timestamp = System.currentTimeMillis(),
-                    roundIndex = 0,
+                    timestamp = timestamp,
+                    roundIndex = roundIndex,
                     roundType = "LLM_CALL",
                     requestUrl = requestUrl,
                     requestMethod = requestMethod,
@@ -490,11 +501,12 @@ class ChatLogger @Inject constructor(
                     processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
                     requestBodyHash = requestBody?.let { computeHash(it) },
-                    responseBodyHash = responseBody?.let { computeHash(it) }
+                    responseBodyHash = responseBody?.let { computeHash(it) },
+                    callerTag = callerTag
                 )
 
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms")
+                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms, round=$roundIndex")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to save LLM call log: ${e.message}", e)
             }

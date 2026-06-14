@@ -166,6 +166,7 @@ class OrchestratorAgent @Inject constructor(
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var plannerTokens = 0
+        val agentStartedAt = System.currentTimeMillis()
 
         val ctx = TierExecutionState(
             steps = steps,
@@ -211,7 +212,7 @@ class OrchestratorAgent @Inject constructor(
                 Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=0 total=$plannerTokens")
                 Log.d(FLOW_TAG, "fast_finish answer=${action.answer.take(160)}")
 
-                val step = ReActStep(1, plan.thought, action, null, 0)
+                val step = ReActStep(1, plan.thought, action, null, 0, agentStartedAt)
                 steps.add(step)
                 val output = AgentOutput(
                     finalAnswer = action.answer,  // 快速路径直接使用 Planner 的答案，不需要 stripEmojis
@@ -221,7 +222,8 @@ class OrchestratorAgent @Inject constructor(
                     plannerTokensUsed = plannerTokens,
                     executorTokensUsed = 0,
                     isFastPath = true,
-                    question = input.userMessage  // 传递用户的原始问题
+                    question = input.userMessage,  // 传递用户的原始问题
+                    startedAt = agentStartedAt
                 )
                 agentCallback?.onFinish(output)
                 return@withContext output
@@ -257,7 +259,7 @@ class OrchestratorAgent @Inject constructor(
                             lastObservation = lastStep?.observation
                         )
                         Log.d(FLOW_TAG, "step=$globalStepIndex plan.finish finalAnswer=${finalAnswer.take(160)}")
-                        val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart)
+                        val step = ReActStep(globalStepIndex, plan.thought, action, null, System.currentTimeMillis() - stepStart, stepStart)
                         steps.add(step)
                         val output = AgentOutput(
                             finalAnswer = ToolExecutor.stripEmojis(finalAnswer),
@@ -266,7 +268,8 @@ class OrchestratorAgent @Inject constructor(
                             totalTokensUsed = totalTokens,
                             plannerTokensUsed = plannerTokens,
                             executorTokensUsed = ctx.executorTokens,
-                            question = input.userMessage  // 传递用户的原始问题
+                            question = input.userMessage,  // 传递用户的原始问题
+                            startedAt = agentStartedAt
                         )
                         agentCallback?.onFinish(output)
                         return@withContext output
@@ -355,7 +358,8 @@ class OrchestratorAgent @Inject constructor(
                     toolExecutionCallback = toolExecutionCallback,
                     agentCallback = agentCallback,
                     messageId = messageId,
-                    plannerTokens = plannerTokens
+                    plannerTokens = plannerTokens,
+                    agentStartedAt = agentStartedAt
                 )
 
                 when (processResult) {
@@ -385,7 +389,8 @@ class OrchestratorAgent @Inject constructor(
                 steps = steps,
                 totalTokensUsed = totalTokens,
                 plannerTokensUsed = plannerTokens,
-                executorTokensUsed = ctx.executorTokens
+                executorTokensUsed = ctx.executorTokens,
+                startedAt = agentStartedAt
             )
         } catch (e: CancellationException) {
             logW("编排器被用户取消")
@@ -429,7 +434,8 @@ class OrchestratorAgent @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
         agentCallback: AgentCallback?,
         messageId: String?,
-        plannerTokens: Int
+        plannerTokens: Int,
+        agentStartedAt: Long
     ): TierProcessResult {
         var tierHasFailure = false
         var failedStepIndex = -1
@@ -451,7 +457,7 @@ class OrchestratorAgent @Inject constructor(
             }
             agentCallback?.onObservation(result.stepIndex, execution.observation)
 
-            val step = ReActStep(result.stepIndex, plannedStep.description, action, execution.observation, System.currentTimeMillis() - result.stepStart)
+            val step = ReActStep(result.stepIndex, plannedStep.description, action, execution.observation, System.currentTimeMillis() - result.stepStart, result.stepStart)
             ctx.steps.add(step)
             ctx.scratchpad.add(step)
             ctx.stateSignatures.add(FailureDetector.extractSignature(execution.observation))
@@ -519,7 +525,8 @@ class OrchestratorAgent @Inject constructor(
                     steps = ctx.steps,
                     totalTokensUsed = totalTokens,
                     plannerTokensUsed = plannerTokens,
-                    executorTokensUsed = ctx.executorTokens
+                    executorTokensUsed = ctx.executorTokens,
+                    startedAt = agentStartedAt
                 )
                 agentCallback?.onFinish(output)
                 return TierProcessResult.Terminate(output)
