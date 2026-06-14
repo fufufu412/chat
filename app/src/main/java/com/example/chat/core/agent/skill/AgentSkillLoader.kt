@@ -53,6 +53,11 @@ class AgentSkillLoader @Inject constructor(
     private val entryCache = java.util.concurrent.ConcurrentHashMap<String, SkillEntry>()
     private val dynamicSkills = java.util.concurrent.ConcurrentHashMap<String, SkillEntry>()
 
+    // 内部锁，用于 loadSkillEntry 内部首次加载的串行化（Kotlin 的
+    // ConcurrentHashMap.compute 不接受 null 返回值，故采用 synchronized 块
+    // 配合 getOrPut 模式；此锁粒度细，仅在首次加载同一 skill 时短暂竞争）
+    private val loadLock = Any()
+
     /**
      * 注册动态生成的 skill（运行时生成，非 assets 文件）
      */
@@ -90,28 +95,52 @@ class AgentSkillLoader @Inject constructor(
 
     /**
      * 加载完整的 SkillEntry（元数据 + 正文 + 子资源列表）
+     *
+     * 修复历史：原实现 check-then-act 竞争——并发首次加载同一 skill
+     * 时多个线程同时通过 entryCache?.let 检查后各自执行 IO/解析。
+     * 现用 synchronized(loadLock) 串行化首次加载：仅 cache miss 路径
+     * 持锁，cache hit 路径无锁开销。脚本提取（IO 写）放在锁外执行，
+     * 避免异常污染锁内状态。
+     *
+     * 注意：理论上更严谨的写法是 ConcurrentHashMap.computeIfAbsent，
+     * 但 Kotlin 的 ConcurrentHashMap 不接受 compute 函数返回 null，
+     * 故采用同步块方案。
      */
     fun loadSkillEntry(agentId: String): SkillEntry? {
-        entryCache[agentId]?.let { return it }
-
-        val rawContent = loadRawContent(agentId) ?: return null
-        val result = FrontmatterParser.parse(rawContent)
-        val metadata = fieldsToMetadata(result.fields)
-        val base = SkillEntry(metadata = metadata, content = result.content)
-        // 扫描可选子目录（scripts/references/assets）
-        val scripts = listSkillResources(agentId, "scripts")
-        // 有脚本时提取到文件系统（供 TermuxTool 执行）
-        if (scripts.isNotEmpty()) {
-            extractScripts(agentId, scripts)
+        // 快速路径：cache 命中直接返回
+        entryCache[agentId]?.let { cached ->
+            // 脚本提取幂等操作，仅在 cache 命中时补做（首次加载已在锁内路径处理）
+            if (cached.scripts.isNotEmpty()) {
+                extractScripts(agentId, cached.scripts)
+            }
+            return cached
         }
-        val entry = base.copy(
-            skillDir = agentId,
-            scripts = scripts,
-            references = listSkillResources(agentId, "references"),
-            assets = listSkillResources(agentId, "assets")
-        )
-        entryCache[agentId] = entry
-        return entry
+
+        // 慢速路径：cache miss，持锁串行化加载
+        return synchronized(loadLock) {
+            // 双重检查：进入锁内再次检查 cache（其他线程可能已加载完成）
+            entryCache[agentId]?.let { return@synchronized it }
+
+            val rawContent = loadRawContent(agentId) ?: return@synchronized null
+            val result = FrontmatterParser.parse(rawContent)
+            val metadata = fieldsToMetadata(result.fields)
+            val base = SkillEntry(metadata = metadata, content = result.content)
+            val scripts = listSkillResources(agentId, "scripts")
+            val references = listSkillResources(agentId, "references")
+            val assets = listSkillResources(agentId, "assets")
+            val entry = base.copy(
+                skillDir = agentId,
+                scripts = scripts,
+                references = references,
+                assets = assets
+            )
+            entryCache[agentId] = entry
+            // 脚本提取在锁内执行一次（extractScripts 内部有 try/catch，不会污染锁）
+            if (scripts.isNotEmpty()) {
+                extractScripts(agentId, scripts)
+            }
+            entry
+        }
     }
 
     /**

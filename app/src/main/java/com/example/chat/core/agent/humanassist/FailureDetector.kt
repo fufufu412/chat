@@ -41,14 +41,23 @@ object FailureDetector {
 
     private val ACTIVITY_REGEX = Regex("Activity:\\s*(\\S+)")
 
+    // 任意连续空白字符（用于 state signature 归一化）
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     /**
      * 从工具 observation 中提取状态签名
+     *
+     * 修复历史：之前直接对整串 observation 调 hashCode，UI 完全相同但
+     * 文本含换行/多余空白时 hash 不同，导致 state loop 检测永久失效。
+     * 现对空白归一化后再 hash，UI 内容相同时签名稳定。
      */
     fun extractSignature(observation: String?): StateSignature {
         if (observation.isNullOrBlank()) return StateSignature(null, 0)
         val activityMatch = ACTIVITY_REGEX.find(observation)
         val activity = activityMatch?.groupValues?.get(1)
-        return StateSignature(activity, observation.hashCode())
+        // 归一化空白：合并连续空白字符 + 去除首尾空白，再计算 hash
+        val normalized = observation.replace(WHITESPACE_REGEX, " ").trim()
+        return StateSignature(activity, normalized.hashCode())
     }
 
     /**
