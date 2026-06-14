@@ -13,7 +13,6 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -21,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.model.AiStatus
 import com.example.chat.ui.floating.model.TimelineItem
@@ -131,7 +131,7 @@ class FloatingChatManager @Inject constructor(
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             // 检查本地工具是否开启
             if (!preferencesStorage.localToolEnabled) {
-                Toast.makeText(appContext, "本地工具功能未开启，请在设置中开启", Toast.LENGTH_SHORT).show()
+                ToastTop.show(appContext, "本地工具功能未开启，请在设置中开启")
                 onResult(false)
                 return@setAuthorizationCallback
             }

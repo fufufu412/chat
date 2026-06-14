@@ -1,7 +1,10 @@
 package com.example.chat.ui.common
 
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import androidx.annotation.StringRes
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
 import com.example.chat.R
 import com.google.android.material.snackbar.Snackbar
@@ -68,6 +71,19 @@ object UiNotifier {
 
         val snackbar = Snackbar.make(anchor, message, duration)
         val view = snackbar.view
+        // 顶部对齐 + 状态栏下方 16dp,与 [ToastTop] 保持一致
+        val params = view.layoutParams
+        when (params) {
+            is CoordinatorLayout.LayoutParams -> {
+                params.gravity = Gravity.TOP
+                params.topMargin = snackbarTopOffset(context)
+            }
+            is FrameLayout.LayoutParams -> {
+                params.gravity = Gravity.TOP
+                params.topMargin = snackbarTopOffset(context)
+            }
+        }
+        view.layoutParams = params
         view.setBackgroundColor(bgColor)
         view.elevation = view.resources.displayMetrics.density * 6f
         // 文字颜色：保持项目莫兰迪风格的"低饱和"，深色背景下用浅色

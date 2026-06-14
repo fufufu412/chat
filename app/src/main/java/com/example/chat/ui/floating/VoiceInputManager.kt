@@ -10,9 +10,9 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.example.chat.R
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.core.media.MediaManager
@@ -141,7 +141,7 @@ class VoiceInputManager(
         // 检查录音权限
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(context, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+            ToastTop.show(context, "需要麦克风权限")
             return
         }
 

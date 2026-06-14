@@ -16,6 +16,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.model.AiStatus
 import com.example.chat.ui.floating.model.TimelineItem
@@ -607,11 +608,10 @@ class FloatingAIPanelManager @Inject constructor(
         val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             if (!preferencesStorage.localToolEnabled) {
-                android.widget.Toast.makeText(
+                ToastTop.show(
                     appContext,
-                    "本地工具功能未开启，请在设置中开启",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
+                    "本地工具功能未开启，请在设置中开启"
+                )
                 onResult(false)
                 return@setAuthorizationCallback
             }
