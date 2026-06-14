@@ -11,7 +11,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -30,6 +29,7 @@ import com.example.chat.infra.scheduler.model.TriggerConfig
 import com.example.chat.infra.scheduler.parser.IcsParser
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.aiitinerary.adapter.AIDailyItineraryAdapter
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.example.chat.ui.location.LocationPickerActivity
@@ -202,7 +202,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
     private fun showRoleSelectorForGenerate() {
         val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
         if (roles.isEmpty()) {
-            Toast.makeText(this, "没有可用的AI角色", Toast.LENGTH_SHORT).show()
+            UiNotifier.warning(findViewById(android.R.id.content), "没有可用的AI角色")
             return
         }
 
@@ -223,7 +223,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         try {
             filePickerLauncher.launch("*/*")
         } catch (e: Exception) {
-            Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "无法打开文件选择器")
         }
     }
 
@@ -245,13 +245,13 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     extractTextFromDocx(uri)
                 }
                 else -> {
-                    Toast.makeText(this, "不支持的文件格式：.$extension", Toast.LENGTH_SHORT).show()
+                    UiNotifier.warning(findViewById(android.R.id.content), "不支持的文件格式：.$extension")
                     return
                 }
             }
 
             if (content.isBlank()) {
-                Toast.makeText(this, "文件内容为空", Toast.LENGTH_SHORT).show()
+                UiNotifier.info(findViewById(android.R.id.content), "文件内容为空")
                 return
             }
 
@@ -263,14 +263,14 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             }
 
             if (items.isEmpty()) {
-                Toast.makeText(this, "未找到有效的行程数据", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "未找到有效的行程数据")
             } else {
                 // 导入行程
                 importItineraryFromItems(items)
-                Toast.makeText(this, "成功导入 ${items.size} 个行程", Toast.LENGTH_SHORT).show()
+                UiNotifier.success(findViewById(android.R.id.content), "成功导入 ${items.size} 个行程")
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "读取文件失败：${e.message}", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "读取文件失败：${e.message}")
         }
     }
 
@@ -360,7 +360,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
 
                 loadItinerary()
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "导入失败：${e.message}", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "导入失败：${e.message}")
             }
         }
     }
@@ -387,13 +387,13 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     binding.textEmpty.visibility = android.view.View.VISIBLE
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "加载失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "加载失败: ${e.message}")
             }
         }
     }
 
     private fun showNoRoleMessage() {
-        Toast.makeText(this, "请先选择一个AI角色", Toast.LENGTH_SHORT).show()
+        UiNotifier.warning(findViewById(android.R.id.content), "请先选择一个AI角色")
         finish()
     }
 
@@ -404,7 +404,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
         // 只显示非公众号的AI角色
         val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
         if (roles.isEmpty()) {
-            Toast.makeText(this, "没有可用的AI角色", Toast.LENGTH_SHORT).show()
+            UiNotifier.warning(findViewById(android.R.id.content), "没有可用的AI角色")
             return
         }
 
@@ -543,23 +543,23 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             val selectedRoleId = dialogSelectedRoleId
 
             if (selectedRoleId == null) {
-                Toast.makeText(this, "请选择绑定的角色", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请选择绑定的角色")
                 return@setOnClickListener
             }
 
             if (activity.isNullOrBlank()) {
-                Toast.makeText(this, "请输入活动内容", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请输入活动内容")
                 return@setOnClickListener
             }
 
             if (!timeEnabled && !geofenceEnabled) {
-                Toast.makeText(this, "请至少选择一种触发方式", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请至少选择一种触发方式")
                 return@setOnClickListener
             }
 
             // 位置触发开关打开时，必须有有效的位置配置
             if (geofenceEnabled && currentGeofenceConfig == null) {
-                Toast.makeText(this, "请选择触发位置", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请选择触发位置")
                 return@setOnClickListener
             }
 
@@ -658,18 +658,18 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
             if (activity.isNullOrBlank()) {
-                Toast.makeText(this, "请输入活动内容", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请输入活动内容")
                 return@setOnClickListener
             }
 
             if (!timeEnabled && !geofenceEnabled) {
-                Toast.makeText(this, "请至少选择一种触发方式", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请至少选择一种触发方式")
                 return@setOnClickListener
             }
 
             // 位置触发开关打开时，必须有有效的位置配置
             if (geofenceEnabled && currentGeofenceConfig == null) {
-                Toast.makeText(this, "请选择触发位置", Toast.LENGTH_SHORT).show()
+                UiNotifier.warning(findViewById(android.R.id.content), "请选择触发位置")
                 return@setOnClickListener
             }
 
@@ -720,7 +720,7 @@ class AIDailyItineraryActivity : AppCompatActivity() {
             currentGeofenceConfig = LocationPickerActivity.createGeofenceConfigFromResult(data)
             // 提示用户已选择位置
             currentGeofenceConfig?.let { config ->
-                Toast.makeText(this, "已选择: ${config.name ?: "位置"}", Toast.LENGTH_SHORT).show()
+                UiNotifier.info(findViewById(android.R.id.content), "已选择: ${config.name ?: "位置"}")
             }
         }
     }
@@ -838,10 +838,10 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                 // 为新项创建触发器
                 eventEngine.createTriggerForItem(newItem, aiRoleId, dateStr)
 
-                Toast.makeText(this@AIDailyItineraryActivity, "「${activity}」已添加", Toast.LENGTH_SHORT).show()
+                UiNotifier.success(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "「${activity}」已添加")
                 loadItinerary()
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "添加失败，请重试", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "添加失败，请重试")
             }
         }
     }
@@ -893,11 +893,11 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                     eventEngine.cancelTriggerForItem(oldItem)
                     eventEngine.createTriggerForItem(updatedItem, aiRoleId, dateStr)
 
-                    Toast.makeText(this@AIDailyItineraryActivity, "「${updatedItem.activity}」已保存", Toast.LENGTH_SHORT).show()
+                    UiNotifier.success(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "「${updatedItem.activity}」已保存")
                     loadItinerary()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "保存失败，请重试", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "保存失败，请重试")
             }
         }
     }
@@ -931,18 +931,18 @@ class AIDailyItineraryActivity : AppCompatActivity() {
                         itineraryDao.update(updatedEntity)
                     }
 
-                    Toast.makeText(this@AIDailyItineraryActivity, "「${item.activity}」已删除", Toast.LENGTH_SHORT).show()
+                    UiNotifier.success(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "「${item.activity}」已删除")
                     loadItinerary()
                 }
             } catch (e: Exception) {
-                Toast.makeText(this@AIDailyItineraryActivity, "删除失败，请重试", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(this@AIDailyItineraryActivity.findViewById(android.R.id.content), "删除失败，请重试")
             }
         }
     }
 
     private fun generateItinerary() {
         val roleId = currentRoleId ?: run {
-            Toast.makeText(this, "请先选择一个AI角色", Toast.LENGTH_SHORT).show()
+            UiNotifier.warning(findViewById(android.R.id.content), "请先选择一个AI角色")
             return
         }
 

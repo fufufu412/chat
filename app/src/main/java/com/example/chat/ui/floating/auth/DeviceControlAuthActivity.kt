@@ -8,7 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -17,6 +16,7 @@ import com.example.chat.R
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
+import com.example.chat.ui.common.UiNotifier
 import java.io.File
 
 /**
@@ -89,7 +89,7 @@ class DeviceControlAuthActivity : AppCompatActivity() {
         if (isGranted) {
             doLaunchCamera()
         } else {
-            Toast.makeText(this, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "需要相机权限才能拍照")
             invokeImageCallback(null)
             finish()
         }

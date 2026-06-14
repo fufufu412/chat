@@ -33,6 +33,7 @@ import com.example.chat.infra.scheduler.model.TriggerConfig
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.example.chat.ui.itinerary.ItineraryActivity
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.itinerary.adapter.ItineraryHistoryAdapter
 import com.example.chat.ui.itinerary.adapter.ScheduleItemSwipeAdapter
 import com.example.chat.ui.location.LocationPickerActivity
@@ -163,7 +164,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .sortedBy { it.datetime }
 
         if (items.isEmpty()) {
-            Snackbar.make(requireView(), "行程数据为空", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.info(requireView(), "行程数据为空")
             return
         }
 
@@ -318,7 +319,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .sortedBy { it.datetime }
 
         if (items.isEmpty()) {
-            Snackbar.make(requireView(), "行程数据为空", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.info(requireView(), "行程数据为空")
             return
         }
 
@@ -583,18 +584,18 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
                 val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
                 if (activityText.isNullOrBlank()) {
-                    Snackbar.make(requireView(), "请输入活动内容", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.warning(requireView(), "请输入活动内容")
                     return@setOnClickListener
                 }
 
                 if (!timeEnabled && !geofenceEnabled) {
-                    Snackbar.make(requireView(), "请至少选择一种触发方式", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.warning(requireView(), "请至少选择一种触发方式")
                     return@setOnClickListener
                 }
 
                 // 位置触发开关打开时，必须有有效的位置配置
                 if (geofenceEnabled && currentGeofenceConfig == null) {
-                    Snackbar.make(requireView(), "请选择触发位置", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.warning(requireView(), "请选择触发位置")
                     return@setOnClickListener
                 }
 
@@ -677,7 +678,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         // 创建触发器
         eventEngine.createTriggerForItem(newItem, roleId, dateStr)
 
-        Snackbar.make(requireView(), "「${activity}」已添加", Snackbar.LENGTH_SHORT).show()
+        UiNotifier.success(requireView(), "「${activity}」已添加")
     }
 
     private fun showEditItemDialog(itinerary: ItineraryEntity, item: ScheduleItem) {
@@ -761,19 +762,19 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
             if (activity.isNullOrBlank()) {
-                Snackbar.make(requireView(), "请输入活动内容", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.warning(requireView(), "请输入活动内容")
                 return@setOnClickListener
             }
 
             // 至少需要一种触发方式
             if (!timeEnabled && !geofenceEnabled) {
-                Snackbar.make(requireView(), "请至少选择一种触发方式", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.warning(requireView(), "请至少选择一种触发方式")
                 return@setOnClickListener
             }
 
             // 位置触发开关打开时，必须有有效的位置配置
             if (geofenceEnabled && currentGeofenceConfig == null) {
-                Snackbar.make(requireView(), "请选择触发位置", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.warning(requireView(), "请选择触发位置")
                 return@setOnClickListener
             }
 
@@ -969,7 +970,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             eventEngine.cancelTriggerForItem(item)
             eventEngine.createTriggerForItem(updatedItem, itinerary.roleId, itinerary.date)
 
-            Snackbar.make(requireView(), "保存成功", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.success(requireView(), "保存成功")
         }
     }
 
@@ -1015,7 +1016,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
 
         if (roles.isEmpty()) {
-            Snackbar.make(requireView(), "没有可用的AI角色", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.warning(requireView(), "没有可用的AI角色")
             return
         }
 

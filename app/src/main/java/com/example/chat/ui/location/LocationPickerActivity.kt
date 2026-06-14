@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -32,6 +31,7 @@ import com.example.chat.databinding.ActivityLocationPickerBinding
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.scheduler.model.TriggerConfig
+import com.example.chat.ui.common.UiNotifier
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -371,7 +371,7 @@ class LocationPickerActivity : AppCompatActivity() {
                 if (!keyword.isNullOrBlank()) {
                     searchLocation(keyword)
                 } else {
-                    Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show()
+                    UiNotifier.warning(findViewById(android.R.id.content), "请输入搜索内容")
                 }
                 true
             } else {
@@ -415,7 +415,7 @@ class LocationPickerActivity : AppCompatActivity() {
                             showSearchResults(result.pois!!)
                         } else {
                             val msg = if (rCode != 1000) "搜索错误: $rCode" else "未找到相关地点"
-                            Toast.makeText(this@LocationPickerActivity, msg, Toast.LENGTH_SHORT).show()
+                            UiNotifier.warning(findViewById(android.R.id.content), msg)
                             hideSearchResults()
                         }
                     }
@@ -428,7 +428,7 @@ class LocationPickerActivity : AppCompatActivity() {
             poiSearch.searchPOIAsyn()
         } catch (e: Exception) {
             Log.e(TAG, "Search failed: ${e.message}", e)
-            Toast.makeText(this@LocationPickerActivity, "搜索失败: ${e.message}", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "搜索失败: ${e.message}")
         }
     }
 
@@ -507,7 +507,7 @@ class LocationPickerActivity : AppCompatActivity() {
     private fun saveAndFinish() {
         val latLng = selectedLatLng
         if (latLng == null) {
-            Toast.makeText(this, "请先选择位置", Toast.LENGTH_SHORT).show()
+            UiNotifier.warning(findViewById(android.R.id.content), "请先选择位置")
             return
         }
 

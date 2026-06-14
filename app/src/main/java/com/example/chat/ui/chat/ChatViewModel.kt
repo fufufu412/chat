@@ -161,7 +161,21 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             mediaController.asrError.collect { error ->
                 error?.let {
-                    _uiState.update { state -> state.copy(error = it) }
+                    // 路由到业务错误通道，让 ErrorBannerView 显示（带"去设置"等动作）
+                    _uiState.update { state ->
+                        state.copy(uiError = errorPresenter.present(it))
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            mediaController.ttsError.collect { error ->
+                error?.let {
+                    // 路由到业务错误通道（与 asrError 一致）
+                    _uiState.update { state ->
+                        state.copy(uiError = errorPresenter.present(it))
+                    }
                 }
             }
         }
@@ -1061,8 +1075,14 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 关闭错误横幅：清空 uiError 状态，UI 端会通过 collect 自动 dismiss。
+     *
+     * 修复说明：早期实现只清除了已废弃的 `error: String?` 字段，导致
+     * ErrorBannerView 永远停留在屏幕上——"知道了"按钮看起来无效。
+     */
     private fun dismissError() {
-        _uiState.update { it.copy(error = null) }
+        _uiState.update { it.copy(uiError = null) }
     }
 
     private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean, imageUrl: String? = null, imageBase64: String? = null) {

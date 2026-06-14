@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import com.example.chat.core.error.MediaError
 import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -61,6 +62,9 @@ class DoubaoTTSService @Inject constructor(
     private val _state = MutableStateFlow<TTSState>(TTSState.Idle)
     override val state: StateFlow<TTSState> = _state.asStateFlow()
 
+    private val _error = MutableStateFlow<MediaError?>(null)
+    override val error: StateFlow<MediaError?> = _error.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var currentJob: Job? = null
 
@@ -114,8 +118,9 @@ class DoubaoTTSService @Inject constructor(
 
         if (appId.isBlank() || token.isBlank()) {
             Log.e(TAG, "===> TTS 未配置，请先在设置中配置豆包语音 API 凭证")
-            _state.value = TTSState.Error("请先配置豆包语音 API 凭证")
-            return@withContext Result.failure(Exception("TTS not configured"))
+            val err = MediaError.TTS.NotConfigured()
+            _error.value = err
+            return@withContext Result.failure(err)
         }
 
         try {
@@ -133,13 +138,15 @@ class DoubaoTTSService @Inject constructor(
                 Result.success(Unit)
             } else {
                 Log.e(TAG, "===> 合成失败")
-                _state.value = TTSState.Error("语音合成失败")
-                Result.failure(Exception("Synthesized failed"))
+                val err = MediaError.TTS.ServiceUnavailable(RuntimeException("语音合成失败"))
+                _error.value = err
+                Result.failure(err)
             }
         } catch (e: Exception) {
             Log.e(TAG, "===> TTS 错误: ${e.message}", e)
-            _state.value = TTSState.Error(e.message ?: "Unknown error")
-            Result.failure(e)
+            val err = MediaError.TTS.ServiceUnavailable(e)
+            _error.value = err
+            Result.failure(err)
         }
     }
 

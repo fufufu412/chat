@@ -6,10 +6,10 @@ import android.view.MenuItem
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.R
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.databinding.ActivityEnvConfigBinding
 import com.example.chat.infra.cli.termux.EnvLoader
 import com.example.chat.infra.storage.SecureStorage
@@ -88,7 +88,7 @@ class EnvConfigActivity : AppCompatActivity() {
     private fun onSave() {
         val newContent = binding.editEnvContent.text.toString()
         if (newContent == originalContent) {
-            Toast.makeText(this, "内容未变化", Toast.LENGTH_SHORT).show()
+            UiNotifier.info(binding.root, "内容未变化")
             return
         }
 
@@ -96,9 +96,9 @@ class EnvConfigActivity : AppCompatActivity() {
         if (success) {
             originalContent = newContent
             updateStats()
-            Toast.makeText(this, "已保存，下次执行脚本时生效", Toast.LENGTH_LONG).show()
+            UiNotifier.success(binding.root, "已保存，下次执行脚本时生效")
         } else {
-            Toast.makeText(this, "保存失败，请检查文件权限", Toast.LENGTH_LONG).show()
+            UiNotifier.error(binding.root, "保存失败，请检查文件权限")
         }
     }
 
@@ -112,9 +112,9 @@ class EnvConfigActivity : AppCompatActivity() {
                     originalContent = EnvLoader.readEnvContent(this)
                     binding.editEnvContent.setText(originalContent)
                     updateStats()
-                    Toast.makeText(this, "已重置为默认模板", Toast.LENGTH_SHORT).show()
+                    UiNotifier.success(binding.root, "已重置为默认模板")
                 } else {
-                    Toast.makeText(this, "重置失败", Toast.LENGTH_SHORT).show()
+                    UiNotifier.error(binding.root, "重置失败")
                 }
             }
             .setNegativeButton("取消", null)
@@ -185,11 +185,11 @@ class EnvConfigActivity : AppCompatActivity() {
                 setOnClickListener {
                     val password = editInput.text.toString().trim()
                     if (password.isEmpty()) {
-                        Toast.makeText(this@EnvConfigActivity, "密码不能为空", Toast.LENGTH_SHORT).show()
+                        UiNotifier.warning(view, "密码不能为空")
                         return@setOnClickListener
                     }
                     if (password.length < 4) {
-                        Toast.makeText(this@EnvConfigActivity, "密码至少4位", Toast.LENGTH_SHORT).show()
+                        UiNotifier.warning(view, "密码至少4位")
                         return@setOnClickListener
                     }
                     secureStorage.storeEnvConfigPassword(password)
@@ -258,7 +258,7 @@ class EnvConfigActivity : AppCompatActivity() {
                         dismiss()
                         onAuthenticated()
                     } else {
-                        Toast.makeText(this@EnvConfigActivity, "密码错误", Toast.LENGTH_SHORT).show()
+                        UiNotifier.error(view, "密码错误")
                     }
                 }
             }

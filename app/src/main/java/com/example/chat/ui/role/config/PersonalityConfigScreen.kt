@@ -52,6 +52,7 @@ import com.example.chat.ui.role.config.sheets.EmotionStyleSheet
 import com.example.chat.ui.role.config.sheets.PersonalityParamsSheet
 import com.example.chat.ui.role.config.sheets.PersonalityTypeSheet
 import com.example.chat.ui.role.config.sheets.PreviewSheet
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.role.config.sheets.ReferenceImagesSheet
 import com.example.chat.ui.role.config.sheets.SheetType
 import com.example.chat.ui.role.config.sheets.SpeakingStyleSheet
@@ -137,7 +138,7 @@ fun PersonalityConfigScreen(
                     withContext(Dispatchers.IO) {
                         roleManager.updateRole(resolvedRoleId!!, updatedConfig)
                     }
-                    android.widget.Toast.makeText(activity, "已保存", android.widget.Toast.LENGTH_SHORT).show()
+                    UiNotifier.success(activity.findViewById(android.R.id.content), "已保存")
                 }
             } else {
                 val newRole = withContext(Dispatchers.IO) {
@@ -153,7 +154,7 @@ fun PersonalityConfigScreen(
                     )
                 }
                 resolvedRoleId = newRole.id
-                android.widget.Toast.makeText(activity, "已创建并保存", android.widget.Toast.LENGTH_SHORT).show()
+                UiNotifier.success(activity.findViewById(android.R.id.content), "已创建并保存")
             }
         }
     }

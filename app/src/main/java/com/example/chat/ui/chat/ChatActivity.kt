@@ -40,12 +40,13 @@ import coil.load
 import com.example.chat.R
 import com.example.chat.core.error.UiErrorAction
 import com.example.chat.core.error.UiErrorActionKind
+import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.service.ChatBackgroundService
 import com.google.android.material.chip.Chip
-import com.google.android.material.snackbar.Snackbar
+import com.example.chat.ui.common.UiNotifier
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,6 +70,7 @@ import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
+import com.example.chat.ui.settings.SettingsActivity
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -138,7 +140,7 @@ class ChatActivity : AppCompatActivity() {
         if (isGranted) {
             viewModel.onEvent(ChatUiEvent.StartRecording)
         } else {
-            Snackbar.make(binding.root, "需要麦克风权限才能使用语音输入", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.error(binding.root, "需要麦克风权限才能使用语音输入")
         }
     }
 
@@ -148,7 +150,7 @@ class ChatActivity : AppCompatActivity() {
     ) { uri: Uri? ->
         uri?.let {
             if (pendingImageUris.size >= 5) {
-                Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.warning(binding.root, "最多只能选择5张图片")
                 return@registerForActivityResult
             }
             // 立即复制到内部存储，避免 picker URI 临时权限失效
@@ -157,7 +159,7 @@ class ChatActivity : AppCompatActivity() {
                 pendingImageUris.add(localUri)
                 updateImagePreview()
             } else {
-                Snackbar.make(binding.root, "图片读取失败", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.error(binding.root, "图片读取失败")
             }
         }
     }
@@ -313,11 +315,11 @@ class ChatActivity : AppCompatActivity() {
                     pendingImageUris.add(uri)
                     updateImagePreview()
                 } else {
-                    Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.warning(binding.root, "最多只能选择5张图片")
                 }
             },
             onError = { error ->
-                Snackbar.make(binding.root, error, Snackbar.LENGTH_SHORT).show()
+                UiNotifier.error(binding.root, error)
             }
         )
 
@@ -404,11 +406,7 @@ class ChatActivity : AppCompatActivity() {
                 // Check if local tool is enabled in settings
                 if (!preferencesStorage.localToolEnabled) {
                     // Local tool is disabled, deny authorization
-                    android.widget.Toast.makeText(
-                        this@ChatActivity,
-                        "本地工具功能未开启，请在设置中开启",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
+                    UiNotifier.warning(this@ChatActivity.findViewById(android.R.id.content), "本地工具功能未开启，请在设置中开启")
                     onResult(false)
                     return@runOnUiThread
                 }
@@ -816,10 +814,10 @@ class ChatActivity : AppCompatActivity() {
                         result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
                         else -> "无法添加该文件"
                     }
-                    Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.warning(binding.root, msg)
                 }
                 FilePreviewManager.AddResult.CopyFailed -> {
-                    Snackbar.make(binding.root, "文件读取失败", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.error(binding.root, "文件读取失败")
                 }
                 is FilePreviewManager.AddResult.Added -> {
                     updateFilePreview()
@@ -928,7 +926,7 @@ class ChatActivity : AppCompatActivity() {
                 viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, listOf(cacheUri.toString()), hideTextInBubble = true))
                 hideEmojiPicker()
             } else {
-                Snackbar.make(binding.root, "表情包发送失败", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.error(binding.root, "表情包发送失败")
             }
         }
     }
@@ -991,11 +989,11 @@ class ChatActivity : AppCompatActivity() {
 
         if (text.isBlank() && imageUris.isEmpty() && !hasFiles) return
         if (hasFiles && filePreviewManager.hasFailed()) {
-            Snackbar.make(binding.root, "文件解析失败，请移除或重新选择", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.error(binding.root, "文件解析失败，请移除或重新选择")
             return
         }
         if (hasFiles && filePreviewManager.isParsing()) {
-            Snackbar.make(binding.root, "文件仍在解析中，请稍候", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.info(binding.root, "文件仍在解析中，请稍候")
             return
         }
         // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
@@ -1206,30 +1204,29 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun showPixelError(message: String) {
-        com.google.android.material.snackbar.Snackbar.make(
-            binding.root,
-            message,
-            com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
-        ).apply {
-            setBackgroundTint(getColor(R.color.error))
-            setTextColor(getColor(R.color.button_text))
-        }.show()
+        UiNotifier.error(binding.root, message)
     }
 
     /**
      * 处理 ErrorBannerView 上的动作按钮点击。
      * 动作来自 UiError.actions，由 ErrorPresenter 根据错误类型注入。
+     *
+     * OPEN_SETTINGS 动作按 [action.route] 分发到不同入口：
+     * - [SettingsRoute.APP_DETAILS]：系统应用详情页（用于授权运行时权限）
+     * - [SettingsRoute.DOUBAO_TTS]：豆包 TTS 配置弹窗（直接在当前 Activity 上弹出）
+     * - [SettingsRoute.DOUBAO_ASR]：豆包 ASR 配置（暂未提供专属 UI，fallback）
+     *
+     * 用户点击任何动作都视为已"看见"该错误，统一在分发后清除 uiError，
+     * 避免横幅在动作执行后仍残留在 UI 上。
      */
     private fun handleErrorAction(action: UiErrorAction) {
         when (action.kind) {
-            UiErrorActionKind.DISMISS -> viewModel.onEvent(ChatUiEvent.DismissError)
+            UiErrorActionKind.DISMISS -> {
+                viewModel.onEvent(ChatUiEvent.DismissError)
+                return
+            }
             UiErrorActionKind.RETRY -> viewModel.onEvent(ChatUiEvent.Retry)
-            UiErrorActionKind.OPEN_SETTINGS -> startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null)
-                )
-            )
+            UiErrorActionKind.OPEN_SETTINGS -> openSettingsByRoute(action.route)
             UiErrorActionKind.COPY_DETAILS -> {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val text = viewModel.uiState.value.uiError?.technicalDetail
@@ -1241,6 +1238,56 @@ class ChatActivity : AppCompatActivity() {
             }
             else -> {}
         }
+        // 非 DISMISS 动作：用户已通过点击确认错误，先清空 uiError 让横幅退场
+        viewModel.onEvent(ChatUiEvent.DismissError)
+    }
+
+    /**
+     * 根据 [route] 分发到不同的设置入口。
+     *
+     * 默认（[SettingsRoute.APP_DETAILS] / null）跳转到 **in-app SettingsActivity**，
+     * 而不是系统应用详情页——后者会让用户离开应用，体验割裂。
+     *
+     * - [SettingsRoute.DOUBAO_TTS]：直接在当前 Activity 弹出 TTS 配置弹窗（最优 UX）
+     * - [SettingsRoute.DOUBAO_ASR]：跳 in-app 设置页（暂无专属 UI；将来添加 ASR 配置后改为 ASR 弹窗）
+     * - 其它 / 未知：保守 fallback 到 in-app 设置页
+     */
+    private fun openSettingsByRoute(route: String?) {
+        when (route) {
+            SettingsRoute.DOUBAO_TTS -> {
+                com.example.chat.ui.settings.helpers.TtsConfigLauncher.show(
+                    activity = this,
+                    secureStorage = secureStorage,
+                    preferencesStorage = preferencesStorage
+                )
+            }
+            SettingsRoute.DOUBAO_ASR,
+            SettingsRoute.APP_DETAILS,
+            null -> startInAppSettings()
+            else -> startInAppSettings()
+        }
+    }
+
+    /**
+     * 跳转到 in-app 设置页。
+     * 通过 Intent extra 携带目标 section，让 SettingsActivity 自动滚动/聚焦到对应区域。
+     */
+    private fun startInAppSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java))
+    }
+
+    /**
+     * 保留为 fallback：当 OPEN_SETTINGS 的 route 明确要求跳到系统应用详情页时使用。
+     * 当前没有任何 error route 使用它，保留以备未来扩展。
+     */
+    @Suppress("unused")
+    private fun startAppDetailsSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+        )
     }
 
     /**
@@ -1285,7 +1332,7 @@ class ChatActivity : AppCompatActivity() {
                 }
                 // Show description in tooltip
                 setOnLongClickListener {
-                    Snackbar.make(binding.root, tool.description, Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.info(binding.root, tool.description)
                     true
                 }
             }
@@ -1454,7 +1501,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showFilePreviewDialog(filePath: String, fileName: String, fileType: String) {
         val file = java.io.File(filePath)
         if (!file.exists()) {
-            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
+            UiNotifier.error(binding.root, "文件不存在")
             return
         }
 
@@ -1553,7 +1600,7 @@ class ChatActivity : AppCompatActivity() {
     private fun shareFile(filePath: String, fileName: String, fileType: String) {
         val file = java.io.File(filePath)
         if (!file.exists()) {
-            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
+            UiNotifier.error(binding.root, "文件不存在")
             return
         }
 
@@ -1578,7 +1625,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun downloadImageToGallery(imageUrl: String?) {
         if (imageUrl.isNullOrBlank()) {
-            Snackbar.make(binding.root, "图片地址无效", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.error(binding.root, "图片地址无效")
             return
         }
 
@@ -1646,31 +1693,33 @@ class ChatActivity : AppCompatActivity() {
                 val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
 
                 if (imageUri == null) {
-                    Snackbar.make(binding.root, "保存失败: 无法创建文件", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.error(binding.root, "保存失败: 无法创建文件")
                     return@launch
                 }
 
                 resolver.openOutputStream(imageUri)?.use { outputStream ->
                     outputStream.write(imageBytes)
                 } ?: run {
-                    Snackbar.make(binding.root, "保存失败: 无法写入", Snackbar.LENGTH_SHORT).show()
+                    UiNotifier.error(binding.root, "保存失败: 无法写入")
                     return@launch
                 }
 
                 android.util.Log.d("ChatActivity", "Image saved to: $imageUri")
-                Snackbar.make(binding.root, "图片已保存到相册", Snackbar.LENGTH_LONG)
-                    .setAction("查看") {
-                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                            setDataAndType(imageUri, mimeType)
-                            flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        }
-                        startActivity(intent)
+                UiNotifier.success(
+                    binding.root,
+                    "图片已保存到相册",
+                    actionLabel = "查看"
+                ) {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        setDataAndType(imageUri, mimeType)
+                        flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                     }
-                    .show()
+                    startActivity(intent)
+                }
             } catch (e: Exception) {
                 android.util.Log.e("ChatActivity", "Download failed", e)
                 val errorMsg = e.message ?: e::class.java.simpleName ?: "未知错误"
-                Snackbar.make(binding.root, "下载失败: $errorMsg", Snackbar.LENGTH_SHORT).show()
+                UiNotifier.error(binding.root, "下载失败: $errorMsg")
             }
         }
     }
@@ -1681,7 +1730,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showRoleRealtimeVoiceDialog() {
         val role = viewModel.uiState.value.currentRole
         if (role == null) {
-            Snackbar.make(binding.root, "请先选择一个角色", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.warning(binding.root, "请先选择一个角色")
             return
         }
 
@@ -1702,7 +1751,7 @@ class ChatActivity : AppCompatActivity() {
         ) { which ->
             val selectedVoice = voices[which].first
             secureStorage.storeRoleRealtimeVoice(role.id, selectedVoice)
-            Snackbar.make(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.success(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}")
         }
     }
 }

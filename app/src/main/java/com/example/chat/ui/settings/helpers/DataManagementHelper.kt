@@ -13,6 +13,7 @@ import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.storage.SessionEntity
 import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.common.UiNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -232,7 +233,7 @@ class DataManagementHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        UiNotifier.info(activity.findViewById(android.R.id.content), message)
     }
 
     /**

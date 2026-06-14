@@ -13,6 +13,7 @@ import com.example.chat.ui.calendar.adapter.ReminderListAdapter
 import com.example.chat.infra.notification.ReminderScheduler
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.CalendarEventEntity
+import com.example.chat.ui.common.UiNotifier
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -117,7 +118,7 @@ class ReminderManagementActivity : AppCompatActivity() {
                 calendarEventDao.deleteEvent(event)
             }
             reminderScheduler.cancelReminder(event.id)
-            Snackbar.make(findViewById(R.id.rootContainer), "提醒已删除", Snackbar.LENGTH_SHORT).show()
+            UiNotifier.success(findViewById(R.id.rootContainer), "提醒已删除")
         }
     }
 
@@ -128,18 +129,20 @@ class ReminderManagementActivity : AppCompatActivity() {
             }
             reminderScheduler.cancelReminder(event.id)
 
-            Snackbar.make(findViewById(R.id.rootContainer), "提醒已删除", Snackbar.LENGTH_LONG)
-                .setAction("撤销") {
-                    lifecycleScope.launch {
-                        withContext(Dispatchers.IO) {
-                            calendarEventDao.insertEvent(event)
-                        }
-                        if (event.eventTime > System.currentTimeMillis()) {
-                            reminderScheduler.scheduleReminder(event)
-                        }
+            UiNotifier.success(
+                findViewById(R.id.rootContainer),
+                "提醒已删除",
+                actionLabel = "撤销"
+            ) {
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        calendarEventDao.insertEvent(event)
+                    }
+                    if (event.eventTime > System.currentTimeMillis()) {
+                        reminderScheduler.scheduleReminder(event)
                     }
                 }
-                .show()
+            }
         }
     }
 }

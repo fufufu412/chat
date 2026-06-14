@@ -7,6 +7,8 @@ import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.agent.protocol.toolcall.planner.FastFinishTool
+import com.example.chat.core.agent.protocol.toolcall.planner.SubmitExecutionPlanTool
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson

@@ -35,6 +35,7 @@ import com.example.chat.infra.speaker.SpeakerProfile
 import com.example.chat.infra.speaker.SpeakerState
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -610,7 +611,7 @@ class SpeakerRegistrationActivity : AppCompatActivity() {
     }
 
     private fun showToast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        UiNotifier.info(findViewById(android.R.id.content), message)
     }
 
     override fun onDestroy() {

@@ -9,6 +9,7 @@ import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.common.UiNotifier
 
 /**
  * 模型配置管理 Helper
@@ -422,6 +423,6 @@ class ModelConfigHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        UiNotifier.info(activity.findViewById(android.R.id.content), message)
     }
 }

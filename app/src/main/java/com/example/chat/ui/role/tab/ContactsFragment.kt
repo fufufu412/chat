@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +22,7 @@ import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.news.OfficialAccountChatActivity
 import com.example.chat.ui.role.common.SidebarView
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.role.common.ContactListItem
 import com.example.chat.ui.role.common.ContactsAdapter
 import com.example.chat.ui.role.config.RolePersonalityConfigActivity
@@ -287,7 +287,7 @@ class ContactsFragment : Fragment() {
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
                     loadContactsForContacts()
-                    Toast.makeText(requireContext(), "角色已删除", Toast.LENGTH_SHORT).show()
+                    UiNotifier.success(requireActivity().findViewById(android.R.id.content), "角色已删除")
                 }
             }
             .setNegativeButton("取消", null)

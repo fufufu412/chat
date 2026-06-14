@@ -1,7 +1,8 @@
-package com.example.chat.core.agent.protocol.toolcall
+package com.example.chat.core.agent.protocol.toolcall.planner
 
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getString
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringOrNull
+import com.example.chat.core.agent.protocol.toolcall.ToolSchema
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 
@@ -27,22 +28,19 @@ class FastFinishTool(
     fun definition() = ToolSchema.tool(name, """
         快速完成简单聊天问题的回答。用于不需要调用工具的简单对话（如问候、自我介绍、闲聊）。
         调用此工具前，必须先在回复内容中写出你要对用户说的话（作为你的回答），然后再调用此工具。
-        answer 参数填写你要对用户说的话（与回复内容一致），question 参数填写用户的原始问题。
+        question 参数填写用户的原始问题。
     """.trimIndent()) {
         string("question", "用户的原始问题，不要进行任何修改。", required = true)
-        string("answer", "你要对用户说的话，用你的角色人格和说话风格来表达。", required = true)
     }
 
     data class FastFinishResult(
-        val question: String,
-        val answer: String
+        val question: String
     )
 
     fun decode(argsJson: String): FastFinishResult {
         val json = gson.fromJson(argsJson, JsonObject::class.java)
         val question = json.getStringOrNull("question")
             ?: throw IllegalArgumentException("question is required")
-        val answer = json.getString("answer").ifBlank { question }  // 兼容旧格式：无 answer 时回退到 question
-        return FastFinishResult(question, answer)
+        return FastFinishResult(question)
     }
 }

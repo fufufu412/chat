@@ -1,13 +1,13 @@
 package com.example.chat.ui.log
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.databinding.ActivityMessageLogBinding
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageLogEntity
+import com.example.chat.ui.common.UiNotifier
 import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +47,7 @@ class MessageLogActivity : AppCompatActivity() {
             android.util.Log.d("MessageLogActivity", "Received messageId: $messageId")
 
             if (messageId.isBlank()) {
-                Toast.makeText(this, "错误: 消息ID为空", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(findViewById(android.R.id.content), "错误: 消息ID为空")
                 finish()
                 return
             }
@@ -56,7 +56,7 @@ class MessageLogActivity : AppCompatActivity() {
             loadLog()
         } catch (e: Exception) {
             android.util.Log.e("MessageLogActivity", "Error in onCreate: ${e.message}", e)
-            Toast.makeText(this, "错误: ${e.message}", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "错误: ${e.message}")
             finish()
         }
     }

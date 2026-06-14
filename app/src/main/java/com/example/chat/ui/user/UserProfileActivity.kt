@@ -3,7 +3,6 @@ package com.example.chat.ui.user
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import coil.load
@@ -11,6 +10,7 @@ import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ActivityUserProfileBinding
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.ui.common.UiNotifier
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import java.util.UUID
@@ -119,7 +119,7 @@ class UserProfileActivity : AppCompatActivity() {
             preferencesStorage.userAvatarPath = it
         }
 
-        Toast.makeText(this, "保存成功", Toast.LENGTH_SHORT).show()
+        UiNotifier.success(findViewById(android.R.id.content), "保存成功")
         finish()
     }
 }

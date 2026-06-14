@@ -3,7 +3,6 @@ package com.example.chat.ui.official.news
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +12,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.utils.NewsItem
+import com.example.chat.ui.common.UiNotifier
 import com.example.chat.ui.official.news.components.*
 import com.example.chat.ui.official.news.theme.NewsTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -107,10 +107,10 @@ class OfficialAccountChatActivity : FragmentActivity() {
                     preferencesStorage.latestNewsPreview = preview.take(100)
                 }
                 if (items.isEmpty()) {
-                    Toast.makeText(this@OfficialAccountChatActivity, "暂无相关新闻", Toast.LENGTH_SHORT).show()
+                    UiNotifier.info(findViewById(android.R.id.content), "暂无相关新闻")
                 }
             }.onFailure { error ->
-                Toast.makeText(this@OfficialAccountChatActivity, "获取新闻失败: ${error.message}", Toast.LENGTH_SHORT).show()
+                UiNotifier.error(findViewById(android.R.id.content), "获取新闻失败: ${error.message}")
             }
         }
     }
@@ -120,7 +120,7 @@ class OfficialAccountChatActivity : FragmentActivity() {
      */
     private fun openNewsLink(link: String?) {
         if (link.isNullOrEmpty()) {
-            Toast.makeText(this, "暂无详情链接", Toast.LENGTH_SHORT).show()
+            UiNotifier.info(findViewById(android.R.id.content), "暂无详情链接")
             return
         }
 
@@ -128,7 +128,7 @@ class OfficialAccountChatActivity : FragmentActivity() {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "无法打开链接", Toast.LENGTH_SHORT).show()
+            UiNotifier.error(findViewById(android.R.id.content), "无法打开链接")
         }
     }
 

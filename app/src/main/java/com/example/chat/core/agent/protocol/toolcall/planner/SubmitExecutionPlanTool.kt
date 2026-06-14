@@ -1,15 +1,19 @@
-package com.example.chat.core.agent.protocol.toolcall
+package com.example.chat.core.agent.protocol.toolcall.planner
 
 import android.util.Log
 import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.model.action.AgentAction
+import com.example.chat.core.agent.protocol.toolcall.ActionDecoder
 import com.example.chat.core.agent.protocol.toolcall.ActionDecoder.AgentActionFields
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getFloat
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getInt
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getJsonArray
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getString
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringOrNull
+import com.example.chat.core.agent.protocol.toolcall.ToolSchema
+import com.example.chat.core.agent.protocol.toolcall.agentItem
+import com.example.chat.core.agent.protocol.toolcall.askUserParams
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
 import com.google.gson.JsonArray

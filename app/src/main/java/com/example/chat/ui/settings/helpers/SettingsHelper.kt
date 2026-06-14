@@ -9,6 +9,7 @@ import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.common.UiNotifier
 import java.io.File
 import java.io.FileOutputStream
 
@@ -139,7 +140,7 @@ class SettingsHelper(
                 // 更新摘要显示
                 updateParamsSummary()
 
-                android.widget.Toast.makeText(activity, "参数配置已保存", android.widget.Toast.LENGTH_SHORT).show()
+                UiNotifier.success(activity.findViewById(android.R.id.content), "参数配置已保存")
                 dismiss()
             }
 
@@ -353,6 +354,6 @@ class SettingsHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        UiNotifier.info(activity.findViewById(android.R.id.content), message)
     }
 }
