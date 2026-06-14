@@ -106,6 +106,10 @@ object ToastTop {
             packageName = appContext.packageName
         }
 
+        // 关键:在 addView 之前把 alpha 设为 0,避免 addView 后第一帧以 alpha=1
+        // 绘制出来再被动画压回 0,造成起始"闪一下"。
+        container.alpha = 0f
+
         try {
             windowManager.addView(container, params)
         } catch (t: Throwable) {
@@ -117,7 +121,6 @@ object ToastTop {
         currentContainer = container
 
         // 淡入
-        container.alpha = 0f
         ObjectAnimator.ofFloat(container, View.ALPHA, 0f, 1f).apply {
             setDuration(FADE_IN_MS)
             start()
@@ -216,18 +219,20 @@ object ToastTop {
      * 平滑淡出 [container] 后从 WindowManager 移除。
      *
      * 修复"消失时闪一下":
-     * 1. 起始 elevation=0,避免 shadow 在 alpha 趋近 0 时仍以半透明残留形成帧跳变
-     * 2. 单一 [View.ALPHA] 动画,160ms 线性,无插值器叠加
-     * 3. onAnimationEnd 校验 currentContainer 身份后再 removeView,防止与并发 show 冲突
+     * 1. **alpha 与 elevation 用 [AnimatorSet] 同步动画**(关键)——直接把 elevation
+     *    设为 0 会让 shadow 在 alpha 还接近 1 时瞬间消失,造成视觉跳变;让 elevation
+     *    跟 alpha 一起线性淡出,shadow 与主体同步消失,过渡连续无断层
+     * 2. onAnimationEnd 校验 currentContainer 身份后再 removeView,防止与并发 show 冲突
      */
     private fun startFadeOut(container: View, windowManager: WindowManager) {
-        // shadow 残留是引起"一闪"的主要嫌疑:alpha 趋近 0 时,elevation 投影
-        // 仍按半透明绘制,在 removeView 的瞬间整片消失 → 视觉跳变。
-        // fade-out 起始就把 elevation 抹平,让 alpha 与 shadow 同步淡出。
-        container.elevation = 0f
-        val fadeOut = ObjectAnimator.ofFloat(container, View.ALPHA, container.alpha, 0f)
-        fadeOut.setDuration(FADE_OUT_MS)
-        fadeOut.addListener(object : android.animation.AnimatorListenerAdapter() {
+        val startAlpha = container.alpha
+        val startElevation = container.elevation
+        val fadeAlpha = ObjectAnimator.ofFloat(container, View.ALPHA, startAlpha, 0f)
+        val fadeElevation = ObjectAnimator.ofFloat(container, "elevation", startElevation, 0f)
+        val animatorSet = android.animation.AnimatorSet()
+        animatorSet.playTogether(fadeAlpha, fadeElevation)
+        animatorSet.setDuration(FADE_OUT_MS)
+        animatorSet.addListener(object : android.animation.AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: android.animation.Animator) {
                 if (currentContainer === container) {
                     currentContainer = null
@@ -238,7 +243,7 @@ object ToastTop {
                 }
             }
         })
-        fadeOut.start()
+        animatorSet.start()
     }
 
     private fun fallbackSystemToast(context: Context, message: CharSequence, duration: Int) {
