@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.humanassist
 
 import android.util.Log
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -34,7 +35,14 @@ object HumanAssistManager {
     // 控制字符正则（保留换行 \n 和制表符 \t，过滤其他控制字符）
     private val CONTROL_CHAR_REGEX = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]")
 
-    private val _requestFlow = MutableSharedFlow<HumanAssistRequest>(extraBufferCapacity = 1)
+    // replay=1 + DROP_OLDEST 避免 Overlay 短暂断连/App 切后台时救援请求被丢弃；
+    // 新订阅者会立即收到最近一个 request，但 requestId 是 UUID 唯一，
+    // 旧 session 的回调在 pendingCallbacks 里查不到时 submitResponse 会 Log.w 跳过，不会误响应。
+    private val _requestFlow = MutableSharedFlow<HumanAssistRequest>(
+        replay = 1,
+        extraBufferCapacity = 0,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val requestFlow: SharedFlow<HumanAssistRequest> = _requestFlow.asSharedFlow()
 
     // 会话级计数器
@@ -102,8 +110,10 @@ object HumanAssistManager {
                     continuation.resume(resp)
                 }
 
-                // 发送请求到 Overlay
-                _requestFlow.tryEmit(request)
+                // 发送请求到 Overlay；replay=1 + DROP_OLDEST 通常不会失败，但 tryEmit 返回 false 时记录告警便于排查
+                if (!_requestFlow.tryEmit(request)) {
+                    Log.w(TAG, "requestFlow.tryEmit 失败，可能 Overlay 未订阅: $requestId")
+                }
 
                 continuation.invokeOnCancellation {
                     pendingCallbacks.remove(requestId)
