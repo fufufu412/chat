@@ -10,20 +10,11 @@ import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
-import com.example.chat.infra.storage.ChatDatabase
-import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.infra.storage.SessionDao
-import com.example.chat.infra.tts.TTSAudioRecorder
-import com.example.chat.infra.cache.ShortTermMemoryStorage
-import com.example.chat.core.memory.SlidingWindowMemory
-import com.example.chat.core.protocol.MCPManager
-import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.example.chat.ui.speaker.SpeakerRegistrationActivity
 import com.example.chat.ui.wakeword.WakeWordFloatingManager
-import com.example.chat.ui.settings.helpers.DataManagementHelper
 import com.example.chat.ui.settings.helpers.ModelConfigHelper
 import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
@@ -50,31 +41,7 @@ class SettingsActivity : AppCompatActivity() {
     lateinit var secureStorage: SecureStorage
 
     @Inject
-    lateinit var chatDatabase: ChatDatabase
-
-    @Inject
-    lateinit var messageDao: MessageDao
-
-    @Inject
-    lateinit var sessionDao: SessionDao
-
-    @Inject
-    lateinit var roleManager: RoleManager
-
-    @Inject
     lateinit var wakeWordFloatingManager: WakeWordFloatingManager
-
-    @Inject
-    lateinit var ttsAudioRecorder: TTSAudioRecorder
-
-    @Inject
-    lateinit var shortTermMemoryStorage: ShortTermMemoryStorage
-
-    @Inject
-    lateinit var slidingWindowMemory: SlidingWindowMemory
-
-    @Inject
-    lateinit var mcpManager: MCPManager
 
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
@@ -82,7 +49,6 @@ class SettingsActivity : AppCompatActivity() {
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
-    private lateinit var dataManagementHelper: DataManagementHelper
     private lateinit var settingsHelper: SettingsHelper
 
     // Image picker for avatar
@@ -107,7 +73,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun initHelpers() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
-        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder, shortTermMemoryStorage, slidingWindowMemory, mcpManager)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
     }
 
@@ -299,21 +264,6 @@ class SettingsActivity : AppCompatActivity() {
             // ==================== 数据管理 ====================
             btnTokenUsage.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, TokenUsageActivity::class.java))
-            }
-            btnClearChat.setOnClickListener {
-                dataManagementHelper.showClearChatDialog()
-            }
-
-            btnClearLogs.setOnClickListener {
-                dataManagementHelper.showClearLogsDialog()
-            }
-
-            btnClearTTSAudio.setOnClickListener {
-                dataManagementHelper.showTTSAudioManagementDialog()
-            }
-
-            btnClearShortTermMemory.setOnClickListener {
-                dataManagementHelper.showClearShortTermMemoryDialog()
             }
 
             btnManageToolFiles.setOnClickListener {

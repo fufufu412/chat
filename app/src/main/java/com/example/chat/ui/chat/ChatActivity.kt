@@ -144,6 +144,16 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // 会话设置页 launcher：清空聊天记录返回后同步 ViewModel 状态
+    private val sessionSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            // 清空聊天记录完成后，让 ViewModel 重新清空 UI 状态
+            viewModel.onEvent(ChatUiEvent.ClearChat)
+        }
+    }
+
     // Image picker launcher - Photo Picker (bottom sheet gallery style)
     private val imagePickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -638,9 +648,20 @@ class ChatActivity : AppCompatActivity() {
             finish()
         }
 
-        // Role settings button - configure realtime voice for current role
+        // Role settings button - open per-session settings (realtime voice + clear data)
         binding.btnRoleSettings.setOnClickListener {
-            showRoleRealtimeVoiceDialog()
+            val currentSessionId = viewModel.uiState.value.sessionId
+            val role = viewModel.uiState.value.currentRole
+            if (currentSessionId.isBlank() || role == null) {
+                ToastTop.show(binding.root, "当前会话尚未就绪")
+                return@setOnClickListener
+            }
+            val intent = Intent(this, ChatSessionSettingsActivity::class.java).apply {
+                putExtra(ChatSessionSettingsActivity.EXTRA_SESSION_ID, currentSessionId)
+                putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_ID, role.id)
+                putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_NAME, role.name)
+            }
+            sessionSettingsLauncher.launch(intent)
         }
 
         // Menu button - removed, back key handles navigation

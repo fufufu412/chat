@@ -160,6 +160,25 @@ class TTSAudioRecorder @Inject constructor(
     }
 
     /**
+     * 按 sessionId 清理该会话的 TTS 音频文件
+     * 文件命名规则: {sessionId}.wav
+     *
+     * @return 删除的文件数量
+     */
+    fun deleteAudioBySessionId(sessionId: String): Int {
+        if (sessionId.isBlank()) return 0
+        val audioDir = File(context.filesDir, AUDIO_DIR)
+        if (!audioDir.exists()) return 0
+        val target = File(audioDir, "$sessionId.wav")
+        return if (target.exists() && target.delete()) {
+            Log.d(TAG, "已清理 sessionId=$sessionId 的 TTS 音频")
+            1
+        } else {
+            0
+        }
+    }
+
+    /**
      * 获取音频文件总数
      */
     fun getAudioFileCount(): Int {
