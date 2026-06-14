@@ -30,6 +30,8 @@ object ToastTop {
 
     private const val DURATION_SHORT_MS = 2000L
     private const val DURATION_LONG_MS = 3500L
+    private const val FADE_IN_MS = 180L
+    private const val FADE_OUT_MS = 160L
 
     /** 当前正显示的容器,用于重入时收起 */
     private var currentContainer: FrameLayout? = null
@@ -117,7 +119,7 @@ object ToastTop {
         // 淡入
         container.alpha = 0f
         ObjectAnimator.ofFloat(container, View.ALPHA, 0f, 1f).apply {
-            setDuration(180L)
+            setDuration(FADE_IN_MS)
             start()
         }
 
@@ -127,20 +129,7 @@ object ToastTop {
         container.postDelayed({
             // 二次校验:仍是同一个容器才淡出,防止中途被新 Toast 替换后还误删新 Toast
             if (currentContainer === container) {
-                val fadeOut = ObjectAnimator.ofFloat(container, View.ALPHA, container.alpha, 0f)
-                fadeOut.setDuration(160L)
-                fadeOut.addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (currentContainer === container) {
-                            try {
-                                windowManager.removeView(container)
-                            } catch (_: Throwable) {
-                            }
-                            currentContainer = null
-                        }
-                    }
-                })
-                fadeOut.start()
+                startFadeOut(container, windowManager)
             }
         }, hold)
     }
@@ -181,13 +170,19 @@ object ToastTop {
                 )
                 displayed.setSpan(object : ClickableSpan() {
                     override fun onClick(widget: View) {
+                        // 先执行用户回调(数据/UI 变更),再平滑淡出,
+                        // 让 LinkMovementMethod 的点击反馈有 160ms 视觉过渡,
+                        // 避免"点击瞬间砰地消失"造成一闪。
                         onAction.invoke()
-                        // 立即收起当前 Toast
                         val cur = currentContainer
                         currentContainer = null
                         if (cur != null) {
                             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                            try { wm?.removeView(cur) } catch (_: Throwable) {}
+                            if (wm != null) {
+                                startFadeOut(cur, wm)
+                            } else {
+                                try { (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(cur) } catch (_: Throwable) {}
+                            }
                         }
                     }
                 }, actionStart, actionEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -213,10 +208,37 @@ object ToastTop {
     private fun dismissCurrent(windowManager: WindowManager) {
         val prev = currentContainer ?: return
         currentContainer = null
-        try {
-            windowManager.removeView(prev)
-        } catch (_: Throwable) {
-        }
+        // 走统一的 fade-out,避免新 Toast 顶替时旧 Toast 瞬间消失造成一闪
+        startFadeOut(prev, windowManager)
+    }
+
+    /**
+     * 平滑淡出 [container] 后从 WindowManager 移除。
+     *
+     * 修复"消失时闪一下":
+     * 1. 起始 elevation=0,避免 shadow 在 alpha 趋近 0 时仍以半透明残留形成帧跳变
+     * 2. 单一 [View.ALPHA] 动画,160ms 线性,无插值器叠加
+     * 3. onAnimationEnd 校验 currentContainer 身份后再 removeView,防止与并发 show 冲突
+     */
+    private fun startFadeOut(container: View, windowManager: WindowManager) {
+        // shadow 残留是引起"一闪"的主要嫌疑:alpha 趋近 0 时,elevation 投影
+        // 仍按半透明绘制,在 removeView 的瞬间整片消失 → 视觉跳变。
+        // fade-out 起始就把 elevation 抹平,让 alpha 与 shadow 同步淡出。
+        container.elevation = 0f
+        val fadeOut = ObjectAnimator.ofFloat(container, View.ALPHA, container.alpha, 0f)
+        fadeOut.setDuration(FADE_OUT_MS)
+        fadeOut.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (currentContainer === container) {
+                    currentContainer = null
+                }
+                try {
+                    windowManager.removeView(container)
+                } catch (_: Throwable) {
+                }
+            }
+        })
+        fadeOut.start()
     }
 
     private fun fallbackSystemToast(context: Context, message: CharSequence, duration: Int) {
