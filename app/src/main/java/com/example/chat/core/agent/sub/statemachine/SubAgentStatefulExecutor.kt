@@ -27,8 +27,8 @@ import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolCallFunction
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
-import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
-import com.example.chat.core.agent.sub.protocol.SubAgentAskUserTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.ExecuteToolsTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentAskUserTool
 import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.google.gson.Gson

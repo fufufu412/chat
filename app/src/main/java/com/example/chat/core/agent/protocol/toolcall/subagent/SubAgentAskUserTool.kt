@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.sub.protocol
+package com.example.chat.core.agent.protocol.toolcall.subagent
 
 import com.example.chat.core.agent.protocol.toolcall.ActionDecoder
 import com.example.chat.core.agent.protocol.toolcall.ToolSchema

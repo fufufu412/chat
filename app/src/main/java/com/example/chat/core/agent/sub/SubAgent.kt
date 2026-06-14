@@ -12,12 +12,12 @@ import com.example.chat.core.agent.sub.model.ToolCallNode
 import com.example.chat.core.agent.sub.statemachine.MessageHistoryManager
 import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.sub.model.ToolNodeOutput
-import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
-import com.example.chat.core.agent.sub.protocol.SubAgentAskUserTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.ExecuteToolsTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentAskUserTool
 import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.HumanAssistManager
-import com.example.chat.core.agent.sub.protocol.SubAgentFinishTool
-import com.example.chat.core.agent.sub.protocol.SubAgentTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentFinishTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentTool
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
