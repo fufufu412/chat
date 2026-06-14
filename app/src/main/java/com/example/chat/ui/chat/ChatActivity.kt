@@ -46,7 +46,7 @@ import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.service.ChatBackgroundService
 import com.google.android.material.chip.Chip
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,7 +140,7 @@ class ChatActivity : AppCompatActivity() {
         if (isGranted) {
             viewModel.onEvent(ChatUiEvent.StartRecording)
         } else {
-            UiNotifier.error(binding.root, "需要麦克风权限才能使用语音输入")
+            ToastTop.show(binding.root, "需要麦克风权限才能使用语音输入")
         }
     }
 
@@ -150,7 +150,7 @@ class ChatActivity : AppCompatActivity() {
     ) { uri: Uri? ->
         uri?.let {
             if (pendingImageUris.size >= 5) {
-                UiNotifier.warning(binding.root, "最多只能选择5张图片")
+                ToastTop.show(binding.root, "最多只能选择5张图片")
                 return@registerForActivityResult
             }
             // 立即复制到内部存储，避免 picker URI 临时权限失效
@@ -159,7 +159,7 @@ class ChatActivity : AppCompatActivity() {
                 pendingImageUris.add(localUri)
                 updateImagePreview()
             } else {
-                UiNotifier.error(binding.root, "图片读取失败")
+                ToastTop.show(binding.root, "图片读取失败")
             }
         }
     }
@@ -315,11 +315,11 @@ class ChatActivity : AppCompatActivity() {
                     pendingImageUris.add(uri)
                     updateImagePreview()
                 } else {
-                    UiNotifier.warning(binding.root, "最多只能选择5张图片")
+                    ToastTop.show(binding.root, "最多只能选择5张图片")
                 }
             },
             onError = { error ->
-                UiNotifier.error(binding.root, error)
+                ToastTop.show(binding.root, error)
             }
         )
 
@@ -406,7 +406,7 @@ class ChatActivity : AppCompatActivity() {
                 // Check if local tool is enabled in settings
                 if (!preferencesStorage.localToolEnabled) {
                     // Local tool is disabled, deny authorization
-                    UiNotifier.warning(this@ChatActivity.findViewById(android.R.id.content), "本地工具功能未开启，请在设置中开启")
+                    ToastTop.show(this@ChatActivity.findViewById(android.R.id.content), "本地工具功能未开启，请在设置中开启")
                     onResult(false)
                     return@runOnUiThread
                 }
@@ -814,10 +814,10 @@ class ChatActivity : AppCompatActivity() {
                         result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
                         else -> "无法添加该文件"
                     }
-                    UiNotifier.warning(binding.root, msg)
+                    ToastTop.show(binding.root, msg)
                 }
                 FilePreviewManager.AddResult.CopyFailed -> {
-                    UiNotifier.error(binding.root, "文件读取失败")
+                    ToastTop.show(binding.root, "文件读取失败")
                 }
                 is FilePreviewManager.AddResult.Added -> {
                     updateFilePreview()
@@ -926,7 +926,7 @@ class ChatActivity : AppCompatActivity() {
                 viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, listOf(cacheUri.toString()), hideTextInBubble = true))
                 hideEmojiPicker()
             } else {
-                UiNotifier.error(binding.root, "表情包发送失败")
+                ToastTop.show(binding.root, "表情包发送失败")
             }
         }
     }
@@ -989,11 +989,11 @@ class ChatActivity : AppCompatActivity() {
 
         if (text.isBlank() && imageUris.isEmpty() && !hasFiles) return
         if (hasFiles && filePreviewManager.hasFailed()) {
-            UiNotifier.error(binding.root, "文件解析失败，请移除或重新选择")
+            ToastTop.show(binding.root, "文件解析失败，请移除或重新选择")
             return
         }
         if (hasFiles && filePreviewManager.isParsing()) {
-            UiNotifier.info(binding.root, "文件仍在解析中，请稍候")
+            ToastTop.show(binding.root, "文件仍在解析中，请稍候")
             return
         }
         // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
@@ -1204,7 +1204,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun showPixelError(message: String) {
-        UiNotifier.error(binding.root, message)
+        ToastTop.show(binding.root, message)
     }
 
     /**
@@ -1332,7 +1332,7 @@ class ChatActivity : AppCompatActivity() {
                 }
                 // Show description in tooltip
                 setOnLongClickListener {
-                    UiNotifier.info(binding.root, tool.description)
+                    ToastTop.show(binding.root, tool.description)
                     true
                 }
             }
@@ -1501,7 +1501,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showFilePreviewDialog(filePath: String, fileName: String, fileType: String) {
         val file = java.io.File(filePath)
         if (!file.exists()) {
-            UiNotifier.error(binding.root, "文件不存在")
+            ToastTop.show(binding.root, "文件不存在")
             return
         }
 
@@ -1600,7 +1600,7 @@ class ChatActivity : AppCompatActivity() {
     private fun shareFile(filePath: String, fileName: String, fileType: String) {
         val file = java.io.File(filePath)
         if (!file.exists()) {
-            UiNotifier.error(binding.root, "文件不存在")
+            ToastTop.show(binding.root, "文件不存在")
             return
         }
 
@@ -1625,7 +1625,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun downloadImageToGallery(imageUrl: String?) {
         if (imageUrl.isNullOrBlank()) {
-            UiNotifier.error(binding.root, "图片地址无效")
+            ToastTop.show(binding.root, "图片地址无效")
             return
         }
 
@@ -1693,33 +1693,34 @@ class ChatActivity : AppCompatActivity() {
                 val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
 
                 if (imageUri == null) {
-                    UiNotifier.error(binding.root, "保存失败: 无法创建文件")
+                    ToastTop.show(binding.root, "保存失败: 无法创建文件")
                     return@launch
                 }
 
                 resolver.openOutputStream(imageUri)?.use { outputStream ->
                     outputStream.write(imageBytes)
                 } ?: run {
-                    UiNotifier.error(binding.root, "保存失败: 无法写入")
+                    ToastTop.show(binding.root, "保存失败: 无法写入")
                     return@launch
                 }
 
                 android.util.Log.d("ChatActivity", "Image saved to: $imageUri")
-                UiNotifier.success(
+                ToastTop.show(
                     binding.root,
                     "图片已保存到相册",
-                    actionLabel = "查看"
-                ) {
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                        setDataAndType(imageUri, mimeType)
-                        flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    actionLabel = "查看",
+                    onAction = {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                            setDataAndType(imageUri, mimeType)
+                            flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        }
+                        startActivity(intent)
                     }
-                    startActivity(intent)
-                }
+                )
             } catch (e: Exception) {
                 android.util.Log.e("ChatActivity", "Download failed", e)
                 val errorMsg = e.message ?: e::class.java.simpleName ?: "未知错误"
-                UiNotifier.error(binding.root, "下载失败: $errorMsg")
+                ToastTop.show(binding.root, "下载失败: $errorMsg")
             }
         }
     }
@@ -1730,7 +1731,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showRoleRealtimeVoiceDialog() {
         val role = viewModel.uiState.value.currentRole
         if (role == null) {
-            UiNotifier.warning(binding.root, "请先选择一个角色")
+            ToastTop.show(binding.root, "请先选择一个角色")
             return
         }
 
@@ -1751,7 +1752,7 @@ class ChatActivity : AppCompatActivity() {
         ) { which ->
             val selectedVoice = voices[which].first
             secureStorage.storeRoleRealtimeVoice(role.id, selectedVoice)
-            UiNotifier.success(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}")
+            ToastTop.show(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}")
         }
     }
 }

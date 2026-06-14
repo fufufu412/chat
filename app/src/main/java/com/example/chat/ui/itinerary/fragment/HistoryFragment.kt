@@ -33,7 +33,7 @@ import com.example.chat.infra.scheduler.model.TriggerConfig
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.example.chat.ui.itinerary.ItineraryActivity
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.itinerary.adapter.ItineraryHistoryAdapter
 import com.example.chat.ui.itinerary.adapter.ScheduleItemSwipeAdapter
 import com.example.chat.ui.location.LocationPickerActivity
@@ -164,7 +164,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .sortedBy { it.datetime }
 
         if (items.isEmpty()) {
-            UiNotifier.info(requireView(), "行程数据为空")
+            ToastTop.show(requireView(), "行程数据为空")
             return
         }
 
@@ -319,7 +319,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             .sortedBy { it.datetime }
 
         if (items.isEmpty()) {
-            UiNotifier.info(requireView(), "行程数据为空")
+            ToastTop.show(requireView(), "行程数据为空")
             return
         }
 
@@ -584,18 +584,18 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
                 val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
                 if (activityText.isNullOrBlank()) {
-                    UiNotifier.warning(requireView(), "请输入活动内容")
+                    ToastTop.show(requireView(), "请输入活动内容")
                     return@setOnClickListener
                 }
 
                 if (!timeEnabled && !geofenceEnabled) {
-                    UiNotifier.warning(requireView(), "请至少选择一种触发方式")
+                    ToastTop.show(requireView(), "请至少选择一种触发方式")
                     return@setOnClickListener
                 }
 
                 // 位置触发开关打开时，必须有有效的位置配置
                 if (geofenceEnabled && currentGeofenceConfig == null) {
-                    UiNotifier.warning(requireView(), "请选择触发位置")
+                    ToastTop.show(requireView(), "请选择触发位置")
                     return@setOnClickListener
                 }
 
@@ -678,7 +678,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         // 创建触发器
         eventEngine.createTriggerForItem(newItem, roleId, dateStr)
 
-        UiNotifier.success(requireView(), "「${activity}」已添加")
+        ToastTop.show(requireView(), "「${activity}」已添加")
     }
 
     private fun showEditItemDialog(itinerary: ItineraryEntity, item: ScheduleItem) {
@@ -762,19 +762,19 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             val timeStr = String.format("%02d:%02d", dialogHour, dialogMinute)
 
             if (activity.isNullOrBlank()) {
-                UiNotifier.warning(requireView(), "请输入活动内容")
+                ToastTop.show(requireView(), "请输入活动内容")
                 return@setOnClickListener
             }
 
             // 至少需要一种触发方式
             if (!timeEnabled && !geofenceEnabled) {
-                UiNotifier.warning(requireView(), "请至少选择一种触发方式")
+                ToastTop.show(requireView(), "请至少选择一种触发方式")
                 return@setOnClickListener
             }
 
             // 位置触发开关打开时，必须有有效的位置配置
             if (geofenceEnabled && currentGeofenceConfig == null) {
-                UiNotifier.warning(requireView(), "请选择触发位置")
+                ToastTop.show(requireView(), "请选择触发位置")
                 return@setOnClickListener
             }
 
@@ -970,7 +970,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
             eventEngine.cancelTriggerForItem(item)
             eventEngine.createTriggerForItem(updatedItem, itinerary.roleId, itinerary.date)
 
-            UiNotifier.success(requireView(), "保存成功")
+            ToastTop.show(requireView(), "保存成功")
         }
     }
 
@@ -1016,7 +1016,7 @@ class HistoryFragment : Fragment(R.layout.fragment_itinerary_history) {
         val roles = roleManager.listRoles().filter { !it.isOfficialAccount }
 
         if (roles.isEmpty()) {
-            UiNotifier.warning(requireView(), "没有可用的AI角色")
+            ToastTop.show(requireView(), "没有可用的AI角色")
             return
         }
 

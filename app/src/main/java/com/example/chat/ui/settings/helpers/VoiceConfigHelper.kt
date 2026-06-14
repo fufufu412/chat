@@ -8,7 +8,7 @@ import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.wakeword.WakeWordFloatingManager
 import androidx.core.net.toUri
 
@@ -199,6 +199,6 @@ class VoiceConfigHelper(
     }
 
     private fun showToast(message: String) {
-        UiNotifier.info(activity.findViewById(android.R.id.content), message)
+        ToastTop.show(activity.findViewById(android.R.id.content), message)
     }
 }

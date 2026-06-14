@@ -22,7 +22,7 @@ import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.news.OfficialAccountChatActivity
 import com.example.chat.ui.role.common.SidebarView
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.role.common.ContactListItem
 import com.example.chat.ui.role.common.ContactsAdapter
 import com.example.chat.ui.role.config.RolePersonalityConfigActivity
@@ -287,7 +287,7 @@ class ContactsFragment : Fragment() {
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
                     loadContactsForContacts()
-                    UiNotifier.success(requireActivity().findViewById(android.R.id.content), "角色已删除")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "角色已删除")
                 }
             }
             .setNegativeButton("取消", null)

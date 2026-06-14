@@ -28,7 +28,7 @@ import com.example.chat.infra.scheduler.trigger.TaskScheduler
 import com.example.chat.infra.storage.ActionType
 import com.example.chat.infra.storage.TaskRuleEntity
 import com.example.chat.infra.storage.TriggerType
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.components.ModernDialogHelper
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
@@ -190,7 +190,7 @@ class TaskRuleListActivity : AppCompatActivity() {
         // Role selection - bottom sheet
         dialogBinding.cardRole.setOnClickListener {
             if (roles.isEmpty()) {
-                UiNotifier.warning(findViewById(android.R.id.content), "暂无可用角色")
+                ToastTop.show(findViewById(android.R.id.content), "暂无可用角色")
                 return@setOnClickListener
             }
             val roleNames = roles.map { it.name }.toTypedArray()
@@ -416,12 +416,12 @@ class TaskRuleListActivity : AppCompatActivity() {
     private fun saveRule(dialogBinding: DialogEditTaskRuleBinding, existingRule: TaskRuleEntity?): Boolean {
         val label = dialogBinding.editLabel.text.toString()
         if (label.isBlank()) {
-            UiNotifier.warning(findViewById(android.R.id.content), "请输入闹钟名称")
+            ToastTop.show(findViewById(android.R.id.content), "请输入闹钟名称")
             return false
         }
 
         if (selectedRoleIndex < 0 || selectedRoleIndex >= roles.size) {
-            UiNotifier.warning(findViewById(android.R.id.content), "请选择关联角色")
+            ToastTop.show(findViewById(android.R.id.content), "请选择关联角色")
             return false
         }
 
@@ -454,7 +454,7 @@ class TaskRuleListActivity : AppCompatActivity() {
             }
             RepeatType.CUSTOM -> {
                 if (selectedDays.isEmpty()) {
-                    UiNotifier.warning(findViewById(android.R.id.content), "请选择至少一天")
+                    ToastTop.show(findViewById(android.R.id.content), "请选择至少一天")
                     return false
                 }
                 triggerConfig = gson.toJson(mapOf(
@@ -494,7 +494,7 @@ class TaskRuleListActivity : AppCompatActivity() {
                     taskScheduler.scheduleOneTime(rule, nextTrigger)
                     taskRuleManager.updateTriggerTimes(rule.id, rule.lastTriggeredAt ?: 0, nextTrigger)
                 }
-                UiNotifier.success(this@TaskRuleListActivity.findViewById(android.R.id.content), "闹钟已保存")
+                ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "闹钟已保存")
             }
         }
         return true
@@ -545,28 +545,28 @@ class TaskRuleListActivity : AppCompatActivity() {
                 taskRuleManager.deleteRule(rule.id)
             }
             taskScheduler.cancelSchedule(rule.id)
-            UiNotifier.success(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务已删除")
+            ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务已删除")
         }
     }
 
     private fun executeRuleManually(rule: TaskRuleEntity) {
         lifecycleScope.launch {
-            UiNotifier.info(this@TaskRuleListActivity.findViewById(android.R.id.content), "正在执行任务...")
+            ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "正在执行任务...")
             when (val result = taskRuleManager.executeTask(rule)) {
                 is TaskResult.Success -> {
-                    UiNotifier.success(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务执行成功")
+                    ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务执行成功")
                     val nextTrigger = taskScheduler.calculateNextTriggerTime(rule)
                     taskRuleManager.updateTriggerTimes(rule.id, System.currentTimeMillis(), nextTrigger)
 
                     // 如果是"只响一次"的任务，执行成功后自动禁用
                     if (!rule.isRecurring) {
                         taskRuleManager.setRuleEnabled(rule.id, false)
-                        UiNotifier.info(this@TaskRuleListActivity.findViewById(android.R.id.content), "一次性任务已完成，已自动关闭")
+                        ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "一次性任务已完成，已自动关闭")
                     }
                 }
                 is TaskResult.Failure -> {
                     taskRuleManager.recordFailure(rule.id, result.error)
-                    UiNotifier.error(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务执行失败: ${result.error}")
+                    ToastTop.show(this@TaskRuleListActivity.findViewById(android.R.id.content), "任务执行失败: ${result.error}")
                 }
             }
         }

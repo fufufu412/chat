@@ -30,7 +30,7 @@ import com.example.chat.core.protocol.MCPTool
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.ui.components.MCPAppFullscreenDialog
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -147,9 +147,9 @@ class MCPAppLauncherFragment : Fragment() {
                 if (savedPath != null) {
                     shortcutRepo.update(shortcut.copy(iconUri = savedPath))
                     refreshGrid()
-                    UiNotifier.success(requireActivity().findViewById(android.R.id.content), "图标已更换")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "图标已更换")
                 } else {
-                    UiNotifier.error(requireActivity().findViewById(android.R.id.content), "图片保存失败")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "图片保存失败")
                 }
             }
         }
@@ -455,7 +455,7 @@ class MCPAppLauncherFragment : Fragment() {
             .filter { it.enabled && it.tools.isNotEmpty() }
 
         if (servers.isEmpty()) {
-            UiNotifier.warning(requireActivity().findViewById(android.R.id.content), "没有可用的 MCP 服务，请先在 MCP 管理中配置")
+            ToastTop.show(requireActivity().findViewById(android.R.id.content), "没有可用的 MCP 服务，请先在 MCP 管理中配置")
             return
         }
 
@@ -477,7 +477,7 @@ class MCPAppLauncherFragment : Fragment() {
         val tools = server.tools
 
         if (tools.isEmpty()) {
-            UiNotifier.warning(requireActivity().findViewById(android.R.id.content), "该服务没有可用工具")
+            ToastTop.show(requireActivity().findViewById(android.R.id.content), "该服务没有可用工具")
             return
         }
 
@@ -493,7 +493,7 @@ class MCPAppLauncherFragment : Fragment() {
 
     private fun createShortcut(serverId: String, tool: MCPTool) {
         if (shortcutRepo.exists(serverId, tool.name)) {
-            UiNotifier.info(requireActivity().findViewById(android.R.id.content), "该工具已添加")
+            ToastTop.show(requireActivity().findViewById(android.R.id.content), "该工具已添加")
             return
         }
 
@@ -508,7 +508,7 @@ class MCPAppLauncherFragment : Fragment() {
 
         shortcutRepo.add(shortcut)
         refreshGrid()
-        UiNotifier.success(requireActivity().findViewById(android.R.id.content), "已添加「${tool.name}」")
+        ToastTop.show(requireActivity().findViewById(android.R.id.content), "已添加「${tool.name}」")
     }
 
     private fun launchShortcut(shortcut: MCPAppShortcut) {
@@ -540,11 +540,11 @@ class MCPAppLauncherFragment : Fragment() {
                         handleToolResult(shortcut, result)
                     } else {
                         hideFullscreenLoading()
-                        UiNotifier.error(requireActivity().findViewById(android.R.id.content), "调用失败: ${result.error ?: "未知错误"}")
+                        ToastTop.show(requireActivity().findViewById(android.R.id.content), "调用失败: ${result.error ?: "未知错误"}")
                     }
                 } catch (e: Exception) {
                     hideFullscreenLoading()
-                    UiNotifier.error(requireActivity().findViewById(android.R.id.content), "启动失败: ${e.message}")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "启动失败: ${e.message}")
                 } finally {
                     launchingShortcutId = null
                     refreshGrid()
@@ -581,11 +581,11 @@ class MCPAppLauncherFragment : Fragment() {
                         )
                     } else {
                         hideFullscreenLoading()
-                        UiNotifier.error(requireActivity().findViewById(android.R.id.content), "无法加载 UI 资源")
+                        ToastTop.show(requireActivity().findViewById(android.R.id.content), "无法加载 UI 资源")
                     }
                 } catch (e: Exception) {
                     hideFullscreenLoading()
-                    UiNotifier.error(requireActivity().findViewById(android.R.id.content), "UI 加载失败: ${e.message}")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "UI 加载失败: ${e.message}")
                 }
             }
         } else {
@@ -753,7 +753,7 @@ class MCPAppLauncherFragment : Fragment() {
             onConfirm = {
                 shortcutRepo.remove(shortcut.id)
                 refreshGrid()
-                UiNotifier.success(requireActivity().findViewById(android.R.id.content), "已删除")
+                ToastTop.show(requireActivity().findViewById(android.R.id.content), "已删除")
             }
         )
     }

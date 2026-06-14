@@ -8,6 +8,13 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Build
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -28,14 +35,43 @@ object ToastTop {
     private var currentContainer: FrameLayout? = null
 
     fun show(context: Context, message: CharSequence, duration: Int = android.widget.Toast.LENGTH_SHORT) {
-        showInternal(context.applicationContext, message, duration)
+        showInternal(context.applicationContext, message, null, null, duration)
+    }
+
+    /**
+     * 接受 [View] 锚点的便捷重载:从 [View.getContext] 取 Context,
+     * 兼容旧 [UiNotifier] 风格的 (anchor, message) 调用形态。
+     */
+    fun show(anchor: View, message: CharSequence, duration: Int = android.widget.Toast.LENGTH_SHORT) {
+        showInternal(anchor.context.applicationContext, message, null, null, duration)
+    }
+
+    /**
+     * 带 action 按钮的重载:`actionLabel` 显示在文案右侧并可点击,
+     * 触发 [onAction] 回调并立即收起 Toast。action 用粗体 + 主题绿
+     * (#8B9A82) 与正文黑色区分,展示时长自动 +1s。
+     */
+    fun show(
+        anchor: View,
+        message: CharSequence,
+        actionLabel: CharSequence? = null,
+        onAction: (() -> Unit)? = null,
+        duration: Int = android.widget.Toast.LENGTH_SHORT
+    ) {
+        showInternal(anchor.context.applicationContext, message, actionLabel, onAction, duration)
     }
 
     fun show(context: Context, @StringRes messageRes: Int, duration: Int = android.widget.Toast.LENGTH_SHORT) {
-        showInternal(context.applicationContext, context.getString(messageRes), duration)
+        showInternal(context.applicationContext, context.getString(messageRes), null, null, duration)
     }
 
-    private fun showInternal(appContext: Context, message: CharSequence, duration: Int) {
+    private fun showInternal(
+        appContext: Context,
+        message: CharSequence,
+        actionLabel: CharSequence?,
+        onAction: (() -> Unit)?,
+        duration: Int
+    ) {
         val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
 
         // 权限检查:无 SYSTEM_ALERT_WINDOW 运行时权限时,降级到系统 Toast
@@ -50,7 +86,7 @@ object ToastTop {
         val density = appContext.resources.displayMetrics.density
         val maxWidth = (appContext.resources.displayMetrics.widthPixels * 0.8f).toInt()
 
-        val container = createContainer(appContext, message)
+        val container = createContainer(appContext, message, actionLabel, onAction)
         // 关键:maxWidth 走 WindowManager.LayoutParams.width(不是 view.layoutParams,
         // 后者在 addView 时被覆盖,前面的版本是死代码)
         val params = WindowManager.LayoutParams(
@@ -85,8 +121,9 @@ object ToastTop {
             start()
         }
 
-        // 自动消失
-        val hold = if (duration == android.widget.Toast.LENGTH_LONG) DURATION_LONG_MS else DURATION_SHORT_MS
+        // 自动消失。带 action 时延长 1s(原 Snackbar 的 LENGTH_LONG 即 3.5s 节奏)
+        val baseHold = if (duration == android.widget.Toast.LENGTH_LONG) DURATION_LONG_MS else DURATION_SHORT_MS
+        val hold = if (actionLabel != null && onAction != null) baseHold + 1000L else baseHold
         container.postDelayed({
             // 二次校验:仍是同一个容器才淡出,防止中途被新 Toast 替换后还误删新 Toast
             if (currentContainer === container) {
@@ -109,21 +146,55 @@ object ToastTop {
     }
 
     @SuppressLint("UseCompatLoadingForDrawables")
-    private fun createContainer(context: Context, message: CharSequence): FrameLayout {
+    private fun createContainer(
+        context: Context,
+        message: CharSequence,
+        actionLabel: CharSequence?,
+        onAction: (() -> Unit)?
+    ): FrameLayout {
         val density = context.resources.displayMetrics.density
         val hPad = (16 * density).toInt()
         val vPad = (10 * density).toInt()
+        val actionGap = "  "
 
         val text = TextView(context).apply {
-            this.text = message
             setTextColor(Color.BLACK)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.SANS_SERIF
             setPadding(hPad, vPad, hPad, vPad)
             maxLines = 4
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.END
             isFocusable = false
-            isClickable = false
+            if (actionLabel != null && onAction != null) {
+                movementMethod = LinkMovementMethod.getInstance()
+                highlightColor = Color.TRANSPARENT
+                val displayed = SpannableString(message.toString() + actionGap + actionLabel)
+                val actionStart = message.length + actionGap.length
+                val actionEnd = displayed.length
+                displayed.setSpan(
+                    StyleSpan(Typeface.BOLD),
+                    actionStart, actionEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                displayed.setSpan(
+                    ForegroundColorSpan(0xFF8B9A82.toInt()),
+                    actionStart, actionEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                displayed.setSpan(object : ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        onAction.invoke()
+                        // 立即收起当前 Toast
+                        val cur = currentContainer
+                        currentContainer = null
+                        if (cur != null) {
+                            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                            try { wm?.removeView(cur) } catch (_: Throwable) {}
+                        }
+                    }
+                }, actionStart, actionEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setText(displayed, TextView.BufferType.SPANNABLE)
+            } else {
+                text = message
+            }
         }
 
         return FrameLayout(context).apply {

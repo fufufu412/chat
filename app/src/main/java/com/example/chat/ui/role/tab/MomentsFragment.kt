@@ -15,7 +15,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.moments.MomentsAdapter
 import com.example.chat.ui.moments.MomentsItem
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
@@ -78,8 +78,8 @@ class MomentsFragment : Fragment() {
         recyclerView.adapter = MomentsAdapter(
             items,
             onHeaderBackgroundClick = { backgroundPickerLauncher.launch("image/*") },
-            onLikeClick = { UiNotifier.info(requireActivity().findViewById(android.R.id.content), "点赞功能待实现") },
-            onCommentClick = { UiNotifier.info(requireActivity().findViewById(android.R.id.content), "评论功能待实现") }
+            onLikeClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "点赞功能待实现") },
+            onCommentClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "评论功能待实现") }
         )
     }
 

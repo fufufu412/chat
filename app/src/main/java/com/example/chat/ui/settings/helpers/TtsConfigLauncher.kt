@@ -4,8 +4,7 @@ import android.app.Activity
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.common.UiNotifier
-
+import com.example.chat.ui.common.ToastTop
 /**
  * 豆包 TTS 配置弹窗的独立启动器。
  *
@@ -43,10 +42,10 @@ object TtsConfigLauncher {
             if (appId.isNotBlank() && token.isNotBlank()) {
                 secureStorage.storeDoubaoTTSConfig(appId, token, voice)
                 preferencesStorage.ttsVoiceName = voice
-                UiNotifier.success(activity.findViewById(android.R.id.content), "豆包语音合成配置已保存")
+                ToastTop.show(activity.findViewById(android.R.id.content), "豆包语音合成配置已保存")
                 onSaved?.invoke()
             } else {
-                UiNotifier.warning(activity.findViewById(android.R.id.content), "请填写完整信息")
+                ToastTop.show(activity.findViewById(android.R.id.content), "请填写完整信息")
             }
         }
     }

@@ -16,7 +16,7 @@ import com.example.chat.R
 import com.example.chat.databinding.ActivityPublishMomentsBinding
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
@@ -82,7 +82,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         if (fineLocationGranted || coarseLocationGranted) {
             getAmapLocation()
         } else {
-            UiNotifier.error(findViewById(android.R.id.content), "需要定位权限才能使用此功能")
+            ToastTop.show(findViewById(android.R.id.content), "需要定位权限才能使用此功能")
         }
     }
 
@@ -110,11 +110,11 @@ class PublishMomentsActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener {
             val content = binding.editContent.text.toString().trim()
             if (content.isEmpty() && selectedMedia.isEmpty()) {
-                UiNotifier.warning(findViewById(android.R.id.content), "请输入内容或选择图片")
+                ToastTop.show(findViewById(android.R.id.content), "请输入内容或选择图片")
                 return@setOnClickListener
             }
             // TODO: 调用 API 发布朋友圈，附带 currentLocation
-            UiNotifier.info(findViewById(android.R.id.content), "发布功能待实现")
+            ToastTop.show(findViewById(android.R.id.content), "发布功能待实现")
             finish()
         }
 
@@ -140,7 +140,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         }
 
         binding.btnMention.setOnClickListener {
-            UiNotifier.info(findViewById(android.R.id.content), "提到功能待实现")
+            ToastTop.show(findViewById(android.R.id.content), "提到功能待实现")
         }
 
         binding.btnLocation.setOnClickListener {
@@ -174,7 +174,7 @@ class PublishMomentsActivity : AppCompatActivity() {
     }
 
     private fun getAmapLocation() {
-        UiNotifier.info(findViewById(android.R.id.content), "正在获取位置...")
+        ToastTop.show(findViewById(android.R.id.content), "正在获取位置...")
 
         lifecycleScope.launch {
             val location = locationManager.getCurrentLocation(15000)
@@ -183,7 +183,7 @@ class PublishMomentsActivity : AppCompatActivity() {
                 binding.layoutLocation.visibility = View.VISIBLE
                 binding.textLocation.text = currentLocation
             } else {
-                UiNotifier.error(this@PublishMomentsActivity.findViewById(android.R.id.content), "获取位置失败，请检查 API Key 是否正确")
+                ToastTop.show(this@PublishMomentsActivity.findViewById(android.R.id.content), "获取位置失败，请检查 API Key 是否正确")
             }
         }
     }
@@ -221,7 +221,7 @@ class PublishMomentsActivity : AppCompatActivity() {
 
         bottomSheet.findViewById<View>(R.id.optionCamera)?.setOnClickListener {
             dialog.dismiss()
-            UiNotifier.info(findViewById(android.R.id.content), "拍照功能待实现")
+            ToastTop.show(findViewById(android.R.id.content), "拍照功能待实现")
         }
 
         bottomSheet.findViewById<View>(R.id.optionGallery)?.setOnClickListener {

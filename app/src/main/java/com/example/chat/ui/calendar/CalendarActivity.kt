@@ -19,7 +19,7 @@ import com.example.chat.infra.storage.CalendarEventEntity
 import com.example.chat.ui.calendar.adapter.CalendarMonthPagerAdapter
 import com.example.chat.ui.calendar.adapter.ReminderListAdapter
 import com.example.chat.ui.calendar.widget.WheelTimePicker
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
@@ -420,7 +420,7 @@ class CalendarActivity : AppCompatActivity() {
             if (eventTime > System.currentTimeMillis()) {
                 reminderScheduler.scheduleReminder(event)
             }
-            UiNotifier.success(findViewById(R.id.rootContainer), "提醒已保存")
+            ToastTop.show(findViewById(R.id.rootContainer), "提醒已保存")
             // Refresh current month view
             val currentPos = viewPager.currentItem
             monthPagerAdapter.refreshMonth(currentPos)
@@ -433,7 +433,7 @@ class CalendarActivity : AppCompatActivity() {
                 calendarEventDao.deleteEvent(event)
             }
             reminderScheduler.cancelReminder(event.id)
-            UiNotifier.success(findViewById(R.id.rootContainer), "提醒已删除")
+            ToastTop.show(findViewById(R.id.rootContainer), "提醒已删除")
             val currentPos = viewPager.currentItem
             monthPagerAdapter.refreshMonth(currentPos)
         }
@@ -446,20 +446,21 @@ class CalendarActivity : AppCompatActivity() {
             }
             reminderScheduler.cancelReminder(event.id)
 
-            UiNotifier.success(
+            ToastTop.show(
                 findViewById(R.id.rootContainer),
                 "提醒已删除",
-                actionLabel = "撤销"
-            ) {
-                lifecycleScope.launch {
-                    withContext(Dispatchers.IO) {
-                        calendarEventDao.insertEvent(event)
-                    }
-                    if (event.eventTime > System.currentTimeMillis()) {
-                        reminderScheduler.scheduleReminder(event)
+                actionLabel = "撤销",
+                onAction = {
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            calendarEventDao.insertEvent(event)
+                        }
+                        if (event.eventTime > System.currentTimeMillis()) {
+                            reminderScheduler.scheduleReminder(event)
+                        }
                     }
                 }
-            }
+            )
             val currentPos = viewPager.currentItem
             monthPagerAdapter.refreshMonth(currentPos)
         }

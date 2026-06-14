@@ -12,7 +12,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.utils.NewsItem
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.official.news.components.*
 import com.example.chat.ui.official.news.theme.NewsTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -107,10 +107,10 @@ class OfficialAccountChatActivity : FragmentActivity() {
                     preferencesStorage.latestNewsPreview = preview.take(100)
                 }
                 if (items.isEmpty()) {
-                    UiNotifier.info(findViewById(android.R.id.content), "暂无相关新闻")
+                    ToastTop.show(findViewById(android.R.id.content), "暂无相关新闻")
                 }
             }.onFailure { error ->
-                UiNotifier.error(findViewById(android.R.id.content), "获取新闻失败: ${error.message}")
+                ToastTop.show(findViewById(android.R.id.content), "获取新闻失败: ${error.message}")
             }
         }
     }
@@ -120,7 +120,7 @@ class OfficialAccountChatActivity : FragmentActivity() {
      */
     private fun openNewsLink(link: String?) {
         if (link.isNullOrEmpty()) {
-            UiNotifier.info(findViewById(android.R.id.content), "暂无详情链接")
+            ToastTop.show(findViewById(android.R.id.content), "暂无详情链接")
             return
         }
 
@@ -128,7 +128,7 @@ class OfficialAccountChatActivity : FragmentActivity() {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
             startActivity(intent)
         } catch (e: Exception) {
-            UiNotifier.error(findViewById(android.R.id.content), "无法打开链接")
+            ToastTop.show(findViewById(android.R.id.content), "无法打开链接")
         }
     }
 

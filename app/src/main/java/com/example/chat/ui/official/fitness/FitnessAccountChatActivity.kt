@@ -19,7 +19,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.official.fitness.components.*
 import com.example.chat.ui.official.fitness.theme.FitnessColors
 import com.example.chat.ui.official.fitness.theme.FitnessTheme
@@ -152,7 +152,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     private fun handleAdviceClick(advice: HealthAdvice) {
         val packageName = advice.packageName
         if (packageName == null) {
-            UiNotifier.info(findViewById(android.R.id.content), "暂无关联应用")
+            ToastTop.show(findViewById(android.R.id.content), "暂无关联应用")
             return
         }
 
@@ -184,7 +184,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
                         // 应用未安装，跳转应用商店
                         openAppStore(packageName, advice.title)
                     } else {
-                        UiNotifier.error(findViewById(android.R.id.content), "无法打开 ${advice.title}: ${result.message}")
+                        ToastTop.show(findViewById(android.R.id.content), "无法打开 ${advice.title}: ${result.message}")
                     }
                 }
                 is ToolResult.PendingAuthorization -> {
@@ -213,7 +213,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
                 }
                 startActivity(intent)
             } catch (e2: Exception) {
-                UiNotifier.warning(findViewById(android.R.id.content), "请安装 $title 相关应用")
+                ToastTop.show(findViewById(android.R.id.content), "请安装 $title 相关应用")
             }
         }
     }

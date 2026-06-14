@@ -23,7 +23,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.utils.NewsUtils
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.fitness.FitnessService
@@ -293,7 +293,7 @@ class MessageListFragment : Fragment() {
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
                     loadContactsForMessage()
-                    UiNotifier.success(requireActivity().findViewById(android.R.id.content), "角色已删除")
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "角色已删除")
                 }
             }
             .setNegativeButton("取消", null)

@@ -31,7 +31,7 @@ import com.example.chat.databinding.ActivityLocationPickerBinding
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.scheduler.model.TriggerConfig
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -371,7 +371,7 @@ class LocationPickerActivity : AppCompatActivity() {
                 if (!keyword.isNullOrBlank()) {
                     searchLocation(keyword)
                 } else {
-                    UiNotifier.warning(findViewById(android.R.id.content), "请输入搜索内容")
+                    ToastTop.show(findViewById(android.R.id.content), "请输入搜索内容")
                 }
                 true
             } else {
@@ -415,7 +415,7 @@ class LocationPickerActivity : AppCompatActivity() {
                             showSearchResults(result.pois!!)
                         } else {
                             val msg = if (rCode != 1000) "搜索错误: $rCode" else "未找到相关地点"
-                            UiNotifier.warning(findViewById(android.R.id.content), msg)
+                            ToastTop.show(findViewById(android.R.id.content), msg)
                             hideSearchResults()
                         }
                     }
@@ -428,7 +428,7 @@ class LocationPickerActivity : AppCompatActivity() {
             poiSearch.searchPOIAsyn()
         } catch (e: Exception) {
             Log.e(TAG, "Search failed: ${e.message}", e)
-            UiNotifier.error(findViewById(android.R.id.content), "搜索失败: ${e.message}")
+            ToastTop.show(findViewById(android.R.id.content), "搜索失败: ${e.message}")
         }
     }
 
@@ -507,7 +507,7 @@ class LocationPickerActivity : AppCompatActivity() {
     private fun saveAndFinish() {
         val latLng = selectedLatLng
         if (latLng == null) {
-            UiNotifier.warning(findViewById(android.R.id.content), "请先选择位置")
+            ToastTop.show(findViewById(android.R.id.content), "请先选择位置")
             return
         }
 

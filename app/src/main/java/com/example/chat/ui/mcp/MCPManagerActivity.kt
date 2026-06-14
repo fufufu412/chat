@@ -16,7 +16,7 @@ import com.example.chat.databinding.ActivityMcpManagerBinding
 import com.example.chat.databinding.ItemMcpServerBinding
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.google.android.material.snackbar.Snackbar
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -217,14 +217,14 @@ class MCPManagerActivity : AppCompatActivity() {
             }
             // 更新缓存状态并刷新 TTL
             updateServerStatusWithTTL(server.id, success = true)
-            UiNotifier.success(binding.root, "工具获取成功: ${result.toolCount} 个工具")
+            ToastTop.show(binding.root, "工具获取成功: ${result.toolCount} 个工具")
         } else {
             mcpManager.updateConnectionState(server.id, ConnectionState.Error(result.message ?: "连接失败"))
             // 更新缓存状态并刷新 TTL（失败也要记录，避免频繁重试）
             updateServerStatusWithTTL(server.id, success = false)
             // 清除工具缓存
             secureStorage.clearMCPTools(server.id)
-            UiNotifier.error(binding.root, "连接失败: ${result.message}")
+            ToastTop.show(binding.root, "连接失败: ${result.message}")
         }
     }
 

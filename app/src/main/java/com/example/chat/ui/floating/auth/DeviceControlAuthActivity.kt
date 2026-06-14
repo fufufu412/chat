@@ -16,7 +16,7 @@ import com.example.chat.R
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import java.io.File
 
 /**
@@ -89,7 +89,7 @@ class DeviceControlAuthActivity : AppCompatActivity() {
         if (isGranted) {
             doLaunchCamera()
         } else {
-            UiNotifier.error(findViewById(android.R.id.content), "需要相机权限才能拍照")
+            ToastTop.show(findViewById(android.R.id.content), "需要相机权限才能拍照")
             invokeImageCallback(null)
             finish()
         }

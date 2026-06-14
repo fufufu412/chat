@@ -34,7 +34,7 @@ import com.example.chat.ui.settings.env.EnvConfigActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -169,10 +169,10 @@ class SettingsActivity : AppCompatActivity() {
                         textAIDailyItineraryStatus.text = if (enabled) "已开启" else "已关闭"
                         if (enabled) {
                             DailyItineraryScheduler.schedule(this@SettingsActivity)
-                            UiNotifier.success(this@SettingsActivity.findViewById(android.R.id.content), "已启用每日自动生成行程")
+                            ToastTop.show(this@SettingsActivity.findViewById(android.R.id.content), "已启用每日自动生成行程")
                         } else {
                             DailyItineraryScheduler.cancel(this@SettingsActivity)
-                            UiNotifier.info(this@SettingsActivity.findViewById(android.R.id.content), "已禁用每日自动生成行程")
+                            ToastTop.show(this@SettingsActivity.findViewById(android.R.id.content), "已禁用每日自动生成行程")
                         }
                     }
                 )

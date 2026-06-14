@@ -34,7 +34,7 @@ import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.VoiceCallCaller
 import com.example.chat.ui.chat.VoiceCallMetadata
 import com.example.chat.ui.chat.VoiceCallStatus
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -118,7 +118,7 @@ class VoiceCallActivity : AppCompatActivity() {
         }
 
         if (currentRole == null) {
-            UiNotifier.error(findViewById(android.R.id.content), "角色信息获取失败")
+            ToastTop.show(findViewById(android.R.id.content), "角色信息获取失败")
             finish()
             return
         }
@@ -239,7 +239,7 @@ class VoiceCallActivity : AppCompatActivity() {
             is RealtimeState.Error -> {
                 binding.textCallStatus.text = "连接失败"
                 binding.loadingOverlay.visibility = View.GONE
-                UiNotifier.error(findViewById(android.R.id.content), state.message)
+                ToastTop.show(findViewById(android.R.id.content), state.message)
             }
         }
     }
@@ -247,14 +247,14 @@ class VoiceCallActivity : AppCompatActivity() {
     private fun startVoiceCall() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            UiNotifier.error(findViewById(android.R.id.content), "需要麦克风权限")
+            ToastTop.show(findViewById(android.R.id.content), "需要麦克风权限")
             finish()
             return
         }
 
         val voiceConfig = secureStorage.getRealtimeVoiceConfig()
         if (voiceConfig == null) {
-            UiNotifier.warning(findViewById(android.R.id.content), "请先配置实时语音服务")
+            ToastTop.show(findViewById(android.R.id.content), "请先配置实时语音服务")
             finish()
             return
         }
@@ -278,11 +278,11 @@ class VoiceCallActivity : AppCompatActivity() {
                 if (realtimeVoiceService.state.value == RealtimeState.Connected) {
                     startRecording()
                 } else {
-                    UiNotifier.error(this@VoiceCallActivity.findViewById(android.R.id.content), "连接超时")
+                    ToastTop.show(this@VoiceCallActivity.findViewById(android.R.id.content), "连接超时")
                     finish()
                 }
             } else {
-                UiNotifier.error(
+                ToastTop.show(
                     this@VoiceCallActivity.findViewById(android.R.id.content),
                     "连接失败: ${result.exceptionOrNull()?.message}"
                 )

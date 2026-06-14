@@ -9,7 +9,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.R
-import com.example.chat.ui.common.UiNotifier
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.databinding.ActivityEnvConfigBinding
 import com.example.chat.infra.cli.termux.EnvLoader
 import com.example.chat.infra.storage.SecureStorage
@@ -88,7 +88,7 @@ class EnvConfigActivity : AppCompatActivity() {
     private fun onSave() {
         val newContent = binding.editEnvContent.text.toString()
         if (newContent == originalContent) {
-            UiNotifier.info(binding.root, "内容未变化")
+            ToastTop.show(binding.root, "内容未变化")
             return
         }
 
@@ -96,9 +96,9 @@ class EnvConfigActivity : AppCompatActivity() {
         if (success) {
             originalContent = newContent
             updateStats()
-            UiNotifier.success(binding.root, "已保存，下次执行脚本时生效")
+            ToastTop.show(binding.root, "已保存，下次执行脚本时生效")
         } else {
-            UiNotifier.error(binding.root, "保存失败，请检查文件权限")
+            ToastTop.show(binding.root, "保存失败，请检查文件权限")
         }
     }
 
@@ -112,9 +112,9 @@ class EnvConfigActivity : AppCompatActivity() {
                     originalContent = EnvLoader.readEnvContent(this)
                     binding.editEnvContent.setText(originalContent)
                     updateStats()
-                    UiNotifier.success(binding.root, "已重置为默认模板")
+                    ToastTop.show(binding.root, "已重置为默认模板")
                 } else {
-                    UiNotifier.error(binding.root, "重置失败")
+                    ToastTop.show(binding.root, "重置失败")
                 }
             }
             .setNegativeButton("取消", null)
@@ -185,11 +185,11 @@ class EnvConfigActivity : AppCompatActivity() {
                 setOnClickListener {
                     val password = editInput.text.toString().trim()
                     if (password.isEmpty()) {
-                        UiNotifier.warning(view, "密码不能为空")
+                        ToastTop.show(view, "密码不能为空")
                         return@setOnClickListener
                     }
                     if (password.length < 4) {
-                        UiNotifier.warning(view, "密码至少4位")
+                        ToastTop.show(view, "密码至少4位")
                         return@setOnClickListener
                     }
                     secureStorage.storeEnvConfigPassword(password)
@@ -258,7 +258,7 @@ class EnvConfigActivity : AppCompatActivity() {
                         dismiss()
                         onAuthenticated()
                     } else {
-                        UiNotifier.error(view, "密码错误")
+                        ToastTop.show(view, "密码错误")
                     }
                 }
             }
