@@ -17,10 +17,13 @@ DuckDuckGo RAG 检索流程
 """
 
 import argparse
+import datetime
 import re
 import subprocess
 import sys
+import traceback
 import urllib.parse
+from pathlib import Path
 
 try:
     from bs4 import BeautifulSoup
@@ -63,6 +66,34 @@ JUNK_TEXT_KEYWORDS = (
 JUNK_URL_KEYWORDS = (
     "ad.", "ads.", "/ads/", "doubleclick", "googlesyndication",
 )
+
+
+# ===== 错误日志 =====
+
+# Termux home 下的固定路径，子 agent 可用 readFile 读取完整堆栈
+ERROR_LOG_PATH = Path.home() / ".chatapp_skills" / "web_search_skill" / "last_error.txt"
+
+
+def _write_error_log(phase: str, exc: BaseException) -> None:
+    """把错误详情（含完整 traceback）写入文件，便于子 agent 用 readFile 读取。
+
+    写文件本身失败时静默忽略：不能因为日志失败让原始错误信息丢失。
+    """
+    try:
+        ERROR_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        content = (
+            "=== Web Search Error ===\n"
+            f"Time: {datetime.datetime.now().isoformat(timespec='seconds')}\n"
+            f"Phase: {phase}\n"
+            f"Type: {type(exc).__name__}\n"
+            f"Message: {exc}\n"
+            "\n--- Traceback ---\n"
+            f"{traceback.format_exc()}"
+        )
+        ERROR_LOG_PATH.write_text(content, encoding="utf-8")
+    except Exception:
+        # 日志写入失败也不能掩盖原始错误
+        pass
 
 
 # ===== Lazy-loaded 模型 =====
