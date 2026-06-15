@@ -339,6 +339,14 @@ object ModernDialogHelper {
             editInput.hint = hint
             editInput.setText(value)
 
+            if (isPassword) {
+                inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                editInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            } else {
+                inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
+                editInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            }
+
             // 取消按钮
             view.findViewById<TextView>(R.id.btnCancel).setOnClickListener {
                 dismiss()
@@ -357,11 +365,14 @@ object ModernDialogHelper {
     }
 
     /**
-     * 显示三输入框弹窗（数字输入）
+     * 显示三输入框弹窗（数字输入，每个输入框上方有标签）
      */
     fun showTripleInputDialog(
         context: Context,
         title: String,
+        label1: String,
+        label2: String,
+        label3: String,
         hint1: String,
         hint2: String,
         hint3: String,
@@ -391,6 +402,11 @@ object ModernDialogHelper {
                 textHint.text = hintText
                 textHint.visibility = View.VISIBLE
             }
+
+            // 标签
+            view.findViewById<TextView>(R.id.textLabel1).text = label1
+            view.findViewById<TextView>(R.id.textLabel2).text = label2
+            view.findViewById<TextView>(R.id.textLabel3).text = label3
 
             // 输入框
             val editField1 = view.findViewById<TextInputEditText>(R.id.editField1)

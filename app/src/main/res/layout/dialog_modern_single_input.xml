@@ -79,7 +79,6 @@
                     android:layout_height="wrap_content"
                     app:boxBackgroundColor="@color/surface"
                     app:boxStrokeColor="@color/primary"
-                    app:endIconMode="password_toggle"
                     app:hintTextColor="@color/text_secondary">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -87,8 +86,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif"
-                        android:inputType="textPassword"
-                        android:importantForAutofill="no"
                         android:textColor="@color/text_primary"
                         android:textSize="15sp" />
                 </com.google.android.material.textfield.TextInputLayout>
