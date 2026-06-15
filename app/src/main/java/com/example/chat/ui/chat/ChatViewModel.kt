@@ -15,6 +15,7 @@ import com.example.chat.core.media.MediaController
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.service.BackgroundTaskExecutor
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -115,6 +116,9 @@ class ChatViewModel @Inject constructor(
                 ttsEnabled = preferencesStorage.ttsEnabled
             )
         }
+
+        // 初始化当前模型上下文窗口信息（含恢复持久化的 token 用量）
+        refreshModelContextWindow()
 
         // 初始化会话
         viewModelScope.launch {
@@ -283,6 +287,7 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.Retry -> retry()
             ChatUiEvent.DismissError -> dismissError()
             ChatUiEvent.RefreshRole -> refreshRole()
+            ChatUiEvent.RefreshModelInfo -> refreshModelContextWindow()
             is ChatUiEvent.ToggleTool -> toggleTool(event.toolId)
             ChatUiEvent.ToggleToolsPanel -> toggleToolsPanel()
             ChatUiEvent.RefreshTools -> refreshTools()
@@ -542,6 +547,13 @@ class ChatViewModel @Inject constructor(
             sessionId = sessionId,
             toolCallback = toolCallback,
             onSuccess = { response ->
+                // 上下文窗口占用率：使用真实 promptTokens（Planner 峰值），而非累计消耗量
+                response.metadata?.let { meta ->
+                    if (meta.contextPromptTokens > 0) {
+                        _uiState.update { it.copy(orchestratorTokensUsed = meta.contextPromptTokens) }
+                        preferencesStorage.orchestratorTokensUsed = meta.contextPromptTokens
+                    }
+                }
                 // 在后台处理响应（数据库保存、通知发送）
                 backgroundTaskExecutor.processBotResponseInBackground(
                     chatOrchestrator = orchestrator,
@@ -954,6 +966,9 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
+                // 角色切换后同步刷新模型上下文窗口
+                refreshModelContextWindow()
+
                 // 取消旧的消息观察，创建新的（避免重复收集器导致旧会话消息覆盖）
                 messagesObserverJob?.cancel()
                 messagesObserverJob = viewModelScope.launch {
@@ -989,14 +1004,37 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             orchestrator.clearSession(sessionId)
         }
+        preferencesStorage.orchestratorTokensUsed = 0
         _uiState.update {
-            it.copy(messages = emptyList())
+            it.copy(messages = emptyList(), orchestratorTokensUsed = 0)
         }
     }
 
     private fun refreshRole() {
         _uiState.update {
             it.copy(currentRole = orchestrator.getCurrentRole())
+        }
+    }
+
+    /**
+     * 刷新当前模型上下文窗口信息到 UI State
+     *
+     * 从 PreferencesStorage 读取当前用户实际选用的 modelId 和 provider，
+     * 调 ModelContextWindowMap.getContextWindow() 拿到精确/部分匹配/兜底值。
+     * 用户在设置中切换模型后，SettingsActivity 会同步修改 PreferencesStorage，
+     * 后续任意一次 refreshModelContextWindow()（含本方法被调用）都会反映新值。
+     */
+    private fun refreshModelContextWindow() {
+        val modelId = preferencesStorage.currentModelId
+        val provider = preferencesStorage.currentProvider
+        if (modelId.isNullOrBlank() || provider.isBlank()) {
+            _uiState.update { it.copy(modelId = null, provider = null, contextWindow = 0) }
+            return
+        }
+        val contextWindow = ModelContextWindowMap.getContextWindow(modelId, provider)
+        val tokensUsed = preferencesStorage.orchestratorTokensUsed
+        _uiState.update {
+            it.copy(modelId = modelId, provider = provider, contextWindow = contextWindow, orchestratorTokensUsed = tokensUsed)
         }
     }
 

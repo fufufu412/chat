@@ -136,20 +136,42 @@
             </LinearLayout>
         </FrameLayout>
 
-        <!-- Input Area Container with subtle top shadow -->
+        <!-- Input Area Container -->
         <LinearLayout
             android:id="@+id/inputAreaContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#FFFFFF"
-            android:elevation="8dp"
             android:orientation="vertical">
 
-            <!-- Bottom thin top divider for Input Area -->
-            <View
+            <!-- 上下文窗口信息条 -->
+            <LinearLayout
+                android:id="@+id/contextWindowInfoBar"
                 android:layout_width="match_parent"
-                android:layout_height="0.5dp"
-                android:background="#E8E6E3" />
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/textContextWindowInfo"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:textColor="@color/miku_text_secondary"
+                    android:textSize="11sp"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
+
+                <com.example.chat.ui.chat.widget.ContextWindowRingView
+                    android:id="@+id/contextWindowRing"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="8dp" />
+            </LinearLayout>
 
             <!-- Quote Preview, Image/File Previews... (Rest of the structure remains) -->
             <androidx.constraintlayout.widget.ConstraintLayout

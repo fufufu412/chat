@@ -85,7 +85,7 @@ class SubAgentStatefulExecutor(
     private lateinit var taskId: String  // 生成的任务 ID
     private val checkpointManager = CheckpointManager()
     private val budgetController = BudgetController(
-        tokenBudget = task.contextBudget,
+        tokenBudget = task.resolveContextBudget(),
         maxIterations = task.maxSteps
     )
     private var extensionCount = 0
@@ -176,7 +176,7 @@ class SubAgentStatefulExecutor(
             skillId = task.skillId,
             sessionId = task.sessionId,
             maxIterations = task.maxSteps,
-            maxTokens = task.contextBudget,
+            maxTokens = task.resolveContextBudget(),
             timeoutMs = task.timeoutMs,
             startTime = System.currentTimeMillis(),
             currentState = SubAgentState.CREATED,
@@ -201,7 +201,7 @@ class SubAgentStatefulExecutor(
 
         // 使用 MessageHistoryManager 管理消息历史（自动压缩）
         messageHistory = MessageHistoryManager(
-            tokenBudget = task.contextBudget,
+            tokenBudget = task.resolveContextBudget(),
             keepRecentRounds = 3
         )
         messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import coil.load
 import com.example.chat.R
@@ -181,10 +182,26 @@ class TypingMessageViewHolder(
         handler.removeCallbacks(onLoopFadeIn)
         alphaAnimator?.cancel()
         alphaAnimator = null
+        // 先淡出视频，再淡出整个 item 并将高度收缩为 0
+        // 淡出完成后不再触发 RecyclerView 的移除动画，由调用方在 submitList 前禁用 ItemAnimator
+        binding.thinkingVideo.animate()
+            .alpha(0f)
+            .setDuration(200)
+            .withEndAction {
+                releasePlayer()
+            }
+            .start()
         binding.root.animate()
             .alpha(0f)
             .setDuration(300)
-            .withEndAction { releasePlayer(); onEnd() }
+            .withEndAction {
+                // 将 item 高度收缩为 0，避免 submitList 移除时的高度跳变
+                binding.root.layoutParams = binding.root.layoutParams.apply {
+                    height = 0
+                }
+                binding.root.requestLayout()
+                onEnd()
+            }
             .start()
     }
 
@@ -195,6 +212,10 @@ class TypingMessageViewHolder(
         binding.root.animate().cancel()
         binding.root.alpha = 1f
         binding.thinkingVideo.alpha = 1f
+        // 恢复高度为 wrap_content，防止 fadeOut 收缩为 0 后 ViewHolder 复用异常
+        binding.root.layoutParams = binding.root.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
         releasePlayer()
     }
 

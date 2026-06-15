@@ -35,7 +35,12 @@ data class ChatUiState(
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),  // Bot情绪状态
     val quotedMessage: QuotedMessage? = null,  // 引用的消息
     val isInitialLoading: Boolean = true,  // 首次加载状态，用于显示加载动画
-    val isVoiceInputMode: Boolean = false  // 是否处于语音输入模式
+    val isVoiceInputMode: Boolean = false,  // 是否处于语音输入模式
+    val modelId: String? = null,  // 当前模型 ID
+    val provider: String? = null,  // 当前 Provider
+    val contextWindow: Int = 0,  // 当前模型上下文窗口（token 数），0 = 未知
+    /** 主 Orchestrator 最近一次响应累计 token（含 planner + executor + 所有 SubAgent） */
+    val orchestratorTokensUsed: Int = 0
 )
 
 /**
@@ -159,6 +164,7 @@ sealed class ChatUiEvent {
     data object Retry : ChatUiEvent()
     data object DismissError : ChatUiEvent()
     data object RefreshRole : ChatUiEvent()
+    data object RefreshModelInfo : ChatUiEvent()  // 刷新当前模型上下文窗口信息
     data class ToggleTool(val toolId: String) : ChatUiEvent()
     data object ToggleToolsPanel : ChatUiEvent()
     data object RefreshTools : ChatUiEvent()

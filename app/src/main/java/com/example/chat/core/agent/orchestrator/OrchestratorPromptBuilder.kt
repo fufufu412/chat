@@ -8,6 +8,8 @@ import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import com.example.chat.core.llm.ContextWindowGuard
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.AgentPromptRuntime
@@ -272,7 +274,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         compressedContext: CompressedContext,
         stepIndex: Int,
         imageFilePaths: List<String> = emptyList(),
-        attachedFilePaths: List<AttachedFileInfo> = emptyList()
+        attachedFilePaths: List<AttachedFileInfo> = emptyList(),
+        contextWindow: Int = 0  // 0 表示不启用 token 感知裁剪，兼容旧调用方
     ): List<APIMessage> {
         val messages = mutableListOf<APIMessage>()
 
@@ -280,7 +283,17 @@ class OrchestratorPromptBuilder @Inject constructor(
         messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // 2. 历史对话作为独立的 user/assistant message 对
-        val recentMessages = conversationHistory.messages.takeLast(6)
+        val recentMessages = if (contextWindow > 0) {
+            ContextWindowGuard.trimToFit(
+                messages = conversationHistory.messages,
+                tokenEstimator = { ContextWindowGuard.estimateTextTokens(it.content) },
+                contextWindow = contextWindow,
+                systemPrompt = systemPrompt,
+                maxOutputTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS
+            )
+        } else {
+            conversationHistory.messages.takeLast(6)
+        }
         for (msg in recentMessages) {
             val role = if (msg.sender == Sender.USER) "user" else "assistant"
             val content = buildString {

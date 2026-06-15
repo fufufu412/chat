@@ -11,18 +11,20 @@ import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.infra.storage.PreferencesStorage
 
 /**
  * 处理 SpawnAgent 动作：创建单个子代理
  *
  * Token 预算管理：
- * - 上下文预算由 AgentConfig.subAgentContextWindowBudget 统一配置（100K）
- * - 单次输出由 AgentConfig.subAgentMaxOutputTokens 统一配置（4096）
+ * - 上下文预算由 AgentConfig.subAgentContextWindowBudget 作为上限
+ * - 实际值取 contextBudget 和模型上下文窗口的较小值（resolveContextBudget()）
  * - MessageHistoryManager 负责上下文压缩
  */
 class SpawnAgentHandler(
     private val spawner: SubAgentSpawner,
-    private val config: AgentConfig = AgentConfig()
+    private val config: AgentConfig = AgentConfig(),
+    private val preferencesStorage: PreferencesStorage? = null  // 可选，DI场景由注入提供
 ) {
     companion object {
         private const val TAG = "SpawnAgentHandler"
@@ -110,7 +112,10 @@ class SpawnAgentHandler(
                 // 使用统一配置的上下文预算和输出限制
                 contextBudget = config.subAgentContextWindowBudget,
                 maxOutputTokens = config.subAgentMaxOutputTokens,
-                messageId = messageId
+                messageId = messageId,
+                // 传入当前模型信息，用于动态解析上下文预算
+                modelId = preferencesStorage?.currentModelId,
+                provider = preferencesStorage?.currentProvider
             )
 
             val result = spawner.spawn(task, parentStepIndex, callback, toolExecutionCallback)

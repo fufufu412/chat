@@ -93,7 +93,7 @@ class SubAgent(
         // 构建初始多轮消息（使用 MessageHistoryManager 自动压缩）
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
         val messageHistory = MessageHistoryManager(
-            tokenBudget = task.contextBudget,
+            tokenBudget = task.resolveContextBudget(),
             keepRecentRounds = 3
         )
         messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)

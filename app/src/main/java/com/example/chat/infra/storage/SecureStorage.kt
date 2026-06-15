@@ -656,6 +656,11 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, value).apply()
 
+    /** 最近一次 Orchestrator 响应累计 token（持久化，退出界面后恢复） */
+    var orchestratorTokensUsed: Int
+        get() = prefs.getInt(KEY_ORCHESTRATOR_TOKENS_USED, 0)
+        set(value) = prefs.edit().putInt(KEY_ORCHESTRATOR_TOKENS_USED, value).apply()
+
     // 后台自动唤醒悬浮窗开关
     var floatingAutoWakeEnabled: Boolean
         get() = prefs.getBoolean(KEY_FLOATING_AUTO_WAKE_ENABLED, false)
@@ -700,6 +705,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
         private const val KEY_FLOATING_AUTO_WAKE_ENABLED = "floating_auto_wake_enabled"
         private const val KEY_TOKEN_OVERFLOW_ASK_ENABLED = "token_overflow_ask_enabled"
+        private const val KEY_ORCHESTRATOR_TOKENS_USED = "orchestrator_tokens_used"
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"

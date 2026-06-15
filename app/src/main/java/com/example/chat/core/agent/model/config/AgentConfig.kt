@@ -10,7 +10,7 @@ data class AgentConfig(
     val terminationPolicy: TerminationPolicy = TerminationPolicy(),
     /** 上下文压缩的字符预算，超过时触发更高级别压缩 */
     val contextCharBudget: Int = 12000,
-    /** SubAgent 上下文窗口 Token 预算（消息历史累积上限，达到后触发压缩） */
+    /** SubAgent 上下文窗口 Token 预算上限（实际值取此值和模型上下文窗口的较小值，由 resolveContextBudget() 动态计算） */
     val subAgentContextWindowBudget: Int = 100_000,
     /** SubAgent 单次 LLM 调用最大输出 Token */
     val subAgentMaxOutputTokens: Int = 10000,

@@ -166,6 +166,8 @@ class OrchestratorAgent @Inject constructor(
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
         var plannerTokens = 0
+        // 本轮 Planner 各次调用 promptTokens 峰值，作为编排器上下文占用量（用于上下文窗口占用率）
+        var maxPlannerPromptTokens = 0
         val agentStartedAt = System.currentTimeMillis()
 
         val ctx = TierExecutionState(
@@ -194,6 +196,8 @@ class OrchestratorAgent @Inject constructor(
             val compressedContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
             var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
             plannerTokens += plan.tokensUsed
+            maxPlannerPromptTokens = maxOf(maxPlannerPromptTokens, plan.promptTokens)
+            agentCallback?.onPlannerFinish(plan.tokensUsed, plannerTokens)
             Log.i(FLOW_TAG, "══════ PLANNER END ══════ plannerTokens=$plannerTokens, steps=${plan.steps.size}, confidence=${plan.confidence}")
             notifier.onPlanningEnd(input.sessionId, plan.steps, toolExecutionCallback)
             plan.steps.forEachIndexed { i, s ->
@@ -221,6 +225,7 @@ class OrchestratorAgent @Inject constructor(
                     totalTokensUsed = plannerTokens,
                     plannerTokensUsed = plannerTokens,
                     executorTokensUsed = 0,
+                    contextPromptTokens = maxPlannerPromptTokens,
                     isFastPath = true,
                     question = input.userMessage,  // 传递用户的原始问题
                     startedAt = agentStartedAt
@@ -268,6 +273,7 @@ class OrchestratorAgent @Inject constructor(
                             totalTokensUsed = totalTokens,
                             plannerTokensUsed = plannerTokens,
                             executorTokensUsed = ctx.executorTokens,
+                            contextPromptTokens = maxPlannerPromptTokens,
                             question = input.userMessage,  // 传递用户的原始问题
                             startedAt = agentStartedAt
                         )
@@ -359,6 +365,7 @@ class OrchestratorAgent @Inject constructor(
                     agentCallback = agentCallback,
                     messageId = messageId,
                     plannerTokens = plannerTokens,
+                    maxPlannerPromptTokens = maxPlannerPromptTokens,
                     agentStartedAt = agentStartedAt
                 )
 
@@ -367,6 +374,8 @@ class OrchestratorAgent @Inject constructor(
                     is TierProcessResult.Replan -> {
                         plan = processResult.newPlan
                         plannerTokens += plan.tokensUsed
+                        maxPlannerPromptTokens = maxOf(maxPlannerPromptTokens, plan.promptTokens)
+                        agentCallback?.onPlannerFinish(plan.tokensUsed, plannerTokens)
                         tiers = processResult.newTiers
                         tierCursor = 0
                         continue@tierLoop
@@ -390,6 +399,7 @@ class OrchestratorAgent @Inject constructor(
                 totalTokensUsed = totalTokens,
                 plannerTokensUsed = plannerTokens,
                 executorTokensUsed = ctx.executorTokens,
+                contextPromptTokens = maxPlannerPromptTokens,
                 startedAt = agentStartedAt
             )
         } catch (e: CancellationException) {
@@ -435,6 +445,7 @@ class OrchestratorAgent @Inject constructor(
         agentCallback: AgentCallback?,
         messageId: String?,
         plannerTokens: Int,
+        maxPlannerPromptTokens: Int,
         agentStartedAt: Long
     ): TierProcessResult {
         var tierHasFailure = false
@@ -448,6 +459,7 @@ class OrchestratorAgent @Inject constructor(
 
             ctx.executorTokens += execution.tokensUsed
             ctx.allToolCalls.addAll(execution.toolCalls)
+            agentCallback?.onExecutorStepFinish(result.stepIndex, execution.tokensUsed, ctx.executorTokens)
             reviewer.recordExecutionOutcome(terminationChecker, execution)
             Log.d(FLOW_TAG, "  executor.step=${result.stepIndex} tokens=${execution.tokensUsed} (累计 executorTokens=${ctx.executorTokens}) success=${execution.success}")
             Log.d(FLOW_TAG, "  observation=${execution.observation.take(220)}")
@@ -526,6 +538,7 @@ class OrchestratorAgent @Inject constructor(
                     totalTokensUsed = totalTokens,
                     plannerTokensUsed = plannerTokens,
                     executorTokensUsed = ctx.executorTokens,
+                    contextPromptTokens = maxOf(maxPlannerPromptTokens, plan.promptTokens),
                     startedAt = agentStartedAt
                 )
                 agentCallback?.onFinish(output)

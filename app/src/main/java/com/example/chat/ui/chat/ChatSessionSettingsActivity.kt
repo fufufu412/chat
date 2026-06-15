@@ -13,6 +13,7 @@ import com.example.chat.infra.cache.ShortTermMemoryStorage
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.ui.chat.session.SessionDataCleaner
 import com.example.chat.ui.common.ToastTop
@@ -64,6 +65,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     @Inject lateinit var slidingWindowMemory: SlidingWindowMemory
     @Inject lateinit var mcpManager: MCPManager
     @Inject lateinit var secureStorage: SecureStorage
+    @Inject lateinit var preferencesStorage: PreferencesStorage
 
     private var sessionId: String = ""
     private var roleId: String = ""
@@ -193,7 +195,8 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
             ttsAudioRecorder = ttsAudioRecorder,
             shortTermMemoryStorage = shortTermMemoryStorage,
             slidingWindowMemory = slidingWindowMemory,
-            mcpManager = mcpManager
+            mcpManager = mcpManager,
+            preferencesStorage = preferencesStorage
         )
         lifecycleScope.launch {
             try {

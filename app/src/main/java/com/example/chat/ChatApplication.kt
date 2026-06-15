@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsWebViewPool
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
@@ -90,6 +91,9 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     override fun onCreate() {
         super.onCreate()
         appContext = this
+
+        // 加载模型上下文窗口配置（从 assets JSON 文件）
+        ModelContextWindowMap.loadFromAssets(this)
 
         UITreeSecurityFilter.init(this)
 

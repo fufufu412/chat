@@ -107,6 +107,12 @@ class DefaultLLMConnector @Inject constructor(
                     if (!resp.isSuccessful) {
                         val errorBody = resp.body?.string() ?: "Empty error body"
                         android.util.Log.e(TAG, "HTTP ${resp.code} (${elapsed}ms): $errorBody")
+                        // 检测上下文长度超限错误
+                        if (isContextLengthExceeded(resp.code, errorBody)) {
+                            return@withContext Result.failure(
+                                ContextLengthExceededException(request.model, errorBody)
+                            )
+                        }
                         return@withContext Result.failure(
                             Exception("HTTP ${resp.code}: $errorBody")
                         )
@@ -237,4 +243,31 @@ class DefaultLLMConnector @Inject constructor(
         }
         return gson.toJson(body)
     }
+
+    /**
+     * 检测是否为上下文长度超限错误
+     *
+     * 不同 provider 的错误消息格式不同，通过关键字匹配识别
+     */
+    private fun isContextLengthExceeded(httpCode: Int, errorBody: String): Boolean {
+        if (httpCode != 400 && httpCode != 413) return false
+        val lower = errorBody.lowercase()
+        return lower.contains("context_length_exceeded") ||
+               lower.contains("maximum context length") ||
+               lower.contains("too many tokens") ||
+               lower.contains("reduce the length") ||
+               lower.contains("token limit") ||
+               lower.contains("input is too long")
+    }
 }
+
+/**
+ * 上下文长度超限异常
+ *
+ * 当 LLM API 返回 context_length_exceeded 类错误时抛出，
+ * 由 LLMCaller 捕获后自动裁剪消息并重试
+ */
+class ContextLengthExceededException(
+    val modelId: String,
+    override val message: String
+) : Exception(message)

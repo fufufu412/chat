@@ -22,7 +22,10 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 import com.example.chat.core.response.strategy.FastFinishStrategy
 import com.example.chat.core.response.strategy.PersonalizerStrategyFactory
+import com.example.chat.core.llm.ContextWindowGuard
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.cli.core.LocalToolProvider
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,7 +45,8 @@ class RolePersonalizerResponse @Inject constructor(
     private val behaviorExecutionEngine: BehaviorExecutionEngine,
     private val toolExecutor: ToolExecutor,
     private val depthPromptInjector: DepthPromptInjector,
-    private val promptRuntime: PromptRuntime
+    private val promptRuntime: PromptRuntime,
+    private val preferencesStorage: PreferencesStorage
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
@@ -266,9 +270,22 @@ class RolePersonalizerResponse @Inject constructor(
         messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // 2. 历史对话作为独立的 user/assistant message 对
-        val recentMessages = context.conversationContext?.messages
-            ?.takeIf { it.isNotEmpty() }
-            ?.takeLast(6)
+        val allMessages = context.conversationContext?.messages?.takeIf { it.isNotEmpty() }
+        val recentMessages = if (allMessages != null) {
+            val contextWindow = ModelContextWindowMap.getContextWindow(
+                preferencesStorage.currentModelId ?: "",
+                preferencesStorage.currentProvider
+            )
+            ContextWindowGuard.trimToFit(
+                messages = allMessages,
+                tokenEstimator = { ContextWindowGuard.estimateTextTokens(it.content) },
+                contextWindow = contextWindow,
+                systemPrompt = systemPrompt,
+                maxOutputTokens = LLMCaller.SUMMARIZER_MAX_TOKENS
+            )
+        } else {
+            null
+        }
         if (recentMessages != null) {
             for (msg in recentMessages) {
                 val role = if (msg.sender == Sender.USER) "user" else "assistant"

@@ -146,6 +146,12 @@ data class ResponseMetadata(
     val tokensUsed: Int = 0,
     val responseId: String = "",  // Original response ID from LLM provider (for tool call follow-up)
     val logMessageId: String = "",  // Message ID used for logging (to link with UI message)
+    /** Orchestrator Planner 阶段消耗的 token */
+    val plannerTokensUsed: Int = 0,
+    /** Orchestrator Executor 阶段消耗的 token（含所有 SubAgent） */
+    val executorTokensUsed: Int = 0,
+    /** 编排器上下文占用 token（Planner promptTokens 峰值），用于上下文窗口占用率 */
+    val contextPromptTokens: Int = 0,
     val extra: Map<String, Any> = emptyMap()
 )
 

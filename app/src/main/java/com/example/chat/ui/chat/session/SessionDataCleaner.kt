@@ -5,6 +5,7 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.cache.ShortTermMemoryStorage
 import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.MessageLogDao
+import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSAudioRecorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +23,8 @@ class SessionDataCleaner(
     private val ttsAudioRecorder: TTSAudioRecorder,
     private val shortTermMemoryStorage: ShortTermMemoryStorage,
     private val slidingWindowMemory: SlidingWindowMemory?,
-    private val mcpManager: MCPManager?
+    private val mcpManager: MCPManager?,
+    private val preferencesStorage: PreferencesStorage? = null
 ) {
 
     /**
@@ -50,6 +52,8 @@ class SessionDataCleaner(
     suspend fun clearShortTermMemory(): ClearResult = withContext(Dispatchers.IO) {
         slidingWindowMemory?.forget(sessionId)
         shortTermMemoryStorage.deleteSessionFile(sessionId)
+        // 清除短期记忆时同步清零 token 用量
+        preferencesStorage?.orchestratorTokensUsed = 0
         ClearResult()
     }
 

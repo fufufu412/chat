@@ -5,10 +5,13 @@ import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.protocol.APIMessage
+import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.role.ModelConfig
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.infra.llm.ChatCompletionRequest
+import com.example.chat.infra.llm.ContextLengthExceededException
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.SharedHttpClient
@@ -42,6 +45,8 @@ class LLMCaller @Inject constructor(
         const val ORCHESTRATOR_MAX_TOKENS = 8000
         /** 摘要/压缩等辅助调用（含工具调用场景，需足够空间生成完整 tool_calls） */
         const val SUMMARIZER_MAX_TOKENS = 2000
+        /** 上下文超限自动重试次数 */
+        private const val MAX_CONTEXT_LENGTH_RETRY = 2
         /** 剥离 <think>...</think> 标签的正则 */
         private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
     }
@@ -168,78 +173,102 @@ class LLMCaller @Inject constructor(
     }
 
     /**
-     * 实际 LLM 调用逻辑
+     * 实际 LLM 调用逻辑（含上下文超限自动重试）
      */
     private suspend fun doCallWithMessages(
         messages: List<Any>,
         tools: List<ToolDefinition>?,
         maxTokens: Int
     ): LLMCallResult? {
-        return try {
-            val currentProvider = preferencesStorage.currentProvider
-            val currentModelId = preferencesStorage.currentModelId ?: ""
-            val currentBaseUrl = preferencesStorage.currentBaseUrl ?: ""
+        var attempt = 0
+        var currentMessages = messages
 
-            var apiKey = secureStorage.getModelApiKey(currentProvider)
-            if (apiKey.isNullOrBlank()) {
-                apiKey = secureStorage.getApiKey()
-            }
+        while (attempt < MAX_CONTEXT_LENGTH_RETRY + 1) {
+            attempt++
+            try {
+                val currentProvider = preferencesStorage.currentProvider
+                val currentModelId = preferencesStorage.currentModelId ?: ""
+                val currentBaseUrl = preferencesStorage.currentBaseUrl ?: ""
 
-            if (apiKey.isNullOrBlank()) {
-                Log.e(TAG, "No API key configured")
-                return null
-            }
+                var apiKey = secureStorage.getModelApiKey(currentProvider)
+                if (apiKey.isNullOrBlank()) {
+                    apiKey = secureStorage.getApiKey()
+                }
 
-            val modelConfig = ModelConfig.create(
-                provider = currentProvider,
-                modelId = currentModelId,
-                apiKey = apiKey,
-                baseUrl = currentBaseUrl
-            )
-            val connector = getOrCreateConnector(currentProvider, modelConfig)
+                if (apiKey.isNullOrBlank()) {
+                    Log.e(TAG, "No API key configured")
+                    return null
+                }
 
-            if (tools != null) {
-                Log.d(TAG, "携带 ${tools.size} 个工具定义，${messages.size} 条消息调用 LLM")
-            }
-
-            val httpRequest = ChatCompletionRequest(
-                model = modelConfig.modelId,
-                messages = messages,
-                stream = false,
-                temperature = 0.3f,
-                maxTokens = maxTokens,
-                tools = tools,
-                apiKey = modelConfig.apiKey ?: "",
-                url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
-            )
-
-            val result = connector.complete(httpRequest)
-            result.getOrNull()?.let { response ->
-                val choice = response.choices.firstOrNull()
-                val rawContent = choice?.message?.content ?: ""
-                val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
-
-                // 序列化响应体用于日志
-                val responseBodyJson = gson.toJson(response)
-
-                LLMCallResult(
-                    content = cleanContent,
-                    tokensUsed = response.usage.totalTokens,
-                    promptTokens = response.usage.promptTokens,
-                    completionTokens = response.usage.completionTokens,
-                    toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
-                    finishReason = choice?.finishReason,
-                    rawResponseBody = responseBodyJson
+                val modelConfig = ModelConfig.create(
+                    provider = currentProvider,
+                    modelId = currentModelId,
+                    apiKey = apiKey,
+                    baseUrl = currentBaseUrl
                 )
+                val connector = getOrCreateConnector(currentProvider, modelConfig)
+
+                if (tools != null) {
+                    Log.d(TAG, "携带 ${tools.size} 个工具定义，${currentMessages.size} 条消息调用 LLM")
+                }
+
+                val httpRequest = ChatCompletionRequest(
+                    model = modelConfig.modelId,
+                    messages = currentMessages,
+                    stream = false,
+                    temperature = 0.3f,
+                    maxTokens = maxTokens,
+                    tools = tools,
+                    apiKey = modelConfig.apiKey ?: "",
+                    url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
+                )
+
+                val result = connector.complete(httpRequest)
+                return result.getOrNull()?.let { response ->
+                    val choice = response.choices.firstOrNull()
+                    val rawContent = choice?.message?.content ?: ""
+                    val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
+
+                    val responseBodyJson = gson.toJson(response)
+
+                    LLMCallResult(
+                        content = cleanContent,
+                        tokensUsed = response.usage.totalTokens,
+                        promptTokens = response.usage.promptTokens,
+                        completionTokens = response.usage.completionTokens,
+                        toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
+                        finishReason = choice?.finishReason,
+                        rawResponseBody = responseBodyJson
+                    )
+                }
+            } catch (e: ContextLengthExceededException) {
+                if (attempt > MAX_CONTEXT_LENGTH_RETRY || currentMessages.size <= 2) {
+                    Log.e(TAG, "上下文长度超限，重试用尽，直接失败")
+                    val contextWindow = ModelContextWindowMap.getContextWindow(
+                        preferencesStorage.currentModelId ?: "",
+                        preferencesStorage.currentProvider
+                    )
+                    throw AgentError.LLMError.ContextLengthExceeded(
+                        modelId = e.modelId,
+                        contextWindow = contextWindow,
+                        cause = e
+                    )
+                }
+                // 裁剪最早的消息（保留 system + 最近的消息），去掉约 25%
+                val trimCount = maxOf(1, (currentMessages.size - 1) / 4)
+                currentMessages = currentMessages.drop(trimCount)
+                Log.w(TAG, "上下文长度超限，裁剪 $trimCount 条消息后重试 (attempt $attempt)")
+                continue
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "LLM 调用失败: ${e.message}", e)
+                val classified = ErrorClassifier().classify(e, ErrorContext.LLM)
+                if (classified is AgentError) throw classified
+                throw AgentError.Unknown(e)
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e  // 取消必须透传，结构化并发要求
-        } catch (e: Exception) {
-            Log.e(TAG, "LLM 调用失败: ${e.message}", e)
-            val classified = ErrorClassifier().classify(e, ErrorContext.LLM)
-            if (classified is AgentError) throw classified
-            throw AgentError.Unknown(e)
         }
+        return null
     }
 
     /**

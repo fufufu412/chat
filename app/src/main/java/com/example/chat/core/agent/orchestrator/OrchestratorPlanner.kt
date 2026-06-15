@@ -7,6 +7,8 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.infra.CompressedContext
+import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.protocol.AgentProtocol
@@ -19,7 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class OrchestratorPlanner @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: LLMCaller
+    private val llmCaller: LLMCaller,
+    private val preferencesStorage: PreferencesStorage
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
@@ -47,6 +50,10 @@ class OrchestratorPlanner @Inject constructor(
         )
 
         // 使用多轮对话格式构建 messages
+        val contextWindow = ModelContextWindowMap.getContextWindow(
+            preferencesStorage.currentModelId ?: "",
+            preferencesStorage.currentProvider
+        )
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -54,7 +61,8 @@ class OrchestratorPlanner @Inject constructor(
             compressedContext = compressedContext,
             stepIndex = 1,
             imageFilePaths = input.imageFilePaths,
-            attachedFilePaths = input.attachedFilePaths
+            attachedFilePaths = input.attachedFilePaths,
+            contextWindow = contextWindow
         )
 
         val tools = protocol.toolDefinitions()
@@ -83,7 +91,10 @@ class OrchestratorPlanner @Inject constructor(
                 if (plan != null) {
                     Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
                     val validatedPlan = validatePlan(plan, protocol)
-                    return@withContext validatedPlan.copy(tokensUsed = llmResult.tokensUsed)
+                    return@withContext validatedPlan.copy(
+                        tokensUsed = llmResult.tokensUsed,
+                        promptTokens = llmResult.promptTokens
+                    )
                 }
             }
             Log.w(TAG, "Planner 解码失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS) " +
@@ -131,6 +142,10 @@ class OrchestratorPlanner @Inject constructor(
         // 使用多轮对话格式构建 messages
         val imageFilePaths = if (stepIndex == 1) input.imageFilePaths else emptyList()
         val attachedFilePaths = if (stepIndex == 1) input.attachedFilePaths else emptyList()
+        val contextWindow2 = ModelContextWindowMap.getContextWindow(
+            preferencesStorage.currentModelId ?: "",
+            preferencesStorage.currentProvider
+        )
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -138,7 +153,8 @@ class OrchestratorPlanner @Inject constructor(
             compressedContext = compressedContext,
             stepIndex = stepIndex,
             imageFilePaths = imageFilePaths,
-            attachedFilePaths = attachedFilePaths
+            attachedFilePaths = attachedFilePaths,
+            contextWindow = contextWindow2
         )
 
         val tools = protocol.toolDefinitions()

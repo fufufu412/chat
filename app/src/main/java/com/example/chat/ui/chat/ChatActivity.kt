@@ -495,6 +495,8 @@ class ChatActivity : AppCompatActivity() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
         viewModel.onEvent(ChatUiEvent.RefreshRole)
+        // Refresh model context window in case the model was changed in SettingsActivity
+        viewModel.onEvent(ChatUiEvent.RefreshModelInfo)
         // Update foreground state and hide foreground notification
         viewModel.setInForeground(true)
         ChatBackgroundService.hideNotification(this)
@@ -1100,8 +1102,13 @@ class ChatActivity : AppCompatActivity() {
         wasTyping = state.isTyping
 
         if (typingJustEnded) {
+            // 禁用 RecyclerView 的 item 动画，避免淡出后再触发 DefaultItemAnimator 的移除动画导致布局重排卡顿
+            val itemAnimator = binding.recyclerMessages.itemAnimator
+            binding.recyclerMessages.itemAnimator = null
             adapter.fadeOutTyping(binding.recyclerMessages) {
                 submitDisplayMessages(displayMessages, state)
+                // 列表提交后恢复动画
+                binding.recyclerMessages.itemAnimator = itemAnimator
             }
         } else {
             submitDisplayMessages(displayMessages, state)
@@ -1186,6 +1193,18 @@ class ChatActivity : AppCompatActivity() {
         // Role name in title and avatar
         state.currentRole?.let { role ->
             binding.textRoleName.text = role.name
+            // 上下文窗口信息条（输入区域上方）
+            if (state.contextWindow > 0) {
+                binding.contextWindowInfoBar.visibility = android.view.View.VISIBLE
+                binding.textContextWindowInfo.text = formatModelInfo(
+                    modelId = state.modelId,
+                    contextWindow = state.contextWindow,
+                    tokensUsed = state.orchestratorTokensUsed
+                )
+                updateContextWindowProgressBar(state.orchestratorTokensUsed, state.contextWindow)
+            } else {
+                binding.contextWindowInfoBar.visibility = android.view.View.GONE
+            }
             // Set bot avatar for chat messages
             val avatarPath = role.avatar
             if (avatarPath != null) {
@@ -1303,6 +1322,67 @@ class ChatActivity : AppCompatActivity() {
                 Uri.fromParts("package", packageName, null)
             )
         )
+    }
+
+    /**
+     * 格式化模型上下文窗口显示文本
+     *
+     * 示例：
+     * - gpt-4o + 128000 + 0 → "gpt-4o · 128K"
+     * - gpt-4o + 128000 + 23000 → "gpt-4o · 23K/128K (18%)"
+     * - deepseek-chat + 1000000 + 800000 → "deepseek-chat · 800K/1M (80%)"
+     */
+    private fun formatModelInfo(
+        modelId: String?,
+        contextWindow: Int,
+        tokensUsed: Int = 0
+    ): String {
+        if (modelId.isNullOrBlank() || contextWindow <= 0) return ""
+        val totalSize = formatTokenCount(contextWindow)
+        if (tokensUsed <= 0) {
+            return "$modelId · $totalSize"
+        }
+        val usedSize = formatTokenCount(tokensUsed)
+        // 用浮点计算，避免大上下文窗口下整数除法直接截断为 0
+        // 占比 < 1% 时保留一位小数（如 0.3%），否则显示整数
+        val percentF = (tokensUsed * 100f / contextWindow).coerceIn(0f, 100f)
+        val percentStr = if (percentF > 0f && percentF < 1f) {
+            String.format("%.1f", percentF)
+        } else {
+            percentF.toInt().toString()
+        }
+        return "$modelId · $usedSize/$totalSize ($percentStr%)"
+    }
+
+    /**
+     * 格式化 token 数为可读字符串
+     */
+    private fun formatTokenCount(tokens: Int): String = when {
+        tokens >= 1_000_000 -> "%.1fM".format(tokens / 1_000_000.0)
+            .removeSuffix(".0M") + "M"
+        tokens >= 1_000 -> "${tokens / 1000}K"
+        else -> "$tokens"
+    }
+
+    /**
+     * 更新上下文窗口环形占比指示器
+     *
+     * 根据 token 使用百分比驱动环形进度：
+     * - 0%-50%：灰绿（安全）
+     * - 50%-80%：暖橙（警告）
+     * - 80%-100%：柔红（危险）
+     */
+    private fun updateContextWindowProgressBar(tokensUsed: Int, contextWindow: Int) {
+        if (contextWindow <= 0) {
+            binding.contextWindowRing.visibility = android.view.View.GONE
+            return
+        }
+        binding.contextWindowRing.visibility = android.view.View.VISIBLE
+        binding.contextWindowRing.percent = if (tokensUsed > 0) {
+            tokensUsed.toFloat() / contextWindow.toFloat()
+        } else {
+            0f
+        }
     }
 
     /**

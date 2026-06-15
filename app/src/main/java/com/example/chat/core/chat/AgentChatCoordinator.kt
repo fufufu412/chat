@@ -69,6 +69,20 @@ class AgentChatCoordinator @Inject constructor(
 
     private val gson = Gson()
 
+    /**
+     * Orchestrator 实时 token 推送 Flow
+     *
+     * 由 OrchestratorAgent 在 planner / executor 每步累加时回调（onPlannerFinish / onExecutorStepFinish），
+     * 上游 ChatViewModel 可 collect 此 Flow 实时更新 UI 顶栏 token 占比。
+     */
+    private val _tokenTickFlow = kotlinx.coroutines.flow.MutableSharedFlow<OrchestratorTokenTick>(
+        replay = 0,
+        extraBufferCapacity = 64
+    )
+
+    /** 暴露给上游订阅的实时 token 增量事件 */
+    override val tokenTicks: kotlinx.coroutines.flow.SharedFlow<OrchestratorTokenTick> = _tokenTickFlow
+
     override suspend fun processUserMessage(
         text: String,
         imageUris: List<String>,
@@ -350,7 +364,29 @@ class AgentChatCoordinator @Inject constructor(
             input = agentInput,
             config = config,
             toolExecutionCallback = wrappedCallback,
-            messageId = botMessageId
+            messageId = botMessageId,
+            agentCallback = object : com.example.chat.core.agent.model.AgentCallback {
+                override fun onThought(stepIndex: Int, thought: String) = Unit
+                override fun onActionStart(stepIndex: Int, action: com.example.chat.core.agent.model.action.AgentAction) = Unit
+                override fun onObservation(stepIndex: Int, observation: String) = Unit
+                override fun onFinish(output: com.example.chat.core.agent.model.AgentOutput) = Unit
+                override fun onPlannerFinish(tokensUsed: Int, cumulativePlannerTokens: Int) {
+                    _tokenTickFlow.tryEmit(
+                        OrchestratorTokenTick(
+                            plannerCumulative = cumulativePlannerTokens,
+                            executorCumulative = 0
+                        )
+                    )
+                }
+                override fun onExecutorStepFinish(stepIndex: Int, tokensUsed: Int, cumulativeExecutorTokens: Int) {
+                    _tokenTickFlow.tryEmit(
+                        OrchestratorTokenTick(
+                            plannerCumulative = 0,
+                            executorCumulative = cumulativeExecutorTokens
+                        )
+                    )
+                }
+            }
         )
 
         val processingTimeMs = System.currentTimeMillis() - startTime
@@ -396,6 +432,9 @@ class AgentChatCoordinator @Inject constructor(
         val metadata = ResponseMetadata(
             intent = "CHAT",
             tokensUsed = agentOutput.totalTokensUsed,
+            plannerTokensUsed = agentOutput.plannerTokensUsed,
+            executorTokensUsed = agentOutput.executorTokensUsed,
+            contextPromptTokens = agentOutput.contextPromptTokens,
             logMessageId = botMessageId
         )
 

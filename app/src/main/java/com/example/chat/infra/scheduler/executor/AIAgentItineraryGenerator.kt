@@ -237,7 +237,6 @@ class AIAgentItineraryGenerator @Inject constructor(
             temperature = 0.7f,  // 稍高温度保证创意性
             maxTokens = 3000,
             tools = null,
-            contextWindow = 10,
             apiKey = modelConfig.apiKey,
             url = url
         )

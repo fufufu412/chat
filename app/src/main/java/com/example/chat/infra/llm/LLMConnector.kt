@@ -55,7 +55,6 @@ data class ChatCompletionRequest(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 1000,
     val tools: List<ToolDefinition>? = null,
-    val contextWindow: Int = 10,
     val apiKey: String,
     val url: String,
     /** 额外请求参数，如 thinking={"type":"disabled"} 关闭推理模型的深度思考 */
