@@ -119,7 +119,10 @@ class RolePersonalizerResponse @Inject constructor(
             }
         } catch (e: Exception) {
             Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
-            rawAnswer
+            // 兜底：润色失败时直接回退到 rawAnswer。rawAnswer 可能来自 OrchestratorAgent 的
+            // max-steps 兜底（reviewer.fallbackOnMaxSteps），仍可能残留 [成功 子agent mcp_xxx] 等
+            // 内部标签——此处再做一次剥离，防止泄漏到用户对话气泡。
+            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
         }
         return SummaryResult(text = summarizedText, createdFiles = createdFiles.toList())
     }

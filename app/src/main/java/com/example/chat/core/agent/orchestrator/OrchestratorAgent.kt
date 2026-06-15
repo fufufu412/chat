@@ -72,6 +72,9 @@ class OrchestratorAgent @Inject constructor(
          * 因此：当 finish 的前一步是成功的子代理执行（spawn_agent/spawn_parallel）且有非空 observation 时，
          * 优先采用真实 observation，避免 Planner 盲写答案（包括"没拿到数据"之类的悲观文案）覆盖真实数据。
          * 其余情况维持原有逻辑：非占位的 answer 优先，否则回退 observation。
+         *
+         * 注意：observation 文本中由 ToolCallV2Protocol 注入的内部标签（[成功 子agent xxx] 等）
+         * 通过 ObservationUtils.stripInternalLabels 统一剥离，避免泄漏给用户。
          */
         internal fun selectFinalAnswer(
             plannerAnswer: String,
@@ -84,20 +87,12 @@ class OrchestratorAgent @Inject constructor(
                     !lastObservation.isNullOrBlank() &&
                     !ObservationUtils.hasFailureSignal(lastObservation)
             return when {
-                lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> stripInternalLabels(lastObservation)
+                lastWasSuccessfulAgent && !lastObservation.isNullOrBlank() -> ObservationUtils.stripInternalLabels(lastObservation)
                 plannerAnswer.isNotBlank() && !isPlaceholder -> plannerAnswer
-                !lastObservation.isNullOrBlank() -> stripInternalLabels(lastObservation)
+                !lastObservation.isNullOrBlank() -> ObservationUtils.stripInternalLabels(lastObservation)
                 else -> plannerAnswer
             }
         }
-
-        /**
-         * 剥离 observation 文本开头的内部标签，如 [成功 子agent xxx]、[失败 子agent xxx]、[超时 子agent xxx]
-         * 这些标签是 ToolCallV2Protocol.encodeResponse() 注入的，不应暴露给用户
-         */
-        private val INTERNAL_LABEL_REGEX = Regex("^\\[[^\\]]+\\]\\s*")
-        private fun stripInternalLabels(observation: String): String =
-            INTERNAL_LABEL_REGEX.replace(observation, "").trimStart()
     }
 
     override val id: String = "orchestrator_agent"

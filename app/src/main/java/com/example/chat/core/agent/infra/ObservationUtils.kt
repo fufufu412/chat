@@ -33,6 +33,15 @@ object ObservationUtils {
         RegexOption.IGNORE_CASE
     )
 
+    // 内部标签：用于剥离 observation 文本中不应暴露给用户的方括号标签。
+    // 这些标签由 ToolCallV2Protocol.encodeResponse() / OrchestratorExecutor 等注入，
+    // 例如：[成功 子agent mcp_xxx]、[失败 子agent xxx]、[超时 子agent xxx]、[并行结果] x/y 成功、[注意：子代理步数用尽但仍在推进中]
+    // 使用全局匹配 + 跟随空白符号一并剥离；与 LLM 输出的正常方括号不冲突，因为
+    // 内部标签的方括号内必含中文状态词 / 并行结果 / 注意 等关键字。
+    private val INTERNAL_LABEL_REGEX = Regex(
+        "\\[(?:成功|失败|超时|并行结果|注意)[^\\]]*]\\s*"
+    )
+
     // 需要剥离的零宽字符（Unicode 转义，避免源码不可见）
     private val ZERO_WIDTH_CHARS = charArrayOf(
         '​', // ZERO WIDTH SPACE
@@ -65,5 +74,21 @@ object ObservationUtils {
         val normalized = normalize(observation)
         return normalized.contains("失败") ||
             STUCK_REGEX.containsMatchIn(normalized)
+    }
+
+    /**
+     * 剥离 observation 文本中由协议层注入的内部标签，例如：
+     * - `[成功 子agent mcp_xxx] 实际内容`
+     * - `[失败 子agent xxx] ...`
+     * - `[超时 子agent xxx] ...`
+     * - `[并行结果] 1/2 成功，1 失败`
+     * - `[注意：子代理步数用尽但仍在推进中]`
+     *
+     * 用于在把 observation 用作"用户可见回复"时去除内部调试前缀，避免泄漏到对话气泡。
+     * 多次出现（并行多 sub-agent）也会全部剥离。
+     */
+    fun stripInternalLabels(observation: String?): String {
+        if (observation.isNullOrEmpty()) return observation ?: ""
+        return INTERNAL_LABEL_REGEX.replace(observation, "").trim()
     }
 }

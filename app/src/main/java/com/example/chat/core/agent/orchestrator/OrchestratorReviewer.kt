@@ -66,7 +66,11 @@ class OrchestratorReviewer @Inject constructor() {
     fun fallbackOnMaxSteps(steps: List<ReActStep>): String {
         // 优先使用最后一个有 observation 的步骤结果（实际执行数据）
         val lastObservation = steps.lastOrNull { !it.observation.isNullOrBlank() }?.observation
-        if (!lastObservation.isNullOrBlank()) return lastObservation
+        if (!lastObservation.isNullOrBlank()) {
+            // 剥离 observation 文本中的内部标签（如 [成功 子agent mcp_xxx]），避免在 max-steps
+            // 兜底路径下泄漏到用户回复。
+            return ObservationUtils.stripInternalLabels(lastObservation)
+        }
         // 兜底：返回最后步骤的 thought
         return steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
     }
