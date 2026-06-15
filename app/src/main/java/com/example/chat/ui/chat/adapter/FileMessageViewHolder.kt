@@ -3,7 +3,6 @@ package com.example.chat.ui.chat.adapter
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -18,6 +17,10 @@ class FileMessageViewHolder(
     private val onFileLongPress: ((String, String, String) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+    }
+
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         if (showTimestamp) {
             binding.textTime.visibility = View.VISIBLE
@@ -27,9 +30,7 @@ class FileMessageViewHolder(
         }
 
         if (!botAvatarPath.isNullOrBlank() && File(botAvatarPath).exists()) {
-            binding.imageAvatar.load(File(botAvatarPath)) {
-                transformations(RoundedCornersTransformation(8f))
-            }
+            binding.imageAvatar.load(File(botAvatarPath)) {}
         }
 
         val fileType = message.fileType?.lowercase() ?: "txt"

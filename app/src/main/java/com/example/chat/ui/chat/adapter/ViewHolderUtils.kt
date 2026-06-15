@@ -2,10 +2,32 @@ package com.example.chat.ui.chat.adapter
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
 import androidx.recyclerview.widget.DiffUtil
 import com.example.chat.ui.chat.ChatUiMessage
 import java.util.Calendar
 import java.util.Date
+
+/**
+ * 头像圆角矩形裁剪工具
+ * 与 ContactsAdapter 中的实现保持一致，使用 ViewOutlineProvider + clipToOutline
+ * 优势：不依赖图片加载库的 transformation，对任何加载方式都生效
+ */
+object AvatarClipHelper {
+    private const val CORNER_RADIUS_DP = 8
+
+    fun applyRoundedRectClip(view: View) {
+        view.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, outline: Outline) {
+                val radius = CORNER_RADIUS_DP * v.resources.displayMetrics.density
+                outline.setRoundRect(0, 0, v.width, v.height, radius)
+            }
+        }
+        view.clipToOutline = true
+    }
+}
 
 /**
  * 从 Context 中找到 Activity

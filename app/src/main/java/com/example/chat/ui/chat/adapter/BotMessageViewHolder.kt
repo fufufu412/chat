@@ -9,7 +9,6 @@ import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.RoundedCornersTransformation
 import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
@@ -31,6 +30,10 @@ class BotMessageViewHolder(
 
     // 双击检测
     private val doubleClickDetector = DoubleClickDetector()
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.avatar)
+    }
 
     /**
      * 流式增量更新：仅重渲染 Markdown 文本。
@@ -156,7 +159,6 @@ class BotMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.avatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }

@@ -5,7 +5,6 @@ import android.view.View
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -27,6 +26,10 @@ class VoiceMessageViewHolder(
     private val audioPlayerController: AudioPlayerController?,
     private val onBotMessageDoubleClick: ((String) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageBotAvatar)
+    }
 
     companion object {
         // 当前显示文本覆盖层的 ViewHolder 引用
@@ -113,7 +116,6 @@ class VoiceMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageBotAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }

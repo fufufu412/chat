@@ -11,7 +11,6 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.animation.AccelerateDecelerateInterpolator
 import coil.load
-import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -23,6 +22,10 @@ import java.util.concurrent.Executors
 class TypingMessageViewHolder(
     private val binding: ItemMessageTypingBinding
 ) : RecyclerView.ViewHolder(binding.root) {
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.avatar)
+    }
 
     private var mediaPlayer: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -120,14 +123,13 @@ class TypingMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.avatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }
                 return
             }
         }
-        binding.avatar.load(R.drawable.icon) { transformations(RoundedCornersTransformation(8f)) }
+        binding.avatar.load(R.drawable.icon) {}
     }
 
     private fun setupVideo() {
