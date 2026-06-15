@@ -1,11 +1,14 @@
 package com.example.chat.ui.chat.adapter
 
 import android.content.Context
+import android.graphics.Color
 import android.text.Spanned
 import android.util.Log
 import android.util.LruCache
 import android.widget.TextView
+import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
+import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
@@ -86,7 +89,10 @@ object MarkdownRenderer {
 
     private fun build(appContext: Context): Markwon {
         val latexSizePx = LATEX_TEXT_SIZE_SP * appContext.resources.displayMetrics.scaledDensity
+        val density = appContext.resources.displayMetrics.density
         return Markwon.builder(appContext)
+            // 自定义主题插件：列表用浅色小圆点，标题缩小与正文更协调
+            .usePlugin(BubbleThemePlugin(density))
             // 行内解析插件:inline LaTeX 的前置依赖
             .usePlugin(MarkwonInlineParserPlugin.create())
             .usePlugin(TablePlugin.create(appContext))
@@ -101,5 +107,32 @@ object MarkdownRenderer {
                 }
             )
             .build()
+    }
+
+    /**
+     * 聊天气泡专用主题插件。
+     *
+     * 通过 [MarkwonPlugin.configureTheme] 自定义列表和标题样式，
+     * 使 Bot 回复中的 Markdown 渲染更美观：
+     * - 列表圆点/数字使用莫兰迪浅灰色，不抢视觉焦点
+     * - 标题字号缩小，与正文差距不大，避免过大突兀
+     */
+    private class BubbleThemePlugin(private val density: Float) : AbstractMarkwonPlugin() {
+
+        override fun configureTheme(builder: MarkwonTheme.Builder) {
+            // 列表项（圆点 & 数字）颜色：莫兰迪浅灰，视觉更柔和
+            builder.listItemColor(Color.parseColor("#B0A89E"))
+            // 圆点更小（2dp），不抢视觉焦点
+            builder.bulletWidth((2 * density).toInt())
+            // 标题字号倍数：H1~H6 逐步递减，与正文 15.5sp 差距不大
+            builder.headingTextSizeMultipliers(floatArrayOf(
+                1.16f,  // H1 ≈ 18sp
+                1.10f,  // H2 ≈ 17sp
+                1.06f,  // H3 ≈ 16.5sp
+                1.03f,  // H4 ≈ 16sp
+                1.00f,  // H5 ≈ 15.5sp
+                0.97f   // H6 ≈ 15sp
+            ))
+        }
     }
 }
