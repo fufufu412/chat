@@ -19,6 +19,7 @@ interface ChatMemory {
     fun recall(query: String, limit: Int = 20): List<Message>
     fun forget(sessionId: String)
     fun gc()
+    fun markMessageRevoked(sessionId: String, messageId: String)
 }
 
 /**
@@ -228,6 +229,24 @@ class SlidingWindowMemory @Inject constructor(
         // 删除持久化文件
         ioScope.launch {
             storage.deleteSessionFile(sessionId)
+        }
+    }
+
+    /**
+     * 标记消息为已撤回（从 LLM 上下文中排除）
+     */
+    override fun markMessageRevoked(sessionId: String, messageId: String) {
+        val messages = sessionMessages[sessionId] ?: return
+        synchronized(messages) {
+            val index = messages.indexOfFirst { it.id == messageId }
+            if (index >= 0) {
+                val existing = messages[index]
+                messages[index] = existing.copy(
+                    content = "你撤回了一条消息",
+                    metadata = existing.metadata + ("isRevoked" to true)
+                )
+                recentAccess.remove(sessionId)
+            }
         }
     }
 

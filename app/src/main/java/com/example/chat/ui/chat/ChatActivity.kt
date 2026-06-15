@@ -58,6 +58,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.MCPAppFloatingManager
+import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
@@ -338,15 +339,8 @@ class ChatActivity : AppCompatActivity() {
             onImageClick = { imageUri -> showImagePreviewDialog(imageUri) },
             onBotImageClick = { imageUrl -> downloadImageToGallery(imageUrl) },
             onBotMessageDoubleClick = { messageId -> showLogForMessage(messageId) },
-            onQuoteMessage = { message ->
-                viewModel.onEvent(ChatUiEvent.QuoteMessage(
-                    messageId = message.id,
-                    sender = message.sender.name,
-                    content = message.content,
-                    isImage = message.localImageUri != null || message.imageUrl != null,
-                    imageUrl = message.localImageUri ?: message.imageUrl,
-                    imageBase64 = null
-                ))
+            onMessageLongClick = { message ->
+                showMessageContextMenu(message)
             },
             onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
             audioPlayerController = viewModel.getAudioPlayerController(),
@@ -1440,6 +1434,53 @@ class ChatActivity : AppCompatActivity() {
         } catch (e: Exception) {
             json
         }
+    }
+
+    /**
+     * 显示消息长按上下文菜单（微信风格）
+     */
+    private fun showMessageContextMenu(message: ChatUiMessage) {
+        val items = mutableListOf<String>()
+
+        // 复制 - 始终可用
+        items.add("复制")
+
+        // 引用 - 始终可用
+        items.add("引用")
+
+        // 撤回 - 仅用户消息可撤回
+        if (message.sender == Sender.USER && !message.isRevoked) {
+            items.add("撤回")
+        }
+
+        ModernDialogHelper.showListDialog(
+            context = this,
+            title = "消息操作",
+            items = items.toTypedArray(),
+            selectedIndex = -1
+        ) { position ->
+            when (items[position]) {
+                "复制" -> copyMessageContent(message)
+                "引用" -> viewModel.onEvent(ChatUiEvent.QuoteMessage(
+                    messageId = message.id,
+                    sender = message.sender.name,
+                    content = message.content,
+                    isImage = message.localImageUri != null || message.imageUrl != null,
+                    imageUrl = message.localImageUri ?: message.imageUrl,
+                    imageBase64 = null
+                ))
+                "撤回" -> viewModel.onEvent(ChatUiEvent.RevokeMessage(message.id))
+            }
+        }
+    }
+
+    /**
+     * 复制消息内容到剪贴板
+     */
+    private fun copyMessageContent(message: ChatUiMessage) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("message", message.content))
+        ToastTop.show(binding.root, "已复制")
     }
 
     /**

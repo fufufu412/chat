@@ -109,6 +109,11 @@ class ChatDiffCallback : DiffUtil.ItemCallback<ChatUiMessage>() {
             oldItem.copy(mcpAppTtlExpiresAt = newItem.mcpAppTtlExpiresAt) == newItem) {
             return PAYLOAD_TTL_CHANGED
         }
+        // 只有撤回状态变化
+        if (oldItem.isRevoked != newItem.isRevoked &&
+            oldItem.copy(isRevoked = newItem.isRevoked) == newItem) {
+            return PAYLOAD_REVOKED_CHANGED
+        }
         // 其他任何组合变化 → 走全量 rebind
         return null
     }
@@ -120,6 +125,7 @@ const val PAYLOAD_CACHE_REFRESHED = "cache_refreshed"
 const val PAYLOAD_CONTENT_CHANGED = "content_changed"    // 流式文本内容变化
 const val PAYLOAD_AUDIO_CHANGED = "audio_changed"        // 音频状态变化
 const val PAYLOAD_TTL_CHANGED = "ttl_changed"            // MCP App TTL 变化
+const val PAYLOAD_REVOKED_CHANGED = "revoked_changed"   // 消息撤回状态变化
 
 /**
  * 双击检测器

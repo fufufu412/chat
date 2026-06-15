@@ -26,7 +26,8 @@ class ChatMessageAdapter(
     private val onImageClick: ((String) -> Unit)? = null,
     private val onBotImageClick: ((String) -> Unit)? = null,
     private val onBotMessageDoubleClick: ((String) -> Unit)? = null,  // 双击头像显示日志
-    private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
+    private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调（已弃用，保留兼容）
+    private val onMessageLongClick: ((ChatUiMessage) -> Unit)? = null,  // 长按消息回调（显示上下文菜单）
     private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null,
@@ -150,7 +151,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserMessageViewHolder(binding, onImageClick, onQuoteMessage, onQuoteClick)
+                UserMessageViewHolder(binding, onImageClick, onMessageLongClick, onQuoteClick)
             }
             VIEW_TYPE_TYPING -> {
                 val binding = ItemMessageTypingBinding.inflate(
@@ -231,7 +232,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onQuoteMessage, onQuoteClick)
+                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onMessageLongClick, onQuoteClick)
             }
         }
     }
@@ -294,6 +295,13 @@ class ChatMessageAdapter(
                     // MCP App TTL 变化
                     if (holder is MCPAppMessageViewHolder) {
                         holder.updateExpiredState(message, mcpManager)
+                    }
+                }
+                PAYLOAD_REVOKED_CHANGED -> {
+                    // 撤回状态变化
+                    when (holder) {
+                        is UserMessageViewHolder -> holder.updateRevokedState(message)
+                        is BotMessageViewHolder -> holder.updateRevokedState(message)
                     }
                 }
             }

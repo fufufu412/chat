@@ -86,8 +86,9 @@ class ContextManager @Inject constructor(
             if (existing != null) {
                 return existing
             }
-            // 从 slidingWindowMemory 获取消息
+            // 从 slidingWindowMemory 获取消息（排除已撤回的）
             val messages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
+                .filter { it.metadata["isRevoked"] != true }
             val context = ConversationContext(
                 sessionId = sessionId,
                 messages = messages,  // 从 slidingWindowMemory 获取
@@ -107,6 +108,7 @@ class ContextManager @Inject constructor(
         contextMutex.withLock {
             // 检查是否需要生成摘要
             val currentMessages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
+                .filter { it.metadata["isRevoked"] != true }
             if (currentMessages.size >= SUMMARIZE_THRESHOLD) {
                 val newSummary = generateSummary(currentMessages)
                 longTermSummaries[sessionId] = newSummary
@@ -176,6 +178,7 @@ class ContextManager @Inject constructor(
 
         // 直接从 slidingWindowMemory 获取当前会话消息
         val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, 10)
+            .filter { it.metadata["isRevoked"] != true }
         for (msg in recentMessages) {
             val role = if (msg.sender == Sender.USER) "用户" else "助手"
             builder.appendLine("$role: ${msg.content}")
@@ -192,6 +195,7 @@ class ContextManager @Inject constructor(
         // 直接从 slidingWindowMemory 获取消息并去重
         val baseMessages = slidingWindowMemory.getRecentMessages(sessionId, MAX_CONTEXT_MESSAGES)
             .distinctBy { it.id }
+            .filter { it.metadata["isRevoked"] != true }
         val currentMessageCount = baseMessages.size
 
         // 检查知识图谱是否启用

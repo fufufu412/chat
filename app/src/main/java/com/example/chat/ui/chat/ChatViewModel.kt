@@ -295,6 +295,7 @@ class ChatViewModel @Inject constructor(
             is ChatUiEvent.UpdateInputText -> updateInputText(event.text)
             ChatUiEvent.SaveDraft -> saveDraft()
             ChatUiEvent.StopGeneration -> stopGeneration()
+            is ChatUiEvent.RevokeMessage -> revokeMessage(event.messageId)
         }
     }
 
@@ -1103,6 +1104,36 @@ class ChatViewModel @Inject constructor(
 
     private fun removeQuote() {
         _uiState.update { it.copy(quotedMessage = null) }
+    }
+
+    // ==================== 撤回消息 ====================
+
+    private fun revokeMessage(messageId: String) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) return
+
+        // 校验：只能撤回用户消息
+        val message = _uiState.value.messages.find { it.id == messageId }
+        if (message == null || message.sender != Sender.USER) {
+            Log.w(TAG, "Cannot revoke: message not found or not a user message")
+            return
+        }
+
+        // 乐观更新 UI
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId || msg.id.startsWith("${messageId}_")) {
+                        msg.copy(isRevoked = true, content = "你撤回了一条消息")
+                    } else msg
+                }
+            )
+        }
+
+        // 异步持久化 + 内存标记
+        viewModelScope.launch {
+            orchestrator.revokeMessage(messageId, sessionId)
+        }
     }
 
     /**

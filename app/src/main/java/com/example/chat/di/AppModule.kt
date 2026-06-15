@@ -592,14 +592,16 @@ object AppModule {
         messageContextBuilder: MessageContextBuilder,
         sessionManager: SessionManager,
         botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
-        stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector
+        stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector,
+        slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory
     ): com.example.chat.core.chat.ChatOrchestrator = com.example.chat.core.chat.ChatOrchestrator(
         chatCoordinator = chatCoordinator,
         messageManager = messageManager,
         messageContextBuilder = messageContextBuilder,
         sessionManager = sessionManager,
         botEmotionManager = botEmotionManager,
-        stickerSelector = stickerSelector
+        stickerSelector = stickerSelector,
+        slidingWindowMemory = slidingWindowMemory
     )
 
     // McpController - MCP 状态管理

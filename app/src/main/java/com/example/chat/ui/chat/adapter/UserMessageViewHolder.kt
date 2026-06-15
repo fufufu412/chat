@@ -66,7 +66,7 @@ class UserImageAdapter(
 class UserMessageViewHolder(
     private val binding: ItemMessageUserBinding,
     private val onImageClick: ((String) -> Unit)?,
-    private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -85,6 +85,12 @@ class UserMessageViewHolder(
     }
 
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
+        // 撤回状态渲染
+        if (message.isRevoked) {
+            bindRevoked(message, showTimestamp, avatarPath)
+            return
+        }
+
         // 判断是否有文字内容
         val hasText = message.content.isNotBlank()
         val isEmoji = message.hideTextInBubble
@@ -215,10 +221,72 @@ class UserMessageViewHolder(
             binding.recyclerImages.visibility = View.GONE
         }
 
-        // 长按引用消息
+        // 长按显示上下文菜单
         binding.root.setOnLongClickListener {
-            onQuoteMessage?.invoke(message)
+            onMessageLongClick?.invoke(message)
             true
+        }
+    }
+
+    /**
+     * 撤回状态渲染
+     */
+    private fun bindRevoked(message: ChatUiMessage, showTimestamp: Boolean, avatarPath: String?) {
+        // 隐藏引用、图片等富内容
+        binding.quotePreviewContainer.visibility = View.GONE
+        binding.imageUserContent.visibility = View.GONE
+        binding.recyclerImages.visibility = View.GONE
+        binding.imageAttachmentIndicator.visibility = View.GONE
+
+        // 显示撤回提示文字
+        binding.messageBubble.visibility = View.VISIBLE
+        binding.textMessage.visibility = View.VISIBLE
+        binding.textMessage.text = "你撤回了一条消息"
+        binding.textMessage.setTextColor(binding.textMessage.context.getColor(R.color.miku_text_secondary))
+        binding.textMessage.textSize = 13f
+        binding.textMessage.setTypeface(null, android.graphics.Typeface.ITALIC)
+
+        // 气泡约束到 textTime 下方
+        val bubbleParams = binding.messageBubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        bubbleParams.topToBottom = binding.textTime.id
+        bubbleParams.topMargin = (8 * binding.messageBubble.resources.displayMetrics.density).toInt()
+        binding.messageBubble.layoutParams = bubbleParams
+
+        // 时间戳
+        binding.textTime.isVisible = showTimestamp
+        if (showTimestamp) {
+            binding.textTime.text = formatTimestampStatic(message.timestamp)
+        }
+
+        // 头像
+        if (avatarPath != null) {
+            val avatarFile = java.io.File(avatarPath)
+            if (avatarFile.exists()) {
+                binding.imageUserAvatar.load(avatarFile) {
+                    crossfade(true)
+                    placeholder(R.drawable.icon)
+                }
+                binding.imageUserAvatar.isVisible = true
+            } else {
+                binding.imageUserAvatar.isVisible = false
+            }
+        } else {
+            binding.imageUserAvatar.isVisible = false
+        }
+
+        // 长按仍可弹出菜单
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message)
+            true
+        }
+    }
+
+    /**
+     * 增量更新撤回状态
+     */
+    fun updateRevokedState(message: ChatUiMessage) {
+        if (message.isRevoked) {
+            bindRevoked(message, binding.textTime.isVisible, null)
         }
     }
 }

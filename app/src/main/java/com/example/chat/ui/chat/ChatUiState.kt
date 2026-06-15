@@ -124,7 +124,8 @@ data class ChatUiMessage(
     val filePath: String? = null,
     val fileName: String? = null,
     val fileType: String? = null,
-    val fileSize: Long = 0L
+    val fileSize: Long = 0L,
+    val isRevoked: Boolean = false  // 是否已撤回
 )
 
 /**
@@ -170,4 +171,5 @@ sealed class ChatUiEvent {
     data class UpdateInputText(val text: String) : ChatUiEvent()  // 更新输入框文本
     data object SaveDraft : ChatUiEvent()  // 保存草稿
     data object StopGeneration : ChatUiEvent()  // 停止 Agent 生成
+    data class RevokeMessage(val messageId: String) : ChatUiEvent()  // 撤回消息
 }

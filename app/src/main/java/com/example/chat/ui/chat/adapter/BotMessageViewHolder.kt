@@ -24,7 +24,7 @@ class BotMessageViewHolder(
     private val binding: ItemMessageBotBinding,
     private val onBotImageClick: ((String) -> Unit)?,
     private val onBotMessageDoubleClick: ((String) -> Unit)?,
-    private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -59,6 +59,12 @@ class BotMessageViewHolder(
     }
 
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+        // 撤回状态渲染（Bot 消息正常不会被撤回，但做防御处理）
+        if (message.isRevoked) {
+            bindRevoked(message, showTimestamp, botAvatarPath)
+            return
+        }
+
         // 调试日志：检查 logMessageId
         Log.d("ChatMessageAdapter", "========== bind BotMessage ==========")
         Log.d("ChatMessageAdapter", "message.id: ${message.id}")
@@ -111,9 +117,9 @@ class BotMessageViewHolder(
             }
         }
 
-        // 长按头像引用消息
+        // 长按头像显示上下文菜单
         binding.avatar.setOnLongClickListener {
-            onQuoteMessage?.invoke(message)
+            onMessageLongClick?.invoke(message)
             true
         }
 
@@ -210,10 +216,61 @@ class BotMessageViewHolder(
         binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
         binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
 
-        // 长按引用消息
+        // 长按显示上下文菜单
         binding.root.setOnLongClickListener {
-            onQuoteMessage?.invoke(message)
+            onMessageLongClick?.invoke(message)
             true
+        }
+    }
+
+    /**
+     * 撤回状态渲染
+     */
+    private fun bindRevoked(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+        binding.quotePreviewContainer.visibility = View.GONE
+        binding.imageContent.visibility = View.GONE
+        binding.imageEmojiSticker.visibility = View.GONE
+        binding.textEmojis.visibility = View.GONE
+
+        binding.bubble.visibility = View.VISIBLE
+        binding.textMessage.visibility = View.VISIBLE
+        binding.textMessage.text = "消息已撤回"
+        binding.textMessage.setTextColor(binding.textMessage.context.getColor(R.color.miku_text_secondary))
+        binding.textMessage.textSize = 13f
+        binding.textMessage.setTypeface(null, android.graphics.Typeface.ITALIC)
+
+        val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        bubbleParams.topToBottom = binding.textTime.id
+        binding.bubble.layoutParams = bubbleParams
+
+        binding.textTime.isVisible = showTimestamp
+        if (showTimestamp) {
+            binding.textTime.text = formatTimestampStatic(message.timestamp)
+        }
+
+        if (botAvatarPath != null) {
+            val avatarFile = File(botAvatarPath)
+            if (avatarFile.exists()) {
+                binding.avatar.load(avatarFile) {
+                    crossfade(true)
+                    placeholder(R.drawable.icon)
+                    error(R.drawable.icon)
+                }
+            }
+        }
+
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message)
+            true
+        }
+    }
+
+    /**
+     * 增量更新撤回状态
+     */
+    fun updateRevokedState(message: ChatUiMessage) {
+        if (message.isRevoked) {
+            bindRevoked(message, binding.textTime.isVisible, null)
         }
     }
 

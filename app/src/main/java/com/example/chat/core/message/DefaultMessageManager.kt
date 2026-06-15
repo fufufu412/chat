@@ -101,6 +101,10 @@ class DefaultMessageManager @Inject constructor(
             if (message.mcpAppTtlExpiresAt > 0) {
                 metadataMap["mcpAppTtlExpiresAt"] = message.mcpAppTtlExpiresAt.toString()
             }
+            // 保存撤回状态
+            if (message.isRevoked) {
+                metadataMap["isRevoked"] = "true"
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null
@@ -151,6 +155,41 @@ class DefaultMessageManager @Inject constructor(
             Log.d(TAG, "Updated TTL for message $messageId to $ttlExpiresAt")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update message TTL: ${e.message}")
+        }
+    }
+
+    /**
+     * 更新消息撤回状态
+     * 只更新 metadata 中的 isRevoked 字段
+     */
+    override suspend fun updateMessageRevoked(messageId: String, isRevoked: Boolean) {
+        try {
+            val existingMessage = messageDao.getMessageById(messageId) ?: run {
+                Log.w(TAG, "Message not found for revoke: $messageId")
+                return
+            }
+
+            // 解析现有 metadata
+            val metadataMap = if (existingMessage.metadataJson != null) {
+                gson.fromJson(existingMessage.metadataJson, mutableMapOf<String, String>().javaClass)
+            } else {
+                mutableMapOf()
+            }
+
+            // 更新撤回状态
+            if (isRevoked) {
+                metadataMap["isRevoked"] = "true"
+            } else {
+                metadataMap.remove("isRevoked")
+            }
+
+            // 保存更新后的消息
+            messageDao.updateMessage(
+                existingMessage.copy(metadataJson = gson.toJson(metadataMap))
+            )
+            Log.d(TAG, "Updated revoke status for message $messageId to $isRevoked")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update message revoke: ${e.message}")
         }
     }
 
