@@ -651,11 +651,6 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, value).apply()
 
-    // Token 消耗过高询问开关（FailureDetector 用）
-    var tokenOverflowAskEnabled: Boolean
-        get() = prefs.getBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, true)
-        set(value) = prefs.edit().putBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, value).apply()
-
     /** 最近一次 Orchestrator 响应累计 token（持久化，退出界面后恢复） */
     var orchestratorTokensUsed: Int
         get() = prefs.getInt(KEY_ORCHESTRATOR_TOKENS_USED, 0)
@@ -704,7 +699,6 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
         private const val KEY_FLOATING_AUTO_WAKE_ENABLED = "floating_auto_wake_enabled"
-        private const val KEY_TOKEN_OVERFLOW_ASK_ENABLED = "token_overflow_ask_enabled"
         private const val KEY_ORCHESTRATOR_TOKENS_USED = "orchestrator_tokens_used"
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"

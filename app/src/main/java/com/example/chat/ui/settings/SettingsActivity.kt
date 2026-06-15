@@ -96,7 +96,6 @@ class SettingsActivity : AppCompatActivity() {
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
-            textTokenOverflowAskStatus.text = if (preferencesStorage.tokenOverflowAskEnabled) "已开启" else "已关闭"
             textLocalToolCount.text = "${com.example.chat.generated.GeneratedToolRegistry.displayInfo.size}个"
             textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
             updateUITreeBlacklistCount()
@@ -277,17 +276,6 @@ class SettingsActivity : AppCompatActivity() {
 
             btnUITreeBlacklist.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, UITreeBlacklistActivity::class.java))
-            }
-
-            btnTokenOverflowAsk.setOnClickListener {
-                showToggleDialog(
-                    title = "Token消耗过高询问",
-                    currentEnabled = preferencesStorage.tokenOverflowAskEnabled,
-                    onToggle = { enabled ->
-                        preferencesStorage.tokenOverflowAskEnabled = enabled
-                        textTokenOverflowAskStatus.text = if (enabled) "已开启" else "已关闭"
-                    }
-                )
             }
 
             btnViewLocalTools.setOnClickListener {

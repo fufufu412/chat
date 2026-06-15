@@ -19,8 +19,6 @@ object FailureDetector {
 
     // 同一工具连续调用次数阈值
     private const val REPEATED_TOOL_THRESHOLD = 3
-    // Token 消耗阈值
-    private const val TOKEN_OVERFLOW_THRESHOLD = 100000
     // 状态循环检测：最近 N 步中状态种类 ≤2 视为卡住
     private const val STATE_LOOP_WINDOW = 6
     private const val STATE_LOOP_MAX_DISTINCT = 2
@@ -65,9 +63,7 @@ object FailureDetector {
      */
     fun detect(
         steps: List<ReActStep>,
-        totalTokens: Int,
-        stateSignatures: List<StateSignature> = emptyList(),
-        tokenOverflowAskEnabled: Boolean = true
+        stateSignatures: List<StateSignature> = emptyList()
     ): DetectionResult {
         // 检测同一工具连续调用
         val loopResult = detectToolLoop(steps)
@@ -76,16 +72,6 @@ object FailureDetector {
         // 检测 UI 状态循环（交替操作但界面无变化）
         val stateLoopResult = detectStateLoop(stateSignatures)
         if (stateLoopResult.detected) return stateLoopResult
-
-        // 检测 Token 溢出（可通过设置关闭）
-        if (tokenOverflowAskEnabled && totalTokens > TOKEN_OVERFLOW_THRESHOLD) {
-            Log.w(TAG, "Token 消耗过高: $totalTokens")
-            return DetectionResult(
-                detected = true,
-                reason = AskUserReason.TOKEN_OVERFLOW,
-                message = "已消耗 $totalTokens tokens，任务可能陷入困境。请告诉我接下来应该怎么做？"
-            )
-        }
 
         return DetectionResult(detected = false)
     }

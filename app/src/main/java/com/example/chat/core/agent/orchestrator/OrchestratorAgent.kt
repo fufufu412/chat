@@ -493,9 +493,7 @@ class OrchestratorAgent @Inject constructor(
         val totalTokens = plannerTokens + ctx.executorTokens
         val detectionResult = FailureDetector.detect(
             steps = ctx.steps,
-            totalTokens = totalTokens,
-            stateSignatures = ctx.stateSignatures,
-            tokenOverflowAskEnabled = preferencesStorage.tokenOverflowAskEnabled && !ctx.tokenOverflowConfirmed
+            stateSignatures = ctx.stateSignatures
         )
 
         if (detectionResult.detected) {
@@ -509,10 +507,6 @@ class OrchestratorAgent @Inject constructor(
             )
 
             if (userResponse != null) {
-                if (detectionResult.reason == AskUserReason.TOKEN_OVERFLOW) {
-                    ctx.tokenOverflowConfirmed = true
-                    Log.i(FLOW_TAG, "Token 溢出后用户选择继续，不再重复询问")
-                }
                 ctx.replanCount++
                 if (ctx.replanCount <= 2) {
                     Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #${ctx.replanCount}/2 ══════")
@@ -619,8 +613,7 @@ class OrchestratorAgent @Inject constructor(
         val stateSignatures: MutableList<FailureDetector.StateSignature>,
         val allToolCalls: MutableList<ResponseToolCall>,
         var executorTokens: Int = 0,
-        var replanCount: Int = 0,
-        var tokenOverflowConfirmed: Boolean = false
+        var replanCount: Int = 0
     )
 }
 
