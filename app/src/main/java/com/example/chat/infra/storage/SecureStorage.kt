@@ -575,6 +575,9 @@ class PreferencesStorage @Inject constructor(
         set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
 
     fun getMaxRecursions(): Int {
+        // 优先使用用户自定义值，如果不存在则回退到档位制
+        val custom = prefs.getInt(KEY_GLOBAL_MAX_STEPS, -1)
+        if (custom > 0) return custom
         return when (maxRecursionsLevel) {
             0 -> 5    // 干简单活
             1 -> 15   // 有点难的东东
@@ -582,6 +585,11 @@ class PreferencesStorage @Inject constructor(
             else -> 15
         }
     }
+
+    // 编排器全局最大步数（用户自定义，覆盖 maxRecursionsLevel 档位）
+    var globalMaxSteps: Int
+        get() = getMaxRecursions()
+        set(value) = prefs.edit().putInt(KEY_GLOBAL_MAX_STEPS, value).apply()
 
     // 子 Agent 最大迭代步数（默认 20，范围 5~50）
     var subAgentMaxSteps: Int
@@ -676,6 +684,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+        private const val KEY_GLOBAL_MAX_STEPS = "global_max_steps"
         private const val KEY_SUB_AGENT_MAX_STEPS = "sub_agent_max_steps"
         private const val KEY_SUB_AGENT_TIMEOUT_MS = "sub_agent_timeout_ms"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"

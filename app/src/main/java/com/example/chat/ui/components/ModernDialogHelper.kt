@@ -357,6 +357,75 @@ object ModernDialogHelper {
     }
 
     /**
+     * 显示三输入框弹窗（数字输入）
+     */
+    fun showTripleInputDialog(
+        context: Context,
+        title: String,
+        hint1: String,
+        hint2: String,
+        hint3: String,
+        value1: String,
+        value2: String,
+        value3: String,
+        showHint: Boolean = false,
+        hintText: String = "",
+        onSave: (field1: String, field2: String, field3: String) -> Unit
+    ) {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            val view = LayoutInflater.from(context)
+                .inflate(R.layout.dialog_modern_triple_input, null)
+            setContentView(view)
+
+            // 标题
+            view.findViewById<TextView>(R.id.textTitle).text = title
+
+            // 关闭按钮
+            view.findViewById<ImageView>(R.id.btnClose).setOnClickListener {
+                dismiss()
+            }
+
+            // 提示文字
+            val textHint = view.findViewById<TextView>(R.id.textHint)
+            if (showHint) {
+                textHint.text = hintText
+                textHint.visibility = View.VISIBLE
+            }
+
+            // 输入框
+            val editField1 = view.findViewById<TextInputEditText>(R.id.editField1)
+            val editField2 = view.findViewById<TextInputEditText>(R.id.editField2)
+            val editField3 = view.findViewById<TextInputEditText>(R.id.editField3)
+
+            editField1.hint = hint1
+            editField2.hint = hint2
+            editField3.hint = hint3
+
+            editField1.setText(value1)
+            editField2.setText(value2)
+            editField3.setText(value3)
+
+            // 取消按钮
+            view.findViewById<TextView>(R.id.btnCancel).setOnClickListener {
+                dismiss()
+            }
+
+            // 保存按钮
+            view.findViewById<TextView>(R.id.btnSave).setOnClickListener {
+                onSave(
+                    editField1.text.toString().trim(),
+                    editField2.text.toString().trim(),
+                    editField3.text.toString().trim()
+                )
+            }
+
+            setCanceledOnTouchOutside(true)
+            setupBottomSheetBehavior()
+            show()
+        }
+    }
+
+    /**
      * 显示TTS配置弹窗（APP ID + Token + 音色选择）
      */
     fun showTtsConfigDialog(

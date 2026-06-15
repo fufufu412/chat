@@ -241,12 +241,8 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 其他设置 ====================
-            btnSelectMaxRecursions.setOnClickListener {
-                settingsHelper.showMaxRecursionsDialog()
-            }
-
             btnAgentAdvancedConfig.setOnClickListener {
-                settingsHelper.showAgentAdvancedConfigDialog()
+                settingsHelper.showAgentConfigDialog()
             }
 
             btnTermuxTimeout.setOnClickListener {
