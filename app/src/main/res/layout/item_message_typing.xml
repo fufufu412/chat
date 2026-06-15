@@ -6,24 +6,16 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
 
-    <!-- Avatar Container - Consistent size -->
-    <FrameLayout
-        android:id="@+id/avatarContainer"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
+    <!-- Avatar - Rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/avatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_marginTop="2dp"
-        android:background="@drawable/miku_avatar_modern"
+        android:scaleType="centerCrop"
+        android:src="@drawable/icon"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <ImageView
-            android:id="@+id/avatar"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_gravity="center"
-            android:src="@drawable/icon"
-            android:scaleType="centerCrop" />
-    </FrameLayout>
+        app:layout_constraintTop_toTopOf="parent" />
 
     <!-- Thinking Video - Adjusted spacing -->
     <TextureView
@@ -31,7 +23,7 @@
         android:layout_width="169dp"
         android:layout_height="300dp"
         android:layout_marginStart="8dp"
-        app:layout_constraintStart_toEndOf="@id/avatarContainer"
-        app:layout_constraintTop_toTopOf="@id/avatarContainer" />
+        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintTop_toTopOf="@id/avatar" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

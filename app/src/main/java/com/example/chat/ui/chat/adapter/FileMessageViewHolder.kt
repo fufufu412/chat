@@ -3,7 +3,7 @@ package com.example.chat.ui.chat.adapter
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -28,7 +28,7 @@ class FileMessageViewHolder(
 
         if (!botAvatarPath.isNullOrBlank() && File(botAvatarPath).exists()) {
             binding.imageAvatar.load(File(botAvatarPath)) {
-                transformations(CircleCropTransformation())
+                transformations(RoundedCornersTransformation(8f))
             }
         }
 

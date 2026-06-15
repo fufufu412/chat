@@ -25,25 +25,17 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- User Avatar - Right side -->
-    <FrameLayout
-        android:id="@+id/userAvatarContainer"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
+    <!-- User Avatar - Right side, rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/imageUserAvatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_marginTop="2dp"
-        android:background="@drawable/miku_avatar_modern"
+        android:scaleType="centerCrop"
+        android:src="@drawable/icon"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
-
-        <ImageView
-            android:id="@+id/imageUserAvatar"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_gravity="center"
-            android:scaleType="centerCrop"
-            android:src="@drawable/icon"
-            tools:ignore="ContentDescription" />
-    </FrameLayout>
+        app:layout_constraintTop_toBottomOf="@id/textTime"
+        tools:ignore="ContentDescription" />
 
     <!-- File Card - User Style -->
     <LinearLayout
@@ -55,7 +47,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="16dp"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <!-- File Info -->

@@ -4,7 +4,7 @@ import android.view.View
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageVoiceCallBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -48,7 +48,7 @@ class VoiceCallMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageUserAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.default_avatar)
                     error(R.drawable.default_avatar)
                 }
@@ -98,7 +98,7 @@ class VoiceCallMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageBotAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.ic_bot_avatar)
                     error(R.drawable.ic_bot_avatar)
                 }

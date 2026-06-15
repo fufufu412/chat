@@ -25,27 +25,19 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- User Avatar - Right side -->
-    <FrameLayout
-        android:id="@+id/userAvatarContainer"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
+    <!-- User Avatar - Right side, rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/imageUserAvatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:layout_marginTop="2dp"
-        android:background="@drawable/miku_avatar_modern"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
-
-        <ImageView
-            android:id="@+id/imageUserAvatar"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_gravity="center"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            tools:ignore="ContentDescription"
-            tools:src="@drawable/icon"
-            tools:visibility="visible" />
-    </FrameLayout>
+        app:layout_constraintTop_toBottomOf="@id/textTime"
+        tools:ignore="ContentDescription"
+        tools:src="@drawable/icon"
+        tools:visibility="visible" />
 
     <!-- Quote Preview - above bubble -->
     <LinearLayout
@@ -60,7 +52,7 @@
         android:paddingVertical="6dp"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/messageBubble"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintWidth_max="240dp">
 
         <TextView
@@ -97,7 +89,7 @@
         android:orientation="vertical"
         android:paddingHorizontal="14dp"
         android:paddingVertical="10dp"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintTop_toBottomOf="@id/textTime"
         app:layout_constraintWidth_max="280dp">
 
@@ -127,7 +119,7 @@
         android:paddingHorizontal="8dp"
         android:paddingVertical="4dp"
         android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintTop_toBottomOf="@id/messageBubble">
         <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_image" app:tint="@color/miku_primary" />
         <TextView android:id="@+id/textImageName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:ellipsize="middle" android:singleLine="true" android:textColor="@color/miku_primary" android:textSize="11sp" tools:text="image.jpg" />
@@ -141,7 +133,7 @@
         android:layout_marginTop="6dp"
         android:layout_marginEnd="8dp"
         android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/messageBubble"
         tools:visibility="visible" />
@@ -158,7 +150,7 @@
         android:maxHeight="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
         app:layout_constraintTop_toBottomOf="@id/messageBubble" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

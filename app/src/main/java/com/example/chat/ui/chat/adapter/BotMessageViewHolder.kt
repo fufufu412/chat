@@ -9,7 +9,7 @@ import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
@@ -156,7 +156,7 @@ class BotMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.avatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }

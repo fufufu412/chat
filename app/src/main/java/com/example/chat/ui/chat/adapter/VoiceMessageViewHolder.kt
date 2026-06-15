@@ -5,7 +5,7 @@ import android.view.View
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -113,7 +113,7 @@ class VoiceMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageBotAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }
@@ -126,7 +126,7 @@ class VoiceMessageViewHolder(
         }
 
         // 双击头像显示日志
-        binding.avatarContainer.setOnClickListener {
+        binding.imageBotAvatar.setOnClickListener {
             if (doubleClickDetector.isDoubleClick(message.id)) {
                 // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
                 val logId = message.logMessageId ?: message.id
@@ -287,7 +287,7 @@ class VoiceMessageViewHolder(
         binding.root.setOnClickListener(null)
         binding.voiceContainer.setOnClickListener(null)
         binding.voiceContainer.setOnLongClickListener(null)
-        binding.avatarContainer.setOnClickListener(null)
+        binding.imageBotAvatar.setOnClickListener(null)
         // 清除静态引用，防止已回收的 ViewHolder 被持有
         if (currentTextOverlayHolder === this) {
             currentTextOverlayHolder = null

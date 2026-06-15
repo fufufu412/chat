@@ -7,7 +7,7 @@ import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
@@ -140,7 +140,7 @@ class MCPAppMessageViewHolder(
             val avatarFile = File(botAvatarPath)
             if (avatarFile.exists()) {
                 binding.imageAvatar.load(avatarFile) {
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                 }
             }
         }

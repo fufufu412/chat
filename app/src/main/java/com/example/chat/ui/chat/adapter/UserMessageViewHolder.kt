@@ -9,7 +9,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageUserBinding
@@ -148,7 +148,7 @@ class UserMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageUserAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(coil.transform.CircleCropTransformation())
+                    transformations(coil.transform.RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                 }
                 binding.imageUserAvatar.isVisible = true

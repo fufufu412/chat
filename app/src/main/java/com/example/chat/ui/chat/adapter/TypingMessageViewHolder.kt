@@ -11,7 +11,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.animation.AccelerateDecelerateInterpolator
 import coil.load
-import coil.transform.CircleCropTransformation
+import coil.transform.RoundedCornersTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -120,14 +120,14 @@ class TypingMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.avatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
+                    transformations(RoundedCornersTransformation(8f))
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }
                 return
             }
         }
-        binding.avatar.load(R.drawable.icon) { transformations(CircleCropTransformation()) }
+        binding.avatar.load(R.drawable.icon) { transformations(RoundedCornersTransformation(8f)) }
     }
 
     private fun setupVideo() {
