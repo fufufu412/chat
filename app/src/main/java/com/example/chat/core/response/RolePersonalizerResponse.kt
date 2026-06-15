@@ -144,12 +144,60 @@ class RolePersonalizerResponse @Inject constructor(
                 executeSummarizerTool(toolName, arguments, createdFiles)
             }
         )
-        val content = loopResult.content.trim()
+
+        // 如果输出被截断且没有成功创建文件，使用原始回答
+        if (loopResult.truncated && createdFiles.isEmpty()) {
+            Log.w(TAG, "Summarizer output truncated without successful tool calls, using raw answer")
+            return SummaryResult(text = fallbackAnswer, createdFiles = emptyList())
+        }
+
+        var content = loopResult.content.trim()
+
+        // 清理 content 中可能残留的工具调用格式文本
+        // 当 LLM 没有正确使用 function calling 而是用文本格式输出工具调用时，
+        // 这些文本会被原样显示在消息气泡中
+        if (createdFiles.isEmpty()) {
+            content = stripToolCallArtifacts(content)
+        }
+
         val text = content.ifEmpty {
             Log.w(TAG, "Summarize result is empty, using raw answer")
             fallbackAnswer
         }
         return SummaryResult(text = text, createdFiles = createdFiles.toList())
+    }
+
+    /**
+     * 清理文本中残留的工具调用格式
+     *
+     * 当 LLM 没有正确使用 function calling 而是用文本描述工具调用时，
+     * content 中可能包含类似以下格式的文本：
+     * - "Action: createFile(...)"
+     * - "tool_call: createFile"
+     * - "调用 createFile 工具"
+     * - JSON 格式的工具参数
+     *
+     * 如果这些文本残留且工具实际未执行，需要移除以避免显示在消息气泡中。
+     */
+    private fun stripToolCallArtifacts(text: String): String {
+        var cleaned = text
+
+        // 移除 "Action: xxx" 格式的行（ReAct 格式残留）
+        cleaned = Regex("(?m)^Action:\\s*\\S+.*$").replace(cleaned, "")
+
+        // 移除 "tool_call:" 前缀的行
+        cleaned = Regex("(?m)^tool_call:\\s*.*$").replace(cleaned, "",)
+
+        // 移除 "调用 xxx 工具" 的整行（中文描述工具调用意图）
+        cleaned = Regex("(?m)^.*调用\\s+\\S+\\s*工具.*$").replace(cleaned, "")
+
+        // 移除独立的 JSON 工具参数块（多行 ```json ... ``` 包裹的）
+        cleaned = Regex("```json\\s*\\n[\\s\\S]*?```").replace(cleaned, "")
+
+        // 清理多余空行
+        cleaned = Regex("\n{3,}").replace(cleaned, "\n\n")
+
+        return cleaned.trim()
     }
 
     /**

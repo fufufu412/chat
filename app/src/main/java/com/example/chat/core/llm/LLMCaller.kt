@@ -40,8 +40,8 @@ class LLMCaller @Inject constructor(
         const val DEFAULT_MAX_TOKENS = 5000
         /** 编排器规划用：需要输出 thought + 完整 agent spec */
         const val ORCHESTRATOR_MAX_TOKENS = 8000
-        /** 摘要/压缩等辅助调用 */
-        const val SUMMARIZER_MAX_TOKENS = 800
+        /** 摘要/压缩等辅助调用（含工具调用场景，需足够空间生成完整 tool_calls） */
+        const val SUMMARIZER_MAX_TOKENS = 2000
         /** 剥离 <think>...</think> 标签的正则 */
         private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
     }
@@ -282,10 +282,16 @@ class LLMCaller @Inject constructor(
             // 无工具调用 → 返回文本结果
             val toolCalls = llmResult.toolCalls
             if (toolCalls.isNullOrEmpty()) {
+                // 截断检测：finishReason=length 说明输出被截断，内容可能不完整
+                val truncated = llmResult.finishReason == "length"
+                if (truncated) {
+                    Log.w(TAG, "Tool loop: LLM output truncated (finishReason=length) at round $rounds, content length=${llmResult.content.length}")
+                }
                 return ToolLoopResult(
                     content = llmResult.content,
                     toolCalls = allToolCalls,
-                    totalTokens = totalTokens
+                    totalTokens = totalTokens,
+                    truncated = truncated
                 )
             }
 
@@ -319,14 +325,17 @@ class LLMCaller @Inject constructor(
         return ToolLoopResult(
             content = lastAssistantContent,
             toolCalls = allToolCalls,
-            totalTokens = totalTokens
+            totalTokens = totalTokens,
+            truncated = true  // 超过轮数限制也视为截断
         )
     }
 
     data class ToolLoopResult(
         val content: String,
         val toolCalls: List<ToolCall>,
-        val totalTokens: Int
+        val totalTokens: Int,
+        /** LLM 输出是否被截断（finishReason=length） */
+        val truncated: Boolean = false
     )
 
     /**
