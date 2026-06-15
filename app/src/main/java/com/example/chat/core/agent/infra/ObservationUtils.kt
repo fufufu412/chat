@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.infra
 
+import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import java.text.Normalizer
 
 /**
@@ -13,6 +14,10 @@ import java.text.Normalizer
  * - 工具失败标签：`^\[工具 .*失败\]`
  * - 失败关键词：包含 "失败"（中文常用，不加词边界以避免漏判）
  * - STUCK 关键词：`\bSTUCK\b`（加词边界避免命中 UNSTUCKABLE 等）
+ *
+ * 内部标签（[成功 子agent xxx] 等）的定义由 ToolCallV2Protocol 维护，
+ * 本工具通过 ToolCallV2Protocol.internalLabelsOf() 复用同一份定义，
+ * 保证"生产方"和"消费方"对内部标签的认知一致。
  */
 object ObservationUtils {
 
@@ -31,15 +36,6 @@ object ObservationUtils {
     private val STUCK_REGEX = Regex(
         "\\bSTUCK\\b",
         RegexOption.IGNORE_CASE
-    )
-
-    // 内部标签：用于剥离 observation 文本中不应暴露给用户的方括号标签。
-    // 这些标签由 ToolCallV2Protocol.encodeResponse() / OrchestratorExecutor 等注入，
-    // 例如：[成功 子agent mcp_xxx]、[失败 子agent xxx]、[超时 子agent xxx]、[并行结果] x/y 成功、[注意：子代理步数用尽但仍在推进中]
-    // 使用全局匹配 + 跟随空白符号一并剥离；与 LLM 输出的正常方括号不冲突，因为
-    // 内部标签的方括号内必含中文状态词 / 并行结果 / 注意 等关键字。
-    private val INTERNAL_LABEL_REGEX = Regex(
-        "\\[(?:成功|失败|超时|并行结果|注意)[^\\]]*]\\s*"
     )
 
     // 需要剥离的零宽字符（Unicode 转义，避免源码不可见）
@@ -86,9 +82,12 @@ object ObservationUtils {
      *
      * 用于在把 observation 用作"用户可见回复"时去除内部调试前缀，避免泄漏到对话气泡。
      * 多次出现（并行多 sub-agent）也会全部剥离。
+     *
+     * 标签定义从 ToolCallV2Protocol.internalLabelsOf() 读取，
+     * 保证 strip 规则与 encodeResponse 注入规则一致。
      */
     fun stripInternalLabels(observation: String?): String {
         if (observation.isNullOrEmpty()) return observation ?: ""
-        return INTERNAL_LABEL_REGEX.replace(observation, "").trim()
+        return ToolCallV2Protocol.internalLabelsOf().replace(observation, "").trim()
     }
 }

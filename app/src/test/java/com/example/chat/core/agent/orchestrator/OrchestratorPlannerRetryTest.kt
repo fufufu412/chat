@@ -5,6 +5,7 @@ import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolCallFunction
+import com.example.chat.infra.storage.PreferencesStorage
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -48,11 +49,13 @@ class OrchestratorPlannerRetryTest {
     fun `规划残缺时重试并采用第二次的有效计划`() = runTest {
         val promptBuilder = mockk<OrchestratorPromptBuilder>(relaxed = true)
         val llmCaller = mockk<LLMCaller>()
+        // 跟进 OrchestratorPlanner 构造器新增的 preferencesStorage 参数（历史 commit 引入）
+        val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
         coEvery {
             llmCaller.call(any(), any(), any(), any(), any(), any())
         } returnsMany listOf(stubResult(), validResult())
 
-        val planner = OrchestratorPlanner(promptBuilder, llmCaller)
+        val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage)
         val plan = planner.planBatch(
             input = mockk(relaxed = true),
             config = mockk(relaxed = true),
@@ -74,11 +77,12 @@ class OrchestratorPlannerRetryTest {
     fun `规划连续残缺时降级为非空回复而非空白`() = runTest {
         val promptBuilder = mockk<OrchestratorPromptBuilder>(relaxed = true)
         val llmCaller = mockk<LLMCaller>()
+        val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
         coEvery {
             llmCaller.call(any(), any(), any(), any(), any(), any())
         } returns stubResult()
 
-        val planner = OrchestratorPlanner(promptBuilder, llmCaller)
+        val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage)
         val plan = planner.planBatch(
             input = mockk(relaxed = true),
             config = mockk(relaxed = true),
