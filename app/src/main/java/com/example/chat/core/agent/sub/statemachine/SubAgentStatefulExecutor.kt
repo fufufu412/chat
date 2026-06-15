@@ -638,11 +638,25 @@ class SubAgentStatefulExecutor(
         }
     }
 
-    private fun buildFinalResult(startTime: Long): SubAgentResult {
-        val durationMs = System.currentTimeMillis() - startTime
-        val success = terminationReason == TerminationReason.FINISHED
+    private fun buildFinalResult(startTime: Long): SubAgentResult =
+        buildFinalResult(startTime, terminationReason)
 
-        val termination = classifyTermination()
+    /**
+     * 构建最终结果（允许外部指定终止原因）
+     *
+     * 用于 spawner 外层超时兜底：协程被取消时仍可读取本执行器已累积的
+     * history/allToolCalls/reActSteps/totalTokens，把"已发生但未完成"的状态
+     * 完整地交给编排器走续跑路径（NEEDS_MORE_STEPS），而不是丢弃为 tokens=0。
+     */
+    fun snapshotPartialResult(reason: TerminationReason): SubAgentResult =
+        buildFinalResult(System.currentTimeMillis(), reason)
+
+    private fun buildFinalResult(startTime: Long, reason: TerminationReason?): SubAgentResult {
+        // 保留传入原因（用于超时快照），不修改实例字段以免影响后续逻辑
+        val effectiveReason = reason ?: terminationReason
+        val success = effectiveReason == TerminationReason.FINISHED
+
+        val termination = classifyTermination(effectiveReason)
 
         return SubAgentResult(
             summary = finishAnswer ?: buildPartialSummary(history),
@@ -659,8 +673,19 @@ class SubAgentStatefulExecutor(
     /**
      * 分类终止类型
      */
-    private fun classifyTermination(): SubAgentTermination {
-        return when (terminationReason) {
+    private fun classifyTermination(): SubAgentTermination =
+        classifyTermination(terminationReason)
+
+    /**
+     * 分类终止类型（允许外部指定原因）
+     *
+     * 修复：TIMEOUT 不再一律 STUCK。如果最近 PROGRESS_WINDOW 步内有成功工具调用，
+     * 说明子 agent 仍在推进中，外层超时只是"还没跑完"，应归为 NEEDS_MORE_STEPS
+     * 让编排器走续跑路径（ContinuationManager 缓存 steps，下一轮注入 prompt）。
+     * 真正卡死（无进展）才归为 STUCK。
+     */
+    private fun classifyTermination(reason: TerminationReason?): SubAgentTermination {
+        return when (reason) {
             TerminationReason.FINISHED -> SubAgentTermination.SUCCEEDED
             TerminationReason.MAX_ITERATIONS -> {
                 // 步数耗尽 + 已达最大扩展 → 判断是 NEEDS_MORE 还是 STUCK
@@ -671,7 +696,10 @@ class SubAgentStatefulExecutor(
                 if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
                 else SubAgentTermination.STUCK
             }
-            TerminationReason.TIMEOUT -> SubAgentTermination.STUCK
+            TerminationReason.TIMEOUT -> {
+                if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
+                else SubAgentTermination.STUCK
+            }
             TerminationReason.ERROR, TerminationReason.CANCELLED -> SubAgentTermination.FAILED
             TerminationReason.ESCALATED -> SubAgentTermination.NEEDS_MORE_STEPS
             null -> {

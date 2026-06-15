@@ -138,12 +138,28 @@ class SubAgentSpawner @Inject constructor(
                     enableCheckpoint = enableCheckpoint
                 )
 
-                withTimeoutOrNull(task.timeoutMs) {
+                val runResult = withTimeoutOrNull(task.timeoutMs) {
                     executor.run(parentStepIndex, callback)
-                } ?: SubAgentResult(
-                    summary = "子 agent 执行超时（${task.timeoutMs / 1000}秒）",
-                    success = false
-                )
+                }
+
+                if (runResult != null) {
+                    // 正常完成：run() 已经构建好最终结果
+                    runResult
+                } else {
+                    // 超时触发：协程已被取消，但执行器实例的字段已落定可安全读取
+                    val snapshot = executor.snapshotPartialResult(
+                        com.example.chat.core.agent.sub.statemachine.TerminationReason.TIMEOUT
+                    )
+                    if (snapshot.toolCalls.isEmpty() && snapshot.steps.isEmpty()) {
+                        SubAgentResult(
+                            summary = "子 agent 执行超时（${task.timeoutMs / 1000}秒）",
+                            success = false
+                        )
+                    } else {
+                        Log.w(TAG, "Sub-agent 超时但保留了 ${snapshot.toolCalls.size} 个工具调用、${snapshot.steps.size} 步成果，termination=${snapshot.termination}")
+                        snapshot
+                    }
+                }
             }
         }
 
@@ -210,13 +226,28 @@ class SubAgentSpawner @Inject constructor(
                                     enableCheckpoint = enableCheckpoint
                                 )
 
-                                withTimeoutOrNull(task.timeoutMs) {
+                                val runResult = withTimeoutOrNull(task.timeoutMs) {
                                     executor.run(parentStepIndex, callback)
-                                } ?: SubAgentResult(
-                                    summary = "子 agent #$index 执行超时",
-                                    success = false,
-                                    agentIndex = index
-                                )
+                                }
+
+                                if (runResult != null) {
+                                    runResult
+                                } else {
+                                    // 超时：保留执行器已收集的中间成果供编排器续跑
+                                    val snapshot = executor.snapshotPartialResult(
+                                        com.example.chat.core.agent.sub.statemachine.TerminationReason.TIMEOUT
+                                    )
+                                    if (snapshot.toolCalls.isEmpty() && snapshot.steps.isEmpty()) {
+                                        SubAgentResult(
+                                            summary = "子 agent #$index 执行超时",
+                                            success = false,
+                                            agentIndex = index
+                                        )
+                                    } else {
+                                        Log.w(TAG, "Parallel sub-agent #$index 超时但保留了 ${snapshot.toolCalls.size} 个工具调用、${snapshot.steps.size} 步成果，termination=${snapshot.termination}")
+                                        snapshot
+                                    }
+                                }
                             }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
