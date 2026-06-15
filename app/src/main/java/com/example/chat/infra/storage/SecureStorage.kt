@@ -583,6 +583,16 @@ class PreferencesStorage @Inject constructor(
         }
     }
 
+    // 子 Agent 最大迭代步数（默认 20，范围 5~50）
+    var subAgentMaxSteps: Int
+        get() = prefs.getInt(KEY_SUB_AGENT_MAX_STEPS, 20)
+        set(value) = prefs.edit().putInt(KEY_SUB_AGENT_MAX_STEPS, value).apply()
+
+    // 子 Agent 超时时间（毫秒，默认 180000=3分钟，范围 30000~600000）
+    var subAgentTimeoutMs: Long
+        get() = prefs.getLong(KEY_SUB_AGENT_TIMEOUT_MS, 180_000L)
+        set(value) = prefs.edit().putLong(KEY_SUB_AGENT_TIMEOUT_MS, value).apply()
+
     // 自动发送表情包功能开关
     var autoSendEmojiEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_SEND_EMOJI, false)
@@ -666,6 +676,8 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+        private const val KEY_SUB_AGENT_MAX_STEPS = "sub_agent_max_steps"
+        private const val KEY_SUB_AGENT_TIMEOUT_MS = "sub_agent_timeout_ms"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
         private const val KEY_LOCAL_TOOL_ENABLED = "local_tool_enabled"

@@ -273,6 +273,8 @@ class AgentChatCoordinator @Inject constructor(
         val config = AgentConfig(
             globalMaxSteps = maxSteps,
             terminationPolicy = TerminationPolicy(maxSteps = maxSteps),
+            subAgentMaxSteps = preferencesStorage.subAgentMaxSteps,
+            subAgentTimeoutMs = preferencesStorage.subAgentTimeoutMs,
             enableFastPath = true
         )
 

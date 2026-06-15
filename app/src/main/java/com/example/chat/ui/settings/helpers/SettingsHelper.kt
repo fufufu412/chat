@@ -29,6 +29,7 @@ class SettingsHelper(
     fun loadSettings() {
         updateParamsSummary()
         updateMaxRecursionsDisplay()
+        updateAgentAdvancedConfigDisplay()
         updateTermuxTimeoutDisplay()
         updateAskUserTimeoutDisplay()
         loadMemoryApiUrlSettings()
@@ -167,6 +168,57 @@ class SettingsHelper(
     }
 
     /**
+     * 显示子Agent配置弹窗（迭代次数 + 超时时间），保存前校验合法性
+     */
+    fun showAgentAdvancedConfigDialog() {
+        if (activity.isFinishing || activity.isDestroyed) return
+
+        val currentMaxSteps = preferencesStorage.subAgentMaxSteps
+        val currentTimeoutSec = (preferencesStorage.subAgentTimeoutMs / 1000).toInt()
+
+        ModernDialogHelper.showDualInputDialog(
+            context = activity,
+            title = "子Agent配置",
+            hint1 = "最大迭代次数",
+            hint2 = "超时时间（秒）",
+            value1 = currentMaxSteps.toString(),
+            value2 = currentTimeoutSec.toString(),
+            showHint = true,
+            hintText = "迭代次数范围 5~50，超时范围 30~600秒。值越大Agent执行越久，但也消耗更多Token。"
+        ) { stepsStr, timeoutStr ->
+            // 解析输入
+            val steps = stepsStr.toIntOrNull()
+            val timeoutSec = timeoutStr.toIntOrNull()
+
+            // 校验：迭代次数
+            if (steps == null) {
+                showToast("迭代次数必须是数字")
+                return@showDualInputDialog
+            }
+            if (steps !in 5..50) {
+                showToast("迭代次数需在 5~50 范围内")
+                return@showDualInputDialog
+            }
+
+            // 校验：超时时间
+            if (timeoutSec == null) {
+                showToast("超时时间必须是数字")
+                return@showDualInputDialog
+            }
+            if (timeoutSec !in 30..600) {
+                showToast("超时时间需在 30~600秒 范围内")
+                return@showDualInputDialog
+            }
+
+            // 保存
+            preferencesStorage.subAgentMaxSteps = steps
+            preferencesStorage.subAgentTimeoutMs = timeoutSec * 1000L
+            updateAgentAdvancedConfigDisplay()
+            showToast("子Agent配置已保存")
+        }
+    }
+
+    /**
      * 显示 Memory API URL 配置弹窗
      */
     fun showMemoryApiUrlDialog() {
@@ -264,6 +316,12 @@ class SettingsHelper(
             else -> "有点难的东东（15次）"
         }
         binding.textCurrentMaxRecursions.text = displayText
+    }
+
+    private fun updateAgentAdvancedConfigDisplay() {
+        val steps = preferencesStorage.subAgentMaxSteps
+        val timeoutSec = preferencesStorage.subAgentTimeoutMs / 1000
+        binding.textAgentAdvancedConfig.text = "迭代$steps / 超时${timeoutSec}秒"
     }
 
     /**

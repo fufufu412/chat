@@ -245,6 +245,10 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showMaxRecursionsDialog()
             }
 
+            btnAgentAdvancedConfig.setOnClickListener {
+                settingsHelper.showAgentAdvancedConfigDialog()
+            }
+
             btnTermuxTimeout.setOnClickListener {
                 settingsHelper.showTermuxTimeoutDialog()
             }
