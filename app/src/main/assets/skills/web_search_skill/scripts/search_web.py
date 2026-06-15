@@ -1,58 +1,59 @@
 #!/usr/bin/env python3
 """
 网络搜索脚本（基于 Bing）
-最小依赖：httpx + beautifulsoup4 + lxml
+依赖：curl（Termux 自带） + beautifulsoup4（纯 Python，pip install 即可）
 """
 import argparse
-import asyncio
-import html
 import json
 import re
+import subprocess
 import sys
-import io
+import urllib.parse
 
-# Fix Windows encoding
-if sys.platform == "win32":
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
-
-try:
-    import httpx
-    from bs4 import BeautifulSoup
-except ImportError:
-    print("错误: 请安装依赖 pip install httpx beautifulsoup4 lxml", file=sys.stderr)
-    sys.exit(1)
-
-BASE_URL = "https://cn.bing.com"
-SEARCH_URL = BASE_URL + "/search?q={query}&count={limit}"
+BASE_URL = "https://www.bing.com"
 UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 TIMEOUT = 15
 MAX_CONTENT = 1000
 
+# 检查依赖
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    print("错误: 缺少依赖 beautifulsoup4，请先安装: pip install beautifulsoup4", file=sys.stderr)
+    sys.exit(1)
 
-async def http_get(url: str) -> str:
-    """异步 HTTP GET"""
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-        resp = await client.get(url, headers={"User-Agent": UA})
-        resp.raise_for_status()
-        return resp.text
 
-
-async def search_bing(query: str, limit: int) -> list:
-    """Bing 搜索"""
-    encoded = query.replace(" ", "+")
-    html_text = await http_get(SEARCH_URL.format(query=encoded, limit=limit))
-    return parse_search_html(html_text, limit)
+def curl_get(url: str) -> str:
+    """通过 curl 获取页面"""
+    result = subprocess.run(
+        [
+            "curl", "-sS", "-m", str(TIMEOUT), "-L",
+            "-H", f"User-Agent: {UA}",
+            "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "-H", "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8",
+            "-b", "MUID=0",  # 避免 Bing 反爬弹验证码
+            "-w", "\n%{http_code}",
+            url,
+        ],
+        capture_output=True, text=True, timeout=TIMEOUT + 5,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"curl 失败 (exit={result.returncode}): {result.stderr.strip()}")
+    body, _, status_line = result.stdout.rpartition("\n")
+    status = status_line.strip()
+    if status != "200":
+        raise RuntimeError(f"HTTP {status}: {body[:200]}")
+    return body
 
 
 def parse_search_html(html_text: str, limit: int) -> list:
-    """解析搜索结果"""
-    soup = BeautifulSoup(html_text, "lxml")
+    """解析 Bing 搜索结果"""
+    soup = BeautifulSoup(html_text, "html.parser")
     results = []
     seen_urls = set()
 
-    for item in soup.select(".b_algo")[:limit]:
+    for item in soup.find_all(class_="b_algo")[:limit]:
         title_el = item.select_one("h2 a")
         if not title_el:
             continue
@@ -77,14 +78,14 @@ def parse_search_html(html_text: str, limit: int) -> list:
     return results
 
 
-async def fetch_content(url: str) -> str:
+def fetch_content(url: str) -> str:
     """获取页面正文"""
     try:
-        html_text = await http_get(url)
-    except:
+        html_text = curl_get(url)
+    except Exception:
         return ""
 
-    soup = BeautifulSoup(html_text, "lxml")
+    soup = BeautifulSoup(html_text, "html.parser")
 
     # 移除无关元素
     for tag in soup(["script", "style", "nav", "header", "footer", "aside", "iframe"]):
@@ -103,13 +104,32 @@ async def fetch_content(url: str) -> str:
     return content[:MAX_CONTENT] if len(content) > MAX_CONTENT else content
 
 
-async def search_with_content(query: str, limit: int, fetch_content: bool) -> list:
-    """搜索并可选获取内容"""
-    results = await search_bing(query, limit)
+def normalize_query(query: str) -> str:
+    """去除中文字符之间的空格，保留英文单词间的空格。
 
-    if fetch_content:
+    中文空格会干扰 Bing 搜索，如"中国 地理 知识"应变为"中国地理知识"，
+    而"Multi-Agent architecture"中英文间的空格需要保留。
+    """
+    CJK = r'一-鿿'
+    # 仅去除：中文 → 空格 → 中文 的情况
+    result = re.sub(f'(?<=[{CJK}])\\s+(?=[{CJK}])', '', query)
+    return result
+
+
+def search_with_content(query: str, limit: int, need_content: bool) -> list:
+    """搜索并可选获取内容"""
+    # 去除中文间空格，避免 Bing 拆词
+    normalized = normalize_query(query)
+    # Bing 期望空格用 + 连接
+    encoded = urllib.parse.quote(normalized, safe="")
+    encoded = encoded.replace("%20", "+")
+    url = f"{BASE_URL}/search?q={encoded}&count={limit}&setlang=zh-Hans&cc=CN"
+    html_text = curl_get(url)
+    results = parse_search_html(html_text, limit)
+
+    if need_content:
         for r in results:
-            r["content"] = await fetch_content(r["url"])
+            r["content"] = fetch_content(r["url"])
 
     return results
 
@@ -137,11 +157,10 @@ def format_text(query: str, results: list, show_content: bool) -> str:
     return "\n".join(lines)
 
 
-async def main_async():
+def main():
     parser = argparse.ArgumentParser(description="网络搜索（Bing）")
     parser.add_argument("query", help="搜索关键词")
     parser.add_argument("--limit", "-l", type=int, default=5, help="返回数量（默认 5）")
-    parser.add_argument("--json", action="store_true", help="JSON 格式输出")
     parser.add_argument("--content", "-c", action="store_true", help="获取页面正文")
     args = parser.parse_args()
 
@@ -151,26 +170,12 @@ async def main_async():
         sys.exit(1)
 
     try:
-        results = await search_with_content(query, max(1, args.limit), args.content)
+        results = search_with_content(query, max(1, args.limit), args.content)
     except Exception as e:
-        msg = f"搜索失败: {e}"
-        if args.json:
-            print(json.dumps({"error": msg, "query": query}, ensure_ascii=False))
-        else:
-            print(msg)
+        print(f"搜索失败: {e}")
         sys.exit(1)
 
-    if args.json:
-        print(json.dumps(
-            {"query": query, "results": results},
-            ensure_ascii=False, indent=2,
-        ))
-    else:
-        print(format_text(query, results, args.content))
-
-
-def main():
-    asyncio.run(main_async())
+    print(format_text(query, results, args.content))
 
 
 if __name__ == "__main__":

@@ -53,6 +53,6 @@ object TermuxConstants {
         "grep", "find", "wc", "sort", "uniq", "cut", "awk", "sed",
         "echo", "pwd", "whoami", "date", "env", "which", "file",
         "du", "df", "tar ", "zip ", "unzip ", "curl", "wget",
-        "pip", "pip3", "node", "npm"
+        "pip", "pip3", "pkg", "apt", "node", "npm"
     )
 }

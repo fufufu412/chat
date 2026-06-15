@@ -101,6 +101,7 @@ class TermuxTool(
         // 1. 定位源脚本
         val srcDir = File(context.filesDir, "$SKILLS_DIR_NAME/$skillId/scripts")
         if (!srcDir.exists()) {
+            Log.d(TAG, "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}")
             return "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}"
         }
 
@@ -108,9 +109,11 @@ class TermuxTool(
         val srcFile = File(srcDir, cleanScript)
 
         if (!srcFile.canonicalPath.startsWith(srcDir.canonicalPath)) {
+            Log.d(TAG, "错误: 脚本路径不合法（路径遍历检测）")
             return "错误: 脚本路径不合法（路径遍历检测）"
         }
         if (!srcFile.exists()) {
+            Log.d(TAG, "错误: 脚本不存在 - ${srcFile.absolutePath}")
             return "错误: 脚本不存在 - ${srcFile.absolutePath}"
         }
 
