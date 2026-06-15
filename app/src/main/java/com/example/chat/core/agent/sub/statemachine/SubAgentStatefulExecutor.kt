@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
+import com.example.chat.core.agent.sub.SubAgentExecutionUtils.BudgetExtension
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
@@ -77,10 +78,6 @@ class SubAgentStatefulExecutor(
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
-        /** 每次扩展的步数 */
-        private const val EXTENSION_STEPS = 3
-        /** 最大扩展次数 */
-        private const val MAX_EXTENSIONS = 2
     }
 
     // 状态机组件
@@ -569,13 +566,13 @@ class SubAgentStatefulExecutor(
         if (reason != TerminationReason.MAX_ITERATIONS) return reason
 
         // 检查是否还能扩展
-        if (extensionCount >= MAX_EXTENSIONS) return reason
+        if (extensionCount >= BudgetExtension.MAX_EXTENSIONS) return reason
 
         // 检查最近步骤是否有进展
         if (hasRecentProgress()) {
             extensionCount++
-            extendBudget(EXTENSION_STEPS)
-            Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
+            extendBudget(BudgetExtension.EXTENSION_STEPS)
+            Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 (检测到进展)")
             return null  // 不终止，继续执行
         }
 

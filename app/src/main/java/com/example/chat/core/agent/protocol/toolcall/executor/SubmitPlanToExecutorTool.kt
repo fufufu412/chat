@@ -37,7 +37,6 @@ class SubmitPlanToExecutorTool(
             enum("action_type", listOf("spawn_agent", "spawn_parallel", "finish", "ask_user"), "Executor 下一步动作类型。ask_user 只能用于没有可用能力能安全补全缺失信息的情况。", required = true)
             string("skill_id", skillIdDesc)
             string("prompt", "给目标能力的最小自包含任务说明，必须在该能力边界内")
-            integer("max_steps", "子 Agent 最大步数", default = 10)
             array("agents", "并行或 DAG 任务列表，仅 action_type=spawn_parallel 时使用；不要过度分配") {
                 agentItem(skillIdDesc)
             }

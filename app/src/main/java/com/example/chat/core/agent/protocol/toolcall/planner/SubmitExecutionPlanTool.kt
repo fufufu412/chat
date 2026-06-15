@@ -50,7 +50,6 @@ class SubmitExecutionPlanTool(
                 string("description", "该步骤的目的和说明", required = true)
                 string("skill_id", skillIdDesc)
                 string("prompt", "给目标能力的任务说明")
-                integer("max_steps", "子 Agent 最大步数", default = 10)
                 array("agents", "并行任务列表，仅 action_type=spawn_parallel 时使用") {
                     agentItem(skillIdDesc)
                 }
@@ -105,14 +104,12 @@ class SubmitExecutionPlanTool(
                 val action = when (actionFields) {
                     is AgentActionFields.SpawnAgent -> AgentAction.SpawnAgent(
                         prompt = actionFields.prompt,
-                        maxSteps = actionFields.maxSteps,
                         skillId = actionFields.skillId
                     )
                     is AgentActionFields.SpawnParallel -> {
                         val agents = actionFields.agents.map { item ->
                             AgentAction.SpawnAgent(
                                 prompt = item.prompt,
-                                maxSteps = item.maxSteps,
                                 skillId = item.skillId,
                                 agentId = item.id,
                                 dependsOn = item.dependsOn

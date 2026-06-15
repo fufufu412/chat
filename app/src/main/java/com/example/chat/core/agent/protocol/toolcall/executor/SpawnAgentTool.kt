@@ -30,7 +30,6 @@ class SpawnAgentTool(
         return ToolSchema.tool(name, "委派单个子代理执行任务。子代理将根据指定的技能独立完成任务并返回结果。") {
             string("skill_id", skillIdDesc, required = true)
             string("prompt", "给子代理的详细任务描述，应包含足够的上下文信息", required = true)
-            integer("max_steps", "子代理最大执行步数。简单查询=5, 中等操作=10, 设备自动化=20", default = 10)
         }
     }
 

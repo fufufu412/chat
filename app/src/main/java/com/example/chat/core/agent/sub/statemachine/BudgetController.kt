@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 
 /**
@@ -54,7 +55,7 @@ class BudgetController(
         const val DEFAULT_TIMEOUT_MS = 60_000L  // 60 秒
 
         /** 默认最大迭代次数 */
-        const val DEFAULT_MAX_ITERATIONS = 10
+        const val DEFAULT_MAX_ITERATIONS = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS
 
         /** 默认预警阈值 */
         const val DEFAULT_WARNING_THRESHOLD = 80

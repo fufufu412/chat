@@ -1,11 +1,11 @@
 package com.example.chat.core.agent.model.config
 
 data class AgentConfig(
-    val globalMaxSteps: Int = 25,
+    val globalMaxSteps: Int = DEFAULT_GLOBAL_MAX_STEPS,
     val thoughtTimeoutMs: Long = 15_000,
     val enableFastPath: Boolean = true,
     val fastPathConfidenceThreshold: Float = 0.8f,
-    val subAgentMaxSteps: Int = 20,
+    val subAgentMaxSteps: Int = DEFAULT_SUB_AGENT_MAX_STEPS,
     val subAgentTimeoutMs: Long = 180_000,
     val terminationPolicy: TerminationPolicy = TerminationPolicy(),
     /** 上下文压缩的字符预算，超过时触发更高级别压缩 */
@@ -18,4 +18,11 @@ data class AgentConfig(
     val dagMaxConcurrency: Int = 5,
     /** 是否启用数据流 DAG 执行器（true=DataflowDAGExecutor, false=旧版 DAGExecutor） */
     val enableDataflowDAG: Boolean = true
-)
+) {
+    companion object {
+        /** 编排器全局最大步数默认值 */
+        const val DEFAULT_GLOBAL_MAX_STEPS = 25
+        /** 子 Agent 最大步数默认值 */
+        const val DEFAULT_SUB_AGENT_MAX_STEPS = 20
+    }
+}

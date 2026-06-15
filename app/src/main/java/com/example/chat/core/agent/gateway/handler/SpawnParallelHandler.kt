@@ -41,7 +41,7 @@ class SpawnParallelHandler(
     suspend fun handle(
         action: RequestAction.SpawnParallel,
         sessionId: String,
-        maxStepsPerAgent: Int = 10,
+        maxStepsPerAgent: Int = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS,
         timeoutMs: Long = 180_000,
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,

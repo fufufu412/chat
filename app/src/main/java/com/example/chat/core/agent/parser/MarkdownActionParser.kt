@@ -12,7 +12,7 @@ object MarkdownActionParser {
 
     /** 已知的 Action 段 key 白名单（v2 全量字段集） */
     private val KNOWN_KEYS = setOf(
-        "type", "prompt", "max_steps",
+        "type", "prompt",
         "tool", "args", "answer",
         "skill_id", "confidence",
         "id", "depends_on",

@@ -45,6 +45,5 @@ fun ToolSchema.SchemaBuilder.agentItem(skillIdDesc: String = "子代理使用的
     string("id", "节点 ID，用于其他节点声明依赖（可选）")
     string("skill_id", skillIdDesc, required = true)
     string("prompt", "给子代理的任务描述", required = true)
-    integer("max_steps", "最大执行步数。简单查询=5, 中等操作=10, 设备自动化=20", default = 10)
     array("depends_on", "依赖的前置节点 ID 列表，前置节点完成后结果注入到本节点 prompt", itemsType = "string")
 }

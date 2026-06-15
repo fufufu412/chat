@@ -3,6 +3,7 @@ package com.example.chat.core.agent.sub
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.sub.SubAgentExecutionUtils.BudgetExtension
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
@@ -64,10 +65,6 @@ class SubAgent(
             "app_manage",
             "image_generate"
         )
-        /** 每次扩展的步数 */
-        private const val EXTENSION_STEPS = 3
-        /** 最大扩展次数 */
-        private const val MAX_EXTENSIONS = 2
     }
 
     /** 元工具注册表 */
@@ -362,10 +359,10 @@ class SubAgent(
 
             // 检查是否达到迭代上限，尝试扩展
             if (iteration >= effectiveMaxIterations && !finished) {
-                if (extensionCount < MAX_EXTENSIONS && hasRecentProgress(reActSteps)) {
+                if (extensionCount < BudgetExtension.MAX_EXTENSIONS && hasRecentProgress(reActSteps)) {
                     extensionCount++
-                    effectiveMaxIterations += EXTENSION_STEPS
-                    Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
+                    effectiveMaxIterations += BudgetExtension.EXTENSION_STEPS
+                    Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 (检测到进展)")
                 }
             }
         }

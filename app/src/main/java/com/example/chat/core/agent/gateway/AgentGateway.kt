@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.gateway
 
+import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.gateway.handler.HandlerResult
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
@@ -60,7 +61,7 @@ class AgentGateway(
     suspend fun process(
         llmOutput: String,
         sessionId: String,
-        maxStepsPerAgent: Int = 10,
+        maxStepsPerAgent: Int = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS,
         timeoutMs: Long = 180_000,
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
@@ -124,7 +125,7 @@ class AgentGateway(
     suspend fun processRequest(
         request: AgentRequest,
         sessionId: String,
-        maxStepsPerAgent: Int = 10,
+        maxStepsPerAgent: Int = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS,
         timeoutMs: Long = 180_000,
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,

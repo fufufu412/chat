@@ -3,6 +3,7 @@ package com.example.chat.core.chat
 import android.util.Log
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.model.AgentOutput
@@ -266,8 +267,12 @@ class AgentChatCoordinator @Inject constructor(
         )
 
         // 每次调用时实时构建 config，确保读到最新设置值
+        // globalMaxSteps 和 terminationPolicy.maxSteps 必须同步：
+        // 前者注入 prompt 告知 LLM 最多规划几步，后者是主循环的硬性上限
+        val maxSteps = preferencesStorage.getMaxRecursions()
         val config = AgentConfig(
-            globalMaxSteps = preferencesStorage.getMaxRecursions(),
+            globalMaxSteps = maxSteps,
+            terminationPolicy = TerminationPolicy(maxSteps = maxSteps),
             enableFastPath = true
         )
 

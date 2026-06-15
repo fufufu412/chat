@@ -1,8 +1,10 @@
 package com.example.chat.core.agent.model.subagent
 
+import com.example.chat.core.agent.model.config.AgentConfig
+
 data class SubAgentTask(
     val prompt: String,
-    val maxSteps: Int = 10,
+    val maxSteps: Int = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS,
     val timeoutMs: Long = 180_000,
     /** 指定使用的 skill ID，子代理将只加载该 skill 及其声明的工具 */
     val skillId: String? = null,

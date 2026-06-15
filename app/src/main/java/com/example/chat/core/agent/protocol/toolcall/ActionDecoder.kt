@@ -25,8 +25,7 @@ object ActionDecoder {
     /** 解码 spawn_agent 参数为 RequestAction.SpawnAgent */
     fun decodeSpawnAgent(json: JsonObject): RequestAction.SpawnAgent = RequestAction.SpawnAgent(
         skillId = json.getString("skill_id"),
-        prompt = json.getString("prompt"),
-        maxSteps = json.getInt("max_steps", 10)
+        prompt = json.getString("prompt")
     )
 
     /** 解码 spawn_parallel 参数为 RequestAction.SpawnParallel */
@@ -39,7 +38,6 @@ object ActionDecoder {
                 id = agentObj.getStringOrNull("id"),
                 skillId = agentObj.getString("skill_id"),
                 prompt = agentObj.getString("prompt"),
-                maxSteps = agentObj.getInt("max_steps", 10),
                 dependsOn = agentObj.getStringListOrEmpty("depends_on")
             )
         }
@@ -101,7 +99,6 @@ object ActionDecoder {
         return when (actionType) {
             "spawn_agent" -> AgentActionFields.SpawnAgent(
                 prompt = stepObj.getString("prompt"),
-                maxSteps = stepObj.getInt("max_steps", 10),
                 skillId = stepObj.getStringOrNull("skill_id")
             )
             "spawn_parallel" -> {
@@ -113,7 +110,6 @@ object ActionDecoder {
                         id = agentObj.getStringOrNull("id"),
                         skillId = agentObj.getStringOrNull("skill_id"),
                         prompt = agentObj.getString("prompt"),
-                        maxSteps = agentObj.getInt("max_steps", 10),
                         dependsOn = agentObj.getStringListOrEmpty("depends_on")
                     )
                 }
@@ -140,7 +136,6 @@ object ActionDecoder {
     sealed class AgentActionFields {
         data class SpawnAgent(
             val prompt: String,
-            val maxSteps: Int,
             val skillId: String?
         ) : AgentActionFields()
 
@@ -162,7 +157,6 @@ object ActionDecoder {
             val id: String?,
             val skillId: String?,
             val prompt: String,
-            val maxSteps: Int,
             val dependsOn: List<String>
         )
     }

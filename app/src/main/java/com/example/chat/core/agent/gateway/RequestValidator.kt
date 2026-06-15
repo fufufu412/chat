@@ -24,14 +24,12 @@ class RequestValidator {
             is RequestAction.SpawnAgent -> {
                 if (action.skillId.isBlank()) errors += "skill_id 不能为空"
                 if (action.prompt.isBlank()) errors += "prompt 不能为空"
-                if (action.maxSteps !in 1..50) errors += "max_steps 应在 [1,50] 范围内，当前值: ${action.maxSteps}"
             }
             is RequestAction.SpawnParallel -> {
                 if (action.agents.isEmpty()) errors += "agents 列表不能为空"
                 action.agents.forEachIndexed { index, agent ->
                     if (agent.skillId.isBlank()) errors += "agents[$index].skill_id 不能为空"
                     if (agent.prompt.isBlank()) errors += "agents[$index].prompt 不能为空"
-                    if (agent.maxSteps !in 1..50) errors += "agents[$index].max_steps 应在 [1,50] 范围内"
                 }
                 validateDAG(action.agents, errors)
             }

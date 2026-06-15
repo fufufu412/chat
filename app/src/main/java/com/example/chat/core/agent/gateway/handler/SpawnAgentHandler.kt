@@ -41,10 +41,13 @@ class SpawnAgentHandler(
             "device_control_vision"
         )
 
+        /** 设备操控类 skill 的最低步数保障 */
+        private const val DEVICE_CONTROL_MIN_STEPS = 20
+
         /** 根据 skillId 确定合适的 maxSteps（设备操控需要更多步数） */
         fun resolveMaxSteps(skillId: String?, defaultMax: Int): Int {
             return when (skillId) {
-                in DEVICE_CONTROL_SKILL_IDS -> 20.coerceAtMost(defaultMax.coerceAtLeast(20))
+                in DEVICE_CONTROL_SKILL_IDS -> defaultMax.coerceAtLeast(DEVICE_CONTROL_MIN_STEPS)
                 else -> defaultMax
             }
         }
@@ -64,7 +67,7 @@ class SpawnAgentHandler(
     suspend fun handle(
         action: RequestAction.SpawnAgent,
         sessionId: String,
-        maxSteps: Int = 10,
+        maxSteps: Int = AgentConfig.DEFAULT_SUB_AGENT_MAX_STEPS,
         timeoutMs: Long = 180_000,
         parentStepIndex: Int = 0,
         callback: AgentCallback? = null,
