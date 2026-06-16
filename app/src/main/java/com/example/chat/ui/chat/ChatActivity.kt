@@ -1128,17 +1128,13 @@ class ChatActivity : AppCompatActivity() {
         val typingJustEnded = wasTyping && !state.isTyping
         wasTyping = state.isTyping
 
-        Log.d("ChatDebug", "updateUI: isTyping=${state.isTyping}, wasTyping_before=$typingJustEnded, msgCount=${state.messages.size}, hasTypingInDisplay=${displayMessages.any { it.sender == Sender.TYPING }}, itemCount=${adapter.itemCount}")
-
         if (typingJustEnded) {
             // 保存当前 itemAnimator，临时使用 moveOnlyItemAnimator 让位置变化平滑过渡
             val itemAnimator = binding.recyclerMessages.itemAnimator
             binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
             adapter.fadeOutTyping(binding.recyclerMessages) {
-                Log.d("ChatDebug", "fadeOutTyping onEnd: submitting list, size=${displayMessages.size}, hasTyping=${displayMessages.any { it.sender == Sender.TYPING }}")
                 // fadeOut 完成，提交不包含 typing 的最新列表
                 submitDisplayMessages(displayMessages, state)
-                Log.d("ChatDebug", "fadeOutTyping onEnd: submitted, itemCount=${adapter.itemCount}")
                 // 移动动画（220ms）完成后恢复 itemAnimator
                 binding.recyclerMessages.postDelayed({
                     binding.recyclerMessages.itemAnimator = itemAnimator

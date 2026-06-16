@@ -154,31 +154,28 @@ class TypingMessageViewHolder(
     }
 
     fun fadeOut(onEnd: () -> Unit) {
-        android.util.Log.d("ChatDebug", "fadeOut: starting, root attached=${binding.root.isAttachedToWindow}, alpha=${binding.root.alpha}")
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
         // 先淡出视频，再淡出整个 item
-        // 在原位淡出消失，不需要收缩高度（itemAnimator 为 null，submitList 移除时不会有系统动画跳变）
+        // 用 Handler.postDelayed 兜底调用 onEnd，不依赖 ViewPropertyAnimator.withEndAction
+        // （ViewPropertyAnimator 在 RecyclerView item view 上不可靠，item 布局变化时
+        //  withEndAction 不会触发，导致 typing 永远常驻）
         binding.thinkingVideo.animate()
             .alpha(0f)
             .setDuration(200)
-            .withEndAction {
-                releasePlayer()
-            }
             .start()
         binding.root.animate()
             .alpha(0f)
             .setDuration(300)
-            .withEndAction {
-                android.util.Log.d("ChatDebug", "fadeOut: alpha animation completed, calling onEnd")
-                onEnd()
-            }
             .start()
+        handler.postDelayed({
+            releasePlayer()
+            onEnd()
+        }, 300L)
     }
 
     fun unbind() {
-        android.util.Log.d("ChatDebug", "unbind: called, root attached=${binding.root.isAttachedToWindow}, alpha=${binding.root.alpha}")
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
