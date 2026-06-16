@@ -22,7 +22,7 @@ fun ToolSchema.SchemaBuilder.orchestratorFinishParams() {
  * 子代理 finish 工具的参数（仅 answer）
  */
 fun ToolSchema.SchemaBuilder.subAgentFinishParams() {
-    string("answer", "任务执行结果的完整描述", required = true)
+    string("answer", "任务的完整结果，包含所有关键数据和结论。直接在此写出结果，不要创建额外文件来保存结果。", required = true)
 }
 
 /**
