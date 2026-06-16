@@ -366,11 +366,15 @@ class AgentChatCoordinator @Inject constructor(
         // 先生成 botMessageId，确保日志和 UI 消息使用同一个 ID
         val botMessageId = UUID.randomUUID().toString()
 
-        val agentOutput = orchestratorAgent.run(
-            input = agentInput,
-            config = config,
-            toolExecutionCallback = wrappedCallback,
-            messageId = botMessageId,
+        // P0-3: 编排器层整体超时（默认 10 分钟）。超时走 fallback 兜底，避免 UI 无限转。
+        // 注意：必须在 coroutineScope 内以确保 cancellation 传播给 OrchestratorAgent 启动的所有子协程。
+        val orchestratorTimeoutMs = config.orchestratorTimeoutMs
+        val agentOutput = kotlinx.coroutines.withTimeoutOrNull(orchestratorTimeoutMs) {
+            orchestratorAgent.run(
+                input = agentInput,
+                config = config,
+                toolExecutionCallback = wrappedCallback,
+                messageId = botMessageId,
             agentCallback = object : com.example.chat.core.agent.model.AgentCallback {
                 override fun onThought(stepIndex: Int, thought: String) = Unit
                 override fun onActionStart(stepIndex: Int, action: com.example.chat.core.agent.model.action.AgentAction) = Unit
@@ -394,6 +398,20 @@ class AgentChatCoordinator @Inject constructor(
                 }
             }
         )
+        } ?: run {
+            // P0-3: 超时兜底——构造一个明确标记 TIMEOUT 的 AgentOutput，让下游润色器走得体文案
+            Log.w("AgentChatCoordinator", "orchestrator timeout after ${orchestratorTimeoutMs}ms, falling back")
+            com.example.chat.core.agent.model.AgentOutput(
+                finalAnswer = "任务执行时间过长（超过 ${orchestratorTimeoutMs / 1000} 秒），已自动终止。请尝试缩小任务范围或分步执行。",
+                toolCalls = emptyList(),
+                steps = emptyList(),
+                totalTokensUsed = 0,
+                plannerTokensUsed = 0,
+                executorTokensUsed = 0,
+                contextPromptTokens = 0,
+                startedAt = startTime
+            )
+        }
 
         val processingTimeMs = System.currentTimeMillis() - startTime
 

@@ -190,7 +190,7 @@ class OrchestratorAgent @Inject constructor(
             // Phase 1: 批量规划 — 一次生成完整计划
             Log.i(FLOW_TAG, "══════ PLANNER START ══════")
             notifier.onPlanningStart(input.sessionId, toolExecutionCallback)
-            val compressedContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
+            val compressedContext = contextCompressor.compressByToken(ctx.scratchpad, config.contextTokenBudget)
             var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
             plannerTokens += plan.tokensUsed
             maxPlannerPromptTokens = maxOf(maxPlannerPromptTokens, plan.promptTokens)
@@ -519,7 +519,7 @@ class OrchestratorAgent @Inject constructor(
                         appendLine()
                         appendLine("**要求**：请根据用户的建议调整执行策略。")
                     }
-                    val replanContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
+                    val replanContext = contextCompressor.compressByToken(ctx.scratchpad, config.contextTokenBudget)
                     val replanInput = input.copy(userMessage = input.userMessage + "\n\n" + userFeedbackContext)
                     val newPlan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
                     val newTiers = StepDAGScheduler.schedule(newPlan.steps)
@@ -569,7 +569,7 @@ class OrchestratorAgent @Inject constructor(
                 firstFailedExecution,
                 plan.steps.getOrNull(failedStepIndex.coerceAtLeast(0))
             )
-            val replanContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
+            val replanContext = contextCompressor.compressByToken(ctx.scratchpad, config.contextTokenBudget)
             val replanInput = input.copy(
                 userMessage = buildReplanPrompt(
                     originalMessage = input.userMessage,

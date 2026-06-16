@@ -82,7 +82,9 @@ class FloatingAIPanelManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage,
-    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
+    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory,
+    /** P0-4: 错误展示器 */
+    private val errorPresenter: com.example.chat.core.error.ErrorPresenter
 ) {
     companion object {
         private const val TAG = "FloatingAIPanel"
@@ -482,7 +484,7 @@ class FloatingAIPanelManager @Inject constructor(
     private fun handleError(error: Throwable) {
         Log.e(TAG, "消息处理失败", error)
         _uiState.update {
-            it.copy(isLoading = false, aiStatus = AiStatus.IDLE, error = error.message)
+            it.copy(isLoading = false, aiStatus = AiStatus.IDLE, error = errorPresenter.present(error).userMessage)
         }
         updateTimelineUI()
     }

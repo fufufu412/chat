@@ -76,8 +76,16 @@ class SubAgentStatefulExecutor(
     private val enableCheckpoint: Boolean = true,
     /** Token 预算百分比警告阈值 */
     private val budgetWarningThreshold: Int = 80,
-    /** 单步 LLM 重试执行器（默认 maxAttempts=1 即失败后不重试，仅包装错误） */
-    private val retryExecutor: RetryExecutor = RetryExecutor(ErrorClassifier(), ExponentialBackoff(maxAttempts = 1))
+    /**
+     * 单步 LLM 重试执行器
+     *
+     * P1-网络-1: 默认 maxAttempts=3，让 TRANSIENT 错误（网络抖动、5xx、超时、RateLimit）自动重试。
+     * 仅 PERMANENT 错误（Auth、ContextLengthExceeded）一次性失败。
+     *
+     * 失败历史：之前 maxAttempts=1，等价于不重试，导致 60% 的小问题会冒泡到子代理层
+     * 进而杀死整轮执行（已通过 partial-failure-recovery 部分缓解，但根因是这里）。
+     */
+    private val retryExecutor: RetryExecutor = RetryExecutor(ErrorClassifier(), ExponentialBackoff(maxAttempts = 3))
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"

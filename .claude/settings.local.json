@@ -45,7 +45,10 @@
       "Bash(curl -s \"https://api.github.com/repos/farion1231/cc-switch/git/trees/main?recursive=1\")",
       "Bash(python -c ' *)",
       "Bash(git add *)",
-      "mcp__sequential-thinking__sequentialthinking"
+      "mcp__sequential-thinking__sequentialthinking",
+      "Bash(./gradlew compileDebugKotlin --no-daemon)",
+      "Bash(git checkout *)",
+      "Bash(git commit *)"
     ]
   },
   "enabledMcpjsonServers": [

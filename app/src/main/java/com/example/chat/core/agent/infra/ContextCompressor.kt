@@ -2,6 +2,7 @@ package com.example.chat.core.agent.infra
 
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.llm.ContextWindowGuard
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +28,10 @@ data class CompressedContext(
  *
  * 解决旧版本的 bug：之前 compress() 返回扁平 List，被 PromptBuilder.takeLast(3) 丢弃摘要。
  * 现在输出结构化的 CompressedContext，PromptBuilder 直接渲染三个层级。
+ *
+ * v3 (P0-2) 改造：
+ * - 保留 [compress] 方法兼容老调用方（基于字符）
+ * - 新增 [compressByToken] 基于 token 维度压缩（与 MessageHistoryManager / ContextWindowGuard 统一）
  */
 @Singleton
 class ContextCompressor @Inject constructor() {
@@ -46,10 +51,12 @@ class ContextCompressor @Inject constructor() {
         const val CONDENSED_THOUGHT_LENGTH = 100
         /** 默认字符总量预算（当调用方未指定时使用） */
         const val DEFAULT_CHAR_BUDGET = 12000
+        /** 默认 token 总量预算（DEFAULT_CHAR_BUDGET 对应约 3000 tokens，与 MessageHistoryManager 对齐） */
+        const val DEFAULT_TOKEN_BUDGET = 3000
     }
 
     /**
-     * 将执行步骤分层压缩
+     * 将执行步骤分层压缩（基于字符预算，旧 API）
      *
      * @param steps 完整的执行步骤列表
      * @param charBudget 字符预算，超过时即使步数未达阈值也强制压缩（来自 AgentConfig.contextCharBudget）
@@ -60,6 +67,35 @@ class ContextCompressor @Inject constructor() {
         val totalChars = steps.sumOf { (it.thought.length) + (it.observation?.length ?: 0) }
         val budgetExceeded = totalChars > charBudget && steps.size > KEEP_RECENT
 
+        return compressInternal(steps, budgetExceeded)
+    }
+
+    /**
+     * P0-2: 将执行步骤分层压缩（基于 token 预算，与 MessageHistoryManager / ContextWindowGuard 统一）
+     *
+     * 推荐使用此 API。token 估算与 LLM 实际 token 一致，避免：
+     * 1) 中文为主的 prompt 字符预算偏高，导致压缩不足
+     * 2) 英文为主的 prompt 字符预算偏低，导致过度压缩
+     *
+     * @param steps 完整的执行步骤列表
+     * @param tokenBudget token 预算（与 AgentConfig.contextTokenBudget 对齐）
+     * @return 分层压缩后的上下文
+     */
+    fun compressByToken(steps: List<ReActStep>, tokenBudget: Int = DEFAULT_TOKEN_BUDGET): CompressedContext {
+        // P0-2: token 预算检查，使用 ContextWindowGuard.estimateTextTokens 与 LLM 实际 token 对齐
+        val totalTokens = steps.sumOf { step ->
+            ContextWindowGuard.estimateTextTokens(step.thought) +
+                (step.observation?.let { ContextWindowGuard.estimateTextTokens(it) } ?: 0)
+        }
+        val budgetExceeded = totalTokens > tokenBudget && steps.size > KEEP_RECENT
+
+        return compressInternal(steps, budgetExceeded)
+    }
+
+    /**
+     * 提取的分层压缩核心逻辑（避免重复）
+     */
+    private fun compressInternal(steps: List<ReActStep>, budgetExceeded: Boolean): CompressedContext {
         if (steps.size <= CONDENSE_THRESHOLD && !budgetExceeded) {
             return CompressedContext(
                 summaryLine = null,

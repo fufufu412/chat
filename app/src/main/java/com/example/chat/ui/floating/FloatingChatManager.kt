@@ -76,7 +76,9 @@ class FloatingChatManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage,
-    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
+    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory,
+    /** P0-4: 错误展示器——把 Throwable 翻译为友好文本，避免原始异常信息泄漏到 UI */
+    private val errorPresenter: com.example.chat.core.error.ErrorPresenter
 ) {
     companion object {
         private const val TAG = "FloatingChatManager"
@@ -762,12 +764,15 @@ class FloatingChatManager @Inject constructor(
                 handleResponse(response)
             }.onFailure { error ->
                 Log.e(TAG, "消息处理失败", error)
+                // P0-4: 用 ErrorPresenter 翻译为友好文本，避免 "java.net.SocketTimeoutException: ..." 等
+                // 原始异常信息直接显示给用户
+                val friendlyError = errorPresenter.present(error).userMessage
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isTyping = false,
                         aiStatus = AiStatus.IDLE,
-                        error = error.message
+                        error = friendlyError
                     )
                 }
                 updateFloatingUI()

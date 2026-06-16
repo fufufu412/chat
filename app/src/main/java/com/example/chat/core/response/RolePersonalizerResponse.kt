@@ -153,9 +153,14 @@ class RolePersonalizerResponse @Inject constructor(
         )
 
         // 如果输出被截断且没有成功创建文件，使用原始回答
+        // 兜底路径可能残留 [成功 子agent mcp_xxx] 等内部标签（来自 OrchestratorAgent.maxSteps fallback），
+        // 此处必须 strip，否则会泄漏到用户气泡。
         if (loopResult.truncated && createdFiles.isEmpty()) {
             Log.w(TAG, "Summarizer output truncated without successful tool calls, using raw answer")
-            return SummaryResult(text = fallbackAnswer, createdFiles = emptyList())
+            return SummaryResult(
+                text = com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(fallbackAnswer),
+                createdFiles = emptyList()
+            )
         }
 
         var content = loopResult.content.trim()
@@ -169,7 +174,8 @@ class RolePersonalizerResponse @Inject constructor(
 
         val text = content.ifEmpty {
             Log.w(TAG, "Summarize result is empty, using raw answer")
-            fallbackAnswer
+            // 空内容兜底：同样 strip 内部标签，防止 LLM 返回空 + 上层注入标签的边界情况
+            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(fallbackAnswer)
         }
         return SummaryResult(text = text, createdFiles = createdFiles.toList())
     }
