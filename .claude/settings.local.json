@@ -48,7 +48,8 @@
       "mcp__sequential-thinking__sequentialthinking",
       "Bash(./gradlew compileDebugKotlin --no-daemon)",
       "Bash(git checkout *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(git restore *)"
     ]
   },
   "enabledMcpjsonServers": [
