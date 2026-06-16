@@ -1073,6 +1073,33 @@ class ChatActivity : AppCompatActivity() {
     /** fadeOut 期间缓存的最新 displayMessages，fadeOut 完成后提交 */
     private var pendingDisplayMessages: List<ChatUiMessage>? = null
 
+    /**
+     * 只启用移动动画的 ItemAnimator
+     *
+     * 用于 typing fadeOut 后的 submitList 过渡：
+     * - 移动动画：保留默认的平滑过渡，让其他 item 的位置变化不突兀
+     * - 添加/移除动画：禁用（typing 已自定义淡出，bot 消息直接出现即可）
+     * - 配合 fadeOut，避免 Y 轴位置"顶起又下落"的多帧跳变
+     */
+    private val moveOnlyItemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
+        override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
+            // 禁用添加动画：立即标记完成，让 item 瞬间出现
+            dispatchAddFinished(holder)
+            return false
+        }
+
+        override fun animateRemove(holder: RecyclerView.ViewHolder): Boolean {
+            // 禁用移除动画：立即标记完成，让 item 瞬间消失（typing 已自定义淡出）
+            dispatchRemoveFinished(holder)
+            return false
+        }
+
+        // animateMove / animateChange 使用 DefaultItemAnimator 的默认实现
+        // 它会自动计算 oldTop - newTop 并以 translationY 动画平滑过渡
+
+        override fun getMoveDuration(): Long = 220L
+    }
+
     private fun updateUI(state: ChatUiState) {
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
         if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
@@ -1106,9 +1133,9 @@ class ChatActivity : AppCompatActivity() {
         wasTyping = state.isTyping
 
         if (typingJustEnded) {
-            // 禁用 RecyclerView 的 item 动画，避免淡出后再触发 DefaultItemAnimator 的移除动画导致布局重排卡顿
+            // 保存当前 itemAnimator，临时使用 moveOnlyItemAnimator 让位置变化平滑过渡
             val itemAnimator = binding.recyclerMessages.itemAnimator
-            binding.recyclerMessages.itemAnimator = null
+            binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
             isTypingFadingOut = true
             adapter.fadeOutTyping(binding.recyclerMessages) {
                 // fadeOut 完成，提交缓存的最新的列表（或当前列表）
@@ -1116,8 +1143,10 @@ class ChatActivity : AppCompatActivity() {
                 pendingDisplayMessages = null
                 isTypingFadingOut = false
                 submitDisplayMessages(messagesToSubmit, state)
-                // 列表提交后恢复动画
-                binding.recyclerMessages.itemAnimator = itemAnimator
+                // 移动动画（220ms）完成后恢复 itemAnimator
+                binding.recyclerMessages.postDelayed({
+                    binding.recyclerMessages.itemAnimator = itemAnimator
+                }, 260L)
             }
         } else if (isTypingFadingOut) {
             // fadeOut 动画进行中，缓存最新列表，等动画结束后再提交
