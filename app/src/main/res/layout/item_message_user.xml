@@ -53,7 +53,8 @@
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/messageBubble"
         app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
-        app:layout_constraintWidth_max="240dp">
+        app:layout_constrainedWidth="true"
+        app:layout_constraintStart_toStartOf="parent">
 
         <TextView
             android:id="@+id/textQuoteSender"
@@ -88,17 +89,18 @@
         android:background="@drawable/miku_bubble_user"
         android:orientation="vertical"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:paddingVertical="8dp"
+        app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
-        app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintWidth_max="280dp">
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <TextView
             android:id="@+id/textMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"
-            android:lineSpacingExtra="3dp"
+            android:lineSpacingExtra="2dp"
             android:textColor="#3D3D3D"
             android:textSize="15.5sp"
             android:textIsSelectable="true"

@@ -51,7 +51,9 @@
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/bubble"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintWidth_max="240dp">
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toEndOf="parent"
+        android:layout_marginEnd="50dp">
 
         <TextView
             android:id="@+id/textQuoteSender"
@@ -83,30 +85,28 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
-        android:layout_marginEnd="60dp"
+        android:layout_marginEnd="50dp"
         android:background="@drawable/miku_bubble_bot"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:paddingVertical="8dp"
+        app:layout_constrainedWidth="true"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintWidth_max="280dp">
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime">
 
-        <!-- Message Content -->
         <!--
-            maxWidth = bubble.layout_constraintWidth_max(280dp) - 2 * paddingHorizontal(14dp) = 252dp
-            显式约束子 TextView 宽度，避免长串无空格文本撑爆气泡导致截断混乱。
-            链接识别由 Markwon LinkifyPlugin 统一处理，移除 autoLink 防止与 Markwon 重复检测造成样式冲突。
+            maxWidth 由父 LinearLayout 的 layout_constrainedWidth 自动约束，
+            不再需要显式硬编码 dp 值。链接识别由 Markwon LinkifyPlugin 统一处理。
         -->
         <TextView
             android:id="@+id/textMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"
-            android:lineSpacingExtra="3dp"
-            android:maxWidth="252dp"
+            android:lineSpacingExtra="2dp"
             android:textColor="@color/miku_text"
             android:textSize="15.5sp"
             android:textIsSelectable="true"
@@ -157,12 +157,15 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:layout_marginTop="6dp"
+        android:layout_marginEnd="50dp"
         android:adjustViewBounds="true"
         android:maxWidth="240dp"
         android:maxHeight="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
+        app:layout_constrainedWidth="true"
         app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/bubble" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

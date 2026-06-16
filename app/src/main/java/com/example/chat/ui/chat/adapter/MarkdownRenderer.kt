@@ -133,6 +133,8 @@ object MarkdownRenderer {
                 1.00f,  // H5 ≈ 15.5sp
                 0.97f   // H6 ≈ 15sp
             ))
+            // 移除标题下方分隔线，减少视觉噪音
+            builder.headingBreakHeight(0)
         }
     }
 }
