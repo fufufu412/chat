@@ -339,8 +339,8 @@ class ChatActivity : AppCompatActivity() {
             onImageClick = { imageUri -> showImagePreviewDialog(imageUri) },
             onBotImageClick = { imageUrl -> downloadImageToGallery(imageUrl) },
             onBotMessageDoubleClick = { messageId -> showLogForMessage(messageId) },
-            onMessageLongClick = { message ->
-                showMessageContextMenu(message)
+            onMessageLongClick = { message, bubbleView ->
+                showMessageContextMenu(message, bubbleView)
             },
             onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
             audioPlayerController = viewModel.getAudioPlayerController(),
@@ -1517,41 +1517,79 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * 显示消息长按上下文菜单（微信风格）
+     * 显示消息长按上下文菜单（微信风格：气泡下方操作条）
      */
-    private fun showMessageContextMenu(message: ChatUiMessage) {
-        val items = mutableListOf<String>()
+    private var bubbleActionPopup: android.widget.PopupWindow? = null
 
-        // 复制 - 始终可用
-        items.add("复制")
+    private fun showMessageContextMenu(message: ChatUiMessage, bubbleView: View) {
+        // 先关闭之前的弹出
+        bubbleActionPopup?.dismiss()
+        bubbleActionPopup = null
 
-        // 引用 - 始终可用
-        items.add("引用")
+        val popupView = layoutInflater.inflate(R.layout.popup_bubble_action, null)
+        val actionCopy = popupView.findViewById<TextView>(R.id.actionCopy)
+        val actionQuote = popupView.findViewById<TextView>(R.id.actionQuote)
+        val actionRevoke = popupView.findViewById<TextView>(R.id.actionRevoke)
 
-        // 撤回 - 仅用户消息可撤回
-        if (message.sender == Sender.USER && !message.isRevoked) {
-            items.add("撤回")
+        // 撤回：仅用户消息可撤回
+        actionRevoke.visibility = if (message.sender == Sender.USER && !message.isRevoked) View.VISIBLE else View.GONE
+
+        actionCopy.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            copyMessageContent(message)
+        }
+        actionQuote.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            viewModel.onEvent(ChatUiEvent.QuoteMessage(
+                messageId = message.id,
+                sender = message.sender.name,
+                content = message.content,
+                isImage = message.localImageUri != null || message.imageUrl != null,
+                imageUrl = message.localImageUri ?: message.imageUrl,
+                imageBase64 = null
+            ))
+        }
+        actionRevoke.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            viewModel.onEvent(ChatUiEvent.RevokeMessage(message.id))
         }
 
-        ModernDialogHelper.showListDialog(
-            context = this,
-            title = "消息操作",
-            items = items.toTypedArray(),
-            selectedIndex = -1
-        ) { position ->
-            when (items[position]) {
-                "复制" -> copyMessageContent(message)
-                "引用" -> viewModel.onEvent(ChatUiEvent.QuoteMessage(
-                    messageId = message.id,
-                    sender = message.sender.name,
-                    content = message.content,
-                    isImage = message.localImageUri != null || message.imageUrl != null,
-                    imageUrl = message.localImageUri ?: message.imageUrl,
-                    imageBase64 = null
-                ))
-                "撤回" -> viewModel.onEvent(ChatUiEvent.RevokeMessage(message.id))
-            }
-        }
+        val popup = android.widget.PopupWindow(
+            popupView,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        )
+        // 点击外部关闭
+        popup.isOutsideTouchable = true
+        popup.isFocusable = true
+        popup.elevation = 4f
+
+        bubbleActionPopup = popup
+
+        // 定位到气泡下方
+        val location = IntArray(2)
+        bubbleView.getLocationOnScreen(location)
+        val anchorX = location[0]
+        val anchorY = location[1] + bubbleView.height + 2
+
+        // 计算PopupWindow水平偏移：让操作条中心对齐气泡中心
+        popupView.measure(
+            android.view.View.MeasureSpec.UNSPECIFIED,
+            android.view.View.MeasureSpec.UNSPECIFIED
+        )
+        val popupWidth = popupView.measuredWidth
+        val bubbleWidth = bubbleView.width
+        val offsetX = (bubbleWidth - popupWidth) / 2
+
+        // 确保不超出屏幕左边界
+        val adjustedOffsetX = if (anchorX + offsetX < 0) -anchorX else offsetX
+        // 确保不超出屏幕右边界
+        val screenWidth = resources.displayMetrics.widthPixels
+        val maxOffsetX = screenWidth - anchorX - popupWidth
+        val finalOffsetX = if (adjustedOffsetX > maxOffsetX) maxOffsetX else adjustedOffsetX
+
+        popup.showAtLocation(bubbleView, android.view.Gravity.NO_GRAVITY, anchorX + finalOffsetX, anchorY)
     }
 
     /**

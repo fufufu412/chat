@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 微信风格：气泡下方操作条 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bubbleActionLayout"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_bubble_action_bar"
+    android:orientation="horizontal"
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="2dp">
+
+    <TextView
+        android:id="@+id/actionCopy"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawableTop="@drawable/ic_action_copy"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:text="复制"
+        android:textColor="#E0E0E0"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/actionQuote"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawableTop="@drawable/ic_action_quote"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:text="引用"
+        android:textColor="#E0E0E0"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/actionRevoke"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:drawableTop="@drawable/ic_action_revoke"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:text="撤回"
+        android:textColor="#E0E0E0"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
+</LinearLayout>

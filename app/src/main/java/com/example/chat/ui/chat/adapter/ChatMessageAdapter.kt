@@ -1,6 +1,7 @@
 package com.example.chat.ui.chat.adapter
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -27,7 +28,7 @@ class ChatMessageAdapter(
     private val onBotImageClick: ((String) -> Unit)? = null,
     private val onBotMessageDoubleClick: ((String) -> Unit)? = null,  // 双击头像显示日志
     private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调（已弃用，保留兼容）
-    private val onMessageLongClick: ((ChatUiMessage) -> Unit)? = null,  // 长按消息回调（显示上下文菜单）
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)? = null,  // 长按消息回调（显示上下文菜单，传递气泡View）
     private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null,

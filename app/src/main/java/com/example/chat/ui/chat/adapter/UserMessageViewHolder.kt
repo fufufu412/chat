@@ -66,7 +66,7 @@ class UserImageAdapter(
 class UserMessageViewHolder(
     private val binding: ItemMessageUserBinding,
     private val onImageClick: ((String) -> Unit)?,
-    private val onMessageLongClick: ((ChatUiMessage) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -223,7 +223,7 @@ class UserMessageViewHolder(
 
         // 长按显示上下文菜单
         binding.root.setOnLongClickListener {
-            onMessageLongClick?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.messageBubble)
             true
         }
     }
@@ -276,7 +276,7 @@ class UserMessageViewHolder(
 
         // 长按仍可弹出菜单
         binding.root.setOnLongClickListener {
-            onMessageLongClick?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.messageBubble)
             true
         }
     }

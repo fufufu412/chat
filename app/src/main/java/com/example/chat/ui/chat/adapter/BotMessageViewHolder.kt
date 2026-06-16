@@ -24,7 +24,7 @@ class BotMessageViewHolder(
     private val binding: ItemMessageBotBinding,
     private val onBotImageClick: ((String) -> Unit)?,
     private val onBotMessageDoubleClick: ((String) -> Unit)?,
-    private val onMessageLongClick: ((ChatUiMessage) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -119,7 +119,7 @@ class BotMessageViewHolder(
 
         // 长按头像显示上下文菜单
         binding.avatar.setOnLongClickListener {
-            onMessageLongClick?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.bubble)
             true
         }
 
@@ -218,7 +218,7 @@ class BotMessageViewHolder(
 
         // 长按显示上下文菜单
         binding.root.setOnLongClickListener {
-            onMessageLongClick?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.bubble)
             true
         }
     }
@@ -260,7 +260,7 @@ class BotMessageViewHolder(
         }
 
         binding.root.setOnLongClickListener {
-            onMessageLongClick?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.bubble)
             true
         }
     }
