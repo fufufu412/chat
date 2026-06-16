@@ -182,19 +182,34 @@ class TypingMessageViewHolder(
 
         embeddedIslandContainer?.updateTasks(tasks)
 
-        // 内嵌模式：根据屏幕剩余宽度动态计算卡片宽度
-        // 已占水平空间：paddingHorizontal(24dp) + avatar(38dp) + marginStart(8dp)
-        //   + thinkingVideo(169dp) + islandContainer.marginStart(6dp) = 245dp
+        // 内嵌模式：根据 itemView 实际可用宽度动态计算卡片宽度
+        // 已占用水平空间（item 内部）：avatar(38dp) + marginStart(8dp)
+        //   + thinkingVideo(169dp) + islandContainer.marginStart(6dp) = 221dp
         val density = binding.root.context.resources.displayMetrics.density
-        val screenWidthPx = binding.root.context.resources.displayMetrics.widthPixels
-        val occupiedPx = (245 * density).toInt()
-        val embeddedWidthPx = (screenWidthPx - occupiedPx).coerceAtMost((280 * density).toInt())
-            .coerceAtLeast((120 * density).toInt()) // 最小 120dp 保证可读
-        for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
-            val child = embeddedIslandContainer?.getChildAt(i)
-            if (child is TaskCardView) {
-                child.setEmbeddedWidth(embeddedWidthPx)
+        val occupiedDp = 221
+        val occupiedPx = (occupiedDp * density).toInt()
+        // 留 4dp 安全边距防止曲面屏/圆角截断
+        val safetyMarginPx = (4 * density).toInt()
+
+        val applyWidth = {
+            val itemViewWidth = binding.root.width
+            if (itemViewWidth > 0) {
+                val embeddedWidthPx = (itemViewWidth - occupiedPx - safetyMarginPx)
+                    .coerceAtMost((280 * density).toInt())
+                    .coerceAtLeast((120 * density).toInt())
+                for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
+                    val child = embeddedIslandContainer?.getChildAt(i)
+                    if (child is TaskCardView) {
+                        child.setEmbeddedWidth(embeddedWidthPx)
+                    }
+                }
             }
+        }
+
+        if (binding.root.width > 0) {
+            applyWidth()
+        } else {
+            binding.root.post { applyWidth() }
         }
 
         binding.islandContainer.visibility = View.VISIBLE
