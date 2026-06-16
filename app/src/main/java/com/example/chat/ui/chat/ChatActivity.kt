@@ -1068,6 +1068,10 @@ class ChatActivity : AppCompatActivity() {
 
     private var isFirstMessagesLoad = true
     private var wasTyping = false
+    /** typing indicator 正在执行 fadeOut 动画期间为 true，阻止 submitList 提前移除 item 导致抖动 */
+    private var isTypingFadingOut = false
+    /** fadeOut 期间缓存的最新 displayMessages，fadeOut 完成后提交 */
+    private var pendingDisplayMessages: List<ChatUiMessage>? = null
 
     private fun updateUI(state: ChatUiState) {
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
@@ -1105,11 +1109,19 @@ class ChatActivity : AppCompatActivity() {
             // 禁用 RecyclerView 的 item 动画，避免淡出后再触发 DefaultItemAnimator 的移除动画导致布局重排卡顿
             val itemAnimator = binding.recyclerMessages.itemAnimator
             binding.recyclerMessages.itemAnimator = null
+            isTypingFadingOut = true
             adapter.fadeOutTyping(binding.recyclerMessages) {
-                submitDisplayMessages(displayMessages, state)
+                // fadeOut 完成，提交缓存的最新的列表（或当前列表）
+                val messagesToSubmit = pendingDisplayMessages ?: displayMessages
+                pendingDisplayMessages = null
+                isTypingFadingOut = false
+                submitDisplayMessages(messagesToSubmit, state)
                 // 列表提交后恢复动画
                 binding.recyclerMessages.itemAnimator = itemAnimator
             }
+        } else if (isTypingFadingOut) {
+            // fadeOut 动画进行中，缓存最新列表，等动画结束后再提交
+            pendingDisplayMessages = displayMessages
         } else {
             submitDisplayMessages(displayMessages, state)
         }
