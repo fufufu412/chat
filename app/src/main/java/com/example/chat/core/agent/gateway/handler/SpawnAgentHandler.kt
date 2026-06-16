@@ -127,6 +127,8 @@ class SpawnAgentHandler(
                         agentId = null,
                         skillId = action.skillId,
                         summary = result.summary,
+                        // P1-数据-5: 透传结构化 output，避免单代理结果丢失
+                        output = result.output,
                         status = if (result.success) ResultStatus.SUCCESS else ResultStatus.FAILED
                     )
                 ),

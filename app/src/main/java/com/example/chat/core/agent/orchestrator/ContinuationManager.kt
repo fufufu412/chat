@@ -32,6 +32,12 @@ class ContinuationManager(
     private val gson: Gson = Gson()
 ) {
 
+    /**
+     * P1-数据-1: 执行纪元（单调递增），跨 replan 时递增，
+     * 防止 stepResultCache/stepPartialOutputsCache 中相同 stepId 覆盖前轮结果
+     */
+    private var executionEpoch: Int = 0
+
     private val stepsCache = ConcurrentHashMap<String, List<ReActStep>>()
     private val resultCache = ConcurrentHashMap<String, SubAgentResult>()
     private val stepResultCache = ConcurrentHashMap<String, SubAgentResult>()
@@ -84,16 +90,18 @@ class ContinuationManager(
      * @param results 子代理执行结果列表
      */
     fun updateCache(stepId: String?, action: AgentAction, results: List<SubAgentResult>) {
+        // P1-数据-1: step 维度缓存使用 epoch 前缀，跨 replan 不覆盖前轮结果
+        val epochKey = stepId?.let { epochPrefixedKey(it) }
         // 按步骤 ID 缓存（用于跨步骤占位符引用）
-        if (stepId != null && results.isNotEmpty()) {
+        if (epochKey != null && results.isNotEmpty()) {
             val result = results.first()
             if (result.success) {
-                stepResultCache[stepId] = result
+                stepResultCache[epochKey] = result
             }
             // 缓存部分产出（失败时仍可能复用）
             val reusableOutputs = result.partialOutputs.filter { it.reusable }
             if (reusableOutputs.isNotEmpty()) {
-                stepPartialOutputsCache[stepId] = reusableOutputs
+                stepPartialOutputsCache[epochKey] = reusableOutputs
             }
         }
 
@@ -184,8 +192,9 @@ class ContinuationManager(
     ): String {
         val candidates = mutableListOf<PartialOutput>()
         // 优先级：step 维度 > skill 维度
+        // P1-数据-1: step 维度查找需按 stepId 后缀匹配（epoch_key 格式）
         if (stepId != null) {
-            stepPartialOutputsCache[stepId]?.let { candidates.addAll(it) }
+            findStepPartialOutputs(stepId)?.let { candidates.addAll(it) }
         }
         if (skillId != null) {
             partialOutputsCache[skillId]?.let { candidates.addAll(it) }
@@ -208,25 +217,18 @@ class ContinuationManager(
     }
 
     /**
-     * 取出并清空指定 skill 的部分产出
-     *
-     * 用于「快速续跑」场景：retriable 错误时让 Planner 看到资产后立即继续，不走 replan
+     * P1-数据-1: replan 时递增执行纪元，使后续 stepId 键带新纪元前缀，
+     * 避免跨 replan 覆盖前轮 stepResultCache / stepPartialOutputsCache
      */
-    fun drainPartialOutputs(skillId: String): List<PartialOutput> {
-        return partialOutputsCache.remove(skillId) ?: emptyList()
-    }
-
-    /**
-     * 仅查询不消费
-     */
-    fun peekPartialOutputs(skillId: String): List<PartialOutput> {
-        return partialOutputsCache[skillId] ?: emptyList()
+    fun replanReset() {
+        executionEpoch++
     }
 
     /**
      * 清空所有缓存（session 结束时调用，避免内存泄漏）
      */
     fun clearAll() {
+        executionEpoch = 0
         stepsCache.clear()
         resultCache.clear()
         stepResultCache.clear()
@@ -236,14 +238,36 @@ class ContinuationManager(
 
     /**
      * 合并 partialOutputs 到指定 key 的缓存（按 key 去重，confidence 高的覆盖低的）
+     * P1-数据-2: 使用 ConcurrentHashMap.compute 替代 read-modify-write，保证原子性
      */
     private fun mergePartialOutputsIntoCache(key: String, newOutputs: List<PartialOutput>) {
         if (newOutputs.isEmpty()) return
-        val existing = partialOutputsCache[key] ?: emptyList()
-        val merged = (existing + newOutputs)
-            .groupBy { it.key }
-            .map { (_, list) -> list.maxBy { it.confidence } }
-        partialOutputsCache[key] = merged
+        partialOutputsCache.compute(key) { _, existing ->
+            val old = existing ?: emptyList()
+            (old + newOutputs)
+                .groupBy { it.key }
+                .map { (_, list) -> list.maxBy { it.confidence } }
+        }
+    }
+
+    // ---- P1-数据-1: epoch 前缀辅助方法 ----
+
+    /** 生成带 epoch 前缀的 key，格式 "epochN_stepId" */
+    private fun epochPrefixedKey(stepId: String): String = "epoch${executionEpoch}_$stepId"
+
+    /** 从 epoch 前缀 key 中提取原始 stepId */
+    private fun stripEpochPrefix(epochKey: String): String {
+        val underscore = epochKey.indexOf('_')
+        return if (underscore >= 0) epochKey.substring(underscore + 1) else epochKey
+    }
+
+    /** 按 stepId 后缀查找 stepPartialOutputsCache 中最新 epoch 的条目 */
+    private fun findStepPartialOutputs(stepId: String): List<PartialOutput>? {
+        // 取所有匹配 stepId 的 key，按 epoch 倒序取最新的
+        return stepPartialOutputsCache.entries
+            .filter { stripEpochPrefix(it.key) == stepId }
+            .maxByOrNull { it.key }
+            ?.value
     }
 
     // ---- 内部方法 ----
@@ -261,7 +285,9 @@ class ContinuationManager(
         if (stepResultCache.isEmpty()) return prompt
 
         var resolved = prompt
-        for ((stepId, result) in stepResultCache) {
+        // P1-数据-1: 遍历所有 epoch 前缀的 key，用 stepId 部分匹配占位符
+        for ((epochKey, result) in stepResultCache) {
+            val stepId = stripEpochPrefix(epochKey)
             val pattern = Regex("\\{\\{${Regex.escape(stepId)}(?:\\.([^}]+))?\\}\\}")
             if (pattern.containsMatchIn(resolved)) {
                 resolved = pattern.replace(resolved) { match ->
@@ -275,9 +301,9 @@ class ContinuationManager(
 
     /**
      * 根据路径从 SubAgentResult 中取值
+     * P1-数据-4: 统一使用 DotPathResolver.resolveNodeOutputPath
      */
     private fun resolveStepPath(path: String, result: SubAgentResult): String {
-        // 构造 NodeOutput 以复用 DAG 的路径解析逻辑
         val nodeOutput = NodeOutput(
             summary = result.summary,
             output = result.output,
@@ -287,24 +313,7 @@ class ContinuationManager(
                 "stepCount" to result.steps.size
             )
         )
-
-        return when {
-            path.isEmpty() || path == "result" -> nodeOutput.summary
-            path == "output" -> {
-                if (nodeOutput.output.isEmpty()) nodeOutput.summary
-                else gson.toJson(nodeOutput.output)
-            }
-            path.startsWith("output.") -> {
-                val subPath = path.removePrefix("output.")
-                val value = DotPathResolver.resolveAsString(subPath, nodeOutput.output, gson)
-                value.ifEmpty { nodeOutput.summary }
-            }
-            path.startsWith("metadata.") -> {
-                val subPath = path.removePrefix("metadata.")
-                DotPathResolver.resolveAsString(subPath, nodeOutput.metadata, gson)
-            }
-            else -> nodeOutput.summary // 未知路径降级到 summary
-        }
+        return DotPathResolver.resolveNodeOutputPath(path, nodeOutput, gson)
     }
 
     /**
@@ -316,7 +325,9 @@ class ContinuationManager(
         if (stepResultCache.isEmpty()) return prompt
 
         // 检查是否已经通过占位符引用了前序结果
-        val hasPlaceholders = stepResultCache.keys.any { stepId ->
+        // P1-数据-1: 从 epoch 前缀 key 中提取 stepId 来匹配占位符
+        val hasPlaceholders = stepResultCache.keys.any { epochKey ->
+            val stepId = stripEpochPrefix(epochKey)
             Regex("\\{\\{${Regex.escape(stepId)}").containsMatchIn(prompt)
         }
 
@@ -328,7 +339,8 @@ class ContinuationManager(
         sb.appendLine("\n\n## 前序步骤结果")
         sb.appendLine("以下是之前步骤已完成的结果，请直接使用这些信息，不要重复获取：")
 
-        for ((stepId, result) in stepResultCache) {
+        for ((epochKey, result) in stepResultCache) {
+            val stepId = stripEpochPrefix(epochKey)
             if (result.output.isNotEmpty()) {
                 // 优先展示结构化输出
                 sb.appendLine("\n[$stepId] 结构化输出：")

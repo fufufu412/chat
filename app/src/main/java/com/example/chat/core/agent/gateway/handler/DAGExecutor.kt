@@ -262,24 +262,9 @@ class DAGExecutor(
 
     /**
      * 根据路径从 NodeOutput 中取值
+     * P1-数据-4: 统一使用 DotPathResolver.resolveNodeOutputPath
      */
     private fun resolvePath(path: String, nodeOutput: NodeOutput): String {
-        return when {
-            path.isEmpty() || path == "result" -> nodeOutput.summary
-            path == "output" -> {
-                if (nodeOutput.output.isEmpty()) nodeOutput.summary
-                else gson.toJson(nodeOutput.output)
-            }
-            path.startsWith("output.") -> {
-                val subPath = path.removePrefix("output.")
-                val value = DotPathResolver.resolveAsString(subPath, nodeOutput.output, gson)
-                value.ifEmpty { nodeOutput.summary }
-            }
-            path.startsWith("metadata.") -> {
-                val subPath = path.removePrefix("metadata.")
-                DotPathResolver.resolveAsString(subPath, nodeOutput.metadata, gson)
-            }
-            else -> nodeOutput.summary // 未知路径降级到 summary
-        }
+        return DotPathResolver.resolveNodeOutputPath(path, nodeOutput, gson)
     }
 }

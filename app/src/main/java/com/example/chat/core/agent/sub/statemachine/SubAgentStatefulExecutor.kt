@@ -3,9 +3,7 @@ package com.example.chat.core.agent.sub.statemachine
 import android.util.Log
 import com.example.chat.core.agent.sub.SubAgentExecutionUtils.BudgetExtension
 import com.example.chat.core.error.AgentError
-import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
-import com.example.chat.core.error.ExponentialBackoff
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
@@ -77,15 +75,13 @@ class SubAgentStatefulExecutor(
     /** Token 预算百分比警告阈值 */
     private val budgetWarningThreshold: Int = 80,
     /**
-     * 单步 LLM 重试执行器
+     * 单步 LLM 重试执行器（Hilt DI 注入）
      *
-     * P1-网络-1: 默认 maxAttempts=3，让 TRANSIENT 错误（网络抖动、5xx、超时、RateLimit）自动重试。
+     * P1-网络-1: 通过构造函数注入 Hilt 单例 RetryExecutor，复用全局 ErrorClassifier + RetryPolicy。
+     * 让 TRANSIENT 错误（网络抖动、5xx、超时、RateLimit）自动重试，
      * 仅 PERMANENT 错误（Auth、ContextLengthExceeded）一次性失败。
-     *
-     * 失败历史：之前 maxAttempts=1，等价于不重试，导致 60% 的小问题会冒泡到子代理层
-     * 进而杀死整轮执行（已通过 partial-failure-recovery 部分缓解，但根因是这里）。
      */
-    private val retryExecutor: RetryExecutor = RetryExecutor(ErrorClassifier(), ExponentialBackoff(maxAttempts = 3))
+    private val retryExecutor: RetryExecutor
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
@@ -97,6 +93,8 @@ class SubAgentStatefulExecutor(
     private val checkpointManager = CheckpointManager()
     private val budgetController = BudgetController(
         tokenBudget = task.resolveContextBudget(),
+        // P1-Token-3: 透传 task 的 timeoutMs，避免 BudgetController 使用默认 60s 而实际应为 180s
+        timeoutMs = task.timeoutMs,
         maxIterations = task.maxSteps
     )
     private var extensionCount = 0

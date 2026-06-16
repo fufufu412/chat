@@ -13,6 +13,8 @@ import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -22,7 +24,9 @@ import javax.inject.Singleton
 class OrchestratorPlanner @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: LLMCaller,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    /** P1-网络-2: 注入 Hilt 单例 RetryExecutor，包裹 LLM 调用应对网络抖动 */
+    private val retryExecutor: RetryExecutor
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
@@ -73,12 +77,15 @@ class OrchestratorPlanner @Inject constructor(
         // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
         var lastResult: LLMCaller.LLMCallResult? = null
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
-            val llmResult = llmCaller.callWithMessages(
-                messages, tools,
-                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-                callerTag = "orchestrator:planner:batch",
-                messageId = messageId
-            )
+            // P1-网络-2: 用 RetryExecutor 包裹单次 LLM 调用，让 TRANSIENT 错误自动重试
+            val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
+                llmCaller.callWithMessages(
+                    messages, tools,
+                    maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                    callerTag = "orchestrator:planner:batch",
+                    messageId = messageId
+                )
+            }.getOrNull()
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS)")
                 return@repeat
@@ -160,12 +167,14 @@ class OrchestratorPlanner @Inject constructor(
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
-        val llmResult = llmCaller.callWithMessages(
-            messages, tools,
-            maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-            callerTag = "orchestrator:planner",
-            messageId = messageId
-        )
+        val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
+            llmCaller.callWithMessages(
+                messages, tools,
+                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                callerTag = "orchestrator:planner",
+                messageId = messageId
+            )
+        }.getOrNull()
 
         if (llmResult == null) {
             Log.e(TAG, "LLM 调用失败")

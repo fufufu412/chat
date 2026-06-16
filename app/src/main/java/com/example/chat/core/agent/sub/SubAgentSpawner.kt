@@ -7,6 +7,7 @@ import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.sub.statemachine.SubAgentStatefulExecutor
@@ -41,7 +42,9 @@ class SubAgentSpawner @Inject constructor(
     private val agentSkillLoader: AgentSkillLoader,
     private val gson: Gson,
     private val promptRuntime: PromptRuntime,
-    private val errorClassifier: ErrorClassifier
+    private val errorClassifier: ErrorClassifier,
+    /** P1-网络-1: 注入 Hilt 单例 RetryExecutor，传递给 SubAgentStatefulExecutor */
+    private val retryExecutor: RetryExecutor
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
@@ -143,7 +146,8 @@ class SubAgentSpawner @Inject constructor(
                     reviewer = reviewer,
                     gson = gson,
                     toolExecutionCallback = wrappedCallback,
-                    enableCheckpoint = enableCheckpoint
+                    enableCheckpoint = enableCheckpoint,
+                    retryExecutor = retryExecutor
                 )
 
                 val runResult = withTimeoutOrNull(task.timeoutMs) {
@@ -231,7 +235,8 @@ class SubAgentSpawner @Inject constructor(
                                     gson = gson,
                                     agentIndex = index,
                                     toolExecutionCallback = wrappedCallback,
-                                    enableCheckpoint = enableCheckpoint
+                                    enableCheckpoint = enableCheckpoint,
+                                    retryExecutor = retryExecutor
                                 )
 
                                 val runResult = withTimeoutOrNull(task.timeoutMs) {

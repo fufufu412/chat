@@ -11,6 +11,7 @@ import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
 import com.example.chat.core.agent.sub.SubAgentSpawner
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 
 /**
@@ -21,7 +22,8 @@ class SpawnParallelHandler(
     private val dagExecutor: DAGExecutor,
     private val dataflowDAGExecutor: DataflowDAGExecutor,
     private val gson: Gson,
-    private val config: AgentConfig = AgentConfig()
+    private val config: AgentConfig = AgentConfig(),
+    private val preferencesStorage: PreferencesStorage? = null
 ) {
     companion object {
         private const val TAG = "SpawnParallelHandler"
@@ -65,7 +67,12 @@ class SpawnParallelHandler(
                         maxSteps = effectiveMaxSteps,
                         timeoutMs = timeoutMs,
                         skillId = agent.skillId,
-                        sessionId = sessionId
+                        sessionId = sessionId,
+                        // P1-Token-4: 透传配置的上下文预算和输出限制
+                        contextBudget = config.subAgentContextWindowBudget,
+                        maxOutputTokens = config.subAgentMaxOutputTokens,
+                        modelId = preferencesStorage?.currentModelId,
+                        provider = preferencesStorage?.currentProvider
                     )
                 }
                 spawner.spawnParallel(tasks, parentStepIndex, callback, toolExecutionCallback)

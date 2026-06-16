@@ -511,6 +511,8 @@ class OrchestratorAgent @Inject constructor(
             if (userResponse != null) {
                 ctx.replanCount++
                 if (ctx.replanCount <= 2) {
+                    // P1-数据-1: replan 前递增 epoch，避免新计划 stepId 覆盖前轮 stepResultCache
+                    continuationManager.replanReset()
                     Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #${ctx.replanCount}/2 ══════")
                     val userFeedbackContext = buildString {
                         appendLine("## 用户干预")
@@ -563,6 +565,8 @@ class OrchestratorAgent @Inject constructor(
 
             // 非 TRANSIENT 失败：走 replan，但 prompt 注入资产清单
             ctx.replanCount++
+            // P1-数据-1: replan 前递增 epoch，避免新计划 stepId 覆盖前轮 stepResultCache
+            continuationManager.replanReset()
             Log.w(FLOW_TAG, "══════ REPLAN #${ctx.replanCount}/2 ══════")
             val assetInventory = renderAssetInventory(
                 continuationManager,
