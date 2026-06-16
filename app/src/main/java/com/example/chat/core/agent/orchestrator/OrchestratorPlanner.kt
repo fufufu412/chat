@@ -99,7 +99,7 @@ class OrchestratorPlanner @Inject constructor(
             Log.d(TAG, "planner.llm finishReason=${llmResult.finishReason}, toolCalls=${llmResult.toolCalls?.size ?: 0}, content=${llmResult.content.take(240)}")
 
             if (protocol is PlannerToolCallProtocol) {
-                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content)
+                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
                 if (plan != null) {
                     Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
                     val validatedPlan = validatePlan(plan, protocol)
