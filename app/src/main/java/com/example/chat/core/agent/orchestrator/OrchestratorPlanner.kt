@@ -6,6 +6,7 @@ import com.example.chat.core.agent.model.action.PlanResult
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.llm.LLMCaller
+import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.storage.PreferencesStorage
@@ -69,6 +70,10 @@ class OrchestratorPlanner @Inject constructor(
             contextWindow = contextWindow
         )
 
+        // 估算消息列表的总 token 数，作为上下文窗口占用量的可靠来源
+        // 优先于 API 返回的 promptTokens（部分中转 API 的 usage 不准确）
+        val estimatedPromptTokens = messages.sumOf { ContextWindowGuard.estimateMessageTokens(it.content) }
+
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
@@ -98,9 +103,11 @@ class OrchestratorPlanner @Inject constructor(
                 if (plan != null) {
                     Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
                     val validatedPlan = validatePlan(plan, protocol)
+                    val effectivePromptTokens = maxOf(estimatedPromptTokens, llmResult.promptTokens)
+                    Log.d(TAG, "promptTokens: estimated=$estimatedPromptTokens, api=${llmResult.promptTokens}, effective=$effectivePromptTokens")
                     return@withContext validatedPlan.copy(
                         tokensUsed = llmResult.tokensUsed,
-                        promptTokens = llmResult.promptTokens
+                        promptTokens = effectivePromptTokens
                     )
                 }
             }
@@ -122,7 +129,8 @@ class OrchestratorPlanner @Inject constructor(
                     description = "解码失败，降级回复"
                 )
             ),
-            thought = lastResult?.content ?: "规划解码失败"
+            thought = lastResult?.content ?: "规划解码失败",
+            promptTokens = estimatedPromptTokens
         )
     }
 
