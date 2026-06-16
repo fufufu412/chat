@@ -1068,10 +1068,6 @@ class ChatActivity : AppCompatActivity() {
 
     private var isFirstMessagesLoad = true
     private var wasTyping = false
-    /** typing indicator 正在执行 fadeOut 动画期间为 true，阻止 submitList 提前移除 item 导致抖动 */
-    private var isTypingFadingOut = false
-    /** fadeOut 期间缓存的最新 displayMessages，fadeOut 完成后提交 */
-    private var pendingDisplayMessages: List<ChatUiMessage>? = null
 
     /**
      * 只启用移动动画的 ItemAnimator
@@ -1136,21 +1132,14 @@ class ChatActivity : AppCompatActivity() {
             // 保存当前 itemAnimator，临时使用 moveOnlyItemAnimator 让位置变化平滑过渡
             val itemAnimator = binding.recyclerMessages.itemAnimator
             binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
-            isTypingFadingOut = true
             adapter.fadeOutTyping(binding.recyclerMessages) {
-                // fadeOut 完成，提交缓存的最新的列表（或当前列表）
-                val messagesToSubmit = pendingDisplayMessages ?: displayMessages
-                pendingDisplayMessages = null
-                isTypingFadingOut = false
-                submitDisplayMessages(messagesToSubmit, state)
+                // fadeOut 完成，提交不包含 typing 的最新列表
+                submitDisplayMessages(displayMessages, state)
                 // 移动动画（220ms）完成后恢复 itemAnimator
                 binding.recyclerMessages.postDelayed({
                     binding.recyclerMessages.itemAnimator = itemAnimator
                 }, 260L)
             }
-        } else if (isTypingFadingOut) {
-            // fadeOut 动画进行中，缓存最新列表，等动画结束后再提交
-            pendingDisplayMessages = displayMessages
         } else {
             submitDisplayMessages(displayMessages, state)
         }
