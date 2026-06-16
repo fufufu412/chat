@@ -45,6 +45,16 @@ class TaskCardView @JvmOverloads constructor(
     private var rippleAnimator: Animator? = null
     private var currentAnimator: Animator? = null
 
+    /**
+     * 设置内嵌模式下的卡片宽度
+     *
+     * 悬浮窗模式使用 XML 定义的 280dp，
+     * 内嵌到 typing 视频右侧时需要缩小以适配屏幕
+     */
+    fun setEmbeddedWidth(widthPx: Int) {
+        container.layoutParams = container.layoutParams?.apply { width = widthPx }
+    }
+
     init {
         val view = LayoutInflater.from(context).inflate(R.layout.view_task_card, this, true)
         container = view.findViewById(R.id.cardContainer)

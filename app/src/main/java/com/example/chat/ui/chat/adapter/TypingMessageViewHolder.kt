@@ -16,6 +16,7 @@ import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.widget.TaskCardView
 import com.example.chat.ui.chat.widget.TaskStackContainer
 import com.example.chat.ui.chat.widget.TaskStateManager
 import androidx.recyclerview.widget.RecyclerView
@@ -180,6 +181,16 @@ class TypingMessageViewHolder(
         }
 
         embeddedIslandContainer?.updateTasks(tasks)
+
+        // 内嵌模式下缩小卡片宽度（默认 280dp 太宽）
+        val embeddedWidthPx = (200 * binding.root.context.resources.displayMetrics.density).toInt()
+        for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
+            val child = embeddedIslandContainer?.getChildAt(i)
+            if (child is TaskCardView) {
+                child.setEmbeddedWidth(embeddedWidthPx)
+            }
+        }
+
         binding.islandContainer.visibility = View.VISIBLE
     }
 
