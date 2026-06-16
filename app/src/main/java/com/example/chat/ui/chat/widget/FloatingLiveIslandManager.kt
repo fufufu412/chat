@@ -38,11 +38,24 @@ class FloatingLiveIslandManager @Inject constructor(
         private const val MAX_QUEUE_SIZE = 6
     }
 
+    /**
+     * 灵动岛状态变化监听器
+     *
+     * 前台时通过此接口将状态同步到内嵌视图（typing 视频右侧）
+     */
+    interface OnIslandStateListener {
+        fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>)
+    }
+
     private var windowManager: WindowManager? = null
     private var liveIslandView: LiveIslandView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentState: LiveIslandView.State = LiveIslandView.State.Hidden
+
+    // === 内嵌模式 ===
+    private var isEmbeddedMode = false
+    private val listeners = mutableListOf<OnIslandStateListener>()
 
     // === 状态队列 ===
     private val stateQueue = mutableListOf<QueuedState>()
@@ -159,7 +172,65 @@ class FloatingLiveIslandManager @Inject constructor(
         liveIslandView?.setState(state)
     }
 
-    fun getState(): LiveIslandView.State = currentState
+    /**
+     * 设置内嵌模式
+     *
+     * 前台时 (embedded=true)：隐藏悬浮窗，状态仅通过 listener 通知
+     * 后台时 (embedded=false)：显示悬浮窗，恢复现有行为
+     */
+    fun setEmbeddedMode(embedded: Boolean) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { setEmbeddedMode(embedded) }
+            return
+        }
+        isEmbeddedMode = embedded
+        if (embedded) {
+            // 前台模式：隐藏悬浮窗
+            liveIslandView?.visibility = View.INVISIBLE
+            taskStackContainer?.visibility = View.INVISIBLE
+            // 立即通知 listener 当前状态
+            notifyListeners()
+        } else {
+            // 后台模式：恢复悬浮窗可见性（如果有任务）
+            val tasks = taskStateManager.getDisplayTasks()
+            if (tasks.isEmpty()) {
+                liveIslandView?.visibility = View.INVISIBLE
+                taskStackContainer?.visibility = View.INVISIBLE
+            } else {
+                liveIslandView?.visibility = View.VISIBLE
+                taskStackContainer?.visibility = View.VISIBLE
+            }
+            // 确保悬浮窗内容是最新的
+            updateTaskContainer()
+        }
+        Log.d(TAG, "内嵌模式切换: embedded=$embedded")
+    }
+
+    fun addListener(listener: OnIslandStateListener) {
+        if (!listeners.contains(listener)) {
+            listeners.add(listener)
+        }
+    }
+
+    fun removeListener(listener: OnIslandStateListener) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        val tasks = taskStateManager.getDisplayTasks()
+        listeners.forEach { listener ->
+            listener.onIslandStateChanged(tasks)
+        }
+    }
+
+    fun isEmbeddedMode(): Boolean = isEmbeddedMode
+
+    /**
+     * 获取当前展示的任务列表（供外部查询使用）
+     */
+    fun getCurrentTasks(): List<TaskStateManager.TaskState> {
+        return taskStateManager.getDisplayTasks()
+    }
 
     // === 新架构：多任务堆叠显示 ===
 
@@ -353,6 +424,14 @@ class FloatingLiveIslandManager @Inject constructor(
 
     private fun updateTaskContainer() {
         val tasks = taskStateManager.getDisplayTasks()
+
+        // 前台内嵌模式：不操作悬浮窗，仅通知 listener
+        if (isEmbeddedMode) {
+            notifyListeners()
+            return
+        }
+
+        // 后台悬浮窗模式：正常管理悬浮窗
         if (tasks.isEmpty()) {
             removeTaskContainer()
         } else {

@@ -62,6 +62,7 @@ import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
+import com.example.chat.ui.chat.adapter.TypingMessageViewHolder
 import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
 import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
@@ -71,6 +72,7 @@ import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
+import com.example.chat.ui.chat.widget.TaskStateManager
 import com.example.chat.ui.settings.SettingsActivity
 import javax.inject.Inject
 
@@ -105,6 +107,21 @@ class ChatActivity : AppCompatActivity() {
 
     @Inject
     lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
+
+    /** 灵动岛状态监听器：前台时将状态同步到 typing ViewHolder 中的内嵌卡片 */
+    private val islandStateListener = object : FloatingLiveIslandManager.OnIslandStateListener {
+        override fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>) {
+            // 在 RecyclerView 中查找 TypingMessageViewHolder
+            val count = adapter.itemCount
+            if (count == 0) return
+            // typing indicator 始终在列表末尾
+            val lastPos = count - 1
+            val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+            if (holder is TypingMessageViewHolder) {
+                holder.updateIsland(tasks)
+            }
+        }
+    }
 
     @Inject
     lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
@@ -505,6 +522,10 @@ class ChatActivity : AppCompatActivity() {
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
         viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
+        // 灵动岛切换到内嵌模式：隐藏悬浮窗，状态通过 listener 同步到 typing 视频右侧
+        floatingLiveIslandManager.addListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(true)
+
         // 清除该角色的任务通知（无论是通过通知点击还是手动进入）
         val roleId = viewModel.uiState.value.currentRole?.id
             ?: intent.getStringExtra(EXTRA_ROLE_ID)
@@ -515,6 +536,9 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 灵动岛切换回悬浮窗模式：恢复顶部悬浮窗显示
+        floatingLiveIslandManager.removeListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(false)
         // 保存草稿
         val inputText = binding.editTextInput.text?.toString() ?: ""
         viewModel.onEvent(ChatUiEvent.UpdateInputText(inputText))
@@ -537,6 +561,9 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 确保清理灵动岛监听器
+        floatingLiveIslandManager.removeListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(false)
         // 悬浮窗（灵动岛）是全局单例，不应在 Activity 销毁时关闭
         // 它需要在后台继续显示工具执行状态
         // 还原所有悬浮窗
@@ -1129,6 +1156,7 @@ class ChatActivity : AppCompatActivity() {
 
         // typing 结束时先淡出再提交列表
         val typingJustEnded = wasTyping && !state.isTyping
+        val typingJustStarted = !wasTyping && state.isTyping
         wasTyping = state.isTyping
 
         if (typingJustEnded) {
@@ -1145,6 +1173,21 @@ class ChatActivity : AppCompatActivity() {
             }
         } else {
             submitDisplayMessages(displayMessages, state)
+        }
+
+        // typing 刚开始时，同步当前灵动岛状态到内嵌卡片
+        // （ViewHolder 可能在 submitList 之后才能被找到，延迟一帧执行）
+        if (typingJustStarted && floatingLiveIslandManager.isEmbeddedMode()) {
+            binding.recyclerMessages.post {
+                val count = adapter.itemCount
+                if (count > 0) {
+                    val lastPos = count - 1
+                    val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+                    if (holder is TypingMessageViewHolder) {
+                        holder.updateIsland(floatingLiveIslandManager.getCurrentTasks())
+                    }
+                }
+            }
         }
 
         // 流式更新时通知 AutoScrollController（节流滚动）

@@ -54,6 +54,7 @@
     <color name="input_bg">#FFFFFF</color>
     <color name="input_border">#A8B89F</color>
     <color name="input_hint">#B0B0B0</color>
+    <color name="cursor_morandi_green">#8B9A82</color>
 
     <color name="overlay">#80000000</color>
     <color name="divider">#E8E6E3</color>

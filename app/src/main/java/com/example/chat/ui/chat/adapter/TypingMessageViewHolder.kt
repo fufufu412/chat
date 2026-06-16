@@ -9,11 +9,15 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
+import android.widget.FrameLayout
 import android.view.animation.AccelerateDecelerateInterpolator
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.widget.TaskStackContainer
+import com.example.chat.ui.chat.widget.TaskStateManager
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
 import androidx.core.net.toUri
@@ -31,6 +35,9 @@ class TypingMessageViewHolder(
     private val handler = Handler(Looper.getMainLooper())
     private var alphaAnimator: ValueAnimator? = null
     private var videoDuration = 0L
+
+    /** 内嵌灵动岛容器 */
+    private var embeddedIslandContainer: TaskStackContainer? = null
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
@@ -153,10 +160,45 @@ class TypingMessageViewHolder(
         }
     }
 
+    /**
+     * 更新内嵌灵动岛的任务状态
+     *
+     * 有任务时创建/复用 TaskStackContainer 并显示；
+     * 无任务时隐藏容器。
+     */
+    fun updateIsland(tasks: List<TaskStateManager.TaskState>) {
+        if (tasks.isEmpty()) {
+            clearIsland()
+            return
+        }
+
+        // 确保 TaskStackContainer 已创建
+        if (embeddedIslandContainer == null) {
+            val container = TaskStackContainer(binding.root.context)
+            embeddedIslandContainer = container
+            binding.islandContainer.addView(container)
+        }
+
+        embeddedIslandContainer?.updateTasks(tasks)
+        binding.islandContainer.visibility = View.VISIBLE
+    }
+
+    /**
+     * 清理内嵌灵动岛
+     */
+    fun clearIsland() {
+        embeddedIslandContainer?.let { container ->
+            container.clearTasks()
+        }
+        binding.islandContainer.visibility = View.GONE
+    }
+
     fun fadeOut(onEnd: () -> Unit) {
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
+        // 隐藏内嵌灵动岛
+        clearIsland()
         // 先淡出视频，再淡出整个 item
         // 用 Handler.postDelayed 兜底调用 onEnd，不依赖 ViewPropertyAnimator.withEndAction
         // （ViewPropertyAnimator 在 RecyclerView item view 上不可靠，item 布局变化时
@@ -182,6 +224,8 @@ class TypingMessageViewHolder(
         binding.root.animate().cancel()
         binding.root.alpha = 1f
         binding.thinkingVideo.alpha = 1f
+        // 清理内嵌灵动岛
+        clearIsland()
         releasePlayer()
     }
 
