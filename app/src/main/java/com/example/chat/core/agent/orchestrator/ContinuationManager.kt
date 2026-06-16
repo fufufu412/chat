@@ -6,6 +6,7 @@ import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.AgentInput
+import com.example.chat.core.agent.model.subagent.PartialOutput
 import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.google.gson.Gson
@@ -21,7 +22,11 @@ import java.util.concurrent.ConcurrentHashMap
  * - 续接步骤压缩（compressStepsForContinuation 等）
  * - 跨步骤结构化数据传递（占位符替换）
  *
- * 线程安全：三个缓存使用 ConcurrentHashMap，支持 BSP 分层并行场景下的并发访问。
+ * v3 新增：
+ * - [partialOutputsCache] 跨 replan 缓存「部分产出」资产，让 Planner 复用
+ * - [buildAssetInventory] 渲染资产清单为 Planner 可见的 Markdown
+ *
+ * 线程安全：所有缓存使用 ConcurrentHashMap，支持 BSP 分层并行场景下的并发访问。
  */
 class ContinuationManager(
     private val gson: Gson = Gson()
@@ -30,6 +35,17 @@ class ContinuationManager(
     private val stepsCache = ConcurrentHashMap<String, List<ReActStep>>()
     private val resultCache = ConcurrentHashMap<String, SubAgentResult>()
     private val stepResultCache = ConcurrentHashMap<String, SubAgentResult>()
+    /**
+     * 部分产出缓存：跨 replan 复用子代理失败前的成功产出
+     *
+     * key = skillId 或 stepId
+     * value = 该次执行累积的 partialOutputs（reusable=true 的才会被缓存）
+     */
+    private val partialOutputsCache = ConcurrentHashMap<String, List<PartialOutput>>()
+    /**
+     * 单次 spawn 内的部分产出（按 stepId 维度），用于步骤间占位符引用
+     */
+    private val stepPartialOutputsCache = ConcurrentHashMap<String, List<PartialOutput>>()
 
     /**
      * Prompt 增强入口：注入上下文信息 + 前序步骤结果 + 续接信息
@@ -74,6 +90,11 @@ class ContinuationManager(
             if (result.success) {
                 stepResultCache[stepId] = result
             }
+            // 缓存部分产出（失败时仍可能复用）
+            val reusableOutputs = result.partialOutputs.filter { it.reusable }
+            if (reusableOutputs.isNotEmpty()) {
+                stepPartialOutputsCache[stepId] = reusableOutputs
+            }
         }
 
         // 按 skillId 缓存（用于同 skill 续接）
@@ -85,10 +106,21 @@ class ContinuationManager(
                     if (result != null && !result.success && result.steps.isNotEmpty()) {
                         stepsCache[key] = result.steps
                         resultCache.remove(key)
+                        // 关键：失败时缓存 reusable partialOutputs，让下次 replan 的 Planner 看到
+                        val reusableOutputs = result.partialOutputs.filter { it.reusable }
+                        if (reusableOutputs.isNotEmpty()) {
+                            mergePartialOutputsIntoCache(key, reusableOutputs)
+                        }
                     } else {
                         stepsCache.remove(key)
+                        partialOutputsCache.remove(key)
                         if (result != null && result.success) {
                             resultCache[key] = result
+                            // 成功时也缓存（reusable=true 的部分产出可被后续步骤引用）
+                            val reusableOutputs = result.partialOutputs.filter { it.reusable }
+                            if (reusableOutputs.isNotEmpty()) {
+                                mergePartialOutputsIntoCache(key, reusableOutputs)
+                            }
                         }
                     }
                 }
@@ -102,10 +134,19 @@ class ContinuationManager(
                         if (!result.success && result.steps.isNotEmpty()) {
                             stepsCache[key] = result.steps
                             resultCache.remove(key)
+                            val reusableOutputs = result.partialOutputs.filter { it.reusable }
+                            if (reusableOutputs.isNotEmpty()) {
+                                mergePartialOutputsIntoCache(key, reusableOutputs)
+                            }
                         } else {
                             stepsCache.remove(key)
+                            partialOutputsCache.remove(key)
                             if (result.success) {
                                 resultCache[key] = result
+                                val reusableOutputs = result.partialOutputs.filter { it.reusable }
+                                if (reusableOutputs.isNotEmpty()) {
+                                    mergePartialOutputsIntoCache(key, reusableOutputs)
+                                }
                             }
                         }
                     }
@@ -120,6 +161,89 @@ class ContinuationManager(
      */
     fun getCachedResult(skillId: String, prompt: String): SubAgentResult? {
         return resultCache[skillId]
+    }
+
+    // ===== v3: PartialOutput 资产清单 API =====
+
+    /**
+     * 渲染资产清单为 Planner 可见的 Markdown
+     *
+     * 调用时机：buildReplanPrompt 注入到「已完成的产出」段落
+     *
+     * @param skillId 同 skill 续接场景下，传入当前 skillId 拉取该 skill 的资产
+     * @param stepId  跨步骤引用场景下，传入 stepId 拉取该步骤的资产
+     * @param maxAssets 最多渲染的资产数（避免 prompt 过长）
+     * @param maxValueChars 单条产出的最大字符数
+     * @return 渲染好的 Markdown 字符串，无资产时返回空串
+     */
+    fun buildAssetInventory(
+        skillId: String? = null,
+        stepId: String? = null,
+        maxAssets: Int = 8,
+        maxValueChars: Int = 1500
+    ): String {
+        val candidates = mutableListOf<PartialOutput>()
+        // 优先级：step 维度 > skill 维度
+        if (stepId != null) {
+            stepPartialOutputsCache[stepId]?.let { candidates.addAll(it) }
+        }
+        if (skillId != null) {
+            partialOutputsCache[skillId]?.let { candidates.addAll(it) }
+        }
+        if (candidates.isEmpty()) return ""
+
+        // 去重（key 相同取 confidence 更高），并按 confidence 倒序
+        val deduped = candidates
+            .filter { it.reusable }
+            .groupBy { it.key }
+            .map { (_, list) -> list.maxBy { it.confidence } }
+            .sortedByDescending { it.confidence }
+            .take(maxAssets)
+
+        return buildString {
+            for (po in deduped) {
+                appendLine(po.renderForPrompt(maxValueChars))
+            }
+        }.trimEnd()
+    }
+
+    /**
+     * 取出并清空指定 skill 的部分产出
+     *
+     * 用于「快速续跑」场景：retriable 错误时让 Planner 看到资产后立即继续，不走 replan
+     */
+    fun drainPartialOutputs(skillId: String): List<PartialOutput> {
+        return partialOutputsCache.remove(skillId) ?: emptyList()
+    }
+
+    /**
+     * 仅查询不消费
+     */
+    fun peekPartialOutputs(skillId: String): List<PartialOutput> {
+        return partialOutputsCache[skillId] ?: emptyList()
+    }
+
+    /**
+     * 清空所有缓存（session 结束时调用，避免内存泄漏）
+     */
+    fun clearAll() {
+        stepsCache.clear()
+        resultCache.clear()
+        stepResultCache.clear()
+        partialOutputsCache.clear()
+        stepPartialOutputsCache.clear()
+    }
+
+    /**
+     * 合并 partialOutputs 到指定 key 的缓存（按 key 去重，confidence 高的覆盖低的）
+     */
+    private fun mergePartialOutputsIntoCache(key: String, newOutputs: List<PartialOutput>) {
+        if (newOutputs.isEmpty()) return
+        val existing = partialOutputsCache[key] ?: emptyList()
+        val merged = (existing + newOutputs)
+            .groupBy { it.key }
+            .map { (_, list) -> list.maxBy { it.confidence } }
+        partialOutputsCache[key] = merged
     }
 
     // ---- 内部方法 ----

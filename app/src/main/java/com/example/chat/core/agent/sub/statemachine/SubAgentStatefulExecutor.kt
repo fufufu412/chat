@@ -11,8 +11,11 @@ import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.subagent.PartialOutput
+import com.example.chat.core.agent.model.subagent.SubAgentFailure
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
+import com.example.chat.core.agent.sub.FailureClassifier
 import com.example.chat.core.agent.sub.SubAgentExecutionUtils
 import com.example.chat.core.agent.sub.SubAgentPromptBuilder
 import com.example.chat.core.agent.sub.SubAgentReviewer
@@ -94,6 +97,14 @@ class SubAgentStatefulExecutor(
     private val history = mutableListOf<DAGIterationRecord>()
     private val reActSteps = mutableListOf<ReActStep>()
     private val allToolCalls = mutableListOf<ResponseToolCall>()
+    /**
+     * 部分产出：成功工具调用的产出快照，失败时仍可复用
+     *
+     * 线程安全：仅在 PLANNING/EXECUTING 单线程中写入，buildFinalResult 时读取
+     */
+    private val partialOutputs = mutableListOf<PartialOutput>()
+    /** 用于同 key 去重计数 */
+    private val outputKeyCounters = mutableMapOf<String, Int>()
     private lateinit var messageHistory: MessageHistoryManager
     private var totalTokens = 0
     private var terminationReason: TerminationReason? = null
@@ -348,6 +359,19 @@ class SubAgentStatefulExecutor(
             result = resultText, isSuccess = !isError
         ))
 
+        // 登记部分产出：成功且有内容的工具调用结果进入资产清单
+        // - 失败不进资产（避免脏数据污染下轮 replan）
+        // - 空结果（isEmpty=true）不进资产（无信息量）
+        // - confidence 依据 resultText 长度启发式
+        if (!isError && toolResult?.isEmpty != true && resultText.isNotBlank()) {
+            recordPartialOutput(
+                toolName = action.tool,
+                args = action.args,
+                result = toolResult,
+                iteration = iteration
+            )
+        }
+
         // 空结果使用占位符，避免发送无意义内容给 LLM
         val historyText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
         messageHistory.addMessage(APIMessage(role = "tool", content = historyText, toolCallId = callId))
@@ -424,6 +448,15 @@ class SubAgentStatefulExecutor(
                     id = UUID.randomUUID().toString(), name = node.tool,
                     arguments = gson.toJson(node.args), result = output.result, isSuccess = !output.isError
                 ))
+                // 登记 DAG 中成功的工具产出
+                if (!output.isError && output.result.isNotBlank() && !output.isEmpty) {
+                    recordDAGPartialOutput(
+                        toolName = node.tool,
+                        args = node.args,
+                        resultText = output.result,
+                        iteration = iteration
+                    )
+                }
             }
         }
 
@@ -661,6 +694,8 @@ class SubAgentStatefulExecutor(
         val success = effectiveReason == TerminationReason.FINISHED
 
         val termination = classifyTermination(effectiveReason)
+        val completionRatio = computeCompletionRatio()
+        val failure = if (!success) buildFailureFor(effectiveReason) else null
 
         return SubAgentResult(
             summary = finishAnswer ?: buildPartialSummary(history),
@@ -670,8 +705,154 @@ class SubAgentStatefulExecutor(
             tokensUsed = totalTokens,
             success = success,
             agentIndex = agentIndex,
-            termination = termination
+            termination = termination,
+            // v3：失败时携带部分产出与失败详情
+            partialOutputs = partialOutputs.toList(),
+            failure = failure,
+            completionRatio = completionRatio
         )
+    }
+
+    /**
+     * 计算完成度：reActSteps 中成功 observation 的比例
+     *
+     * 算法：成功 observation 计数 / 总 observation 计数
+     * - 空 steps → 0.0
+     * - 全成功 → 1.0
+     */
+    private fun computeCompletionRatio(): Float {
+        if (reActSteps.isEmpty()) return 0.0f
+        val successCount = reActSteps.count { step ->
+            val obs = step.observation
+            obs != null && obs.isNotBlank() && !com.example.chat.core.agent.infra.ObservationUtils.isErrorObservation(obs)
+        }
+        return successCount.toFloat() / reActSteps.size
+    }
+
+    /**
+     * 构造失败描述：基于最近失败原因分类
+     */
+    private fun buildFailureFor(reason: TerminationReason?): SubAgentFailure {
+        val classifier = FailureClassifier()
+        val lastErrorStep = reActSteps.lastOrNull {
+            com.example.chat.core.agent.infra.ObservationUtils.isErrorObservation(it.observation)
+        }
+        val lastErrorText = lastErrorStep?.observation
+        val recentObs = reActSteps.takeLast(3).mapNotNull { it.observation }
+
+        // 1) 优先从最近错误步骤中尝试匹配工具名（基于 ReActStep.action）
+        val lastToolName = (lastErrorStep?.action as? AgentAction.ToolCall)?.tool
+        return if (lastToolName != null && lastErrorText != null) {
+            classifier.classifyToolFailure(
+                toolName = lastToolName,
+                failedAtIteration = lastErrorStep.index,
+                throwable = null,
+                resultText = lastErrorText
+            )
+        } else {
+            classifier.classifySubAgentStuck(
+                agentIndex = agentIndex,
+                failedAtIteration = stateMachine.getContext().iteration,
+                recentObservations = recentObs
+            )
+        }
+    }
+
+    /**
+     * 登记单工具调用的部分产出
+     */
+    private fun recordPartialOutput(
+        toolName: String,
+        args: Map<String, Any?>,
+        result: com.example.chat.core.agent.tool.ToolExecuteResult,
+        iteration: Int
+    ) {
+        val key = nextOutputKey(toolName)
+        val value = extractOutputValue(result)
+        val confidence = computeConfidence(result.text)
+        partialOutputs.add(
+            PartialOutput(
+                key = key,
+                value = value,
+                source = "step${iteration}_$toolName",
+                toolName = toolName,
+                confidence = confidence,
+                reusable = !isLikelyToBeDirty(result.text, args)
+            )
+        )
+    }
+
+    /**
+     * 登记 DAG 中单个工具调用的部分产出
+     */
+    private fun recordDAGPartialOutput(
+        toolName: String,
+        args: Map<String, Any?>,
+        resultText: String,
+        iteration: Int
+    ) {
+        val key = nextOutputKey(toolName)
+        val confidence = computeConfidence(resultText)
+        partialOutputs.add(
+            PartialOutput(
+                key = key,
+                value = resultText,
+                source = "step${iteration}_$toolName",
+                toolName = toolName,
+                confidence = confidence,
+                reusable = !isLikelyToBeDirty(resultText, args)
+            )
+        )
+    }
+
+    /**
+     * 生成自增的产出键（如 searchWeb / searchWeb_#1 / searchWeb_#2）
+     */
+    private fun nextOutputKey(toolName: String): String {
+        val counter = outputKeyCounters.getOrDefault(toolName, 0)
+        outputKeyCounters[toolName] = counter + 1
+        return PartialOutput.keyFor(toolName, counter)
+    }
+
+    /**
+     * 从工具结果中提取最可能作为「结构化产出」的值
+     *
+     * 优先级：result.text > result.extra 中的非内部字段
+     */
+    private fun extractOutputValue(result: com.example.chat.core.agent.tool.ToolExecuteResult): Any? {
+        val text = result.text
+        if (text.isNotBlank()) return text
+        // extra 中的字段优先（系统结构化数据）
+        return result.extra["message"] ?: result.extra["data"]
+    }
+
+    /**
+     * 启发式：根据 result 文本长度估计 confidence
+     *
+     * - 太短（< 20 字符）→ confidence 较低（可能只是状态码）
+     * - 适中（20~500）→ 高
+     * - 很长（> 2000）→ 略降（可能是 LLM 在那里自言自语）
+     */
+    private fun computeConfidence(resultText: String): Float = when {
+        resultText.length < 20 -> 0.5f
+        resultText.length <= 2000 -> 0.9f
+        else -> 0.8f
+    }
+
+    /**
+     * 启发式：结果是否可能为「脏数据」
+     *
+     * 保守起见仅在明确可疑时返回 true：
+     * - 含错误前缀但 isError=false（异常路径）
+     * - 含 STUCK 关键词
+     * - 含"部分失败"等可疑文案
+     */
+    private fun isLikelyToBeDirty(resultText: String, @Suppress("UNUSED_PARAMETER") args: Map<String, Any?>): Boolean {
+        val lower = resultText.lowercase()
+        return lower.startsWith("错误") ||
+            lower.contains("stuck") ||
+            lower.contains("部分失败") ||
+            lower.contains("invalid")
     }
 
     /**

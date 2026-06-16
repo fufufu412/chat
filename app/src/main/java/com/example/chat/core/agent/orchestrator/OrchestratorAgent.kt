@@ -64,6 +64,8 @@ class OrchestratorAgent @Inject constructor(
 
     companion object {
         private const val FLOW_TAG = "AgentFlow"
+        /** replan prompt 中最多注入的资产条数（避免 prompt 过长） */
+        private const val MAX_ASSETS_IN_PROMPT = 8
 
         /**
          * 选择最终回复文本。
@@ -361,7 +363,8 @@ class OrchestratorAgent @Inject constructor(
                     messageId = messageId,
                     plannerTokens = plannerTokens,
                     maxPlannerPromptTokens = maxPlannerPromptTokens,
-                    agentStartedAt = agentStartedAt
+                    agentStartedAt = agentStartedAt,
+                    continuationManager = continuationManager
                 )
 
                 when (processResult) {
@@ -441,11 +444,14 @@ class OrchestratorAgent @Inject constructor(
         messageId: String?,
         plannerTokens: Int,
         maxPlannerPromptTokens: Int,
-        agentStartedAt: Long
+        agentStartedAt: Long,
+        continuationManager: ContinuationManager
     ): TierProcessResult {
         var tierHasFailure = false
         var failedStepIndex = -1
         var failureObservation = ""
+        /** v3：首个失败的 ExecutionResult，用于 retriable 决策与 replan prompt */
+        var firstFailedExecution: OrchestratorExecutor.ExecutionResult? = null
 
         for (result in tierResults) {
             val execution = result.execution
@@ -456,7 +462,7 @@ class OrchestratorAgent @Inject constructor(
             ctx.allToolCalls.addAll(execution.toolCalls)
             agentCallback?.onExecutorStepFinish(result.stepIndex, execution.tokensUsed, ctx.executorTokens)
             reviewer.recordExecutionOutcome(terminationChecker, execution)
-            Log.d(FLOW_TAG, "  executor.step=${result.stepIndex} tokens=${execution.tokensUsed} (累计 executorTokens=${ctx.executorTokens}) success=${execution.success}")
+            Log.d(FLOW_TAG, "  executor.step=${result.stepIndex} tokens=${execution.tokensUsed} (累计 executorTokens=${ctx.executorTokens}) success=${execution.success} partialOutputs=${execution.partialOutputs.size}")
             Log.d(FLOW_TAG, "  observation=${execution.observation.take(220)}")
 
             execution.gatewayResult?.let { gatewayResult ->
@@ -480,6 +486,7 @@ class OrchestratorAgent @Inject constructor(
                     tierHasFailure = true
                     failedStepIndex = plan.steps.indexOf(plannedStep)
                     failureObservation = execution.observation
+                    firstFailedExecution = execution
                 }
             }
         }
@@ -537,15 +544,40 @@ class OrchestratorAgent @Inject constructor(
 
         // 失败时 replan
         if (tierHasFailure && ctx.replanCount < 2) {
+            val failure = firstFailedExecution?.failure
+
+            // v3 新增：retriable TRANSIENT 错误走「快速续跑」而非 replan
+            // - partialOutputs 已经在 ContinuationManager.updateCache 中缓存
+            // - 让 DAG 调度自然回到该 step，由工具自身的重试机制或 LLM 自适应处理
+            // - 关键收益：节省一次完整 planBatch LLM 调用（通常 5-15s + 几百 token）
+            if (failure?.retriable == true &&
+                failure.category == com.example.chat.core.agent.model.subagent.SubAgentFailure.Category.TRANSIENT
+            ) {
+                Log.w(FLOW_TAG, "══════ FAST RETRY (TRANSIENT) ${failure.toolName} ══════")
+                Log.w(FLOW_TAG, "  rawError=${failure.rawError.take(200)}")
+                Log.w(FLOW_TAG, "  partialOutputs 已缓存到 ContinuationManager，下次 spawn_agent 自动注入")
+                // 不调 replan，直接返回 Continue，让调度器继续执行下一层
+                // 部分产出会通过 ContinuationManager 在下次同 skill spawn 时注入 prompt
+                return TierProcessResult.Continue
+            }
+
+            // 非 TRANSIENT 失败：走 replan，但 prompt 注入资产清单
             ctx.replanCount++
             Log.w(FLOW_TAG, "══════ REPLAN #${ctx.replanCount}/2 ══════")
+            val assetInventory = renderAssetInventory(
+                continuationManager,
+                firstFailedExecution,
+                plan.steps.getOrNull(failedStepIndex.coerceAtLeast(0))
+            )
             val replanContext = contextCompressor.compress(ctx.scratchpad, config.contextCharBudget)
             val replanInput = input.copy(
                 userMessage = buildReplanPrompt(
                     originalMessage = input.userMessage,
                     failedPlan = plan,
                     failedStepIndex = failedStepIndex.coerceAtLeast(0),
-                    failureReason = failureObservation
+                    failureReason = failureObservation,
+                    assetInventory = assetInventory,
+                    failure = failure
                 )
             )
             val newPlan = planner.planBatch(replanInput, config, replanContext, planningProtocol, messageId)
@@ -557,13 +589,56 @@ class OrchestratorAgent @Inject constructor(
     }
 
     /**
-     * 构建 replan 提示词：注入上一版计划和失败原因
+     * 渲染资产清单：收集失败步骤关联的 partialOutputs 并格式化为 Markdown
+     *
+     * 来源：
+     * 1) 当前失败步骤的 partialOutputs（最直接）
+     * 2) 失败步骤对应 skillId 缓存的资产（跨步骤复用）
+     * 3) 任何 step 维度的 stepPartialOutputsCache（按 stepId 查）
+     */
+    private fun renderAssetInventory(
+        continuationManager: ContinuationManager,
+        failedExecution: OrchestratorExecutor.ExecutionResult?,
+        failedStep: com.example.chat.core.agent.model.action.PlannedStep?
+    ): String {
+        if (failedExecution == null) return ""
+
+        // 来源 1：当前失败的 ExecutionResult 自身带的 partialOutputs
+        val ownOutputs = failedExecution.partialOutputs
+        if (ownOutputs.isNotEmpty()) {
+            // 直接渲染，不走 cache
+            return ownOutputs
+                .filter { it.reusable }
+                .sortedByDescending { it.confidence }
+                .take(MAX_ASSETS_IN_PROMPT)
+                .joinToString("\n\n") { it.renderForPrompt() }
+        }
+
+        // 来源 2：从 ContinuationManager 拉（按 skill 或 step）
+        val skillId = (failedStep?.action as? com.example.chat.core.agent.model.action.AgentAction.SpawnAgent)?.skillId
+        val stepId = failedStep?.let { "step${it.stepIndex}" }
+        return continuationManager.buildAssetInventory(
+            skillId = skillId,
+            stepId = stepId,
+            maxAssets = MAX_ASSETS_IN_PROMPT
+        )
+    }
+
+    /**
+     * 构建 replan 提示词：注入上一版计划、已完成的产出、失败原因与修复建议
+     *
+     * v3 改造：
+     * - 在「失败说明」之前注入「已完成产出」清单，让 Planner 看到已有资产
+     * - 根据 SubAgentFailure.category 给出更具体的修复建议
+     * - 强调「不要重复已完成的工作」
      */
     private fun buildReplanPrompt(
         originalMessage: String,
         failedPlan: ExecutionPlan,
         failedStepIndex: Int,
-        failureReason: String
+        failureReason: String,
+        assetInventory: String = "",
+        failure: com.example.chat.core.agent.model.subagent.SubAgentFailure? = null
     ): String {
         val failedStep = failedPlan.steps.getOrNull(failedStepIndex)
         val stepDesc = failedStep?.let {
@@ -573,17 +648,33 @@ class OrchestratorAgent @Inject constructor(
         return buildString {
             appendLine(originalMessage)
             appendLine()
+
+            // v3 新增：资产清单
+            if (assetInventory.isNotBlank()) {
+                appendLine("## 已完成的产出（请基于这些产出调整计划，不要重新执行已完成的工作）")
+                appendLine(assetInventory)
+                appendLine()
+            }
+
             appendLine("## 上一版计划执行失败")
             appendLine("**原计划**：")
             failedPlan.steps.forEachIndexed { index, step ->
-                val marker = if (index == failedStepIndex) "❌" else if (index < failedStepIndex) "✓" else "⏸"
+                val marker = when {
+                    index == failedStepIndex -> "❌"
+                    index < failedStepIndex -> "✅"
+                    else -> "⏸"
+                }
                 appendLine("$marker 步骤 ${step.stepIndex}: ${step.description}")
             }
             appendLine()
             appendLine("**失败位置**：$stepDesc")
+            appendLine("**失败类型**：${failure?.category ?: "UNKNOWN"}")
             appendLine("**失败原因**：${failureReason.take(500)}")
+            if (failure?.replanHint?.isNotBlank() == true) {
+                appendLine("**修复建议**：${failure.replanHint}")
+            }
             appendLine()
-            appendLine("**要求**：请分析失败原因，调整策略重新规划。不要重复相同的失败步骤。")
+            appendLine("**要求**：请基于「已完成的产出」调整执行计划，避免重复已完成的工作。")
         }
     }
 
