@@ -1,6 +1,8 @@
 package com.example.chat.core.session
 
 import android.util.Log
+import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.tool.ToolCircuitBreaker
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -33,6 +35,7 @@ class DefaultSessionManager @Inject constructor(
     private val roleManager: RoleManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val contextManager: ContextManager,
+    private val toolCircuitBreaker: ToolCircuitBreaker,
     private val gson: Gson
 ) : SessionManager {
 
@@ -112,6 +115,10 @@ class DefaultSessionManager @Inject constructor(
             // 清除记忆
             slidingWindowMemory.forget(sessionId)
             contextManager.clearContext(sessionId)
+
+            // 清除全局单例中该 session 的状态
+            HumanAssistManager.resetSession(sessionId)
+            toolCircuitBreaker.resetSession(sessionId)
 
             // 清除数据库中的消息
             messageDao.deleteMessagesBySession(sessionId)

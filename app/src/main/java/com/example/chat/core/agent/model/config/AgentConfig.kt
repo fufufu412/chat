@@ -28,7 +28,13 @@ data class AgentConfig(
      * 超过后走 reviewer.fallbackOnMaxSteps 同款兜底路径，避免 UI 无限转。
      * 默认 10 分钟 = 600_000ms。
      */
-    val orchestratorTimeoutMs: Long = 600_000
+    val orchestratorTimeoutMs: Long = 600_000,
+    /**
+     * P1: 编排器最大 replan 次数。
+     * 超过后不再重新规划，直接返回当前已收集的结果。
+     * 默认 2 次（与原硬编码值一致）。
+     */
+    val maxReplanCount: Int = DEFAULT_MAX_REPLAN_COUNT
 ) {
     companion object {
         /** 编排器全局最大步数默认值 */
@@ -37,5 +43,7 @@ data class AgentConfig(
         const val DEFAULT_SUB_AGENT_MAX_STEPS = 20
         /** 编排器默认超时（毫秒） */
         const val DEFAULT_ORCHESTRATOR_TIMEOUT_MS = 600_000L
+        /** 编排器默认最大 replan 次数 */
+        const val DEFAULT_MAX_REPLAN_COUNT = 2
     }
 }

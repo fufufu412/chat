@@ -16,6 +16,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -67,25 +68,31 @@ class ToolExecutor @Inject constructor(
 
     suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
         return safeExecute(toolName) {
+            // P1: 本地工具单步超时保护
             val block: suspend () -> ToolExecuteResult = {
-                val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
-                val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
-                    is ToolResult.Success -> {
-                        val value = result.value
-                        when (value) {
-                            // 工具声明了结构化返回：把 LLM-facing 文本与系统 extra 拆开，
-                            // 避免 filePath 等内部数据进入 LLM Observation 造成泄漏
-                            is com.example.chat.core.agent.tool.ToolStructuredResult ->
-                                value.userMessage to value.extra
-                            null -> "执行成功" to emptyMap()
-                            else -> value.toString() to emptyMap()
+                withTimeoutOrNull(getTimeoutMs(toolName)) {
+                    val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
+                    val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
+                        is ToolResult.Success -> {
+                            val value = result.value
+                            when (value) {
+                                // 工具声明了结构化返回：把 LLM-facing 文本与系统 extra 拆开，
+                                // 避免 filePath 等内部数据进入 LLM Observation 造成泄漏
+                                is com.example.chat.core.agent.tool.ToolStructuredResult ->
+                                    value.userMessage to value.extra
+                                null -> "执行成功" to emptyMap()
+                                else -> value.toString() to emptyMap()
+                            }
                         }
+                        is ToolResult.Error -> "错误: ${result.message}" to emptyMap()
+                        is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}" to emptyMap()
                     }
-                    is ToolResult.Error -> "错误: ${result.message}" to emptyMap()
-                    is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}" to emptyMap()
-                }
-                val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                ToolExecuteResult(text, isError = hasError, extra = extra)
+                    val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
+                    ToolExecuteResult(text, isError = hasError, extra = extra)
+                } ?: ToolExecuteResult(
+                    "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
+                    isError = true
+                )
             }
 
             // 写操作互斥（tap/swipe/输入等会修改设备状态）
@@ -102,7 +109,13 @@ class ToolExecutor @Inject constructor(
         return safeExecute(toolName) {
             val serverId = mcpManager.getServerIdByToolName(toolName)
                 ?: return@safeExecute ToolExecuteResult("错误: 未找到工具 '$toolName' 对应的MCP服务", isError = true)
-            val result = mcpManager.invokeTool(serverId, toolName, args)
+            // P1: MCP 工具单步超时保护，防止一个工具卡死耗尽子 Agent 整体预算
+            val result = withTimeoutOrNull(getTimeoutMs(toolName)) {
+                mcpManager.invokeTool(serverId, toolName, args)
+            } ?: return@safeExecute ToolExecuteResult(
+                "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
+                isError = true
+            )
             Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
                 val hasContent = result.result != null

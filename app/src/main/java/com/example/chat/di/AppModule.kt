@@ -9,6 +9,7 @@ import com.example.chat.core.message.MessageManager
 import com.example.chat.core.message.DefaultMessageManager
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.DefaultMessageContextBuilder
+import com.example.chat.core.agent.tool.ToolCircuitBreaker
 import com.example.chat.core.session.SessionManager
 import com.example.chat.core.session.DefaultSessionManager
 import com.example.chat.core.chat.MessagePreprocessor
@@ -516,10 +517,11 @@ object AppModule {
         roleManager: RoleManager,
         slidingWindowMemory: SlidingWindowMemory,
         contextManager: ContextManager,
+        toolCircuitBreaker: ToolCircuitBreaker,
         gson: Gson
     ): SessionManager = DefaultSessionManager(
         sessionDao, messageDao, roleManager,
-        slidingWindowMemory, contextManager, gson
+        slidingWindowMemory, contextManager, toolCircuitBreaker, gson
     )
 
     // MessageManager - 消息管理

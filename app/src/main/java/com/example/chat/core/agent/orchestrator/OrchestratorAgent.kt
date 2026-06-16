@@ -35,9 +35,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -162,9 +164,6 @@ class OrchestratorAgent @Inject constructor(
 
         val steps = mutableListOf<ReActStep>()
         val allToolCalls = mutableListOf<ResponseToolCall>()
-        var plannerTokens = 0
-        // 本轮 Planner 各次调用 promptTokens 峰值，作为编排器上下文占用量（用于上下文窗口占用率）
-        var maxPlannerPromptTokens = 0
         val agentStartedAt = System.currentTimeMillis()
 
         val ctx = TierExecutionState(
@@ -173,6 +172,52 @@ class OrchestratorAgent @Inject constructor(
             stateSignatures = mutableListOf(),
             allToolCalls = allToolCalls
         )
+
+        // P0: 全局超时保护 — 超过 orchestratorTimeoutMs 后返回降级结果
+        val timedResult = withTimeoutOrNull(config.orchestratorTimeoutMs) {
+            runInternal(input, config, toolExecutionCallback, agentCallback, messageId,
+                steps, allToolCalls, ctx, agentStartedAt)
+        }
+
+        if (timedResult != null) {
+            timedResult
+        } else {
+            // 超时：用已收集的 steps 构建降级结果（steps/allToolCalls/ctx 由 runInternal 内部修改，引用类型因此可见）
+            Log.w(FLOW_TAG, "══════ ORCHESTRATOR TIMEOUT (${config.orchestratorTimeoutMs}ms) ══════ steps=${steps.size} tokens=${ctx.executorTokens}")
+            val fallbackAnswer = ToolExecutor.stripEmojis(
+                if (steps.isNotEmpty()) reviewer.fallbackOnMaxSteps(steps)
+                else "抱歉，任务执行超时，请稍后重试。"
+            )
+            AgentOutput(
+                finalAnswer = fallbackAnswer,
+                toolCalls = allToolCalls,
+                steps = steps,
+                totalTokensUsed = ctx.executorTokens,
+                plannerTokensUsed = 0,
+                executorTokensUsed = ctx.executorTokens,
+                contextPromptTokens = 0,
+                startedAt = agentStartedAt
+            )
+        }
+    }
+
+    /**
+     * run() 的核心逻辑，被 withTimeoutOrNull 包裹。
+     * 提取为独立方法以便超时后能读取外层的 steps/allToolCalls/ctx 等可变状态。
+     */
+    private suspend fun runInternal(
+        input: AgentInput,
+        config: AgentConfig,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        agentCallback: AgentCallback?,
+        messageId: String?,
+        steps: MutableList<ReActStep>,
+        allToolCalls: MutableList<ResponseToolCall>,
+        ctx: TierExecutionState,
+        agentStartedAt: Long
+    ): AgentOutput {
+        var plannerTokens = 0
+        var maxPlannerPromptTokens = 0
 
         try {
             mcpSkillGenerator.refreshMcpSkills()
@@ -228,7 +273,7 @@ class OrchestratorAgent @Inject constructor(
                     startedAt = agentStartedAt
                 )
                 agentCallback?.onFinish(output)
-                return@withContext output
+                return output
             }
 
             var globalStepIndex = 0
@@ -239,7 +284,7 @@ class OrchestratorAgent @Inject constructor(
 
             var tierCursor = 0
             tierLoop@ while (tierCursor < tiers.size && globalStepIndex < maxSteps) {
-                ensureActive()
+                currentCoroutineContext().ensureActive()
                 val tier = tiers[tierCursor]
 
                 // ── 终止步骤处理（Finish）──
@@ -275,7 +320,7 @@ class OrchestratorAgent @Inject constructor(
                             startedAt = agentStartedAt
                         )
                         agentCallback?.onFinish(output)
-                        return@withContext output
+                        return output
                     }
 
                 }
@@ -368,7 +413,7 @@ class OrchestratorAgent @Inject constructor(
                 )
 
                 when (processResult) {
-                    is TierProcessResult.Terminate -> return@withContext processResult.output
+                    is TierProcessResult.Terminate -> return processResult.output
                     is TierProcessResult.Replan -> {
                         plan = processResult.newPlan
                         plannerTokens += plan.tokensUsed
@@ -390,7 +435,7 @@ class OrchestratorAgent @Inject constructor(
             Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=${ctx.executorTokens} total=$totalTokens")
             logW("计划执行完毕但无 Finish 步骤, globalSteps=$globalStepIndex")
             val finalAnswer = ToolExecutor.stripEmojis(reviewer.fallbackOnMaxSteps(steps))
-            AgentOutput(
+            return AgentOutput(
                 finalAnswer = finalAnswer,
                 toolCalls = allToolCalls,
                 steps = steps,
@@ -510,10 +555,10 @@ class OrchestratorAgent @Inject constructor(
 
             if (userResponse != null) {
                 ctx.replanCount++
-                if (ctx.replanCount <= 2) {
+                if (ctx.replanCount <= config.maxReplanCount) {
                     // P1-数据-1: replan 前递增 epoch，避免新计划 stepId 覆盖前轮 stepResultCache
                     continuationManager.replanReset()
-                    Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #${ctx.replanCount}/2 ══════")
+                    Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #${ctx.replanCount}/${config.maxReplanCount} ══════")
                     val userFeedbackContext = buildString {
                         appendLine("## 用户干预")
                         appendLine("**检测到的问题**：${detectionResult.message}")
@@ -545,17 +590,21 @@ class OrchestratorAgent @Inject constructor(
         }
 
         // 失败时 replan
-        if (tierHasFailure && ctx.replanCount < 2) {
+        if (tierHasFailure && ctx.replanCount < config.maxReplanCount) {
             val failure = firstFailedExecution?.failure
 
             // v3 新增：retriable TRANSIENT 错误走「快速续跑」而非 replan
             // - partialOutputs 已经在 ContinuationManager.updateCache 中缓存
             // - 让 DAG 调度自然回到该 step，由工具自身的重试机制或 LLM 自适应处理
             // - 关键收益：节省一次完整 planBatch LLM 调用（通常 5-15s + 几百 token）
+            // P1 修复：添加连续 TRANSIENT 退避上限，防止网络持续波动导致无限循环
+            val MAX_CONSECUTIVE_TRANSIENT = 3
             if (failure?.retriable == true &&
-                failure.category == com.example.chat.core.agent.model.subagent.SubAgentFailure.Category.TRANSIENT
+                failure.category == com.example.chat.core.agent.model.subagent.SubAgentFailure.Category.TRANSIENT &&
+                ctx.consecutiveTransientCount < MAX_CONSECUTIVE_TRANSIENT
             ) {
-                Log.w(FLOW_TAG, "══════ FAST RETRY (TRANSIENT) ${failure.toolName} ══════")
+                ctx.consecutiveTransientCount++
+                Log.w(FLOW_TAG, "══════ FAST RETRY (TRANSIENT) ${failure.toolName} [${ctx.consecutiveTransientCount}/$MAX_CONSECUTIVE_TRANSIENT] ══════")
                 Log.w(FLOW_TAG, "  rawError=${failure.rawError.take(200)}")
                 Log.w(FLOW_TAG, "  partialOutputs 已缓存到 ContinuationManager，下次 spawn_agent 自动注入")
                 // 不调 replan，直接返回 Continue，让调度器继续执行下一层
@@ -563,11 +612,23 @@ class OrchestratorAgent @Inject constructor(
                 return TierProcessResult.Continue
             }
 
+            // 连续 TRANSIENT 超限：降级为 replan（让 Planner 换策略）
+            if (failure?.category == com.example.chat.core.agent.model.subagent.SubAgentFailure.Category.TRANSIENT &&
+                ctx.consecutiveTransientCount >= MAX_CONSECUTIVE_TRANSIENT
+            ) {
+                Log.w(FLOW_TAG, "══════ TRANSIENT 退避: 连续 $MAX_CONSECUTIVE_TRANSIENT 次瞬态错误，降级为 replan ══════")
+                // 重置计数器，后续 replan 后如果再出现 TRANSIENT 可以重新快速续跑
+                ctx.consecutiveTransientCount = 0
+            } else {
+                // 非 TRANSIENT 失败：重置 TRANSIENT 计数器
+                ctx.consecutiveTransientCount = 0
+            }
+
             // 非 TRANSIENT 失败：走 replan，但 prompt 注入资产清单
             ctx.replanCount++
             // P1-数据-1: replan 前递增 epoch，避免新计划 stepId 覆盖前轮 stepResultCache
             continuationManager.replanReset()
-            Log.w(FLOW_TAG, "══════ REPLAN #${ctx.replanCount}/2 ══════")
+            Log.w(FLOW_TAG, "══════ REPLAN #${ctx.replanCount}/${config.maxReplanCount} ══════")
             val assetInventory = renderAssetInventory(
                 continuationManager,
                 firstFailedExecution,
@@ -703,7 +764,9 @@ class OrchestratorAgent @Inject constructor(
         val stateSignatures: MutableList<FailureDetector.StateSignature>,
         val allToolCalls: MutableList<ResponseToolCall>,
         var executorTokens: Int = 0,
-        var replanCount: Int = 0
+        var replanCount: Int = 0,
+        /** P1: 连续 TRANSIENT 快速续跑计数，超过上限后走 replan 防止无限循环 */
+        var consecutiveTransientCount: Int = 0
     )
 }
 

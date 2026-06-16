@@ -13,8 +13,8 @@ data class SubAgentTask(
     val sessionId: String,
     /** 上下文窗口 Token 预算上限（实际值取 contextBudget 和模型上下文窗口的较小值） */
     val contextBudget: Int = 100_000,
-    /** 单次 LLM 调用最大输出 Token */
-    val maxOutputTokens: Int = 4096,
+    /** 单次 LLM 调用最大输出 Token（与 AgentConfig.subAgentMaxOutputTokens 对齐） */
+    val maxOutputTokens: Int = 10000,
     /** 消息 ID，用于关联日志到具体消息 */
     val messageId: String? = null,
     /** 当前模型 ID，用于动态解析上下文预算 */
