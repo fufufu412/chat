@@ -182,8 +182,14 @@ class TypingMessageViewHolder(
 
         embeddedIslandContainer?.updateTasks(tasks)
 
-        // 内嵌模式下缩小卡片宽度（默认 280dp 太宽）
-        val embeddedWidthPx = (200 * binding.root.context.resources.displayMetrics.density).toInt()
+        // 内嵌模式：根据屏幕剩余宽度动态计算卡片宽度
+        // 已占水平空间：paddingHorizontal(24dp) + avatar(38dp) + marginStart(8dp)
+        //   + thinkingVideo(169dp) + islandContainer.marginStart(6dp) = 245dp
+        val density = binding.root.context.resources.displayMetrics.density
+        val screenWidthPx = binding.root.context.resources.displayMetrics.widthPixels
+        val occupiedPx = (245 * density).toInt()
+        val embeddedWidthPx = (screenWidthPx - occupiedPx).coerceAtMost((280 * density).toInt())
+            .coerceAtLeast((120 * density).toInt()) // 最小 120dp 保证可读
         for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
             val child = embeddedIslandContainer?.getChildAt(i)
             if (child is TaskCardView) {
