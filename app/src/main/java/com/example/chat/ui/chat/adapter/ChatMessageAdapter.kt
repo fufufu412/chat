@@ -1,6 +1,7 @@
 package com.example.chat.ui.chat.adapter
 
 import android.view.LayoutInflater
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.ListAdapter
@@ -339,12 +340,14 @@ class ChatMessageAdapter(
 
     fun fadeOutTyping(recyclerView: RecyclerView, onEnd: () -> Unit) {
         val count = itemCount
+        Log.d("ChatDebug", "fadeOutTyping: count=$count")
         if (count == 0) {
             onEnd()
             return
         }
         val lastPos = count - 1
         val holder = recyclerView.findViewHolderForAdapterPosition(lastPos)
+        Log.d("ChatDebug", "fadeOutTyping: lastPos=$lastPos, holder=${holder?.javaClass?.simpleName}")
         if (holder is TypingMessageViewHolder) {
             holder.fadeOut(onEnd)
         } else {
