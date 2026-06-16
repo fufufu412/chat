@@ -549,6 +549,8 @@ class ChatViewModel @Inject constructor(
             onSuccess = { response ->
                 // 上下文窗口占用率：使用真实 promptTokens（Planner 峰值），而非累计消耗量
                 response.metadata?.let { meta ->
+                    Log.d(TAG, "contextWindowUsage: contextPromptTokens=${meta.contextPromptTokens}, " +
+                        "plannerTokens=${meta.plannerTokensUsed}, executorTokens=${meta.executorTokensUsed}")
                     if (meta.contextPromptTokens > 0) {
                         _uiState.update { it.copy(orchestratorTokensUsed = meta.contextPromptTokens) }
                         preferencesStorage.orchestratorTokensUsed = meta.contextPromptTokens

@@ -272,6 +272,7 @@ class OrchestratorAgent @Inject constructor(
                     question = input.userMessage,  // 传递用户的原始问题
                     startedAt = agentStartedAt
                 )
+                Log.d(FLOW_TAG, "AgentOutput(fastPath): contextPromptTokens=$maxPlannerPromptTokens")
                 agentCallback?.onFinish(output)
                 return output
             }
@@ -319,6 +320,7 @@ class OrchestratorAgent @Inject constructor(
                             question = input.userMessage,  // 传递用户的原始问题
                             startedAt = agentStartedAt
                         )
+                        Log.d(FLOW_TAG, "AgentOutput(finish): contextPromptTokens=$maxPlannerPromptTokens")
                         agentCallback?.onFinish(output)
                         return output
                     }
@@ -435,6 +437,7 @@ class OrchestratorAgent @Inject constructor(
             Log.i(FLOW_TAG, "══════ SUMMARY ══════ plannerTokens=$plannerTokens executorTokens=${ctx.executorTokens} total=$totalTokens")
             logW("计划执行完毕但无 Finish 步骤, globalSteps=$globalStepIndex")
             val finalAnswer = ToolExecutor.stripEmojis(reviewer.fallbackOnMaxSteps(steps))
+            Log.d(FLOW_TAG, "AgentOutput(noFinish): contextPromptTokens=$maxPlannerPromptTokens")
             return AgentOutput(
                 finalAnswer = finalAnswer,
                 toolCalls = allToolCalls,

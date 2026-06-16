@@ -1,6 +1,6 @@
 ---
 name: 位置查询
-description: 位置查询：获取用户当前位置、城市、地址或经纬度。
+description: 能够使用其来获取用户当前位置信息，包括经纬度和详细地址
 allowed-tools: getLocation
 metadata:
   domain: local

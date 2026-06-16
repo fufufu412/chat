@@ -461,6 +461,9 @@ class AgentChatCoordinator @Inject constructor(
             contextPromptTokens = agentOutput.contextPromptTokens,
             logMessageId = botMessageId
         )
+        Log.d(TAG, "AgentOutput→Response: contextPromptTokens=${agentOutput.contextPromptTokens}, " +
+            "plannerTokens=${agentOutput.plannerTokensUsed}, executorTokens=${agentOutput.executorTokensUsed}, " +
+            "totalTokens=${agentOutput.totalTokensUsed}")
 
         if (rawAnswer.isBlank()) {
             // 纯图片场景，文字部分为空，图片已通过回调发送
