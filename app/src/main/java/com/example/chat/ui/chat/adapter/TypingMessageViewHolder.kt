@@ -182,21 +182,17 @@ class TypingMessageViewHolder(
 
         embeddedIslandContainer?.updateTasks(tasks)
 
-        // 内嵌模式：根据 itemView 实际可用宽度动态计算卡片宽度
-        // 已占用水平空间（item 内部）：avatar(38dp) + marginStart(8dp)
-        //   + thinkingVideo(169dp) + islandContainer.marginStart(6dp) = 221dp
+        // 内嵌模式：用 islandContainer 的实际宽度设置卡片宽度
+        // islandContainer 由 ConstraintLayout 约束（0dp + 两端约束），
+        // 其宽度 = 父容器剩余空间，自动适配屏幕
         val density = binding.root.context.resources.displayMetrics.density
-        val occupiedDp = 221
-        val occupiedPx = (occupiedDp * density).toInt()
-        // 留 4dp 安全边距防止曲面屏/圆角截断
-        val safetyMarginPx = (4 * density).toInt()
 
         val applyWidth = {
-            val itemViewWidth = binding.root.width
-            if (itemViewWidth > 0) {
-                val embeddedWidthPx = (itemViewWidth - occupiedPx - safetyMarginPx)
+            val containerWidth = binding.islandContainer.width
+            if (containerWidth > 0) {
+                val embeddedWidthPx = containerWidth
                     .coerceAtMost((280 * density).toInt())
-                    .coerceAtLeast((120 * density).toInt())
+                    .coerceAtLeast((80 * density).toInt())
                 for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
                     val child = embeddedIslandContainer?.getChildAt(i)
                     if (child is TaskCardView) {

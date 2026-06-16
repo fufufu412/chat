@@ -20,8 +20,8 @@
     <!-- Thinking Video - Adjusted spacing -->
     <TextureView
         android:id="@+id/thinkingVideo"
-        android:layout_width="169dp"
-        android:layout_height="300dp"
+        android:layout_width="130dp"
+        android:layout_height="231dp"
         android:layout_marginStart="8dp"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
@@ -29,11 +29,13 @@
     <!-- 灵动岛任务堆叠容器 - 前台时嵌入显示 -->
     <FrameLayout
         android:id="@+id/islandContainer"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
+        android:layout_marginEnd="4dp"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/thinkingVideo"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/thinkingVideo" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
