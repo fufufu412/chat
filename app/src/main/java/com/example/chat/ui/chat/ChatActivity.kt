@@ -1034,6 +1034,9 @@ class ChatActivity : AppCompatActivity() {
         }
 
         binding.editTextInput.text?.clear()
+        // 发送后收起键盘
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.editTextInput.windowToken, 0)
         pendingImageUris.clear()
         updateImagePreview()
         filePreviewManager.clear()

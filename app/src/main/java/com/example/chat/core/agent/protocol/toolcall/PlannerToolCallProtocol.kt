@@ -75,8 +75,28 @@ class PlannerToolCallProtocol(
      * 2. fast_finish - 简单聊天问题的快速回答
      */
     fun decodeToPlan(toolCalls: List<ToolCall>?, content: String): ExecutionPlan? {
+        // 降级：LLM 没有调用任何工具但 content 非空（常见于简单聊天场景，
+        // 模型理解了 fast_finish 语义但选择了直接文本回复），
+        // 将 content 包装为 fast_finish 降级路径，避免 3 次重试后空白回复
         if (toolCalls.isNullOrEmpty()) {
-            Log.w(TAG, "decodeToPlan: toolCalls is null or empty")
+            if (content.isNotBlank()) {
+                Log.w(TAG, "decodeToPlan: no toolCalls but content is non-blank, treating as fast_finish fallback")
+                val questionWithPrefix = "【question】：${content.take(500)}"
+                return ExecutionPlan(
+                    steps = listOf(
+                        com.example.chat.core.agent.model.action.PlannedStep(
+                            stepIndex = 1,
+                            action = com.example.chat.core.agent.model.action.AgentAction.Finish(questionWithPrefix),
+                            description = "LLM未调用工具，降级为fast_finish",
+                            expectedOutcome = "直接返回答案给用户"
+                        )
+                    ),
+                    thought = "LLM直接文本回复（未调用fast_finish工具）",
+                    confidence = 0.5f,
+                    isFastPath = true
+                )
+            }
+            Log.w(TAG, "decodeToPlan: toolCalls is null or empty, content is blank")
             return null
         }
         val toolCall = toolCalls.first()

@@ -331,6 +331,9 @@ class RolePersonalizerResponse @Inject constructor(
             if (normalKw != null) append("（${normalKw}）")
             append("。")
             if (emojiHint != null) append("emoji 频率可参考：${emojiHint}。")
+            // 当角色配置禁用 emoji 时，显式约束"不要使用 emoji"
+            // 仅"不提 emoji"不够——大模型不知道不能用，仍会随意添加
+            if (config?.useEmoji == false) append("全程用纯文字，不要使用 emoji。")
         })
         appendLine("除非角色配置或对方明确给出，否则不要使用未确认的亲昵称呼（例如妹妹/弟弟）。")
 

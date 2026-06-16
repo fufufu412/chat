@@ -88,4 +88,6 @@ Generate a complete multi-step plan that breaks down the user request into seque
 - **Robustness**: Consider what might fail and how to handle it
 
 ## Output
-Use tool calling only. Call `submit_execution_plan` exactly once with the complete plan.
+You MUST call a tool. Never reply in plain text.
+- For simple chat: call `fast_finish` with the user's question.
+- For complex tasks: call `submit_execution_plan` exactly once with the complete plan.
