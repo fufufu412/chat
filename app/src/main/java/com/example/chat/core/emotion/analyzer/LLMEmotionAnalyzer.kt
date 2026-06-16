@@ -91,8 +91,10 @@ class LLMEmotionAnalyzer @Inject constructor(
 
     private fun buildUserPrompt(text: String, context: String?): String = buildString {
         if (!context.isNullOrBlank()) {
-            appendLine("【对话上下文】")
+            appendLine("【对话上下文（包含你之前说的话和用户的回复）】")
             appendLine(context)
+            appendLine()
+            appendLine("重要：如果用户的最新消息是对你之前说话的回应（如确认、否认、附和），请在emotion中使用AFFIRMATION，而不是仅按字面归类。")
             appendLine()
         }
         appendLine("【需要分析情感的最新消息】：$text")

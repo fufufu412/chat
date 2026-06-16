@@ -244,6 +244,13 @@ data class UserEmotionState(
                     appendLine("- 保持自然友好的对话")
                 }
 
+                // 回应性确认
+                EmotionType.AFFIRMATION -> {
+                    appendLine("- 用户在确认或认同你之前说的话")
+                    appendLine("- 顺着话题继续，不要当没听过一样另起话题")
+                    appendLine("- 不要追问对方已经确认的事")
+                }
+
                 // 特殊
                 EmotionType.IRONY, EmotionType.SARCASM -> {
                     appendLine("- 用户可能在反讽或讽刺")

@@ -891,6 +891,24 @@ class EmotionContextBuilder @Inject constructor(
                 )
             }
 
+            EmotionType.AFFIRMATION -> {
+                ResponseGuidanceComponents(
+                    primaryEmotionResponse = "用户在确认或认同你的话，这是对话延续，不是新话题",
+                    tone = "WARM",
+                    length = "SHORT",
+                    keyPoints = listOf(
+                        "顺着话题继续，不要另起话题",
+                        "不要追问对方已经确认的事",
+                        "接住用户的回应，自然延伸"
+                    ),
+                    avoid = listOf(
+                        "不要假装没听过自己之前说的话",
+                        "不要追问\"什么事让你...\"——用户已经回答了你的问题"
+                    ),
+                    suggestedOpening = null
+                )
+            }
+
             else -> {
                 ResponseGuidanceComponents(
                     primaryEmotionResponse = "用户表达了某种情感",
@@ -1077,6 +1095,7 @@ class EmotionContextBuilder @Inject constructor(
             EmotionType.SURPRISE -> "哇，这真是意想不到..."
             EmotionType.CONFUSION -> "确实有点让人困惑..."
             EmotionType.CURIOSITY -> "你对这个很感兴趣吗？"
+            EmotionType.AFFIRMATION -> null  // 回应性确认不需要特殊开场白，顺着话题继续即可
             else -> null
         }
     }

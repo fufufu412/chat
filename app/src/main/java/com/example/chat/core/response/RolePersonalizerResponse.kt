@@ -233,6 +233,7 @@ class RolePersonalizerResponse @Inject constructor(
         val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
         return buildString {
             with(strategy) { appendTaskInstructions(context) }
+            appendConversationFocusSection(context)
             appendRoleConfigSection(context)
             appendEmotionalContextSection(context)
             with(strategy) { appendContentToReply(context.rawAnswer) }
@@ -240,6 +241,31 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     // ========== Section Builders ==========
+
+    /**
+     * 对话焦点部分
+     *
+     * 从最近的历史消息中提取最后1-2条对话，显式告诉润色器
+     * "你上一轮说了什么"和"对方回了什么"，确保润色器理解
+     * 用户的回应对象，避免把回应性消息当成独立事件处理。
+     */
+    private fun StringBuilder.appendConversationFocusSection(context: SummaryContext) {
+        val messages = context.conversationContext?.messages
+        if (messages.isNullOrEmpty() || messages.size < 2) return
+
+        // 取最后2条历史消息（Bot的话 + 用户的回应）
+        val lastMessages = messages.takeLast(2)
+        val botMsg = lastMessages.find { it.sender == Sender.ASSISTANT }
+        val userMsg = lastMessages.find { it.sender == Sender.USER }
+
+        if (botMsg != null || userMsg != null) {
+            appendLine()
+            appendLine("## 对话焦点")
+            appendLine("你上一轮说的话和对方的回应如下，请理解对方的回应是在接你的话，延续话题：")
+            botMsg?.let { appendLine("- 你说了：${it.content.take(200)}") }
+            userMsg?.let { appendLine("- 对方回你：${it.content.take(200)}") }
+        }
+    }
 
     /**
      * 角色配置部分
