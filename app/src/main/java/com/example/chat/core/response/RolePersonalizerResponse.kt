@@ -255,7 +255,7 @@ class RolePersonalizerResponse @Inject constructor(
 
         // 取最后2条历史消息（Bot的话 + 用户的回应）
         val lastMessages = messages.takeLast(2)
-        val botMsg = lastMessages.find { it.sender == Sender.ASSISTANT }
+        val botMsg = lastMessages.find { it.sender == Sender.BOT }
         val userMsg = lastMessages.find { it.sender == Sender.USER }
 
         if (botMsg != null || userMsg != null) {
