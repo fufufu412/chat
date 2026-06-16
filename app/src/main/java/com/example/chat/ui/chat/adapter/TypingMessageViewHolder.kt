@@ -29,7 +29,6 @@ class TypingMessageViewHolder(
 
     private var mediaPlayer: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
-    private var isFadingOut = false
     private var alphaAnimator: ValueAnimator? = null
     private var videoDuration = 0L
 
@@ -41,35 +40,17 @@ class TypingMessageViewHolder(
         private const val FADE_IN_MS = 500L
         /** 在视频结束前多久开始淡出（需 > FADE_OUT_MS 以确保淡出在循环前完成） */
         private const val FADE_OUT_START_OFFSET_MS = 800L
-        /** 淡出完成后到淡入开始的交叉区域（淡出还没完全结束时就开始淡入） */
-        private const val CROSSFADE_OVERLAP_MS = 150L
-    }
-
-    /**
-     * 视频循环时的淡入回调
-     * 替代旧的 60ms positionChecker 轮询，避免 MediaPlayer native 日志轰炸
-     *
-     * 使用交叉淡入淡出（crossfade）：
-     * 淡出尚未完全结束时就开始淡入，消除循环接缝处的黑屏间隙
-     */
-    private val onLoopFadeIn = Runnable {
-        if (isFadingOut) {
-            isFadingOut = false
-            // 从当前 alpha 平滑过渡到 1.0，而非从 0 开始
-            // 配合 CROSSFADE_OVERLAP_MS，淡入在淡出尚未完全结束时启动，
-            // 实现交叉过渡，消除视觉间隙
-            animateAlpha(binding.thinkingVideo.alpha, 1f, FADE_IN_MS)
-        }
-        // 重新安排淡出检测
-        scheduleFadeOutCheck()
     }
 
     /**
      * 安排淡出检测：在视频接近结尾时触发淡出
      * 使用单次 postDelayed 替代持续轮询 isPlaying
+     *
+     * 循环机制：isLooping = false + OnCompletionListener + seekTo(0)
+     * 淡出完成后保持 alpha = 0，循环切换时卡顿帧不可见；
+     * seek 完成后再淡入，避免 crossfade 时序问题导致卡顿帧暴露
      */
     private fun scheduleFadeOutCheck() {
-        handler.removeCallbacks(onLoopFadeIn)
         val mp = mediaPlayer ?: return
         val dur = videoDuration
         if (dur <= 0) return
@@ -78,26 +59,13 @@ class TypingMessageViewHolder(
             val pos = mp.currentPosition.toLong()
             val remaining = dur - pos - FADE_OUT_START_OFFSET_MS
             if (remaining > 0) {
-                // 在淡出触发点之前安排回调
                 handler.postDelayed({
-                    if (!isFadingOut) {
-                        isFadingOut = true
-                        animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
-                    }
-                    // 交叉淡入淡出：淡出完成前 CROSSFADE_OVERLAP_MS 就启动淡入
-                    // 这样淡入和淡出在时间上重叠，消除循环接缝的黑屏间隙
-                    val fadeInDelay = (FADE_OUT_MS - CROSSFADE_OVERLAP_MS).coerceAtLeast(50)
-                    handler.postDelayed(onLoopFadeIn, fadeInDelay)
+                    // 在视频接近结尾时淡出，循环切换期间 alpha=0 隐藏卡顿帧
+                    animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
                 }, remaining)
             } else {
                 // 已经在淡出区间，直接开始淡出
-                if (!isFadingOut) {
-                    isFadingOut = true
-                    animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
-                }
-                // 交叉淡入淡出
-                val fadeInDelay = (FADE_OUT_MS - CROSSFADE_OVERLAP_MS).coerceAtLeast(50)
-                handler.postDelayed(onLoopFadeIn, fadeInDelay)
+                animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
             }
         } catch (_: Exception) {}
     }
@@ -142,19 +110,27 @@ class TypingMessageViewHolder(
     private fun startPlayback(surface: Surface) {
         releasePlayer()
         binding.thinkingVideo.alpha = 0f
-        isFadingOut = false
         try {
             val context = binding.root.context
             val uri = "android.resource://${context.packageName}/${R.raw.loading}".toUri()
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(context, uri)
                 setSurface(surface)
-                isLooping = true
+                isLooping = false
                 setOnPreparedListener { mp ->
                     videoDuration = mp.duration.toLong()
                     mp.start()
                     animateAlpha(0f, 1f, FADE_IN_MS)
-                    // 开始淡出检测调度（替代旧的 60ms 轮询）
+                    scheduleFadeOutCheck()
+                }
+                // 视频播放完成时 seekTo 开头，循环切换期间 alpha=0 隐藏卡顿帧
+                setOnCompletionListener { mp ->
+                    mp.seekTo(0)
+                }
+                // seek 完成后开始播放并淡入
+                setOnSeekCompleteListener { mp ->
+                    mp.start()
+                    animateAlpha(0f, 1f, FADE_IN_MS)
                     scheduleFadeOutCheck()
                 }
                 prepareAsync()
@@ -178,7 +154,7 @@ class TypingMessageViewHolder(
     }
 
     fun fadeOut(onEnd: () -> Unit) {
-        handler.removeCallbacks(onLoopFadeIn)
+        handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
         // 先淡出视频，再淡出整个 item
@@ -200,7 +176,7 @@ class TypingMessageViewHolder(
     }
 
     fun unbind() {
-        handler.removeCallbacks(onLoopFadeIn)
+        handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
         binding.root.animate().cancel()
@@ -210,12 +186,11 @@ class TypingMessageViewHolder(
     }
 
     private fun releasePlayer() {
-        handler.removeCallbacks(onLoopFadeIn)
+        handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
         val player = mediaPlayer ?: return
         mediaPlayer = null
-        isFadingOut = false
         videoDuration = 0L
         releaseExecutor.execute {
             try {
