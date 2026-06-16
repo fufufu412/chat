@@ -12,8 +12,10 @@ import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
+import io.noties.markwon.ext.tables.TableTheme
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
+import androidx.core.graphics.toColorInt
 
 /**
  * 聊天气泡的 Markdown / LaTeX 渲染器。
@@ -67,8 +69,7 @@ object MarkdownRenderer {
     fun setMarkdown(textView: TextView, raw: String) {
         try {
             val markwon = forContext(textView.context)
-            val cacheKey = raw
-            val cached = cache.get(cacheKey)
+            val cached = cache.get(raw)
             if (cached != null) {
                 // 必须走 setParsedMarkdown 而非 setText：TablePlugin.afterSetText()
                 // 依赖此调用在 TextView 布局后重新测量表格列宽，否则表格文字重叠
@@ -78,7 +79,7 @@ object MarkdownRenderer {
             val prepared = MarkdownPreprocessor.preprocess(raw)
             val spanned = markwon.toMarkdown(prepared)
             if (spanned is Spanned) {
-                cache.put(cacheKey, spanned)
+                cache.put(raw, spanned)
             }
             markwon.setParsedMarkdown(textView, spanned)
         } catch (t: Throwable) {
@@ -95,7 +96,18 @@ object MarkdownRenderer {
             .usePlugin(BubbleThemePlugin(density))
             // 行内解析插件:inline LaTeX 的前置依赖
             .usePlugin(MarkwonInlineParserPlugin.create())
-            .usePlugin(TablePlugin.create(appContext))
+            // 表格：简约无边框风格，仅用背景色区分表头与数据行
+            .usePlugin(
+                TablePlugin.create(
+                    TableTheme.Builder()
+                        .tableBorderWidth(0)
+                        .tableCellPadding((4 * density).toInt())
+                        .tableOddRowBackgroundColor("#0D000000".toColorInt())
+                        .tableEvenRowBackgroundColor(Color.TRANSPARENT)
+                        .tableHeaderRowBackgroundColor("#14000000".toColorInt())
+                        .build()
+                )
+            )
             .usePlugin(StrikethroughPlugin.create())
             // 官方 Linkify 插件:同时识别 http(s) / 邮件地址,
             // 由 LinkMovementMethod 触发 Intent.ACTION_VIEW
@@ -112,16 +124,14 @@ object MarkdownRenderer {
     /**
      * 聊天气泡专用主题插件。
      *
-     * 通过 [MarkwonPlugin.configureTheme] 自定义列表和标题样式，
-     * 使 Bot 回复中的 Markdown 渲染更美观：
-     * - 列表圆点/数字使用莫兰迪浅灰色，不抢视觉焦点
-     * - 标题字号缩小，与正文差距不大，避免过大突兀
+     * 简约风格：无分隔线、无标题下划线、柔和配色，
+     * 适合气泡内紧凑显示。
      */
     private class BubbleThemePlugin(private val density: Float) : AbstractMarkwonPlugin() {
 
         override fun configureTheme(builder: MarkwonTheme.Builder) {
             // 列表项（圆点 & 数字）颜色：莫兰迪浅灰，视觉更柔和
-            builder.listItemColor(Color.parseColor("#B0A89E"))
+            builder.listItemColor("#B0A89E".toColorInt())
             // 圆点更小（2dp），不抢视觉焦点
             builder.bulletWidth((2 * density).toInt())
             // 标题字号倍数：H1~H6 逐步递减，与正文 15.5sp 差距不大
@@ -133,8 +143,13 @@ object MarkdownRenderer {
                 1.00f,  // H5 ≈ 15.5sp
                 0.97f   // H6 ≈ 15sp
             ))
-            // 移除标题下方分隔线，减少视觉噪音
+            // 移除标题下方分隔线
             builder.headingBreakHeight(0)
+            // 移除 thematic break (---/***/___) 水平分隔线
+            builder.thematicBreakHeight(0)
+            // 引用块：左侧竖线更细更柔和
+            builder.blockQuoteColor("#C0B8AE".toColorInt())
+            builder.blockQuoteWidth((2 * density).toInt())
         }
     }
 }

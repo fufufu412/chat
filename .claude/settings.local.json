@@ -50,7 +50,15 @@
       "Bash(git checkout *)",
       "Bash(git commit *)",
       "Bash(git restore *)",
-      "Bash(./gradlew --stop)"
+      "Bash(./gradlew --stop)",
+      "Bash(find /c/Users -path \"*.gradle/caches/*\" -name \"markwon-core-4.6.2*\" 2>/dev/null | head -3)",
+      "Read(//c/Users/**)",
+      "Bash(find /d/ -maxdepth 5 -name \"markwon-core-4.6.2.jar\" 2>/dev/null | head -5)",
+      "Read(//d//**)",
+      "Bash(git stash *)",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_phi_template.json'\\)\\); print\\('phi: OK'\\)\")",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_style_guidance_template.json'\\)\\); print\\('style: OK'\\)\")",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/analysis/emotion_analysis_template.json'\\)\\); print\\('emotion: OK'\\)\")"
     ]
   },
   "enabledMcpjsonServers": [
