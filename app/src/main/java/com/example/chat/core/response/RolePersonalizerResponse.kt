@@ -1,7 +1,6 @@
 ﻿package com.example.chat.core.response
 
 import android.util.Log
-import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
@@ -17,14 +16,12 @@ import com.example.chat.core.prompt.ChatPromptContext
 import com.example.chat.core.prompt.DepthPromptInjector
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
-import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 import com.example.chat.core.response.strategy.FastFinishStrategy
 import com.example.chat.core.response.strategy.PersonalizerStrategyFactory
 import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.role.ModelContextWindowMap
-import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -36,14 +33,14 @@ import javax.inject.Singleton
 /**
  * 会话最终响应出口。
  *
- * 对 Agent 的 rawAnswer 进行最终整合：保留工具事实，同时注入角色、人设、说话配置、情感、行为参数和上下文信息。
+ * 对 Agent 的 rawAnswer 进行最终润色：注入角色、人设、说话配置、情感、行为参数和上下文信息。
+ * 润色器仅做文本润色，不执行任何工具调用。
  */
 @Singleton
 class RolePersonalizerResponse @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: LLMCaller,
     private val behaviorExecutionEngine: BehaviorExecutionEngine,
-    private val toolExecutor: ToolExecutor,
     private val depthPromptInjector: DepthPromptInjector,
     private val promptRuntime: PromptRuntime,
     private val preferencesStorage: PreferencesStorage
@@ -53,24 +50,13 @@ class RolePersonalizerResponse @Inject constructor(
         private const val SHORT_CONTENT_TIMEOUT_MS = 60_000L  // 短内容超时
         private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
-        private const val MAX_TOOL_ROUNDS = 3                 // 工具调用最大轮数
-        private const val SUMMARIZER_TOOL_NAME = "createFile" // 注入的 file tool 方法名
     }
 
     private val gson = Gson()
 
-    /** 润色过程中生成的文件元数据 */
-    data class CreatedFile(
-        val filePath: String,
-        val fileName: String,
-        val fileType: String,
-        val fileSize: Long
-    )
-
-    /** summarize 的结构化返回值：含润色后的文本 + 过程中创建的文件 */
+    /** summarize 的返回值：润色后的文本 */
     data class SummaryResult(
-        val text: String,
-        val createdFiles: List<CreatedFile> = emptyList()
+        val text: String
     )
 
     data class SummaryContext(
@@ -98,7 +84,6 @@ class RolePersonalizerResponse @Inject constructor(
         } else {
             SHORT_CONTENT_TIMEOUT_MS
         }
-        val createdFiles = mutableListOf<CreatedFile>()
         val summarizedText = try {
             withContext(Dispatchers.IO) {
                 withTimeout(timeoutMs) {
@@ -110,11 +95,24 @@ class RolePersonalizerResponse @Inject constructor(
                     }
                     Log.d(TAG, "======================================")
 
-                    // 根据策略决定是否注入工具
-                    val strategy = PersonalizerStrategyFactory.create(rawAnswer)
-                    val tools = if (strategy !is FastFinishStrategy) buildSummarizerTools() else null
+                    // 润色器仅做文本润色，不注入任何工具
+                    val llmResult = llmCaller.callWithMessages(
+                        messages = messages,
+                        tools = null,
+                        maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
+                        callerTag = "summarizer",
+                        messageId = context.messageId
+                    )
 
-                    callWithToolLoop(messages, tools, context.messageId, rawAnswer, createdFiles).text
+                    if (llmResult == null) {
+                        Log.w(TAG, "Summarizer LLM call failed, using raw answer")
+                        com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
+                    } else {
+                        llmResult.content.trim().ifEmpty {
+                            Log.w(TAG, "Summarize result is empty, using raw answer")
+                            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -124,138 +122,7 @@ class RolePersonalizerResponse @Inject constructor(
             // 内部标签——此处再做一次剥离，防止泄漏到用户对话气泡。
             com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
         }
-        return SummaryResult(text = summarizedText, createdFiles = createdFiles.toList())
-    }
-
-    /**
-     * 带工具调用循环的 LLM 调用
-     *
-     * 委托给 LLMCaller.callWithToolLoop() 复用通用工具循环，
-     * 通过 toolExecutor lambda 注入润色器特有的执行逻辑（hint、sessionId 等）。
-     */
-    private suspend fun callWithToolLoop(
-        messages: MutableList<APIMessage>,
-        tools: List<ToolDefinition>?,
-        messageId: String?,
-        fallbackAnswer: String,
-        createdFiles: MutableList<CreatedFile>
-    ): SummaryResult {
-        val loopResult = llmCaller.callWithToolLoop(
-            messages = messages,
-            tools = tools,
-            maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
-            callerTag = "summarizer",
-            maxRounds = MAX_TOOL_ROUNDS,
-            messageId = messageId,
-            toolExecutor = { toolName, arguments ->
-                executeSummarizerTool(toolName, arguments, createdFiles)
-            }
-        )
-
-        // 如果输出被截断且没有成功创建文件，使用原始回答
-        // 兜底路径可能残留 [成功 子agent mcp_xxx] 等内部标签（来自 OrchestratorAgent.maxSteps fallback），
-        // 此处必须 strip，否则会泄漏到用户气泡。
-        if (loopResult.truncated && createdFiles.isEmpty()) {
-            Log.w(TAG, "Summarizer output truncated without successful tool calls, using raw answer")
-            return SummaryResult(
-                text = com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(fallbackAnswer),
-                createdFiles = emptyList()
-            )
-        }
-
-        var content = loopResult.content.trim()
-
-        // 清理 content 中可能残留的工具调用格式文本
-        // 当 LLM 没有正确使用 function calling 而是用文本格式输出工具调用时，
-        // 这些文本会被原样显示在消息气泡中
-        if (createdFiles.isEmpty()) {
-            content = stripToolCallArtifacts(content)
-        }
-
-        val text = content.ifEmpty {
-            Log.w(TAG, "Summarize result is empty, using raw answer")
-            // 空内容兜底：同样 strip 内部标签，防止 LLM 返回空 + 上层注入标签的边界情况
-            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(fallbackAnswer)
-        }
-        return SummaryResult(text = text, createdFiles = createdFiles.toList())
-    }
-
-    /**
-     * 清理文本中残留的工具调用格式
-     *
-     * 当 LLM 没有正确使用 function calling 而是用文本描述工具调用时，
-     * content 中可能包含类似以下格式的文本：
-     * - "Action: createFile(...)"
-     * - "tool_call: createFile"
-     * - "调用 createFile 工具"
-     * - JSON 格式的工具参数
-     *
-     * 如果这些文本残留且工具实际未执行，需要移除以避免显示在消息气泡中。
-     */
-    private fun stripToolCallArtifacts(text: String): String {
-        var cleaned = text
-
-        // 移除 "Action: xxx" 格式的行（ReAct 格式残留）
-        cleaned = Regex("(?m)^Action:\\s*\\S+.*$").replace(cleaned, "")
-
-        // 移除 "tool_call:" 前缀的行
-        cleaned = Regex("(?m)^tool_call:\\s*.*$").replace(cleaned, "",)
-
-        // 移除 "调用 xxx 工具" 的整行（中文描述工具调用意图）
-        cleaned = Regex("(?m)^.*调用\\s+\\S+\\s*工具.*$").replace(cleaned, "")
-
-        // 移除独立的 JSON 工具参数块（多行 ```json ... ``` 包裹的）
-        cleaned = Regex("```json\\s*\\n[\\s\\S]*?```").replace(cleaned, "")
-
-        // 清理多余空行
-        cleaned = Regex("\n{3,}").replace(cleaned, "\n\n")
-
-        return cleaned.trim()
-    }
-
-    /**
-     * 执行润色器场景下的工具调用
-     *
-     * 复用 ToolExecutor 统一走熔断、风险评估、错误处理。
-     * 拦截 createFile 结果，从 [com.example.chat.core.agent.tool.ToolExecuteResult.extra]
-     * 通道读取文件元数据存入累加器供 UI 渲染文件卡片。
-     * 这些元数据走独立通道，**LLM 看不到**，杜绝 filePath 被回显。
-     */
-    private suspend fun executeSummarizerTool(
-        toolName: String,
-        arguments: String,
-        createdFiles: MutableList<CreatedFile>
-    ): String {
-        return try {
-            val args = gson.fromJson(arguments, Map::class.java) as Map<String, Any?>
-            val result = toolExecutor.execute(
-                toolName = toolName,
-                args = args,
-                sessionId = "summarizer"
-            )
-            // 拦截 createFile：从 extra 通道读取文件元数据
-            if (toolName == SUMMARIZER_TOOL_NAME) {
-                createdFileFromExtra(result.extra)?.let { createdFiles.add(it) }
-            }
-            result.text
-        } catch (e: Exception) {
-            Log.w(TAG, "Summarizer tool execution failed: ${e.message}")
-            "工具执行失败：${e.message}"
-        }
-    }
-
-    /**
-     * 从 ToolExecuteResult.extra 中提取文件元数据
-     */
-    private fun createdFileFromExtra(extra: Map<String, Any?>): CreatedFile? {
-        val filePath = extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] as? String
-        if (filePath.isNullOrBlank()) return null
-        return CreatedFile(
-            filePath = filePath,
-            fileName = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_NAME] as? String).orEmpty(),
-            fileType = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_TYPE] as? String).orEmpty(),
-            fileSize = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_SIZE] as? Long) ?: 0L
-        )
+        return SummaryResult(text = summarizedText)
     }
 
     /**
@@ -559,18 +426,6 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     // ========== Helper Methods ==========
-
-    /**
-     * 构建润色器可用的工具列表
-     *
-     * 复用 LocalToolProvider（KSP 从 FileTool.@ToolMethod 注解自动生成的工具定义），
-     * 不再手写 JSON Schema。这样与 ChatActivity 中能看到的工具保持一致。
-     */
-    private fun buildSummarizerTools(): List<ToolDefinition> {
-        return LocalToolProvider.getToolByName(SUMMARIZER_TOOL_NAME)
-            ?.let { listOf(it) }
-            ?: emptyList()
-    }
 
     /**
      * 解析角色的人格配置

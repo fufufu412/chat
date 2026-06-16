@@ -229,15 +229,6 @@ class AgentChatCoordinator @Inject constructor(
                         question = text
                     )
                 )
-                // Summarizer 过程中调用 createFile 创建的文件，需要即时通知 UI 渲染文件卡片
-                summaryResult.createdFiles.forEach { file ->
-                    toolExecutionCallback?.onFileCreated(
-                        filePath = file.filePath,
-                        fileName = file.fileName,
-                        fileType = file.fileType,
-                        fileSize = file.fileSize
-                    )
-                }
                 rawResponse.copy(text = summaryResult.text)
             } else {
                 rawResponse
