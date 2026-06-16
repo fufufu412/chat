@@ -2,14 +2,14 @@
 <!-- 灵动岛背景 - iOS 风格磨砂玻璃设计 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 外层阴影 - 更柔和的扩散 -->
+    <!-- 外层阴影 - 柔和扩散 -->
     <item
         android:left="4dp"
         android:top="4dp"
         android:right="4dp"
         android:bottom="8dp">
         <shape android:shape="rectangle">
-            <solid android:color="#15000000" />
+            <solid android:color="#153A3835" />
             <corners android:radius="32dp" />
         </shape>
     </item>
@@ -21,20 +21,20 @@
         android:right="2dp"
         android:bottom="5dp">
         <shape android:shape="rectangle">
-            <solid android:color="#25000000" />
+            <solid android:color="#253A3835" />
             <corners android:radius="30dp" />
         </shape>
     </item>
 
-    <!-- 主背景 - 半透明磨砂玻璃效果 -->
+    <!-- 主背景 - 莫兰迪灰色磨砂玻璃效果 -->
     <item
         android:left="0dp"
         android:top="0dp"
         android:right="0dp"
         android:bottom="3dp">
         <shape android:shape="rectangle">
-            <!-- 使用半透明深色背景模拟磨砂玻璃 -->
-            <solid android:color="#CC1A1A1A" />
+            <!-- 莫兰迪灰：低饱和暖灰，与项目整体色调统一 -->
+            <solid android:color="#CC5A5652" />
             <corners android:radius="28dp" />
             <!-- 微妙的内边框 - 高光效果 -->
             <stroke
