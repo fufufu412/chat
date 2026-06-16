@@ -154,6 +154,7 @@ class TypingMessageViewHolder(
     }
 
     fun fadeOut(onEnd: () -> Unit) {
+        android.util.Log.d("ChatDebug", "fadeOut: starting, root attached=${binding.root.isAttachedToWindow}, alpha=${binding.root.alpha}")
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
@@ -170,12 +171,14 @@ class TypingMessageViewHolder(
             .alpha(0f)
             .setDuration(300)
             .withEndAction {
+                android.util.Log.d("ChatDebug", "fadeOut: alpha animation completed, calling onEnd")
                 onEnd()
             }
             .start()
     }
 
     fun unbind() {
+        android.util.Log.d("ChatDebug", "unbind: called, root attached=${binding.root.isAttachedToWindow}, alpha=${binding.root.alpha}")
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
