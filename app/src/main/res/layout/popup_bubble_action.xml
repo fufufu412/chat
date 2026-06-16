@@ -18,7 +18,7 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="复制"
-        android:textColor="#E0E0E0"
+        android:textColor="#FFFFFF"
         android:textSize="10sp" />
 
     <TextView
@@ -30,7 +30,7 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="引用"
-        android:textColor="#E0E0E0"
+        android:textColor="#FFFFFF"
         android:textSize="10sp" />
 
     <TextView
@@ -42,7 +42,7 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="撤回"
-        android:textColor="#E0E0E0"
+        android:textColor="#FFFFFF"
         android:textSize="10sp"
         android:visibility="gone" />
 
