@@ -84,6 +84,14 @@ class SubAgentSpawner @Inject constructor(
                 cb.onToolResult(toolName, result, isError, serverId, invokeResult)
                 cb.onSubAgentToolEvent(sessionId, agentId, toolName, isResult = true, isError = isError)
             }
+
+            // 透传系统 extra（LLM 不可见的元数据）
+            override fun onToolExtra(
+                toolName: String,
+                extra: Map<String, Any?>
+            ) {
+                cb.onToolExtra(toolName, extra)
+            }
         }
     }
 

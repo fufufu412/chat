@@ -165,6 +165,10 @@ class SubAgent(
 
                     // 通知工具执行结果（灵动岛显示 Success/Error）
                     toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
+                    // 透传系统内部 extra（LLM 不可见的元数据，如 filePath）
+                    if (!toolResult?.extra.isNullOrEmpty()) {
+                        toolExecutionCallback?.onToolExtra(action.tool, toolResult!!.extra)
+                    }
                     allToolCalls.add(ResponseToolCall(
                         id = callId,
                         name = action.tool,

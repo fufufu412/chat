@@ -183,6 +183,10 @@ class ToolDAGExecutor(
 
         // 通知工具执行结果（灵动岛显示 Success/Error）
         toolExecutionCallback?.onToolResult(node.tool, result, isError, toolResult?.serverId, toolResult?.invokeResult)
+        // 透传系统 extra（LLM 不可见的元数据）
+        if (!toolResult?.extra.isNullOrEmpty()) {
+            toolExecutionCallback?.onToolExtra(node.tool, toolResult!!.extra)
+        }
 
         val output = OutputExtractor.extract(result, gson)
         val durationMs = System.currentTimeMillis() - startTime

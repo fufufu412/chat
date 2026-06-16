@@ -211,7 +211,9 @@ class RolePersonalizerResponse @Inject constructor(
      * 执行润色器场景下的工具调用
      *
      * 复用 ToolExecutor 统一走熔断、风险评估、错误处理。
-     * 拦截 createFile 结果，解析为 CreatedFile 存入累加器供 UI 渲染文件卡片。
+     * 拦截 createFile 结果，从 [com.example.chat.core.agent.tool.ToolExecuteResult.extra]
+     * 通道读取文件元数据存入累加器供 UI 渲染文件卡片。
+     * 这些元数据走独立通道，**LLM 看不到**，杜绝 filePath 被回显。
      */
     private suspend fun executeSummarizerTool(
         toolName: String,
@@ -225,15 +227,11 @@ class RolePersonalizerResponse @Inject constructor(
                 args = args,
                 sessionId = "summarizer"
             )
-            // 拦截 createFile：解析 JSON 存入累加器
-            if (toolName == SUMMARIZER_TOOL_NAME && result.text.isNotBlank()) {
-                parseCreatedFile(result.text)?.let { createdFiles.add(it) }
+            // 拦截 createFile：从 extra 通道读取文件元数据
+            if (toolName == SUMMARIZER_TOOL_NAME) {
+                createdFileFromExtra(result.extra)?.let { createdFiles.add(it) }
             }
-            // 文件已保存：让 LLM 简单告知用户即可，路径/卡片由系统自动处理
-            val hint = if (toolName == SUMMARIZER_TOOL_NAME) {
-                "\n\n文件已保存，告知用户即可，无需提及具体路径（文件路径由系统处理）。"
-            } else ""
-            result.text + hint
+            result.text
         } catch (e: Exception) {
             Log.w(TAG, "Summarizer tool execution failed: ${e.message}")
             "工具执行失败：${e.message}"
@@ -241,21 +239,17 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     /**
-     * 解析 createFile 工具返回的 JSON 为 CreatedFile
+     * 从 ToolExecuteResult.extra 中提取文件元数据
      */
-    private fun parseCreatedFile(jsonText: String): CreatedFile? {
-        return try {
-            val json = org.json.JSONObject(jsonText)
-            CreatedFile(
-                filePath = json.getString("filePath"),
-                fileName = json.getString("fileName"),
-                fileType = json.optString("fileType", "txt"),
-                fileSize = json.optLong("size", 0L)
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "解析 createFile 结果失败: ${e.message}")
-            null
-        }
+    private fun createdFileFromExtra(extra: Map<String, Any?>): CreatedFile? {
+        val filePath = extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] as? String
+        if (filePath.isNullOrBlank()) return null
+        return CreatedFile(
+            filePath = filePath,
+            fileName = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_NAME] as? String).orEmpty(),
+            fileType = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_TYPE] as? String).orEmpty(),
+            fileSize = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_SIZE] as? Long) ?: 0L
+        )
     }
 
     /**

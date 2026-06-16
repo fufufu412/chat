@@ -317,18 +317,24 @@ class AgentChatCoordinator @Inject constructor(
                         if (toolName == "generateImage" && result.isNotBlank() && result != "图片生成失败") {
                             original.onImageGenerated(result)
                         }
+                    }
+                }
 
-                        // 文件创建完成后即时通知 UI
-                        if (toolName == "createFile" && result.isNotBlank()) {
-                            try {
-                                val json = org.json.JSONObject(result)
-                                original.onFileCreated(
-                                    json.getString("filePath"),
-                                    json.getString("fileName"),
-                                    json.getString("fileType"),
-                                    json.getLong("size")
-                                )
-                            } catch (_: Exception) {}
+                /**
+                 * 文件创建等结构化结果：系统从 extra 通道读取 filePath/fileName/fileType/fileSize
+                 * 通知 UI 渲染文件卡片。这些字段 LLM 看不到，杜绝了本地路径被回显到用户回复的泄漏。
+                 */
+                override fun onToolExtra(toolName: String, extra: Map<String, Any?>) {
+                    original.onToolExtra(toolName, extra)
+                    if (toolName == "createFile" &&
+                        extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] is String
+                    ) {
+                        val filePath = extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] as String
+                        if (filePath.isNotBlank()) {
+                            val fileName = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_NAME] as? String).orEmpty()
+                            val fileType = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_TYPE] as? String).orEmpty()
+                            val fileSize = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_SIZE] as? Long) ?: 0L
+                            original.onFileCreated(filePath, fileName, fileType, fileSize)
                         }
                     }
                 }

@@ -339,6 +339,10 @@ class SubAgentStatefulExecutor(
         val resultText = toolResult?.text ?: "错误: 工具执行失败"
 
         toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
+        // 透传系统 extra（LLM 不可见的元数据）
+        if (!toolResult?.extra.isNullOrEmpty()) {
+            toolExecutionCallback?.onToolExtra(action.tool, toolResult!!.extra)
+        }
         allToolCalls.add(ResponseToolCall(
             id = callId, name = action.tool, arguments = gson.toJson(action.args),
             result = resultText, isSuccess = !isError

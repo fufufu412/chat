@@ -188,6 +188,15 @@ interface ResponseGenerator {
         fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
         fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
 
+        /**
+         * 工具结构化元数据（系统内部使用，LLM 不可见）
+         *
+         * 仅当工具返回 [com.example.chat.core.agent.tool.ToolStructuredResult] 时会被调用。
+         * extra 包含 [com.example.chat.core.agent.tool.ToolExecuteResult.extra] 全部内容，
+         * 用于系统消费 filePath 等不应进入 LLM 视野的内部数据。
+         */
+        fun onToolExtra(toolName: String, extra: Map<String, Any?>) {}
+
         /** MCP App 工具执行成功后立即回调，供 UI 层即时渲染 WebView */
         fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {}
 

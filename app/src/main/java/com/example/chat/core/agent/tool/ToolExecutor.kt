@@ -69,13 +69,23 @@ class ToolExecutor @Inject constructor(
         return safeExecute(toolName) {
             val block: suspend () -> ToolExecuteResult = {
                 val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
-                val text = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
-                    is ToolResult.Success -> result.value?.toString() ?: "执行成功"
-                    is ToolResult.Error -> "错误: ${result.message}"
-                    is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}"
+                val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
+                    is ToolResult.Success -> {
+                        val value = result.value
+                        when (value) {
+                            // 工具声明了结构化返回：把 LLM-facing 文本与系统 extra 拆开，
+                            // 避免 filePath 等内部数据进入 LLM Observation 造成泄漏
+                            is com.example.chat.core.agent.tool.ToolStructuredResult ->
+                                value.userMessage to value.extra
+                            null -> "执行成功" to emptyMap()
+                            else -> value.toString() to emptyMap()
+                        }
+                    }
+                    is ToolResult.Error -> "错误: ${result.message}" to emptyMap()
+                    is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}" to emptyMap()
                 }
                 val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                ToolExecuteResult(text, isError = hasError)
+                ToolExecuteResult(text, isError = hasError, extra = extra)
             }
 
             // 写操作互斥（tap/swipe/输入等会修改设备状态）
