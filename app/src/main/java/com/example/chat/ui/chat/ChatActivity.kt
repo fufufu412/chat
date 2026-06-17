@@ -38,6 +38,7 @@ import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
+import com.example.chat.ui.chat.voice.VoiceRecordingController
 import com.google.android.material.chip.Chip
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
@@ -49,7 +50,6 @@ import com.example.chat.ui.components.fadeIn
 import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.MCPAppFloatingManager
 import com.example.chat.ui.components.ModernDialogHelper
-import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
 import com.example.chat.ui.chat.adapter.TypingMessageViewHolder
@@ -140,10 +140,8 @@ class ChatActivity : AppCompatActivity() {
     private val filePreviewManager by lazy { FilePreviewManager(applicationContext) }
     private lateinit var filePreviewAdapter: FilePreviewAdapter
 
-    // Voice recording overlay state
-    private var isVoiceRecordingVisible = false
-    private var voiceRecordingDuration = 0
-    private var voiceTranscriptionText = ""  // 实时识别的文字
+    // 语音录制 Overlay 委托：维护 overlay 可见性 + 时长 + 实时转录文字
+    private lateinit var voiceRecordingController: VoiceRecordingController
 
     // 键盘可见状态：由 KeyboardInsetsController 同步，供 dispatchTouchEvent 触摸监听使用
     private var isKeyboardVisible = false
@@ -720,7 +718,7 @@ class ChatActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener { sendMessage() }
 
         // Setup Compose voice recording overlay
-        setupVoiceRecordingCompose()
+        voiceRecordingController = VoiceRecordingController(binding.voiceRecordingComposeView).also { it.setup() }
 
         // 设置根布局触摸监听器已移除，使用 dispatchTouchEvent 统一处理
 
@@ -736,7 +734,7 @@ class ChatActivity : AppCompatActivity() {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                         == PackageManager.PERMISSION_GRANTED) {
                         viewModel.onEvent(ChatUiEvent.StartRecording)
-                        showVoiceRecordingOverlay(true)
+                        voiceRecordingController.showOverlay(true)
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
@@ -745,7 +743,7 @@ class ChatActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     binding.voiceInputContainer.performClick()
                     viewModel.onEvent(ChatUiEvent.StopRecording)
-                    showVoiceRecordingOverlay(false)
+                    voiceRecordingController.showOverlay(false)
                     true
                 }
                 else -> false
@@ -795,38 +793,6 @@ class ChatActivity : AppCompatActivity() {
 
         // Load user avatar for chat messages
         messageListController.onResumeRefresh(preferencesStorage.userAvatarPath)
-    }
-
-    /**
-     * Setup Compose voice recording overlay
-     */
-    private fun setupVoiceRecordingCompose() {
-        binding.voiceRecordingComposeView.setContent {
-            VoiceRecordingOverlay(
-                isVisible = isVoiceRecordingVisible,
-                duration = voiceRecordingDuration,
-                transcriptionText = voiceTranscriptionText
-            )
-        }
-    }
-
-    /**
-     * Show/hide voice recording overlay
-     */
-    private fun showVoiceRecordingOverlay(show: Boolean) {
-        isVoiceRecordingVisible = show
-        if (!show) {
-            voiceRecordingDuration = 0
-            voiceTranscriptionText = ""
-        }
-        binding.voiceRecordingComposeView.isVisible = show
-        binding.voiceRecordingComposeView.setContent {
-            VoiceRecordingOverlay(
-                isVisible = isVoiceRecordingVisible,
-                duration = voiceRecordingDuration,
-                transcriptionText = voiceTranscriptionText
-            )
-        }
     }
 
     /**
@@ -1099,15 +1065,7 @@ class ChatActivity : AppCompatActivity() {
 
         // Recording duration timer - update Compose overlay
         if (state.isRecording) {
-            voiceRecordingDuration = state.recordingDuration
-            voiceTranscriptionText = state.liveTranscription  // 实时识别文字
-            binding.voiceRecordingComposeView.setContent {
-                VoiceRecordingOverlay(
-                    isVisible = isVoiceRecordingVisible,
-                    duration = voiceRecordingDuration,
-                    transcriptionText = voiceTranscriptionText
-                )
-            }
+            voiceRecordingController.updateFromState(state.recordingDuration, state.liveTranscription)
         }
 
         // Role avatar / context window info（角色名由 TopBarController 渲染）
