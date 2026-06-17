@@ -292,22 +292,26 @@ class TypingMessageViewHolder(
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
-        // 不立即 clearIsland — 保持布局不变，只做视觉淡出
-        // 避免 islandContainer GONE 导致 item 高度突变引发其他 item 布局重排
+        // 原地弹出消失效果：缩放 + 淡出，不产生位移
+        binding.root.animate()
+            .alpha(0f)
+            .scaleX(0.85f)
+            .scaleY(0.85f)
+            .setDuration(250)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
         binding.thinkingVideo.animate()
             .alpha(0f)
             .setDuration(200)
             .start()
-        binding.root.animate()
-            .alpha(0f)
-            .setDuration(300)
-            .start()
         handler.postDelayed({
-            // 淡出完成后再清理布局
+            // 动画结束后复位缩放（item 可能被复用）
+            binding.root.scaleX = 1f
+            binding.root.scaleY = 1f
             clearIsland()
             releasePlayer()
             onEnd()
-        }, 300L)
+        }, 260L)
     }
 
     fun unbind() {
@@ -316,6 +320,8 @@ class TypingMessageViewHolder(
         alphaAnimator = null
         binding.root.animate().cancel()
         binding.root.alpha = 1f
+        binding.root.scaleX = 1f
+        binding.root.scaleY = 1f
         binding.thinkingVideo.alpha = 1f
         // 不清理 cachedTasks — 滑出再滑回时需要恢复
         // 但清理视图

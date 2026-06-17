@@ -1100,30 +1100,26 @@ class ChatActivity : AppCompatActivity() {
     private var wasTyping = false
 
     /**
-     * 只启用移动动画的 ItemAnimator
+     * 禁用所有动画的 ItemAnimator
      *
-     * 用于 typing fadeOut 后的 submitList 过渡：
-     * - 移动动画：保留默认的平滑过渡，让其他 item 的位置变化不突兀
-     * - 添加/移除动画：禁用（typing 已自定义淡出，bot 消息直接出现即可）
-     * - 配合 fadeOut，避免 Y 轴位置"顶起又下落"的多帧跳变
+     * 用于 typing fadeOut 后的 submitList：
+     * typing 已自定义缩放淡出动画，列表提交时不应有任何额外动画，
+     * 否则 move 动画会让其他 item 向下移动，与缩放淡出叠加产生位移感
      */
-    private val moveOnlyItemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
+    private val noItemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
         override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
-            // 禁用添加动画：立即标记完成，让 item 瞬间出现
             dispatchAddFinished(holder)
             return false
         }
-
         override fun animateRemove(holder: RecyclerView.ViewHolder): Boolean {
-            // 禁用移除动画：立即标记完成，让 item 瞬间消失（typing 已自定义淡出）
             dispatchRemoveFinished(holder)
             return false
         }
-
-        // animateMove / animateChange 使用 DefaultItemAnimator 的默认实现
-        // 它会自动计算 oldTop - newTop 并以 translationY 动画平滑过渡
-
-        override fun getMoveDuration(): Long = 220L
+        override fun getMoveDuration(): Long = 0L
+        override fun getChangeDuration(): Long = 0L
+        init {
+            setSupportsChangeAnimations(false)
+        }
     }
 
     private fun updateUI(state: ChatUiState) {
@@ -1160,16 +1156,14 @@ class ChatActivity : AppCompatActivity() {
         wasTyping = state.isTyping
 
         if (typingJustEnded) {
-            // 保存当前 itemAnimator，临时使用 moveOnlyItemAnimator 让位置变化平滑过渡
+            // 临时禁用所有 item 动画，配合 typing 的缩放淡出效果
             val itemAnimator = binding.recyclerMessages.itemAnimator
-            binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
+            binding.recyclerMessages.itemAnimator = noItemAnimator
             adapter.fadeOutTyping(binding.recyclerMessages) {
                 // fadeOut 完成，提交不包含 typing 的最新列表
                 submitDisplayMessages(displayMessages, state)
-                // 移动动画（220ms）完成后恢复 itemAnimator
-                binding.recyclerMessages.postDelayed({
-                    binding.recyclerMessages.itemAnimator = itemAnimator
-                }, 260L)
+                // 立即恢复 itemAnimator
+                binding.recyclerMessages.itemAnimator = itemAnimator
             }
         } else {
             submitDisplayMessages(displayMessages, state)
