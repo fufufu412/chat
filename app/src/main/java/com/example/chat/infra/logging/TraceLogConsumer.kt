@@ -95,6 +95,11 @@ class TraceLogConsumer @Inject constructor(
         // 包含完整的请求/响应体），但需要清理 pendingSpans 中暂存的数据（已在 remove 时完成）
         if (pending.kind == SpanKind.LLM_CALL) return
 
+        // TOOL_CALL 类型的 span 不写入数据库——工具调用不走 LLM 拦截器，
+        // 没有 requestBody/responseBody 数据。它的参数和结果应从 LLM 响应中提取，
+        // 在 LLM_CALL 日志的 toolCallsJson 字段中保存，并在 UI 工具调用 tab 中显示。
+        if (pending.kind == SpanKind.TOOL_CALL) return
+
         // 合并 start 和 end 的 attributes
         val allAttributes = pending.startAttributes + event.attributes
         val durationMs = event.timestampMs - pending.startTimeMs

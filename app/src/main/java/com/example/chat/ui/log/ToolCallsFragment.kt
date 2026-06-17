@@ -45,6 +45,9 @@ class ToolCallsFragment : Fragment() {
         adapter = ToolCallAdapter()
         recyclerView?.layoutManager = LinearLayoutManager(requireContext())
         recyclerView?.adapter = adapter
+        // 隐藏滚动条
+        recyclerView?.isVerticalScrollBarEnabled = false
+        recyclerView?.overScrollMode = android.view.View.OVER_SCROLL_NEVER
 
         val activity = requireActivity() as MessageLogActivity
         viewLifecycleOwner.lifecycleScope.launch {

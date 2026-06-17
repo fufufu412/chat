@@ -435,6 +435,11 @@ class ChatLogger @Inject constructor(
                 val processedRequestBody = processRequestBody(requestBody)
                 val processedResponseBody = processResponseBody(responseBody)
 
+                // 从 responseBody 中提取 tool_calls（LLM 决定调用的工具列表）
+                // 这是 UI 工具调用 tab 的数据源——LLM 决定调用什么工具，参数是什么
+                val toolCallSummary = extractToolCallSummary(processedResponseBody)
+                val toolCallsJson = extractToolCallsJson(processedResponseBody)
+
                 // 如果提供了 messageId，使用它；否则生成独立的日志 ID
                 val finalMessageId = messageId ?: "llm_${timestamp}_${UUID.randomUUID().toString().take(8)}"
                 // 当有 spanId 时，使用它作为主键（与 TraceLogConsumer 保持一致）
@@ -459,8 +464,8 @@ class ChatLogger @Inject constructor(
                     requestMethod = requestMethod,
                     requestBody = processedRequestBody,
                     responseBody = processedResponseBody,
-                    toolCallsJson = null,
-                    toolCallSummary = null,
+                    toolCallsJson = toolCallsJson,
+                    toolCallSummary = toolCallSummary,
                     responseStatusCode = responseStatusCode,
                     responseSummary = if (success) "成功" else "失败: ${errorMessage ?: "未知错误"}",
                     intentType = callerTag,  // 使用 callerTag 作为 intentType
@@ -478,10 +483,82 @@ class ChatLogger @Inject constructor(
                 )
 
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms, round=$roundIndex")
+                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms, round=$roundIndex, tools=${toolCallSummary ?: "none"}")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to save LLM call log: ${e.message}", e)
             }
+        }
+    }
+
+    /**
+     * 从 LLM 响应体中提取工具调用摘要
+     *
+     * OpenAI 兼容格式：response.choices[0].message.tool_calls[]，每个元素有 function.name
+     */
+    private fun extractToolCallSummary(responseBody: String?): String? {
+        if (responseBody.isNullOrBlank()) return null
+        return try {
+            val jsonElement = JsonParser.parseString(responseBody)
+            if (!jsonElement.isJsonObject) return null
+            val obj = jsonElement.asJsonObject
+            val choices = obj.getAsJsonArray("choices") ?: return null
+            if (choices.size() == 0) return null
+            val firstChoice = choices[0].asJsonObject
+            val message = firstChoice.getAsJsonObject("message") ?: return null
+            val toolCalls = message.getAsJsonArray("tool_calls") ?: return null
+            if (toolCalls.size() == 0) return null
+            toolCalls.joinToString(", ") { tc ->
+                val function = tc.asJsonObject.getAsJsonObject("function")
+                function?.get("name")?.asString ?: "unknown"
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 从 LLM 响应体中提取完整工具调用 JSON
+     *
+     * 返回结构化的 JSON 数组：[{name, arguments, id}, ...]
+     * 用于 UI 工具调用 tab 展示
+     */
+    private fun extractToolCallsJson(responseBody: String?): String? {
+        if (responseBody.isNullOrBlank()) return null
+        return try {
+            val jsonElement = JsonParser.parseString(responseBody)
+            if (!jsonElement.isJsonObject) return null
+            val obj = jsonElement.asJsonObject
+            val choices = obj.getAsJsonArray("choices") ?: return null
+            if (choices.size() == 0) return null
+            val firstChoice = choices[0].asJsonObject
+            val message = firstChoice.getAsJsonObject("message") ?: return null
+            val toolCalls = message.getAsJsonArray("tool_calls") ?: return null
+            if (toolCalls.size() == 0) return null
+            // 重新构建为简化的 {name, arguments} 格式
+            val simplified = com.google.gson.JsonArray()
+            toolCalls.forEach { tc ->
+                val tcObj = tc.asJsonObject
+                val function = tcObj.getAsJsonObject("function")
+                if (function != null) {
+                    val simplifiedObj = com.google.gson.JsonObject()
+                    simplifiedObj.addProperty("name", function.get("name")?.asString ?: "unknown")
+                    // arguments 可能是 JSON 字符串
+                    val argsRaw = function.get("arguments")
+                    simplifiedObj.add("arguments", if (argsRaw != null && argsRaw.isJsonPrimitive) {
+                        try {
+                            JsonParser.parseString(argsRaw.asString)
+                        } catch (e: Exception) {
+                            argsRaw
+                        }
+                    } else {
+                        argsRaw ?: com.google.gson.JsonNull.INSTANCE
+                    })
+                    simplified.add(simplifiedObj)
+                }
+            }
+            if (simplified.size() == 0) null else gson.toJson(simplified)
+        } catch (e: Exception) {
+            null
         }
     }
 }
