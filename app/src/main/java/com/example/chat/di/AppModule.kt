@@ -52,6 +52,7 @@ import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
 import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
 import com.example.chat.core.llm.interceptor.impl.AgentTraceInterceptor
 import com.example.chat.core.agent.infra.trace.AgentTracer
+import com.example.chat.infra.logging.TraceLogConsumer
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.ConversationExampleDao
@@ -244,7 +245,8 @@ object AppModule {
         traceInterceptor: AgentTraceInterceptor,
         tokenTrackingInterceptor: TokenTrackingInterceptor,
         loggingInterceptor: LLMCallLoggingInterceptor,
-        errorCapturingInterceptor: ErrorCapturingInterceptor
+        errorCapturingInterceptor: ErrorCapturingInterceptor,
+        traceLogConsumer: TraceLogConsumer  // eager 初始化：确保 TraceLogConsumer 在应用启动时开始监听 TraceEventBus
     ): LLMCallInterceptorChain {
         val chain = LLMCallInterceptorChain()
         chain.addInterceptor(traceInterceptor)                    // order=10
