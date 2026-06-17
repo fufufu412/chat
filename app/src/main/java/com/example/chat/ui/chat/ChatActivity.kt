@@ -503,6 +503,22 @@ class ChatActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 灵动岛切换到内嵌模式：隐藏悬浮窗，状态通过 listener 同步到 typing 视频右侧
+        // 用 onStart/onStop 而非 onResume/onPause：透明授权弹窗（PermissionDialogActivity）
+        // 覆盖时只触发 onPause 不触发 onStop，避免悬浮窗在弹窗时被错误唤起
+        floatingLiveIslandManager.addListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 灵动岛切换回悬浮窗模式：真正进入后台时才恢复顶部悬浮窗显示
+        floatingLiveIslandManager.removeListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(false)
+    }
+
     override fun onResume() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
@@ -517,10 +533,6 @@ class ChatActivity : AppCompatActivity() {
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
         viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
-        // 灵动岛切换到内嵌模式：隐藏悬浮窗，状态通过 listener 同步到 typing 视频右侧
-        floatingLiveIslandManager.addListener(islandStateListener)
-        floatingLiveIslandManager.setEmbeddedMode(true)
-
         // 清除该角色的任务通知（无论是通过通知点击还是手动进入）
         val roleId = viewModel.uiState.value.currentRole?.id
             ?: intent.getStringExtra(EXTRA_ROLE_ID)
@@ -531,9 +543,6 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // 灵动岛切换回悬浮窗模式：恢复顶部悬浮窗显示
-        floatingLiveIslandManager.removeListener(islandStateListener)
-        floatingLiveIslandManager.setEmbeddedMode(false)
         // 保存草稿
         val inputText = binding.editTextInput.text?.toString() ?: ""
         viewModel.onEvent(ChatUiEvent.UpdateInputText(inputText))

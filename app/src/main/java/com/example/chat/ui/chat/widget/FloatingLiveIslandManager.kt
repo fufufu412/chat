@@ -219,11 +219,14 @@ class FloatingLiveIslandManager @Inject constructor(
         applyEmbeddedMode()
     }
 
+    /** 有效内嵌模式：内嵌开启 或 有模态层时，悬浮窗都应隐藏 */
+    private fun isEffectiveEmbedded(): Boolean = isEmbeddedMode || modalCount > 0
+
     /**
      * 根据 isEmbeddedMode 和 modalCount 实际应用模式
      */
     private fun applyEmbeddedMode() {
-        val effective = isEmbeddedMode || modalCount > 0
+        val effective = isEffectiveEmbedded()
         if (effective) {
             // 强制内嵌：隐藏悬浮窗
             liveIslandView?.visibility = View.INVISIBLE
@@ -462,8 +465,8 @@ class FloatingLiveIslandManager @Inject constructor(
     private fun updateTaskContainer() {
         val tasks = taskStateManager.getDisplayTasks()
 
-        // 前台内嵌模式：不操作悬浮窗，仅通知 listener
-        if (isEmbeddedMode) {
+        // 前台内嵌模式（含模态层遮挡）：不操作悬浮窗，仅通知 listener
+        if (isEffectiveEmbedded()) {
             notifyListeners()
             return
         }

@@ -60,7 +60,14 @@
       "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_style_guidance_template.json'\\)\\); print\\('style: OK'\\)\")",
       "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/analysis/emotion_analysis_template.json'\\)\\); print\\('emotion: OK'\\)\")",
       "Bash(xargs javap -p)",
-      "mcp__MiniMax__understand_image"
+      "mcp__MiniMax__understand_image",
+      "Bash(git config *)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"com.google.android.material\" app/build.gradle.kts gradle/libs.versions.toml)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"LocalToolCenter.getInstance\" --include=\"*.kt\")",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -n \"private val context\\\\|preferencesStorage\\\\|@Inject\\\\|class ToolExecutor\" app/src/main/java/com/example/chat/core/agent/tool/ToolExecutor.kt)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"executeLocal\\\\|toolExecutor.executeLocal\" --include=\"*.kt\")",
+      "Bash(cat)",
+      "Read(//tmp/**)"
     ]
   },
   "enabledMcpjsonServers": [
