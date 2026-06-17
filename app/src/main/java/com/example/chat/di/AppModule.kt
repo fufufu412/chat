@@ -230,6 +230,11 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideAgentTraceInterceptor(tracer: AgentTracer): AgentTraceInterceptor =
+        AgentTraceInterceptor(tracer)
+
+    @Provides
+    @Singleton
     fun provideErrorCapturingInterceptor(classifier: ErrorClassifier): ErrorCapturingInterceptor =
         ErrorCapturingInterceptor(classifier)
 
