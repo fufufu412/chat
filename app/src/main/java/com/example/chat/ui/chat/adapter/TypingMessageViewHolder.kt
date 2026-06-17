@@ -7,18 +7,21 @@ import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.view.animation.AccelerateDecelerateInterpolator
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
-import com.example.chat.ui.chat.widget.TaskCardView
-import com.example.chat.ui.chat.widget.TaskStackContainer
 import com.example.chat.ui.chat.widget.TaskStateManager
+import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
 import androidx.core.net.toUri
@@ -37,27 +40,16 @@ class TypingMessageViewHolder(
     private var alphaAnimator: ValueAnimator? = null
     private var videoDuration = 0L
 
-    /** 内嵌灵动岛容器 */
-    private var embeddedIslandContainer: TaskStackContainer? = null
+    /** 缓存的任务状态 — 滑出屏幕再滑回时恢复 */
+    private var cachedTasks: List<TaskStateManager.TaskState> = emptyList()
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
-        /** 淡出持续时间 */
         private const val FADE_OUT_MS = 600L
-        /** 淡入持续时间 */
         private const val FADE_IN_MS = 500L
-        /** 在视频结束前多久开始淡出（需 > FADE_OUT_MS 以确保淡出在循环前完成） */
         private const val FADE_OUT_START_OFFSET_MS = 800L
     }
 
-    /**
-     * 安排淡出检测：在视频接近结尾时触发淡出
-     * 使用单次 postDelayed 替代持续轮询 isPlaying
-     *
-     * 循环机制：isLooping = false + OnCompletionListener + seekTo(0)
-     * 淡出完成后保持 alpha = 0，循环切换时卡顿帧不可见；
-     * seek 完成后再淡入，避免 crossfade 时序问题导致卡顿帧暴露
-     */
     private fun scheduleFadeOutCheck() {
         val mp = mediaPlayer ?: return
         val dur = videoDuration
@@ -68,11 +60,9 @@ class TypingMessageViewHolder(
             val remaining = dur - pos - FADE_OUT_START_OFFSET_MS
             if (remaining > 0) {
                 handler.postDelayed({
-                    // 在视频接近结尾时淡出，循环切换期间 alpha=0 隐藏卡顿帧
                     animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
                 }, remaining)
             } else {
-                // 已经在淡出区间，直接开始淡出
                 animateAlpha(binding.thinkingVideo.alpha, 0f, FADE_OUT_MS)
             }
         } catch (_: Exception) {}
@@ -82,7 +72,6 @@ class TypingMessageViewHolder(
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, w: Int, h: Int) {
             startPlayback(Surface(surface))
         }
-
         override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) {}
         override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { releasePlayer(); return true }
         override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
@@ -91,6 +80,10 @@ class TypingMessageViewHolder(
     fun bind(message: ChatUiMessage, botAvatarPath: String?) {
         loadAvatar(botAvatarPath)
         setupVideo()
+        // 恢复缓存的任务状态（滑出再滑回时）
+        if (cachedTasks.isNotEmpty()) {
+            renderIsland(cachedTasks)
+        }
     }
 
     private fun loadAvatar(botAvatarPath: String?) {
@@ -131,11 +124,7 @@ class TypingMessageViewHolder(
                     animateAlpha(0f, 1f, FADE_IN_MS)
                     scheduleFadeOutCheck()
                 }
-                // 视频播放完成时 seekTo 开头，循环切换期间 alpha=0 隐藏卡顿帧
-                setOnCompletionListener { mp ->
-                    mp.seekTo(0)
-                }
-                // seek 完成后开始播放并淡入
+                setOnCompletionListener { mp -> mp.seekTo(0) }
                 setOnSeekCompleteListener { mp ->
                     mp.start()
                     animateAlpha(0f, 1f, FADE_IN_MS)
@@ -153,55 +142,128 @@ class TypingMessageViewHolder(
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener { binding.thinkingVideo.alpha = it.animatedValue as Float }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    alphaAnimator = null
-                }
+                override fun onAnimationEnd(animation: Animator) { alphaAnimator = null }
             })
             start()
         }
     }
 
     /**
-     * 更新内嵌灵动岛的任务状态
+     * 更新内嵌任务信息
      *
-     * 有任务时创建/复用 TaskStackContainer 并显示；
-     * 无任务时隐藏容器。
+     * 缓存状态，滑出屏幕再滑回时自动恢复。
      */
     fun updateIsland(tasks: List<TaskStateManager.TaskState>) {
+        cachedTasks = tasks
         if (tasks.isEmpty()) {
             clearIsland()
-            return
+        } else {
+            renderIsland(tasks)
         }
-
-        // 确保 TaskStackContainer 已创建
-        if (embeddedIslandContainer == null) {
-            val container = TaskStackContainer(binding.root.context)
-            embeddedIslandContainer = container
-            binding.islandContainer.addView(container)
-        }
-
-        embeddedIslandContainer?.updateTasks(tasks)
-
-        // 内嵌卡片固定宽度 100dp
-        val density = binding.root.context.resources.displayMetrics.density
-        val embeddedWidthPx = (100 * density).toInt()
-        for (i in 0 until (embeddedIslandContainer?.childCount ?: 0)) {
-            val child = embeddedIslandContainer?.getChildAt(i)
-            if (child is TaskCardView) {
-                child.setEmbeddedWidth(embeddedWidthPx)
-            }
-        }
-
-        binding.islandContainer.visibility = View.VISIBLE
     }
 
     /**
-     * 清理内嵌灵动岛
+     * 渲染任务信息到 islandContainer
+     *
+     * 纯白背景 + 文字直显，不用胶囊卡片：
+     * - 标题 13sp 加粗
+     * - 副标题 11sp
+     * - Loading 时显示小进度圈
+     * - Success 时显示 ✓
+     * - Error 时显示 ✗
      */
-    fun clearIsland() {
-        embeddedIslandContainer?.let { container ->
-            container.clearTasks()
+    private fun renderIsland(tasks: List<TaskStateManager.TaskState>) {
+        val container = binding.islandContainer
+        container.removeAllViews()
+
+        val dp = binding.root.context.resources.displayMetrics.density
+        val padH = (10 * dp).toInt()
+        val padV = (6 * dp).toInt()
+        val smallPadV = (3 * dp).toInt()
+
+        for ((index, task) in tasks.withIndex()) {
+            val row = LinearLayout(binding.root.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(padH, if (index == 0) padV else smallPadV, padH, if (index == tasks.lastIndex) padV else smallPadV)
+                setBackgroundResource(R.drawable.bg_island_embedded)
+            }
+
+            // 状态图标
+            when (task) {
+                is TaskStateManager.TaskState.Loading -> {
+                    val progress = ProgressBar(binding.root.context).apply {
+                        isIndeterminate = true
+                        indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFF8B9A82.toInt())
+                        layoutParams = LinearLayout.LayoutParams((16 * dp).toInt(), (16 * dp).toInt())
+                    }
+                    row.addView(progress)
+                }
+                is TaskStateManager.TaskState.Success -> {
+                    val icon = TextView(binding.root.context).apply {
+                        text = "✓"
+                        setTextColor(0xFF8B9A82.toInt())
+                        textSize = 14f
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    }
+                    row.addView(icon)
+                }
+                is TaskStateManager.TaskState.Error -> {
+                    val icon = TextView(binding.root.context).apply {
+                        text = "✗"
+                        setTextColor(0xFFC79B9B.toInt())
+                        textSize = 14f
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    }
+                    row.addView(icon)
+                }
+            }
+
+            // 文字区域
+            val textWrap = LinearLayout(binding.root.context).apply {
+                orientation = LinearLayout.VERTICAL
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                lp.marginStart = (8 * dp).toInt()
+                layoutParams = lp
+            }
+
+            // 标题
+            val title = TextView(binding.root.context).apply {
+                text = task.promptPreview
+                setTextColor(0xFF3D3D3D.toInt())
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            textWrap.addView(title)
+
+            // 副标题
+            val subtitleText = when (task) {
+                is TaskStateManager.TaskState.Loading -> task.toolName?.let { ToolDisplayInfo.getToolDisplayName(it) }
+                is TaskStateManager.TaskState.Success -> if (task.summary.isNotEmpty() && task.summary != "完成") task.summary else null
+                is TaskStateManager.TaskState.Error -> task.error
+            }
+            if (!subtitleText.isNullOrEmpty()) {
+                val subtitle = TextView(binding.root.context).apply {
+                    text = subtitleText
+                    setTextColor(0xFF8A8A8A.toInt())
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                textWrap.addView(subtitle)
+            }
+
+            row.addView(textWrap)
+            container.addView(row)
         }
+
+        container.visibility = View.VISIBLE
+    }
+
+    private fun clearIsland() {
+        binding.islandContainer.removeAllViews()
         binding.islandContainer.visibility = View.GONE
     }
 
@@ -209,12 +271,7 @@ class TypingMessageViewHolder(
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
-        // 隐藏内嵌灵动岛
         clearIsland()
-        // 先淡出视频，再淡出整个 item
-        // 用 Handler.postDelayed 兜底调用 onEnd，不依赖 ViewPropertyAnimator.withEndAction
-        // （ViewPropertyAnimator 在 RecyclerView item view 上不可靠，item 布局变化时
-        //  withEndAction 不会触发，导致 typing 永远常驻）
         binding.thinkingVideo.animate()
             .alpha(0f)
             .setDuration(200)
@@ -236,7 +293,8 @@ class TypingMessageViewHolder(
         binding.root.animate().cancel()
         binding.root.alpha = 1f
         binding.thinkingVideo.alpha = 1f
-        // 清理内嵌灵动岛
+        // 不清理 cachedTasks — 滑出再滑回时需要恢复
+        // 但清理视图
         clearIsland()
         releasePlayer()
     }

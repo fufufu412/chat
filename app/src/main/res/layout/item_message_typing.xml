@@ -17,21 +17,22 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Thinking Video - Adjusted spacing -->
+    <!-- Thinking Video -->
     <TextureView
         android:id="@+id/thinkingVideo"
-        android:layout_width="130dp"
-        android:layout_height="231dp"
+        android:layout_width="169dp"
+        android:layout_height="300dp"
         android:layout_marginStart="8dp"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
 
-    <!-- 灵动岛任务堆叠容器 - 前台时嵌入显示 -->
-    <FrameLayout
+    <!-- 内嵌任务信息区域 - 纯白背景 + 文字直显 -->
+    <LinearLayout
         android:id="@+id/islandContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
+        android:orientation="vertical"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/thinkingVideo"
         app:layout_constraintTop_toTopOf="@id/thinkingVideo" />
