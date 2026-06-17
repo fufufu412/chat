@@ -1100,11 +1100,28 @@ class ChatActivity : AppCompatActivity() {
     private var wasTyping = false
 
     /**
+     * 只启用移动动画的 ItemAnimator
+     *
+     * typing 不可见时使用：禁用 add/remove 动画，保留 move 动画，
+     * 让 item 位置变化平滑过渡而非瞬间跳位
+     */
+    private val moveOnlyItemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
+        override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
+            dispatchAddFinished(holder)
+            return false
+        }
+        override fun animateRemove(holder: RecyclerView.ViewHolder): Boolean {
+            dispatchRemoveFinished(holder)
+            return false
+        }
+        override fun getMoveDuration(): Long = 200L
+    }
+
+    /**
      * 禁用所有动画的 ItemAnimator
      *
-     * 用于 typing fadeOut 后的 submitList：
-     * typing 已自定义缩放淡出动画，列表提交时不应有任何额外动画，
-     * 否则 move 动画会让其他 item 向下移动，与缩放淡出叠加产生位移感
+     * typing 可见时使用：配合自定义缩放淡出动画，
+     * 避免 RecyclerView 的 move 动画与缩放淡出叠加产生位移感
      */
     private val noItemAnimator = object : androidx.recyclerview.widget.DefaultItemAnimator() {
         override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
@@ -1156,14 +1173,26 @@ class ChatActivity : AppCompatActivity() {
         wasTyping = state.isTyping
 
         if (typingJustEnded) {
-            // 临时禁用所有 item 动画，配合 typing 的缩放淡出效果
-            val itemAnimator = binding.recyclerMessages.itemAnimator
-            binding.recyclerMessages.itemAnimator = noItemAnimator
-            adapter.fadeOutTyping(binding.recyclerMessages) {
-                // fadeOut 完成，提交不包含 typing 的最新列表
+            val count = adapter.itemCount
+            val lastPos = if (count > 0) count - 1 else -1
+            val holder = if (lastPos >= 0) binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos) else null
+
+            if (holder is TypingMessageViewHolder) {
+                // typing 可见：弹出消失效果 + 禁用 RecyclerView 动画
+                val itemAnimator = binding.recyclerMessages.itemAnimator
+                binding.recyclerMessages.itemAnimator = noItemAnimator
+                adapter.fadeOutTyping(binding.recyclerMessages) {
+                    submitDisplayMessages(displayMessages, state)
+                    binding.recyclerMessages.itemAnimator = itemAnimator
+                }
+            } else {
+                // typing 不可见：保留 move 动画让位置平滑过渡，避免瞬间跳位卡顿
+                val itemAnimator = binding.recyclerMessages.itemAnimator
+                binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
                 submitDisplayMessages(displayMessages, state)
-                // 立即恢复 itemAnimator
-                binding.recyclerMessages.itemAnimator = itemAnimator
+                binding.recyclerMessages.postDelayed({
+                    binding.recyclerMessages.itemAnimator = itemAnimator
+                }, 260L)
             }
         } else {
             submitDisplayMessages(displayMessages, state)
