@@ -292,6 +292,8 @@ class TypingMessageViewHolder(
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
+        // 开启硬件加速层，让缩放动画在 GPU 上执行避免卡顿
+        binding.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         // 原地弹出消失效果：缩放 + 淡出，不产生位移
         binding.root.animate()
             .alpha(0f)
@@ -299,15 +301,25 @@ class TypingMessageViewHolder(
             .scaleY(0.85f)
             .setDuration(250)
             .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction {
+                // 动画结束后复位并释放硬件层
+                binding.root.scaleX = 1f
+                binding.root.scaleY = 1f
+                binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+            .start()
+        // 头像同步淡出，避免缩放时头像位移感
+        binding.avatar.animate()
+            .alpha(0f)
+            .setDuration(200)
             .start()
         binding.thinkingVideo.animate()
             .alpha(0f)
             .setDuration(200)
             .start()
         handler.postDelayed({
-            // 动画结束后复位缩放（item 可能被复用）
-            binding.root.scaleX = 1f
-            binding.root.scaleY = 1f
+            // 头像透明度复位（item 可能被复用）
+            binding.avatar.alpha = 1f
             clearIsland()
             releasePlayer()
             onEnd()
@@ -319,9 +331,12 @@ class TypingMessageViewHolder(
         alphaAnimator?.cancel()
         alphaAnimator = null
         binding.root.animate().cancel()
+        binding.avatar.animate().cancel()
         binding.root.alpha = 1f
         binding.root.scaleX = 1f
         binding.root.scaleY = 1f
+        binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
+        binding.avatar.alpha = 1f
         binding.thinkingVideo.alpha = 1f
         // 不清理 cachedTasks — 滑出再滑回时需要恢复
         // 但清理视图
