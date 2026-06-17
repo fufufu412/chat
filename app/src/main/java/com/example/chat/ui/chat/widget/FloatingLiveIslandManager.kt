@@ -56,6 +56,8 @@ class FloatingLiveIslandManager @Inject constructor(
     // === 内嵌模式 ===
     private var isEmbeddedMode = false
     private val listeners = mutableListOf<OnIslandStateListener>()
+    /** 模态层计数：>0 时强制内嵌模式，避免弹窗/对话框遮挡时悬浮窗闪现 */
+    private var modalCount = 0
 
     // === 状态队列 ===
     private val stateQueue = mutableListOf<QueuedState>()
@@ -177,6 +179,9 @@ class FloatingLiveIslandManager @Inject constructor(
      *
      * 前台时 (embedded=true)：隐藏悬浮窗，状态仅通过 listener 通知
      * 后台时 (embedded=false)：显示悬浮窗，恢复现有行为
+     *
+     * 模态层（弹窗/对话框）显示时，setEmbeddedMode(false) 不会真正切换为悬浮窗模式，
+     * 避免悬浮窗在弹窗上闪现。
      */
     fun setEmbeddedMode(embedded: Boolean) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -184,14 +189,48 @@ class FloatingLiveIslandManager @Inject constructor(
             return
         }
         isEmbeddedMode = embedded
-        if (embedded) {
-            // 前台模式：隐藏悬浮窗
+        applyEmbeddedMode()
+        Log.d(TAG, "内嵌模式切换: embedded=$embedded modalCount=$modalCount")
+    }
+
+    /**
+     * 通知模态层显示/关闭
+     *
+     * 弹窗/对话框/BottomSheet 显示时调用 incModalCount()，
+     * 关闭时调用 decModalCount()。
+     * 当 modalCount > 0 时强制保持内嵌模式，
+     * 避免弹窗遮挡时悬浮窗在弹窗上闪现。
+     */
+    fun incModalCount() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { incModalCount() }
+            return
+        }
+        modalCount++
+        applyEmbeddedMode()
+    }
+
+    fun decModalCount() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { decModalCount() }
+            return
+        }
+        modalCount = (modalCount - 1).coerceAtLeast(0)
+        applyEmbeddedMode()
+    }
+
+    /**
+     * 根据 isEmbeddedMode 和 modalCount 实际应用模式
+     */
+    private fun applyEmbeddedMode() {
+        val effective = isEmbeddedMode || modalCount > 0
+        if (effective) {
+            // 强制内嵌：隐藏悬浮窗
             liveIslandView?.visibility = View.INVISIBLE
             taskStackContainer?.visibility = View.INVISIBLE
-            // 立即通知 listener 当前状态
             notifyListeners()
         } else {
-            // 后台模式：恢复悬浮窗可见性（如果有任务）
+            // 后台悬浮窗模式
             val tasks = taskStateManager.getDisplayTasks()
             if (tasks.isEmpty()) {
                 liveIslandView?.visibility = View.INVISIBLE
@@ -200,10 +239,8 @@ class FloatingLiveIslandManager @Inject constructor(
                 liveIslandView?.visibility = View.VISIBLE
                 taskStackContainer?.visibility = View.VISIBLE
             }
-            // 确保悬浮窗内容是最新的
             updateTaskContainer()
         }
-        Log.d(TAG, "内嵌模式切换: embedded=$embedded")
     }
 
     fun addListener(listener: OnIslandStateListener) {
