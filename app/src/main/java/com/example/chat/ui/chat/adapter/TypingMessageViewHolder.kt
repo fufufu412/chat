@@ -291,6 +291,9 @@ class TypingMessageViewHolder(
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
+        // 退场前先暂停视频：停止 TextureView 持续推帧。
+        // 否则视频解码与缩放/淡出动画的合成叠加在 render thread 上，会掉几帧
+        try { mediaPlayer?.takeIf { it.isPlaying }?.pause() } catch (_: Exception) {}
         // 开启硬件加速层，让缩放动画在 GPU 上执行避免卡顿
         binding.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         // 原地弹出消失效果：缩放 + 淡出，不产生位移
@@ -312,10 +315,8 @@ class TypingMessageViewHolder(
             .alpha(0f)
             .setDuration(200)
             .start()
-        binding.thinkingVideo.animate()
-            .alpha(0f)
-            .setDuration(200)
-            .start()
+        // 视频不再单独做 alpha 动画：已暂停推帧，随 root 整体淡出即可，
+        // 避免对 TextureView 重复 alpha 合成加重 render thread
         handler.postDelayed({
             // 头像透明度复位（item 可能被复用）
             binding.avatar.alpha = 1f
