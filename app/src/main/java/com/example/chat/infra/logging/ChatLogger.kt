@@ -534,30 +534,35 @@ class ChatLogger @Inject constructor(
             val message = firstChoice.getAsJsonObject("message") ?: return null
             val toolCalls = message.getAsJsonArray("tool_calls") ?: return null
             if (toolCalls.size() == 0) return null
-            // 重新构建为简化的 {name, arguments} 格式
-            val simplified = com.google.gson.JsonArray()
+            // 构建符合 ResponseToolCall 数据结构的 JSON：
+            // ResponseToolCall(id, name, arguments: String, result: String?, isSuccess: Boolean)
+            val result = com.google.gson.JsonArray()
             toolCalls.forEach { tc ->
                 val tcObj = tc.asJsonObject
+                val item = com.google.gson.JsonObject()
+                // id 字段（OpenAI 格式中必有）
+                item.addProperty("id", tcObj.get("id")?.asString ?: "")
+                // name 字段（嵌套在 function.name 中）
                 val function = tcObj.getAsJsonObject("function")
-                if (function != null) {
-                    val simplifiedObj = com.google.gson.JsonObject()
-                    simplifiedObj.addProperty("name", function.get("name")?.asString ?: "unknown")
-                    // arguments 可能是 JSON 字符串
-                    val argsRaw = function.get("arguments")
-                    simplifiedObj.add("arguments", if (argsRaw != null && argsRaw.isJsonPrimitive) {
-                        try {
-                            JsonParser.parseString(argsRaw.asString)
-                        } catch (e: Exception) {
-                            argsRaw
-                        }
-                    } else {
-                        argsRaw ?: com.google.gson.JsonNull.INSTANCE
-                    })
-                    simplified.add(simplifiedObj)
-                }
+                item.addProperty("name", function?.get("name")?.asString ?: "unknown")
+                // arguments 字段：OpenAI 格式是 JSON 字符串，保持为字符串供 UI 解析显示
+                val argsRaw = function?.get("arguments")
+                item.addProperty(
+                    "arguments",
+                    when {
+                        argsRaw == null -> "{}"
+                        argsRaw.isJsonPrimitive && argsRaw.asJsonPrimitive.isString -> argsRaw.asString
+                        else -> argsRaw.toString()
+                    }
+                )
+                // result 和 isSuccess 在 LLM 响应中尚无值，由后续工具执行层填充
+                item.add("result", com.google.gson.JsonNull.INSTANCE)
+                item.addProperty("isSuccess", true)
+                result.add(item)
             }
-            if (simplified.size() == 0) null else gson.toJson(simplified)
+            if (result.size() == 0) null else gson.toJson(result)
         } catch (e: Exception) {
+            Log.w(TAG, "Failed to extract tool calls JSON: ${e.message}")
             null
         }
     }
