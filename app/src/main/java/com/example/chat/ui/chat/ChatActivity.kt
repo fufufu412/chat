@@ -37,6 +37,7 @@ import com.example.chat.core.error.UiErrorActionKind
 import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
+import com.example.chat.ui.chat.model.QuotedMessage
 import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
 import com.example.chat.ui.chat.voice.VoiceRecordingController
 import com.example.chat.ui.chat.tools.ToolPanelController
@@ -54,6 +55,7 @@ import com.example.chat.ui.components.MCPAppFloatingManager
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
+import com.example.chat.ui.chat.adapter.MessageInteractionListener
 import com.example.chat.ui.chat.adapter.TypingMessageViewHolder
 import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
@@ -74,7 +76,7 @@ import com.example.chat.ui.settings.SettingsActivity
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class ChatActivity : AppCompatActivity() {
+class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     companion object {
         const val EXTRA_ROLE_ID = "role_id"
@@ -274,30 +276,10 @@ class ChatActivity : AppCompatActivity() {
 
         // Initialize adapter (must be after setContentView to access ViewModel)
         adapter = ChatMessageAdapter(
-            onImageClick = { imageUri -> messageActionHandler.showImagePreview(imageUri) },
-            onBotImageClick = { imageUrl -> messageActionHandler.downloadImage(imageUrl) },
-            onBotMessageDoubleClick = { messageId -> messageActionHandler.showLog(messageId) },
-            onMessageLongClick = { message, bubbleView ->
-                messageActionHandler.showContextMenu(message, bubbleView)
-            },
-            onQuoteClick = { quotedMessage -> messageActionHandler.showQuotedDialog(quotedMessage) },
+            listener = this,
             audioPlayerController = viewModel.getAudioPlayerController(),
             mcpAppsRenderer = viewModel.mcpAppsRenderer,
-            mcpManager = viewModel.mcpManager,
-            onMCPAppReload = { serverId, uiUri, messageId ->
-                // 重新加载 MCP App UI（跳过缓存，指定实例）
-                viewModel.reloadMCPAppUI(serverId, uiUri, messageId)
-            },
-            onMCPAppTtlRenew = { messageId ->
-                // TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
-                viewModel.renewMCPAppTtl(messageId)
-            },
-            onFileClick = { filePath, fileName, fileType ->
-                messageActionHandler.showFilePreview(filePath, fileName, fileType)
-            },
-            onFileLongPress = { filePath, fileName, fileType ->
-                messageActionHandler.shareFile(filePath, fileName, fileType)
-            }
+            mcpManager = viewModel.mcpManager
         )
 
         // 初始化消息二级弹窗与动作处理委托
@@ -1176,4 +1158,45 @@ class ChatActivity : AppCompatActivity() {
             ToastTop.show(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}")
         }
     }
+
+    // region: MessageInteractionListener 实现
+    // 所有回调委托给 messageActionHandler 处理
+
+    override fun onImageClick(imageUri: String) {
+        messageActionHandler.showImagePreview(imageUri)
+    }
+
+    override fun onBotImageClick(imageUrl: String) {
+        messageActionHandler.downloadImage(imageUrl)
+    }
+
+    override fun onBotMessageDoubleClick(messageId: String) {
+        messageActionHandler.showLog(messageId)
+    }
+
+    override fun onMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showContextMenu(message, bubbleView)
+    }
+
+    override fun onQuoteClick(quotedMessage: QuotedMessage) {
+        messageActionHandler.showQuotedDialog(quotedMessage)
+    }
+
+    override fun onMCPAppReload(serverId: String, uiUri: String, messageId: String) {
+        viewModel.reloadMCPAppUI(serverId, uiUri, messageId)
+    }
+
+    override fun onMCPAppTtlRenew(messageId: String) {
+        viewModel.renewMCPAppTtl(messageId)
+    }
+
+    override fun onFileClick(filePath: String, fileName: String, fileType: String) {
+        messageActionHandler.showFilePreview(filePath, fileName, fileType)
+    }
+
+    override fun onFileLongPress(filePath: String, fileName: String, fileType: String) {
+        messageActionHandler.shareFile(filePath, fileName, fileType)
+    }
+
+    // endregion
 }
