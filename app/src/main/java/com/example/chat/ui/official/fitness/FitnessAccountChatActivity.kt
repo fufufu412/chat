@@ -161,7 +161,8 @@ class FitnessAccountChatActivity : FragmentActivity() {
             // 使用阻塞式授权调用
             val result = toolCenter.callByMethodNameSuspend(
                 methodName = "launchApp",
-                args = mapOf("packageName" to packageName)
+                args = mapOf("packageName" to packageName),
+                roleId = null,  // 官方账号 fitness 场景不绑角色，授权走"无角色"维度
             )
 
             when (result) {

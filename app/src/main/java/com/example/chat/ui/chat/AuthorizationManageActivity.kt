@@ -1,9 +1,9 @@
-package com.example.chat.ui.settings.security
+package com.example.chat.ui.chat
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -23,32 +23,49 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 已授权工具管理页（全局，不绑角色）。
+ * 已授权工具管理页（绑定当前角色）。
  *
- * 列出所有未过期的"今天内不再询问"授权，支持单项撤销与一键清空。
+ * 启动方式：从 [ChatSessionSettingsActivity] 通过 Intent 传入 `EXTRA_ROLE_ID` 即可。
+ *
+ * 列出当前角色维度未过期的"今天内不再询问"授权，支持单项撤销与一键清空。
  */
 class AuthorizationManageActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_ROLE_ID = "extra_role_id"
+        private const val TAG = "AuthManageActivity"
+    }
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var recycler: RecyclerView
     private lateinit var textEmpty: TextView
+    private var roleId: String? = null
+    private var roleName: String? = null
+
     private val adapter = Adapter(
-        onRevoke = { grant -> AuthorizationGrantStore.revoke(grant.operation, grant.targetPackage) }
+        onRevoke = { grant ->
+            AuthorizationGrantStore.revoke(roleId, grant.operation, grant.targetPackage)
+        }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_authorization_manage)
 
+        roleId = intent.getStringExtra(EXTRA_ROLE_ID)
+        roleName = intent.getStringExtra(ChatSessionSettingsActivity.EXTRA_ROLE_NAME)
+
         toolbar = findViewById(R.id.toolbar)
         recycler = findViewById(R.id.recycler)
         textEmpty = findViewById(R.id.textEmpty)
 
+        val titleSuffix = roleName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+        toolbar.title = "已授权工具$titleSuffix"
         toolbar.setNavigationIcon(android.R.drawable.ic_menu_revert)
         toolbar.setNavigationOnClickListener { finish() }
         toolbar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_clear_all) {
-                AuthorizationGrantStore.revokeAll()
+                AuthorizationGrantStore.revokeAll(roleId)
                 true
             } else false
         }
@@ -58,10 +75,11 @@ class AuthorizationManageActivity : AppCompatActivity() {
 
         // 观察变更（包括初始值）
         lifecycleScope.launch {
-            AuthorizationGrantStore.observe().collectLatest { grants ->
+            AuthorizationGrantStore.observe(roleId).collectLatest { grants ->
                 adapter.submit(grants)
                 textEmpty.visibility = if (grants.isEmpty()) View.VISIBLE else View.GONE
                 recycler.visibility = if (grants.isEmpty()) View.GONE else View.VISIBLE
+                invalidateOptionsMenu()
             }
         }
     }
@@ -85,6 +103,7 @@ class AuthorizationManageActivity : AppCompatActivity() {
         private val items = mutableListOf<AuthorizationGrantStore.Grant>()
         private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
+        @SuppressLint("NotifyDataSetChanged")
         fun submit(list: List<AuthorizationGrantStore.Grant>) {
             items.clear()
             items.addAll(list)
@@ -109,6 +128,7 @@ class AuthorizationManageActivity : AppCompatActivity() {
             private val subtitle: TextView = itemView.findViewById(R.id.textSubtitle)
             private val revoke: TextView = itemView.findViewById(R.id.btnRevoke)
 
+            @SuppressLint("SetTextI18n")
             fun bind(
                 grant: AuthorizationGrantStore.Grant,
                 timeFormat: SimpleDateFormat,

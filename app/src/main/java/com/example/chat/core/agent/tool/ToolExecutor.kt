@@ -28,6 +28,7 @@ class ToolExecutor @Inject constructor(
     private val llmProviderFactory: LLMProviderFactory,
     private val errorClassifier: ErrorClassifier,
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
+    private val chatDatabase: com.example.chat.infra.storage.ChatDatabase,
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
@@ -67,13 +68,19 @@ class ToolExecutor @Inject constructor(
         "waitForElement", "getCurrentPageInfo"
     )
 
-    suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
+    suspend fun executeLocal(toolName: String, args: Map<String, Any?>, sessionId: String? = null): ToolExecuteResult {
+        // sessionId → roleId：授权缓存按角色隔离
+        val roleId: String? = sessionId?.let { sid ->
+            runCatching { chatDatabase.sessionDao().getSession(sid)?.roleId }
+                .onFailure { android.util.Log.w(TAG, "查询 session roleId 失败: ${it.message}") }
+                .getOrNull()
+        }
         return safeExecute(toolName) {
             // P1: 本地工具单步超时保护
             val block: suspend () -> ToolExecuteResult = {
                 withTimeoutOrNull(getTimeoutMs(toolName)) {
                     val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
-                    val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
+                    val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
                         is ToolResult.Success -> {
                             val value = result.value
                             when (value) {
@@ -174,7 +181,7 @@ class ToolExecutor @Inject constructor(
         }
 
         val result = if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
-            executeLocal(toolName, args)
+            executeLocal(toolName, args, sessionId)
         } else {
             executeMcp(toolName, args)
         }

@@ -337,9 +337,9 @@
             android:name=".infra.cli.termux.TermuxResultReceiver"
             android:exported="false" />
 
-        <!-- 已授权工具管理页（全局，不绑角色） -->
+        <!-- 已授权工具管理页（绑定当前角色） -->
         <activity
-            android:name=".ui.settings.security.AuthorizationManageActivity"
+            android:name=".ui.chat.AuthorizationManageActivity"
             android:exported="false" />
 
         <!-- Installed Apps Activity -->

@@ -125,13 +125,16 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     // ==================== 聊天文件 ====================
 
     /**
-     * 跳转到已授权工具管理页（全局，不绑角色）
+     * 跳转到已授权工具管理页（绑定当前角色）
      */
     private fun openAuthorizedTools() {
         val intent = Intent(
             this,
-            com.example.chat.ui.settings.security.AuthorizationManageActivity::class.java
-        )
+            com.example.chat.ui.chat.AuthorizationManageActivity::class.java
+        ).apply {
+            putExtra(AuthorizationManageActivity.EXTRA_ROLE_ID, roleId)
+            putExtra(EXTRA_ROLE_NAME, roleName)
+        }
         startActivity(intent)
     }
 
@@ -140,7 +143,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
      */
     private fun observeAuthGrants() {
         lifecycleScope.launch {
-            AuthorizationGrantStore.observe().collect { grants ->
+            AuthorizationGrantStore.observe(roleId).collect { grants ->
                 val count = grants.size
                 binding.textAuthorizedToolsDesc.text = when (count) {
                     0 -> "今日暂无授权记录"

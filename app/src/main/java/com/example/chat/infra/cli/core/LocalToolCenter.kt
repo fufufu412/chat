@@ -200,8 +200,9 @@ class LocalToolCenter private constructor(
     /**
      * 简化调用，无需指定工具类名
      * @param skipDangerousCheck 是否跳过危险操作检查（用于已授权的情况）
+     * @param roleId 当前角色 ID，用于按角色隔离授权缓存；null = 无角色场景（浮窗/定时任务等）
      */
-    fun callByMethodName(methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false): ToolResult {
+    fun callByMethodName(methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false, roleId: String? = null): ToolResult {
         val toolClass = inferToolClass(methodName)
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
@@ -219,9 +220,10 @@ class LocalToolCenter private constructor(
      * 挂起调用工具方法，如果遇到危险操作会请求授权
      * @param methodName 方法名
      * @param args 参数Map
+     * @param roleId 当前角色 ID；授权缓存按角色隔离
      * @return ToolResult
      */
-    suspend fun callByMethodNameSuspend(methodName: String, args: Map<String, Any?> = emptyMap()): ToolResult {
+    suspend fun callByMethodNameSuspend(methodName: String, args: Map<String, Any?> = emptyMap(), roleId: String? = null): ToolResult {
         // 总开关检查下沉到中心层，UI 端不再重复
         if (!preferencesStorage.localToolEnabled) {
             return ToolResult.Error("本地工具功能未开启，请在设置中开启", methodName)
@@ -237,22 +239,22 @@ class LocalToolCenter private constructor(
             return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
         }
 
-        return callWithAuthorization(toolClass, methodName, args)
+        return callWithAuthorization(toolClass, methodName, args, roleId)
     }
 
     /**
      * 带授权的调用（支持 suspend 函数）。
      *
      * 流程：
-     * 1. 拿 PendingAuthorization 时，先检查 AuthorizationGrantStore 是否有当天有效授权
+     * 1. 拿 PendingAuthorization 时，先检查 AuthorizationGrantStore 是否有当天有效授权（按 roleId 隔离）
      * 2. 有则直接跳过危险检查执行
      * 3. 没有则弹窗，弹窗结果若勾选"今天内不再询问"则写入 store
      */
-    private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>): ToolResult {
+    private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>, roleId: String?): ToolResult {
         // 先做一次预检以命中"今天内不再询问"缓存
         val op = DANGEROUS_METHODS[methodName]
         val targetPackage = args["packageName"] as? String
-        if (op != null && AuthorizationGrantStore.isGranted(op, targetPackage)) {
+        if (op != null && AuthorizationGrantStore.isGranted(roleId, op, targetPackage)) {
             return invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
         }
 
@@ -269,7 +271,7 @@ class LocalToolCenter private constructor(
             }
 
             if (outcome.granted && outcome.rememberToday) {
-                AuthorizationGrantStore.grant(result.operation, result.targetPackage)
+                AuthorizationGrantStore.grant(roleId, result.operation, result.targetPackage)
             }
 
             return if (outcome.granted) {

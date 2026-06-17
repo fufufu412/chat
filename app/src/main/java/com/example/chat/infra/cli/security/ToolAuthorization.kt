@@ -175,17 +175,21 @@ object DangerousOperationConfirmDialog {
 
     /**
      * 显示危险操作确认对话框
+     *
+     * 注意：不在 dialog 层写入 AuthorizationGrantStore，因为需要调用方提供 roleId
+     * 才能正确按角色隔离。回调中透传 AuthOutcome，由调用方决定是否落库。
+     *
      * @param context 上下文（可以是任何 Context，包括 Service）
      * @param operation 危险操作类型
      * @param targetPackage 目标包名（可选）
-     * @param onConfirm 确认回调
+     * @param onConfirm 确认回调，参数为用户是否勾选"今天内不再询问"
      * @param onCancel 取消回调（可选）
      */
     fun show(
         context: Context,
         operation: DangerousOperation,
         targetPackage: String?,
-        onConfirm: () -> Unit,
+        onConfirm: (rememberToday: Boolean) -> Unit,
         onCancel: (() -> Unit)? = null
     ) {
         val (title, message, iconRes) = getDialogContent(operation, targetPackage)
@@ -200,10 +204,7 @@ object DangerousOperationConfirmDialog {
             ),
             onResult = { outcome ->
                 if (outcome.granted) {
-                    if (outcome.rememberToday) {
-                        AuthorizationGrantStore.grant(operation, targetPackage)
-                    }
-                    onConfirm()
+                    onConfirm(outcome.rememberToday)
                 } else {
                     onCancel?.invoke()
                 }
