@@ -20,7 +20,12 @@ data class AuthDialogConfig(
     val confirmText: String = "确认",
     val cancelText: String = "取消",
     val showSteps: Boolean = false,
-    val steps: List<String> = emptyList()
+    val steps: List<String> = emptyList(),
+    /**
+     * 是否显示"今天内不再询问"复选框。
+     * 默认 false——只有危险操作授权流会设为 true，其它场景（如权限引导）不显示。
+     */
+    val showRememberToday: Boolean = false,
 )
 
 /**
@@ -44,7 +49,7 @@ object AuthDialogHelper {
      * 显示授权对话框
      * @param context 上下文
      * @param config 对话框配置
-     * @param onConfirm 确认回调
+     * @param onConfirm 确认回调；第二个参数为"今天内不再询问"是否勾选（仅当 config.showRememberToday=true 时有意义）
      * @param onCancel 取消回调（可选）
      * @param onDismiss 对话框消失回调（可选）
      * @return 对话框实例，如果 Context 无效则返回 null
@@ -52,7 +57,7 @@ object AuthDialogHelper {
     fun show(
         context: Context,
         config: AuthDialogConfig,
-        onConfirm: () -> Unit,
+        onConfirm: (rememberToday: Boolean) -> Unit,
         onCancel: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null
     ): Dialog? {
@@ -82,6 +87,10 @@ object AuthDialogHelper {
             dialogView.findViewById<TextView>(R.id.btnConfirm)?.text = config.confirmText
             dialogView.findViewById<TextView>(R.id.btnCancel)?.text = config.cancelText
 
+            // "今天内不再询问"复选框（仅 showRememberToday=true 时显示）
+            val cb = dialogView.findViewById<com.google.android.material.checkbox.MaterialCheckBox>(R.id.cbRememberToday)
+            cb?.visibility = if (config.showRememberToday) android.view.View.VISIBLE else android.view.View.GONE
+
             // 设置按钮点击
             dialogView.findViewById<TextView>(R.id.btnCancel)?.setOnClickListener {
                 onCancel?.invoke()
@@ -90,7 +99,8 @@ object AuthDialogHelper {
             }
 
             dialogView.findViewById<TextView>(R.id.btnConfirm)?.setOnClickListener {
-                onConfirm()
+                val remember = config.showRememberToday && (cb?.isChecked == true)
+                onConfirm(remember)
                 onDismiss?.invoke()
                 dismiss()
             }

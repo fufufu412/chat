@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.chat.R
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.security.AuthOutcome
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
 import com.example.chat.ui.common.ToastTop
@@ -34,13 +35,13 @@ class DeviceControlAuthActivity : AppCompatActivity() {
         private const val MODE_IMAGE_PICKER = "image_picker"
         private const val MODE_CAMERA = "camera"
 
-        private var pendingResultCallback: ((Boolean) -> Unit)? = null
+        private var pendingResultCallback: ((AuthOutcome) -> Unit)? = null
         private var pendingImageCallback: ((Uri?) -> Unit)? = null
 
         // 相机拍照临时文件
         private var cameraImageFile: File? = null
 
-        fun start(context: Context, operation: DangerousOperation, targetPackage: String?, onResult: (Boolean) -> Unit) {
+        fun start(context: Context, operation: DangerousOperation, targetPackage: String?, onResult: (AuthOutcome) -> Unit) {
             pendingResultCallback = onResult
             val intent = Intent(context, DeviceControlAuthActivity::class.java).apply {
                 putExtra(EXTRA_OPERATION_NAME, operation.name)
@@ -142,7 +143,7 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 val targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
 
                 if (operationName == null) {
-                    invokeCallback(false)
+                    invokeCallback(AuthOutcome(granted = false))
                     finish()
                     return
                 }
@@ -150,7 +151,7 @@ class DeviceControlAuthActivity : AppCompatActivity() {
                 val operation = try {
                     DangerousOperation.valueOf(operationName)
                 } catch (e: Exception) {
-                    invokeCallback(false)
+                    invokeCallback(AuthOutcome(granted = false))
                     finish()
                     return
                 }
@@ -222,13 +223,14 @@ class DeviceControlAuthActivity : AppCompatActivity() {
             config = AuthDialogConfig(
                 title = title,
                 message = message,
-                iconRes = iconRes
+                iconRes = iconRes,
+                showRememberToday = true,
             ),
-            onConfirm = {
-                invokeCallback(true)
+            onConfirm = { rememberToday ->
+                invokeCallback(AuthOutcome(granted = true, rememberToday = rememberToday))
             },
             onCancel = {
-                invokeCallback(false)
+                invokeCallback(AuthOutcome(granted = false, rememberToday = false))
             },
             onDismiss = {
                 finish()
@@ -247,14 +249,14 @@ class DeviceControlAuthActivity : AppCompatActivity() {
         // 确保回调被调用
         if (!callbackInvoked) {
             Log.w(TAG, "Activity 销毁但回调未执行，强制调用回调")
-            invokeCallback(false)
+            invokeCallback(AuthOutcome(granted = false))
             invokeImageCallback(null)
         }
         dialog?.dismiss()
         dialog = null
     }
 
-    private fun invokeCallback(result: Boolean) {
+    private fun invokeCallback(result: AuthOutcome) {
         if (!callbackInvoked) {
             callbackInvoked = true
             pendingResultCallback?.invoke(result)

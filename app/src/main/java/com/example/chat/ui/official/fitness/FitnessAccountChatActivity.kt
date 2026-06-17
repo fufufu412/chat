@@ -14,6 +14,7 @@ import com.example.chat.R
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.ToolResult
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.security.AuthOutcome
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.service.fitness.FitnessNotificationService
@@ -41,7 +42,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     lateinit var llmProviderFactory: LLMProviderFactory
 
     // LocalToolCenter 实例
-    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this, llmProviderFactory) }
+    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this, llmProviderFactory, preferencesStorage) }
 
     // UI 状态
     private var fitnessData by mutableStateOf<FitnessData?>(null)
@@ -102,7 +103,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     private fun showAuthorizationDialog(
         operation: DangerousOperation,
         targetPackage: String?,
-        onResult: (Boolean) -> Unit
+        onResult: (AuthOutcome) -> Unit
     ) {
         val appName = getAppNameFromPackage(targetPackage)
         val operationName = toolCenter.getOperationName(operation)
@@ -123,8 +124,8 @@ class FitnessAccountChatActivity : FragmentActivity() {
         AuthDialogHelper.show(
             context = this,
             config = config,
-            onConfirm = { onResult(true) },
-            onCancel = { onResult(false) }
+            onConfirm = { rememberToday -> onResult(AuthOutcome(granted = true, rememberToday = rememberToday)) },
+            onCancel = { onResult(AuthOutcome(granted = false)) }
         )
     }
 

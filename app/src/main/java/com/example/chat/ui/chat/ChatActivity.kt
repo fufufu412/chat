@@ -421,18 +421,13 @@ class ChatActivity : AppCompatActivity() {
      * Set up LocalToolCenter authorization callback
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(this, llmProviderFactory)
+        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(
+            this, llmProviderFactory, preferencesStorage,
+        )
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
-                // Check if local tool is enabled in settings
-                if (!preferencesStorage.localToolEnabled) {
-                    // Local tool is disabled, deny authorization
-                    ToastTop.show(this@ChatActivity.findViewById(android.R.id.content), "本地工具功能未开启，请在设置中开启")
-                    onResult(false)
-                    return@runOnUiThread
-                }
-
-                // 显示危险操作确认对话框（使用 context 而非 activity，支持后台显示）
+                // localToolEnabled 总开关已在 LocalToolCenter 内部检查；
+                // 这里只负责把弹窗弹起来，rememberToday 由 LocalToolCenter 统一落库。
                 com.example.chat.infra.cli.security.DangerousOperationConfirmDialog.show(
                     context = this@ChatActivity,
                     operation = operation,

@@ -607,16 +607,9 @@ class FloatingAIPanelManager @Inject constructor(
      * 设置本地工具中心授权回调
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
+        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory, preferencesStorage)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
-            if (!preferencesStorage.localToolEnabled) {
-                ToastTop.show(
-                    appContext,
-                    "本地工具功能未开启，请在设置中开启"
-                )
-                onResult(false)
-                return@setAuthorizationCallback
-            }
+            // localToolEnabled 总开关已下沉到 LocalToolCenter
             DeviceControlAuthActivity.start(appContext, operation, targetPackage, onResult)
         }
     }

@@ -129,16 +129,9 @@ class FloatingChatManager @Inject constructor(
      * 设置设备控制授权回调
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
+        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory, preferencesStorage)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
-            // 检查本地工具是否开启
-            if (!preferencesStorage.localToolEnabled) {
-                ToastTop.show(appContext, "本地工具功能未开启，请在设置中开启")
-                onResult(false)
-                return@setAuthorizationCallback
-            }
-
-            // 通过透明 Activity 显示授权对话框
+            // localToolEnabled 总开关已下沉到 LocalToolCenter
             DeviceControlAuthActivity.start(appContext, operation, targetPackage, onResult)
         }
     }

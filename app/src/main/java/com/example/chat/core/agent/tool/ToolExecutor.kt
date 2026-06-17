@@ -26,7 +26,8 @@ class ToolExecutor @Inject constructor(
     private val mcpManager: MCPManager,
     private val circuitBreaker: ToolCircuitBreaker,
     private val llmProviderFactory: LLMProviderFactory,
-    private val errorClassifier: ErrorClassifier
+    private val errorClassifier: ErrorClassifier,
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
@@ -71,7 +72,7 @@ class ToolExecutor @Inject constructor(
             // P1: 本地工具单步超时保护
             val block: suspend () -> ToolExecuteResult = {
                 withTimeoutOrNull(getTimeoutMs(toolName)) {
-                    val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
+                    val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
                     val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
                         is ToolResult.Success -> {
                             val value = result.value
