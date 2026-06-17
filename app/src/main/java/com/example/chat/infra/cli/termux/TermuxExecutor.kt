@@ -40,6 +40,9 @@ object TermuxExecutor {
 
     private const val TAG = "TermuxExecutor"
 
+    /** Termux 端 PID 文件目录，仅供超时杀进程使用，避开 sdcard */
+    private const val PID_DIR = "$TERMUX_HOME/.cache/chatapp"
+
     /** 命令执行的原始结果，由 Receiver 解析并派发 */
     data class RawResult(
         val stdout: String,
@@ -97,8 +100,12 @@ object TermuxExecutor {
         val deferred = CompletableDeferred<RawResult>()
         pending[requestId] = deferred
 
+        // 包装命令以便超时后能精确杀掉这次执行的进程组
+        val pidFile = "$PID_DIR/pid_$requestId"
+        val wrapped = wrapWithPidTracking(command, pidFile)
+
         try {
-            sendIntent(appContext, command, workDir, requestId)
+            sendIntent(appContext, wrapped, workDir, requestId, withCallback = true)
         } catch (e: Exception) {
             pending.remove(requestId)
             Log.e(TAG, "下发 Termux 命令失败", e)
@@ -121,6 +128,9 @@ object TermuxExecutor {
         } catch (_: TimeoutCancellationException) {
             pending.remove(requestId)
             Log.w(TAG, "Termux 执行超时: ${timeoutMs}ms, requestId=$requestId")
+            // 兜底：fire-and-forget 杀掉 Termux 端残留进程，避免资源泄漏
+            runCatching { sendKillRequest(appContext, pidFile) }
+                .onFailure { Log.w(TAG, "下发 kill 命令失败（忽略）: ${it.message}") }
             Outcome(
                 stdout = "",
                 stderr = "",
@@ -131,30 +141,76 @@ object TermuxExecutor {
         }
     }
 
+    /**
+     * 把用户命令外包一层 PID 追踪：
+     *
+     *   mkdir -p PID_DIR
+     *   echo $$ > pid_file
+     *   { 用户命令; }; rc=$?
+     *   rm -f pid_file
+     *   exit $rc
+     *
+     * 注意分组用 `{ ...; }` 而非子 shell `( ... )`，这样 $$ 仍是当前 bash 的 PID，
+     * 杀这个 PID 即可终止整次执行。
+     */
+    private fun wrapWithPidTracking(command: String, pidFile: String): String {
+        // 简单的单引号 escape：与 TermuxTool.shellEscape 同步
+        val escapedPidFile = "'" + pidFile.replace("'", "'\\''") + "'"
+        val escapedDir = "'" + PID_DIR.replace("'", "'\\''") + "'"
+        return buildString {
+            append("mkdir -p ").append(escapedDir).append(" && ")
+            append("echo \$\$ > ").append(escapedPidFile).append("; ")
+            append("{ ").append(command).append("; }; rc=\$?; ")
+            append("rm -f ").append(escapedPidFile).append("; ")
+            append("exit \$rc")
+        }
+    }
+
+    /**
+     * 下发一条不期待回调的 kill 命令。
+     * SIGTERM 给 1 秒时间善后，再 SIGKILL 兜底；最后清理 pid 文件。
+     */
+    private fun sendKillRequest(appContext: Context, pidFile: String) {
+        val escaped = "'" + pidFile.replace("'", "'\\''") + "'"
+        val killCmd = buildString {
+            append("if [ -f ").append(escaped).append(" ]; then ")
+            append("PID=\$(cat ").append(escaped).append(" 2>/dev/null); ")
+            append("[ -n \"\$PID\" ] && kill -TERM \"\$PID\" 2>/dev/null; ")
+            append("sleep 1; ")
+            append("[ -n \"\$PID\" ] && kill -KILL \"\$PID\" 2>/dev/null; ")
+            append("rm -f ").append(escaped).append("; ")
+            append("fi")
+        }
+        sendIntent(appContext, killCmd, TERMUX_HOME, requestId = null, withCallback = false)
+    }
+
     // ========== Intent 构造与下发 ==========
 
     private fun sendIntent(
         appContext: Context,
         command: String,
         workDir: String,
-        requestId: String,
+        requestId: String?,
+        withCallback: Boolean,
     ) {
-        // PendingIntent 必须 mutable，Termux 才能在回调时往 Bundle 里塞结果
-        val callbackIntent = Intent(appContext, TermuxResultReceiver::class.java).apply {
-            putExtra(TermuxResultReceiver.EXTRA_REQUEST_ID, requestId)
-        }
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-        // requestId 的 hashCode 作 PendingIntent 的 requestCode，避免不同请求互相覆盖
-        val pendingIntent = PendingIntent.getBroadcast(
-            appContext,
-            requestId.hashCode(),
-            callbackIntent,
-            flags,
-        )
+        val pendingIntent = if (withCallback && requestId != null) {
+            // PendingIntent 必须 mutable，Termux 才能在回调时往 Bundle 里塞结果
+            val callbackIntent = Intent(appContext, TermuxResultReceiver::class.java).apply {
+                putExtra(TermuxResultReceiver.EXTRA_REQUEST_ID, requestId)
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            // requestId 的 hashCode 作 PendingIntent 的 requestCode，避免不同请求互相覆盖
+            PendingIntent.getBroadcast(
+                appContext,
+                requestId.hashCode(),
+                callbackIntent,
+                flags,
+            )
+        } else null
 
         val serviceIntent = Intent().apply {
             component = ComponentName(TERMUX_PKG, TERMUX_SERVICE)
@@ -163,7 +219,9 @@ object TermuxExecutor {
             putExtra(EXTRA_ARGUMENTS, arrayOf("-c", command))
             putExtra(EXTRA_WORKDIR, workDir.ifBlank { TERMUX_HOME })
             putExtra(EXTRA_BACKGROUND, true)
-            putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
+            if (pendingIntent != null) {
+                putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
+            }
         }
         // Termux RunCommandService 在 Android 8+ 自身会立即 startForeground，
         // 我们用前台启动以兼容更严格的设备策略。
@@ -172,7 +230,7 @@ object TermuxExecutor {
         } else {
             appContext.startService(serviceIntent)
         }
-        Log.d(TAG, "已下发 Termux 命令, requestId=$requestId, cmdLen=${command.length}")
+        Log.d(TAG, "已下发 Termux 命令, requestId=${requestId ?: "<fire-forget>"}, cmdLen=${command.length}")
     }
 
     // ========== 安装 / 权限检查 ==========
