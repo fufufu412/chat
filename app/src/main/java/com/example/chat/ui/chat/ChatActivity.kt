@@ -39,6 +39,7 @@ import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
 import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
 import com.example.chat.ui.chat.voice.VoiceRecordingController
+import com.example.chat.ui.chat.tools.ToolPanelController
 import com.google.android.material.chip.Chip
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
@@ -89,9 +90,6 @@ class ChatActivity : AppCompatActivity() {
             content = "",
             timestamp = 0L
         )
-
-        // 复用 Gson 实例，避免 formatJsonConcise 每次创建新实例
-        private val CONCISE_GSON = com.google.gson.GsonBuilder().create()
     }
 
     private lateinit var binding: ActivityChatBinding
@@ -497,6 +495,17 @@ class ChatActivity : AppCompatActivity() {
             ringView = binding.contextWindowRing
         )
 
+        // 初始化工具面板委托：工具 chip 列表渲染 + 底部工具调用面板 + JSON 格式化
+        toolPanelController = ToolPanelController(
+            toolsContainer = binding.toolsContainer,
+            chipGroupTools = binding.chipGroupTools,
+            toolCallsContainer = binding.toolCallsContainer,
+            toolCallsProgress = binding.toolCallsProgress,
+            toolCallsList = binding.toolCallsList,
+            inflater = layoutInflater,
+            onToggleTool = { toolName -> viewModel.onEvent(ChatUiEvent.ToggleTool(toolName)) }
+        )
+
         setupUI()
         observeState()
 
@@ -863,6 +872,9 @@ class ChatActivity : AppCompatActivity() {
         PermissionAndNotificationDelegate(applicationContext)
     }
 
+    // 工具面板委托：工具 chip 列表渲染 + 底部工具调用面板 + JSON 格式化
+    private lateinit var toolPanelController: ToolPanelController
+
     /**
      * 表情包点击发送逻辑（viewModel 注入 + 发送失败 Toast）。
      * 由 AttachmentPanelController.onEmojiStickerSelected 回调驱动。
@@ -980,7 +992,7 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
                 viewModel.uiState.collect { state ->
-                    updateToolCallPill(state)
+                    toolPanelController.updateToolCallsPanel(state)
                 }
             }
         }
@@ -1086,12 +1098,7 @@ class ChatActivity : AppCompatActivity() {
         }
 
         // Tools panel
-        if (state.isToolsExpanded) {
-            binding.toolsContainer.fadeIn(200)
-        } else {
-            binding.toolsContainer.fadeOut(150)
-        }
-        updateToolsChips(state)
+        toolPanelController.update(state)
 
         // Tool calls - 灵动岛悬浮窗由独立的 CREATED 生命周期收集驱动，不在此处更新
 
@@ -1206,133 +1213,6 @@ class ChatActivity : AppCompatActivity() {
                 Uri.fromParts("package", packageName, null)
             )
         )
-    }
-
-    /**
-     * 显示指定消息的日志（双击Bot头像触发）
-     *
-     * 委托给 MessageActionHandler.showLog 处理
-     */
-
-
-    private var lastToolsHash = 0
-
-    private fun updateToolsChips(state: ChatUiState) {
-        // 变化检测：tools 列表未变时跳过重建，减少流式输出期间的不必要分配
-        val currentHash = state.availableTools.map { it.tool.name to it.enabled }.hashCode()
-        if (currentHash == lastToolsHash) return
-        lastToolsHash = currentHash
-
-        binding.chipGroupTools.removeAllViews()
-
-        if (state.availableTools.isEmpty()) {
-            val emptyChip = Chip(this).apply {
-                text = "无可用工具"
-                isCheckable = false
-                isClickable = false
-            }
-            binding.chipGroupTools.addView(emptyChip)
-            return
-        }
-
-        state.availableTools.forEach { toolWithEnabled ->
-            val tool = toolWithEnabled.tool
-            val chip = Chip(this).apply {
-                text = tool.name
-                isCheckable = true
-                isChecked = state.enabledToolIds.contains(tool.name)
-                setOnCheckedChangeListener { _, _ ->
-                    viewModel.onEvent(ChatUiEvent.ToggleTool(tool.name))
-                }
-                // Show description in tooltip
-                setOnLongClickListener {
-                    ToastTop.show(binding.root, tool.description)
-                    true
-                }
-            }
-            binding.chipGroupTools.addView(chip)
-        }
-    }
-
-    private fun updateToolCallsPanel(state: ChatUiState) {
-        val hasToolCalls = state.currentToolCalls.isNotEmpty()
-        binding.toolCallsContainer.isVisible = hasToolCalls
-
-        if (!hasToolCalls) return
-
-        // Update progress indicator - hidden when all complete
-        val allComplete = state.currentToolCalls.all { !it.isLoading }
-        binding.toolCallsProgress.isVisible = !allComplete
-
-        // Reuse existing views where possible, update or remove as needed
-        val existingIds = mutableSetOf<String>()
-        val container = binding.toolCallsList
-
-        state.currentToolCalls.forEach { toolCallInfo ->
-            existingIds.add(toolCallInfo.id)
-
-            // Find or create view for this tool call
-            val view = container.findViewWithTag<View>("tool_call_${toolCallInfo.id}")
-                ?: createToolCallView(toolCallInfo.id).also { container.addView(it) }
-
-            updateToolCallView(view, toolCallInfo)
-        }
-
-        // Remove views for tool calls that no longer exist
-        val toRemove = mutableListOf<android.view.View>()
-        for (i in 0 until container.childCount) {
-            val child = container.getChildAt(i)
-            val tag = child.tag as? String
-            if (tag != null && tag.startsWith("tool_call_") && !existingIds.contains(tag.removePrefix("tool_call_"))) {
-                toRemove.add(child)
-            }
-        }
-        toRemove.forEach { container.removeView(it) }
-    }
-
-    private fun createToolCallView(toolCallId: String): android.view.View {
-        val inflater = layoutInflater
-        val view = inflater.inflate(R.layout.item_tool_call, binding.toolCallsList, false)
-        view.tag = "tool_call_$toolCallId"
-        return view
-    }
-
-    private fun updateToolCallView(view: android.view.View, info: ToolCallInfo) {
-        val textToolName = view.findViewById<TextView>(R.id.textToolName)
-        val textToolArguments = view.findViewById<TextView>(R.id.textToolArguments)
-
-        textToolName.text = info.name
-        textToolArguments.text = formatJsonConcise(info.arguments)
-    }
-
-    /**
-     * Update the Live Island (灵动岛) for tool calls
-     * 现代简约设计，显示完整工具名
-     *
-     * 多轮工具调用支持：
-     * 1. 优先显示正在执行的工具（isLoading=true）
-     * 2. 如果没有正在执行的，显示最后一个完成的工具
-     * 3. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
-     * 4. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
-     */
-    /**
-     * 更新底部工具调用面板。
-     *
-     * 灵动岛显示已统一由多任务堆叠系统（ChatViewModel → FloatingLiveIslandManager.setStateMulti）驱动，
-     * 此方法仅负责隐藏底部旧面板，不再直接操作灵动岛。
-     */
-    private fun updateToolCallPill(state: ChatUiState) {
-        // Always hide the bottom panel - we only show in the Live Island now
-        binding.toolCallsContainer.fadeOut(150)
-    }
-
-    private fun formatJsonConcise(json: String): String {
-        return try {
-            val parsed = CONCISE_GSON.fromJson(json, Map::class.java)
-            parsed.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-        } catch (e: Exception) {
-            json
-        }
     }
 
     // 注：消息的二级弹窗与动作处理（长按菜单 / 复制 / 引用 / 图片预览 /
