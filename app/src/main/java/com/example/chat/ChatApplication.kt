@@ -97,6 +97,9 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
 
         UITreeSecurityFilter.init(this)
 
+        // 初始化危险操作授权存储（"今天内不再询问"功能）
+        com.example.chat.infra.cli.security.AuthorizationGrantStore.init(this)
+
         // 预热 WebView 池，减少首次加载延迟
         MCPAppsWebViewPool.warmUp(this)
 
