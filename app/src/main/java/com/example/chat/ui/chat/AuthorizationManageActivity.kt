@@ -4,18 +4,19 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.security.AuthorizationGrantStore
-import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -36,7 +37,7 @@ class AuthorizationManageActivity : AppCompatActivity() {
         private const val TAG = "AuthManageActivity"
     }
 
-    private lateinit var toolbar: MaterialToolbar
+    private lateinit var toolbar: Toolbar
     private lateinit var recycler: RecyclerView
     private lateinit var textEmpty: TextView
     private var roleId: String? = null
@@ -59,16 +60,7 @@ class AuthorizationManageActivity : AppCompatActivity() {
         recycler = findViewById(R.id.recycler)
         textEmpty = findViewById(R.id.textEmpty)
 
-        val titleSuffix = roleName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
-        toolbar.title = "已授权工具$titleSuffix"
-        toolbar.setNavigationIcon(android.R.drawable.ic_menu_revert)
-        toolbar.setNavigationOnClickListener { finish() }
-        toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_clear_all) {
-                AuthorizationGrantStore.revokeAll(roleId)
-                true
-            } else false
-        }
+        setupToolbar()
 
         recycler.layoutManager = LinearLayoutManager(this)
         recycler.adapter = adapter
@@ -84,6 +76,20 @@ class AuthorizationManageActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 与 ChatSessionSettingsActivity.setupToolbar 风格一致：
+     * setSupportActionBar + 居中 title + 系统 home 回退箭头
+     */
+    private fun setupToolbar() {
+        setSupportActionBar(toolbar)
+        supportActionBar?.apply {
+            setDisplayHomeAsUpEnabled(true)
+            setDisplayShowHomeEnabled(true)
+            val suffix = roleName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+            title = "已授权工具$suffix"
+        }
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.menu_authorization_manage, menu)
         return true
@@ -92,6 +98,20 @@ class AuthorizationManageActivity : AppCompatActivity() {
     override fun onPrepareOptionsMenu(menu: Menu?): Boolean {
         menu?.findItem(R.id.action_clear_all)?.isVisible = adapter.itemCount > 0
         return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when (item.itemId) {
+            android.R.id.home -> {
+                finish()
+                true
+            }
+            R.id.action_clear_all -> {
+                AuthorizationGrantStore.revokeAll(roleId)
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
+        }
     }
 
     // ========== Adapter ==========

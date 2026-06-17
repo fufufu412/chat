@@ -340,7 +340,8 @@
         <!-- 已授权工具管理页（绑定当前角色） -->
         <activity
             android:name=".ui.chat.AuthorizationManageActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
 
         <!-- Installed Apps Activity -->
         <activity

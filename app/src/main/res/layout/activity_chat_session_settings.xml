@@ -28,13 +28,23 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
-            <!-- ==================== 音色设置 ==================== -->
+            <!-- ==================== 个性化标题 ==================== -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="6dp"
+                android:text="个性化"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- ==================== 实时语音音色 ==================== -->
             <LinearLayout
                 android:id="@+id/rowRealtimeVoice"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="12dp"
-                android:layout_marginTop="8dp"
                 android:background="@drawable/settings_card_bg"
                 android:clickable="true"
                 android:focusable="true"
@@ -100,7 +110,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="12dp"
-                android:layout_marginTop="2dp"
                 android:background="@drawable/settings_card_bg"
                 android:clickable="true"
                 android:focusable="true"
@@ -149,13 +158,23 @@
                     app:tint="@color/text_secondary" />
             </LinearLayout>
 
+            <!-- ==================== 数据管理标题 ==================== -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="6dp"
+                android:text="数据管理"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
             <!-- ==================== 聊天文件 ==================== -->
             <LinearLayout
                 android:id="@+id/rowChatFiles"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="12dp"
-                android:layout_marginTop="10dp"
                 android:background="@drawable/settings_card_bg"
                 android:clickable="true"
                 android:focusable="true"
@@ -203,23 +222,13 @@
                     app:tint="@color/text_secondary" />
             </LinearLayout>
 
-            <!-- ==================== 数据管理标题 ==================== -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="20dp"
-                android:layout_marginTop="20dp"
-                android:layout_marginBottom="6dp"
-                android:text="数据管理"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
             <!-- ==================== 清空聊天记录 ==================== -->
             <LinearLayout
                 android:id="@+id/rowClearChat"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="12dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/settings_card_bg"
                 android:clickable="true"
                 android:focusable="true"
