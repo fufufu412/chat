@@ -332,6 +332,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Termux Result Receiver (Termux 命令执行结果回调) -->
+        <receiver
+            android:name=".infra.cli.termux.TermuxResultReceiver"
+            android:exported="false" />
+
         <!-- Installed Apps Activity -->
         <activity
             android:name=".ui.settings.device.InstalledAppsActivity"
