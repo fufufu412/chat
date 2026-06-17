@@ -42,15 +42,10 @@ import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
 import com.example.chat.ui.chat.voice.VoiceRecordingController
 import com.example.chat.ui.chat.tools.ToolPanelController
 import com.example.chat.ui.chat.web.WebViewFileChooserDelegate
-import com.google.android.material.chip.Chip
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.components.fadeIn
-import com.example.chat.ui.components.fadeOut
 import com.example.chat.ui.components.MCPAppFloatingManager
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.CameraManager
