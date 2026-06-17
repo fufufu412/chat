@@ -1,7 +1,9 @@
 package com.example.chat.core.role
 
+import android.content.Context
 import com.example.chat.core.personality.model.Personality
 import com.example.chat.core.personality.model.PersonalityTrait
+import com.example.chat.infra.file.RoleFileStore
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.RoleEntity
 import com.example.chat.infra.storage.SecureStorage
@@ -23,6 +25,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class PersistentRoleManager @Inject constructor(
+    private val context: Context,
     private val database: ChatDatabase,
     private val gson: Gson,
     private val secureStorage: SecureStorage
@@ -212,6 +215,8 @@ class PersistentRoleManager @Inject constructor(
         // Delete from database
         scope.launch {
             roleDao.deleteRoleById(roleId)
+            // 删除该角色生成的图片和文件目录
+            RoleFileStore.deleteRoleDir(context.filesDir, roleId)
         }
 
         return true

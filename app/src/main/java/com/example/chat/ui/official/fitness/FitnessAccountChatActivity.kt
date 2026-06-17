@@ -2,7 +2,6 @@ package com.example.chat.ui.official.fitness
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -15,11 +14,13 @@ import com.example.chat.R
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.ToolResult
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.security.AuthOutcome
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.service.fitness.FitnessNotificationService
 import com.example.chat.ui.components.AuthDialogConfig
 import com.example.chat.ui.components.AuthDialogHelper
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.official.fitness.components.*
 import com.example.chat.ui.official.fitness.theme.FitnessColors
 import com.example.chat.ui.official.fitness.theme.FitnessTheme
@@ -41,7 +42,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     lateinit var llmProviderFactory: LLMProviderFactory
 
     // LocalToolCenter 实例
-    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this, llmProviderFactory) }
+    private val toolCenter: LocalToolCenter by lazy { LocalToolCenter.getInstance(this, llmProviderFactory, preferencesStorage) }
 
     // UI 状态
     private var fitnessData by mutableStateOf<FitnessData?>(null)
@@ -102,7 +103,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     private fun showAuthorizationDialog(
         operation: DangerousOperation,
         targetPackage: String?,
-        onResult: (Boolean) -> Unit
+        onResult: (AuthOutcome) -> Unit
     ) {
         val appName = getAppNameFromPackage(targetPackage)
         val operationName = toolCenter.getOperationName(operation)
@@ -123,8 +124,8 @@ class FitnessAccountChatActivity : FragmentActivity() {
         AuthDialogHelper.show(
             context = this,
             config = config,
-            onConfirm = { onResult(true) },
-            onCancel = { onResult(false) }
+            onConfirm = { rememberToday -> onResult(AuthOutcome(granted = true, rememberToday = rememberToday)) },
+            onCancel = { onResult(AuthOutcome(granted = false)) }
         )
     }
 
@@ -152,7 +153,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
     private fun handleAdviceClick(advice: HealthAdvice) {
         val packageName = advice.packageName
         if (packageName == null) {
-            Toast.makeText(this, "暂无关联应用", Toast.LENGTH_SHORT).show()
+            ToastTop.show(findViewById(android.R.id.content), "暂无关联应用")
             return
         }
 
@@ -160,7 +161,8 @@ class FitnessAccountChatActivity : FragmentActivity() {
             // 使用阻塞式授权调用
             val result = toolCenter.callByMethodNameSuspend(
                 methodName = "launchApp",
-                args = mapOf("packageName" to packageName)
+                args = mapOf("packageName" to packageName),
+                roleId = null,  // 官方账号 fitness 场景不绑角色，授权走"无角色"维度
             )
 
             when (result) {
@@ -184,7 +186,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
                         // 应用未安装，跳转应用商店
                         openAppStore(packageName, advice.title)
                     } else {
-                        Toast.makeText(this@FitnessAccountChatActivity, "无法打开 ${advice.title}: ${result.message}", Toast.LENGTH_SHORT).show()
+                        ToastTop.show(findViewById(android.R.id.content), "无法打开 ${advice.title}: ${result.message}")
                     }
                 }
                 is ToolResult.PendingAuthorization -> {
@@ -213,7 +215,7 @@ class FitnessAccountChatActivity : FragmentActivity() {
                 }
                 startActivity(intent)
             } catch (e2: Exception) {
-                Toast.makeText(this, "请安装 $title 相关应用", Toast.LENGTH_SHORT).show()
+                ToastTop.show(findViewById(android.R.id.content), "请安装 $title 相关应用")
             }
         }
     }

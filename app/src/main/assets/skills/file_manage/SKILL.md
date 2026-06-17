@@ -19,6 +19,7 @@ metadata:
 - fileType 根据文件扩展名自动推断
 - 当用户附带文件时，prompt 中会给出文件路径与元信息；需要先使用 readFile 工具读取内容再回答，避免凭空推测
 - readFile 一次只读取一个文件；多文件场景按需多次调用
+- readFile 仅支持本地文件路径，不支持 http/https/ftp 等网络路径；若上下文中出现 URL 形式的文件引用，禁止将其作为 filePath 传入
 
 ### ⚠️ 任务完成协议（重要）
 - 任务完成后**必须**调用 `finish` 工具返回 answer，answer 中描述任务结果（创建了哪些文件、关键内容等）

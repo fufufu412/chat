@@ -21,14 +21,19 @@ data class MCPServerConfig(
     val lastConnectTime: Long? = null,        // 上次连接时间戳
 
     // 服务器能力声明
-    val capabilities: ServerCapabilities? = null
+    val capabilities: ServerCapabilities? = null,
+
+    // FIX-1: 记录与服务端协商后的实际协议版本（initialize 响应中 result.protocolVersion）
+    // 与 protocolVersion 扩展属性的区别：后者是客户端声明的"期望版本"，
+    // 此字段是服务端确认使用的版本，握手成功后更新，后续请求头以此为准。
+    val negotiatedProtocolVersion: String? = null
 )
 
 /**
  * Transport type for MCP server connection
  */
 enum class TransportType {
-    /** Streamable HTTP transport (MCP spec 2025-11-25) */
+    /** Streamable HTTP transport (MCP spec 2025-03-26 / 2025-11-25) */
     HTTP_STREAMABLE,
     /** Legacy HTTP+SSE transport (MCP spec 2024-11-05) */
     HTTP_SSE,
@@ -111,7 +116,10 @@ data class ConnectionResult(
 data class InvokeResult(
     val success: Boolean,
     val result: JsonObject?,
-    val error: String?
+    val error: String?,
+    // FIX-2: 透传 structuredContent（2025-11-25 新增字段），
+    // 与 result 里的 content[] 并列，供调用方直接使用结构化数据
+    val structuredContent: JsonObject? = null
 )
 
 /**
@@ -128,7 +136,9 @@ data class ToolFetchResult(
  */
 data class ConnectionTestResult(
     val success: Boolean,
-    val message: String?
+    val message: String?,
+    // FIX-1: 返回协商到的协议版本，供调用方记录
+    val negotiatedVersion: String? = null
 )
 
 /**
@@ -195,8 +205,8 @@ class LoggingCapability(
 )
 
 /**
- * 根据传输类型返回 MCP 协议版本号
- * 消除 MCPManager 中 5 处重复的 when 表达式
+ * 根据传输类型返回客户端声明的 MCP 协议版本号（握手请求时使用）
+ * 握手成功后应以服务端协商结果（negotiatedProtocolVersion）为准
  */
 val MCPServerConfig.protocolVersion: String
     get() = when (transportType) {
@@ -204,3 +214,10 @@ val MCPServerConfig.protocolVersion: String
         TransportType.HTTP_SSE -> "2024-11-05"
         TransportType.STDIO -> "2025-03-26"
     }
+
+/**
+ * 返回握手后应在请求头中使用的协议版本：
+ * 优先使用服务端协商版本，回退到客户端声明版本
+ */
+val MCPServerConfig.effectiveProtocolVersion: String
+    get() = negotiatedProtocolVersion ?: protocolVersion

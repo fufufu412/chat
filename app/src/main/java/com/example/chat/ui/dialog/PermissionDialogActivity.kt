@@ -5,12 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.R
+import com.example.chat.infra.cli.security.AuthOutcome
 import com.example.chat.ui.components.AuthDialogConfig
 
 /**
@@ -18,6 +18,10 @@ import com.example.chat.ui.components.AuthDialogConfig
  *
  * 用于在任何界面（包括后台）显示授权对话框
  * 通过启动这个透明 Activity 来显示对话框，避免绑定到特定 Activity
+ *
+ * 支持危险操作授权：
+ * - 通过 [AuthDialogConfig.showRememberToday] 控制是否显示"今天内不再询问"
+ * - 回调载荷为 [AuthOutcome]，包含 granted + rememberToday
  */
 class PermissionDialogActivity : AppCompatActivity() {
 
@@ -29,9 +33,10 @@ class PermissionDialogActivity : AppCompatActivity() {
         const val EXTRA_ICON_RES = "extra_icon_res"
         const val EXTRA_CONFIRM_TEXT = "extra_confirm_text"
         const val EXTRA_CANCEL_TEXT = "extra_cancel_text"
+        const val EXTRA_SHOW_REMEMBER = "extra_show_remember"
 
         // 回调管理
-        private var pendingCallback: ((Boolean) -> Unit)? = null
+        private var pendingCallback: ((AuthOutcome) -> Unit)? = null
 
         /**
          * 显示授权对话框
@@ -42,7 +47,7 @@ class PermissionDialogActivity : AppCompatActivity() {
         fun show(
             context: Context,
             config: AuthDialogConfig,
-            onResult: (Boolean) -> Unit
+            onResult: (AuthOutcome) -> Unit
         ) {
             pendingCallback = onResult
 
@@ -54,33 +59,15 @@ class PermissionDialogActivity : AppCompatActivity() {
                 putExtra(EXTRA_ICON_RES, config.iconRes)
                 putExtra(EXTRA_CONFIRM_TEXT, config.confirmText)
                 putExtra(EXTRA_CANCEL_TEXT, config.cancelText)
+                putExtra(EXTRA_SHOW_REMEMBER, config.showRememberToday)
             }
             context.startActivity(intent)
         }
 
         /**
-         * 显示危险操作确认对话框
-         */
-        fun showDangerousOperation(
-            context: Context,
-            title: String,
-            message: String,
-            iconRes: Int,
-            onResult: (Boolean) -> Unit
-        ) {
-            show(context, AuthDialogConfig(
-                title = title,
-                message = message,
-                iconRes = iconRes,
-                confirmText = "确认",
-                cancelText = "取消"
-            ), onResult)
-        }
-
-        /**
          * 获取并清除待处理的回调
          */
-        fun getAndClearCallback(): ((Boolean) -> Unit)? {
+        fun getAndClearCallback(): ((AuthOutcome) -> Unit)? {
             val callback = pendingCallback
             pendingCallback = null
             return callback
@@ -96,9 +83,10 @@ class PermissionDialogActivity : AppCompatActivity() {
         val iconRes = intent.getIntExtra(EXTRA_ICON_RES, R.drawable.ic_shield)
         val confirmText = intent.getStringExtra(EXTRA_CONFIRM_TEXT) ?: "确认"
         val cancelText = intent.getStringExtra(EXTRA_CANCEL_TEXT) ?: "取消"
+        val showRemember = intent.getBooleanExtra(EXTRA_SHOW_REMEMBER, false)
 
         // 创建并显示对话框
-        showDialog(title, message, iconRes, confirmText, cancelText)
+        showDialog(title, message, iconRes, confirmText, cancelText, showRemember)
     }
 
     private fun showDialog(
@@ -106,7 +94,8 @@ class PermissionDialogActivity : AppCompatActivity() {
         message: String,
         iconRes: Int,
         confirmText: String,
-        cancelText: String
+        cancelText: String,
+        showRemember: Boolean,
     ) {
         dialog = Dialog(this, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = LayoutInflater.from(this@PermissionDialogActivity)
@@ -123,15 +112,10 @@ class PermissionDialogActivity : AppCompatActivity() {
             // 图标
             view.findViewById<ImageView>(R.id.imageIcon).apply {
                 setImageResource(iconRes)
-                // 根据图标类型设置颜色
                 when (iconRes) {
                     R.drawable.ic_delete, R.drawable.ic_uninstall -> {
                         alpha = 0.8f
                         setColorFilter(getColor(R.color.error))
-                    }
-                    R.drawable.ic_launch, R.drawable.ic_settings -> {
-                        alpha = 0.8f
-                        setColorFilter(getColor(R.color.primary))
                     }
                     else -> {
                         alpha = 0.8f
@@ -140,17 +124,19 @@ class PermissionDialogActivity : AppCompatActivity() {
                 }
             }
 
-            // 标题
             view.findViewById<TextView>(R.id.textTitle).text = title
-
-            // 消息
             view.findViewById<TextView>(R.id.textMessage).text = message
+
+            // "今天内不再询问"复选框——仅在 showRemember=true 时显示
+            val cb = view.findViewById<com.google.android.material.checkbox.MaterialCheckBox>(R.id.cbRememberToday)
+            cb.visibility = if (showRemember) android.view.View.VISIBLE else android.view.View.GONE
+            cb.setOnCheckedChangeListener { _, _ -> /* 状态在点击确认时读取 */ }
 
             // 取消按钮
             view.findViewById<TextView>(R.id.btnCancel).apply {
                 text = cancelText
                 setOnClickListener {
-                    notifyResult(false)
+                    notifyResult(AuthOutcome(granted = false, rememberToday = false))
                     dismiss()
                     finish()
                 }
@@ -159,7 +145,6 @@ class PermissionDialogActivity : AppCompatActivity() {
             // 确认按钮
             view.findViewById<TextView>(R.id.btnConfirm).apply {
                 text = confirmText
-                // 根据操作类型设置按钮样式
                 when (iconRes) {
                     R.drawable.ic_delete, R.drawable.ic_uninstall -> {
                         setBackgroundResource(R.drawable.miku_button_danger)
@@ -169,7 +154,8 @@ class PermissionDialogActivity : AppCompatActivity() {
                     }
                 }
                 setOnClickListener {
-                    notifyResult(true)
+                    val remember = cb.visibility == android.view.View.VISIBLE && cb.isChecked
+                    notifyResult(AuthOutcome(granted = true, rememberToday = remember))
                     dismiss()
                     finish()
                 }
@@ -177,7 +163,7 @@ class PermissionDialogActivity : AppCompatActivity() {
 
             setCanceledOnTouchOutside(true)
             setOnCancelListener {
-                notifyResult(false)
+                notifyResult(AuthOutcome(granted = false, rememberToday = false))
                 finish()
             }
 
@@ -185,8 +171,8 @@ class PermissionDialogActivity : AppCompatActivity() {
         }
     }
 
-    private fun notifyResult(granted: Boolean) {
-        getAndClearCallback()?.invoke(granted)
+    private fun notifyResult(outcome: AuthOutcome) {
+        getAndClearCallback()?.invoke(outcome)
     }
 
     override fun onDestroy() {

@@ -8,5 +8,7 @@ data class ReActStep(
     val thought: String,
     val action: AgentAction?,
     val observation: String?,
-    val durationMs: Long
+    val durationMs: Long,
+    /** 该步骤开始执行的绝对时间戳（毫秒），用于日志排序 */
+    val startedAt: Long = 0L
 )

@@ -3,6 +3,7 @@ package com.example.chat.core.agent.sub
 import android.util.Log
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
+import com.example.chat.core.agent.sub.SubAgentExecutionUtils.BudgetExtension
 import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
@@ -12,9 +13,12 @@ import com.example.chat.core.agent.sub.model.ToolCallNode
 import com.example.chat.core.agent.sub.statemachine.MessageHistoryManager
 import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.sub.model.ToolNodeOutput
-import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
-import com.example.chat.core.agent.sub.protocol.SubAgentFinishTool
-import com.example.chat.core.agent.sub.protocol.SubAgentTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.ExecuteToolsTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentAskUserTool
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentFinishTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentTool
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
@@ -61,10 +65,6 @@ class SubAgent(
             "app_manage",
             "image_generate"
         )
-        /** 每次扩展的步数 */
-        private const val EXTENSION_STEPS = 3
-        /** 最大扩展次数 */
-        private const val MAX_EXTENSIONS = 2
     }
 
     /** 元工具注册表 */
@@ -93,7 +93,7 @@ class SubAgent(
         // 构建初始多轮消息（使用 MessageHistoryManager 自动压缩）
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
         val messageHistory = MessageHistoryManager(
-            tokenBudget = task.contextBudget,
+            tokenBudget = task.resolveContextBudget(),
             keepRecentRounds = 3
         )
         messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)
@@ -165,6 +165,10 @@ class SubAgent(
 
                     // 通知工具执行结果（灵动岛显示 Success/Error）
                     toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
+                    // 透传系统内部 extra（LLM 不可见的元数据，如 filePath）
+                    if (!toolResult?.extra.isNullOrEmpty()) {
+                        toolExecutionCallback?.onToolExtra(action.tool, toolResult!!.extra)
+                    }
                     allToolCalls.add(ResponseToolCall(
                         id = callId,
                         name = action.tool,
@@ -298,14 +302,71 @@ class SubAgent(
                         }
                     }
                 }
+
+                is SubAgentAction.AskUser -> {
+                    Log.d(TAG, "迭代 $iteration: AskUser ${action.question.take(50)}")
+
+                    val callId = "call_${UUID.randomUUID().toString().take(8)}"
+                    messageHistory.addMessage(APIMessage(
+                        role = "assistant",
+                        content = "",
+                        toolCalls = listOf(ToolCall(
+                            id = callId,
+                            type = "function",
+                            function = ToolCallFunction(
+                                name = "ask_user",
+                                arguments = gson.toJson(mapOf(
+                                    "question" to action.question,
+                                    "options" to action.options,
+                                    "context" to action.context
+                                ))
+                            )
+                        ))
+                    ))
+
+                    val userResponse = HumanAssistManager.askUser(
+                        sessionId = task.sessionId,
+                        reason = AskUserReason.AGENT_ASK,
+                        question = action.question,
+                        options = action.options,
+                        context = action.context
+                    )
+
+                    val responseText = userResponse ?: "用户未回复（超时或跳过）"
+                    messageHistory.addMessage(APIMessage(
+                        role = "tool",
+                        content = responseText,
+                        toolCallId = callId
+                    ))
+
+                    history.add(DAGIterationRecord(
+                        iteration = iteration,
+                        nodes = listOf(ToolCallNode("ask_user", "ask_user", mapOf("question" to action.question))),
+                        results = mapOf("ask_user" to ToolNodeOutput("ask_user", responseText, userResponse == null))
+                    ))
+
+                    reActSteps.add(ReActStep(
+                        index = iteration,
+                        thought = "向用户提问: ${action.question}",
+                        action = AgentAction.AskUser(action.question, action.options, action.context),
+                        observation = responseText,
+                        durationMs = 0
+                    ))
+
+                    allToolCalls.add(ResponseToolCall(
+                        id = callId, name = "ask_user",
+                        arguments = gson.toJson(mapOf("question" to action.question, "options" to action.options)),
+                        result = responseText, isSuccess = userResponse != null
+                    ))
+                }
             }
 
             // 检查是否达到迭代上限，尝试扩展
             if (iteration >= effectiveMaxIterations && !finished) {
-                if (extensionCount < MAX_EXTENSIONS && hasRecentProgress(reActSteps)) {
+                if (extensionCount < BudgetExtension.MAX_EXTENSIONS && hasRecentProgress(reActSteps)) {
                     extensionCount++
-                    effectiveMaxIterations += EXTENSION_STEPS
-                    Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
+                    effectiveMaxIterations += BudgetExtension.EXTENSION_STEPS
+                    Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 (检测到进展)")
                 }
             }
         }
@@ -351,7 +412,8 @@ class SubAgent(
     private fun buildMetaTools(): Map<String, SubAgentTool> {
         val tools = listOf(
             ExecuteToolsTool(gson),
-            SubAgentFinishTool(gson)
+            SubAgentFinishTool(gson),
+            SubAgentAskUserTool(gson)
         )
         return tools.associateBy { it.name }
     }

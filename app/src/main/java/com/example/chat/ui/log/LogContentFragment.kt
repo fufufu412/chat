@@ -80,6 +80,16 @@ class LogContentFragment : Fragment() {
                         log.toolCallSummary?.let {
                             append("\nTools: $it")
                         }
+                        // Span 层级信息
+                        if (log.spanId.isNotEmpty()) {
+                            append("\n\n── Span Info ──")
+                            append("\nSpanID: ${log.spanId.take(8)}...")
+                            log.parentSpanId?.let {
+                                append("\nParent: ${it.take(8)}...")
+                            }
+                            append("\nKind: ${log.spanKind}")
+                            append("\nDepth: ${log.depth}")
+                        }
                     }
 
                     // 构建主体内容

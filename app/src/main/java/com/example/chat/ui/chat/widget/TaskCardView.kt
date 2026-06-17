@@ -45,6 +45,16 @@ class TaskCardView @JvmOverloads constructor(
     private var rippleAnimator: Animator? = null
     private var currentAnimator: Animator? = null
 
+    /**
+     * 设置内嵌模式下的卡片宽度
+     *
+     * 悬浮窗模式使用 XML 定义的 280dp，
+     * 内嵌到 typing 视频右侧时需要缩小以适配屏幕
+     */
+    fun setEmbeddedWidth(widthPx: Int) {
+        container.layoutParams = container.layoutParams?.apply { width = widthPx }
+    }
+
     init {
         val view = LayoutInflater.from(context).inflate(R.layout.view_task_card, this, true)
         container = view.findViewById(R.id.cardContainer)
@@ -82,10 +92,10 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = false
         cardProgress.isVisible = true
 
-        // 副标题显示当前内部工具的原始名称
+        // 副标题显示当前内部工具的友好名称
         val toolName = state.toolName
         if (!toolName.isNullOrEmpty()) {
-            cardSubtitle.text = toolName
+            cardSubtitle.text = ToolDisplayInfo.getToolDisplayName(toolName)
             cardSubtitle.isVisible = true
             cardSubtitle.kickMarquee()
         } else {
@@ -102,7 +112,15 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = true
         cardIcon.setImageResource(R.drawable.ic_check)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
-        cardSubtitle.isVisible = false
+
+        // 有 summary 时显示为副标题，让用户看到结果详情（如规划的具体步骤）
+        if (state.summary.isNotEmpty() && state.summary != "完成") {
+            cardSubtitle.text = state.summary
+            cardSubtitle.isVisible = true
+            cardSubtitle.kickMarquee()
+        } else {
+            cardSubtitle.isVisible = false
+        }
 
         // 成功动画
         startSuccessAnimation()
@@ -150,6 +168,9 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startSuccessAnimation() {
+        // 启用硬件加速层，与 LiveIslandView 保持一致
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         val iconBounceX = ObjectAnimator.ofFloat(cardIcon, "scaleX", 0f, 1.3f, 1f).apply {
             duration = 400
             interpolator = OvershootInterpolator(3f)
@@ -161,11 +182,19 @@ class TaskCardView @JvmOverloads constructor(
 
         val set = AnimatorSet()
         set.playTogether(iconBounceX, iconBounceY)
+        set.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = set
         set.start()
     }
 
     private fun startErrorAnimation() {
+        // 启用硬件加速层，与 LiveIslandView 保持一致
+        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         val shake = ValueAnimator.ofFloat(0f, 8f, -8f, 6f, -6f, 4f, -4f, 2f, -2f, 0f).apply {
             duration = 400
             interpolator = AccelerateDecelerateInterpolator()
@@ -174,6 +203,11 @@ class TaskCardView @JvmOverloads constructor(
             }
         }
 
+        shake.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        })
         currentAnimator = shake
         shake.start()
     }
@@ -184,6 +218,8 @@ class TaskCardView @JvmOverloads constructor(
         currentAnimator?.cancel()
         currentAnimator = null
         translationX = 0f
+        // 安全释放硬件层（与 LiveIslandView 保持一致）
+        setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
     /**

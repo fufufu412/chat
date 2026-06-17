@@ -1,14 +1,16 @@
 package com.example.chat.core.agent.protocol.toolcall
 
 import android.util.Log
-import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.DecodeResult
 import com.example.chat.core.agent.model.action.toAgentAction
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
-import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.agent.protocol.toolcall.executor.AskUserTool
+import com.example.chat.core.agent.protocol.toolcall.executor.FinishTool
+import com.example.chat.core.agent.protocol.toolcall.executor.SpawnAgentTool
+import com.example.chat.core.agent.protocol.toolcall.executor.SpawnParallelTool
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
@@ -35,6 +37,34 @@ class ToolCallV2Protocol(
         private const val DEFAULT_FORMAT_INSTRUCTIONS = """## 输出方式：Tool Calling（强制）
 你必须通过调用工具（function calling）来执行操作，不要在文本中输出 ## Action 或 Markdown 格式的指令。
 每一步只调用一个工具。在 content 中输出你的分析思考（Thought），然后调用对应的工具。"""
+
+        /**
+         * encodeResponse() 注入的内部标签关键字集合。
+         *
+         * 这些标签是协议层用于在 scratchpad 中标记子代理执行状态/统计的内部元数据，
+         * 不应暴露给最终用户（如出现在聊天气泡中）。生产者（本类 encodeResponse）
+         * 和消费者（ObservationUtils.stripInternalLabels 等）共享同一份定义，
+         * 避免"定义两处、改一处忘一处"导致标签泄漏。
+         */
+        internal val INTERNAL_LABEL_KEYWORDS: List<String> = listOf(
+            "成功", "失败", "超时", "并行结果", "注意"
+        )
+
+        /**
+         * 返回 encodeResponse() 注入的所有内部标签的全局匹配正则。
+         *
+         * 用法：用于在把 observation 文本回退为"用户可见回复"之前剥离内部标签，
+         * 例如 ObservationUtils.stripInternalLabels()、OrchestratorReviewer.fallbackOnMaxSteps。
+         *
+         * 设计要点：
+         * - 关键字约束避免误伤正常方括号文本（如 LLM 输出中的 `[开心地笑了]`）
+         * - 全局匹配覆盖并行多 sub-agent 场景（observation 文本包含多个标签）
+         * - 匹配方括号后的空白一并剥离，避免遗留前导空格
+         */
+        fun internalLabelsOf(): Regex {
+            val alternation = INTERNAL_LABEL_KEYWORDS.joinToString("|") { Regex.escape(it) }
+            return Regex("\\[(?:$alternation)[^\\]]*]\\s*")
+        }
     }
 
     override val version: String = "toolcall-v2"
@@ -133,6 +163,15 @@ class ToolCallV2Protocol(
             return "执行失败: ${response.error}"
         }
 
+        // 把 ResultStatus 映射到内部标签关键字，避免在 encodeResponse 中硬编码 "成功"/"失败"/"超时" 字面量。
+        // 注意：关键字必须出现在 INTERNAL_LABEL_KEYWORDS 中，否则 ObservationUtils.stripInternalLabels()
+        // 无法剥离——internalLabelsOf() 拼接的是 INTERNAL_LABEL_KEYWORDS 的 alternation。
+        val statusToKeyword: Map<ResultStatus, String> = mapOf(
+            ResultStatus.SUCCESS to "成功",
+            ResultStatus.FAILED to "失败",
+            ResultStatus.TIMEOUT to "超时"
+        )
+
         return buildString {
             val successCount = response.results.count { it.status == ResultStatus.SUCCESS }
             val failCount = response.results.size - successCount
@@ -142,11 +181,7 @@ class ToolCallV2Protocol(
             }
 
             response.results.forEach { entry ->
-                val status = when (entry.status) {
-                    ResultStatus.SUCCESS -> "成功"
-                    ResultStatus.FAILED -> "失败"
-                    ResultStatus.TIMEOUT -> "超时"
-                }
+                val status = statusToKeyword[entry.status] ?: "失败"
                 val agentLabel = entry.agentId ?: entry.skillId
                 appendLine("[$status 子agent $agentLabel] ${entry.summary}")
             }

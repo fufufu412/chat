@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -16,6 +15,7 @@ import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.moments.MomentsAdapter
 import com.example.chat.ui.moments.MomentsItem
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
@@ -78,8 +78,8 @@ class MomentsFragment : Fragment() {
         recyclerView.adapter = MomentsAdapter(
             items,
             onHeaderBackgroundClick = { backgroundPickerLauncher.launch("image/*") },
-            onLikeClick = { Toast.makeText(requireContext(), "点赞功能待实现", Toast.LENGTH_SHORT).show() },
-            onCommentClick = { Toast.makeText(requireContext(), "评论功能待实现", Toast.LENGTH_SHORT).show() }
+            onLikeClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "点赞功能待实现") },
+            onCommentClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "评论功能待实现") }
         )
     }
 

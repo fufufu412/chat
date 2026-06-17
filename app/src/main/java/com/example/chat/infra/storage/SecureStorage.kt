@@ -575,6 +575,9 @@ class PreferencesStorage @Inject constructor(
         set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
 
     fun getMaxRecursions(): Int {
+        // 优先使用用户自定义值，如果不存在则回退到档位制
+        val custom = prefs.getInt(KEY_GLOBAL_MAX_STEPS, -1)
+        if (custom > 0) return custom
         return when (maxRecursionsLevel) {
             0 -> 5    // 干简单活
             1 -> 15   // 有点难的东东
@@ -582,6 +585,21 @@ class PreferencesStorage @Inject constructor(
             else -> 15
         }
     }
+
+    // 编排器全局最大步数（用户自定义，覆盖 maxRecursionsLevel 档位）
+    var globalMaxSteps: Int
+        get() = getMaxRecursions()
+        set(value) = prefs.edit().putInt(KEY_GLOBAL_MAX_STEPS, value).apply()
+
+    // 子 Agent 最大迭代步数（默认 20，范围 5~50）
+    var subAgentMaxSteps: Int
+        get() = prefs.getInt(KEY_SUB_AGENT_MAX_STEPS, 20)
+        set(value) = prefs.edit().putInt(KEY_SUB_AGENT_MAX_STEPS, value).apply()
+
+    // 子 Agent 超时时间（毫秒，默认 180000=3分钟，范围 30000~600000）
+    var subAgentTimeoutMs: Long
+        get() = prefs.getLong(KEY_SUB_AGENT_TIMEOUT_MS, 180_000L)
+        set(value) = prefs.edit().putLong(KEY_SUB_AGENT_TIMEOUT_MS, value).apply()
 
     // 自动发送表情包功能开关
     var autoSendEmojiEnabled: Boolean
@@ -633,10 +651,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, value).apply()
 
-    // Token 消耗过高询问开关（FailureDetector 用）
-    var tokenOverflowAskEnabled: Boolean
-        get() = prefs.getBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, true)
-        set(value) = prefs.edit().putBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, value).apply()
+    /** 最近一次 Orchestrator 响应累计 token（持久化，退出界面后恢复） */
+    var orchestratorTokensUsed: Int
+        get() = prefs.getInt(KEY_ORCHESTRATOR_TOKENS_USED, 0)
+        set(value) = prefs.edit().putInt(KEY_ORCHESTRATOR_TOKENS_USED, value).apply()
 
     // 后台自动唤醒悬浮窗开关
     var floatingAutoWakeEnabled: Boolean
@@ -666,6 +684,9 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
         private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+        private const val KEY_GLOBAL_MAX_STEPS = "global_max_steps"
+        private const val KEY_SUB_AGENT_MAX_STEPS = "sub_agent_max_steps"
+        private const val KEY_SUB_AGENT_TIMEOUT_MS = "sub_agent_timeout_ms"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
         private const val KEY_LOCAL_TOOL_ENABLED = "local_tool_enabled"
@@ -678,12 +699,13 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
         private const val KEY_FLOATING_AUTO_WAKE_ENABLED = "floating_auto_wake_enabled"
-        private const val KEY_TOKEN_OVERFLOW_ASK_ENABLED = "token_overflow_ask_enabled"
+        private const val KEY_ORCHESTRATOR_TOKENS_USED = "orchestrator_tokens_used"
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
+        private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
     }
 
     var userAvatarPath: String?
@@ -720,6 +742,11 @@ class PreferencesStorage @Inject constructor(
     var termuxMaxTimeoutMs: Int
         get() = prefs.getInt(KEY_TERMUX_MAX_TIMEOUT, 120_000)
         set(value) = prefs.edit().putInt(KEY_TERMUX_MAX_TIMEOUT, value).apply()
+
+    // AskUser 弹窗用户回复超时（秒），默认 120s
+    var askUserTimeoutSeconds: Int
+        get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 120)
+        set(value) = prefs.edit().putInt(KEY_ASK_USER_TIMEOUT, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

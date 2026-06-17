@@ -59,4 +59,29 @@ data class SkillEntry(
     val scripts: List<String> = emptyList(),
     val references: List<String> = emptyList(),
     val assets: List<String> = emptyList()
-)
+) {
+    companion object {
+        /**
+         * 所有 SkillEntry 的基类默认工具集
+         *
+         * 通过 [effectiveAllowedTools] 注入到每个 skill 的最终白名单，保证所有 skill
+         * 都能调用这些工具，无需在 SKILL.md 手动声明或在加载器/生成器里追加。
+         *
+         * - `askUser`：LOCAL 工具名（HumanAssistTool.askUser，KSP 编译期生成），
+         *   用于 LLM 在白名单过滤后仍可向用户提问。
+         *
+         * 新增基类工具时，在此处追加即可，调用方（SubAgentPromptBuilder 等）
+         * 只需使用 [effectiveAllowedTools] 即可自动获得。
+         */
+        val BASE_TOOLS: List<String> = listOf("askUser")
+    }
+
+    /**
+     * 实际可用的工具白名单 = SKILL.md 声明的 [SkillMetadata.allowedTools] + 基类默认工具。
+     *
+     * 调用方（SubAgent 工具白名单过滤等）应使用此属性，而非 [metadata].allowedTools，
+     * 以保证所有 skill 都能使用 [BASE_TOOLS] 等基类默认工具。
+     */
+    val effectiveAllowedTools: List<String>
+        get() = (metadata.allowedTools + BASE_TOOLS).distinct()
+}

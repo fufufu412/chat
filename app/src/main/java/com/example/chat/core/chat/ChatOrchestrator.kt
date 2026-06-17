@@ -4,6 +4,7 @@ import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.sticker.StickerSelector
+import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.MessageManager
 import com.example.chat.core.response.Response
@@ -32,7 +33,8 @@ class ChatOrchestrator @Inject constructor(
     private val messageContextBuilder: MessageContextBuilder,
     private val sessionManager: SessionManager,
     private val botEmotionManager: BotEmotionManager,
-    private val stickerSelector: StickerSelector
+    private val stickerSelector: StickerSelector,
+    private val slidingWindowMemory: SlidingWindowMemory
 ) {
     /**
      * 处理用户消息（支持多图）
@@ -104,6 +106,14 @@ class ChatOrchestrator @Inject constructor(
      */
     suspend fun updateMessageTtl(messageId: String, ttlExpiresAt: Long) {
         messageManager.updateMessageTtl(messageId, ttlExpiresAt)
+    }
+
+    /**
+     * 撤回消息
+     */
+    suspend fun revokeMessage(messageId: String, sessionId: String) {
+        messageManager.updateMessageRevoked(messageId, true)
+        slidingWindowMemory.markMessageRevoked(sessionId, messageId)
     }
 
     /**

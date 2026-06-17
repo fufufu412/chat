@@ -154,7 +154,6 @@ class HumanAssistOverlayService : Service() {
                 AskUserReason.AGENT_ASK -> "AI 需要帮助" to null
                 AskUserReason.LOOP_DETECTED -> "操作循环" to R.drawable.ic_info
                 AskUserReason.UI_UNCHANGED -> "界面无变化" to R.drawable.ic_info
-                AskUserReason.TOKEN_OVERFLOW -> "消耗过高" to R.drawable.ic_info
                 AskUserReason.RISK_BLOCKED -> "高风险操作" to R.drawable.ic_info
             }
 

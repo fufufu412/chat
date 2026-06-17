@@ -8,6 +8,7 @@ import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.wakeword.WakeWordFloatingManager
 import androidx.core.net.toUri
 
@@ -62,32 +63,20 @@ class VoiceConfigHelper(
      * 显示 TTS 音色配置弹窗
      */
     fun showDoubaoTTSConfigDialog() {
-        val currentConfig = secureStorage.getDoubaoTTSConfig()
-        val voices = arrayOf(
-            // 多情感版本（推荐）- 支持完整情感表达
-            SecureStorage.TTS_VOICE_GAOLENGYUJIE_EMO to "高冷御姐（多情感）",
-            SecureStorage.TTS_VOICE_ROUMEINVYOU_EMO to "柔美女友（多情感）",
-            SecureStorage.TTS_VOICE_LINJIANNVHAI to "邻家女孩（通用场景）",
-            SecureStorage.TTS_VOICE_GAOLENGYUJIE to "高冷御姐（Moon版）",
-            SecureStorage.TTS_VOICE_MEILINYYOU to "魅力女友（Moon版）"
-        )
-
-        ModernDialogHelper.showTtsConfigDialog(
-            context = activity,
-            appId = currentConfig?.appId ?: "",
-            token = currentConfig?.token ?: "",
-            selectedVoice = currentConfig?.voice ?: SecureStorage.TTS_VOICE_GAOLENGYUJIE_EMO,
-            voices = voices
-        ) { appId, token, voice ->
-            if (appId.isNotBlank() && token.isNotBlank()) {
-                secureStorage.storeDoubaoTTSConfig(appId, token, voice)
-                preferencesStorage.ttsVoiceName = voice
-                val voiceDisplayName = voices.find { it.first == voice }?.second ?: "高冷御姐（多情感）"
-                binding.textCurrentTTSVoice.text = voiceDisplayName
-                showToast("豆包语音合成配置已保存")
-            } else {
-                showToast("请填写完整信息")
-            }
+        TtsConfigLauncher.show(
+            activity = activity,
+            secureStorage = secureStorage,
+            preferencesStorage = preferencesStorage
+        ) {
+            // 配置保存后，刷新设置页的当前音色显示
+            val currentConfig = secureStorage.getDoubaoTTSConfig()
+            val voices = arrayOf(
+                SecureStorage.TTS_VOICE_GAOLENGYUJIE_EMO to "高冷御姐（多情感）",
+                SecureStorage.TTS_VOICE_LINJIANNVHAI to "邻家女孩（通用场景）"
+            )
+            val voiceDisplayName = voices.find { it.first == currentConfig?.voice }?.second
+                ?: "高冷御姐（多情感）"
+            binding.textCurrentTTSVoice.text = voiceDisplayName
         }
     }
 
@@ -210,6 +199,6 @@ class VoiceConfigHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        ToastTop.show(activity.findViewById(android.R.id.content), message)
     }
 }

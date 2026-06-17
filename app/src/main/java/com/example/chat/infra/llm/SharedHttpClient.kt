@@ -22,7 +22,7 @@ object SharedHttpClient {
             // 整体调用超时（包含所有阶段）- 略小于协程级 180s 超时
             .callTimeout(150, TimeUnit.SECONDS)
             // 连接超时
-            .connectTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(60, TimeUnit.SECONDS)
             // 读取超时 - LLM 大上下文场景需要充足时间
             .readTimeout(120, TimeUnit.SECONDS)
             // 写入超时

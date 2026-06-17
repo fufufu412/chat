@@ -42,6 +42,18 @@ object SubAgentExecutionUtils {
     const val PROGRESS_WINDOW = 5
 
     /**
+     * 预算弹性扩展策略
+     *
+     * 当子 Agent 步数用尽但仍在推进时，允许自动扩展步数。
+     * - EXTENSION_STEPS: 每次扩展的步数
+     * - MAX_EXTENSIONS: 最大扩展次数
+     */
+    object BudgetExtension {
+        const val EXTENSION_STEPS = 3
+        const val MAX_EXTENSIONS = 2
+    }
+
+    /**
      * 解析 JSON 参数字符串为 Map
      */
     fun parseArgs(gson: Gson, argsJson: String): Map<String, Any?> {
@@ -63,6 +75,7 @@ object SubAgentExecutionUtils {
             is SubAgentAction.Finish -> "finish: ${action.answer.take(50)}"
             is SubAgentAction.ExecuteSingle -> "tool: ${action.tool}"
             is SubAgentAction.ExecuteDAG -> "dag: ${action.nodes.joinToString(",") { it.tool }}"
+            is SubAgentAction.AskUser -> "ask_user: ${action.question.take(50)}"
         }
     }
 

@@ -100,8 +100,7 @@ data class ChatCompletionRequest(
     @SerializedName("stream") val stream: Boolean = false,
     @SerializedName("temperature") val temperature: Float = 0.7f,
     @SerializedName("max_tokens") val maxTokens: Int = 1000,
-    @SerializedName("tools") val tools: List<ToolDefinition>? = null,
-    @SerializedName("context_window") val contextWindow: Int = 10
+    @SerializedName("tools") val tools: List<ToolDefinition>? = null
 )
 
 /**

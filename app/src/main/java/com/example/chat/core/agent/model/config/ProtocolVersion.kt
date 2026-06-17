@@ -31,7 +31,7 @@ object ProtocolVersion {
             version = 1,
             description = "初始版本：Markdown/JSON 双通道协议",
             fields = setOf(
-                "type", "prompt", "max_steps", "tool", "args",
+                "type", "prompt", "tool", "args",
                 "answer", "skill_id", "confidence"
             )
         ),
@@ -42,7 +42,7 @@ object ProtocolVersion {
                 FIELD_NAME, "id", "depends_on", "question", "options", "context"
             ),
             fields = setOf(
-                "type", "prompt", "max_steps", "tool", "args",
+                "type", "prompt", "tool", "args",
                 "answer", "skill_id", "confidence",
                 FIELD_NAME, "id", "depends_on", "question", "options", "context"
             )

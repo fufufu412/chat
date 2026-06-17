@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.humanassist
 
 import android.util.Log
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -27,19 +28,32 @@ object HumanAssistManager {
     private const val MAX_ASKS_PER_SESSION = 3
     // 两次请求最小间隔（毫秒）
     private const val MIN_INTERVAL_MS = 30_000L
-    // 用户响应超时（毫秒）
-    private const val USER_RESPONSE_TIMEOUT_MS = 120_000L
+    // 用户响应超时（毫秒），可通过设置页面动态调整
+    var userResponseTimeoutMs: Long = 120_000L
     // 用户输入最大长度（防止超长输入攻击）
     private const val MAX_INPUT_LENGTH = 2000
     // 控制字符正则（保留换行 \n 和制表符 \t，过滤其他控制字符）
     private val CONTROL_CHAR_REGEX = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]")
 
-    private val _requestFlow = MutableSharedFlow<HumanAssistRequest>(extraBufferCapacity = 1)
+    // replay=1 + DROP_OLDEST 避免 Overlay 短暂断连/App 切后台时救援请求被丢弃；
+    // 新订阅者会立即收到最近一个 request，但 requestId 是 UUID 唯一，
+    // 旧 session 的回调在 pendingCallbacks 里查不到时 submitResponse 会 Log.w 跳过，不会误响应。
+    private val _requestFlow = MutableSharedFlow<HumanAssistRequest>(
+        replay = 1,
+        extraBufferCapacity = 0,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val requestFlow: SharedFlow<HumanAssistRequest> = _requestFlow.asSharedFlow()
 
-    // 会话级计数器
-    private val sessionAskCount = ConcurrentHashMap<String, Int>()
-    private val sessionLastAskTime = ConcurrentHashMap<String, Long>()
+    // 频率限制的复合 key：(sessionId, actorId)
+    // 修复历史：之前 key 仅为 sessionId，多个 subagent 共享同一 sessionId 时
+    // 互相消耗配额。引入 actorId（默认 null，向后兼容），独立子代理的
+    // 配额互不影响。
+    private data class QuotaKey(val sessionId: String, val actorId: String?)
+
+    // 会话级计数器（按 sessionId × actorId 复合 key）
+    private val sessionAskCount = ConcurrentHashMap<QuotaKey, Int>()
+    private val sessionLastAskTime = ConcurrentHashMap<QuotaKey, Long>()
 
     // 等待用户响应的回调
     private val pendingCallbacks = ConcurrentHashMap<String, (HumanAssistResponse) -> Unit>()
@@ -62,10 +76,12 @@ object HumanAssistManager {
         reason: AskUserReason,
         question: String,
         options: List<String> = emptyList(),
-        context: String = ""
+        context: String = "",
+        actorId: String? = null
     ): String? {
-        // 安全检查：频率限制
-        val policyResult = checkPolicy(sessionId, question)
+        // 安全检查：频率限制（按 sessionId × actorId 复合 key）
+        val quotaKey = QuotaKey(sessionId, actorId)
+        val policyResult = checkPolicy(quotaKey, question)
         if (policyResult != null) {
             Log.w(TAG, "安全策略拒绝: $policyResult")
             return null
@@ -89,21 +105,23 @@ object HumanAssistManager {
         )
 
         // 记录请求
-        sessionAskCount[sessionId] = (sessionAskCount[sessionId] ?: 0) + 1
-        sessionLastAskTime[sessionId] = System.currentTimeMillis()
+        sessionAskCount[quotaKey] = (sessionAskCount[quotaKey] ?: 0) + 1
+        sessionLastAskTime[quotaKey] = System.currentTimeMillis()
         sessionToRequestIds.computeIfAbsent(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
 
         Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
 
         // 挂起等待用户响应
-        val response = withTimeoutOrNull(USER_RESPONSE_TIMEOUT_MS) {
+        val response = withTimeoutOrNull(userResponseTimeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 pendingCallbacks[requestId] = { resp ->
                     continuation.resume(resp)
                 }
 
-                // 发送请求到 Overlay
-                _requestFlow.tryEmit(request)
+                // 发送请求到 Overlay；replay=1 + DROP_OLDEST 通常不会失败，但 tryEmit 返回 false 时记录告警便于排查
+                if (!_requestFlow.tryEmit(request)) {
+                    Log.w(TAG, "requestFlow.tryEmit 失败，可能 Overlay 未订阅: $requestId")
+                }
 
                 continuation.invokeOnCancellation {
                     pendingCallbacks.remove(requestId)
@@ -201,15 +219,15 @@ object HumanAssistManager {
      * 安全策略检查
      * @return 拒绝原因，null 表示通过
      */
-    private fun checkPolicy(sessionId: String, question: String): String? {
+    private fun checkPolicy(quotaKey: QuotaKey, question: String): String? {
         // 频率限制
-        val count = sessionAskCount[sessionId] ?: 0
+        val count = sessionAskCount[quotaKey] ?: 0
         if (count >= MAX_ASKS_PER_SESSION) {
             return "已达到单任务最大请求次数 ($MAX_ASKS_PER_SESSION)"
         }
 
         // 间隔限制
-        val lastTime = sessionLastAskTime[sessionId] ?: 0
+        val lastTime = sessionLastAskTime[quotaKey] ?: 0
         val elapsed = System.currentTimeMillis() - lastTime
         if (lastTime > 0 && elapsed < MIN_INTERVAL_MS) {
             return "请求过于频繁，距上次请求仅 ${elapsed / 1000}s（最小间隔 ${MIN_INTERVAL_MS / 1000}s）"
@@ -230,8 +248,10 @@ object HumanAssistManager {
      * 重置会话状态（会话结束时调用）
      */
     fun resetSession(sessionId: String) {
-        sessionAskCount.remove(sessionId)
-        sessionLastAskTime.remove(sessionId)
+        // 修复历史：之前 key 就是 sessionId，一行 remove 即可。
+        // 现 key 是 (sessionId, actorId)，需遍历清空该 sessionId 下的所有 actor 配额。
+        sessionAskCount.keys.removeAll { it.sessionId == sessionId }
+        sessionLastAskTime.keys.removeAll { it.sessionId == sessionId }
 
         // 精确清理：通过 sessionId → requestId 映射移除该会话的所有待处理回调
         val requestIds = sessionToRequestIds.remove(sessionId)

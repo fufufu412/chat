@@ -24,28 +24,40 @@ class McpSkillGenerator @Inject constructor(
         private const val TAG = "McpSkillGenerator"
     }
 
+    // 内部锁，保证 refreshMcpSkills 内 "clear + register*N" 对外部 reader 原子可见
+    private val refreshLock = Any()
+
     /**
      * 刷新动态 MCP skill：清除旧的，为每个活跃服务器重新生成
+     *
+     * 修复历史：之前 @Synchronized 仅保护方法不被并发调用，但方法内部
+     * 先 clearDynamic() 再 register*N 次，期间 UI 侧读取会看到"已清空
+     * 但未重建"的中间态。现改为在锁内先 build 新 entries 到临时列表，
+     * 再一次性 clear + register，避免中间窗口。
      */
-    @Synchronized
-    fun refreshMcpSkills() {
-        agentSkillLoader.clearDynamic()
-
+    fun refreshMcpSkills() = synchronized(refreshLock) {
         val servers = mcpManager.servers.value.filter {
             it.enabled && it.lastConnectSuccess && it.tools.isNotEmpty()
         }
 
-        for (server in servers) {
-            val entry = buildSkillEntry(server)
-            agentSkillLoader.registerDynamic(entry)
-            Log.d(TAG, "注册动态 MCP skill: ${entry.skillDir}（${server.tools.size}个工具）")
+        // 先 build 新 entries（不触碰任何共享状态，原子窗口内 build 安全）
+        val newEntries = servers.map { server ->
+            Log.d(TAG, "构建 MCP skill: ${server.name}（${server.tools.size}个工具）")
+            buildSkillEntry(server)
         }
 
-        Log.d(TAG, "MCP skill 刷新完成，共 ${servers.size} 个服务器")
+        // 一次性 clear + register：持有锁时对外部 reader 而言是原子操作
+        agentSkillLoader.clearDynamic()
+        for (entry in newEntries) {
+            agentSkillLoader.registerDynamic(entry)
+        }
+
+        Log.d(TAG, "MCP skill 刷新完成，共 ${newEntries.size} 个服务器")
     }
 
     private fun buildSkillEntry(server: MCPServerConfig): SkillEntry {
-        val toolNames = server.tools.map { it.name } + "askUser"
+        // 基类默认工具（如 askUser）由 SkillEntry.BASE_TOOLS + effectiveAllowedTools 统一注入
+        val toolNames = server.tools.map { it.name }
         val skillId = "mcp_${server.id}"
 
         val toolSummaries = server.tools.joinToString("；") { tool ->

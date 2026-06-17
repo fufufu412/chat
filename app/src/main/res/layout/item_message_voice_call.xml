@@ -82,24 +82,16 @@
 
         </LinearLayout>
 
-        <!-- 用户头像容器 -->
-        <FrameLayout
-            android:id="@+id/userAvatarContainer"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/miku_avatar_modern">
-
-            <ImageView
-                android:id="@+id/imageUserAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_gravity="center"
-                android:scaleType="centerCrop"
-                android:visibility="gone"
-                tools:ignore="ContentDescription"
-                tools:src="@drawable/default_avatar"
-                tools:visibility="visible" />
-        </FrameLayout>
+        <!-- 用户头像 -->
+        <ImageView
+            android:id="@+id/imageUserAvatar"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            tools:ignore="ContentDescription"
+            tools:src="@drawable/default_avatar"
+            tools:visibility="visible" />
 
     </LinearLayout>
 
@@ -116,24 +108,16 @@
         app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:visibility="visible">
 
-        <!-- Bot头像容器 -->
-        <FrameLayout
-            android:id="@+id/botAvatarContainer"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/miku_avatar_modern">
-
-            <ImageView
-                android:id="@+id/imageBotAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_gravity="center"
-                android:scaleType="centerCrop"
-                android:visibility="gone"
-                tools:ignore="ContentDescription"
-                tools:src="@drawable/ic_bot_avatar"
-                tools:visibility="visible" />
-        </FrameLayout>
+        <!-- Bot头像 -->
+        <ImageView
+            android:id="@+id/imageBotAvatar"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            tools:ignore="ContentDescription"
+            tools:src="@drawable/ic_bot_avatar"
+            tools:visibility="visible" />
 
         <!-- 通话卡片 -->
         <LinearLayout

@@ -8,6 +8,8 @@ import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import com.example.chat.core.llm.ContextWindowGuard
+import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.prompt.AgentPromptRuntime
@@ -48,10 +50,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         protocol: AgentProtocol,
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        toolRecords: List<Map<String, String>> = emptyList(),
-        emotionContext: String? = null,
-        behaviorDescription: String? = null,
-        kgEnhancedContext: String? = null
+        toolRecords: List<Map<String, String>> = emptyList()
     ): String {
         val capabilityDescriptions = buildCapabilityDescriptions()
         val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
@@ -71,18 +70,9 @@ class OrchestratorPromptBuilder @Inject constructor(
             outputFormatSection = outputFormatSection
         )
 
-        // 组装：基础 prompt + 情感/KG 上下文 + 共享策略 + 协议格式
+        // 组装：基础 prompt + 共享策略 + 协议格式
+        // 情感/KG/长期记忆上下文由润色层（RolePersonalizerResponse）注入，Agent 不负责
         val sb = StringBuilder(systemPrompt)
-
-        val emotionSection = buildEmotionSection(emotionContext, behaviorDescription)
-        if (emotionSection.isNotBlank()) {
-            sb.append("\n\n").append(emotionSection)
-        }
-
-        val kgSection = buildKGSection(kgEnhancedContext)
-        if (kgSection.isNotBlank()) {
-            sb.append("\n\n").append(kgSection)
-        }
 
         if (orchestratorSkill != null) {
             sb.append("\n\n").append(orchestratorSkill)
@@ -94,26 +84,6 @@ class OrchestratorPromptBuilder @Inject constructor(
         }
 
         return sb.toString()
-    }
-
-    /** 构建情感/行为上下文段落 */
-    private fun buildEmotionSection(emotionContext: String?, behaviorDescription: String?): String {
-        val parts = mutableListOf<String>()
-        if (!emotionContext.isNullOrBlank()) {
-            parts.add("## 用户情感状态\n$emotionContext")
-        }
-        if (!behaviorDescription.isNullOrBlank()) {
-            parts.add("## 行为模式\n$behaviorDescription")
-        }
-        return parts.joinToString("\n\n")
-    }
-
-    /**
-     * 构建知识图谱增强上下文段落
-     */
-    private fun buildKGSection(kgEnhancedContext: String?): String {
-        if (kgEnhancedContext.isNullOrBlank()) return ""
-        return "## 对话上下文（知识图谱）\n$kgEnhancedContext"
     }
 
     /**
@@ -304,7 +274,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         compressedContext: CompressedContext,
         stepIndex: Int,
         imageFilePaths: List<String> = emptyList(),
-        attachedFilePaths: List<AttachedFileInfo> = emptyList()
+        attachedFilePaths: List<AttachedFileInfo> = emptyList(),
+        contextWindow: Int = 0  // 0 表示不启用 token 感知裁剪，兼容旧调用方
     ): List<APIMessage> {
         val messages = mutableListOf<APIMessage>()
 
@@ -312,7 +283,17 @@ class OrchestratorPromptBuilder @Inject constructor(
         messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // 2. 历史对话作为独立的 user/assistant message 对
-        val recentMessages = conversationHistory.messages.takeLast(6)
+        val recentMessages = if (contextWindow > 0) {
+            ContextWindowGuard.trimToFit(
+                messages = conversationHistory.messages,
+                tokenEstimator = { ContextWindowGuard.estimateTextTokens(it.content) },
+                contextWindow = contextWindow,
+                systemPrompt = systemPrompt,
+                maxOutputTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS
+            )
+        } else {
+            conversationHistory.messages.takeLast(6)
+        }
         for (msg in recentMessages) {
             val role = if (msg.sender == Sender.USER) "user" else "assistant"
             val content = buildString {

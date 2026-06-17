@@ -19,8 +19,7 @@ data class AgentRequest(
 sealed class RequestAction {
     data class SpawnAgent(
         val skillId: String,
-        val prompt: String,
-        val maxSteps: Int = 10
+        val prompt: String
     ) : RequestAction()
 
     data class SpawnParallel(
@@ -46,6 +45,5 @@ data class AgentSpec(
     val id: String? = null,
     val skillId: String,
     val prompt: String,
-    val maxSteps: Int = 10,
     val dependsOn: List<String> = emptyList()
 )

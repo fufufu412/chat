@@ -12,6 +12,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.R
 import com.example.chat.databinding.ActivityTokenUsageBinding
+import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.storage.TokenCategorySummary
 import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.ui.components.ModernDialogHelper
@@ -30,6 +32,12 @@ class TokenUsageActivity : AppCompatActivity() {
 
     @Inject
     lateinit var tokenUsageDao: TokenUsageDao
+
+    @Inject
+    lateinit var mcpManager: MCPManager
+
+    @Inject
+    lateinit var agentSkillLoader: AgentSkillLoader
 
     private val numberFormat = NumberFormat.getNumberInstance(Locale.getDefault())
 
@@ -169,9 +177,40 @@ class TokenUsageActivity : AppCompatActivity() {
         container.removeAllViews()
 
         for (detail in details) {
+            val displayName = resolveSkillDisplayName(detail.category)
             val percentage = if (subAgentTotal > 0) (detail.total * 100 / subAgentTotal).toInt() else 0
-            addCategoryRow(container, detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
+            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
+    }
+
+    /**
+     * 将 skillId 映射为友好显示名称
+     *
+     * 优先级：
+     * 1. MCP skill (mcp_xxx) → 通过 MCPManager 获取服务器名称
+     * 2. 其他 skill → 通过 AgentSkillLoader 获取元数据名称
+     * 3. fallback → 格式化原始 ID
+     */
+    private fun resolveSkillDisplayName(skillId: String): String {
+        // MCP skill: "mcp_<serverId>" → 查询服务器名称
+        if (skillId.startsWith("mcp_")) {
+            val serverId = skillId.removePrefix("mcp_")
+            val serverName = mcpManager.getServerNameById(serverId)
+            if (!serverName.isNullOrEmpty()) return serverName
+        }
+
+        // 通过 skillLoader 查找元数据名称
+        val entry = agentSkillLoader.loadSkillEntry(skillId)
+        if (entry != null) {
+            val name = entry.metadata.name
+            if (name.isNotEmpty()) return name
+        }
+
+        // fallback: 格式化原始 ID
+        return skillId
+            .replace("_", " ")
+            .replace("([a-z])([A-Z])".toRegex(), "$1 $2")
+            .trim()
     }
 
     private fun renderOrchestratorDetails(details: List<TokenCategorySummary>, orchestratorTotal: Long) {

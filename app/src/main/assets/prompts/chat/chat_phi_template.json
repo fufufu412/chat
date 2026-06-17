@@ -1,0 +1,48 @@
+{
+  "id": "chat_phi",
+  "name": "后历史指令模板",
+  "description": "对话历史之后的最终约束，简短不冗余；emoji 由 useEmoji 开关控制",
+  "category": "CHAT",
+  "version": "2.0.0",
+  "template": "保持{{roleName}}的性格、语气和当前心情。理解对方的话是对你上一句的回应，延续话题而不是另起话题。{{#if hasToneKeywords}}常用语气词：{{toneKeywordsList}}。{{/if}}{{#if isRestrictedOutput}}回话简短克制。{{/if}}{{#if disallowEmoji}}全程用纯文字。{{/if}}",
+  "variables": [
+    {
+      "name": "roleName",
+      "type": "STRING",
+      "required": true,
+      "description": "角色名称"
+    },
+    {
+      "name": "hasToneKeywords",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否有语气词"
+    },
+    {
+      "name": "toneKeywordsList",
+      "type": "STRING",
+      "required": false,
+      "defaultValue": "",
+      "description": "逗号分隔语气词"
+    },
+    {
+      "name": "isRestrictedOutput",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否限制输出模式（冷淡/忧郁）"
+    },
+    {
+      "name": "disallowEmoji",
+      "type": "BOOLEAN",
+      "required": false,
+      "defaultValue": "false",
+      "description": "是否禁止 emoji（来自角色 useEmoji 开关取反）"
+    }
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["chat", "phi", "anti-drift", "constraint"]
+  }
+}

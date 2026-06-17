@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import com.example.chat.core.error.MediaError
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import kotlinx.coroutines.*
@@ -86,8 +87,8 @@ class DoubaoASRService @Inject constructor(
     private val _transcription = MutableStateFlow(TranscriptionResult("", 0))
     override val transcription: StateFlow<String> = _transcription.map { it.text }.stateIn(scope, SharingStarted.Lazily, "")
 
-    private val _error = MutableStateFlow<String?>(null)
-    override val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<MediaError?>(null)
+    override val error: StateFlow<MediaError?> = _error.asStateFlow()
 
     // Audio configuration - can be configured via setAudioConfig
     private var appId = ""
@@ -134,8 +135,10 @@ class DoubaoASRService @Inject constructor(
             isRunning = true
 
             if (appId.isBlank() || token.isBlank()) {
-                _error.value = "请先配置豆包语音 API 凭证"
-                return@withContext Result.failure(Exception(_error.value))
+                // 抛出 typed MediaError，让上游能识别"未配置"并引导用户去设置
+                val err = MediaError.ASR.NotConfigured()
+                _error.value = err
+                return@withContext Result.failure(err)
             }
 
             // 创建 OkHttpClient
@@ -170,9 +173,11 @@ class DoubaoASRService @Inject constructor(
                         val json = JSONObject(text)
                         val code = json.optInt("code")
                         val message = json.optString("message")
-                        _error.value = "服务端错误 [$code]: $message"
+                        _error.value = MediaError.ASR.NetworkFailed(
+                            RuntimeException("服务端错误 [$code]: $message")
+                        )
                     } catch (e: Exception) {
-                        _error.value = text
+                        _error.value = MediaError.ASR.NetworkFailed(RuntimeException(text))
                     }
                 }
 
@@ -188,7 +193,7 @@ class DoubaoASRService @Inject constructor(
                         }
 
                         if (response.code != 0 && response.payloadMsg.isNotEmpty()) {
-                            _error.value = response.payloadMsg
+                            _error.value = MediaError.ASR.NetworkFailed(RuntimeException(response.payloadMsg))
                         }
 
                         // 解析并更新转写文本
@@ -219,7 +224,7 @@ class DoubaoASRService @Inject constructor(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     Log.e(TAG, "===> WebSocket 连接失败: ${t.message}")
-                    _error.value = "连接失败: ${t.message}"
+                    _error.value = MediaError.ASR.NetworkFailed(t)
                     isRunning = false
                     isWebSocketConnected = false
                     _isListening.value = false
@@ -233,17 +238,19 @@ class DoubaoASRService @Inject constructor(
                 waitCount++
             }
             if (!isWebSocketConnected) {
-                _error.value = "WebSocket 连接超时"
+                val err = MediaError.ASR.NetworkFailed(RuntimeException("WebSocket 连接超时"))
+                _error.value = err
                 webSocket?.close(1000, "连接超时")
-                return@withContext Result.failure(Exception(_error.value))
+                return@withContext Result.failure(err)
             }
             Log.d(TAG, "WebSocket 连接成功，等待 ${waitCount * 100}ms")
 
             // 请求音频焦点
             if (!requestAudioFocus()) {
-                _error.value = "无法获取音频焦点"
+                val err = MediaError.Recording.NoMic()
+                _error.value = err
                 webSocket?.close(1000, "音频焦点获取失败")
-                return@withContext Result.failure(Exception(_error.value))
+                return@withContext Result.failure(err)
             }
             Log.d(TAG, "音频焦点获取成功")
 
@@ -257,10 +264,11 @@ class DoubaoASRService @Inject constructor(
             )
 
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-                _error.value = "麦克风初始化失败"
+                val err = MediaError.Recording.NoMic()
+                _error.value = err
                 releaseAudioFocus()
                 webSocket?.close(1000, "麦克风初始化失败")
-                return@withContext Result.failure(Exception(_error.value))
+                return@withContext Result.failure(err)
             }
 
             Log.d(TAG, "AudioRecord 初始化完成, state=${audioRecord?.state}")
@@ -273,12 +281,15 @@ class DoubaoASRService @Inject constructor(
 
             // 验证录音状态
             if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                _error.value = "录音启动失败，状态: ${audioRecord?.recordingState}"
+                val err = MediaError.Recording.Interrupted(
+                    RuntimeException("录音启动失败，状态: ${audioRecord?.recordingState}")
+                )
+                _error.value = err
                 audioRecord?.release()
                 audioRecord = null
                 releaseAudioFocus()
                 webSocket?.close(1000, "录音启动失败")
-                return@withContext Result.failure(Exception(_error.value))
+                return@withContext Result.failure(err)
             }
 
             Log.d(TAG, "AudioRecord 开始录音, recordingState=${audioRecord?.recordingState}")
@@ -311,11 +322,18 @@ class DoubaoASRService @Inject constructor(
             }
 
             Result.success(Unit)
+        } catch (e: SecurityException) {
+            Log.e(TAG, "麦克风权限被拒绝", e)
+            val err = MediaError.Recording.PermissionDenied(e)
+            _error.value = err
+            _isListening.value = false
+            Result.failure(err)
         } catch (e: Exception) {
             Log.e(TAG, "启动监听失败: ${e.message}", e)
-            _error.value = e.message
+            val err = MediaError.Recording.Interrupted(e)
+            _error.value = err
             _isListening.value = false
-            Result.failure(e)
+            Result.failure(err)
         }
     }
 

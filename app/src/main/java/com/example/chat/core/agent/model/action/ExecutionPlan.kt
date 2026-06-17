@@ -12,8 +12,10 @@ data class ExecutionPlan(
     val thought: String,
     /** 计划的置信度 */
     val confidence: Float? = null,
-    /** Planner LLM 调用消耗的 token 数 */
+    /** Planner LLM 调用消耗的 token 数（prompt + completion 总和） */
     val tokensUsed: Int = 0,
+    /** Planner LLM 调用的输入 token 数（promptTokens），用于上下文窗口占用率计算 */
+    val promptTokens: Int = 0,
     /** 是否为快速路径（简单聊天问题直接回答，跳过 Executor） */
     val isFastPath: Boolean = false
 ) {
@@ -40,7 +42,7 @@ data class PlannedStep(
     val dependsOn: List<Int> = emptyList()
 ) {
     /** 是否为终止步骤 */
-    fun isTerminal(): Boolean = action is AgentAction.Finish || action is AgentAction.AskUser
+    fun isTerminal(): Boolean = action is AgentAction.Finish
 }
 
 /**

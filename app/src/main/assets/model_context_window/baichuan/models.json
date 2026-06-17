@@ -1,0 +1,8 @@
+{
+  "baichuan4": 131072,
+  "baichuan4-turbo": 131072,
+  "baichuan4-air": 131072,
+  "baichuan3-turbo": 32768,
+  "baichuan3-turbo-128k": 131072,
+  "baichuan2-turbo-192k": 196608
+}

@@ -339,6 +339,14 @@ object ModernDialogHelper {
             editInput.hint = hint
             editInput.setText(value)
 
+            if (isPassword) {
+                inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                editInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            } else {
+                inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
+                editInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            }
+
             // 取消按钮
             view.findViewById<TextView>(R.id.btnCancel).setOnClickListener {
                 dismiss()
@@ -348,6 +356,83 @@ object ModernDialogHelper {
             view.findViewById<TextView>(R.id.btnSave).setOnClickListener {
                 onSave(editInput.text.toString().trim())
                 dismiss()
+            }
+
+            setCanceledOnTouchOutside(true)
+            setupBottomSheetBehavior()
+            show()
+        }
+    }
+
+    /**
+     * 显示三输入框弹窗（数字输入，每个输入框上方有标签）
+     */
+    fun showTripleInputDialog(
+        context: Context,
+        title: String,
+        label1: String,
+        label2: String,
+        label3: String,
+        hint1: String,
+        hint2: String,
+        hint3: String,
+        value1: String,
+        value2: String,
+        value3: String,
+        showHint: Boolean = false,
+        hintText: String = "",
+        onSave: (field1: String, field2: String, field3: String) -> Unit
+    ) {
+        val dialog = BottomSheetDialog(context, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+            val view = LayoutInflater.from(context)
+                .inflate(R.layout.dialog_modern_triple_input, null)
+            setContentView(view)
+
+            // 标题
+            view.findViewById<TextView>(R.id.textTitle).text = title
+
+            // 关闭按钮
+            view.findViewById<ImageView>(R.id.btnClose).setOnClickListener {
+                dismiss()
+            }
+
+            // 提示文字
+            val textHint = view.findViewById<TextView>(R.id.textHint)
+            if (showHint) {
+                textHint.text = hintText
+                textHint.visibility = View.VISIBLE
+            }
+
+            // 标签
+            view.findViewById<TextView>(R.id.textLabel1).text = label1
+            view.findViewById<TextView>(R.id.textLabel2).text = label2
+            view.findViewById<TextView>(R.id.textLabel3).text = label3
+
+            // 输入框
+            val editField1 = view.findViewById<TextInputEditText>(R.id.editField1)
+            val editField2 = view.findViewById<TextInputEditText>(R.id.editField2)
+            val editField3 = view.findViewById<TextInputEditText>(R.id.editField3)
+
+            editField1.hint = hint1
+            editField2.hint = hint2
+            editField3.hint = hint3
+
+            editField1.setText(value1)
+            editField2.setText(value2)
+            editField3.setText(value3)
+
+            // 取消按钮
+            view.findViewById<TextView>(R.id.btnCancel).setOnClickListener {
+                dismiss()
+            }
+
+            // 保存按钮
+            view.findViewById<TextView>(R.id.btnSave).setOnClickListener {
+                onSave(
+                    editField1.text.toString().trim(),
+                    editField2.text.toString().trim(),
+                    editField3.text.toString().trim()
+                )
             }
 
             setCanceledOnTouchOutside(true)

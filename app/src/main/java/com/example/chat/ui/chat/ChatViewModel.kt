@@ -15,6 +15,7 @@ import com.example.chat.core.media.MediaController
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.service.BackgroundTaskExecutor
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -71,6 +72,8 @@ class ChatViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ChatViewModel"
+        // 复用 Gson 实例，避免 onToolStart 中每次创建新实例
+        private val ARGS_GSON = com.google.gson.Gson()
     }
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -78,6 +81,9 @@ class ChatViewModel @Inject constructor(
 
     // 当前正在执行的生成任务 Job，用于支持"停止生成"
     private var currentGenerationJob: Job? = null
+
+    // 消息观察 Job，切换角色时取消旧的、创建新的，避免重复收集器
+    private var messagesObserverJob: Job? = null
 
     // 音频播放控制器
     private val audioPlayerController: AudioPlayerController = AudioPlayerController(context)
@@ -110,6 +116,9 @@ class ChatViewModel @Inject constructor(
                 ttsEnabled = preferencesStorage.ttsEnabled
             )
         }
+
+        // 初始化当前模型上下文窗口信息（含恢复持久化的 token 用量）
+        refreshModelContextWindow()
 
         // 初始化会话
         viewModelScope.launch {
@@ -156,7 +165,21 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             mediaController.asrError.collect { error ->
                 error?.let {
-                    _uiState.update { state -> state.copy(error = it) }
+                    // 路由到业务错误通道，让 ErrorBannerView 显示（带"去设置"等动作）
+                    _uiState.update { state ->
+                        state.copy(uiError = errorPresenter.present(it))
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            mediaController.ttsError.collect { error ->
+                error?.let {
+                    // 路由到业务错误通道（与 asrError 一致）
+                    _uiState.update { state ->
+                        state.copy(uiError = errorPresenter.present(it))
+                    }
                 }
             }
         }
@@ -208,19 +231,25 @@ class ChatViewModel @Inject constructor(
                     Log.d(TAG, "Loaded draft for session $sessionId: ${draft.take(20)}...")
                 }
 
-                // 观察消息
-                viewModelScope.launch {
+                // 观察消息（使用 messagesObserverJob 管理，切换角色时取消旧的）
+                messagesObserverJob?.cancel()
+                messagesObserverJob = viewModelScope.launch {
                     orchestrator.observeMessages(sessionId)
                         .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
                             // 过滤掉只有 mcpAppTtlExpiresAt 变化的更新，避免触发不必要的 UI 重绘
                             if (old.size != new.size) return@distinctUntilChanged false
                             old.zip(new).all { (oldMsg, newMsg) ->
-                                // 比较除 TTL 外的所有字段
+                                // 比较除 TTL 外的所有字段（TTL 变化有独立处理路径）
                                 oldMsg.id == newMsg.id &&
                                 oldMsg.sender == newMsg.sender &&
                                 oldMsg.type == newMsg.type &&
                                 oldMsg.content == newMsg.content &&
                                 oldMsg.timestamp == newMsg.timestamp &&
+                                oldMsg.imageUrl == newMsg.imageUrl &&
+                                oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                oldMsg.audioDuration == newMsg.audioDuration &&
+                                oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                oldMsg.quotedMessage == newMsg.quotedMessage &&
                                 oldMsg.mcpAppUri == newMsg.mcpAppUri &&
                                 oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
                                 oldMsg.mcpAppToolName == newMsg.mcpAppToolName
@@ -258,6 +287,7 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.Retry -> retry()
             ChatUiEvent.DismissError -> dismissError()
             ChatUiEvent.RefreshRole -> refreshRole()
+            ChatUiEvent.RefreshModelInfo -> refreshModelContextWindow()
             is ChatUiEvent.ToggleTool -> toggleTool(event.toolId)
             ChatUiEvent.ToggleToolsPanel -> toggleToolsPanel()
             ChatUiEvent.RefreshTools -> refreshTools()
@@ -270,6 +300,7 @@ class ChatViewModel @Inject constructor(
             is ChatUiEvent.UpdateInputText -> updateInputText(event.text)
             ChatUiEvent.SaveDraft -> saveDraft()
             ChatUiEvent.StopGeneration -> stopGeneration()
+            is ChatUiEvent.RevokeMessage -> revokeMessage(event.messageId)
         }
     }
 
@@ -280,6 +311,7 @@ class ChatViewModel @Inject constructor(
         currentGenerationJob?.cancel()
         currentGenerationJob = null
         AgentStopSignal.isAgentRunning = false
+        floatingLiveIslandManager.hideAll()
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -389,7 +421,7 @@ class ChatViewModel @Inject constructor(
                 // 通知 MCP Apps WebView 工具开始执行
                 serverId?.let { sid ->
                     try {
-                        val argsMap = com.google.gson.Gson().fromJson(arguments, Map::class.java) as Map<String, Any?>
+                        val argsMap = ARGS_GSON.fromJson(arguments, Map::class.java) as Map<String, Any?>
                         mcpAppsRenderer?.notifyToolInput(sid, argsMap)
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to parse tool arguments for notification: ${e.message}")
@@ -515,6 +547,15 @@ class ChatViewModel @Inject constructor(
             sessionId = sessionId,
             toolCallback = toolCallback,
             onSuccess = { response ->
+                // 上下文窗口占用率：使用真实 promptTokens（Planner 峰值），而非累计消耗量
+                response.metadata?.let { meta ->
+                    Log.d(TAG, "contextWindowUsage: contextPromptTokens=${meta.contextPromptTokens}, " +
+                        "plannerTokens=${meta.plannerTokensUsed}, executorTokens=${meta.executorTokensUsed}")
+                    if (meta.contextPromptTokens > 0) {
+                        _uiState.update { it.copy(orchestratorTokensUsed = meta.contextPromptTokens) }
+                        preferencesStorage.orchestratorTokensUsed = meta.contextPromptTokens
+                    }
+                }
                 // 在后台处理响应（数据库保存、通知发送）
                 backgroundTaskExecutor.processBotResponseInBackground(
                     chatOrchestrator = orchestrator,
@@ -622,8 +663,11 @@ class ChatViewModel @Inject constructor(
 
     /**
      * 处理消息准备好的回调（UI 更新）
-     * 注意：消息已保存到数据库，observeMessages Flow 会自动更新 UI
-     * 这里只处理 TTS 和其他 UI 状态更新
+     *
+     * 关键：在设置 isTyping=false 的同时，将 bot 消息立即加入 _uiState.messages。
+     * 如果不在此处加入，Room Flow 的异步发射会有延迟，导致 isTyping=false 时
+     * messages 列表中还没有 bot 回复，用户会看到消息短暂消失。
+     * Room Flow 最终也会发射同样的消息，distinctUntilChanged 会去重，不会重复。
      */
     private fun handleMessagesReady(messages: List<ChatUiMessage>, response: Response, sessionId: String, botMessageId: String) {
         // 最终回复就绪：隐藏并清空灵动岛多任务堆叠
@@ -645,9 +689,13 @@ class ChatViewModel @Inject constructor(
         // 更新 Bot 情绪状态
         updateBotEmotionState()
 
-        // 更新最终状态
-        _uiState.update {
-            it.copy(
+        // 更新最终状态：同时将 bot 消息加入列表，消除 isTyping=false 与 messages 更新之间的空窗期
+        _uiState.update { state ->
+            // 去重：仅添加列表中尚不存在的消息（Room Flow 后续发射可能已包含）
+            val existingIds = state.messages.map { it.id }.toSet()
+            val newMessages = messages.filter { it.id !in existingIds }
+            state.copy(
+                messages = state.messages + newMessages,
                 isLoading = false,
                 isTyping = false,
                 isGeneratingImage = false,
@@ -920,11 +968,34 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
-                // 观察新会话的消息
-                viewModelScope.launch {
-                    orchestrator.observeMessages(sessionId).collect { messages ->
-                        _uiState.update { it.copy(messages = messages) }
-                    }
+                // 角色切换后同步刷新模型上下文窗口
+                refreshModelContextWindow()
+
+                // 取消旧的消息观察，创建新的（避免重复收集器导致旧会话消息覆盖）
+                messagesObserverJob?.cancel()
+                messagesObserverJob = viewModelScope.launch {
+                    orchestrator.observeMessages(sessionId)
+                        .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
+                            if (old.size != new.size) return@distinctUntilChanged false
+                            old.zip(new).all { (oldMsg, newMsg) ->
+                                oldMsg.id == newMsg.id &&
+                                oldMsg.sender == newMsg.sender &&
+                                oldMsg.type == newMsg.type &&
+                                oldMsg.content == newMsg.content &&
+                                oldMsg.timestamp == newMsg.timestamp &&
+                                oldMsg.imageUrl == newMsg.imageUrl &&
+                                oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                oldMsg.audioDuration == newMsg.audioDuration &&
+                                oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                oldMsg.quotedMessage == newMsg.quotedMessage &&
+                                oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                                oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                                oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                            }
+                        }
+                        .collect { messages ->
+                            _uiState.update { it.copy(messages = messages) }
+                        }
                 }
             }
         }
@@ -935,14 +1006,37 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             orchestrator.clearSession(sessionId)
         }
+        preferencesStorage.orchestratorTokensUsed = 0
         _uiState.update {
-            it.copy(messages = emptyList())
+            it.copy(messages = emptyList(), orchestratorTokensUsed = 0)
         }
     }
 
     private fun refreshRole() {
         _uiState.update {
             it.copy(currentRole = orchestrator.getCurrentRole())
+        }
+    }
+
+    /**
+     * 刷新当前模型上下文窗口信息到 UI State
+     *
+     * 从 PreferencesStorage 读取当前用户实际选用的 modelId 和 provider，
+     * 调 ModelContextWindowMap.getContextWindow() 拿到精确/部分匹配/兜底值。
+     * 用户在设置中切换模型后，SettingsActivity 会同步修改 PreferencesStorage，
+     * 后续任意一次 refreshModelContextWindow()（含本方法被调用）都会反映新值。
+     */
+    private fun refreshModelContextWindow() {
+        val modelId = preferencesStorage.currentModelId
+        val provider = preferencesStorage.currentProvider
+        if (modelId.isNullOrBlank() || provider.isBlank()) {
+            _uiState.update { it.copy(modelId = null, provider = null, contextWindow = 0) }
+            return
+        }
+        val contextWindow = ModelContextWindowMap.getContextWindow(modelId, provider)
+        val tokensUsed = preferencesStorage.orchestratorTokensUsed
+        _uiState.update {
+            it.copy(modelId = modelId, provider = provider, contextWindow = contextWindow, orchestratorTokensUsed = tokensUsed)
         }
     }
 
@@ -1022,8 +1116,14 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 关闭错误横幅：清空 uiError 状态，UI 端会通过 collect 自动 dismiss。
+     *
+     * 修复说明：早期实现只清除了已废弃的 `error: String?` 字段，导致
+     * ErrorBannerView 永远停留在屏幕上——"知道了"按钮看起来无效。
+     */
     private fun dismissError() {
-        _uiState.update { it.copy(error = null) }
+        _uiState.update { it.copy(uiError = null) }
     }
 
     private fun quoteMessage(messageId: String, sender: String, content: String, isImage: Boolean, imageUrl: String? = null, imageBase64: String? = null) {
@@ -1044,6 +1144,36 @@ class ChatViewModel @Inject constructor(
 
     private fun removeQuote() {
         _uiState.update { it.copy(quotedMessage = null) }
+    }
+
+    // ==================== 撤回消息 ====================
+
+    private fun revokeMessage(messageId: String) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) return
+
+        // 校验：只能撤回用户消息
+        val message = _uiState.value.messages.find { it.id == messageId }
+        if (message == null || message.sender != Sender.USER) {
+            Log.w(TAG, "Cannot revoke: message not found or not a user message")
+            return
+        }
+
+        // 乐观更新 UI
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId || msg.id.startsWith("${messageId}_")) {
+                        msg.copy(isRevoked = true, content = "你撤回了一条消息")
+                    } else msg
+                }
+            )
+        }
+
+        // 异步持久化 + 内存标记
+        viewModelScope.launch {
+            orchestrator.revokeMessage(messageId, sessionId)
+        }
     }
 
     /**
@@ -1078,5 +1208,7 @@ class ChatViewModel @Inject constructor(
         mediaController.release()
         audioPlayerController.release()
         ttsAudioRecorder.cancelSession()
+        // 移除 TTS 回调，防止单例 TTSService 持有对已销毁 ViewModel 的引用
+        ttsService.setAudioDataCallback(null)
     }
 }

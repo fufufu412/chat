@@ -3,6 +3,7 @@ package com.example.chat.ui.chat.player
 import android.content.Context
 import android.media.MediaPlayer
 import android.util.Log
+import android.util.LruCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,28 +17,36 @@ class AudioPlayerController(private val context: Context) {
 
     companion object {
         private const val TAG = "AudioPlayerController"
+        // 播放状态缓存容量，避免长对话中 Map 无限增长
+        private const val MAX_CACHED_STATES = 20
     }
 
     private var mediaPlayer: MediaPlayer? = null
     private var currentPlayingId: String? = null
-    private val _playbackStates = mutableMapOf<String, MutableStateFlow<PlaybackState>>()
+
+    /**
+     * 播放状态 LRU 缓存。
+     * 使用 LruCache 替代 mutableMapOf，容量限制为 20 条，
+     * 防止长对话中 StateFlow 条目无限增长导致内存泄漏。
+     */
+    private val _playbackStates = object : LruCache<String, MutableStateFlow<PlaybackState>>(MAX_CACHED_STATES) {
+        override fun create(key: String): MutableStateFlow<PlaybackState> {
+            return MutableStateFlow(PlaybackState(key, isPlaying = false, duration = 0))
+        }
+    }
 
     /**
      * 获取指定消息的播放状态
      */
     fun getState(messageId: String): StateFlow<PlaybackState> {
-        return _playbackStates.getOrPut(messageId) {
-            MutableStateFlow(PlaybackState(messageId, isPlaying = false, duration = 0))
-        }.asStateFlow()
+        return _playbackStates[messageId].asStateFlow()
     }
 
     /**
      * 播放/暂停切换
      */
     fun togglePlay(filePath: String, messageId: String) {
-        val stateFlow = _playbackStates.getOrPut(messageId) {
-            MutableStateFlow(PlaybackState(messageId, isPlaying = false, duration = 0))
-        }
+        val stateFlow = _playbackStates[messageId]  // LruCache.create() 自动创建
 
         if (currentPlayingId == messageId && mediaPlayer?.isPlaying == true) {
             // 当前正在播放，暂停
@@ -179,7 +188,7 @@ class AudioPlayerController(private val context: Context) {
         mediaPlayer?.release()
         mediaPlayer = null
         currentPlayingId = null
-        _playbackStates.clear()
+        _playbackStates.evictAll()
     }
 }
 

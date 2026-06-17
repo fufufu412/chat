@@ -15,6 +15,11 @@ object ToolDisplayInfo {
      */
     var skillLoader: AgentSkillLoader? = null
 
+    /**
+     * 由外部注入的 MCPManager 引用，用于将 MCP 工具名映射到服务器名称
+     */
+    var mcpManager: com.example.chat.core.protocol.MCPManager? = null
+
     data class DisplayInfo(
         val title: String,      // 友好描述，如 "正在启动应用"
         val category: String    // 分类标签，如 "应用管理"
@@ -23,7 +28,8 @@ object ToolDisplayInfo {
     private val toolMap = mapOf(
         // 编排器动作（非 KSP 管理，保留硬编码）
         "spawn_agent" to DisplayInfo("分派子任务", "任务编排"),
-        "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排")
+        "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排"),
+        "planning" to DisplayInfo("正在规划任务", "任务规划")
     )
 
     /**
@@ -54,6 +60,7 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getTitle(toolName)
 
         return when (toolName) {
+            "planning" -> "正在规划任务"
             "spawn_agent" -> {
                 val prompt = extractJsonField(arguments, "prompt")
                 if (prompt != null) "子任务: ${truncate(prompt, 15)}" else getTitle(toolName)
@@ -62,7 +69,7 @@ object ToolDisplayInfo {
                 val count = extractJsonField(arguments, "count")
                 val hasDAG = extractJsonField(arguments, "has_dag") == "true"
                 if (count != null) {
-                    if (hasDAG) "依赖编排 ${count} 个子任务" else "并行 ${count} 个子任务"
+                    if (hasDAG) "依赖编排 $count 个子任务" else "并行 $count 个子任务"
                 } else getTitle(toolName)
             }
             else -> getTitle(toolName)
@@ -77,6 +84,7 @@ object ToolDisplayInfo {
     fun getContextLabel(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return ""
         return when (toolName) {
+            "planning" -> "▸ 编排器 — 规划执行步骤"
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
@@ -123,6 +131,7 @@ object ToolDisplayInfo {
         if (arguments.isNullOrBlank()) return getSubtitle(toolName)
 
         return when (toolName) {
+            "planning" -> "任务规划 · 分析需求中"
             "spawn_agent" -> {
                 val skillId = extractJsonField(arguments, "skill_id")
                 val prompt = extractJsonField(arguments, "prompt")
@@ -150,6 +159,32 @@ object ToolDisplayInfo {
             return name.ifEmpty { "任务编排" }
         }
         return "任务编排"
+    }
+
+    /**
+     * 将工具名转换为灵动岛友好显示文本
+     *
+     * 优先级：
+     * 1. KSP 生成的工具注册表（本地 LocalTool）
+     * 2. MCP 服务器名称 + 工具名（如 "高德地图 · 天气查询"）
+     * 3. 格式化原始工具名（如 "maps weather"）
+     */
+    fun getToolDisplayName(toolName: String): String {
+        // 优先使用 KSP 生成本地工具的友好名
+        val kspInfo = GeneratedToolRegistryBridge.displayInfo[toolName]
+        if (kspInfo != null) return kspInfo.title
+
+        // MCP 工具：关联服务器名称
+        val serverId = mcpManager?.getServerIdByToolName(toolName)
+        if (serverId != null) {
+            val serverName = mcpManager?.getServerNameById(serverId)
+            if (!serverName.isNullOrEmpty()) {
+                return "$serverName · ${formatUnknownTool(toolName)}"
+            }
+        }
+
+        // fallback：格式化原始工具名
+        return formatUnknownTool(toolName)
     }
 
     /**

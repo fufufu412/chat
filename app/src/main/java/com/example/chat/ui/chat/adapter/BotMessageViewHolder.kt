@@ -9,7 +9,6 @@ import android.widget.ImageView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
 import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
@@ -25,14 +24,47 @@ class BotMessageViewHolder(
     private val binding: ItemMessageBotBinding,
     private val onBotImageClick: ((String) -> Unit)?,
     private val onBotMessageDoubleClick: ((String) -> Unit)?,
-    private val onQuoteMessage: ((ChatUiMessage) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
     // 双击检测
     private val doubleClickDetector = DoubleClickDetector()
 
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.avatar)
+    }
+
+    /**
+     * 流式增量更新：仅重渲染 Markdown 文本。
+     * 用于 PAYLOAD_CONTENT_CHANGED 场景，避免全量 rebind 时的头像重载、布局重算等开销。
+     */
+    fun updateContent(message: ChatUiMessage) {
+        MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
+    }
+
+    /**
+     * 清理 ViewHolder 上的监听器与图片加载任务，避免 RecyclerView 回收后
+     * 旧消息的回调继续作用到新 bind 的消息上（长按引用、引用预览、头像双击等）。
+     */
+    fun unbind() {
+        binding.avatar.setOnClickListener(null)
+        binding.avatar.setOnLongClickListener(null)
+        binding.imageContent.setOnClickListener(null)
+        binding.quotePreviewContainer.setOnClickListener(null)
+        binding.root.setOnLongClickListener(null)
+        // 取消头像/图片未完成的 Glide/Coil 加载，避免旧图片在回收 ViewHolder 上闪烁
+        Glide.with(binding.imageEmojiSticker).clear(binding.imageEmojiSticker)
+        binding.avatar.let { Glide.with(it).clear(it) }
+    }
+
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+        // 撤回状态渲染（Bot 消息正常不会被撤回，但做防御处理）
+        if (message.isRevoked) {
+            bindRevoked(message, showTimestamp, botAvatarPath)
+            return
+        }
+
         // 调试日志：检查 logMessageId
         Log.d("ChatMessageAdapter", "========== bind BotMessage ==========")
         Log.d("ChatMessageAdapter", "message.id: ${message.id}")
@@ -46,12 +78,8 @@ class BotMessageViewHolder(
         binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
         // 使用 Markwon 渲染 Markdown / LaTeX（标题、代码块、公式、表格等）
         MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
-        // Enable URL clicking but allow touch events to pass through to parent for long press
+        // Markwon 的 LinkifyPlugin 会处理 URL 链接，LinkMovementMethod 让链接可点击
         binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
-        binding.textMessage.setOnTouchListener { v, event ->
-            // Allow long press to bubble up to parent (bubble)
-            false
-        }
 
         // 确保 bubble 可点击且可聚焦
         binding.bubble.isClickable = true
@@ -89,9 +117,9 @@ class BotMessageViewHolder(
             }
         }
 
-        // 长按头像引用消息
+        // 长按头像显示上下文菜单
         binding.avatar.setOnLongClickListener {
-            onQuoteMessage?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.bubble)
             true
         }
 
@@ -137,7 +165,6 @@ class BotMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.avatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }
@@ -189,10 +216,61 @@ class BotMessageViewHolder(
         binding.textEmojis.isVisible = !message.emojis.isNullOrEmpty()
         binding.textEmojis.text = message.emojis?.joinToString(" ") ?: ""
 
-        // 长按引用消息
+        // 长按显示上下文菜单
         binding.root.setOnLongClickListener {
-            onQuoteMessage?.invoke(message)
+            onMessageLongClick?.invoke(message, binding.bubble)
             true
+        }
+    }
+
+    /**
+     * 撤回状态渲染
+     */
+    private fun bindRevoked(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
+        binding.quotePreviewContainer.visibility = View.GONE
+        binding.imageContent.visibility = View.GONE
+        binding.imageEmojiSticker.visibility = View.GONE
+        binding.textEmojis.visibility = View.GONE
+
+        binding.bubble.visibility = View.VISIBLE
+        binding.textMessage.visibility = View.VISIBLE
+        binding.textMessage.text = "消息已撤回"
+        binding.textMessage.setTextColor(binding.textMessage.context.getColor(R.color.miku_text_secondary))
+        binding.textMessage.textSize = 13f
+        binding.textMessage.setTypeface(null, android.graphics.Typeface.ITALIC)
+
+        val bubbleParams = binding.bubble.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        bubbleParams.topToBottom = binding.textTime.id
+        binding.bubble.layoutParams = bubbleParams
+
+        binding.textTime.isVisible = showTimestamp
+        if (showTimestamp) {
+            binding.textTime.text = formatTimestampStatic(message.timestamp)
+        }
+
+        if (botAvatarPath != null) {
+            val avatarFile = File(botAvatarPath)
+            if (avatarFile.exists()) {
+                binding.avatar.load(avatarFile) {
+                    crossfade(true)
+                    placeholder(R.drawable.icon)
+                    error(R.drawable.icon)
+                }
+            }
+        }
+
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message, binding.bubble)
+            true
+        }
+    }
+
+    /**
+     * 增量更新撤回状态
+     */
+    fun updateRevokedState(message: ChatUiMessage) {
+        if (message.isRevoked) {
+            bindRevoked(message, binding.textTime.isVisible, null)
         }
     }
 

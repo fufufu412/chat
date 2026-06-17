@@ -19,8 +19,6 @@ object FailureDetector {
 
     // 同一工具连续调用次数阈值
     private const val REPEATED_TOOL_THRESHOLD = 3
-    // Token 消耗阈值
-    private const val TOKEN_OVERFLOW_THRESHOLD = 100000
     // 状态循环检测：最近 N 步中状态种类 ≤2 视为卡住
     private const val STATE_LOOP_WINDOW = 6
     private const val STATE_LOOP_MAX_DISTINCT = 2
@@ -41,14 +39,23 @@ object FailureDetector {
 
     private val ACTIVITY_REGEX = Regex("Activity:\\s*(\\S+)")
 
+    // 任意连续空白字符（用于 state signature 归一化）
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     /**
      * 从工具 observation 中提取状态签名
+     *
+     * 修复历史：之前直接对整串 observation 调 hashCode，UI 完全相同但
+     * 文本含换行/多余空白时 hash 不同，导致 state loop 检测永久失效。
+     * 现对空白归一化后再 hash，UI 内容相同时签名稳定。
      */
     fun extractSignature(observation: String?): StateSignature {
         if (observation.isNullOrBlank()) return StateSignature(null, 0)
         val activityMatch = ACTIVITY_REGEX.find(observation)
         val activity = activityMatch?.groupValues?.get(1)
-        return StateSignature(activity, observation.hashCode())
+        // 归一化空白：合并连续空白字符 + 去除首尾空白，再计算 hash
+        val normalized = observation.replace(WHITESPACE_REGEX, " ").trim()
+        return StateSignature(activity, normalized.hashCode())
     }
 
     /**
@@ -56,9 +63,7 @@ object FailureDetector {
      */
     fun detect(
         steps: List<ReActStep>,
-        totalTokens: Int,
-        stateSignatures: List<StateSignature> = emptyList(),
-        tokenOverflowAskEnabled: Boolean = true
+        stateSignatures: List<StateSignature> = emptyList()
     ): DetectionResult {
         // 检测同一工具连续调用
         val loopResult = detectToolLoop(steps)
@@ -67,16 +72,6 @@ object FailureDetector {
         // 检测 UI 状态循环（交替操作但界面无变化）
         val stateLoopResult = detectStateLoop(stateSignatures)
         if (stateLoopResult.detected) return stateLoopResult
-
-        // 检测 Token 溢出（可通过设置关闭）
-        if (tokenOverflowAskEnabled && totalTokens > TOKEN_OVERFLOW_THRESHOLD) {
-            Log.w(TAG, "Token 消耗过高: $totalTokens")
-            return DetectionResult(
-                detected = true,
-                reason = AskUserReason.TOKEN_OVERFLOW,
-                message = "已消耗 $totalTokens tokens，任务可能陷入困境。请告诉我接下来应该怎么做？"
-            )
-        }
 
         return DetectionResult(detected = false)
     }

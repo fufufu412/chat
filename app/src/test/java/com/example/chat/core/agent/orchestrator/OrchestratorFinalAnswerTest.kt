@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.orchestrator
 
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.action.AgentAction
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,7 +24,9 @@ class OrchestratorFinalAnswerTest {
     @Test
     fun `成功并行执行后优先采用真实 observation 而非 Planner 盲写答案`() {
         val plannerAnswer = "暂时没有拿到明天天津和长沙的天气预报数据呢"
-        val observation = "[成功] 天津明天晴，12~22℃\n[成功] 长沙明天小雨，15~24℃"
+        // 使用协议实际输出格式：[成功 子agent xxx]；最终回复应剥离内部标签，保留真实内容。
+        val observation = "[成功 子agent mcp_aaa] 天津明天晴，12~22℃\n[成功 子agent mcp_bbb] 长沙明天小雨，15~24℃"
+        val expected = "天津明天晴，12~22℃\n长沙明天小雨，15~24℃"
 
         val result = OrchestratorAgent.selectFinalAnswer(
             plannerAnswer = plannerAnswer,
@@ -32,13 +35,15 @@ class OrchestratorFinalAnswerTest {
             lastObservation = observation
         )
 
-        assertEquals(observation, result)
+        assertEquals(expected, result)
+        // 双重保险：最终回复中不应残留任何内部标签
+        assertEquals(false, ObservationUtils.stripInternalLabels(result) != result)
     }
 
     @Test
     fun `子代理失败时不抢占 Planner 答案`() {
         val plannerAnswer = "抱歉，未能获取到天气数据，请稍后再试。"
-        val observation = "[失败] 天津天气查询失败\n[失败] 长沙天气查询失败"
+        val observation = "[失败 子agent mcp_aaa] 天津天气查询失败\n[失败 子agent mcp_bbb] 长沙天气查询失败"
 
         val result = OrchestratorAgent.selectFinalAnswer(
             plannerAnswer = plannerAnswer,
@@ -67,7 +72,8 @@ class OrchestratorFinalAnswerTest {
     @Test
     fun `占位答案仍回退到 observation`() {
         val plannerAnswer = "根据查询到的天气信息回答用户"
-        val observation = "[成功] 天津明天晴，12~22℃"
+        val observation = "[成功 子agent mcp_aaa] 天津明天晴，12~22℃"
+        val expected = "天津明天晴，12~22℃"
 
         val result = OrchestratorAgent.selectFinalAnswer(
             plannerAnswer = plannerAnswer,
@@ -76,6 +82,6 @@ class OrchestratorFinalAnswerTest {
             lastObservation = observation
         )
 
-        assertEquals(observation, result)
+        assertEquals(expected, result)
     }
 }

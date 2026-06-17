@@ -11,6 +11,7 @@ import android.os.ResultReceiver
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.example.chat.core.error.MediaError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import javax.inject.Inject
@@ -18,11 +19,14 @@ import javax.inject.Singleton
 
 /**
  * Automatic Speech Recognition service interface
+ *
+ * 错误通道统一为 [MediaError]，与 TTS 对齐；上层（MediaManager / ChatViewModel）
+ * 不再做"字符串 → 类型"的猜测分类。
  */
 interface ASRService {
     val isListening: StateFlow<Boolean>
     val transcription: StateFlow<String>
-    val error: StateFlow<String?>
+    val error: StateFlow<MediaError?>
 
     suspend fun startListening(): Result<Unit>
     fun stopListening()
@@ -44,8 +48,8 @@ class AndroidASRService @Inject constructor(
     private val _transcription = MutableStateFlow("")
     override val transcription: StateFlow<String> = _transcription.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    override val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<MediaError?>(null)
+    override val error: StateFlow<MediaError?> = _error.asStateFlow()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var speechRecognizer: SpeechRecognizer? = null
@@ -79,19 +83,21 @@ class AndroidASRService @Inject constructor(
                 }
 
                 override fun onError(error: Int) {
-                    val errorMsg = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "音频录制错误"
-                        SpeechRecognizer.ERROR_CLIENT -> "客户端错误"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "权限不足"
-                        SpeechRecognizer.ERROR_NETWORK -> "网络错误"
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "网络超时"
-                        SpeechRecognizer.ERROR_NO_MATCH -> "未识别到语音内容"
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "识别服务忙碌"
-                        SpeechRecognizer.ERROR_SERVER -> "服务器错误"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "无语音输入"
-                        else -> "未知错误"
+                    _error.value = when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            MediaError.Recording.PermissionDenied()
+                        SpeechRecognizer.ERROR_AUDIO ->
+                            MediaError.Recording.NoMic()
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                        SpeechRecognizer.ERROR_SERVER ->
+                            MediaError.ASR.NetworkFailed()
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            MediaError.ASR.NoSpeech()
+                        else ->
+                            MediaError.Recording.Interrupted(RuntimeException("ASR error code=$error"))
                     }
-                    _error.value = errorMsg
                     _isListening.value = false
                 }
 
@@ -113,7 +119,7 @@ class AndroidASRService @Inject constructor(
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         } else {
-            _error.value = "设备不支持语音识别"
+            _error.value = MediaError.ASR.NoSpeech()
         }
     }
 
@@ -129,7 +135,9 @@ class AndroidASRService @Inject constructor(
             if (speechRecognizer == null) {
                 initSpeechRecognizer()
                 if (speechRecognizer == null) {
-                    return@withContext Result.failure(Exception("语音识别不可用"))
+                    val err = MediaError.ASR.NoSpeech()
+                    _error.value = err
+                    return@withContext Result.failure(err)
                 }
             }
 
@@ -144,10 +152,16 @@ class AndroidASRService @Inject constructor(
             _isListening.value = true
 
             Result.success(Unit)
-        } catch (e: Exception) {
-            _error.value = e.message
+        } catch (e: SecurityException) {
+            val err = MediaError.Recording.PermissionDenied(e)
+            _error.value = err
             _isListening.value = false
-            Result.failure(e)
+            Result.failure(err)
+        } catch (e: Exception) {
+            val err = MediaError.Recording.Interrupted(e)
+            _error.value = err
+            _isListening.value = false
+            Result.failure(err)
         }
     }
 

@@ -10,6 +10,14 @@ interface AgentCallback {
     fun onObservation(stepIndex: Int, observation: String)
     fun onFinish(output: AgentOutput)
 
+    /** Planner 阶段结束回调：tokensUsed 为本次 Planner 增量，累计为 plannerTokens + tokensUsed */
+    fun onPlannerFinish(tokensUsed: Int, cumulativePlannerTokens: Int) {}
+    /**
+     * Executor 单步结束回调：stepIndex 为当前步号，tokensUsed 为本步增量，cumulativeExecutorTokens 为 Executor 累计。
+     * 用于 UI 实时刷新 token 占用比例。
+     */
+    fun onExecutorStepFinish(stepIndex: Int, tokensUsed: Int, cumulativeExecutorTokens: Int) {}
+
     fun onSubAgentStart(stepIndex: Int, task: SubAgentTask) {}
     fun onSubAgentProgress(stepIndex: Int, subStep: Int, thought: String) {}
     fun onSubAgentToolCall(stepIndex: Int, toolName: String, args: String) {}
@@ -19,3 +27,4 @@ interface AgentCallback {
     fun onParallelProgress(stepIndex: Int, agentIndex: Int, subStep: Int, thought: String) {}
     fun onParallelResult(stepIndex: Int, results: List<SubAgentResult>) {}
 }
+

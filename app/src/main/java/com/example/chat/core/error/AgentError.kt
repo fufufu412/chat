@@ -12,6 +12,12 @@ sealed class AgentError(
         class Empty(cause: Throwable? = null) : LLMError(cause), Retryable
         class Timeout(cause: Throwable? = null) : LLMError(cause), Retryable
         class Cancelled(cause: Throwable? = null) : LLMError(cause)
+        /** 上下文长度超限（非 Retryable — 需要裁剪后重试，不是简单重试） */
+        data class ContextLengthExceeded(
+            val modelId: String,
+            val contextWindow: Int,
+            override val cause: Throwable? = null
+        ) : LLMError(cause)
     }
 
     sealed class ToolError(cause: Throwable? = null) : AgentError(cause) {

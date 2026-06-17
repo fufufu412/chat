@@ -51,6 +51,9 @@ class ChatLogger @Inject constructor(
     /**
      * 保存完整的HTTP请求日志
      * 这是主要的日志保存方法，一次性保存所有信息
+     *
+     * @param timestamp 事件发生的绝对时间戳（毫秒），调用时确定，不在协程内部取值
+     * @param callerTag 调用方标签，用于区分并行步骤来源
      */
     fun saveCompleteLog(
         messageId: String,
@@ -66,7 +69,9 @@ class ChatLogger @Inject constructor(
         toolCalls: List<ResponseToolCall>? = null,
         responseSummary: String? = null,
         roundType: String = "INITIAL_CALL",
-        roundIndex: Int = 0
+        roundIndex: Int = 0,
+        timestamp: Long = System.currentTimeMillis(),
+        callerTag: String = ""
     ) {
         Log.d(TAG, "========== saveCompleteLog called ==========")
         Log.d(TAG, "messageId: $messageId")
@@ -103,7 +108,7 @@ class ChatLogger @Inject constructor(
                 val logEntity = MessageLogEntity(
                     id = UUID.randomUUID().toString(),
                     messageId = messageId,
-                    timestamp = System.currentTimeMillis(),
+                    timestamp = timestamp,
                     roundIndex = roundIndex,
                     roundType = roundType,
                     requestUrl = requestUrl,
@@ -123,7 +128,8 @@ class ChatLogger @Inject constructor(
                     processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
                     requestBodyHash = requestBody?.let { computeHash(it) },
-                    responseBodyHash = responseBody?.let { computeHash(it) }
+                    responseBodyHash = responseBody?.let { computeHash(it) },
+                    callerTag = callerTag
                 )
 
                 Log.d(TAG, "准备插入数据库...")
@@ -334,45 +340,6 @@ class ChatLogger @Inject constructor(
     }
 
     /**
-     * 保存多轮对话的日志（带工具调用）
-     * 用于MCP工具调用场景，保存每一轮的交互
-     */
-    fun saveMultiRoundLog(
-        messageId: String,
-        requestUrl: String,
-        requestMethod: String,
-        requestBody: String?,
-        responseStatusCode: Int,
-        responseBody: String?,
-        intentType: Any? = null,
-        modelUsed: String,
-        processingTimeMs: Long,
-        tokensUsed: Int,
-        toolCalls: List<ResponseToolCall>? = null,
-        responseSummary: String? = null,
-        roundType: String = "INITIAL_CALL",
-        roundIndex: Int,
-        previousLogId: String? = null
-    ) {
-        saveCompleteLog(
-            messageId = messageId,
-            requestUrl = requestUrl,
-            requestMethod = requestMethod,
-            requestBody = requestBody,
-            responseStatusCode = responseStatusCode,
-            responseBody = responseBody,
-            intentType = intentType,
-            modelUsed = modelUsed,
-            processingTimeMs = processingTimeMs,
-            tokensUsed = tokensUsed,
-            toolCalls = toolCalls,
-            responseSummary = responseSummary,
-            roundType = roundType,
-            roundIndex = roundIndex
-        )
-    }
-
-    /**
      * 获取指定消息的所有日志
      */
     suspend fun getLogsForMessage(messageId: String): List<MessageLogEntity> {
@@ -440,6 +407,9 @@ class ChatLogger @Inject constructor(
      *
      * 这是一个简化的日志保存方法，专门用于记录底层 LLM 调用的完整请求和响应。
      * 如果提供了 messageId，则关联到该消息；否则使用独立的日志 ID。
+     *
+     * @param timestamp LLM 调用开始时间戳（毫秒），调用时确定，不在协程内部取值
+     * @param roundIndex 该 LLM 调用在同一消息中的轮次序号
      */
     fun saveLLMCallLog(
         messageId: String?,
@@ -453,7 +423,11 @@ class ChatLogger @Inject constructor(
         processingTimeMs: Long,
         tokensUsed: Int,
         success: Boolean,
-        errorMessage: String? = null
+        errorMessage: String? = null,
+        timestamp: Long = System.currentTimeMillis(),
+        roundIndex: Int = 0,
+        spanId: String? = null,
+        parentSpanId: String? = null
     ) {
         scope.launch {
             try {
@@ -461,9 +435,15 @@ class ChatLogger @Inject constructor(
                 val processedRequestBody = processRequestBody(requestBody)
                 val processedResponseBody = processResponseBody(responseBody)
 
+                // 从 responseBody 中提取 tool_calls（LLM 决定调用的工具列表）
+                // 这是 UI 工具调用 tab 的数据源——LLM 决定调用什么工具，参数是什么
+                val toolCallSummary = extractToolCallSummary(processedResponseBody)
+                val toolCallsJson = extractToolCallsJson(processedResponseBody)
+
                 // 如果提供了 messageId，使用它；否则生成独立的日志 ID
-                val finalMessageId = messageId ?: "llm_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
-                val logId = if (messageId != null) {
+                val finalMessageId = messageId ?: "llm_${timestamp}_${UUID.randomUUID().toString().take(8)}"
+                // 当有 spanId 时，使用它作为主键（与 TraceLogConsumer 保持一致）
+                val logId = spanId ?: if (messageId != null) {
                     // 关联到消息的日志，使用唯一 ID
                     UUID.randomUUID().toString()
                 } else {
@@ -471,18 +451,21 @@ class ChatLogger @Inject constructor(
                     finalMessageId
                 }
 
+                // 确定深度：如果 parentSpanId 存在，深度为 1+（简化处理）
+                val depth = if (parentSpanId != null) 1 else 0
+
                 val logEntity = MessageLogEntity(
                     id = logId,
                     messageId = finalMessageId,
-                    timestamp = System.currentTimeMillis(),
-                    roundIndex = 0,
+                    timestamp = timestamp,
+                    roundIndex = roundIndex,
                     roundType = "LLM_CALL",
                     requestUrl = requestUrl,
                     requestMethod = requestMethod,
                     requestBody = processedRequestBody,
                     responseBody = processedResponseBody,
-                    toolCallsJson = null,
-                    toolCallSummary = null,
+                    toolCallsJson = toolCallsJson,
+                    toolCallSummary = toolCallSummary,
                     responseStatusCode = responseStatusCode,
                     responseSummary = if (success) "成功" else "失败: ${errorMessage ?: "未知错误"}",
                     intentType = callerTag,  // 使用 callerTag 作为 intentType
@@ -490,14 +473,97 @@ class ChatLogger @Inject constructor(
                     processingTimeMs = processingTimeMs,
                     tokensUsed = tokensUsed,
                     requestBodyHash = requestBody?.let { computeHash(it) },
-                    responseBodyHash = responseBody?.let { computeHash(it) }
+                    responseBodyHash = responseBody?.let { computeHash(it) },
+                    callerTag = callerTag,
+                    // Span 追踪字段
+                    spanId = spanId ?: "",
+                    parentSpanId = parentSpanId,
+                    spanKind = "LLM_CALL",
+                    depth = depth
                 )
 
                 database.messageLogDao().insertLog(logEntity)
-                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms")
+                Log.d(TAG, "✅ LLM Call Log saved: messageId=$finalMessageId, caller=$callerTag, model=$modelUsed, tokens=$tokensUsed, time=${processingTimeMs}ms, round=$roundIndex, tools=${toolCallSummary ?: "none"}")
             } catch (e: Exception) {
                 Log.e(TAG, "❌ Failed to save LLM call log: ${e.message}", e)
             }
+        }
+    }
+
+    /**
+     * 从 LLM 响应体中提取工具调用摘要
+     *
+     * OpenAI 兼容格式：response.choices[0].message.tool_calls[]，每个元素有 function.name
+     */
+    private fun extractToolCallSummary(responseBody: String?): String? {
+        if (responseBody.isNullOrBlank()) return null
+        return try {
+            val jsonElement = JsonParser.parseString(responseBody)
+            if (!jsonElement.isJsonObject) return null
+            val obj = jsonElement.asJsonObject
+            val choices = obj.getAsJsonArray("choices") ?: return null
+            if (choices.size() == 0) return null
+            val firstChoice = choices[0].asJsonObject
+            val message = firstChoice.getAsJsonObject("message") ?: return null
+            val toolCalls = message.getAsJsonArray("tool_calls") ?: return null
+            if (toolCalls.size() == 0) return null
+            toolCalls.joinToString(", ") { tc ->
+                val function = tc.asJsonObject.getAsJsonObject("function")
+                function?.get("name")?.asString ?: "unknown"
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 从 LLM 响应体中提取完整工具调用 JSON
+     *
+     * 返回结构化的 JSON 数组：[{name, arguments, id}, ...]
+     * 用于 UI 工具调用 tab 展示
+     */
+    private fun extractToolCallsJson(responseBody: String?): String? {
+        if (responseBody.isNullOrBlank()) return null
+        return try {
+            val jsonElement = JsonParser.parseString(responseBody)
+            if (!jsonElement.isJsonObject) return null
+            val obj = jsonElement.asJsonObject
+            val choices = obj.getAsJsonArray("choices") ?: return null
+            if (choices.size() == 0) return null
+            val firstChoice = choices[0].asJsonObject
+            val message = firstChoice.getAsJsonObject("message") ?: return null
+            val toolCalls = message.getAsJsonArray("tool_calls") ?: return null
+            if (toolCalls.size() == 0) return null
+            // 构建符合 ResponseToolCall 数据结构的 JSON：
+            // ResponseToolCall(id, name, arguments: String, result: String?, isSuccess: Boolean)
+            val result = com.google.gson.JsonArray()
+            toolCalls.forEach { tc ->
+                val tcObj = tc.asJsonObject
+                val item = com.google.gson.JsonObject()
+                // id 字段（OpenAI 格式中必有）
+                item.addProperty("id", tcObj.get("id")?.asString ?: "")
+                // name 字段（嵌套在 function.name 中）
+                val function = tcObj.getAsJsonObject("function")
+                item.addProperty("name", function?.get("name")?.asString ?: "unknown")
+                // arguments 字段：OpenAI 格式是 JSON 字符串，保持为字符串供 UI 解析显示
+                val argsRaw = function?.get("arguments")
+                item.addProperty(
+                    "arguments",
+                    when {
+                        argsRaw == null -> "{}"
+                        argsRaw.isJsonPrimitive && argsRaw.asJsonPrimitive.isString -> argsRaw.asString
+                        else -> argsRaw.toString()
+                    }
+                )
+                // result 和 isSuccess 在 LLM 响应中尚无值，由后续工具执行层填充
+                item.add("result", com.google.gson.JsonNull.INSTANCE)
+                item.addProperty("isSuccess", true)
+                result.add(item)
+            }
+            if (result.size() == 0) null else gson.toJson(result)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to extract tool calls JSON: ${e.message}")
+            null
         }
     }
 }

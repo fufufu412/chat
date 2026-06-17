@@ -5,9 +5,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import android.view.View
-import android.widget.Toast
-import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import com.example.chat.infra.service.capture.ScreenCaptureService
+import com.example.chat.ui.common.ToastTop
+import com.example.chat.ui.floating.auth.ScreenCaptureAuthActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,10 +53,10 @@ class ScreenShareManager(
                     onUpdateUI()
                 }
 
-                Toast.makeText(context, "屏幕共享已开启", Toast.LENGTH_SHORT).show()
+                ToastTop.show(context, "屏幕共享已开启")
             } else {
                 Log.w(TAG, "屏幕共享授权失败")
-                Toast.makeText(context, "屏幕共享授权失败", Toast.LENGTH_SHORT).show()
+                ToastTop.show(context, "屏幕共享授权失败")
             }
         }
     }
@@ -72,7 +72,7 @@ class ScreenShareManager(
 
         onUpdateUI()
 
-        Toast.makeText(context, "屏幕共享已关闭", Toast.LENGTH_SHORT).show()
+        ToastTop.show(context, "屏幕共享已关闭")
     }
 
     /**
@@ -80,7 +80,7 @@ class ScreenShareManager(
      */
     fun captureScreen(isScreenSharing: Boolean, scope: kotlinx.coroutines.CoroutineScope) {
         if (!isScreenSharing) {
-            Toast.makeText(context, "请先开启屏幕共享", Toast.LENGTH_SHORT).show()
+            ToastTop.show(context, "请先开启屏幕共享")
             return
         }
 
@@ -111,18 +111,18 @@ class ScreenShareManager(
 
                             withContext(Dispatchers.Main) {
                                 setPendingImage(uri.toString())
-                                Toast.makeText(context, "截图已添加到预览", Toast.LENGTH_SHORT).show()
+                                ToastTop.show(context, "截图已添加到预览")
                             }
                         } catch (e: Exception) {
                             Log.e(TAG, "保存截图失败", e)
                             withContext(Dispatchers.Main) {
-                                Toast.makeText(context, "保存截图失败", Toast.LENGTH_SHORT).show()
+                                ToastTop.show(context, "保存截图失败")
                             }
                         }
                     }
                 } else {
                     Log.e(TAG, "截屏失败")
-                    Toast.makeText(context, "截屏失败", Toast.LENGTH_SHORT).show()
+                    ToastTop.show(context, "截屏失败")
                 }
             }
         }, 100)

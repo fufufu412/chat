@@ -45,10 +45,41 @@ class ErrorPresenterTest {
     }
 
     @Test
-    fun `MediaError TTS NotConfigured has open settings action`() {
+    fun `MediaError TTS NotConfigured has open settings action with TTS route`() {
         val ui = presenter.present(MediaError.TTS.NotConfigured())
         assertEquals(ErrorSeverity.INFO, ui.severity)
-        assertTrue(ui.actions.any { it.kind == UiErrorActionKind.OPEN_SETTINGS })
+        val settingsAction = ui.actions.first { it.kind == UiErrorActionKind.OPEN_SETTINGS }
+        assertEquals(SettingsRoute.DOUBAO_TTS, settingsAction.route)
+    }
+
+    @Test
+    fun `MediaError TTS ServiceUnavailable has retry action`() {
+        val ui = presenter.present(MediaError.TTS.ServiceUnavailable())
+        assertEquals(ErrorSeverity.WARNING, ui.severity)
+        assertTrue(ui.actions.any { it.kind == UiErrorActionKind.RETRY })
+    }
+
+    @Test
+    fun `MediaError TTS Cancelled has dismiss action`() {
+        val ui = presenter.present(MediaError.TTS.Cancelled())
+        assertEquals(ErrorSeverity.INFO, ui.severity)
+        assertTrue(ui.actions.any { it.kind == UiErrorActionKind.DISMISS })
+    }
+
+    @Test
+    fun `MediaError ASR NotConfigured has open settings action with ASR route`() {
+        val ui = presenter.present(MediaError.ASR.NotConfigured())
+        assertEquals(ErrorSeverity.INFO, ui.severity)
+        val settingsAction = ui.actions.first { it.kind == UiErrorActionKind.OPEN_SETTINGS }
+        assertEquals(SettingsRoute.DOUBAO_ASR, settingsAction.route)
+    }
+
+    @Test
+    fun `MediaError Recording PermissionDenied has open settings action with APP_DETAILS route`() {
+        val ui = presenter.present(MediaError.Recording.PermissionDenied())
+        assertEquals(ErrorSeverity.ERROR, ui.severity)
+        val settingsAction = ui.actions.first { it.kind == UiErrorActionKind.OPEN_SETTINGS }
+        assertEquals(SettingsRoute.APP_DETAILS, settingsAction.route)
     }
 
     @Test

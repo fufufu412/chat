@@ -7,6 +7,7 @@ import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
 import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.tool.currentToolSessionId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,7 +50,9 @@ class HumanAssistTool(private val context: Context) {
             }
 
             val result = HumanAssistManager.askUser(
-                sessionId = "current",
+                // 从协程上下文取真实 sessionId（ToolExecutor.execute 入口已安装），
+                // 兜底 "current" 兼容未走 ToolExecutor 的调用路径（如直接反射）
+                sessionId = currentToolSessionId(),
                 reason = AskUserReason.AGENT_ASK,
                 question = question,
                 options = optionList,

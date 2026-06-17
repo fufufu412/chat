@@ -41,6 +41,19 @@
         android:textColor="@color/text_secondary"
         android:textSize="14sp" />
 
+    <!-- "今天内不再询问" 复选框（默认隐藏，由代码按需显示）-->
+    <com.google.android.material.checkbox.MaterialCheckBox
+        android:id="@+id/cbRememberToday"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start"
+        android:layout_marginTop="16dp"
+        android:layout_marginStart="2dp"
+        android:text="今天内不再询问"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <!-- 按钮区域 -->
     <LinearLayout
         android:layout_width="match_parent"

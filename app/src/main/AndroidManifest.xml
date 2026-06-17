@@ -152,6 +152,18 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatActivity" />
 
+        <!-- Chat Session Settings Activity (单会话设置) -->
+        <activity
+            android:name=".ui.chat.ChatSessionSettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
+        <!-- Chat Files Activity (聊天文件) -->
+        <activity
+            android:name=".ui.chat.files.ChatFilesActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
+
         <!-- Role Config Activity -->
         <activity
             android:name=".ui.role.RoleConfigActivity"
@@ -320,6 +332,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Termux Result Receiver (Termux 命令执行结果回调) -->
+        <receiver
+            android:name=".infra.cli.termux.TermuxResultReceiver"
+            android:exported="false" />
+
+        <!-- 已授权工具管理页（绑定当前角色） -->
+        <activity
+            android:name=".ui.chat.AuthorizationManageActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
+
         <!-- Installed Apps Activity -->
         <activity
             android:name=".ui.settings.device.InstalledAppsActivity"
@@ -333,12 +356,6 @@
 
         <activity
             android:name=".ui.settings.TokenUsageActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.settings.SettingsActivity" />
-
-        <!-- Tool Files Activity (工具文件管理) -->
-        <activity
-            android:name=".ui.settings.tools.ToolFilesActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 

@@ -109,9 +109,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         val action = when (type) {
             "spawn_agent" -> {
                 val prompt = kv["prompt"] ?: ""
-                val maxSteps = kv["max_steps"]?.toIntOrNull() ?: 10
                 val skillId = kv["skill_id"]
-                AgentAction.SpawnAgent(prompt, maxSteps, skillId)
+                AgentAction.SpawnAgent(prompt = prompt, skillId = skillId)
             }
             "spawn_parallel" -> {
                 val subSections = MarkdownActionParser.parseSubSections(actionSection)
@@ -122,7 +121,6 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     } else emptyList()
                     AgentAction.SpawnAgent(
                         prompt = sub["prompt"] ?: "",
-                        maxSteps = sub["max_steps"]?.toIntOrNull() ?: 10,
                         skillId = sub["skill_id"],
                         agentId = sub["id"]?.trim(),
                         dependsOn = dependsOn
@@ -221,7 +219,7 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                 if (action != null) return ParsedOutput(thought, action)
             }
 
-            // 兼容扁平格式: {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
+            // 兼容扁平格式: {"action": "spawn_agent", "capability": "local", "prompt": "..."}
             val actionType = try { json.get(actionKey)?.asString } catch (_: Exception) { null }
             if (actionType != null) {
                 val action = parseFlatAction(json, actionType, thought)
@@ -239,9 +237,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
         return when (actionObj.get("type")?.asString) {
             "spawn_agent" -> {
                 val prompt = actionObj.get("prompt")?.asString ?: ""
-                val maxSteps = actionObj.get("max_steps")?.asInt ?: 10
                 val skillId = actionObj.get("skill_id")?.asString
-                AgentAction.SpawnAgent(prompt, maxSteps, skillId)
+                AgentAction.SpawnAgent(prompt = prompt, skillId = skillId)
             }
             "spawn_parallel" -> {
                 val agentsArray = actionObj.getAsJsonArray("agents")
@@ -251,7 +248,6 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     val dependsOn = dependsOnArr?.map { it.asString } ?: emptyList()
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
-                        maxSteps = obj.get("max_steps")?.asInt ?: 10,
                         skillId = obj.get("skill_id")?.asString,
                         agentId = obj.get("id")?.asString,
                         dependsOn = dependsOn
@@ -275,8 +271,8 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
 
     /**
      * 解析扁平格式，兼容两种变体:
-     * - {"action": "spawn_agent", "capability": "local", "prompt": "...", "max_steps": 5}
-     * - {"action": "spawn_agent", "params": {"capability": "local", "prompt": "...", "max_steps": 15}}
+     * - {"action": "spawn_agent", "capability": "local", "prompt": "..."}
+     * - {"action": "spawn_agent", "params": {"capability": "local", "prompt": "..."}}
      */
     private fun parseFlatAction(json: JsonObject, actionType: String, thought: String): AgentAction? {
         // 兼容 params 嵌套: 如果存在 params 对象，将其字段合并到顶层查找
@@ -290,22 +286,11 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
             return null
         }
 
-        fun getInt(key: String, altKey: String? = null, default: Int): Int {
-            json.get(key)?.asInt?.let { return it }
-            params?.get(key)?.asInt?.let { return it }
-            if (altKey != null) {
-                json.get(altKey)?.asInt?.let { return it }
-                params?.get(altKey)?.asInt?.let { return it }
-            }
-            return default
-        }
-
         return when (actionType) {
             "spawn_agent" -> {
                 val prompt = getString("prompt", "Prompt") ?: ""
-                val maxSteps = getInt("max_steps", "MaxSteps", 10)
                 val skillId = getString("skill_id", "SkillId")
-                AgentAction.SpawnAgent(prompt, maxSteps, skillId)
+                AgentAction.SpawnAgent(prompt = prompt, skillId = skillId)
             }
             "spawn_parallel" -> {
                 val agentsArray = json.getAsJsonArray("agents")
@@ -316,7 +301,6 @@ class OrchestratorOutputParser @Inject constructor(private val gson: Gson) {
                     val dependsOn = dependsOnArr?.map { it.asString } ?: emptyList()
                     AgentAction.SpawnAgent(
                         prompt = obj.get("prompt")?.asString ?: "",
-                        maxSteps = obj.get("max_steps")?.asInt ?: 10,
                         skillId = obj.get("skill_id")?.asString,
                         agentId = obj.get("id")?.asString,
                         dependsOn = dependsOn

@@ -1,10 +1,10 @@
 package com.example.chat.ui.splash.initializer
 
 import android.util.Log
-import android.widget.Toast
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.MCPServerConfig
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.common.ToastTop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -164,11 +164,7 @@ class MCPInitializer @Inject constructor(
                 append("，失败: ")
                 append(result.failedNames.joinToString(", "))
             }
-            Toast.makeText(
-                context.applicationContext,
-                message,
-                Toast.LENGTH_LONG
-            ).show()
+            ToastTop.show(context.applicationContext, message, android.widget.Toast.LENGTH_LONG)
         }
     }
 }

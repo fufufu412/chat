@@ -123,7 +123,10 @@ $toolDescriptions
 
 ## 规则
 - 调用合适的工具获取结果
-- 完成后立即调用 finish，answer 包含关键结果"""
+- 完成后立即调用 finish，answer 中直接写出完整结果（关键数据、摘要、结论等），不要创建额外文件来"保存"结果
+- **ask_user 是最后手段**：仅在所有工具都无法获取信息时才允许使用；参数有多个合理选项时自己选择，禁止用 ask_user 解决不确定性
+- 禁止用 ask_user 重复询问用户消息中已隐含的偏好
+- 禁止使用 emoji"""
     }
 
     private fun buildFallbackSystemPrompt(
@@ -153,11 +156,19 @@ $toolDescriptions
 ## 可用操作
 1. execute_tools: 批量调用多个工具
 2. finish: 任务完成，answer 包含关键结果
-3. 直接调用单个工具：仅当需要等待结果再决定时使用
+3. ask_user: **最后手段**（见下方 ask_user 严格规则）
+4. 直接调用单个工具：仅当需要等待结果再决定时使用
+
+## ask_user 严格规则
+- **这是最后手段**：仅在所有可用工具（含 searchApp/launchApp/captureScreen/analyzeImage/getUITree/getCurrentPageInfo 等感知类工具）都无法获取所需信息时才允许调用 ask_user
+- **禁止用 ask_user 解决参数不确定性**：参数有多个合理选项时自己选择最合理的一个继续，禁止把不确定性抛给用户
+- **禁止重复询问**：用户消息中已隐含的偏好、从工具结果中能推断出的信息，禁止再 ask_user 确认
+- **遇到权限弹窗/系统确认框**：先 captureScreen+analyzeImage 或 getUITree 识别弹窗内容，自行决定合理的默认操作，仅在真的无任何工具能继续时才 ask_user
+- 频繁调用 ask_user 会严重破坏用户体验，请严肃评估必要性
 
 ## 规则
 - 尽量在一轮内通过 execute_tools 完成多个操作
-- 任务完成后立即调用 finish
+- 任务完成后立即调用 finish，answer 中直接写出完整结果，不要创建额外文件来"保存"结果
 - 禁止使用 emoji"""
     }
 
@@ -213,7 +224,7 @@ $toolDescriptions
         loadedSkills: List<SkillEntry>,
         task: SubAgentTask
     ): List<ToolDefinition> {
-        val requiredToolNames = loadedSkills.flatMap { it.metadata.allowedTools }.toSet()
+        val requiredToolNames = loadedSkills.flatMap { it.effectiveAllowedTools }.toSet()
         if (requiredToolNames.isEmpty()) return tools
 
         val filtered = tools.filter { it.function.name in requiredToolNames }

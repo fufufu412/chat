@@ -1,7 +1,6 @@
 ﻿package com.example.chat.core.response
 
 import android.util.Log
-import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
@@ -13,13 +12,17 @@ import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.prompt.ChatPromptContext
+import com.example.chat.core.prompt.DepthPromptInjector
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
-import com.example.chat.core.protocol.ToolDefinition
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 import com.example.chat.core.response.strategy.FastFinishStrategy
 import com.example.chat.core.response.strategy.PersonalizerStrategyFactory
-import com.example.chat.infra.cli.core.LocalToolProvider
+import com.example.chat.core.llm.ContextWindowGuard
+import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,25 +33,31 @@ import javax.inject.Singleton
 /**
  * 会话最终响应出口。
  *
- * 对 Agent 的 rawAnswer 进行最终整合：保留工具事实，同时注入角色、人设、说话配置、情感、行为参数和上下文信息。
+ * 对 Agent 的 rawAnswer 进行最终润色：注入角色、人设、说话配置、情感、行为参数和上下文信息。
+ * 润色器仅做文本润色，不执行任何工具调用。
  */
 @Singleton
 class RolePersonalizerResponse @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
     private val llmCaller: LLMCaller,
     private val behaviorExecutionEngine: BehaviorExecutionEngine,
-    private val toolExecutor: ToolExecutor
+    private val depthPromptInjector: DepthPromptInjector,
+    private val promptRuntime: PromptRuntime,
+    private val preferencesStorage: PreferencesStorage
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
-        private const val SHORT_CONTENT_TIMEOUT_MS = 30_000L  // 短内容超时
+        private const val SHORT_CONTENT_TIMEOUT_MS = 60_000L  // 短内容超时
         private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
-        private const val MAX_TOOL_ROUNDS = 3                 // 工具调用最大轮数
-        private const val SUMMARIZER_TOOL_NAME = "createFile" // 注入的 file tool 方法名
     }
 
     private val gson = Gson()
+
+    /** summarize 的返回值：润色后的文本 */
+    data class SummaryResult(
+        val text: String
+    )
 
     data class SummaryContext(
         val rawAnswer: String,
@@ -66,7 +75,7 @@ class RolePersonalizerResponse @Inject constructor(
         val question: String? = null  // 用户的原始问题，用于润色器上下文
     )
 
-    suspend fun summarize(context: SummaryContext): String = withContext(Dispatchers.IO) {
+    suspend fun summarize(context: SummaryContext): SummaryResult {
         val rawAnswer = context.rawAnswer
         // 动态超时：根据内容长度选择超时时间
         val timeoutMs = if (rawAnswer.length >= LONG_CONTENT_THRESHOLD) {
@@ -75,80 +84,45 @@ class RolePersonalizerResponse @Inject constructor(
         } else {
             SHORT_CONTENT_TIMEOUT_MS
         }
-        try {
-            withTimeout(timeoutMs) {
-                val systemPrompt = buildSystemPrompt(context)
-                val messages = buildMessages(systemPrompt, context)
-                Log.d(TAG, "========== Summarize Messages ==========")
-                messages.forEach { msg ->
-                    Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
+        val summarizedText = try {
+            withContext(Dispatchers.IO) {
+                withTimeout(timeoutMs) {
+                    val systemPrompt = buildSystemPrompt(context)
+                    val messages = buildMessages(systemPrompt, context)
+                    Log.d(TAG, "========== Summarize Messages ==========")
+                    messages.forEach { msg ->
+                        Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
+                    }
+                    Log.d(TAG, "======================================")
+
+                    // 润色器仅做文本润色，不注入任何工具
+                    val llmResult = llmCaller.callWithMessages(
+                        messages = messages,
+                        tools = null,
+                        maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
+                        callerTag = "summarizer",
+                        messageId = context.messageId
+                    )
+
+                    if (llmResult == null) {
+                        Log.w(TAG, "Summarizer LLM call failed, using raw answer")
+                        com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
+                    } else {
+                        llmResult.content.trim().ifEmpty {
+                            Log.w(TAG, "Summarize result is empty, using raw answer")
+                            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
+                        }
+                    }
                 }
-                Log.d(TAG, "======================================")
-
-                // 根据策略决定是否注入工具
-                val strategy = PersonalizerStrategyFactory.create(rawAnswer)
-                val tools = if (strategy !is FastFinishStrategy) buildSummarizerTools() else null
-
-                callWithToolLoop(messages, tools, context.messageId, rawAnswer)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
-            rawAnswer
+            // 兜底：润色失败时直接回退到 rawAnswer。rawAnswer 可能来自 OrchestratorAgent 的
+            // max-steps 兜底（reviewer.fallbackOnMaxSteps），仍可能残留 [成功 子agent mcp_xxx] 等
+            // 内部标签——此处再做一次剥离，防止泄漏到用户对话气泡。
+            com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
         }
-    }
-
-    /**
-     * 带工具调用循环的 LLM 调用
-     *
-     * 委托给 LLMCaller.callWithToolLoop() 复用通用工具循环，
-     * 通过 toolExecutor lambda 注入润色器特有的执行逻辑（hint、sessionId 等）。
-     */
-    private suspend fun callWithToolLoop(
-        messages: MutableList<APIMessage>,
-        tools: List<ToolDefinition>?,
-        messageId: String?,
-        fallbackAnswer: String
-    ): String {
-        val loopResult = llmCaller.callWithToolLoop(
-            messages = messages,
-            tools = tools,
-            maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
-            callerTag = "summarizer",
-            maxRounds = MAX_TOOL_ROUNDS,
-            messageId = messageId,
-            toolExecutor = { toolName, arguments ->
-                executeSummarizerTool(toolName, arguments)
-            }
-        )
-        val content = loopResult.content.trim()
-        return content.ifEmpty {
-            Log.w(TAG, "Summarize result is empty, using raw answer")
-            fallbackAnswer
-        }
-    }
-
-    /**
-     * 执行润色器场景下的工具调用
-     *
-     * 复用 ToolExecutor 统一走熔断、风险评估、错误处理。
-     */
-    private suspend fun executeSummarizerTool(toolName: String, arguments: String): String {
-        return try {
-            val args = gson.fromJson(arguments, Map::class.java) as Map<String, Any?>
-            val result = toolExecutor.execute(
-                toolName = toolName,
-                args = args,
-                sessionId = "summarizer"
-            )
-            // 引导 LLM 在收到工具结果后，回复用户时简要说明并附上文件路径
-            val hint = if (toolName == SUMMARIZER_TOOL_NAME) {
-                "\n\n请向用户简要说明内容已保存为文件，并附上返回的文件路径即可，无需复述保存的内容。"
-            } else ""
-            result.text + hint
-        } catch (e: Exception) {
-            Log.w(TAG, "Summarizer tool execution failed: ${e.message}")
-            "工具执行失败：${e.message}"
-        }
+        return SummaryResult(text = summarizedText)
     }
 
     /**
@@ -166,13 +140,60 @@ class RolePersonalizerResponse @Inject constructor(
         messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // 2. 历史对话作为独立的 user/assistant message 对
-        val recentMessages = context.conversationContext?.messages
-            ?.takeIf { it.isNotEmpty() }
-            ?.takeLast(6)
+        val allMessages = context.conversationContext?.messages?.takeIf { it.isNotEmpty() }
+        val recentMessages = if (allMessages != null) {
+            val contextWindow = ModelContextWindowMap.getContextWindow(
+                preferencesStorage.currentModelId ?: "",
+                preferencesStorage.currentProvider
+            )
+            ContextWindowGuard.trimToFit(
+                messages = allMessages,
+                tokenEstimator = { ContextWindowGuard.estimateTextTokens(it.content) },
+                contextWindow = contextWindow,
+                systemPrompt = systemPrompt,
+                maxOutputTokens = LLMCaller.SUMMARIZER_MAX_TOKENS
+            )
+        } else {
+            null
+        }
         if (recentMessages != null) {
             for (msg in recentMessages) {
                 val role = if (msg.sender == Sender.USER) "user" else "assistant"
                 messages.add(APIMessage(role = role, content = msg.content))
+            }
+        }
+
+        // 2.5 深度锚定（Depth Prompt）：当历史对话足够长时，在中间插入性格提醒
+        // 参考 SillyTavern 的 depth=4 设计，防止长对话中角色人设漂移
+        val historyMsgCount = recentMessages?.size ?: 0
+        if (depthPromptInjector.shouldInject(historyMsgCount)) {
+            val personalityConfig = try {
+                context.role.personalityConfigJson?.let { json ->
+                    gson.fromJson(json, RolePersonalityConfig::class.java)
+                }
+            } catch (_: Exception) { null }
+
+            val chatContext = ChatPromptContext(
+                roleName = context.role.name,
+                personalityAnchoring = personalityConfig?.toPersonalityAnchoring() ?: ""
+            )
+
+            val emotionSummary = context.botEmotionState?.let { state ->
+                buildString {
+                    when {
+                        state.angerLevel >= 0.5f -> append("有些生气")
+                        state.sadnessLevel >= 0.5f -> append("有点难过")
+                        state.joyLevel >= 0.5f -> append("心情不错")
+                        state.anxietyLevel >= 0.6f -> append("有些焦虑")
+                        else -> append("情绪平稳")
+                    }
+                }
+            } ?: ""
+
+            val depthContent = depthPromptInjector.renderDepthPrompt(chatContext, emotionSummary)
+            val insertIndex = depthPromptInjector.getInsertIndex(messages.size)
+            if (insertIndex >= 0) {
+                messages.add(insertIndex, APIMessage(role = "system", content = depthContent))
             }
         }
 
@@ -212,6 +233,7 @@ class RolePersonalizerResponse @Inject constructor(
         val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
         return buildString {
             with(strategy) { appendTaskInstructions(context) }
+            appendConversationFocusSection(context)
             appendRoleConfigSection(context)
             appendEmotionalContextSection(context)
             with(strategy) { appendContentToReply(context.rawAnswer) }
@@ -219,6 +241,31 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     // ========== Section Builders ==========
+
+    /**
+     * 对话焦点部分
+     *
+     * 从最近的历史消息中提取最后1-2条对话，显式告诉润色器
+     * "你上一轮说了什么"和"对方回了什么"，确保润色器理解
+     * 用户的回应对象，避免把回应性消息当成独立事件处理。
+     */
+    private fun StringBuilder.appendConversationFocusSection(context: SummaryContext) {
+        val messages = context.conversationContext?.messages
+        if (messages.isNullOrEmpty() || messages.size < 2) return
+
+        // 取最后2条历史消息（Bot的话 + 用户的回应）
+        val lastMessages = messages.takeLast(2)
+        val botMsg = lastMessages.find { it.sender == Sender.BOT }
+        val userMsg = lastMessages.find { it.sender == Sender.USER }
+
+        if (botMsg != null || userMsg != null) {
+            appendLine()
+            appendLine("## 对话焦点")
+            appendLine("你上一轮说的话和对方的回应如下，请理解对方的回应是在接你的话，延续话题：")
+            botMsg?.let { appendLine("- 你说了：${it.content.take(200)}") }
+            userMsg?.let { appendLine("- 对方回你：${it.content.take(200)}") }
+        }
+    }
 
     /**
      * 角色配置部分
@@ -245,48 +292,50 @@ class RolePersonalizerResponse @Inject constructor(
     /**
      * 角色说话配置部分
      *
-     * 共享的风格配置（说话风格、emoji、语气词等）由本方法处理，
-     * 差异化的规则（回复长度、信息完整性）委托给策略。
+     * 设计原则：
+     * - 用叙述代替条款，避免"必须优先遵守"的合同口吻让模型把对话变成执行
+     * - emoji 总开关由 system PHI 控制，此处仅在允许 emoji 时给频率参考
+     * - 差异化的回复长度/信息完整性规则委托给策略
      */
     private fun StringBuilder.appendRoleStyleSection(context: SummaryContext) {
         val role = context.role
         val config = parseRolePersonalityConfig(role)
         val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
 
-        appendLine()
-        appendLine("## 角色说话配置（必须优先遵守）")
-        appendLine("- 说话风格：${describeSpeakingStyle(role.personality.speakingStyle)}")
-
-        config?.let {
-            if (it.toneKeywords.isNotEmpty()) {
-                appendLine("- 常用语气词/口癖：${it.toneKeywords.joinToString("、")}")
-            }
-            // Emoji 使用规则 - useEmoji 作为总开关
-            if (it.useEmoji) {
-                appendLine("- 表情符号：可以使用 emoji，根据情绪状态调整频率")
-                // 输出各情绪状态下的 emoji 频率
-                val emojiInfo = buildList {
-                    if (it.happyStyle.emojiFrequency > 0) add("开心${it.happyStyle.emojiFrequency}%")
-                    if (it.sadStyle.emojiFrequency > 0) add("难过${it.sadStyle.emojiFrequency}%")
-                    if (it.angryStyle.emojiFrequency > 0) add("生气${it.angryStyle.emojiFrequency}%")
-                    if (it.caringStyle.emojiFrequency > 0) add("安慰${it.caringStyle.emojiFrequency}%")
-                }
-                if (emojiInfo.isNotEmpty()) {
-                    appendLine("- 各情绪Emoji频率：${emojiInfo.joinToString("、")}")
-                }
-            } else {
-                appendLine("- 表情符号：禁止使用 emoji 和图标")
-            }
-            if (it.normalStyle.responseStyle.isNotBlank()) {
-                appendLine("- 常态表达方式：${it.normalStyle.responseStyle}")
-            }
-            if (it.normalStyle.toneKeywords.isNotEmpty()) {
-                appendLine("- 常态语气关键词：${it.normalStyle.toneKeywords.joinToString("、")}")
-            }
+        val styleDesc = describeSpeakingStyle(role.personality.speakingStyle)
+        val toneKw = config?.toneKeywords
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+        val normalStyle = config?.normalStyle?.responseStyle
+            ?.takeIf { it.isNotBlank() }
+            ?.trim()
+            ?.trimEnd('。', '，')
+        val normalKw = config?.normalStyle?.toneKeywords
+            ?.takeIf { it.isNotEmpty() }
+            ?.joinToString("、")
+        val emojiHint = config?.takeIf { it.useEmoji }?.let { cfg ->
+            buildList {
+                if (cfg.happyStyle.emojiFrequency > 0) add("开心${cfg.happyStyle.emojiFrequency}%")
+                if (cfg.sadStyle.emojiFrequency > 0) add("难过${cfg.sadStyle.emojiFrequency}%")
+                if (cfg.angryStyle.emojiFrequency > 0) add("生气${cfg.angryStyle.emojiFrequency}%")
+                if (cfg.caringStyle.emojiFrequency > 0) add("安慰${cfg.caringStyle.emojiFrequency}%")
+            }.takeIf { it.isNotEmpty() }?.joinToString("、")
         }
 
-        appendLine("- 若角色说话配置与行为参数冲突，以角色配置的 emoji 开关为准")
-        appendLine("- 不要使用未确认的亲昵称呼，例如’妹妹/弟弟’，除非用户或角色配置明确要求")
+        appendLine()
+        appendLine("## ${role.name} 的说话方式")
+        appendLine(buildString {
+            append(styleDesc.trim().trimEnd('。', '，'))
+            if (toneKw != null) append("；常用语气词如「${toneKw}」")
+            if (normalStyle != null) append("；常态是${normalStyle}")
+            if (normalKw != null) append("（${normalKw}）")
+            append("。")
+            if (emojiHint != null) append("emoji 频率可参考：${emojiHint}。")
+            // 当角色配置禁用 emoji 时，显式约束"不要使用 emoji"
+            // 仅"不提 emoji"不够——大模型不知道不能用，仍会随意添加
+            if (config?.useEmoji == false) append("全程用纯文字，不要使用 emoji。")
+        })
+        appendLine("除非角色配置或对方明确给出，否则不要使用未确认的亲昵称呼（例如妹妹/弟弟）。")
 
         // 委托给策略：回复长度限制 / 信息完整性等差异化规则
         with(strategy) { appendStyleRules(role, config) }
@@ -335,6 +384,7 @@ class RolePersonalizerResponse @Inject constructor(
         val botEmotion = context.botEmotionState ?: return
         val userEmotion = context.userEmotionState
         val botEmotionHistory = context.botEmotionHistory
+        val userEmotionHistory = context.emotionHistory
 
         // 解析角色的 personalityConfigJson
         val personalityConfig = parseRolePersonalityConfig(role)
@@ -348,6 +398,7 @@ class RolePersonalizerResponse @Inject constructor(
             botEmotionState = botEmotion,
             userEmotionState = userEmotion,
             emotionHistory = botEmotionHistory,
+            userEmotionHistory = userEmotionHistory,
             isEmotionRecovered = isEmotionRecovered,
             personalityConfig = personalityConfig
         )
@@ -404,18 +455,6 @@ class RolePersonalizerResponse @Inject constructor(
     }
 
     // ========== Helper Methods ==========
-
-    /**
-     * 构建润色器可用的工具列表
-     *
-     * 复用 LocalToolProvider（KSP 从 FileTool.@ToolMethod 注解自动生成的工具定义），
-     * 不再手写 JSON Schema。这样与 ChatActivity 中能看到的工具保持一致。
-     */
-    private fun buildSummarizerTools(): List<ToolDefinition> {
-        return LocalToolProvider.getToolByName(SUMMARIZER_TOOL_NAME)
-            ?.let { listOf(it) }
-            ?: emptyList()
-    }
 
     /**
      * 解析角色的人格配置

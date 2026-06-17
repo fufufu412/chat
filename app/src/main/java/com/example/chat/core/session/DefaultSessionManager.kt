@@ -1,6 +1,8 @@
 package com.example.chat.core.session
 
 import android.util.Log
+import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.tool.ToolCircuitBreaker
 import com.example.chat.core.memory.ContextManager
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -33,6 +35,7 @@ class DefaultSessionManager @Inject constructor(
     private val roleManager: RoleManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val contextManager: ContextManager,
+    private val toolCircuitBreaker: ToolCircuitBreaker,
     private val gson: Gson
 ) : SessionManager {
 
@@ -113,6 +116,10 @@ class DefaultSessionManager @Inject constructor(
             slidingWindowMemory.forget(sessionId)
             contextManager.clearContext(sessionId)
 
+            // 清除全局单例中该 session 的状态
+            HumanAssistManager.resetSession(sessionId)
+            toolCircuitBreaker.resetSession(sessionId)
+
             // 清除数据库中的消息
             messageDao.deleteMessagesBySession(sessionId)
 
@@ -141,6 +148,8 @@ class DefaultSessionManager @Inject constructor(
                 val fileName = metadata["fileName"]
                 val fileType = metadata["fileType"]
                 val fileSize = metadata["fileSize"]?.toLongOrNull() ?: 0L
+                // 读取撤回状态
+                val isRevoked = metadata["isRevoked"] == "true"
                 // 读取图片 URI 列表（多图支持）
                 val imageUris = try {
                     metadata["imageUris"]?.let { json ->
@@ -173,7 +182,8 @@ class DefaultSessionManager @Inject constructor(
                     filePath = filePath,  // 读取文件路径
                     fileName = fileName,  // 读取文件名
                     fileType = fileType,  // 读取文件类型
-                    fileSize = fileSize   // 读取文件大小
+                    fileSize = fileSize,   // 读取文件大小
+                    isRevoked = isRevoked  // 读取撤回状态
                 )
             }
         }

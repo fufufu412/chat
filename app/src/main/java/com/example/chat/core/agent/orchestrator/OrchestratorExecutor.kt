@@ -17,6 +17,8 @@ import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.toRequestAction
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.model.subagent.PartialOutput
+import com.example.chat.core.agent.model.subagent.SubAgentFailure
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.RequestAction
 import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
@@ -35,6 +37,33 @@ class OrchestratorExecutor @Inject constructor(
     companion object {
         private const val TAG = "OrchestratorExecutor"
         private const val FAILURE_REPLAN_HINT = "子代理执行失败。Reviewer 应判断是否重试、重新规划或向用户解释明确原因。禁止无解释直接结束。"
+
+        /**
+         * 合并多个子代理的 partialOutputs，按 key 去重，reusable=true 的优先保留
+         */
+        internal fun mergePartialOutputs(results: List<com.example.chat.core.agent.model.subagent.SubAgentResult>): List<PartialOutput> {
+            if (results.isEmpty()) return emptyList()
+            // 同一 key 多次出现时，保留 confidence 更高的；reusable 优先
+            val merged = LinkedHashMap<String, PartialOutput>()
+            for (result in results) {
+                for (po in result.partialOutputs) {
+                    val existing = merged[po.key]
+                    if (existing == null || po.confidence > existing.confidence ||
+                        (po.confidence == existing.confidence && po.reusable && !existing.reusable)
+                    ) {
+                        merged[po.key] = po
+                    }
+                }
+            }
+            return merged.values.toList()
+        }
+
+        /**
+         * 从多个子代理结果中提取首个失败描述
+         */
+        internal fun firstFailure(results: List<com.example.chat.core.agent.model.subagent.SubAgentResult>): SubAgentFailure? {
+            return results.firstOrNull { !it.success }?.failure
+        }
     }
 
     data class ExecutionResult(
@@ -43,7 +72,12 @@ class OrchestratorExecutor @Inject constructor(
         val toolCalls: List<ResponseToolCall> = emptyList(),
         val tokensUsed: Int = 0,
         val success: Boolean = false,
-        val executable: Boolean = true
+        val executable: Boolean = true,
+        // ===== v3 新增字段：失败时的可复用信息 =====
+        /** 子代理在失败前已产出的可复用资产（合并自 rawSubAgentResults） */
+        val partialOutputs: List<PartialOutput> = emptyList(),
+        /** 子代理失败的结构化描述（首个失败子代理的 failure） */
+        val failure: SubAgentFailure? = null
     )
 
     /**
@@ -130,6 +164,10 @@ class OrchestratorExecutor @Inject constructor(
                 val toolCalls = gatewayResult.rawSubAgentResults.flatMap { it.toolCalls }
                 val tokensUsed = gatewayResult.rawSubAgentResults.sumOf { it.tokensUsed }
 
+                // 收集 v3 新增字段
+                val mergedOutputs = mergePartialOutputs(gatewayResult.rawSubAgentResults)
+                val detectedFailure = firstFailure(gatewayResult.rawSubAgentResults)
+
                 // 使用 termination 精确判断
                 val hasNeedsMoreSteps = gatewayResult.rawSubAgentResults.any {
                     it.termination == SubAgentTermination.NEEDS_MORE_STEPS
@@ -152,13 +190,15 @@ class OrchestratorExecutor @Inject constructor(
                         it.termination == null // 向后兼容
                     }
 
-                Log.d(TAG, "execute.success responseSuccess=${gatewayResult.response.success} effectiveSuccess=$effectiveSuccess subAgents=${gatewayResult.rawSubAgentResults.size} tokens=$tokensUsed tools=${toolCalls.size}")
+                Log.d(TAG, "execute.success responseSuccess=${gatewayResult.response.success} effectiveSuccess=$effectiveSuccess subAgents=${gatewayResult.rawSubAgentResults.size} tokens=$tokensUsed tools=${toolCalls.size} partialOutputs=${mergedOutputs.size}")
                 ExecutionResult(
                     gatewayResult = gatewayResult,
                     observation = observation,
                     toolCalls = toolCalls,
                     tokensUsed = tokensUsed,
-                    success = effectiveSuccess
+                    success = effectiveSuccess,
+                    partialOutputs = mergedOutputs,
+                    failure = detectedFailure
                 )
             }
             is GatewayResult.ValidationError -> {

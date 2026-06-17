@@ -262,14 +262,15 @@ class PromptTemplateEngine @Inject constructor() {
             val varName = matchResult.groupValues[1]
             val defaultValue = matchResult.groupValues[2]
             val value = context[varName]
-            if (value != null && value.toString().isNotBlank()) value.toString() else defaultValue
+            if (value != null && value.toString().isNotBlank()) TemplateEscaper.escapeIfString(value) else defaultValue
         }
     }
 
     private fun processSimpleVariables(template: String, context: Map<String, Any>): String {
         return VARIABLE_PATTERN.replace(template) { matchResult ->
             val varName = matchResult.groupValues[1]
-            context[varName]?.toString() ?: ""
+            // P0-5: 变量值转义，防止用户可控字符串（{{...}} / system: / tool: / ignore 等）注入模板
+            TemplateEscaper.escapeIfString(context[varName])
         }
     }
 

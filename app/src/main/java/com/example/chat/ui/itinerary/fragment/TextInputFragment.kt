@@ -13,7 +13,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
+import com.example.chat.core.error.ErrorPresenter
 import com.example.chat.infra.asr.ASRService
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.itinerary.ItineraryActivity
 import com.google.android.material.button.MaterialButton
@@ -34,6 +36,9 @@ class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
 
     @Inject
     lateinit var asrService: ASRService
+
+    @Inject
+    lateinit var errorPresenter: ErrorPresenter
 
     private var isRecording = false
     private var recordingStartTime = 0L
@@ -57,7 +62,7 @@ class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
         if (isGranted) {
             startRecording()
         } else {
-            Snackbar.make(requireView(), "需要麦克风权限才能使用语音输入", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(requireView(), "需要麦克风权限才能使用语音输入")
         }
     }
 
@@ -115,7 +120,8 @@ class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
         viewLifecycleOwner.lifecycleScope.launch {
             asrService.error.collect { error ->
                 if (error != null) {
-                    Snackbar.make(view, error, Snackbar.LENGTH_SHORT).show()
+                    // 路由到 ErrorPresenter 得到 userMessage（typed → 友好文案）
+                    ToastTop.show(view, errorPresenter.present(error).userMessage)
                     hideRecordingOverlay()
                 }
             }
@@ -214,7 +220,7 @@ class TextInputFragment : Fragment(R.layout.fragment_itinerary_text_input) {
         asrService.stopListening()
 
         view?.let {
-            Snackbar.make(it, "已取消语音输入", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(it, "已取消语音输入")
         }
     }
 

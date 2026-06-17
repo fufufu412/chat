@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import com.example.chat.core.error.MediaError
 import com.example.chat.infra.asr.ASRService
 import com.example.chat.infra.tts.TTSParams
 import com.example.chat.infra.tts.TTSService
@@ -42,8 +43,8 @@ class DefaultMediaManager @Inject constructor(
     private val _transcription = MutableStateFlow("")
     override val transcription: StateFlow<String> = _transcription.asStateFlow()
 
-    private val _asrError = MutableStateFlow<String?>(null)
-    override val asrError: StateFlow<String?> = _asrError.asStateFlow()
+    private val _asrError = MutableStateFlow<MediaError?>(null)
+    override val asrError: StateFlow<MediaError?> = _asrError.asStateFlow()
 
     private val _recordingDuration = MutableStateFlow(0)
     override val recordingDuration: StateFlow<Int> = _recordingDuration.asStateFlow()
@@ -54,6 +55,9 @@ class DefaultMediaManager @Inject constructor(
 
     private val _ttsEnabled = MutableStateFlow(preferencesStorage.ttsEnabled)
     override val ttsEnabled: StateFlow<Boolean> = _ttsEnabled.asStateFlow()
+
+    private val _ttsError = MutableStateFlow<MediaError?>(null)
+    override val ttsError: StateFlow<MediaError?> = _ttsError.asStateFlow()
 
     // 录音计时器
     private var recordingTimerJob: Job? = null
@@ -77,16 +81,21 @@ class DefaultMediaManager @Inject constructor(
 
         ioScope.launch {
             asrService.error.collect { error ->
-                error?.let {
-                    _asrError.value = it
-                }
+                _asrError.value = error
             }
         }
 
-        // 观察 TTS 状态
+        // 观察 TTS 状态（仅生命周期）
         ioScope.launch {
             ttsService.state.collect { ttsState ->
                 _isSpeaking.value = ttsState is TTSState.Speaking
+            }
+        }
+
+        // 观察 TTS 错误（独立 typed 通道）
+        ioScope.launch {
+            ttsService.error.collect { error ->
+                _ttsError.value = error
             }
         }
     }
@@ -94,9 +103,14 @@ class DefaultMediaManager @Inject constructor(
     override suspend fun startRecording(): Result<Unit> {
         val result = asrService.startListening()
         if (result.isFailure) {
-            val errorMsg = result.exceptionOrNull()?.message ?: "录音启动失败"
-            _asrError.value = errorMsg
-            return Result.failure(Exception(errorMsg))
+            // 优先保留 typed MediaError（让上游能区分"未配置"等可操作错误）
+            val original = result.exceptionOrNull()
+            val typed: MediaError = when (original) {
+                is MediaError -> original
+                else -> MediaError.Recording.Interrupted(original ?: RuntimeException("录音启动失败"))
+            }
+            _asrError.value = typed
+            return Result.failure(typed)
         }
 
         // 开始计时

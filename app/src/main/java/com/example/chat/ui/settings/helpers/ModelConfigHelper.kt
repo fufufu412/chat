@@ -9,7 +9,7 @@ import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
-
+import com.example.chat.ui.common.ToastTop
 /**
  * 模型配置管理 Helper
  * 负责管理所有 LLM 模型的配置弹窗和状态
@@ -422,6 +422,6 @@ class ModelConfigHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        ToastTop.show(activity.findViewById(android.R.id.content), message)
     }
 }

@@ -1,17 +1,19 @@
 package com.example.chat.core.agent.sub.statemachine
 
 import android.util.Log
+import com.example.chat.core.agent.sub.SubAgentExecutionUtils.BudgetExtension
 import com.example.chat.core.error.AgentError
-import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
-import com.example.chat.core.error.ExponentialBackoff
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.subagent.PartialOutput
+import com.example.chat.core.agent.model.subagent.SubAgentFailure
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
+import com.example.chat.core.agent.sub.FailureClassifier
 import com.example.chat.core.agent.sub.SubAgentExecutionUtils
 import com.example.chat.core.agent.sub.SubAgentPromptBuilder
 import com.example.chat.core.agent.sub.SubAgentReviewer
@@ -27,7 +29,10 @@ import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolCallFunction
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
-import com.example.chat.core.agent.sub.protocol.ExecuteToolsTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.ExecuteToolsTool
+import com.example.chat.core.agent.protocol.toolcall.subagent.SubAgentAskUserTool
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -69,15 +74,19 @@ class SubAgentStatefulExecutor(
     private val enableCheckpoint: Boolean = true,
     /** Token 预算百分比警告阈值 */
     private val budgetWarningThreshold: Int = 80,
-    /** 单步 LLM 重试执行器（默认 maxAttempts=1 即失败后不重试，仅包装错误） */
-    private val retryExecutor: RetryExecutor = RetryExecutor(ErrorClassifier(), ExponentialBackoff(maxAttempts = 1))
+    /**
+     * 单步 LLM 重试执行器（Hilt DI 注入）
+     *
+     * P1-网络-1: 通过构造函数注入 Hilt 单例 RetryExecutor，复用全局 ErrorClassifier + RetryPolicy。
+     * 让 TRANSIENT 错误（网络抖动、5xx、超时、RateLimit）自动重试，
+     * 仅 PERMANENT 错误（Auth、ContextLengthExceeded）一次性失败。
+     */
+    private val retryExecutor: RetryExecutor,
+    /** 可观测性追踪器，用于包裹工具执行 span */
+    private val tracer: com.example.chat.core.agent.infra.trace.AgentTracer? = null
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
-        /** 每次扩展的步数 */
-        private const val EXTENSION_STEPS = 3
-        /** 最大扩展次数 */
-        private const val MAX_EXTENSIONS = 2
     }
 
     // 状态机组件
@@ -85,7 +94,9 @@ class SubAgentStatefulExecutor(
     private lateinit var taskId: String  // 生成的任务 ID
     private val checkpointManager = CheckpointManager()
     private val budgetController = BudgetController(
-        tokenBudget = task.contextBudget,
+        tokenBudget = task.resolveContextBudget(),
+        // P1-Token-3: 透传 task 的 timeoutMs，避免 BudgetController 使用默认 60s 而实际应为 180s
+        timeoutMs = task.timeoutMs,
         maxIterations = task.maxSteps
     )
     private var extensionCount = 0
@@ -94,6 +105,14 @@ class SubAgentStatefulExecutor(
     private val history = mutableListOf<DAGIterationRecord>()
     private val reActSteps = mutableListOf<ReActStep>()
     private val allToolCalls = mutableListOf<ResponseToolCall>()
+    /**
+     * 部分产出：成功工具调用的产出快照，失败时仍可复用
+     *
+     * 线程安全：仅在 PLANNING/EXECUTING 单线程中写入，buildFinalResult 时读取
+     */
+    private val partialOutputs = mutableListOf<PartialOutput>()
+    /** 用于同 key 去重计数 */
+    private val outputKeyCounters = mutableMapOf<String, Int>()
     private lateinit var messageHistory: MessageHistoryManager
     private var totalTokens = 0
     private var terminationReason: TerminationReason? = null
@@ -153,7 +172,10 @@ class SubAgentStatefulExecutor(
                 }
 
                 SubAgentState.WAITING_USER -> {
-                    stateMachine.transition(SubAgentEvent.Cancel)
+                    // 安全网：正常流程中 AskUser 在 executeAction 内处理，
+                    // 此处仅处理意外进入 WAITING_USER 的情况
+                    Log.w(TAG, "意外进入 WAITING_USER 状态，尝试等待用户回复")
+                    executeAskUser("需要您的输入", emptyList(), "")
                 }
 
                 else -> break
@@ -173,7 +195,7 @@ class SubAgentStatefulExecutor(
             skillId = task.skillId,
             sessionId = task.sessionId,
             maxIterations = task.maxSteps,
-            maxTokens = task.contextBudget,
+            maxTokens = task.resolveContextBudget(),
             timeoutMs = task.timeoutMs,
             startTime = System.currentTimeMillis(),
             currentState = SubAgentState.CREATED,
@@ -191,14 +213,14 @@ class SubAgentStatefulExecutor(
     }
 
     private fun prepareExecution() {
-        val tools = toolRegistry.getAllToolDefinitions()
+        val tools = toolRegistry.getAllToolDefinitions() + SubAgentAskUserTool(gson).definition()
         val statusContext = toolRegistry.getLocalStatusContext()
 
         val systemPrompt = promptBuilder.buildSystemPrompt(task, tools, statusContext)
 
         // 使用 MessageHistoryManager 管理消息历史（自动压缩）
         messageHistory = MessageHistoryManager(
-            tokenBudget = task.contextBudget,
+            tokenBudget = task.resolveContextBudget(),
             keepRecentRounds = 3
         )
         messageHistory.addMessage(APIMessage(role = "system", content = systemPrompt), autoCompress = false)
@@ -220,7 +242,7 @@ class SubAgentStatefulExecutor(
         iteration: Int,
         callback: AgentCallback?
     ) {
-        val tools = toolRegistry.getAllToolDefinitions()
+        val tools = toolRegistry.getAllToolDefinitions() + SubAgentAskUserTool(gson).definition()
         val toolDefs = promptBuilder.getFilteredTools(task, tools)
 
         stateMachine.transition(SubAgentEvent.LLMCallStart)
@@ -299,6 +321,10 @@ class SubAgentStatefulExecutor(
             is SubAgentAction.ExecuteDAG -> {
                 executeDAGTools(action, iteration, llmResult, parentStepIndex, callback)
             }
+
+            is SubAgentAction.AskUser -> {
+                executeAskUser(action.question, action.options, action.context)
+            }
         }
     }
 
@@ -327,15 +353,42 @@ class SubAgentStatefulExecutor(
         toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), null)
         callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
 
-        val toolResult = toolExecutor.execute(action.tool, action.args, task.sessionId)
+        // 用 tracer.trace 包裹工具执行，发出 TOOL_CALL span
+        val toolResult = if (tracer != null) {
+            tracer.trace("tool:${action.tool}", kind = com.example.chat.core.agent.infra.trace.SpanKind.TOOL_CALL, attributes = mapOf(
+                "toolName" to action.tool,
+                "sessionId" to task.sessionId
+            )) {
+                toolExecutor.execute(action.tool, action.args, task.sessionId)
+            }
+        } else {
+            toolExecutor.execute(action.tool, action.args, task.sessionId)
+        }
         val isError = toolResult?.isError ?: true
         val resultText = toolResult?.text ?: "错误: 工具执行失败"
 
         toolExecutionCallback?.onToolResult(action.tool, resultText, isError, toolResult?.serverId, toolResult?.invokeResult)
+        // 透传系统 extra（LLM 不可见的元数据）
+        if (!toolResult?.extra.isNullOrEmpty()) {
+            toolExecutionCallback?.onToolExtra(action.tool, toolResult!!.extra)
+        }
         allToolCalls.add(ResponseToolCall(
             id = callId, name = action.tool, arguments = gson.toJson(action.args),
             result = resultText, isSuccess = !isError
         ))
+
+        // 登记部分产出：成功且有内容的工具调用结果进入资产清单
+        // - 失败不进资产（避免脏数据污染下轮 replan）
+        // - 空结果（isEmpty=true）不进资产（无信息量）
+        // - confidence 依据 resultText 长度启发式
+        if (!isError && toolResult?.isEmpty != true && resultText.isNotBlank()) {
+            recordPartialOutput(
+                toolName = action.tool,
+                args = action.args,
+                result = toolResult,
+                iteration = iteration
+            )
+        }
 
         // 空结果使用占位符，避免发送无意义内容给 LLM
         val historyText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
@@ -413,6 +466,15 @@ class SubAgentStatefulExecutor(
                     id = UUID.randomUUID().toString(), name = node.tool,
                     arguments = gson.toJson(node.args), result = output.result, isSuccess = !output.isError
                 ))
+                // 登记 DAG 中成功的工具产出
+                if (!output.isError && output.result.isNotBlank() && !output.isEmpty) {
+                    recordDAGPartialOutput(
+                        toolName = node.tool,
+                        args = node.args,
+                        resultText = output.result,
+                        iteration = iteration
+                    )
+                }
             }
         }
 
@@ -467,6 +529,90 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.ReviewComplete(reviewDecision))
     }
 
+    /**
+     * 执行 AskUser：向用户提问并等待回复
+     *
+     * 流程：
+     * 1. 记录 assistant 的 ask_user 工具调用到消息历史
+     * 2. 调用 HumanAssistManager 挂起等待用户回复
+     * 3. 记录用户回复到消息历史
+     * 4. 状态机通过 ReviewComplete.Continue 从 EXECUTING 转回 PLANNING
+     *
+     * 注意：跳过 REVIEWING 阶段（AskUser 不需要审阅），
+     * ReviewComplete.Continue 会从 EXECUTING 直接转到 PLANNING（状态机已支持）。
+     */
+    private suspend fun executeAskUser(
+        question: String,
+        options: List<String>,
+        context: String
+    ) {
+        Log.d(TAG, "AskUser: ${question.take(100)}")
+
+        val callId = "call_${UUID.randomUUID().toString().take(8)}"
+
+        // 记录 assistant 的 ask_user 工具调用
+        messageHistory.addMessage(APIMessage(
+            role = "assistant",
+            content = "",
+            toolCalls = listOf(ToolCall(
+                id = callId,
+                type = "function",
+                function = ToolCallFunction(
+                    name = "ask_user",
+                    arguments = gson.toJson(mapOf(
+                        "question" to question,
+                        "options" to options,
+                        "context" to context
+                    ))
+                )
+            ))
+        ))
+
+        // 调用 HumanAssistManager 挂起等待用户回复
+        val userResponse = HumanAssistManager.askUser(
+            sessionId = task.sessionId,
+            reason = AskUserReason.AGENT_ASK,
+            question = question,
+            options = options,
+            context = context
+        )
+
+        // 记录用户回复（或超时）到消息历史
+        val responseText = userResponse ?: "用户未回复（超时或跳过）"
+        messageHistory.addMessage(APIMessage(
+            role = "tool",
+            content = responseText,
+            toolCallId = callId
+        ))
+
+        // 记录到执行历史
+        val iteration = stateMachine.getContext().iteration
+        history.add(DAGIterationRecord(
+            iteration = iteration,
+            nodes = listOf(ToolCallNode("ask_user", "ask_user", mapOf("question" to question))),
+            results = mapOf("ask_user" to ToolNodeOutput("ask_user", responseText, userResponse == null))
+        ))
+
+        reActSteps.add(ReActStep(
+            index = iteration,
+            thought = "向用户提问: $question",
+            action = AgentAction.AskUser(question, options, context),
+            observation = responseText,
+            durationMs = 0
+        ))
+
+        allToolCalls.add(ResponseToolCall(
+            id = callId, name = "ask_user",
+            arguments = gson.toJson(mapOf("question" to question, "options" to options)),
+            result = responseText, isSuccess = userResponse != null
+        ))
+
+        // 状态机：EXECUTING → PLANNING（通过 ReviewComplete.Continue，跳过 REVIEWING）
+        stateMachine.transition(SubAgentEvent.ReviewComplete(
+            ReviewDecision.Continue(if (userResponse != null) "" else "用户未回复")
+        ))
+    }
+
     private fun checkTerminationConditions(): TerminationReason? {
         val reason = stateMachine.checkShouldTerminate()
 
@@ -475,13 +621,13 @@ class SubAgentStatefulExecutor(
         if (reason != TerminationReason.MAX_ITERATIONS) return reason
 
         // 检查是否还能扩展
-        if (extensionCount >= MAX_EXTENSIONS) return reason
+        if (extensionCount >= BudgetExtension.MAX_EXTENSIONS) return reason
 
         // 检查最近步骤是否有进展
         if (hasRecentProgress()) {
             extensionCount++
-            extendBudget(EXTENSION_STEPS)
-            Log.i(TAG, "预算扩展 #$extensionCount: +$EXTENSION_STEPS 步 (检测到进展)")
+            extendBudget(BudgetExtension.EXTENSION_STEPS)
+            Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 (检测到进展)")
             return null  // 不终止，继续执行
         }
 
@@ -515,7 +661,12 @@ class SubAgentStatefulExecutor(
         val event = when (reason) {
             TerminationReason.MAX_ITERATIONS -> SubAgentEvent.MaxIterationsReached(stateMachine.getContext().iteration)
             TerminationReason.BUDGET_EXHAUSTED -> SubAgentEvent.BudgetExhausted(totalTokens, task.contextBudget)
-            TerminationReason.TIMEOUT -> SubAgentEvent.Timeout(System.currentTimeMillis() - stateMachine.getContext().startTime, 60_000L)
+            TerminationReason.TIMEOUT -> {
+                // 修复历史：之前硬编码 60_000L，导致 Timeout 事件中的 timeoutMs
+                // 与实际 task.timeoutMs 不一致，日志/审计不可信。改用 context 字段。
+                val ctx = stateMachine.getContext()
+                SubAgentEvent.Timeout(System.currentTimeMillis() - ctx.startTime, ctx.timeoutMs)
+            }
             else -> SubAgentEvent.Cancel
         }
         stateMachine.tryTransition(event)
@@ -542,11 +693,27 @@ class SubAgentStatefulExecutor(
         }
     }
 
-    private fun buildFinalResult(startTime: Long): SubAgentResult {
-        val durationMs = System.currentTimeMillis() - startTime
-        val success = terminationReason == TerminationReason.FINISHED
+    private fun buildFinalResult(startTime: Long): SubAgentResult =
+        buildFinalResult(startTime, terminationReason)
 
-        val termination = classifyTermination()
+    /**
+     * 构建最终结果（允许外部指定终止原因）
+     *
+     * 用于 spawner 外层超时兜底：协程被取消时仍可读取本执行器已累积的
+     * history/allToolCalls/reActSteps/totalTokens，把"已发生但未完成"的状态
+     * 完整地交给编排器走续跑路径（NEEDS_MORE_STEPS），而不是丢弃为 tokens=0。
+     */
+    fun snapshotPartialResult(reason: TerminationReason): SubAgentResult =
+        buildFinalResult(System.currentTimeMillis(), reason)
+
+    private fun buildFinalResult(startTime: Long, reason: TerminationReason?): SubAgentResult {
+        // 保留传入原因（用于超时快照），不修改实例字段以免影响后续逻辑
+        val effectiveReason = reason ?: terminationReason
+        val success = effectiveReason == TerminationReason.FINISHED
+
+        val termination = classifyTermination(effectiveReason)
+        val completionRatio = computeCompletionRatio()
+        val failure = if (!success) buildFailureFor(effectiveReason) else null
 
         return SubAgentResult(
             summary = finishAnswer ?: buildPartialSummary(history),
@@ -556,15 +723,172 @@ class SubAgentStatefulExecutor(
             tokensUsed = totalTokens,
             success = success,
             agentIndex = agentIndex,
-            termination = termination
+            termination = termination,
+            // v3：失败时携带部分产出与失败详情
+            partialOutputs = partialOutputs.toList(),
+            failure = failure,
+            completionRatio = completionRatio
         )
+    }
+
+    /**
+     * 计算完成度：reActSteps 中成功 observation 的比例
+     *
+     * 算法：成功 observation 计数 / 总 observation 计数
+     * - 空 steps → 0.0
+     * - 全成功 → 1.0
+     */
+    private fun computeCompletionRatio(): Float {
+        if (reActSteps.isEmpty()) return 0.0f
+        val successCount = reActSteps.count { step ->
+            val obs = step.observation
+            obs != null && obs.isNotBlank() && !com.example.chat.core.agent.infra.ObservationUtils.isErrorObservation(obs)
+        }
+        return successCount.toFloat() / reActSteps.size
+    }
+
+    /**
+     * 构造失败描述：基于最近失败原因分类
+     */
+    private fun buildFailureFor(reason: TerminationReason?): SubAgentFailure {
+        val classifier = FailureClassifier()
+        val lastErrorStep = reActSteps.lastOrNull {
+            com.example.chat.core.agent.infra.ObservationUtils.isErrorObservation(it.observation)
+        }
+        val lastErrorText = lastErrorStep?.observation
+        val recentObs = reActSteps.takeLast(3).mapNotNull { it.observation }
+
+        // 1) 优先从最近错误步骤中尝试匹配工具名（基于 ReActStep.action）
+        val lastToolName = (lastErrorStep?.action as? AgentAction.ToolCall)?.tool
+        return if (lastToolName != null && lastErrorText != null) {
+            classifier.classifyToolFailure(
+                toolName = lastToolName,
+                failedAtIteration = lastErrorStep.index,
+                throwable = null,
+                resultText = lastErrorText
+            )
+        } else {
+            classifier.classifySubAgentStuck(
+                agentIndex = agentIndex,
+                failedAtIteration = stateMachine.getContext().iteration,
+                recentObservations = recentObs
+            )
+        }
+    }
+
+    /**
+     * 登记单工具调用的部分产出
+     */
+    private fun recordPartialOutput(
+        toolName: String,
+        args: Map<String, Any?>,
+        result: com.example.chat.core.agent.tool.ToolExecuteResult,
+        iteration: Int
+    ) {
+        val key = nextOutputKey(toolName)
+        val value = extractOutputValue(result)
+        val confidence = computeConfidence(result.text)
+        partialOutputs.add(
+            PartialOutput(
+                key = key,
+                value = value,
+                source = "step${iteration}_$toolName",
+                toolName = toolName,
+                confidence = confidence,
+                reusable = !isLikelyToBeDirty(result.text, args)
+            )
+        )
+    }
+
+    /**
+     * 登记 DAG 中单个工具调用的部分产出
+     */
+    private fun recordDAGPartialOutput(
+        toolName: String,
+        args: Map<String, Any?>,
+        resultText: String,
+        iteration: Int
+    ) {
+        val key = nextOutputKey(toolName)
+        val confidence = computeConfidence(resultText)
+        partialOutputs.add(
+            PartialOutput(
+                key = key,
+                value = resultText,
+                source = "step${iteration}_$toolName",
+                toolName = toolName,
+                confidence = confidence,
+                reusable = !isLikelyToBeDirty(resultText, args)
+            )
+        )
+    }
+
+    /**
+     * 生成自增的产出键（如 searchWeb / searchWeb_#1 / searchWeb_#2）
+     */
+    private fun nextOutputKey(toolName: String): String {
+        val counter = outputKeyCounters.getOrDefault(toolName, 0)
+        outputKeyCounters[toolName] = counter + 1
+        return PartialOutput.keyFor(toolName, counter)
+    }
+
+    /**
+     * 从工具结果中提取最可能作为「结构化产出」的值
+     *
+     * 优先级：result.text > result.extra 中的非内部字段
+     */
+    private fun extractOutputValue(result: com.example.chat.core.agent.tool.ToolExecuteResult): Any? {
+        val text = result.text
+        if (text.isNotBlank()) return text
+        // extra 中的字段优先（系统结构化数据）
+        return result.extra["message"] ?: result.extra["data"]
+    }
+
+    /**
+     * 启发式：根据 result 文本长度估计 confidence
+     *
+     * - 太短（< 20 字符）→ confidence 较低（可能只是状态码）
+     * - 适中（20~500）→ 高
+     * - 很长（> 2000）→ 略降（可能是 LLM 在那里自言自语）
+     */
+    private fun computeConfidence(resultText: String): Float = when {
+        resultText.length < 20 -> 0.5f
+        resultText.length <= 2000 -> 0.9f
+        else -> 0.8f
+    }
+
+    /**
+     * 启发式：结果是否可能为「脏数据」
+     *
+     * 保守起见仅在明确可疑时返回 true：
+     * - 含错误前缀但 isError=false（异常路径）
+     * - 含 STUCK 关键词
+     * - 含"部分失败"等可疑文案
+     */
+    private fun isLikelyToBeDirty(resultText: String, @Suppress("UNUSED_PARAMETER") args: Map<String, Any?>): Boolean {
+        val lower = resultText.lowercase()
+        return lower.startsWith("错误") ||
+            lower.contains("stuck") ||
+            lower.contains("部分失败") ||
+            lower.contains("invalid")
     }
 
     /**
      * 分类终止类型
      */
-    private fun classifyTermination(): SubAgentTermination {
-        return when (terminationReason) {
+    private fun classifyTermination(): SubAgentTermination =
+        classifyTermination(terminationReason)
+
+    /**
+     * 分类终止类型（允许外部指定原因）
+     *
+     * 修复：TIMEOUT 不再一律 STUCK。如果最近 PROGRESS_WINDOW 步内有成功工具调用，
+     * 说明子 agent 仍在推进中，外层超时只是"还没跑完"，应归为 NEEDS_MORE_STEPS
+     * 让编排器走续跑路径（ContinuationManager 缓存 steps，下一轮注入 prompt）。
+     * 真正卡死（无进展）才归为 STUCK。
+     */
+    private fun classifyTermination(reason: TerminationReason?): SubAgentTermination {
+        return when (reason) {
             TerminationReason.FINISHED -> SubAgentTermination.SUCCEEDED
             TerminationReason.MAX_ITERATIONS -> {
                 // 步数耗尽 + 已达最大扩展 → 判断是 NEEDS_MORE 还是 STUCK
@@ -575,7 +899,10 @@ class SubAgentStatefulExecutor(
                 if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
                 else SubAgentTermination.STUCK
             }
-            TerminationReason.TIMEOUT -> SubAgentTermination.STUCK
+            TerminationReason.TIMEOUT -> {
+                if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
+                else SubAgentTermination.STUCK
+            }
             TerminationReason.ERROR, TerminationReason.CANCELLED -> SubAgentTermination.FAILED
             TerminationReason.ESCALATED -> SubAgentTermination.NEEDS_MORE_STEPS
             null -> {
@@ -628,6 +955,15 @@ class SubAgentStatefulExecutor(
                 SubAgentAction.Finish(args["answer"] as? String ?: "任务完成")
             } catch (e: Exception) {
                 SubAgentAction.Finish(textContent ?: "任务完成")
+            }
+        }
+
+        if (funcName == "ask_user") {
+            return try {
+                SubAgentAskUserTool(gson).decode(first.function.arguments)
+            } catch (e: Exception) {
+                Log.w(TAG, "ask_user 解析失败: ${e.message}")
+                SubAgentAction.AskUser(question = textContent ?: "需要您的输入")
             }
         }
 

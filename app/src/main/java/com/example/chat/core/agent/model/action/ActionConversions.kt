@@ -14,8 +14,7 @@ import com.example.chat.core.agent.protocol.RequestAction
 fun AgentAction.toRequestAction(): RequestAction? = when (this) {
     is AgentAction.SpawnAgent -> RequestAction.SpawnAgent(
         skillId = skillId ?: "",
-        prompt = prompt,
-        maxSteps = maxSteps
+        prompt = prompt
     )
     is AgentAction.SpawnParallel -> RequestAction.SpawnParallel(
         agents = agents.map { agent ->
@@ -23,7 +22,6 @@ fun AgentAction.toRequestAction(): RequestAction? = when (this) {
                 id = agent.agentId,
                 skillId = agent.skillId ?: "",
                 prompt = agent.prompt,
-                maxSteps = agent.maxSteps,
                 dependsOn = agent.dependsOn
             )
         }
@@ -41,14 +39,12 @@ fun AgentAction.toRequestAction(): RequestAction? = when (this) {
 fun RequestAction.toAgentAction(): AgentAction = when (this) {
     is RequestAction.SpawnAgent -> AgentAction.SpawnAgent(
         prompt = prompt,
-        maxSteps = maxSteps,
         skillId = skillId
     )
     is RequestAction.SpawnParallel -> AgentAction.SpawnParallel(
         agents = agents.map { spec ->
             AgentAction.SpawnAgent(
                 prompt = spec.prompt,
-                maxSteps = spec.maxSteps,
                 skillId = spec.skillId,
                 agentId = spec.id,
                 dependsOn = spec.dependsOn

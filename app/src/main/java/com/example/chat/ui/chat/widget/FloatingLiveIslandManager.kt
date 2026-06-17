@@ -38,11 +38,26 @@ class FloatingLiveIslandManager @Inject constructor(
         private const val MAX_QUEUE_SIZE = 6
     }
 
+    /**
+     * 灵动岛状态变化监听器
+     *
+     * 前台时通过此接口将状态同步到内嵌视图（typing 视频右侧）
+     */
+    interface OnIslandStateListener {
+        fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>)
+    }
+
     private var windowManager: WindowManager? = null
     private var liveIslandView: LiveIslandView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentState: LiveIslandView.State = LiveIslandView.State.Hidden
+
+    // === 内嵌模式 ===
+    private var isEmbeddedMode = false
+    private val listeners = mutableListOf<OnIslandStateListener>()
+    /** 模态层计数：>0 时强制内嵌模式，避免弹窗/对话框遮挡时悬浮窗闪现 */
+    private var modalCount = 0
 
     // === 状态队列 ===
     private val stateQueue = mutableListOf<QueuedState>()
@@ -159,7 +174,103 @@ class FloatingLiveIslandManager @Inject constructor(
         liveIslandView?.setState(state)
     }
 
-    fun getState(): LiveIslandView.State = currentState
+    /**
+     * 设置内嵌模式
+     *
+     * 前台时 (embedded=true)：隐藏悬浮窗，状态仅通过 listener 通知
+     * 后台时 (embedded=false)：显示悬浮窗，恢复现有行为
+     *
+     * 模态层（弹窗/对话框）显示时，setEmbeddedMode(false) 不会真正切换为悬浮窗模式，
+     * 避免悬浮窗在弹窗上闪现。
+     */
+    fun setEmbeddedMode(embedded: Boolean) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { setEmbeddedMode(embedded) }
+            return
+        }
+        isEmbeddedMode = embedded
+        applyEmbeddedMode()
+        Log.d(TAG, "内嵌模式切换: embedded=$embedded modalCount=$modalCount")
+    }
+
+    /**
+     * 通知模态层显示/关闭
+     *
+     * 弹窗/对话框/BottomSheet 显示时调用 incModalCount()，
+     * 关闭时调用 decModalCount()。
+     * 当 modalCount > 0 时强制保持内嵌模式，
+     * 避免弹窗遮挡时悬浮窗在弹窗上闪现。
+     */
+    fun incModalCount() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { incModalCount() }
+            return
+        }
+        modalCount++
+        applyEmbeddedMode()
+    }
+
+    fun decModalCount() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { decModalCount() }
+            return
+        }
+        modalCount = (modalCount - 1).coerceAtLeast(0)
+        applyEmbeddedMode()
+    }
+
+    /** 有效内嵌模式：内嵌开启 或 有模态层时，悬浮窗都应隐藏 */
+    private fun isEffectiveEmbedded(): Boolean = isEmbeddedMode || modalCount > 0
+
+    /**
+     * 根据 isEmbeddedMode 和 modalCount 实际应用模式
+     */
+    private fun applyEmbeddedMode() {
+        val effective = isEffectiveEmbedded()
+        if (effective) {
+            // 强制内嵌：隐藏悬浮窗
+            liveIslandView?.visibility = View.INVISIBLE
+            taskStackContainer?.visibility = View.INVISIBLE
+            notifyListeners()
+        } else {
+            // 后台悬浮窗模式
+            val tasks = taskStateManager.getDisplayTasks()
+            if (tasks.isEmpty()) {
+                liveIslandView?.visibility = View.INVISIBLE
+                taskStackContainer?.visibility = View.INVISIBLE
+            } else {
+                liveIslandView?.visibility = View.VISIBLE
+                taskStackContainer?.visibility = View.VISIBLE
+            }
+            updateTaskContainer()
+        }
+    }
+
+    fun addListener(listener: OnIslandStateListener) {
+        if (!listeners.contains(listener)) {
+            listeners.add(listener)
+        }
+    }
+
+    fun removeListener(listener: OnIslandStateListener) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyListeners() {
+        val tasks = taskStateManager.getDisplayTasks()
+        listeners.forEach { listener ->
+            listener.onIslandStateChanged(tasks)
+        }
+    }
+
+    fun isEmbeddedMode(): Boolean = isEmbeddedMode
+
+    /**
+     * 获取当前展示的任务列表（供外部查询使用）
+     */
+    fun getCurrentTasks(): List<TaskStateManager.TaskState> {
+        return taskStateManager.getDisplayTasks()
+    }
 
     // === 新架构：多任务堆叠显示 ===
 
@@ -255,9 +366,14 @@ class FloatingLiveIslandManager @Inject constructor(
                 val taskId = TaskStateManager.TaskId(sessionId, agentId)
                 val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
                     ?: findTask(taskId)?.skillId
-                val preview = data.optString("prompt_preview").takeIf { it.isNotEmpty() }
-                    ?: findTask(taskId)?.promptPreview
-                    ?: ToolDisplayInfo.getTitle(toolName, arguments)
+                // 规划完成时标题改为"规划完成"，其他场景保持原逻辑
+                val preview = when {
+                    toolName == "planning" && isResult -> "规划完成"
+                    data.optString("prompt_preview").takeIf { it.isNotEmpty() } != null ->
+                        data.optString("prompt_preview")
+                    findTask(taskId)?.promptPreview != null -> findTask(taskId)!!.promptPreview
+                    else -> ToolDisplayInfo.getTitle(toolName, arguments)
+                }
                 val state = when {
                     isResult && isError -> TaskStateManager.TaskState.Error(
                         taskId, skillId, preview, data.optString("summary", "执行失败")
@@ -348,6 +464,14 @@ class FloatingLiveIslandManager @Inject constructor(
 
     private fun updateTaskContainer() {
         val tasks = taskStateManager.getDisplayTasks()
+
+        // 前台内嵌模式（含模态层遮挡）：不操作悬浮窗，仅通知 listener
+        if (isEffectiveEmbedded()) {
+            notifyListeners()
+            return
+        }
+
+        // 后台悬浮窗模式：正常管理悬浮窗
         if (tasks.isEmpty()) {
             removeTaskContainer()
         } else {
@@ -372,7 +496,8 @@ class FloatingLiveIslandManager @Inject constructor(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -422,7 +547,8 @@ class FloatingLiveIslandManager @Inject constructor(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL

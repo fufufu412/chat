@@ -7,7 +7,6 @@ import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
@@ -24,6 +23,10 @@ class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
     private val onDoubleClick: ((String) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+    }
 
     companion object {
         private const val DEFAULT_TTL_MS = 30 * 60 * 1000L  // 默认 TTL 30 分钟
@@ -139,9 +142,7 @@ class MCPAppMessageViewHolder(
         if (botAvatarPath != null) {
             val avatarFile = File(botAvatarPath)
             if (avatarFile.exists()) {
-                binding.imageAvatar.load(avatarFile) {
-                    transformations(CircleCropTransformation())
-                }
+                binding.imageAvatar.load(avatarFile) {}
             }
         }
 

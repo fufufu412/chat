@@ -147,7 +147,6 @@ $rawText
             temperature = 0.3f,  // 低温度保证JSON格式稳定
             maxTokens = 2000,
             tools = null,
-            contextWindow = 10,
             apiKey = modelConfig.apiKey,
             url = url
         )

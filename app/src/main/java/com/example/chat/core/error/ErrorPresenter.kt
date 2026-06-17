@@ -111,19 +111,55 @@ class ErrorPresenter @Inject constructor() {
                 code = "MEDIA.TTS.NOT_CONFIGURED",
                 severity = ErrorSeverity.INFO,
                 userMessage = "还没配置 TTS 服务",
-                actions = listOf(UiErrorAction(UiErrorActionKind.OPEN_SETTINGS, "去设置"))
+                actions = listOf(
+                    UiErrorAction(
+                        kind = UiErrorActionKind.OPEN_SETTINGS,
+                        label = "去设置",
+                        route = SettingsRoute.DOUBAO_TTS
+                    )
+                )
+            )
+            is MediaError.TTS.ServiceUnavailable -> UiError(
+                code = "MEDIA.TTS.SERVICE_UNAVAILABLE",
+                severity = ErrorSeverity.WARNING,
+                userMessage = "TTS 服务暂时不可用",
+                actions = listOf(UiErrorAction(UiErrorActionKind.RETRY, "重试", payload))
+            )
+            is MediaError.TTS.Cancelled -> UiError(
+                code = "MEDIA.TTS.CANCELLED",
+                severity = ErrorSeverity.INFO,
+                userMessage = "已停止播放",
+                actions = listOf(UiErrorAction(UiErrorActionKind.DISMISS, "知道了"))
             )
             is MediaError.Recording.PermissionDenied -> UiError(
                 code = "MEDIA.RECORDING.PERMISSION_DENIED",
                 severity = ErrorSeverity.ERROR,
                 userMessage = "需要麦克风权限才能录音",
-                actions = listOf(UiErrorAction(UiErrorActionKind.OPEN_SETTINGS, "去设置"))
+                actions = listOf(
+                    UiErrorAction(
+                        kind = UiErrorActionKind.OPEN_SETTINGS,
+                        label = "去设置",
+                        route = SettingsRoute.APP_DETAILS
+                    )
+                )
             )
             is MediaError.ASR.NetworkFailed -> UiError(
                 code = "MEDIA.ASR.NETWORK_FAILED",
                 severity = ErrorSeverity.WARNING,
                 userMessage = "语音识别需要联网",
                 actions = listOf(UiErrorAction(UiErrorActionKind.RETRY, "重试", payload))
+            )
+            is MediaError.ASR.NotConfigured -> UiError(
+                code = "MEDIA.ASR.NOT_CONFIGURED",
+                severity = ErrorSeverity.INFO,
+                userMessage = "还没配置语音识别（豆包）服务",
+                actions = listOf(
+                    UiErrorAction(
+                        kind = UiErrorActionKind.OPEN_SETTINGS,
+                        label = "去设置",
+                        route = SettingsRoute.DOUBAO_ASR
+                    )
+                )
             )
             is AgentError.Unknown -> UiError(
                 code = "UNKNOWN",

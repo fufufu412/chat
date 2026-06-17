@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.example.chat.infra.cli.anno.DANGEROUS_METHODS
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.cli.core.registry.LocalToolRegistry
+import com.example.chat.infra.cli.security.AuthOutcome
+import com.example.chat.infra.cli.security.AuthorizationGrantStore
 import com.example.chat.infra.cli.security.SecurityValidator
 import com.example.chat.infra.cli.tools.DeviceTool
 import com.example.chat.infra.cli.tools.SystemTool
@@ -15,17 +18,19 @@ import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
 import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.storage.PreferencesStorage
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
  * Android工具中心
  * 提供统一的工具访问入口
- * 支持危险操作的授权确认
+ * 支持危险操作的授权确认 + 长期授权缓存
  */
 class LocalToolCenter private constructor(
     private val context: Context,
-    private val llmProviderFactory: LLMProviderFactory
+    private val llmProviderFactory: LLMProviderFactory,
+    private val preferencesStorage: PreferencesStorage,
 ) {
 
     private val registry = LocalToolRegistry.getInstance(context, llmProviderFactory)
@@ -49,18 +54,26 @@ class LocalToolCenter private constructor(
          * 请求授权
          * @param operation 操作类型
          * @param targetPackage 目标包名（可选）
-         * @param onResult 授权结果回调，true = 授权，false = 拒绝
+         * @param onResult 授权结果回调，含"今天内不再询问"标记
          */
-        fun onAuthorize(operation: DangerousOperation, targetPackage: String?, onResult: (Boolean) -> Unit)
+        fun onAuthorize(operation: DangerousOperation, targetPackage: String?, onResult: (AuthOutcome) -> Unit)
     }
 
     companion object {
         @Volatile
         private var INSTANCE: LocalToolCenter? = null
 
-        fun getInstance(context: Context, llmProviderFactory: LLMProviderFactory): LocalToolCenter {
+        fun getInstance(
+            context: Context,
+            llmProviderFactory: LLMProviderFactory,
+            preferencesStorage: PreferencesStorage,
+        ): LocalToolCenter {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: LocalToolCenter(context.applicationContext, llmProviderFactory).also { INSTANCE = it }
+                INSTANCE ?: LocalToolCenter(
+                    context.applicationContext,
+                    llmProviderFactory,
+                    preferencesStorage,
+                ).also { INSTANCE = it }
             }
         }
     }
@@ -187,8 +200,9 @@ class LocalToolCenter private constructor(
     /**
      * 简化调用，无需指定工具类名
      * @param skipDangerousCheck 是否跳过危险操作检查（用于已授权的情况）
+     * @param roleId 当前角色 ID，用于按角色隔离授权缓存；null = 无角色场景（浮窗/定时任务等）
      */
-    fun callByMethodName(methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false): ToolResult {
+    fun callByMethodName(methodName: String, args: Map<String, Any?> = emptyMap(), skipDangerousCheck: Boolean = false, roleId: String? = null): ToolResult {
         val toolClass = inferToolClass(methodName)
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
@@ -206,9 +220,15 @@ class LocalToolCenter private constructor(
      * 挂起调用工具方法，如果遇到危险操作会请求授权
      * @param methodName 方法名
      * @param args 参数Map
+     * @param roleId 当前角色 ID；授权缓存按角色隔离
      * @return ToolResult
      */
-    suspend fun callByMethodNameSuspend(methodName: String, args: Map<String, Any?> = emptyMap()): ToolResult {
+    suspend fun callByMethodNameSuspend(methodName: String, args: Map<String, Any?> = emptyMap(), roleId: String? = null): ToolResult {
+        // 总开关检查下沉到中心层，UI 端不再重复
+        if (!preferencesStorage.localToolEnabled) {
+            return ToolResult.Error("本地工具功能未开启，请在设置中开启", methodName)
+        }
+
         val toolClass = inferToolClass(methodName)
             ?: return ToolResult.Error("Cannot infer tool class for method: $methodName", methodName)
 
@@ -219,33 +239,45 @@ class LocalToolCenter private constructor(
             return ToolResult.Error(validation.errorMessage ?: "安全验证失败", methodName)
         }
 
-        return callWithAuthorization(toolClass, methodName, args)
+        return callWithAuthorization(toolClass, methodName, args, roleId)
     }
 
     /**
-     * 带授权的调用（支持 suspend 函数）
+     * 带授权的调用（支持 suspend 函数）。
+     *
+     * 流程：
+     * 1. 拿 PendingAuthorization 时，先检查 AuthorizationGrantStore 是否有当天有效授权（按 roleId 隔离）
+     * 2. 有则直接跳过危险检查执行
+     * 3. 没有则弹窗，弹窗结果若勾选"今天内不再询问"则写入 store
      */
-    private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>): ToolResult {
-        // 使用 suspend 版本的调用
+    private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>, roleId: String?): ToolResult {
+        // 先做一次预检以命中"今天内不再询问"缓存
+        val op = DANGEROUS_METHODS[methodName]
+        val targetPackage = args["packageName"] as? String
+        if (op != null && AuthorizationGrantStore.isGranted(roleId, op, targetPackage)) {
+            return invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
+        }
+
         val result = invoker.invokeSuspend(toolClass, methodName, args)
 
-        // 如果需要授权，使用回调请求授权
         if (result is ToolResult.PendingAuthorization) {
-            val authorized = suspendCancellableCoroutine { continuation ->
-                authorizationCallback?.onAuthorize(result.operation, result.targetPackage) { granted ->
-                    continuation.resume(granted)
+            val outcome = suspendCancellableCoroutine { continuation ->
+                authorizationCallback?.onAuthorize(result.operation, result.targetPackage) { o ->
+                    continuation.resume(o)
                 } ?: run {
                     // 没有设置回调，默认拒绝
-                    continuation.resume(false)
+                    continuation.resume(AuthOutcome(granted = false))
                 }
             }
 
-            if (authorized) {
-                // 授权通过，执行方法（使用 suspend 版本）
-                return invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
+            if (outcome.granted && outcome.rememberToday) {
+                AuthorizationGrantStore.grant(roleId, result.operation, result.targetPackage)
+            }
+
+            return if (outcome.granted) {
+                invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
             } else {
-                // 授权拒绝
-                return ToolResult.Error("Authorization denied by user", methodName)
+                ToolResult.Error("Authorization denied by user", methodName)
             }
         }
 

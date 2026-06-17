@@ -64,4 +64,45 @@ object DotPathResolver {
             else -> value.toString()
         }
     }
+
+    /**
+     * P1-数据-4: 统一 NodeOutput 路径解析逻辑
+     *
+     * 合并 ContinuationManager / DAGExecutor / DataflowDAGExecutor / ToolDAGExecutor
+     * 中的重复 resolvePath 方法。
+     *
+     * @param path 路径表达式：
+     *   - 空或 "result" → summary
+     *   - "output" → 完整 output JSON（空则 fallback 到 summary）
+     *   - "output.xxx" → DotPathResolver 从 output 中取值（空则 fallback）
+     *   - "metadata.xxx" → DotPathResolver 从 metadata 中取值
+     *   - 其他 → fallback
+     * @param nodeOutput 节点输出
+     * @param gson JSON 序列化器
+     * @param fallback 解析失败时的降级值（默认 nodeOutput.summary）
+     */
+    fun resolveNodeOutputPath(
+        path: String,
+        nodeOutput: NodeOutput,
+        gson: Gson,
+        fallback: String = nodeOutput.summary
+    ): String {
+        return when {
+            path.isEmpty() || path == "result" -> fallback
+            path == "output" -> {
+                if (nodeOutput.output.isEmpty()) fallback
+                else gson.toJson(nodeOutput.output)
+            }
+            path.startsWith("output.") -> {
+                val subPath = path.removePrefix("output.")
+                val value = resolveAsString(subPath, nodeOutput.output, gson)
+                value.ifEmpty { fallback }
+            }
+            path.startsWith("metadata.") -> {
+                val subPath = path.removePrefix("metadata.")
+                resolveAsString(subPath, nodeOutput.metadata, gson)
+            }
+            else -> fallback
+        }
+    }
 }

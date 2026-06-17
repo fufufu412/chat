@@ -212,6 +212,11 @@ sealed class SubAgentEvent {
         val elapsedMs: Long,
         val timeoutMs: Long
     ) : SubAgentEvent()
+
+    /** 用户回复（WAITING_USER → PLANNING） */
+    data class UserResponse(
+        val response: String
+    ) : SubAgentEvent()
 }
 
 /**

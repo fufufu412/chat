@@ -21,7 +21,9 @@ data class LLMCallRequest(
     /** 请求方法 */
     val requestMethod: String = "POST",
     /** 消息 ID，用于关联日志到具体消息 */
-    val messageId: String? = null
+    val messageId: String? = null,
+    /** 日志轮次序号，用于同一消息内多次 LLM 调用的排序 */
+    val logRoundIndex: Int = 0
 )
 
 /**

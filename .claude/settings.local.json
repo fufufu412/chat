@@ -40,10 +40,38 @@
       "Bash(./gradlew :app:dependencies --configuration releaseRuntimeClasspath)",
       "mcp__plugin_everything-claude-code_github__search_code",
       "mcp__plugin_everything-claude-code_exa__web_search_exa",
-      "mcp__plugin_everything-claude-code_exa__web_fetch_exa"
+      "mcp__plugin_everything-claude-code_exa__web_fetch_exa",
+      "mcp__fetch__fetch",
+      "Bash(curl -s \"https://api.github.com/repos/farion1231/cc-switch/git/trees/main?recursive=1\")",
+      "Bash(python -c ' *)",
+      "Bash(git add *)",
+      "mcp__sequential-thinking__sequentialthinking",
+      "Bash(./gradlew compileDebugKotlin --no-daemon)",
+      "Bash(git checkout *)",
+      "Bash(git commit *)",
+      "Bash(git restore *)",
+      "Bash(./gradlew --stop)",
+      "Bash(find /c/Users -path \"*.gradle/caches/*\" -name \"markwon-core-4.6.2*\" 2>/dev/null | head -3)",
+      "Read(//c/Users/**)",
+      "Bash(find /d/ -maxdepth 5 -name \"markwon-core-4.6.2.jar\" 2>/dev/null | head -5)",
+      "Read(//d//**)",
+      "Bash(git stash *)",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_phi_template.json'\\)\\); print\\('phi: OK'\\)\")",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_style_guidance_template.json'\\)\\); print\\('style: OK'\\)\")",
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/analysis/emotion_analysis_template.json'\\)\\); print\\('emotion: OK'\\)\")",
+      "Bash(xargs javap -p)",
+      "mcp__MiniMax__understand_image",
+      "Bash(git config *)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"com.google.android.material\" app/build.gradle.kts gradle/libs.versions.toml)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"LocalToolCenter.getInstance\" --include=\"*.kt\")",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -n \"private val context\\\\|preferencesStorage\\\\|@Inject\\\\|class ToolExecutor\" app/src/main/java/com/example/chat/core/agent/tool/ToolExecutor.kt)",
+      "Bash(git -C \"D:/APP/chat\" -c safe.directory=D:/APP/chat grep -rn \"executeLocal\\\\|toolExecutor.executeLocal\" --include=\"*.kt\")",
+      "Bash(cat)",
+      "Read(//tmp/**)"
     ]
   },
   "enabledMcpjsonServers": [
-    "git","codegraph"
+    "git",
+    "codegraph"
   ]
 }

@@ -16,9 +16,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 授权请求结果回调
+ * 授权请求结果回调（运行时权限路径用）
  */
 typealias AuthorizationCallback = (granted: Boolean) -> Unit
+
+/**
+ * 危险操作弹窗的结构化返回值。
+ *
+ * - [granted] 用户是否同意本次操作
+ * - [rememberToday] 是否勾选了"今天内不再询问"——仅当 granted=true 时有意义
+ */
+data class AuthOutcome(
+    val granted: Boolean,
+    val rememberToday: Boolean = false,
+)
 
 /**
  * 授权请求信息
@@ -164,17 +175,21 @@ object DangerousOperationConfirmDialog {
 
     /**
      * 显示危险操作确认对话框
+     *
+     * 注意：不在 dialog 层写入 AuthorizationGrantStore，因为需要调用方提供 roleId
+     * 才能正确按角色隔离。回调中透传 AuthOutcome，由调用方决定是否落库。
+     *
      * @param context 上下文（可以是任何 Context，包括 Service）
      * @param operation 危险操作类型
      * @param targetPackage 目标包名（可选）
-     * @param onConfirm 确认回调
+     * @param onConfirm 确认回调，参数为用户是否勾选"今天内不再询问"
      * @param onCancel 取消回调（可选）
      */
     fun show(
         context: Context,
         operation: DangerousOperation,
         targetPackage: String?,
-        onConfirm: () -> Unit,
+        onConfirm: (rememberToday: Boolean) -> Unit,
         onCancel: (() -> Unit)? = null
     ) {
         val (title, message, iconRes) = getDialogContent(operation, targetPackage)
@@ -184,11 +199,12 @@ object DangerousOperationConfirmDialog {
             config = AuthDialogConfig(
                 title = title,
                 message = message,
-                iconRes = iconRes
+                iconRes = iconRes,
+                showRememberToday = true,
             ),
-            onResult = { granted ->
-                if (granted) {
-                    onConfirm()
+            onResult = { outcome ->
+                if (outcome.granted) {
+                    onConfirm(outcome.rememberToday)
                 } else {
                     onCancel?.invoke()
                 }
@@ -197,13 +213,16 @@ object DangerousOperationConfirmDialog {
     }
 
     /**
-     * 显示危险操作确认对话框（使用lambda回调）
+     * 显示危险操作确认对话框（结构化回调）。
+     *
+     * 调用方拿到 [AuthOutcome] 后自行决定是否落库（用于 LocalToolCenter 这类需要按 operation
+     * 维度记录授权的路径）。本重载不会自动写入 [AuthorizationGrantStore]。
      */
     fun show(
         context: Context,
         operation: DangerousOperation,
         targetPackage: String?,
-        onResult: (confirmed: Boolean) -> Unit
+        onResult: (AuthOutcome) -> Unit
     ) {
         val (title, message, iconRes) = getDialogContent(operation, targetPackage)
 
@@ -212,7 +231,8 @@ object DangerousOperationConfirmDialog {
             config = AuthDialogConfig(
                 title = title,
                 message = message,
-                iconRes = iconRes
+                iconRes = iconRes,
+                showRememberToday = true,
             ),
             onResult = onResult
         )

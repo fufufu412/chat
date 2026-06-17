@@ -10,20 +10,11 @@ import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
-import com.example.chat.infra.storage.ChatDatabase
-import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.example.chat.infra.storage.SessionDao
-import com.example.chat.infra.tts.TTSAudioRecorder
-import com.example.chat.infra.cache.ShortTermMemoryStorage
-import com.example.chat.core.memory.SlidingWindowMemory
-import com.example.chat.core.protocol.MCPManager
-import com.example.chat.core.role.RoleManager
 import com.example.chat.ui.mcp.MCPManagerActivity
 import com.example.chat.ui.speaker.SpeakerRegistrationActivity
 import com.example.chat.ui.wakeword.WakeWordFloatingManager
-import com.example.chat.ui.settings.helpers.DataManagementHelper
 import com.example.chat.ui.settings.helpers.ModelConfigHelper
 import com.example.chat.ui.settings.helpers.SettingsHelper
 import com.example.chat.ui.settings.helpers.VoiceConfigHelper
@@ -34,7 +25,7 @@ import com.example.chat.ui.settings.env.EnvConfigActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
-import android.widget.Toast
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -50,31 +41,7 @@ class SettingsActivity : AppCompatActivity() {
     lateinit var secureStorage: SecureStorage
 
     @Inject
-    lateinit var chatDatabase: ChatDatabase
-
-    @Inject
-    lateinit var messageDao: MessageDao
-
-    @Inject
-    lateinit var sessionDao: SessionDao
-
-    @Inject
-    lateinit var roleManager: RoleManager
-
-    @Inject
     lateinit var wakeWordFloatingManager: WakeWordFloatingManager
-
-    @Inject
-    lateinit var ttsAudioRecorder: TTSAudioRecorder
-
-    @Inject
-    lateinit var shortTermMemoryStorage: ShortTermMemoryStorage
-
-    @Inject
-    lateinit var slidingWindowMemory: SlidingWindowMemory
-
-    @Inject
-    lateinit var mcpManager: MCPManager
 
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
@@ -82,7 +49,6 @@ class SettingsActivity : AppCompatActivity() {
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
-    private lateinit var dataManagementHelper: DataManagementHelper
     private lateinit var settingsHelper: SettingsHelper
 
     // Image picker for avatar
@@ -107,7 +73,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun initHelpers() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
-        dataManagementHelper = DataManagementHelper(this, chatDatabase, messageDao, sessionDao, roleManager, ttsAudioRecorder, shortTermMemoryStorage, slidingWindowMemory, mcpManager)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
     }
 
@@ -131,7 +96,6 @@ class SettingsActivity : AppCompatActivity() {
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
-            textTokenOverflowAskStatus.text = if (preferencesStorage.tokenOverflowAskEnabled) "已开启" else "已关闭"
             textLocalToolCount.text = "${com.example.chat.generated.GeneratedToolRegistry.displayInfo.size}个"
             textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
             updateUITreeBlacklistCount()
@@ -169,10 +133,10 @@ class SettingsActivity : AppCompatActivity() {
                         textAIDailyItineraryStatus.text = if (enabled) "已开启" else "已关闭"
                         if (enabled) {
                             DailyItineraryScheduler.schedule(this@SettingsActivity)
-                            Toast.makeText(this@SettingsActivity, "已启用每日自动生成行程", Toast.LENGTH_SHORT).show()
+                            ToastTop.show(this@SettingsActivity.findViewById(android.R.id.content), "已启用每日自动生成行程")
                         } else {
                             DailyItineraryScheduler.cancel(this@SettingsActivity)
-                            Toast.makeText(this@SettingsActivity, "已禁用每日自动生成行程", Toast.LENGTH_SHORT).show()
+                            ToastTop.show(this@SettingsActivity.findViewById(android.R.id.content), "已禁用每日自动生成行程")
                         }
                     }
                 )
@@ -276,12 +240,16 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 其他设置 ====================
-            btnSelectMaxRecursions.setOnClickListener {
-                settingsHelper.showMaxRecursionsDialog()
+            btnAgentAdvancedConfig.setOnClickListener {
+                settingsHelper.showAgentConfigDialog()
             }
 
             btnTermuxTimeout.setOnClickListener {
                 settingsHelper.showTermuxTimeoutDialog()
+            }
+
+            btnAskUserTimeout.setOnClickListener {
+                settingsHelper.showAskUserTimeoutDialog()
             }
 
             btnConfigArkApiKey.setOnClickListener {
@@ -296,25 +264,6 @@ class SettingsActivity : AppCompatActivity() {
             btnTokenUsage.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, TokenUsageActivity::class.java))
             }
-            btnClearChat.setOnClickListener {
-                dataManagementHelper.showClearChatDialog()
-            }
-
-            btnClearLogs.setOnClickListener {
-                dataManagementHelper.showClearLogsDialog()
-            }
-
-            btnClearTTSAudio.setOnClickListener {
-                dataManagementHelper.showTTSAudioManagementDialog()
-            }
-
-            btnClearShortTermMemory.setOnClickListener {
-                dataManagementHelper.showClearShortTermMemoryDialog()
-            }
-
-            btnManageToolFiles.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.settings.tools.ToolFilesActivity::class.java))
-            }
 
             // ==================== 导航 ====================
             btnOpenMCPManager.setOnClickListener {
@@ -327,17 +276,6 @@ class SettingsActivity : AppCompatActivity() {
 
             btnUITreeBlacklist.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, UITreeBlacklistActivity::class.java))
-            }
-
-            btnTokenOverflowAsk.setOnClickListener {
-                showToggleDialog(
-                    title = "Token消耗过高询问",
-                    currentEnabled = preferencesStorage.tokenOverflowAskEnabled,
-                    onToggle = { enabled ->
-                        preferencesStorage.tokenOverflowAskEnabled = enabled
-                        textTokenOverflowAskStatus.text = if (enabled) "已开启" else "已关闭"
-                    }
-                )
             }
 
             btnViewLocalTools.setOnClickListener {

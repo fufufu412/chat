@@ -17,8 +17,18 @@ import javax.inject.Singleton
 
 /**
  * MCP Manager - manages multiple MCP server connections and tools
+ *
+ * 协议兼容性修复清单：
+ * FIX-1  版本协商：从 initialize 响应解析 result.protocolVersion，
+ *         写回 transport 和 MCPServerConfig.negotiatedProtocolVersion，
+ *         后续请求头统一用协商版本
+ * FIX-2  InvokeResult 透传 structuredContent（2025-11-25 新字段）
+ * FIX-3  Session ID 应用层参数与传输层 header 解耦；
+ *         invokeTool 不再把 HTTP sessionId 注入到 tools/call arguments
+ * FIX-4  parseSSEJSON 多行 data: 拼接已在 Transport 层修复；
+ *         Manager 层只负责解析最终 JSON
+ * FIX-5  降级后持久化 transportType，避免重连再走一轮 HTTP_STREAMABLE 失败
  */
-
 @Singleton
 class MCPManager @Inject constructor(
     private val gson: Gson
@@ -38,24 +48,20 @@ class MCPManager @Inject constructor(
     private val transports = ConcurrentHashMap<String, MCPTransport>()
     private val serverMessageFlows = ConcurrentHashMap<String, SharedFlow<String>>()
 
-    // 服务器能力缓存
     private val serverCapabilities = ConcurrentHashMap<String, ServerCapabilities>()
 
-    // 本地工具调用处理器 (用于本地MCP服务器如Android工具)
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
 
-    // 游戏级 sessionId 缓存（从工具结果 structuredContent._sessionId 中提取）
-    // 用于自动注入到同一服务器的后续工具调用
+    // 游戏级 sessionId 缓存（应用层状态，与 HTTP transport session 无关）
     private val gameSessions = ConcurrentHashMap<String, String>()
 
-    // UI 缓存管理器
     val uiCache = MCPAppsUICache()
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
         private const val TAG = "MCPManager"
-        private const val RECONNECT_DELAY_MS = 5_000L      // 5s reconnect delay
+        private const val RECONNECT_DELAY_MS = 5_000L
         private const val MAX_RECONNECT_ATTEMPTS = 3
     }
 
@@ -64,23 +70,14 @@ class MCPManager @Inject constructor(
         updateAvailableTools()
     }
 
-    /**
-     * 注册本地工具调用处理器（用于本地MCP服务器如Android工具）
-     * @param serverId 服务器ID
-     * @param handler 工具调用处理器
-     */
     fun registerLocalToolHandler(
         serverId: String,
         handler: suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult
     ) {
         localToolHandlers[serverId] = handler
-        // 自动设置该服务器为已连接状态
         _connectionStates.value += (serverId to ConnectionState.Connected)
     }
 
-    /**
-     * 注销本地工具处理器
-     */
     fun unregisterLocalToolHandler(serverId: String) {
         localToolHandlers.remove(serverId)
         _connectionStates.value -= serverId
@@ -118,9 +115,7 @@ class MCPManager @Inject constructor(
                 val transport = createTransport(server)
                 transports[serverId] = transport
 
-                val protocolVersion = server.protocolVersion
-
-                // For Legacy SSE: Start SSE stream FIRST to get endpoint
+                // Legacy SSE: 先建立 SSE 长连接获取 endpoint
                 if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
                     val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
                     serverMessageFlows[serverId] = messageFlow.asSharedFlow()
@@ -128,7 +123,6 @@ class MCPManager @Inject constructor(
                         scope.launch { messageFlow.emit(data) }
                     }
 
-                    // Wait for endpoint from SSE
                     val endpointReceived = transport.waitForEndpoint()
                     if (!endpointReceived) {
                         updateConnectionState(serverId, ConnectionState.Error("Failed to receive endpoint from SSE"))
@@ -136,17 +130,15 @@ class MCPManager @Inject constructor(
                     }
                 }
 
-                // Step 1: Send initialize request
-                // M-07: 使用公共方法构建请求
-                val initRequest = buildInitRequest(protocolVersion)
-
+                // Step 1: initialize 握手
+                val initRequest = buildInitRequest(server.protocolVersion)
                 val initResponse = sendRequest(transport, initRequest)
 
-                // Step 2: Check for HTTP errors
+                // Step 2: HTTP 层错误处理 + 自动降级
                 if (initResponse.status.value >= 400) {
                     val errorMsg = "HTTP ${initResponse.status.value}: ${initResponse.status.description}"
 
-                    // Auto-retry with legacy SSE if using Streamable HTTP
+                    // HTTP_STREAMABLE 遇到 400/404/405 时降级到 LegacySSE
                     if (server.transportType == TransportType.HTTP_STREAMABLE &&
                         initResponse.status.value in listOf(400, 404, 405)) {
                         transport.close()
@@ -155,7 +147,6 @@ class MCPManager @Inject constructor(
                         val legacyTransport = LegacySSETransport(server.url, authToken = server.authToken)
                         transports[serverId] = legacyTransport
 
-                        // Start SSE first for legacy transport
                         val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
                         serverMessageFlows[serverId] = messageFlow.asSharedFlow()
                         legacyTransport.startSSEStream { data ->
@@ -168,10 +159,17 @@ class MCPManager @Inject constructor(
                             return@withContext ConnectionResult(false, "Failed to receive endpoint from SSE")
                         }
 
-                        val retryResponse = sendRequest(legacyTransport, initRequest)
+                        // 重新用 Legacy SSE 的版本号握手
+                        val legacyInitRequest = buildInitRequest("2024-11-05")
+                        val retryResponse = sendRequest(legacyTransport, legacyInitRequest)
                         if (!retryResponse.status.isSuccess()) {
                             updateConnectionState(serverId, ConnectionState.Error(errorMsg))
                             return@withContext ConnectionResult(false, errorMsg)
+                        }
+
+                        // FIX-5: 降级成功后持久化 transportType，避免重连再走无效的 HTTP_STREAMABLE 尝试
+                        _servers.value = _servers.value.map { s ->
+                            if (s.id == serverId) s.copy(transportType = TransportType.HTTP_SSE) else s
                         }
 
                         return@withContext handleSuccessfulInit(serverId, legacyTransport, retryResponse)
@@ -181,23 +179,31 @@ class MCPManager @Inject constructor(
                     return@withContext ConnectionResult(false, errorMsg)
                 }
 
-                // Step 3: Update session ID for Streamable HTTP
-                // Session ID can be in response header OR in response body
-                // 只读取一次 body，避免流式响应无法重复读取
+                // Step 3: 读取响应体（只读一次避免流式响应重复读）
                 val initBody = initResponse.bodyAsText()
+
+                // Step 3a: Streamable HTTP 提取 session ID
                 if (transport is StreamableHTTPTransport) {
-                    // Try header first
-                    initResponse.headers["Mcp-Session-Id"]?.let { sessionId ->
-                        transport.updateSessionId(sessionId)
-                    }
-                    // Also check response body for sessionId
-                    if (transport.getSessionId() == null && initBody.isNotBlank()) {
-                        val sessionIdFromBody = extractSessionIdFromJSON(initBody)
-                        sessionIdFromBody?.let { transport.updateSessionId(it) }
+                    // FIX-1: 优先从规范头 "MCP-Session-Id" 读，兼容旧 "Mcp-Session-Id"
+                    val sessionId = initResponse.headers["MCP-Session-Id"]
+                        ?: initResponse.headers["Mcp-Session-Id"]
+                        ?: if (initBody.isNotBlank()) extractSessionIdFromJSON(initBody) else null
+                    sessionId?.let { transport.updateSessionId(it) }
+                }
+
+                // Step 3b: FIX-1 版本协商——从响应解析服务端实际使用的版本并写回 transport
+                if (initBody.isNotBlank()) {
+                    val negotiated = parseNegotiatedVersion(initBody)
+                    if (negotiated != null) {
+                        transport.updateProtocolVersion(negotiated)
+                        _servers.value = _servers.value.map { s ->
+                            if (s.id == serverId) s.copy(negotiatedProtocolVersion = negotiated) else s
+                        }
+                        Log.d(TAG, "Server $serverId negotiated protocol version: $negotiated")
                     }
                 }
 
-                // Step 3.5: Parse server capabilities from init response
+                // Step 3c: 解析服务端能力
                 if (initBody.isNotBlank()) {
                     val capabilities = parseServerCapabilities(initBody)
                     if (capabilities != null) {
@@ -206,7 +212,7 @@ class MCPManager @Inject constructor(
                     }
                 }
 
-                // Step 4: Send initialized notification (after successful init)
+                // Step 4: notifications/initialized
                 sendNotification(transport, MCPRequest(
                     jsonrpc = "2.0",
                     id = null,
@@ -214,15 +220,15 @@ class MCPManager @Inject constructor(
                     params = null
                 ))
 
-                // Step 5: List tools (with pagination support)
+                // Step 5: 列举工具（支持分页）
                 val tools = listToolsWithPagination(transport)
 
-                // Step 6: Update server config with tools
+                // Step 6: 更新服务器配置
                 _servers.value = _servers.value.map { s ->
                     if (s.id == serverId) s.copy(tools = tools) else s
                 }
 
-                // Step 7: Start SSE stream for Streamable HTTP (after successful initialization)
+                // Step 7: 启动 SSE 推送流（Streamable HTTP 握手成功后）
                 if (transport is StreamableHTTPTransport) {
                     val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
                     serverMessageFlows[serverId] = messageFlow.asSharedFlow()
@@ -236,7 +242,6 @@ class MCPManager @Inject constructor(
 
                 ConnectionResult(true, "Connected successfully")
             } catch (e: Exception) {
-                // M-03: 连接失败时更新 lastConnectSuccess 为 false
                 _servers.value = _servers.value.map { s ->
                     if (s.id == serverId) s.copy(
                         lastConnectSuccess = false,
@@ -256,17 +261,25 @@ class MCPManager @Inject constructor(
         transport: MCPTransport,
         response: HttpResponse
     ): ConnectionResult {
-        // Parse server capabilities from init response
         val initBody = response.bodyAsText()
+
         if (initBody.isNotBlank()) {
+            // FIX-1: 版本协商
+            val negotiated = parseNegotiatedVersion(initBody)
+            if (negotiated != null) {
+                transport.updateProtocolVersion(negotiated)
+                _servers.value = _servers.value.map { s ->
+                    if (s.id == serverId) s.copy(negotiatedProtocolVersion = negotiated) else s
+                }
+            }
+
             val capabilities = parseServerCapabilities(initBody)
             if (capabilities != null) {
                 serverCapabilities[serverId] = capabilities
-                Log.d(TAG, "Server $serverId capabilities (legacy): tools=${capabilities.tools != null}, resources=${capabilities.resources != null}")
+                Log.d(TAG, "Server $serverId capabilities (legacy): tools=${capabilities.tools != null}")
             }
         }
 
-        // Send initialized notification
         sendNotification(transport, MCPRequest(
             jsonrpc = "2.0",
             id = null,
@@ -274,13 +287,11 @@ class MCPManager @Inject constructor(
             params = null
         ))
 
-        // List tools with pagination
         val tools = listToolsWithPagination(transport)
         _servers.value = _servers.value.map { s ->
             if (s.id == serverId) s.copy(tools = tools) else s
         }
 
-        // Start SSE stream after successful init
         val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
         serverMessageFlows[serverId] = messageFlow.asSharedFlow()
         transport.startSSEStream { data ->
@@ -295,8 +306,17 @@ class MCPManager @Inject constructor(
 
     private fun createTransport(server: MCPServerConfig): MCPTransport {
         return when (server.transportType) {
-            TransportType.HTTP_STREAMABLE -> StreamableHTTPTransport(server.url, authToken = server.authToken)
-            TransportType.HTTP_SSE -> LegacySSETransport(server.url, authToken = server.authToken)
+            TransportType.HTTP_STREAMABLE -> StreamableHTTPTransport(
+                server.url,
+                // 使用 effectiveProtocolVersion：有协商结果用协商结果，否则用声明版本
+                protocolVersion = server.effectiveProtocolVersion,
+                authToken = server.authToken
+            )
+            TransportType.HTTP_SSE -> LegacySSETransport(
+                server.url,
+                protocolVersion = server.effectiveProtocolVersion,
+                authToken = server.authToken
+            )
             TransportType.STDIO -> throw IllegalArgumentException("STDIO transport not supported for remote servers")
         }
     }
@@ -321,21 +341,17 @@ class MCPManager @Inject constructor(
             val response = sendRequest(transport, request)
             val body = response.bodyAsText()
 
-            // Handle empty response (204 No Content)
             if (body.isBlank()) {
                 cursor = null
                 continue
             }
 
             try {
-                // Check if response is SSE format (data: {...})
                 val jsonBody = parseSSEJSON(body)
-
                 val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
                 val result = mcpResponse.result
 
                 if (result != null) {
-                    // Try to get tools array - result might be the array directly or contain "tools" field
                     val toolsArray = if (result.isJsonArray) {
                         result.asJsonArray
                     } else if (result.has("tools") && result.get("tools").isJsonArray) {
@@ -348,7 +364,6 @@ class MCPManager @Inject constructor(
                         try {
                             val obj = element.asJsonObject
                             val toolName = obj.get("name")?.asString ?: generateId()
-                            // 解析 _meta 字段中的 UI 引用
                             val metaObj = obj.get("_meta")?.takeIf { it.isJsonObject }?.asJsonObject
                             val uiRef = metaObj?.get("ui")?.takeIf { it.isJsonObject }?.asJsonObject
                             val resourceUri = uiRef?.get("resourceUri")?.asString
@@ -359,7 +374,7 @@ class MCPManager @Inject constructor(
                             }
 
                             allTools.add(MCPTool(
-                                id = toolName,  // ID 使用工具名，后续在 updateAvailableTools 中会加上 serverId 前缀
+                                id = toolName,
                                 name = toolName,
                                 description = obj.get("description")?.asString ?: "",
                                 inputSchema = obj.getAsJsonObject("inputSchema") ?: JsonObject(),
@@ -367,11 +382,10 @@ class MCPManager @Inject constructor(
                                 meta = meta
                             ))
                         } catch (e: Exception) {
-                            // Skip malformed tool
+                            // 跳过格式错误的工具条目
                         }
                     }
 
-                    // Get next cursor for pagination
                     cursor = if (result.has("nextCursor")) {
                         result.get("nextCursor")?.asString
                     } else {
@@ -391,7 +405,7 @@ class MCPManager @Inject constructor(
     fun disconnectServer(serverId: String) {
         transports.remove(serverId)?.close()
         serverMessageFlows.remove(serverId)
-        serverCapabilities.remove(serverId)  // 清除能力缓存
+        serverCapabilities.remove(serverId)
         _connectionStates.value = _connectionStates.value - serverId
         updateAvailableTools()
     }
@@ -400,12 +414,11 @@ class MCPManager @Inject constructor(
         transports.forEach { (_, transport) -> transport.close() }
         transports.clear()
         serverMessageFlows.clear()
-        serverCapabilities.clear()  // 清除所有能力缓存
+        serverCapabilities.clear()
         _connectionStates.value = emptyMap()
         updateAvailableTools()
     }
 
-    // M-06: 使用并发连接多个服务器，减少启动等待时间
     suspend fun connectAllEnabled() {
         val enabledServers = _servers.value.filter { it.enabled }
         enabledServers.map { server ->
@@ -433,7 +446,6 @@ class MCPManager @Inject constructor(
         return _availableTools.value
             .filter { it.enabled && _enabledTools.value.contains(it.tool.name) }
             .map { at ->
-                // tool.id 格式为 "serverId:toolName"
                 val serverId = at.tool.id.substringBefore(':')
                 val serverName = _servers.value.find { it.id == serverId }?.name
                 val enrichedDesc = if (serverName != null && at.tool.description.isNotBlank()) {
@@ -442,19 +454,13 @@ class MCPManager @Inject constructor(
                     at.tool.description
                 }
                 val fd = at.tool.toFunctionDefinition()
-                // 剥离 sessionId 参数：不让 LLM 感知这个内部实现细节
-                // sessionId 由代码层自动追踪和注入，LLM 无需知道
                 val cleanedParams = stripSessionId(fd.parameters)
                 val cleanedFd = fd.copy(description = enrichedDesc, parameters = cleanedParams)
                 ToolDefinition(type = "function", function = cleanedFd)
             }
     }
 
-    /**
-     * 从工具参数中剥离 sessionId（内部参数，不让 LLM 感知）
-     */
     private fun stripSessionId(params: Map<String, Any>): Map<String, Any> {
-        // 快速判断：如果参数中没有 sessionId，直接返回原始参数
         if (!containsSessionId(params)) return params
 
         val result = params.toMutableMap()
@@ -476,9 +482,6 @@ class MCPManager @Inject constructor(
         return result
     }
 
-    /**
-     * 检查工具参数中是否存在 sessionId
-     */
     private fun containsSessionId(params: Map<String, Any>): Boolean {
         @Suppress("UNCHECKED_CAST")
         val properties = params["properties"] as? Map<String, Any>
@@ -490,16 +493,14 @@ class MCPManager @Inject constructor(
     }
 
     suspend fun invokeTool(serverId: String, toolName: String, arguments: Map<String, Any?>): InvokeResult {
-        // 检查是否有本地工具处理器
         localToolHandlers[serverId]?.let { handler ->
             return handler(toolName, arguments)
         }
 
         var transport = transports[serverId]
 
-        // Auto-connect if server is not connected (for HTTP-streamable mode)
         if (transport == null) {
-            android.util.Log.d("MCPManager", "Server $serverId not connected, attempting auto-connect...")
+            Log.d("MCPManager", "Server $serverId not connected, attempting auto-connect...")
             val connectResult = connectServer(serverId)
             if (!connectResult.success) {
                 return InvokeResult(false, null, "连接失败: ${connectResult.message}")
@@ -510,16 +511,17 @@ class MCPManager @Inject constructor(
             }
         }
 
-        // 优先使用存储的游戏级 sessionId（从上次工具结果 structuredContent._sessionId 中提取）
-        // 这能覆盖 LLM 瞎编的 sessionId（如 "current_tetris_session"）
+        // FIX-3: 应用层游戏 sessionId 只注入到 tools/call arguments（工具参数），
+        //         HTTP transport 层的 sessionId 已在 transport 内部通过请求头传递，
+        //         两者完全分离，不再用 transport.getSessionId() 注入工具参数。
         val gameSessionId = gameSessions[serverId]
-        val enrichedArguments = if (gameSessionId != null) {
-            Log.d(TAG, "Injecting stored game sessionId for $serverId: $gameSessionId")
-            arguments + ("sessionId" to gameSessionId)
-        } else if (arguments.containsKey("sessionId")) {
-            arguments
-        } else {
-            transport.getSessionId()?.let { arguments + ("sessionId" to it) } ?: arguments
+        val enrichedArguments = when {
+            gameSessionId != null -> {
+                Log.d(TAG, "Injecting game sessionId for $serverId: $gameSessionId")
+                arguments + ("sessionId" to gameSessionId)
+            }
+            arguments.containsKey("sessionId") -> arguments
+            else -> arguments  // 不再注入 transport 层的 HTTP sessionId 到工具参数
         }
 
         return withContext(Dispatchers.IO) {
@@ -537,35 +539,26 @@ class MCPManager @Inject constructor(
                 val response = sendRequest(transport, request)
                 Log.d(TAG, "invokeTool[$toolName] HTTP status=${response.status}")
 
-                // 流式阈值：超过 1MB 使用流式处理，避免 OOM
-                // 注意：contentLength == -1（未知大小，如 SSE）不走流式路径，
-                // 因为 SSE 响应通常不大，走流式会白创建临时文件 + 双重 IO
-                val streamingThreshold = 1 * 1024 * 1024L  // 1MB
+                val streamingThreshold = 1 * 1024 * 1024L
                 val contentLength = response.headers["Content-Length"]?.toLongOrNull() ?: -1L
 
                 val body = if (contentLength > streamingThreshold) {
-                    // 明确的大响应：流式读取到临时文件
                     Log.d(TAG, "Large response detected (${contentLength}bytes), using streaming read for tool=$toolName")
                     readBodyWithStreaming(response, streamingThreshold)
                 } else {
-                    // 小响应或未知大小：直接读取
                     response.bodyAsText()
                 }
 
                 Log.d(TAG, "invokeTool[$toolName] rawBody(${body.length}chars): ${body.take(2000)}")
 
-                // Handle empty response (204 No Content)
                 if (body.isBlank()) {
                     Log.w(TAG, "invokeTool[$toolName] body is blank, returning empty result")
-                    // 返回空内容的 JSON 结构，而不是 null
-                    // 避免将 null 传递给 LLM 导致安全过滤器误判（如 MiniMax 422 错误）
                     val emptyContent = JsonObject().apply {
                         add("content", com.google.gson.JsonArray())
                     }
                     return@withContext InvokeResult(true, emptyContent, null)
                 }
 
-                // Parse SSE JSON if needed
                 val jsonBody = parseSSEJSON(body)
                 if (jsonBody != body) {
                     Log.d(TAG, "invokeTool[$toolName] parsedSSE(${jsonBody.length}chars): ${jsonBody.take(2000)}")
@@ -577,13 +570,14 @@ class MCPManager @Inject constructor(
                 if (mcpResponse.error != null) {
                     InvokeResult(false, null, mcpResponse.error.message)
                 } else {
-                    InvokeResult(true, mcpResponse.result, null)
+                    // FIX-2: 提取 structuredContent 字段（2025-11-25 新增）并透传给调用方
+                    val structuredContent = mcpResponse.result?.getAsJsonObject("structuredContent")
+                    InvokeResult(true, mcpResponse.result, null, structuredContent)
                 }
             } catch (e: Exception) {
                 InvokeResult(false, null, e.message)
             }
         }.also { result ->
-            // 从成功调用的结果中提取游戏级 sessionId
             if (result.success && result.result != null) {
                 extractGameSessionId(serverId, result.result)
             }
@@ -602,7 +596,7 @@ class MCPManager @Inject constructor(
                         if (s.id == server.id) s.copy(tools = tools) else s
                     }
                 } catch (e: Exception) {
-                    // Ignore errors during refresh
+                    // 刷新失败不影响主流程
                 }
             }
         }
@@ -621,23 +615,13 @@ class MCPManager @Inject constructor(
         return transport.sendNotification(gson.toJson(notification))
     }
 
-    /**
-     * 流式读取响应体，避免大响应导致 OOM
-     *
-     * 策略：
-     * 1. 分块读取响应流
-     * 2. 写入临时文件
-     * 3. 从文件读取完整内容
-     * 4. 删除临时文件
-     */
     private suspend fun readBodyWithStreaming(response: HttpResponse, threshold: Long): String {
         return withContext(Dispatchers.IO) {
             val tempFile = java.io.File.createTempFile("mcp_response_", ".tmp")
 
             try {
-                // 流式写入临时文件
                 response.bodyAsChannel().apply {
-                    val buffer = java.nio.ByteBuffer.allocate(64 * 1024)  // 64KB 缓冲区
+                    val buffer = java.nio.ByteBuffer.allocate(64 * 1024)
                     java.nio.channels.FileChannel.open(
                         tempFile.toPath(),
                         java.nio.file.StandardOpenOption.WRITE,
@@ -650,7 +634,6 @@ class MCPManager @Inject constructor(
                             fileChannel.write(buffer)
                             buffer.clear()
 
-                            // 检查文件大小限制（100MB 硬限制）
                             if (tempFile.length() > 100 * 1024 * 1024) {
                                 throw IllegalStateException("响应超过 100MB 限制")
                             }
@@ -661,31 +644,27 @@ class MCPManager @Inject constructor(
                 val fileSize = tempFile.length()
                 Log.d(TAG, "Streamed response to temp file: ${fileSize / 1024}KB")
 
-                // 安全检查：超过 10MB 拒绝全量读入内存（readText 会分配 ~2x 的 String）
                 if (fileSize > 10 * 1024 * 1024) {
                     throw IllegalStateException("Response too large (${fileSize / 1024 / 1024}MB) to parse as JSON")
                 }
 
-                // 从文件读取完整内容用于 JSON 解析
                 tempFile.readText()
             } finally {
-                // 清理临时文件
                 tempFile.delete()
             }
         }
     }
 
     /**
-     * Parse JSON from SSE data format
-     * SSE format: data: {"jsonrpc": "2.0", "id": "1", "result": {...}}\n\n
+     * 解析 SSE data: 格式，提取第一个完整 JSON 对象
+     * 注意：多行 data: 的换行拼接已在 Transport 层处理，
+     * 这里只需处理整体 SSE 帧 → JSON 的格式转换
      */
     private fun parseSSEJSON(body: String): String {
         val trimmed = body.trim()
 
-        // 已经是纯 JSON
         if (trimmed.startsWith("{")) return trimmed
 
-        // SSE 格式：收集所有 data: 行，找第一个完整 JSON 对象
         val lines = trimmed.split("\n")
         val dataBuffer = StringBuilder()
         for (line in lines) {
@@ -693,21 +672,19 @@ class MCPManager @Inject constructor(
                 line.startsWith("data:") -> {
                     val content = line.substringAfter("data:").trim()
                     if (content == "[DONE]") continue
+                    if (dataBuffer.isNotEmpty()) dataBuffer.append("\n")
                     dataBuffer.append(content)
-                    // 尝试解析累积的内容
                     val candidate = dataBuffer.toString().trim()
                     if (candidate.startsWith("{") && isValidJson(candidate)) {
                         return candidate
                     }
                 }
                 line.isEmpty() -> {
-                    // 事件边界，重置缓冲
                     dataBuffer.clear()
                 }
             }
         }
 
-        // 如果缓冲区有内容，尝试解析
         val candidate = dataBuffer.toString().trim()
         if (candidate.startsWith("{") && isValidJson(candidate)) {
             return candidate
@@ -726,18 +703,26 @@ class MCPManager @Inject constructor(
     }
 
     /**
-     * Extract session ID from JSON response body
-     * Session ID might be in result.sessionId or in the root
+     * FIX-1: 从 initialize 响应体解析服务端协商的协议版本
+     * MCP 规范要求服务端在 result.protocolVersion 中返回实际使用版本
      */
+    private fun parseNegotiatedVersion(responseBody: String): String? {
+        return try {
+            val jsonBody = parseSSEJSON(responseBody)
+            val mcpResponse = gson.fromJson(jsonBody, MCPResponse::class.java)
+            mcpResponse.result?.get("protocolVersion")?.asString
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun extractSessionIdFromJSON(body: String): String? {
         return try {
             val json = gson.fromJson(body, JsonObject::class.java)
-            // Try result.sessionId first
             val result = json.getAsJsonObject("result")
             if (result != null && result.has("sessionId")) {
                 return result.get("sessionId")?.asString
             }
-            // Try root level sessionId
             if (json.has("sessionId")) {
                 return json.get("sessionId")?.asString
             }
@@ -750,34 +735,27 @@ class MCPManager @Inject constructor(
     private fun updateAvailableTools() {
         val tools = mutableListOf<MCPToolWithEnabled>()
 
-        // 使用服务器配置，增加 lastConnectSuccess 检查
         _servers.value.filter { server ->
             server.enabled &&
-            server.tools.isNotEmpty() &&
-            server.lastConnectSuccess  // 只注入连接成功的服务器工具
+                    server.tools.isNotEmpty() &&
+                    server.lastConnectSuccess
         }.forEach { server ->
             server.tools.forEach { tool ->
-                // M-04: 使用 serverId:toolName 作为唯一标识符，避免跨服务器同名工具冲突
                 val uniqueId = "${server.id}:${tool.name}"
                 val existingIndex = tools.indexOfFirst { it.tool.id == uniqueId }
                 if (existingIndex >= 0) {
-                    // 已存在相同唯一 ID 的工具，更新它
                     tools[existingIndex] = MCPToolWithEnabled(tool.copy(id = uniqueId), tools[existingIndex].enabled)
                 } else {
-                    // 检查是否有同名工具来自不同服务器
                     val sameNameIndex = tools.indexOfFirst { it.tool.name == tool.name }
                     if (sameNameIndex >= 0) {
-                        // M-04: 记录冲突警告，保留两个工具（使用唯一 ID 区分）
-                        Log.w(TAG, "Tool name conflict: '${tool.name}' exists in multiple servers. Using unique IDs to distinguish.")
+                        Log.w(TAG, "Tool name conflict: '${tool.name}' exists in multiple servers.")
                     }
-                    // 添加新工具，使用唯一 ID
                     tools.add(MCPToolWithEnabled(tool.copy(id = uniqueId), true))
                 }
             }
         }
 
         val currentEnabled = _enabledTools.value.toMutableSet()
-        // If empty (first load), initialize with all available tool names
         if (currentEnabled.isEmpty() && tools.isNotEmpty()) {
             currentEnabled.addAll(tools.map { it.tool.name })
         } else {
@@ -789,8 +767,7 @@ class MCPManager @Inject constructor(
     }
 
     /**
-     * 轻量级连接探测
-     * 只做 initialize 握手，不修改全局状态，线程安全
+     * 轻量级连接探测（只做握手，不修改全局状态）
      */
     suspend fun testConnection(server: MCPServerConfig): ConnectionTestResult {
         return withContext(Dispatchers.IO) {
@@ -798,13 +775,13 @@ class MCPManager @Inject constructor(
             try {
                 transport = createTransport(server)
 
-                // 统一握手流程（initialize + notifications/initialized）
-                val initResponse = initializeTransport(transport, server)
-                if (initResponse == null) {
+                val result = initializeTransport(transport, server)
+                if (result == null) {
                     return@withContext ConnectionTestResult(false, "Initialize failed")
                 }
 
-                ConnectionTestResult(true, "Connected")
+                // FIX-1: 返回协商版本供调用方记录
+                ConnectionTestResult(true, "Connected", negotiatedVersion = result.second)
             } catch (e: Exception) {
                 ConnectionTestResult(false, e.message ?: "Unknown error")
             } finally {
@@ -813,10 +790,6 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * Connect to server, fetch tools, then disconnect
-     * Used for one-time tool fetching
-     */
     suspend fun connectAndFetchTools(serverId: String): ToolFetchResult {
         val server = _servers.value.find { it.id == serverId }
             ?: return ToolFetchResult(false, "Server not found", 0)
@@ -828,34 +801,34 @@ class MCPManager @Inject constructor(
                 val transport = createTransport(server)
                 transports[serverId] = transport
 
-                // 统一握手流程（SSE 端点获取 → initialize → session ID → initialized）
-                val initResponse = initializeTransport(transport, server) { data ->
+                val result = initializeTransport(transport, server) { data ->
                     val messageFlow = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
                     serverMessageFlows[serverId] = messageFlow.asSharedFlow()
                     scope.launch { messageFlow.emit(data) }
                 }
-                if (initResponse == null) {
+                if (result == null) {
                     val errorMsg = "Failed to initialize transport for $serverId"
                     updateConnectionState(serverId, ConnectionState.Error(errorMsg))
                     return@withContext ToolFetchResult(false, errorMsg, 0)
                 }
 
-                // List tools
+                // FIX-1: 持久化协商版本
+                val negotiated = result.second
+                if (negotiated != null) {
+                    _servers.value = _servers.value.map { s ->
+                        if (s.id == serverId) s.copy(negotiatedProtocolVersion = negotiated) else s
+                    }
+                }
+
                 val tools = listToolsWithPagination(transport)
 
-                // Step 4: Update server config with tools
                 _servers.value = _servers.value.map { s ->
                     if (s.id == serverId) s.copy(tools = tools) else s
                 }
 
-                // Step 5: Update available tools
                 updateAvailableTools()
-
-                // Step 6: Disconnect (cleanup)
                 disconnectServer(serverId)
 
-                // 注意：不设置 Connected 状态，因为已经 disconnect
-                // disconnectServer 已经清除了状态，保持 Disconnected（无状态）
                 ToolFetchResult(true, "Tools fetched successfully", tools.size)
             } catch (e: Exception) {
                 updateConnectionState(serverId, ConnectionState.Error(e.message ?: "Unknown error"))
@@ -865,9 +838,6 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * Update server config with tools (called after fetching tools)
-     */
     fun updateServerWithTools(serverId: String, tools: List<MCPTool>) {
         _servers.value = _servers.value.map { server ->
             if (server.id == serverId) server.copy(tools = tools) else server
@@ -875,16 +845,12 @@ class MCPManager @Inject constructor(
         updateAvailableTools()
     }
 
-    /**
-     * Update connection state (exposed for external use)
-     */
     fun updateConnectionState(serverId: String, state: ConnectionState) {
         _connectionStates.value += (serverId to state)
     }
 
     private fun generateId(): String = UUID.randomUUID().toString()
 
-    // M-07: 提取公共方法，避免 initialize 请求四处重复
     private fun buildInitRequest(protocolVersion: String): MCPRequest = MCPRequest(
         jsonrpc = "2.0",
         id = generateId(),
@@ -895,30 +861,24 @@ class MCPManager @Inject constructor(
                 addProperty("name", "ai-chat-android")
                 addProperty("version", "1.0.0")
             })
-            // 客户端能力声明（必需）
             add("capabilities", JsonObject())
         }
     )
 
     /**
-     * 统一的 MCP 握手流程：SSE 端点获取 → initialize → session ID → notifications/initialized
+     * 统一的 MCP 握手流程
+     * 返回 Pair<HttpResponse, negotiatedVersion?> 或 null（失败）
      *
-     * 消除 connectAndFetchTools、fetchUIResourceWithTransport、testConnection 中的重复代码。
-     * connectServer 因有 auto-retry 逻辑，暂未使用此方法。
-     *
-     * @param transport MCP transport 实例
-     * @param server MCP 服务器配置
-     * @param onSSEMessage SSE 消息回调（null = 不注册 messageFlow，用于 fetchUIResource 等临时连接）
-     * @return initResponse 或 null（失败时已 Log）
+     * FIX-1: 握手成功后解析并返回协商版本，由调用方负责写回 server config
      */
     private suspend fun initializeTransport(
         transport: MCPTransport,
         server: MCPServerConfig,
         onSSEMessage: ((String) -> Unit)? = null
-    ): HttpResponse? {
+    ): Pair<HttpResponse, String?>? {
         val protocolVersion = server.protocolVersion
 
-        // Step 1: Legacy SSE 需要先获取 endpoint
+        // Legacy SSE 需要先建立长连接获取 endpoint
         if (server.transportType == TransportType.HTTP_SSE && transport is LegacySSETransport) {
             transport.startSSEStream { data -> onSSEMessage?.invoke(data) }
             if (!transport.waitForEndpoint()) {
@@ -927,7 +887,6 @@ class MCPManager @Inject constructor(
             }
         }
 
-        // Step 2: initialize 握手
         val initRequest = buildInitRequest(protocolVersion)
         val initResponse = sendRequest(transport, initRequest)
 
@@ -936,12 +895,24 @@ class MCPManager @Inject constructor(
             return null
         }
 
-        // Step 3: 提取 sessionId（Streamable HTTP）
+        // FIX-1: Streamable HTTP 读取 session ID
         if (transport is StreamableHTTPTransport) {
-            initResponse.headers["Mcp-Session-Id"]?.let { transport.updateSessionId(it) }
+            val sessionId = initResponse.headers["MCP-Session-Id"]
+                ?: initResponse.headers["Mcp-Session-Id"]
+            sessionId?.let { transport.updateSessionId(it) }
         }
 
-        // Step 4: notifications/initialized
+        // FIX-1: 解析协商版本并更新 transport
+        val initBody = runCatching { initResponse.bodyAsText() }.getOrNull()
+        val negotiatedVersion = if (!initBody.isNullOrBlank()) {
+            parseNegotiatedVersion(initBody).also { version ->
+                if (version != null) {
+                    transport.updateProtocolVersion(version)
+                    Log.d(TAG, "initializeTransport: negotiated version=$version for ${server.id}")
+                }
+            }
+        } else null
+
         sendNotification(transport, MCPRequest(
             jsonrpc = "2.0",
             id = null,
@@ -949,7 +920,7 @@ class MCPManager @Inject constructor(
             params = null
         ))
 
-        return initResponse
+        return Pair(initResponse, negotiatedVersion)
     }
 
     fun onCleared() {
@@ -958,17 +929,6 @@ class MCPManager @Inject constructor(
         uiCache.onCleared()
     }
 
-    /**
-     * Fetch UI resource from MCP server（使用缓存，支持多实例）
-     *
-     * 对于无状态 MCP 服务器，需要在同一请求中完成初始化和资源读取。
-     * 使用 JSON-RPC 批量请求或顺序请求。
-     *
-     * @param serverId MCP server ID
-     * @param uri UI resource URI (e.g., ui://server-id/resource-id)
-     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
-     * @return UIResource or null if failed
-     */
     suspend fun fetchUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
         val key = uiCache.generateKey(serverId, uri, instanceId)
         Log.d(TAG, "fetchUIResource: key=$key, checking cache...")
@@ -980,14 +940,6 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * 强制刷新 UI 资源（跳过缓存，支持多实例）
-     *
-     * @param serverId MCP server ID
-     * @param uri UI resource URI
-     * @param instanceId 实例 ID（可选，用于区分同一 App 的多个实例）
-     * @return UIResource or null if failed
-     */
     suspend fun refreshUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
         val key = uiCache.generateKey(serverId, uri, instanceId)
         return uiCache.refresh(key) {
@@ -995,14 +947,6 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * 从服务器获取 UI 资源（实际网络请求）
-     * M-08: 优先复用已有连接，避免重复握手
-     *
-     * @param serverId MCP server ID
-     * @param uri UI resource URI
-     * @return UIResource or null if failed
-     */
     private suspend fun fetchUIResourceFromServer(serverId: String, uri: String): UIResource? {
         val server = _servers.value.find { it.id == serverId }
         if (server == null) {
@@ -1010,40 +954,39 @@ class MCPManager @Inject constructor(
             return null
         }
 
-        // M-08: 优先复用已有 Transport
         val existingTransport = transports[serverId]
         if (existingTransport != null) {
             Log.d(TAG, "fetchUIResource: Reusing existing transport for $serverId")
             return fetchUIResourceWithTransport(existingTransport, server, uri)
         }
 
-        // 创建临时传输进行请求（无状态模式需要每次都初始化）
         return withContext(Dispatchers.IO) {
             var transport: MCPTransport? = null
             try {
-                // 创建新的传输
                 transport = when (server.transportType) {
-                    TransportType.HTTP_STREAMABLE -> StreamableHTTPTransport(server.url, authToken = server.authToken)
-                    TransportType.HTTP_SSE -> LegacySSETransport(server.url, authToken = server.authToken)
+                    TransportType.HTTP_STREAMABLE -> StreamableHTTPTransport(
+                        server.url,
+                        protocolVersion = server.effectiveProtocolVersion,
+                        authToken = server.authToken
+                    )
+                    TransportType.HTTP_SSE -> LegacySSETransport(
+                        server.url,
+                        protocolVersion = server.effectiveProtocolVersion,
+                        authToken = server.authToken
+                    )
                     TransportType.STDIO -> return@withContext null
                 }
 
-                // 握手 + 资源获取（fetchUIResourceWithTransport 内部处理 SSE 初始化）
                 fetchUIResourceWithTransport(transport, server, uri)
             } catch (e: Exception) {
                 Log.e(TAG, "fetchUIResource: Exception", e)
                 null
             } finally {
-                // 只有临时创建的 transport 才需要关闭
                 transport?.close()
             }
         }
     }
 
-    /**
-     * 使用指定 Transport 获取 UI 资源
-     * M-08: 提取公共逻辑，支持复用已有连接
-     */
     private suspend fun fetchUIResourceWithTransport(
         transport: MCPTransport,
         server: MCPServerConfig,
@@ -1051,16 +994,14 @@ class MCPManager @Inject constructor(
     ): UIResource? {
         return withContext(Dispatchers.IO) {
             try {
-                // 统一握手流程
-                val initResponse = initializeTransport(transport, server)
-                if (initResponse == null) {
+                val result = initializeTransport(transport, server)
+                if (result == null) {
                     Log.e(TAG, "fetchUIResource: Init failed for ${server.id}")
                     return@withContext null
                 }
 
-                // 解析能力（resources/read 需要服务器支持 resources）
-                val initBody = initResponse.bodyAsText()
-                if (initBody.isNotBlank()) {
+                val initBody = runCatching { result.first.bodyAsText() }.getOrNull()
+                if (!initBody.isNullOrBlank()) {
                     val capabilities = parseServerCapabilities(initBody)
                     if (capabilities != null && capabilities.resources == null) {
                         Log.e(TAG, "fetchUIResource: Server does not support resources capability")
@@ -1068,7 +1009,6 @@ class MCPManager @Inject constructor(
                     }
                 }
 
-                // 发送 resources/read 请求
                 val resourceRequest = MCPRequest(
                     jsonrpc = "2.0",
                     id = generateId(),
@@ -1091,9 +1031,8 @@ class MCPManager @Inject constructor(
                     return@withContext null
                 }
 
-                // Parse UIResource from result
-                val result = mcpResponse.result ?: return@withContext null
-                val contents = result.getAsJsonArray("contents") ?: return@withContext null
+                val resultObj = mcpResponse.result ?: return@withContext null
+                val contents = resultObj.getAsJsonArray("contents") ?: return@withContext null
 
                 if (contents.size() == 0) return@withContext null
 
@@ -1111,9 +1050,6 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * Parse server capabilities from initialize response
-     */
     private fun parseServerCapabilities(responseBody: String): ServerCapabilities? {
         return try {
             val jsonBody = parseSSEJSON(responseBody)
@@ -1153,65 +1089,32 @@ class MCPManager @Inject constructor(
         }
     }
 
-    /**
-     * Get server capabilities
-     */
     fun getServerCapabilities(serverId: String): ServerCapabilities? {
         return serverCapabilities[serverId]
     }
 
-    /**
-     * Check if server supports resources
-     */
     fun supportsResources(serverId: String): Boolean {
         return serverCapabilities[serverId]?.resources != null
     }
 
-    /**
-     * Get server ID by tool name
-     * @param toolName Tool name
-     * @return Server ID or null if not found
-     */
     fun getServerIdByToolName(toolName: String): String? {
         return _servers.value.find { server ->
             server.tools.any { it.name == toolName }
         }?.id
     }
 
-    /**
-     * Get MCPTool by name
-     * @param toolName Tool name
-     * @return MCPTool or null if not found
-     */
     fun getToolByName(toolName: String): MCPTool? {
         return _servers.value.flatMap { it.tools }.find { it.name == toolName }
     }
 
-    /**
-     * Get server name by server ID
-     * @param serverId Server ID
-     * @return Server name or null if not found
-     */
     fun getServerNameById(serverId: String): String? {
         return _servers.value.find { it.id == serverId }?.name
     }
 
-    /**
-     * 获取指定服务器的当前 sessionId
-     * @param serverId Server ID
-     * @return Session ID or null if not connected
-     */
     fun getSessionId(serverId: String): String? {
         return transports[serverId]?.getSessionId()
     }
 
-    /**
-     * 获取 MCP 服务会话上下文文本（用于注入 system prompt）
-     * 返回格式如：
-     * 【当前已连接的 MCP 服务】
-     * - Tetris（已连接）
-     * - gomoku（已连接）
-     */
     fun getServerSessionContext(): String {
         val connectedServers = _servers.value.filter { server ->
             server.enabled && server.lastConnectSuccess && server.tools.isNotEmpty()
@@ -1228,15 +1131,12 @@ class MCPManager @Inject constructor(
     }
 
     /**
-     * 从工具结果中提取游戏级 sessionId，依次检查：
-     * 1. structuredContent._sessionId（首选，MCP Apps 标准位置）
-     * 2. result 根级 sessionId 字段
-     * 3. content[] 数组中 text 块解析为 JSON 后的 sessionId 字段
-     * 存储后用于同一服务器的后续工具调用自动注入
+     * 从工具调用结果中提取应用层游戏 sessionId
+     * 与 HTTP transport session 无关，仅用于应用层状态跟踪
      */
     private fun extractGameSessionId(serverId: String, result: JsonObject) {
         try {
-            // 1. structuredContent._sessionId（标准位置）
+            // 1. structuredContent._sessionId（2025-11-25 标准位置）
             val fromStructured = result.getAsJsonObject("structuredContent")
                 ?.get("_sessionId")?.asString
             if (!fromStructured.isNullOrBlank()) {
@@ -1253,7 +1153,7 @@ class MCPManager @Inject constructor(
                 return
             }
 
-            // 3. content[] text 块中解析 JSON 的 sessionId
+            // 3. content[] 中 text 块里的 sessionId
             val contentArray = result.getAsJsonArray("content")
             if (contentArray != null) {
                 for (element in contentArray) {
@@ -1268,13 +1168,11 @@ class MCPManager @Inject constructor(
                             Log.d(TAG, "Stored game sessionId (content text) for server=$serverId: $fromContent")
                             return
                         }
-                    } catch (_: Exception) {
-                        // text 不是有效 JSON，跳过
-                    }
+                    } catch (_: Exception) { }
                 }
             }
         } catch (e: Exception) {
-            // 不是所有工具结果都有 sessionId，忽略解析错误
+            // 非所有工具结果都有 sessionId，忽略解析错误
         }
     }
 }

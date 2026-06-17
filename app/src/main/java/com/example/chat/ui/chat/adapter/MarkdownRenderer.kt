@@ -1,16 +1,21 @@
 package com.example.chat.ui.chat.adapter
 
 import android.content.Context
+import android.graphics.Color
 import android.text.Spanned
 import android.util.Log
 import android.util.LruCache
 import android.widget.TextView
+import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
+import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
+import io.noties.markwon.ext.tables.TableTheme
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
+import androidx.core.graphics.toColorInt
 
 /**
  * 聊天气泡的 Markdown / LaTeX 渲染器。
@@ -36,11 +41,11 @@ object MarkdownRenderer {
 
     private const val TAG = "MarkdownRenderer"
 
-    /** Spanned 缓存容量, 32 条足以覆盖单会话当前可见窗口 + 流式 token 增量 */
-    private const val CACHE_SIZE = 32
+    /** Spanned 缓存容量, 64 条覆盖流式增量 token + 历史消息回访 */
+    private const val CACHE_SIZE = 64
 
-    /** raw -> 已渲染 Spanned 的 LRU 缓存(按 content hash 索引) */
-    private val cache = LruCache<Int, Spanned>(CACHE_SIZE)
+    /** raw -> 已渲染 Spanned 的 LRU 缓存(按完整字符串索引，避免 hashCode 碰撞) */
+    private val cache = LruCache<String, Spanned>(CACHE_SIZE)
 
     /**
      * 获取全局复用的 Markwon 实例。使用 applicationContext 避免持有 Activity。
@@ -64,8 +69,7 @@ object MarkdownRenderer {
     fun setMarkdown(textView: TextView, raw: String) {
         try {
             val markwon = forContext(textView.context)
-            val cacheKey = raw.hashCode()
-            val cached = cache.get(cacheKey)
+            val cached = cache.get(raw)
             if (cached != null) {
                 // 必须走 setParsedMarkdown 而非 setText：TablePlugin.afterSetText()
                 // 依赖此调用在 TextView 布局后重新测量表格列宽，否则表格文字重叠
@@ -75,7 +79,7 @@ object MarkdownRenderer {
             val prepared = MarkdownPreprocessor.preprocess(raw)
             val spanned = markwon.toMarkdown(prepared)
             if (spanned is Spanned) {
-                cache.put(cacheKey, spanned)
+                cache.put(raw, spanned)
             }
             markwon.setParsedMarkdown(textView, spanned)
         } catch (t: Throwable) {
@@ -86,10 +90,24 @@ object MarkdownRenderer {
 
     private fun build(appContext: Context): Markwon {
         val latexSizePx = LATEX_TEXT_SIZE_SP * appContext.resources.displayMetrics.scaledDensity
+        val density = appContext.resources.displayMetrics.density
         return Markwon.builder(appContext)
+            // 自定义主题插件：列表用浅色小圆点，标题缩小与正文更协调
+            .usePlugin(BubbleThemePlugin(density))
             // 行内解析插件:inline LaTeX 的前置依赖
             .usePlugin(MarkwonInlineParserPlugin.create())
-            .usePlugin(TablePlugin.create(appContext))
+            // 表格：简约无边框风格，仅用背景色区分表头与数据行
+            .usePlugin(
+                TablePlugin.create(
+                    TableTheme.Builder()
+                        .tableBorderWidth(0)
+                        .tableCellPadding((4 * density).toInt())
+                        .tableOddRowBackgroundColor("#0D000000".toColorInt())
+                        .tableEvenRowBackgroundColor(Color.TRANSPARENT)
+                        .tableHeaderRowBackgroundColor("#14000000".toColorInt())
+                        .build()
+                )
+            )
             .usePlugin(StrikethroughPlugin.create())
             // 官方 Linkify 插件:同时识别 http(s) / 邮件地址,
             // 由 LinkMovementMethod 触发 Intent.ACTION_VIEW
@@ -101,5 +119,37 @@ object MarkdownRenderer {
                 }
             )
             .build()
+    }
+
+    /**
+     * 聊天气泡专用主题插件。
+     *
+     * 简约风格：无分隔线、无标题下划线、柔和配色，
+     * 适合气泡内紧凑显示。
+     */
+    private class BubbleThemePlugin(private val density: Float) : AbstractMarkwonPlugin() {
+
+        override fun configureTheme(builder: MarkwonTheme.Builder) {
+            // 列表项（圆点 & 数字）颜色：莫兰迪浅灰，视觉更柔和
+            builder.listItemColor("#B0A89E".toColorInt())
+            // 圆点更小（2dp），不抢视觉焦点
+            builder.bulletWidth((2 * density).toInt())
+            // 标题字号倍数：H1~H6 逐步递减，与正文 15.5sp 差距不大
+            builder.headingTextSizeMultipliers(floatArrayOf(
+                1.16f,  // H1 ≈ 18sp
+                1.10f,  // H2 ≈ 17sp
+                1.06f,  // H3 ≈ 16.5sp
+                1.03f,  // H4 ≈ 16sp
+                1.00f,  // H5 ≈ 15.5sp
+                0.97f   // H6 ≈ 15sp
+            ))
+            // 移除标题下方分隔线
+            builder.headingBreakHeight(0)
+            // 移除 thematic break (---/***/___) 水平分隔线
+            builder.thematicBreakHeight(0)
+            // 引用块：左侧竖线更细更柔和
+            builder.blockQuoteColor("#C0B8AE".toColorInt())
+            builder.blockQuoteWidth((2 * density).toInt())
+        }
     }
 }

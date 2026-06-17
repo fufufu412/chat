@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.databinding.ActivityDeviceInfoBinding
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.storage.PreferencesStorage
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -19,12 +20,15 @@ class DeviceInfoActivity : AppCompatActivity() {
     @Inject
     lateinit var llmProviderFactory: LLMProviderFactory
 
+    @Inject
+    lateinit var preferencesStorage: PreferencesStorage
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityDeviceInfoBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        toolCenter = LocalToolCenter.getInstance(this, llmProviderFactory)
+        toolCenter = LocalToolCenter.getInstance(this, llmProviderFactory, preferencesStorage)
 
         setupToolbar()
         loadAppCount()

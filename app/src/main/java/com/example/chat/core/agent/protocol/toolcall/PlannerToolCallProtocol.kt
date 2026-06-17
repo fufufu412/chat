@@ -7,6 +7,8 @@ import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
 import com.example.chat.core.agent.protocol.ResultStatus
+import com.example.chat.core.agent.protocol.toolcall.planner.FastFinishTool
+import com.example.chat.core.agent.protocol.toolcall.planner.SubmitExecutionPlanTool
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
@@ -71,10 +73,34 @@ class PlannerToolCallProtocol(
      * 支持两种工具：
      * 1. submit_execution_plan - 复杂任务的完整执行计划
      * 2. fast_finish - 简单聊天问题的快速回答
+     *
+     * @param userMessage 用户的原始消息，用于 LLM 未调用工具时的降级路径
      */
-    fun decodeToPlan(toolCalls: List<ToolCall>?, content: String): ExecutionPlan? {
+    fun decodeToPlan(toolCalls: List<ToolCall>?, content: String, userMessage: String = ""): ExecutionPlan? {
+        // 降级：LLM 没有调用任何工具但 content 非空（常见于简单聊天场景，
+        // 模型理解了 fast_finish 语义但选择了直接文本回复）。
+        // 正确做法：丢弃 LLM 的直接文本回复，使用用户的原始问题传给润色器重新生成，
+        // 而不是把 LLM 的回答当作"用户问题"（会导致润色器回答跑偏）
         if (toolCalls.isNullOrEmpty()) {
-            Log.w(TAG, "decodeToPlan: toolCalls is null or empty")
+            if (content.isNotBlank()) {
+                Log.w(TAG, "decodeToPlan: no toolCalls but content is non-blank, falling back to userMessage")
+                val fallbackQuestion = userMessage.takeIf { it.isNotBlank() } ?: content.take(500)
+                val questionWithPrefix = "【question】：${fallbackQuestion}"
+                return ExecutionPlan(
+                    steps = listOf(
+                        com.example.chat.core.agent.model.action.PlannedStep(
+                            stepIndex = 1,
+                            action = com.example.chat.core.agent.model.action.AgentAction.Finish(questionWithPrefix),
+                            description = "LLM未调用工具，降级为fast_finish",
+                            expectedOutcome = "直接返回答案给用户"
+                        )
+                    ),
+                    thought = "LLM直接文本回复（未调用fast_finish工具），使用用户原始问题",
+                    confidence = 0.5f,
+                    isFastPath = true
+                )
+            }
+            Log.w(TAG, "decodeToPlan: toolCalls is null or empty, content is blank")
             return null
         }
         val toolCall = toolCalls.first()

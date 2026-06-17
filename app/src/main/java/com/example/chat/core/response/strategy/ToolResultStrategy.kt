@@ -28,11 +28,6 @@ object ToolResultStrategy : PersonalizerStrategy {
             appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡")
         }
 
-        // 当内容较长且包含大量 markdown 格式时，引导 LLM 调用 createFile 保存为文件
-        if (isMarkdownHeavy(context.rawAnswer)) {
-            appendLine("- 当前内容较长且格式丰富（包含标题、列表、代码块等），优先考虑调用 createFile 工具将内容保存为文件")
-        }
-
         // 如果有原始问题，输出问题上下文
         context.question?.takeIf { it.isNotBlank() }?.let { question ->
             appendLine()
@@ -51,23 +46,5 @@ object ToolResultStrategy : PersonalizerStrategy {
     override fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?) {
         // 工具执行结果不注入回复长度限制，避免 LLM 过度压缩结构化内容
         appendLine("- 工具返回的结构化信息（列表、数据、步骤等）必须完整保留，不要删减或概括")
-    }
-
-    /**
-     * 检测内容是否包含大量 markdown 格式
-     *
-     * 当内容较长（>= 500字符）且命中 3 种以上 markdown 模式时判定为"重度 markdown"，
-     * 此时引导 LLM 调用 createFile 工具保存为文件，避免在聊天中直接输出大段格式化内容。
-     */
-    private fun isMarkdownHeavy(text: String): Boolean {
-        if (text.length < 500) return false
-        val markdownPatterns = listOf(
-            Regex("^#{1,6} ", RegexOption.MULTILINE),           // 标题
-            Regex("^\\s*[-*+] ", RegexOption.MULTILINE),        // 无序列表
-            Regex("^\\s*\\d+\\. ", RegexOption.MULTILINE),      // 有序列表
-            Regex("^\\|", RegexOption.MULTILINE),               // 表格
-            Regex("```"),                                        // 代码块
-        )
-        return markdownPatterns.count { it.containsMatchIn(text) } >= 3
     }
 }

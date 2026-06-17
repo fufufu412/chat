@@ -146,6 +146,12 @@ data class ResponseMetadata(
     val tokensUsed: Int = 0,
     val responseId: String = "",  // Original response ID from LLM provider (for tool call follow-up)
     val logMessageId: String = "",  // Message ID used for logging (to link with UI message)
+    /** Orchestrator Planner 阶段消耗的 token */
+    val plannerTokensUsed: Int = 0,
+    /** Orchestrator Executor 阶段消耗的 token（含所有 SubAgent） */
+    val executorTokensUsed: Int = 0,
+    /** 编排器上下文占用 token（Planner promptTokens 峰值），用于上下文窗口占用率 */
+    val contextPromptTokens: Int = 0,
     val extra: Map<String, Any> = emptyMap()
 )
 
@@ -181,6 +187,15 @@ interface ResponseGenerator {
     interface ToolExecutionCallback {
         fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
         fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
+
+        /**
+         * 工具结构化元数据（系统内部使用，LLM 不可见）
+         *
+         * 仅当工具返回 [com.example.chat.core.agent.tool.ToolStructuredResult] 时会被调用。
+         * extra 包含 [com.example.chat.core.agent.tool.ToolExecuteResult.extra] 全部内容，
+         * 用于系统消费 filePath 等不应进入 LLM 视野的内部数据。
+         */
+        fun onToolExtra(toolName: String, extra: Map<String, Any?>) {}
 
         /** MCP App 工具执行成功后立即回调，供 UI 层即时渲染 WebView */
         fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {}

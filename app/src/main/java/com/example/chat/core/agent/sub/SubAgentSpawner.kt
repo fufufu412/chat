@@ -7,8 +7,10 @@ import com.example.chat.core.agent.model.subagent.SubAgentTask
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.core.agent.sub.statemachine.SubAgentStatefulExecutor
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
@@ -41,15 +43,23 @@ class SubAgentSpawner @Inject constructor(
     private val agentSkillLoader: AgentSkillLoader,
     private val gson: Gson,
     private val promptRuntime: PromptRuntime,
-    private val errorClassifier: ErrorClassifier
+    private val errorClassifier: ErrorClassifier,
+    /** P1-网络-1: 注入 Hilt 单例 RetryExecutor，传递给 SubAgentStatefulExecutor */
+    private val retryExecutor: RetryExecutor,
+    private val tracer: AgentTracer
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
 
+        // 修复历史：原 var 无并发保护，并发 spawn 同一 session 在不同时刻
+        // 可能读到不同 defaultExecutionMode，导致同一会话内 LEGACY/STATE_MACHINE
+        // 混用。改为 @Volatile 保证单写多读下的可见性。
         /** 默认执行模式（可通过配置修改） */
+        @Volatile
         var defaultExecutionMode: ExecutionMode = ExecutionMode.STATE_MACHINE
 
         /** 是否启用检查点功能（状态机模式下生效） */
+        @Volatile
         var enableCheckpoint: Boolean = false
     }
 
@@ -79,6 +89,14 @@ class SubAgentSpawner @Inject constructor(
                 cb.onToolResult(toolName, result, isError, serverId, invokeResult)
                 cb.onSubAgentToolEvent(sessionId, agentId, toolName, isResult = true, isError = isError)
             }
+
+            // 透传系统 extra（LLM 不可见的元数据）
+            override fun onToolExtra(
+                toolName: String,
+                extra: Map<String, Any?>
+            ) {
+                cb.onToolExtra(toolName, extra)
+            }
         }
     }
 
@@ -92,12 +110,17 @@ class SubAgentSpawner @Inject constructor(
         Log.d(TAG, "Spawning sub-agent: skill=${task.skillId ?: "none"}, maxSteps=${task.maxSteps}, mode=$executionMode")
         callback?.onSubAgentStart(parentStepIndex, task)
 
-        val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
-        val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
-        val reviewer = SubAgentReviewer()
-        val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_0")
+        val result = tracer.trace("sub_agent:${task.skillId ?: "auto"}", attributes = mapOf(
+            "skillId" to (task.skillId ?: ""),
+            "maxSteps" to task.maxSteps,
+            "mode" to executionMode.name
+        )) {
+            val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
+            val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
+            val reviewer = SubAgentReviewer()
+            val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_0")
 
-        val result = when (executionMode) {
+            val innerResult = when (executionMode) {
             ExecutionMode.LEGACY -> {
                 val subAgent = SubAgent(
                     task = task,
@@ -130,20 +153,41 @@ class SubAgentSpawner @Inject constructor(
                     reviewer = reviewer,
                     gson = gson,
                     toolExecutionCallback = wrappedCallback,
-                    enableCheckpoint = enableCheckpoint
+                    enableCheckpoint = enableCheckpoint,
+                    retryExecutor = retryExecutor,
+                    tracer = tracer
                 )
 
-                withTimeoutOrNull(task.timeoutMs) {
+                val runResult = withTimeoutOrNull(task.timeoutMs) {
                     executor.run(parentStepIndex, callback)
-                } ?: SubAgentResult(
-                    summary = "子 agent 执行超时（${task.timeoutMs / 1000}秒）",
-                    success = false
-                )
+                }
+
+                if (runResult != null) {
+                    // 正常完成：run() 已经构建好最终结果
+                    runResult
+                } else {
+                    // 超时触发：协程已被取消，但执行器实例的字段已落定可安全读取
+                    val snapshot = executor.snapshotPartialResult(
+                        com.example.chat.core.agent.sub.statemachine.TerminationReason.TIMEOUT
+                    )
+                    if (snapshot.toolCalls.isEmpty() && snapshot.steps.isEmpty()) {
+                        SubAgentResult(
+                            summary = "子 agent 执行超时（${task.timeoutMs / 1000}秒）",
+                            success = false
+                        )
+                    } else {
+                        Log.w(TAG, "Sub-agent 超时但保留了 ${snapshot.toolCalls.size} 个工具调用、${snapshot.steps.size} 步成果，termination=${snapshot.termination}")
+                        snapshot
+                    }
+                }
             }
         }
 
-        callback?.onSubAgentResult(parentStepIndex, result)
-        Log.d(TAG, "Sub-agent completed: success=${result.success}, tokens=${result.tokensUsed}")
+        callback?.onSubAgentResult(parentStepIndex, innerResult)
+        Log.d(TAG, "Sub-agent completed: success=${innerResult.success}, tokens=${innerResult.tokensUsed}")
+        innerResult
+        } // tracer.trace("sub_agent") 结束
+
         return result
     }
 
@@ -202,16 +246,32 @@ class SubAgentSpawner @Inject constructor(
                                     gson = gson,
                                     agentIndex = index,
                                     toolExecutionCallback = wrappedCallback,
-                                    enableCheckpoint = enableCheckpoint
+                                    enableCheckpoint = enableCheckpoint,
+                                    retryExecutor = retryExecutor
                                 )
 
-                                withTimeoutOrNull(task.timeoutMs) {
+                                val runResult = withTimeoutOrNull(task.timeoutMs) {
                                     executor.run(parentStepIndex, callback)
-                                } ?: SubAgentResult(
-                                    summary = "子 agent #$index 执行超时",
-                                    success = false,
-                                    agentIndex = index
-                                )
+                                }
+
+                                if (runResult != null) {
+                                    runResult
+                                } else {
+                                    // 超时：保留执行器已收集的中间成果供编排器续跑
+                                    val snapshot = executor.snapshotPartialResult(
+                                        com.example.chat.core.agent.sub.statemachine.TerminationReason.TIMEOUT
+                                    )
+                                    if (snapshot.toolCalls.isEmpty() && snapshot.steps.isEmpty()) {
+                                        SubAgentResult(
+                                            summary = "子 agent #$index 执行超时",
+                                            success = false,
+                                            agentIndex = index
+                                        )
+                                    } else {
+                                        Log.w(TAG, "Parallel sub-agent #$index 超时但保留了 ${snapshot.toolCalls.size} 个工具调用、${snapshot.steps.size} 步成果，termination=${snapshot.termination}")
+                                        snapshot
+                                    }
+                                }
                             }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {

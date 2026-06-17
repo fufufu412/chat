@@ -17,6 +17,13 @@ sealed class SubAgentAction {
 
     /** 任务完成 */
     data class Finish(val answer: String) : SubAgentAction()
+
+    /** 向用户提问（挂起等待用户回复后继续执行） */
+    data class AskUser(
+        val question: String,
+        val options: List<String> = emptyList(),
+        val context: String = ""
+    ) : SubAgentAction()
 }
 
 /**

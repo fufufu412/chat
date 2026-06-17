@@ -36,12 +36,16 @@ class PromptRuntime @Inject constructor(
         // 聊天子模板 ID
         const val CHAT_LOCATION_TIME = "chat_location_time"
         const val CHAT_CORE_IDENTITY = "chat_core_identity"
+        const val CHAT_PERSONALITY_TRAITS = "chat_personality_traits"
+        const val CHAT_DYNAMIC_PROFILE = "chat_dynamic_profile"
         const val CHAT_BEHAVIOR_PARAMS = "chat_behavior_params"
         const val CHAT_MEMORY_HINTS = "chat_memory_hints"
         const val CHAT_EXAMPLES = "chat_examples"
         const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
         const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
         const val CHAT_TOOL_CONTEXT = "chat_tool_context"
+        const val CHAT_DEPTH_PROMPT = "chat_depth_prompt"
+        const val CHAT_PHI = "chat_phi"
 
         // Agent 模板 ID
         const val AGENT_SUMMARIZE = "agent_summarize"     // Agent 结果归纳模板（角色润色）
@@ -317,6 +321,22 @@ class PromptRuntime @Inject constructor(
             errors.addAll(identityResult.errors)
         }
 
+        // 2.5 渲染性格特质部分（可选）
+        if (context.hasPersonalityData()) {
+            val personalityResult = render(CHAT_PERSONALITY_TRAITS, context.toPersonalityTraitsContext())
+            if (personalityResult.success) {
+                sections["personalityTraitsSection"] = personalityResult.result
+            }
+        }
+
+        // 2.6 渲染动态画像部分（可选）
+        if (context.hasDynamicProfile()) {
+            val dynamicResult = render(CHAT_DYNAMIC_PROFILE, context.toDynamicProfileContext())
+            if (dynamicResult.success) {
+                sections["dynamicProfileSection"] = dynamicResult.result
+            }
+        }
+
         // 3. 渲染行为参数部分（可选）
         if (context.hasBehaviorParams()) {
             val behaviorResult = render(CHAT_BEHAVIOR_PARAMS, context.toBehaviorContext())
@@ -370,6 +390,12 @@ class PromptRuntime @Inject constructor(
             errors.addAll(styleResult.errors)
         }
 
+        // 9. 渲染 PHI（Post-History Instructions）— 最终约束
+        val phiResult = render(CHAT_PHI, context.toPhiContext())
+        if (phiResult.success) {
+            sections["phiSection"] = phiResult.result
+        }
+
         // 如果有错误，返回失败
         if (errors.isNotEmpty()) {
             return RenderResult(false, "", errors)
@@ -420,7 +446,64 @@ data class ChatPromptContext(
     val examples: List<Map<String, String>> = emptyList(),
 
     // 工具执行记录（经去冗余过滤后的有效记录）
-    val toolRecords: List<Map<String, String>> = emptyList()
+    val toolRecords: List<Map<String, String>> = emptyList(),
+
+    // === 结构化性格数据（Phase 1 新增） ===
+
+    // 性格特质描述列表
+    val personalityTraits: List<String> = emptyList(),
+
+    // 价值观 [{name, description}]
+    val personalityValues: List<Map<String, String>> = emptyList(),
+
+    // 兴趣爱好 [{category, items}]
+    val personalityInterests: List<Map<String, String>> = emptyList(),
+
+    // 小习惯 [{trigger, behavior}]
+    val personalityQuirks: List<Map<String, String>> = emptyList(),
+
+    // 说话风格描述
+    val speakingStyleDesc: String = "",
+
+    // 语气词/口头禅
+    val toneKeywordsList: String = "",
+
+    // 填充词
+    val fillersList: String = "",
+
+    // emoji 使用描述
+    val emojiUsageDesc: String = "",
+
+    // 关心风格描述
+    val careStyleDesc: String = "",
+
+    // 情绪边界描述列表
+    val emotionBoundaries: List<String> = emptyList(),
+
+    // 各情绪风格描述
+    val happyStyleDesc: String = "",
+    val sadStyleDesc: String = "",
+    val angryStyleDesc: String = "",
+    val caringStyleDesc: String = "",
+
+    // 背景故事
+    val backgroundStory: String = "",
+
+    // === 动态画像数据（Phase 1 新增） ===
+    val learnedTraits: List<String> = emptyList(),
+    val behavioralPatterns: List<String> = emptyList(),
+    val relationshipDescription: String = "",
+    val userPreferencesDescription: String = "",
+
+    // === 性格锚定（Phase 2 预留） ===
+    val personalityAnchoring: String = "",
+
+    // === 表情包总开关（来自 RolePersonalityConfig.useEmoji） ===
+    // false 表示禁用 emoji；true 表示允许，由角色情绪频率决定
+    val useEmoji: Boolean = false,
+
+    // === 叙述化性格描述（替代条目列表，让 LLM 内化角色） ===
+    val personalityProse: String = ""
 ) {
     fun hasBehaviorParams(): Boolean {
         return isCold || isWarm || isMelancholy || isProtective || isPlayful || hasEmotionRecovered
@@ -429,6 +512,86 @@ data class ChatPromptContext(
     fun hasMemory(): Boolean = memoryFragments.isNotEmpty()
 
     fun hasToolRecords(): Boolean = toolRecords.isNotEmpty()
+
+    fun hasPersonalityData(): Boolean {
+        return personalityProse.isNotBlank() ||
+                personalityTraits.isNotEmpty() ||
+                personalityValues.isNotEmpty() ||
+                personalityInterests.isNotEmpty() ||
+                personalityQuirks.isNotEmpty() ||
+                toneKeywordsList.isNotBlank() ||
+                fillersList.isNotBlank() ||
+                backgroundStory.isNotBlank()
+    }
+
+    fun hasDynamicProfile(): Boolean {
+        return learnedTraits.isNotEmpty() ||
+                behavioralPatterns.isNotEmpty() ||
+                relationshipDescription.isNotBlank() ||
+                userPreferencesDescription.isNotBlank()
+    }
+
+    fun toPersonalityTraitsContext(): Map<String, Any> = mapOf(
+        "hasPersonalityProse" to personalityProse.isNotBlank(),
+        "personalityProse" to personalityProse,
+        "hasPersonalityTraits" to personalityTraits.isNotEmpty(),
+        "personalityTraits" to personalityTraits,
+        "hasPersonalityValues" to personalityValues.isNotEmpty(),
+        "personalityValues" to personalityValues,
+        "hasPersonalityInterests" to personalityInterests.isNotEmpty(),
+        "personalityInterests" to personalityInterests,
+        "hasPersonalityQuirks" to personalityQuirks.isNotEmpty(),
+        "personalityQuirks" to personalityQuirks,
+        "hasSpeakingStyle" to speakingStyleDesc.isNotBlank(),
+        "speakingStyleDesc" to speakingStyleDesc,
+        "hasToneKeywords" to toneKeywordsList.isNotBlank(),
+        "toneKeywordsList" to toneKeywordsList,
+        "hasFillers" to fillersList.isNotBlank(),
+        "fillersList" to fillersList,
+        "hasEmojiUsage" to emojiUsageDesc.isNotBlank(),
+        "emojiUsageDesc" to emojiUsageDesc,
+        "hasCareStyle" to careStyleDesc.isNotBlank(),
+        "careStyleDesc" to careStyleDesc,
+        "hasEmotionBoundaries" to emotionBoundaries.isNotEmpty(),
+        "emotionBoundaries" to emotionBoundaries,
+        "hasHappyStyle" to happyStyleDesc.isNotBlank(),
+        "happyStyleDesc" to happyStyleDesc,
+        "hasSadStyle" to sadStyleDesc.isNotBlank(),
+        "sadStyleDesc" to sadStyleDesc,
+        "hasAngryStyle" to angryStyleDesc.isNotBlank(),
+        "angryStyleDesc" to angryStyleDesc,
+        "hasCaringStyle" to caringStyleDesc.isNotBlank(),
+        "caringStyleDesc" to caringStyleDesc,
+        "hasBackground" to backgroundStory.isNotBlank(),
+        "backgroundStory" to backgroundStory
+    )
+
+    fun toDynamicProfileContext(): Map<String, Any> = mapOf(
+        "hasLearnedTraits" to learnedTraits.isNotEmpty(),
+        "learnedTraits" to learnedTraits,
+        "hasBehavioralPatterns" to behavioralPatterns.isNotEmpty(),
+        "behavioralPatterns" to behavioralPatterns,
+        "hasRelationship" to relationshipDescription.isNotBlank(),
+        "relationshipDescription" to relationshipDescription,
+        "hasUserPreferences" to userPreferencesDescription.isNotBlank(),
+        "userPreferencesDescription" to userPreferencesDescription
+    )
+
+    fun toPhiContext(): Map<String, Any> = mapOf(
+        "roleName" to roleName,
+        "hasToneKeywords" to toneKeywordsList.isNotBlank(),
+        "toneKeywordsList" to toneKeywordsList,
+        "isRestrictedOutput" to (isCold || isMelancholy),
+        "disallowEmoji" to !useEmoji
+    )
+
+    fun toDepthPromptContext(emotionStateSummary: String = ""): Map<String, Any> = mapOf(
+        "roleName" to roleName,
+        "hasPersonalityAnchoring" to personalityAnchoring.isNotBlank(),
+        "personalityAnchoring" to personalityAnchoring,
+        "hasEmotionState" to emotionStateSummary.isNotBlank(),
+        "emotionStateSummary" to emotionStateSummary
+    )
 
     fun toLocationTimeContext(): Map<String, Any> = mapOf(
         "currentTime" to currentTime,
@@ -490,6 +653,7 @@ data class ChatPromptContext(
         "isPlayful" to isPlayful,
         "hasEmotionRecovered" to hasEmotionRecovered,
         "hasToolRecords" to hasToolRecords(),
-        "toolRecords" to toolRecords
+        "toolRecords" to toolRecords,
+        "disallowEmoji" to !useEmoji
     )
 }

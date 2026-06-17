@@ -1,0 +1,21 @@
+{
+  "Pro/deepseek-ai/DeepSeek-V4-Pro": 1000000,
+  "Pro/deepseek-ai/DeepSeek-V4-Flash": 1000000,
+  "Pro/deepseek-ai/DeepSeek-V3.2": 131072,
+  "Pro/deepseek-ai/DeepSeek-V3": 131072,
+  "Pro/deepseek-ai/DeepSeek-R1": 131072,
+  "Pro/Qwen/Qwen3-235B-A22B": 131072,
+  "Pro/Qwen/Qwen3-32B": 131072,
+  "Pro/moonshotai/Kimi-K2-Thinking": 256000,
+  "deepseek-ai/DeepSeek-V4-Pro": 1000000,
+  "deepseek-ai/DeepSeek-V4-Flash": 1000000,
+  "deepseek-ai/DeepSeek-V3.2": 131072,
+  "deepseek-ai/DeepSeek-V3": 131072,
+  "deepseek-ai/DeepSeek-R1": 131072,
+  "Qwen/Qwen3-235B-A22B": 131072,
+  "Qwen/Qwen3-32B": 131072,
+  "Qwen/Qwen3-30B-A3B": 131072,
+  "Qwen/Qwen2.5-72B-Instruct": 131072,
+  "THUDM/glm-4-9b-chat": 131072,
+  "meta-llama/Llama-3.3-70B-Instruct": 131072
+}

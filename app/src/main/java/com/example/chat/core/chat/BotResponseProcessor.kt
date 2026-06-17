@@ -17,7 +17,7 @@ import javax.inject.Singleton
 
 /**
  * Bot 响应处理器
- * 从 ReActChatCoordinator 提取的响应转换和 MCP App 工具处理逻辑
+ * 从 AgentChatCoordinator 提取的响应转换和 MCP App 工具处理逻辑
  *
  * 职责：
  * - 将 Response 转换为 ChatUiMessage 列表

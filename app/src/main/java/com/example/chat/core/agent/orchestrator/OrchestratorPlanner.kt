@@ -6,11 +6,16 @@ import com.example.chat.core.agent.model.action.PlanResult
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.llm.LLMCaller
+import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.agent.infra.CompressedContext
+import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.core.agent.model.action.ExecutionPlan
 import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -19,7 +24,10 @@ import javax.inject.Singleton
 @Singleton
 class OrchestratorPlanner @Inject constructor(
     private val promptBuilder: OrchestratorPromptBuilder,
-    private val llmCaller: LLMCaller
+    private val llmCaller: LLMCaller,
+    private val preferencesStorage: PreferencesStorage,
+    /** P1-网络-2: 注入 Hilt 单例 RetryExecutor，包裹 LLM 调用应对网络抖动 */
+    private val retryExecutor: RetryExecutor
 ) {
     companion object {
         private const val TAG = "OrchestratorPlanner"
@@ -43,13 +51,14 @@ class OrchestratorPlanner @Inject constructor(
             role = input.role,
             maxSteps = config.globalMaxSteps,
             protocol = protocol,
-            locationInfo = input.locationInfo,
-            emotionContext = input.emotionContext,
-            behaviorDescription = input.behaviorDescription,
-            kgEnhancedContext = input.kgEnhancedContext
+            locationInfo = input.locationInfo
         )
 
         // 使用多轮对话格式构建 messages
+        val contextWindow = ModelContextWindowMap.getContextWindow(
+            preferencesStorage.currentModelId ?: "",
+            preferencesStorage.currentProvider
+        )
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -57,8 +66,13 @@ class OrchestratorPlanner @Inject constructor(
             compressedContext = compressedContext,
             stepIndex = 1,
             imageFilePaths = input.imageFilePaths,
-            attachedFilePaths = input.attachedFilePaths
+            attachedFilePaths = input.attachedFilePaths,
+            contextWindow = contextWindow
         )
+
+        // 估算消息列表的总 token 数，作为上下文窗口占用量的可靠来源
+        // 优先于 API 返回的 promptTokens（部分中转 API 的 usage 不准确）
+        val estimatedPromptTokens = messages.sumOf { ContextWindowGuard.estimateMessageTokens(it.content) }
 
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
@@ -68,12 +82,15 @@ class OrchestratorPlanner @Inject constructor(
         // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
         var lastResult: LLMCaller.LLMCallResult? = null
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
-            val llmResult = llmCaller.callWithMessages(
-                messages, tools,
-                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-                callerTag = "orchestrator:planner:batch",
-                messageId = messageId
-            )
+            // P1-网络-2: 用 RetryExecutor 包裹单次 LLM 调用，让 TRANSIENT 错误自动重试
+            val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
+                llmCaller.callWithMessages(
+                    messages, tools,
+                    maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                    callerTag = "orchestrator:planner:batch",
+                    messageId = messageId
+                )
+            }.getOrNull()
             if (llmResult == null) {
                 Log.e(TAG, "LLM 调用失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS)")
                 return@repeat
@@ -82,11 +99,16 @@ class OrchestratorPlanner @Inject constructor(
             Log.d(TAG, "planner.llm finishReason=${llmResult.finishReason}, toolCalls=${llmResult.toolCalls?.size ?: 0}, content=${llmResult.content.take(240)}")
 
             if (protocol is PlannerToolCallProtocol) {
-                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content)
+                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
                 if (plan != null) {
                     Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
                     val validatedPlan = validatePlan(plan, protocol)
-                    return@withContext validatedPlan.copy(tokensUsed = llmResult.tokensUsed)
+                    val effectivePromptTokens = maxOf(estimatedPromptTokens, llmResult.promptTokens)
+                    Log.d(TAG, "promptTokens: estimated=$estimatedPromptTokens, api=${llmResult.promptTokens}, effective=$effectivePromptTokens")
+                    return@withContext validatedPlan.copy(
+                        tokensUsed = llmResult.tokensUsed,
+                        promptTokens = effectivePromptTokens
+                    )
                 }
             }
             Log.w(TAG, "Planner 解码失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS) " +
@@ -107,7 +129,8 @@ class OrchestratorPlanner @Inject constructor(
                     description = "解码失败，降级回复"
                 )
             ),
-            thought = lastResult?.content ?: "规划解码失败"
+            thought = lastResult?.content ?: "规划解码失败",
+            promptTokens = estimatedPromptTokens
         )
     }
 
@@ -128,15 +151,16 @@ class OrchestratorPlanner @Inject constructor(
             role = input.role,
             maxSteps = config.globalMaxSteps,
             protocol = protocol,
-            locationInfo = input.locationInfo,
-            emotionContext = input.emotionContext,
-            behaviorDescription = input.behaviorDescription,
-            kgEnhancedContext = input.kgEnhancedContext
+            locationInfo = input.locationInfo
         )
 
         // 使用多轮对话格式构建 messages
         val imageFilePaths = if (stepIndex == 1) input.imageFilePaths else emptyList()
         val attachedFilePaths = if (stepIndex == 1) input.attachedFilePaths else emptyList()
+        val contextWindow2 = ModelContextWindowMap.getContextWindow(
+            preferencesStorage.currentModelId ?: "",
+            preferencesStorage.currentProvider
+        )
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -144,18 +168,21 @@ class OrchestratorPlanner @Inject constructor(
             compressedContext = compressedContext,
             stepIndex = stepIndex,
             imageFilePaths = imageFilePaths,
-            attachedFilePaths = attachedFilePaths
+            attachedFilePaths = attachedFilePaths,
+            contextWindow = contextWindow2
         )
 
         val tools = protocol.toolDefinitions()
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
-        val llmResult = llmCaller.callWithMessages(
-            messages, tools,
-            maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-            callerTag = "orchestrator:planner",
-            messageId = messageId
-        )
+        val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
+            llmCaller.callWithMessages(
+                messages, tools,
+                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                callerTag = "orchestrator:planner",
+                messageId = messageId
+            )
+        }.getOrNull()
 
         if (llmResult == null) {
             Log.e(TAG, "LLM 调用失败")
