@@ -234,14 +234,18 @@ class TypingMessageViewHolder(
                 layoutParams = lp
             }
 
-            // 标题
+            // 标题（跑马灯滚动，与后台悬浮窗 TaskCardView 一致）
             val title = TextView(binding.root.context).apply {
                 text = task.promptPreview
                 setTextColor(0xFF8A8A8A.toInt())
                 textSize = 13f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+                marqueeRepeatLimit = -1 // 无限循环
+                setHorizontallyScrolling(true)
+                isSingleLine = true
+                isSelected = true // 触发跑马灯
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 layoutParams = lp
             }
@@ -259,7 +263,11 @@ class TypingMessageViewHolder(
                     setTextColor(0xFFB0B0B0.toInt())
                     textSize = 11f
                     maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+                    marqueeRepeatLimit = -1
+                    setHorizontallyScrolling(true)
+                    isSingleLine = true
+                    isSelected = true
                     val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     lp.marginStart = (6 * dp).toInt()
                     layoutParams = lp
