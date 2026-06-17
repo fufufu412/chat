@@ -67,6 +67,10 @@ import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
 import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.adapter.FilePreviewAdapter
+import com.example.chat.ui.chat.banner.ErrorBannerController
+import com.example.chat.ui.chat.keyboard.KeyboardInsetsController
+import com.example.chat.ui.chat.topbar.TopBarController
+import com.example.chat.ui.chat.widget.ContextWindowIndicatorController
 import com.example.chat.ui.chat.manager.FilePreviewManager
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
@@ -154,8 +158,20 @@ class ChatActivity : AppCompatActivity() {
     private var voiceRecordingDuration = 0
     private var voiceTranscriptionText = ""  // 实时识别的文字
 
-    // 键盘可见状态：由 setupWindowInsets() 同步，供 RecyclerView 触摸监听使用
+    // 键盘可见状态：由 KeyboardInsetsController 同步，供 dispatchTouchEvent 触摸监听使用
     private var isKeyboardVisible = false
+
+    // 键盘/IME 联动控制器：负责监听 IME 高度、驱动输入区与消息区 UI 联动、隐藏键盘
+    private lateinit var keyboardInsetsController: KeyboardInsetsController
+
+    // 错误横幅状态/动作委托：把 uiError 渲染到 ErrorBannerView，action 点击透传给 handleErrorAction
+    private lateinit var errorBannerController: ErrorBannerController
+
+    // 顶栏状态渲染与点击入口委托：负责 topBar 状态栏 padding、角色名/typing status 渲染、返回/设置按钮点击
+    private lateinit var topBarController: TopBarController
+
+    // 上下文窗口信息条渲染委托：负责 infoBar 可见性、文案、环形百分比
+    private lateinit var contextWindowIndicatorController: ContextWindowIndicatorController
 
     // 消息区域 paddingBottom 动画：键盘弹起/收起时驱动消息区域平滑收缩/展开
     private var messagesPaddingAnimator: android.animation.ObjectAnimator? = null
@@ -317,20 +333,6 @@ class ChatActivity : AppCompatActivity() {
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // 动态设置顶部栏 paddingTop 为状态栏高度，避免与系统状态栏重叠
-        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
-            val contentHeight = (48 * resources.displayMetrics.density).toInt()
-            binding.topBar.setPadding(
-                binding.topBar.paddingLeft,
-                statusBarHeight,
-                binding.topBar.paddingRight,
-                binding.topBar.paddingBottom
-            )
-            binding.topBar.minimumHeight = statusBarHeight + contentHeight
-        }
-
         // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
         ToolDisplayInfo.skillLoader = agentSkillLoader
         // 注入 MCPManager 到 ToolDisplayInfo，使 MCP 工具名能关联服务器名
@@ -411,7 +413,50 @@ class ChatActivity : AppCompatActivity() {
             adapter = filePreviewAdapter
         }
 
-        setupWindowInsets()
+        // 安装键盘/IME 联动控制器，监听 IME 高度变化驱动 UI 联动
+        keyboardInsetsController = KeyboardInsetsController(
+            rootView = binding.rootContainer,
+            inputArea = binding.inputAreaContainer,
+            messagesContainer = binding.messagesContainer,
+            onImeVisibilityChanged = { isKeyboardVisible = it }
+        ).also {
+            // 键盘弹起瞬间强制滚动到末尾，让用户看到最新消息上下文
+            it.onKeyboardShown = {
+                if (adapter.itemCount > 0) {
+                    binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
+                }
+            }
+            it.attach()
+        }
+
+        // 初始化错误横幅委托：把 view 的状态渲染与点击透传交给 Controller
+        errorBannerController = ErrorBannerController(
+            bannerView = binding.errorBanner,
+            onAction = { handleErrorAction(it) }
+        )
+
+        // 初始化顶栏委托：状态栏 inset、角色名/typing status 渲染、返回/设置按钮点击
+        topBarController = TopBarController(
+            activity = this,
+            topBar = binding.topBar,
+            btnBack = binding.btnBack,
+            textRoleName = binding.textRoleName,
+            textTypingStatus = binding.textTypingStatus,
+            btnRoleSettings = binding.btnRoleSettings,
+            onBackClicked = {
+                startActivity(Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
+                finish()
+            },
+            onRoleSettingsClicked = { openRoleSettings() }
+        ).also { it.applyStatusBarInset() }
+
+        // 初始化上下文窗口信息条委托：infoBar 可见性、文案、环形百分比
+        contextWindowIndicatorController = ContextWindowIndicatorController(
+            infoBar = binding.contextWindowInfoBar,
+            textInfo = binding.textContextWindowInfo,
+            ringView = binding.contextWindowRing
+        )
+
         setupUI()
         observeState()
 
@@ -483,7 +528,7 @@ class ChatActivity : AppCompatActivity() {
                 if (ev.rawY < inputTop) {
                     // 点击位置在 inputAreaContainer 之上（即消息区或顶栏），关闭键盘
                     android.util.Log.d("ChatActivity", "dispatchTouchEvent: hide keyboard, touchY=$ev.rawY, inputTop=$inputTop")
-                    hideKeyboard()
+                    keyboardInsetsController.hideKeyboard()
                 }
             }
 
@@ -491,41 +536,6 @@ class ChatActivity : AppCompatActivity() {
             VoiceMessageViewHolder.hideCurrentTextOverlay()
         }
         return super.dispatchTouchEvent(ev)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun setupWindowInsets() {
-        // 监听 IME 高度变化（用 WindowInsetsCompat API，adjustResize + edge-to-edge 模式下也能准确获取）
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
-            val imeHeight = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-            val isImeVisible = imeHeight > 0
-            this.isKeyboardVisible = isImeVisible
-
-            // 输入框上移到键盘上方（顶栏保持原位）
-            binding.inputAreaContainer.translationY = if (isImeVisible) -imeHeight.toFloat() else 0f
-            // 消息区域底部加 padding，让 RecyclerView 高度收缩，最新消息自然停留在键盘上方
-            binding.messagesContainer.setPadding(0, 0, 0, if (isImeVisible) imeHeight else 0)
-            // 主动滚动到最新消息
-            if (isImeVisible && adapter.itemCount > 0) {
-                binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
-            }
-
-            android.util.Log.d("ChatActivity", "ime=$imeHeight visible=$isImeVisible")
-            // 不消费 insets，让其他 View 继续处理
-            insets
-        }
-        // 确保首次进入时 insets 被 dispatch
-        androidx.core.view.ViewCompat.requestApplyInsets(binding.rootContainer)
-    }
-
-    /**
-     * 主动关闭软键盘。
-     * 给 RecyclerView 空白处触摸监听复用。
-     */
-    private fun hideKeyboard() {
-        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-            as? android.view.inputmethod.InputMethodManager
-        imm?.hideSoftInputFromWindow(binding.editTextInput.windowToken, 0)
     }
 
     // 音量下键拦截：Agent 执行时按音量下键触发停止
@@ -605,6 +615,8 @@ class ChatActivity : AppCompatActivity() {
         messagesPaddingAnimator?.cancel()
         messagesPaddingAnimator = null
         binding.inputAreaContainer.animate().cancel()
+        // 解绑 WindowInsets 监听器，避免控制器持有 Activity 引用导致泄漏
+        keyboardInsetsController.detach()
         // 确保清理灵动岛监听器
         floatingLiveIslandManager.removeListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(false)
@@ -711,27 +723,7 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
         }
 
-        // Back button - return to role config activity
-        binding.btnBack.setOnClickListener {
-            startActivity(android.content.Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
-            finish()
-        }
-
-        // Role settings button - open per-session settings (realtime voice + clear data)
-        binding.btnRoleSettings.setOnClickListener {
-            val currentSessionId = viewModel.uiState.value.sessionId
-            val role = viewModel.uiState.value.currentRole
-            if (currentSessionId.isBlank() || role == null) {
-                ToastTop.show(binding.root, "当前会话尚未就绪")
-                return@setOnClickListener
-            }
-            val intent = Intent(this, ChatSessionSettingsActivity::class.java).apply {
-                putExtra(ChatSessionSettingsActivity.EXTRA_SESSION_ID, currentSessionId)
-                putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_ID, role.id)
-                putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_NAME, role.name)
-            }
-            sessionSettingsLauncher.launch(intent)
-        }
+        // Back / Role settings buttons 由 TopBarController 接管
 
         // Menu button - removed, back key handles navigation
 
@@ -1108,8 +1100,7 @@ class ChatActivity : AppCompatActivity() {
 
         binding.editTextInput.text?.clear()
         // 发送后收起键盘
-        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-        imm?.hideSoftInputFromWindow(binding.editTextInput.windowToken, 0)
+        keyboardInsetsController.hideKeyboard()
         pendingImageUris.clear()
         updateImagePreview()
         filePreviewManager.clear()
@@ -1122,11 +1113,10 @@ class ChatActivity : AppCompatActivity() {
                 viewModel.uiState.collect { state ->
                     updateUI(state)
                     // 驱动错误横幅：uiError 为 null 时隐藏，否则显示
-                    val banner = binding.errorBanner
                     if (state.uiError != null) {
-                        banner.show(state.uiError) { action -> handleErrorAction(action) }
+                        errorBannerController.show(state.uiError)
                     } else {
-                        banner.dismiss()
+                        errorBannerController.dismiss()
                     }
                 }
             }
@@ -1283,26 +1273,8 @@ class ChatActivity : AppCompatActivity() {
             autoScrollController.onStreamingUpdate()
         }
 
-        // Top bar typing status (类似微信) - 防抖：只在值变化时更新
-        if (binding.textTypingStatus.isVisible != state.isTyping) {
-            binding.textTypingStatus.isVisible = state.isTyping
-        }
-        if (state.isTyping) {
-            val newTypingText = when {
-                state.isGeneratingImage -> "正在火急火燎的绘制中..."
-                state.typingMessage.isNotBlank() -> state.typingMessage
-                else -> "思考中..."
-            }
-            if (binding.textTypingStatus.text?.toString() != newTypingText) {
-                binding.textTypingStatus.text = newTypingText
-            }
-        }
-
-        // 思考时隐藏昵称，不思考时显示昵称 - 防抖
-        val shouldShowRoleName = !state.isTyping
-        if (binding.textRoleName.isVisible != shouldShowRoleName) {
-            binding.textRoleName.isVisible = shouldShowRoleName
-        }
+        // 顶栏状态渲染：typing 状态/角色名 由 TopBarController 接管
+        topBarController.update(state)
 
         // 更新发送/停止按钮状态
         updateSendButtonState()
@@ -1354,21 +1326,14 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        // Role name in title and avatar
+        // Role avatar / context window info（角色名由 TopBarController 渲染）
         state.currentRole?.let { role ->
-            binding.textRoleName.text = role.name
-            // 上下文窗口信息条（输入区域上方）
-            if (state.contextWindow > 0) {
-                binding.contextWindowInfoBar.visibility = android.view.View.VISIBLE
-                binding.textContextWindowInfo.text = formatModelInfo(
-                    modelId = state.modelId,
-                    contextWindow = state.contextWindow,
-                    tokensUsed = state.orchestratorTokensUsed
-                )
-                updateContextWindowProgressBar(state.orchestratorTokensUsed, state.contextWindow)
-            } else {
-                binding.contextWindowInfoBar.visibility = android.view.View.GONE
-            }
+            // 上下文窗口信息条（输入区域上方）由 ContextWindowIndicatorController 渲染
+            contextWindowIndicatorController.update(
+                contextWindow = state.contextWindow,
+                modelId = state.modelId,
+                tokensUsed = state.orchestratorTokensUsed
+            )
             // Set bot avatar for chat messages
             val avatarPath = role.avatar
             if (avatarPath != null) {
@@ -1399,6 +1364,25 @@ class ChatActivity : AppCompatActivity() {
             showPixelError(error)
             viewModel.onEvent(ChatUiEvent.DismissError)
         }
+    }
+
+    /**
+     * 打开会话设置页：会话尚未就绪时给出提示。
+     * 入口由 TopBarController.onRoleSettingsClicked 注入。
+     */
+    private fun openRoleSettings() {
+        val currentSessionId = viewModel.uiState.value.sessionId
+        val role = viewModel.uiState.value.currentRole
+        if (currentSessionId.isBlank() || role == null) {
+            ToastTop.show(binding.root, "当前会话尚未就绪")
+            return
+        }
+        val intent = Intent(this, ChatSessionSettingsActivity::class.java).apply {
+            putExtra(ChatSessionSettingsActivity.EXTRA_SESSION_ID, currentSessionId)
+            putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_ID, role.id)
+            putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_NAME, role.name)
+        }
+        sessionSettingsLauncher.launch(intent)
     }
 
     private fun showPixelError(message: String) {
@@ -1486,67 +1470,6 @@ class ChatActivity : AppCompatActivity() {
                 Uri.fromParts("package", packageName, null)
             )
         )
-    }
-
-    /**
-     * 格式化模型上下文窗口显示文本
-     *
-     * 示例：
-     * - gpt-4o + 128000 + 0 → "gpt-4o · 128K"
-     * - gpt-4o + 128000 + 23000 → "gpt-4o · 23K/128K (18%)"
-     * - deepseek-chat + 1000000 + 800000 → "deepseek-chat · 800K/1M (80%)"
-     */
-    private fun formatModelInfo(
-        modelId: String?,
-        contextWindow: Int,
-        tokensUsed: Int = 0
-    ): String {
-        if (modelId.isNullOrBlank() || contextWindow <= 0) return ""
-        val totalSize = formatTokenCount(contextWindow)
-        if (tokensUsed <= 0) {
-            return "$modelId · $totalSize"
-        }
-        val usedSize = formatTokenCount(tokensUsed)
-        // 用浮点计算，避免大上下文窗口下整数除法直接截断为 0
-        // 占比 < 1% 时保留一位小数（如 0.3%），否则显示整数
-        val percentF = (tokensUsed * 100f / contextWindow).coerceIn(0f, 100f)
-        val percentStr = if (percentF > 0f && percentF < 1f) {
-            String.format("%.1f", percentF)
-        } else {
-            percentF.toInt().toString()
-        }
-        return "$modelId · $usedSize/$totalSize ($percentStr%)"
-    }
-
-    /**
-     * 格式化 token 数为可读字符串
-     */
-    private fun formatTokenCount(tokens: Int): String = when {
-        tokens >= 1_000_000 -> "%.1fM".format(tokens / 1_000_000.0)
-            .removeSuffix(".0M") + "M"
-        tokens >= 1_000 -> "${tokens / 1000}K"
-        else -> "$tokens"
-    }
-
-    /**
-     * 更新上下文窗口环形占比指示器
-     *
-     * 根据 token 使用百分比驱动环形进度：
-     * - 0%-50%：灰绿（安全）
-     * - 50%-80%：暖橙（警告）
-     * - 80%-100%：柔红（危险）
-     */
-    private fun updateContextWindowProgressBar(tokensUsed: Int, contextWindow: Int) {
-        if (contextWindow <= 0) {
-            binding.contextWindowRing.visibility = android.view.View.GONE
-            return
-        }
-        binding.contextWindowRing.visibility = android.view.View.VISIBLE
-        binding.contextWindowRing.percent = if (tokensUsed > 0) {
-            tokensUsed.toFloat() / contextWindow.toFloat()
-        } else {
-            0f
-        }
     }
 
     /**
