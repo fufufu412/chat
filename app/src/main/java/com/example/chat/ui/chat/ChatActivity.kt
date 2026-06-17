@@ -78,9 +78,6 @@ class ChatActivity : AppCompatActivity() {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_SCROLL_TO_LATEST = "scroll_to_latest"
 
-        // 键盘弹起/收起时消息区域和输入框的动画时长（与系统键盘动画接近同步）
-        private const val KEYBOARD_ANIM_DURATION = 200L
-
         // 共享 OkHttpClient，复用连接池
         private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
 
@@ -165,9 +162,6 @@ class ChatActivity : AppCompatActivity() {
 
     // 消息二级弹窗与动作处理委托：长按菜单、复制、引用、图片预览、文件预览、分享、下载图片、跳转日志
     private lateinit var messageActionHandler: MessageActionHandler
-
-    // 消息区域 paddingBottom 动画：键盘弹起/收起时驱动消息区域平滑收缩/展开
-    private var messagesPaddingAnimator: android.animation.ObjectAnimator? = null
 
     // Permission request launcher
     private val permissionLauncher = registerForActivityResult(
@@ -655,10 +649,6 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // 取消键盘动画，避免持有 Activity 引用导致泄漏
-        messagesPaddingAnimator?.cancel()
-        messagesPaddingAnimator = null
-        binding.inputAreaContainer.animate().cancel()
         // 解绑 WindowInsets 监听器，避免控制器持有 Activity 引用导致泄漏
         keyboardInsetsController.detach()
         // 确保清理灵动岛监听器
