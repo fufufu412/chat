@@ -225,9 +225,10 @@ class TypingMessageViewHolder(
                 }
             }
 
-            // 文字区域
+            // 文字区域：标题和副标题左右排列
             val textWrap = LinearLayout(binding.root.context).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 lp.marginStart = (8 * dp).toInt()
                 layoutParams = lp
@@ -239,12 +240,14 @@ class TypingMessageViewHolder(
                 setTextColor(0xFF8A8A8A.toInt())
                 textSize = 13f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                maxLines = 2
+                maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
+                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = lp
             }
             textWrap.addView(title)
 
-            // 副标题
+            // 副标题（右侧）
             val subtitleText = when (task) {
                 is TaskStateManager.TaskState.Loading -> task.toolName?.let { ToolDisplayInfo.getToolDisplayName(it) }
                 is TaskStateManager.TaskState.Success -> if (task.summary.isNotEmpty() && task.summary != "完成") task.summary else null
@@ -253,10 +256,13 @@ class TypingMessageViewHolder(
             if (!subtitleText.isNullOrEmpty()) {
                 val subtitle = TextView(binding.root.context).apply {
                     text = subtitleText
-                    setTextColor(0xFF8A8A8A.toInt())
+                    setTextColor(0xFFB0B0B0.toInt())
                     textSize = 11f
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
+                    val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    lp.marginStart = (6 * dp).toInt()
+                    layoutParams = lp
                 }
                 textWrap.addView(subtitle)
             }
