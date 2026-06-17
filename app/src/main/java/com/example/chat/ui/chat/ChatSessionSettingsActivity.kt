@@ -15,6 +15,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSAudioRecorder
+import com.example.chat.infra.cli.security.AuthorizationGrantStore
 import com.example.chat.ui.chat.session.SessionDataCleaner
 import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.components.ModernDialogHelper
@@ -89,6 +90,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         setupToolbar()
         bindRealtimeVoiceDesc()
         setupListeners()
+        observeAuthGrants()
     }
 
     private fun setupToolbar() {
@@ -112,6 +114,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.rowRealtimeVoice.setOnClickListener { showRealtimeVoiceDialog() }
+        binding.rowAuthorizedTools.setOnClickListener { openAuthorizedTools() }
         binding.rowChatFiles.setOnClickListener { openChatFiles() }
         binding.rowClearChat.setOnClickListener { confirmClearChat() }
         binding.rowClearTtsAudio.setOnClickListener { confirmClearTtsAudio() }
@@ -120,6 +123,33 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     }
 
     // ==================== 聊天文件 ====================
+
+    /**
+     * 跳转到已授权工具管理页（全局，不绑角色）
+     */
+    private fun openAuthorizedTools() {
+        val intent = Intent(
+            this,
+            com.example.chat.ui.settings.security.AuthorizationManageActivity::class.java
+        )
+        startActivity(intent)
+    }
+
+    /**
+     * 实时刷新"已授权工具"副标题（数量提示）
+     */
+    private fun observeAuthGrants() {
+        lifecycleScope.launch {
+            AuthorizationGrantStore.observe().collect { grants ->
+                val count = grants.size
+                binding.textAuthorizedToolsDesc.text = when (count) {
+                    0 -> "今日暂无授权记录"
+                    1 -> "今日 1 项授权 · 点击管理"
+                    else -> "今日 $count 项授权 · 点击管理"
+                }
+            }
+        }
+    }
 
     private fun openChatFiles() {
         val intent = Intent(this, com.example.chat.ui.chat.files.ChatFilesActivity::class.java).apply {
