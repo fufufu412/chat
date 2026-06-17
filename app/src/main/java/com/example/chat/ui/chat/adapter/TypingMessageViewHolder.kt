@@ -42,6 +42,8 @@ class TypingMessageViewHolder(
 
     /** 缓存的任务状态 — 滑出屏幕再滑回时恢复 */
     private var cachedTasks: List<TaskStateManager.TaskState> = emptyList()
+    /** 上次渲染的任务签名，用于脏检查避免重复渲染 */
+    private var lastRenderSignature: String = ""
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
@@ -157,9 +159,13 @@ class TypingMessageViewHolder(
         cachedTasks = tasks
         if (tasks.isEmpty()) {
             clearIsland()
-        } else {
-            renderIsland(tasks)
+            return
         }
+        // 脏检查：内容未变化时跳过重渲染
+        val sig = tasks.joinToString("|") { "${it.javaClass.simpleName}:${it.promptPreview}:${when(it) { is TaskStateManager.TaskState.Loading -> it.toolName ?: ""; is TaskStateManager.TaskState.Success -> it.summary; is TaskStateManager.TaskState.Error -> it.error } }" }
+        if (sig == lastRenderSignature && binding.islandContainer.visibility == View.VISIBLE) return
+        lastRenderSignature = sig
+        renderIsland(tasks)
     }
 
     /**
@@ -265,13 +271,15 @@ class TypingMessageViewHolder(
     private fun clearIsland() {
         binding.islandContainer.removeAllViews()
         binding.islandContainer.visibility = View.GONE
+        lastRenderSignature = ""
     }
 
     fun fadeOut(onEnd: () -> Unit) {
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
-        clearIsland()
+        // 不立即 clearIsland — 保持布局不变，只做视觉淡出
+        // 避免 islandContainer GONE 导致 item 高度突变引发其他 item 布局重排
         binding.thinkingVideo.animate()
             .alpha(0f)
             .setDuration(200)
@@ -281,6 +289,8 @@ class TypingMessageViewHolder(
             .setDuration(300)
             .start()
         handler.postDelayed({
+            // 淡出完成后再清理布局
+            clearIsland()
             releasePlayer()
             onEnd()
         }, 300L)
