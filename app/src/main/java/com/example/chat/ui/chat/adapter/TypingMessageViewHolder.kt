@@ -234,24 +234,23 @@ class TypingMessageViewHolder(
                 layoutParams = lp
             }
 
-            // 标题（跑马灯滚动，与后台悬浮窗 TaskCardView 一致）
+            // 标题和副标题统一使用同一样式：11sp 浅灰、不加粗
             val title = TextView(binding.root.context).apply {
                 text = task.promptPreview
-                setTextColor(0xFF8A8A8A.toInt())
-                textSize = 13f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(0xFFB0B0B0.toInt())
+                textSize = 11f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                marqueeRepeatLimit = -1 // 无限循环
+                marqueeRepeatLimit = -1
                 setHorizontallyScrolling(true)
                 isSingleLine = true
-                isSelected = true // 触发跑马灯
+                isSelected = true
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 layoutParams = lp
             }
             textWrap.addView(title)
 
-            // 副标题（右侧）
+            // 副标题（右侧，同一样式）
             val subtitleText = when (task) {
                 is TaskStateManager.TaskState.Loading -> task.toolName?.let { ToolDisplayInfo.getToolDisplayName(it) }
                 is TaskStateManager.TaskState.Success -> if (task.summary.isNotEmpty() && task.summary != "完成") task.summary else null
