@@ -37,8 +37,7 @@ import com.example.chat.core.error.UiErrorActionKind
 import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
-import com.example.chat.infra.notification.NotificationHelper
-import com.example.chat.infra.service.ChatBackgroundService
+import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
 import com.google.android.material.chip.Chip
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
@@ -620,20 +619,17 @@ class ChatActivity : AppCompatActivity() {
         viewModel.onEvent(ChatUiEvent.RefreshRole)
         // Refresh model context window in case the model was changed in SettingsActivity
         viewModel.onEvent(ChatUiEvent.RefreshModelInfo)
-        // Update foreground state and hide foreground notification
+        // Update foreground state
         viewModel.setInForeground(true)
-        ChatBackgroundService.hideNotification(this)
 
         // 共享单例 renderer：前台时把文件选择回调重新指向本界面的 picker
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
         viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
-        // 清除该角色的任务通知（无论是通过通知点击还是手动进入）
+        // 隐藏前台通知 + 清除该角色的任务通知（无论是通过通知点击还是手动进入）
         val roleId = viewModel.uiState.value.currentRole?.id
             ?: intent.getStringExtra(EXTRA_ROLE_ID)
-        roleId?.let {
-            NotificationHelper.cancelRecentTaskNotifications(this, it)
-        }
+        permissionAndNotificationDelegate.resumeAsForeground(roleId)
     }
 
     override fun onPause() {
@@ -645,9 +641,8 @@ class ChatActivity : AppCompatActivity() {
         // Update foreground state and show foreground notification with role info
         viewModel.setInForeground(false)
         val role = viewModel.uiState.value.currentRole
-        ChatBackgroundService.showNotification(
-            context = this,
-            roleName = role?.name ?: "AI助手",
+        permissionAndNotificationDelegate.pauseAsBackground(
+            roleName = role?.name,
             roleAvatar = role?.avatar
         )
 
@@ -906,6 +901,11 @@ class ChatActivity : AppCompatActivity() {
 
     // 附件选择面板状态机委托：负责展开菜单（图片/相机/表情/语音通话/文件）和表情包选择器
     private lateinit var attachmentPanelController: com.example.chat.ui.chat.attachment.AttachmentPanelController
+
+    // 通知与前后台切换委托：onResume 隐藏通知 + 清除任务通知；onPause 显示后台通知
+    private val permissionAndNotificationDelegate by lazy {
+        PermissionAndNotificationDelegate(applicationContext)
+    }
 
     /**
      * 表情包点击发送逻辑（viewModel 注入 + 发送失败 Toast）。
