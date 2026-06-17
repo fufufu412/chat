@@ -27,6 +27,8 @@ import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
+import com.example.chat.core.agent.infra.trace.AgentTracer
+import com.example.chat.core.agent.infra.trace.SpanKind
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
@@ -61,6 +63,7 @@ class OrchestratorAgent @Inject constructor(
     private val agentSkillLoader: AgentSkillLoader,
     private val mcpSkillGenerator: McpSkillGenerator,
     private val preferencesStorage: PreferencesStorage,
+    private val tracer: AgentTracer,
     private val gson: Gson
 ) : BaseAgent() {
 
@@ -159,11 +162,15 @@ class OrchestratorAgent @Inject constructor(
         agentCallback: AgentCallback? = null,
         messageId: String? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
-        // 同步 AskUser 超时配置到 HumanAssistManager
-        HumanAssistManager.userResponseTimeoutMs = preferencesStorage.askUserTimeoutSeconds * 1000L
+        tracer.trace("orchestrator", traceId = messageId, attributes = mapOf(
+            "sessionId" to (input.sessionId ?: ""),
+            "userMessage" to input.userMessage.take(100)
+        )) {
+            // 同步 AskUser 超时配置到 HumanAssistManager
+            HumanAssistManager.userResponseTimeoutMs = preferencesStorage.askUserTimeoutSeconds * 1000L
 
-        val steps = mutableListOf<ReActStep>()
-        val allToolCalls = mutableListOf<ResponseToolCall>()
+            val steps = mutableListOf<ReActStep>()
+            val allToolCalls = mutableListOf<ResponseToolCall>()
         val agentStartedAt = System.currentTimeMillis()
 
         val ctx = TierExecutionState(
@@ -199,6 +206,7 @@ class OrchestratorAgent @Inject constructor(
                 startedAt = agentStartedAt
             )
         }
+        } // tracer.trace("orchestrator") 结束
     }
 
     /**
@@ -236,7 +244,11 @@ class OrchestratorAgent @Inject constructor(
             Log.i(FLOW_TAG, "══════ PLANNER START ══════")
             notifier.onPlanningStart(input.sessionId, toolExecutionCallback)
             val compressedContext = contextCompressor.compressByToken(ctx.scratchpad, config.contextTokenBudget)
-            var plan = planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
+            var plan = tracer.trace("planner", attributes = mapOf(
+                "sessionId" to (input.sessionId ?: "")
+            )) {
+                planner.planBatch(input, config, compressedContext, planningProtocol, messageId)
+            }
             plannerTokens += plan.tokensUsed
             maxPlannerPromptTokens = maxOf(maxPlannerPromptTokens, plan.promptTokens)
             agentCallback?.onPlannerFinish(plan.tokensUsed, plannerTokens)

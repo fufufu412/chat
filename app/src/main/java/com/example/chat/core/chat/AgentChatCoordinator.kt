@@ -1,6 +1,7 @@
 package com.example.chat.core.chat
 
 import android.util.Log
+import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.config.TerminationPolicy
@@ -61,6 +62,7 @@ class AgentChatCoordinator @Inject constructor(
     private val botMessageBuilder: BotMessageBuilder,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val botResponseProcessor: BotResponseProcessor,
+    private val tracer: AgentTracer
 ) : ChatCoordinator {
 
     companion object {
@@ -187,7 +189,7 @@ class AgentChatCoordinator @Inject constructor(
                         }
                     }
 
-                    // Agent 不等待预处理结果，立即开始（真正的并行）
+                    // Agent 不等待预处理结果，立即开始
                     val agentDeferred = async {
                         generateViaAgent(
                             text, conversationContext, role, imageFilePaths,
@@ -357,9 +359,46 @@ class AgentChatCoordinator @Inject constructor(
         // 先生成 botMessageId，确保日志和 UI 消息使用同一个 ID
         val botMessageId = UUID.randomUUID().toString()
 
+        // P0-3: 编排器层整体超时
+        val orchestratorTimeoutMs = config.orchestratorTimeoutMs
+
+        // 用 tracer.trace 包裹 agent 执行，自动发出 SpanStarted/SpanEnded 事件
+        // traceId = botMessageId，所有 LLM 调用通过拦截器自动关联到此 span
+        return tracer.trace("user_message", traceId = botMessageId, attributes = mapOf(
+            "userText" to userText.take(100),
+            "sessionId" to sessionId
+        )) {
+            _generateViaAgentInternal(
+                userText, conversationContext, role, imageFilePaths,
+                attachedFiles, quotedImageBase64, sessionId,
+                toolExecutionCallback, agentInput, config, wrappedCallback,
+                startTime, botMessageId, orchestratorTimeoutMs
+            )
+        }
+    }
+
+    /**
+     * generateViaAgent 的内部实现，被 tracer.trace 包裹
+     */
+    private suspend fun _generateViaAgentInternal(
+        userText: String,
+        conversationContext: ConversationContext,
+        role: BotRole,
+        imageFilePaths: List<String>,
+        attachedFiles: List<AttachedFileInfo>,
+        quotedImageBase64: String?,
+        sessionId: String,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        agentInput: AgentInput,
+        config: AgentConfig,
+        wrappedCallback: ResponseGenerator.ToolExecutionCallback?,
+        startTime: Long,
+        botMessageId: String,
+        orchestratorTimeoutMs: Long
+    ): Response {
+
         // P0-3: 编排器层整体超时（默认 10 分钟）。超时走 fallback 兜底，避免 UI 无限转。
         // 注意：必须在 coroutineScope 内以确保 cancellation 传播给 OrchestratorAgent 启动的所有子协程。
-        val orchestratorTimeoutMs = config.orchestratorTimeoutMs
         val agentOutput = kotlinx.coroutines.withTimeoutOrNull(orchestratorTimeoutMs) {
             orchestratorAgent.run(
                 input = agentInput,
@@ -405,15 +444,6 @@ class AgentChatCoordinator @Inject constructor(
         }
 
         val processingTimeMs = System.currentTimeMillis() - startTime
-
-        // 通过 ChatLogger 记录 ReAct 执行日志
-        logReActExecution(
-            agentOutput = agentOutput,
-            userText = userText,
-            sessionId = sessionId,
-            processingTimeMs = processingTimeMs,
-            messageId = botMessageId
-        )
 
         // 记录工具执行到 ToolContextManager
         // 复用 summarizeArguments() 做智能摘要，与 DefaultChatCoordinator 行为一致
@@ -471,118 +501,6 @@ class AgentChatCoordinator @Inject constructor(
             metadata = metadata,
             toolCalls = agentOutput.toolCalls.ifEmpty { null }
         )
-    }
-
-    /**
-     * 记录 ReAct 执行日志到 ChatLogger
-     *
-     * 将 ReAct 每一步的推理过程和工具调用记录下来，便于追踪和调试。
-     * - 单步执行：记录为 REACT_SINGLE
-     * - 多步执行：每步记录为 REACT_STEP，最终汇总记录为 REACT_SUMMARY
-     */
-    private fun logReActExecution(
-        agentOutput: AgentOutput,
-        userText: String,
-        sessionId: String,
-        processingTimeMs: Long,
-        messageId: String
-    ) {
-        val modelUsed = preferencesStorage.currentModelId ?: preferencesStorage.currentProvider
-
-        if (agentOutput.steps.size <= 1) {
-            // 单步直接完成，记录为单条日志
-            val step = agentOutput.steps.firstOrNull()
-            chatLogger.saveCompleteLog(
-                messageId = messageId,
-                requestUrl = "react://$sessionId",
-                requestMethod = "REACT",
-                requestBody = buildReActRequestSummary(userText, step),
-                responseStatusCode = 200,
-                responseBody = agentOutput.finalAnswer,
-                intentType = "AGENT",
-                modelUsed = modelUsed,
-                processingTimeMs = processingTimeMs,
-                tokensUsed = agentOutput.totalTokensUsed,
-                toolCalls = agentOutput.toolCalls.ifEmpty { null },
-                responseSummary = agentOutput.finalAnswer.take(200),
-                roundType = "AGENT_SINGLE",
-                roundIndex = 0,
-                timestamp = agentOutput.startedAt
-            )
-        } else {
-            // 多步执行，逐步记录
-            for ((index, step) in agentOutput.steps.withIndex()) {
-                val stepToolCalls = agentOutput.toolCalls.filter { tc ->
-                    val action = step.action
-                    action is AgentAction.ToolCall && tc.name == action.tool
-                }
-                chatLogger.saveCompleteLog(
-                    messageId = messageId,
-                    requestUrl = "react://$sessionId/step/${step.index}",
-                    requestMethod = "REACT",
-                    requestBody = buildReActRequestSummary(userText, step),
-                    responseStatusCode = 200,
-                    responseBody = step.observation ?: step.thought,
-                    intentType = "AGENT",
-                    modelUsed = modelUsed,
-                    processingTimeMs = step.durationMs,
-                    tokensUsed = 0,
-                    toolCalls = stepToolCalls.ifEmpty { null },
-                    responseSummary = buildStepSummary(step),
-                    roundType = "AGENT_STEP",
-                    roundIndex = index,
-                    timestamp = step.startedAt
-                )
-            }
-
-            // 最终汇总日志：使用 Agent 整体开始时间
-            chatLogger.saveCompleteLog(
-                messageId = messageId,
-                requestUrl = "react://$sessionId",
-                requestMethod = "REACT",
-                requestBody = userText,
-                responseStatusCode = 200,
-                responseBody = agentOutput.finalAnswer,
-                intentType = "AGENT",
-                modelUsed = modelUsed,
-                processingTimeMs = processingTimeMs,
-                tokensUsed = agentOutput.totalTokensUsed,
-                toolCalls = agentOutput.toolCalls.ifEmpty { null },
-                responseSummary = "Agent ${agentOutput.steps.size}步完成, ${agentOutput.toolCalls.size}次工具调用",
-                roundType = "AGENT_SUMMARY",
-                roundIndex = agentOutput.steps.size,
-                timestamp = agentOutput.startedAt
-            )
-        }
-
-        Log.d(TAG, "ReAct log saved: messageId=$messageId, steps=${agentOutput.steps.size}, tools=${agentOutput.toolCalls.size}, time=${processingTimeMs}ms")
-    }
-
-    private fun buildReActRequestSummary(userText: String, step: com.example.chat.core.agent.model.action.ReActStep?): String {
-        if (step == null) return userText
-        val sb = StringBuilder()
-        sb.appendLine("用户: $userText")
-        sb.appendLine("Thought: ${step.thought}")
-        when (val action = step.action) {
-            is AgentAction.SpawnAgent -> sb.appendLine("Action: spawn_agent(skill=${action.skillId ?: "auto"})")
-            is AgentAction.SpawnParallel -> sb.appendLine("Action: spawn_parallel(${action.agents.size} agents)")
-            is AgentAction.ToolCall -> sb.appendLine("Action: tool_call(${action.tool})")
-            is AgentAction.AskUser -> sb.appendLine("Action: ask_user(${action.question.take(30)})")
-            is AgentAction.Finish -> sb.appendLine("Action: finish")
-            null -> sb.appendLine("Action: none")
-        }
-        return sb.toString()
-    }
-
-    private fun buildStepSummary(step: com.example.chat.core.agent.model.action.ReActStep): String {
-        return when (val action = step.action) {
-            is AgentAction.SpawnAgent -> "Step${step.index}: spawn(${action.skillId ?: "auto"}) → ${step.observation?.take(100) ?: "无结果"}"
-            is AgentAction.SpawnParallel -> "Step${step.index}: parallel(${action.agents.size}) → ${step.observation?.take(100) ?: "无结果"}"
-            is AgentAction.ToolCall -> "Step${step.index}: ${action.tool} → ${step.observation?.take(100) ?: "无结果"}"
-            is AgentAction.AskUser -> "Step${step.index}: ask_user(${action.question.take(30)}) → ${step.observation?.take(100) ?: "无结果"}"
-            is AgentAction.Finish -> "Step${step.index}: finish → ${action.answer.take(100)}"
-            null -> "Step${step.index}: ${step.thought.take(100)}"
-        }
     }
 
     // ============================================================

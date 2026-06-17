@@ -10,6 +10,7 @@ import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.core.agent.sub.statemachine.SubAgentStatefulExecutor
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
@@ -44,7 +45,8 @@ class SubAgentSpawner @Inject constructor(
     private val promptRuntime: PromptRuntime,
     private val errorClassifier: ErrorClassifier,
     /** P1-网络-1: 注入 Hilt 单例 RetryExecutor，传递给 SubAgentStatefulExecutor */
-    private val retryExecutor: RetryExecutor
+    private val retryExecutor: RetryExecutor,
+    private val tracer: AgentTracer
 ) {
     companion object {
         private const val TAG = "SubAgentSpawner"
@@ -108,12 +110,17 @@ class SubAgentSpawner @Inject constructor(
         Log.d(TAG, "Spawning sub-agent: skill=${task.skillId ?: "none"}, maxSteps=${task.maxSteps}, mode=$executionMode")
         callback?.onSubAgentStart(parentStepIndex, task)
 
-        val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
-        val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
-        val reviewer = SubAgentReviewer()
-        val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_0")
+        val result = tracer.trace("sub_agent:${task.skillId ?: "auto"}", attributes = mapOf(
+            "skillId" to (task.skillId ?: ""),
+            "maxSteps" to task.maxSteps,
+            "mode" to executionMode.name
+        )) {
+            val promptBuilder = SubAgentPromptBuilder(gson, agentSkillLoader, promptRuntime)
+            val toolDAGExecutor = ToolDAGExecutor(toolExecutor, gson)
+            val reviewer = SubAgentReviewer()
+            val wrappedCallback = wrapCallbackForAgent(toolExecutionCallback, task.sessionId, "agent_0")
 
-        val result = when (executionMode) {
+            val innerResult = when (executionMode) {
             ExecutionMode.LEGACY -> {
                 val subAgent = SubAgent(
                     task = task,
@@ -175,8 +182,11 @@ class SubAgentSpawner @Inject constructor(
             }
         }
 
-        callback?.onSubAgentResult(parentStepIndex, result)
-        Log.d(TAG, "Sub-agent completed: success=${result.success}, tokens=${result.tokensUsed}")
+        callback?.onSubAgentResult(parentStepIndex, innerResult)
+        Log.d(TAG, "Sub-agent completed: success=${innerResult.success}, tokens=${innerResult.tokensUsed}")
+        innerResult
+        } // tracer.trace("sub_agent") 结束
+
         return result
     }
 

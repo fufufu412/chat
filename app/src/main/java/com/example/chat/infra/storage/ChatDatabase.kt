@@ -39,7 +39,7 @@ import kotlinx.parcelize.Parcelize
         // Token 用量统计
         TokenUsageEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -515,7 +515,7 @@ interface SharedMemoryDao {
  */
 @Entity(
     tableName = "message_logs",
-    indices = [Index("messageId")]
+    indices = [Index("messageId"), Index("spanId")]
 )
 @Parcelize
 data class MessageLogEntity(
@@ -560,7 +560,17 @@ data class MessageLogEntity(
     @ColumnInfo(name = "responseBodyHash") val responseBodyHash: String? = null,
 
     // 调用方标签，区分并行步骤来源（如 "orchestrator:planner:batch", "subagent:news_query"）
-    @ColumnInfo(name = "callerTag", defaultValue = "") val callerTag: String = ""
+    @ColumnInfo(name = "callerTag", defaultValue = "") val callerTag: String = "",
+
+    // Span 追踪字段（基于 Span 的可观测性系统）
+    // spanId: 本 span 的唯一标识，用于构建执行树和日志排序
+    @ColumnInfo(name = "spanId", defaultValue = "") val spanId: String = "",
+    // parentSpanId: 父 span 的 ID，null 表示根 span，用于构建层级关系
+    @ColumnInfo(name = "parentSpanId") val parentSpanId: String? = null,
+    // spanKind: span 类型 (INTERNAL, LLM_CALL, TOOL_CALL)，用于 UI 过滤和图标显示
+    @ColumnInfo(name = "spanKind", defaultValue = "INTERNAL") val spanKind: String = "INTERNAL",
+    // depth: 嵌套深度，用于 UI 缩进展示。0=根, 1=子, 2=孙
+    @ColumnInfo(name = "depth", defaultValue = "0") val depth: Int = 0
 ) : Parcelable
 
 /**

@@ -92,8 +92,8 @@ class MessageLogActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val logs = database.messageLogDao().getLogsByMessage(messageId)
-                // 按时间戳排序，确保日志按实际发生顺序显示
-                val sortedLogs = logs.sortedBy { it.timestamp }
+                // 按执行顺序排序：有 spanId 的日志按 span 树 DFS 顺序，无 spanId 的按 timestamp
+                val sortedLogs = orderLogsBySpanTree(logs)
                 _logEntities.value = sortedLogs
 
                 if (sortedLogs.isNotEmpty()) {
@@ -106,6 +106,78 @@ class MessageLogActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 按 span 树结构排序日志
+     *
+     * 有 spanId 的日志构建执行树，DFS 遍历保证父子顺序正确：
+     * - 父 span 在子 span 前面
+     * - 同层级子 span 按 timestamp 排序
+     *
+     * 无 spanId 的旧日志按 timestamp 插入到时间线中合适的位置。
+     */
+    private fun orderLogsBySpanTree(logs: List<MessageLogEntity>): List<MessageLogEntity> {
+        val spanLogs = logs.filter { it.spanId.isNotEmpty() }
+        val flatLogs = logs.filter { it.spanId.isEmpty() }
+
+        if (spanLogs.isEmpty()) {
+            // 纯旧日志，按 timestamp 排序
+            return flatLogs.sortedBy { it.timestamp }
+        }
+
+        // 构建 spanId → log 映射
+        val bySpanId = spanLogs.associateBy { it.spanId }
+        // 构建 parentSpanId → 子 span 列表映射
+        val childrenMap = spanLogs
+            .filter { it.parentSpanId != null }
+            .groupBy { it.parentSpanId!! }
+            .mapValues { (_, children) -> children.sortedBy { it.timestamp } }
+
+        // DFS 遍历，从根 span 开始
+        val ordered = mutableListOf<MessageLogEntity>()
+        val roots = spanLogs.filter { it.parentSpanId == null }.sortedBy { it.timestamp }
+
+        for (root in roots) {
+            dfsAppend(root.spanId, bySpanId, childrenMap, ordered)
+        }
+
+        // 无 spanId 的旧日志按 timestamp 插入到对应位置
+        if (flatLogs.isEmpty()) return ordered
+
+        // 合并：将旧日志插入到时间线上与其 timestamp 最接近的 span 日志后面
+        val merged = mutableListOf<MessageLogEntity>()
+        var spanIdx = 0
+        for (flatLog in flatLogs.sortedBy { it.timestamp }) {
+            // 找到第一个 timestamp >= flatLog.timestamp 的 span 日志位置
+            while (spanIdx < ordered.size && ordered[spanIdx].timestamp < flatLog.timestamp) {
+                merged.add(ordered[spanIdx])
+                spanIdx++
+            }
+            merged.add(flatLog)
+        }
+        // 添加剩余的 span 日志
+        while (spanIdx < ordered.size) {
+            merged.add(ordered[spanIdx])
+            spanIdx++
+        }
+        return merged
+    }
+
+    /**
+     * DFS 遍历 span 树，保证父在子前
+     */
+    private fun dfsAppend(
+        spanId: String,
+        bySpanId: Map<String, MessageLogEntity>,
+        childrenMap: Map<String, List<MessageLogEntity>>,
+        result: MutableList<MessageLogEntity>
+    ) {
+        val log = bySpanId[spanId]
+        if (log != null) result.add(log)
+        childrenMap[spanId]?.forEach { child ->
+            dfsAppend(child.spanId, bySpanId, childrenMap, result)
+        }
+    }
+
     private fun updateInfoCard(log: MessageLogEntity) {
         try {
             val logs = _logEntities.value
@@ -114,13 +186,30 @@ class MessageLogActivity : AppCompatActivity() {
 
             // 显示轮次信息
             val roundInfo = when (log.roundType) {
+                // 旧 roundType
                 "INITIAL_CALL" -> "初始调用"
                 "TOOL_EXECUTION" -> "工具执行"
                 "TOOL_RESULT" -> "结果处理"
                 "IMAGE_GENERATION" -> "图片生成"
                 "TEXT_RESPONSE" -> "文字回复"
                 "FINAL_RESPONSE" -> "最终响应"
-                else -> "第${log.roundIndex}轮"
+                "LLM_CALL" -> "LLM 调用"
+                "TOOL_CALL" -> "工具调用"
+                "AGENT_SINGLE" -> "Agent 单步"
+                "AGENT_STEP" -> "Agent 步骤"
+                "AGENT_SUMMARY" -> "Agent 汇总"
+                // Span 类型：SPAN_ 前缀，提取名称显示
+                else -> if (log.roundType.startsWith("SPAN_")) {
+                    val name = log.roundType.removePrefix("SPAN_")
+                        .lowercase()
+                        .replace("_", " ")
+                        .replaceFirstChar { it.uppercase() }
+                    // 添加深度缩进指示
+                    val indent = "  ".repeat(log.depth.coerceAtMost(4))
+                    "$indent$name"
+                } else {
+                    "第${log.roundIndex}轮"
+                }
             }
             binding.textRoundInfo.text = roundInfo
             binding.textRoundIndicator.text = "第 ${currentIndex + 1} 条，共 $totalLogs 条"

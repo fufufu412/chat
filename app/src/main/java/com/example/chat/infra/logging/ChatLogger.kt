@@ -464,7 +464,9 @@ class ChatLogger @Inject constructor(
         success: Boolean,
         errorMessage: String? = null,
         timestamp: Long = System.currentTimeMillis(),
-        roundIndex: Int = 0
+        roundIndex: Int = 0,
+        spanId: String? = null,
+        parentSpanId: String? = null
     ) {
         scope.launch {
             try {
@@ -474,13 +476,17 @@ class ChatLogger @Inject constructor(
 
                 // 如果提供了 messageId，使用它；否则生成独立的日志 ID
                 val finalMessageId = messageId ?: "llm_${timestamp}_${UUID.randomUUID().toString().take(8)}"
-                val logId = if (messageId != null) {
+                // 当有 spanId 时，使用它作为主键（与 TraceLogConsumer 保持一致）
+                val logId = spanId ?: if (messageId != null) {
                     // 关联到消息的日志，使用唯一 ID
                     UUID.randomUUID().toString()
                 } else {
                     // 独立的 LLM 调用日志，ID 和 messageId 相同
                     finalMessageId
                 }
+
+                // 确定深度：如果 parentSpanId 存在，深度为 1+（简化处理）
+                val depth = if (parentSpanId != null) 1 else 0
 
                 val logEntity = MessageLogEntity(
                     id = logId,
@@ -502,7 +508,12 @@ class ChatLogger @Inject constructor(
                     tokensUsed = tokensUsed,
                     requestBodyHash = requestBody?.let { computeHash(it) },
                     responseBodyHash = responseBody?.let { computeHash(it) },
-                    callerTag = callerTag
+                    callerTag = callerTag,
+                    // Span 追踪字段
+                    spanId = spanId ?: "",
+                    parentSpanId = parentSpanId,
+                    spanKind = "LLM_CALL",
+                    depth = depth
                 )
 
                 database.messageLogDao().insertLog(logEntity)
