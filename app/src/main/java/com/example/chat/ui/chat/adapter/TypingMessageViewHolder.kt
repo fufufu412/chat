@@ -236,7 +236,7 @@ class TypingMessageViewHolder(
             // 标题
             val title = TextView(binding.root.context).apply {
                 text = task.promptPreview
-                setTextColor(0xFF3D3D3D.toInt())
+                setTextColor(0xFF8A8A8A.toInt())
                 textSize = 13f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 maxLines = 2
