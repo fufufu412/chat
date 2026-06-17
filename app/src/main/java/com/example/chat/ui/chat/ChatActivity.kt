@@ -794,6 +794,10 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         imagePreviewAdapter.submitList(newList)
         binding.imagePreviewContainer.isVisible = newList.isNotEmpty()
         updateSendButtonState()
+        // 预览面板显示时，滚动消息列表到底部，确保最新消息可见
+        if (newList.isNotEmpty()) {
+            scrollToBottom()
+        }
     }
 
     private fun handleSelectedFile(uri: Uri) {
@@ -827,6 +831,24 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         filePreviewAdapter.submitList(list)
         binding.filePreviewContainer.isVisible = list.isNotEmpty()
         updateSendButtonState()
+        // 预览面板显示时，滚动消息列表到底部，确保最新消息可见
+        if (list.isNotEmpty()) {
+            scrollToBottom()
+        }
+    }
+
+    /**
+     * 滚动消息列表到底部，显示最新消息。
+     * 用于预览面板显示、键盘弹起等场景。
+     * 使用 post 延迟执行，确保布局变化完成后再滚动。
+     */
+    private fun scrollToBottom() {
+        if (adapter.itemCount > 0) {
+            // 延迟一帧执行，确保预览面板显示后的布局重测量完成
+            binding.recyclerMessages.post {
+                binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
+            }
+        }
     }
 
     // 附件选择面板状态机委托：负责展开菜单（图片/相机/表情/语音通话/文件）和表情包选择器
