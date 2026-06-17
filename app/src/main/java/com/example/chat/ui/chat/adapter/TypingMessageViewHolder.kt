@@ -12,10 +12,13 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
+import androidx.constraintlayout.widget.ConstraintLayout
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
@@ -39,6 +42,8 @@ class TypingMessageViewHolder(
     private val handler = Handler(Looper.getMainLooper())
     private var alphaAnimator: ValueAnimator? = null
     private var videoDuration = 0L
+    /** 退场时视频的静态快照替身，淡出用，避免 TextureView 参与动画掉帧 */
+    private var fadeSnapshot: ImageView? = null
 
     /** 缓存的任务状态 — 滑出屏幕再滑回时恢复 */
     private var cachedTasks: List<TaskStateManager.TaskState> = emptyList()
@@ -291,12 +296,17 @@ class TypingMessageViewHolder(
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
-        // 退场前先暂停视频：停止 TextureView 持续推帧。
-        // 否则视频解码与缩放/淡出动画的合成叠加在 render thread 上，会掉几帧
+        // 用静态快照替身代替 TextureView 参与退场动画：
+        // TextureView 一旦参与 alpha/scale，render thread 每帧都要重采样 Surface 纹理而掉帧
+        // （暂停推帧也消不掉这个合成成本）。抓取当前帧为静态 Bitmap 顶替，淡出几乎零成本。
+        setupFadeSnapshot()
+        // 暂停并隐藏真实视频，让它彻底退出动画
         try { mediaPlayer?.takeIf { it.isPlaying }?.pause() } catch (_: Exception) {}
-        // 开启硬件加速层，让缩放动画在 GPU 上执行避免卡顿
+        binding.thinkingVideo.visibility = View.INVISIBLE
+        // 开启硬件加速层，让缩放动画在 GPU 上执行（此时子树只剩静态内容，可干净快照）
         binding.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        // 原地弹出消失效果：缩放 + 淡出，不产生位移
+        // 原地弹出消失效果：缩放 + 淡出，不产生位移。
+        // 快照替身作为 root 子 View，自动随 root 一起缩放淡出，得到平滑的视频淡出效果
         binding.root.animate()
             .alpha(0f)
             .scaleX(0.85f)
@@ -310,20 +320,44 @@ class TypingMessageViewHolder(
                 binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
             }
             .start()
-        // 头像同步淡出，避免缩放时头像位移感
-        binding.avatar.animate()
-            .alpha(0f)
-            .setDuration(200)
-            .start()
-        // 视频不再单独做 alpha 动画：已暂停推帧，随 root 整体淡出即可，
-        // 避免对 TextureView 重复 alpha 合成加重 render thread
         handler.postDelayed({
             // 头像透明度复位（item 可能被复用）
             binding.avatar.alpha = 1f
+            // 恢复视频可见性、移除快照，避免 item 复用时显示异常
+            binding.thinkingVideo.visibility = View.VISIBLE
+            removeFadeSnapshot()
             clearIsland()
             releasePlayer()
             onEnd()
         }, 260L)
+    }
+
+    /** 抓取 TextureView 当前帧，叠加一个静态 ImageView 与其完全重叠，用于退场淡出 */
+    private fun setupFadeSnapshot() {
+        removeFadeSnapshot()
+        val tv = binding.thinkingVideo
+        if (tv.visibility != View.VISIBLE || tv.width <= 0 || tv.height <= 0 || !tv.isAvailable) return
+        val bmp = try { tv.bitmap } catch (_: Exception) { null } ?: return
+        val iv = ImageView(binding.root.context).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_XY
+            layoutParams = ConstraintLayout.LayoutParams(tv.width, tv.height)
+            // 与 TextureView 完全重叠（无约束的子 View 默认布局在 (0,0)，用平移对齐）
+            x = tv.x
+            y = tv.y
+            alpha = tv.alpha
+        }
+        (binding.root as ViewGroup).addView(iv)
+        fadeSnapshot = iv
+    }
+
+    private fun removeFadeSnapshot() {
+        fadeSnapshot?.let {
+            it.animate().cancel()
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.setImageDrawable(null)
+        }
+        fadeSnapshot = null
     }
 
     fun unbind() {
@@ -338,6 +372,10 @@ class TypingMessageViewHolder(
         binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
         binding.avatar.alpha = 1f
         binding.thinkingVideo.alpha = 1f
+        // 复位视频可见性：fadeOut 期间可能被设为 INVISIBLE，复用前必须恢复
+        binding.thinkingVideo.visibility = View.VISIBLE
+        // 移除退场快照替身，避免复用时残留
+        removeFadeSnapshot()
         // 不清理 cachedTasks — 滑出再滑回时需要恢复
         // 但清理视图
         clearIsland()

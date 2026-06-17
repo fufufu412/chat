@@ -83,6 +83,9 @@ class ChatActivity : AppCompatActivity() {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_SCROLL_TO_LATEST = "scroll_to_latest"
 
+        // 键盘弹起/收起时消息区域和输入框的动画时长（与系统键盘动画接近同步）
+        private const val KEYBOARD_ANIM_DURATION = 200L
+
         // 共享 OkHttpClient，复用连接池
         private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
 
@@ -150,6 +153,12 @@ class ChatActivity : AppCompatActivity() {
     private var isVoiceRecordingVisible = false
     private var voiceRecordingDuration = 0
     private var voiceTranscriptionText = ""  // 实时识别的文字
+
+    // 键盘可见状态：由 setupWindowInsets() 同步，供 RecyclerView 触摸监听使用
+    private var isKeyboardVisible = false
+
+    // 消息区域 paddingBottom 动画：键盘弹起/收起时驱动消息区域平滑收缩/展开
+    private var messagesPaddingAnimator: android.animation.ObjectAnimator? = null
 
     // Permission request launcher
     private val permissionLauncher = registerForActivityResult(
@@ -466,6 +475,18 @@ class ChatActivity : AppCompatActivity() {
                 }
             }
 
+            // 键盘弹起时，点击输入框外的区域关闭键盘
+            if (isKeyboardVisible) {
+                val inputLoc = IntArray(2)
+                binding.inputAreaContainer.getLocationOnScreen(inputLoc)
+                val inputTop = inputLoc[1]
+                if (ev.rawY < inputTop) {
+                    // 点击位置在 inputAreaContainer 之上（即消息区或顶栏），关闭键盘
+                    android.util.Log.d("ChatActivity", "dispatchTouchEvent: hide keyboard, touchY=$ev.rawY, inputTop=$inputTop")
+                    hideKeyboard()
+                }
+            }
+
             // 点击任意位置关闭语音消息的文本覆盖层
             VoiceMessageViewHolder.hideCurrentTextOverlay()
         }
@@ -474,22 +495,37 @@ class ChatActivity : AppCompatActivity() {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun setupWindowInsets() {
-        // 监听键盘：在 decor view 上监听 global layout 变化
-        val decorView = window.decorView
-        decorView.viewTreeObserver.addOnGlobalLayoutListener {
-            val decorRect = android.graphics.Rect()
-            decorView.getWindowVisibleDisplayFrame(decorRect)
+        // 监听 IME 高度变化（用 WindowInsetsCompat API，adjustResize + edge-to-edge 模式下也能准确获取）
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, insets ->
+            val imeHeight = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val isImeVisible = imeHeight > 0
+            this.isKeyboardVisible = isImeVisible
 
-            val screenHeight = decorView.rootView.height
-            val keyboardHeight = screenHeight - decorRect.bottom
+            // 输入框上移到键盘上方（顶栏保持原位）
+            binding.inputAreaContainer.translationY = if (isImeVisible) -imeHeight.toFloat() else 0f
+            // 消息区域底部加 padding，让 RecyclerView 高度收缩，最新消息自然停留在键盘上方
+            binding.messagesContainer.setPadding(0, 0, 0, if (isImeVisible) imeHeight else 0)
+            // 主动滚动到最新消息
+            if (isImeVisible && adapter.itemCount > 0) {
+                binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
+            }
 
-            val isKeyboardVisible = keyboardHeight > screenHeight * 0.15
-
-            val translationY = if (isKeyboardVisible) -keyboardHeight.toFloat() else 0f
-            binding.inputAreaContainer.translationY = translationY
-
-            android.util.Log.d("ChatActivity", "kbH=$keyboardHeight screenH=$screenHeight decorBtm=${decorRect.bottom} visible=$isKeyboardVisible")
+            android.util.Log.d("ChatActivity", "ime=$imeHeight visible=$isImeVisible")
+            // 不消费 insets，让其他 View 继续处理
+            insets
         }
+        // 确保首次进入时 insets 被 dispatch
+        androidx.core.view.ViewCompat.requestApplyInsets(binding.rootContainer)
+    }
+
+    /**
+     * 主动关闭软键盘。
+     * 给 RecyclerView 空白处触摸监听复用。
+     */
+    private fun hideKeyboard() {
+        val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+            as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.editTextInput.windowToken, 0)
     }
 
     // 音量下键拦截：Agent 执行时按音量下键触发停止
@@ -565,6 +601,10 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 取消键盘动画，避免持有 Activity 引用导致泄漏
+        messagesPaddingAnimator?.cancel()
+        messagesPaddingAnimator = null
+        binding.inputAreaContainer.animate().cancel()
         // 确保清理灵动岛监听器
         floatingLiveIslandManager.removeListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(false)
@@ -605,6 +645,8 @@ class ChatActivity : AppCompatActivity() {
             setItemViewCacheSize(10)
             recycledViewPool.setMaxRecycledViews(8, 10)  // VIEW_TYPE_MCP_APP = 8
         }
+
+        // 注意：点击消息区关闭键盘已统一在 dispatchTouchEvent 中处理（避免 RecyclerView 内部事件拦截）
 
         // Input field
         binding.editTextInput.apply {
@@ -1118,6 +1160,16 @@ class ChatActivity : AppCompatActivity() {
             dispatchRemoveFinished(holder)
             return false
         }
+        override fun animateMove(
+            holder: RecyclerView.ViewHolder,
+            fromX: Int, fromY: Int, toX: Int, toY: Int
+        ): Boolean {
+            // 不做 move 动画：typing 结束瞬间若内存与数据库顺序不一致，
+            // RecyclerView 会触发 move 动画让 item 在屏幕上滑动到新位置。
+            // 直接 dispatchMoveFinished 让其立即跳到目标位置，避免任何视觉上的"乱跳"。
+            dispatchMoveFinished(holder)
+            return false
+        }
         override fun getMoveDuration(): Long = 200L
     }
 
@@ -1144,6 +1196,15 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun updateUI(state: ChatUiState) {
+        // typing 在屏期间冻结 RecyclerView 的 add 动画：
+        // Room Flow 会比 handleMessagesReady 抢先把"最终 bot 回复"灌进 messages，
+        // 此时若不禁用 add 动画，RecyclerView 会触发 typing 项的 move 动画，
+        // 导致 typing 视觉上被向下挤一格后再淡出（"下滑一下"）。
+        // 这里只禁用 add/remove，保留 move：历史消息的位置过渡依然平滑。
+        if (state.isTyping && binding.recyclerMessages.itemAnimator !== moveOnlyItemAnimator) {
+            binding.recyclerMessages.itemAnimator = moveOnlyItemAnimator
+        }
+
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
         if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
             // 消息列表初始透明度为0，加载完成后淡入

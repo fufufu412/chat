@@ -257,6 +257,15 @@ class ChatViewModel @Inject constructor(
                             }
                         }
                         .collect { messages ->
+                            // typing 期间屏蔽 Room Flow 更新：handleMessagesReady 会把
+                            // 最终 bot 回复原子写入（同时 isTyping=false），
+                            // 若不在此处屏蔽，Room Flow 会抢先用 messages=[..., bot回复]
+                            // 更新 state，但此时 isTyping 仍为 true，UI 会把 typing 顶到
+                            // bot 回复下方（"下滑一下"的根源）。
+                            // 工具产物（MCP App/图片/文件）由 onMcpAppReady /
+                            // onImageGenerated / onFileCreated 显式追加到 state，
+                            // 不依赖 Room Flow，所以这里屏蔽不会影响它们的实时显示。
+                            if (_uiState.value.isTyping) return@collect
                             _uiState.update {
                                 it.copy(
                                     messages = messages,
@@ -472,9 +481,14 @@ class ChatViewModel @Inject constructor(
                     mcpAppToolName = serverName,
                     mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
                 )
-                // 保存到数据库，observeMessages Flow 会自动更新 UI，实现即时渲染
+                // 保存到数据库 + 显式追加到 state（typing 期间 Room Flow 被屏蔽，
+                // 这里必须同步写 state 才能实时显示工具产物）
                 viewModelScope.launch {
                     orchestrator.saveMessage(mcpAppMessage, sessionId)
+                    _uiState.update { state ->
+                        if (mcpAppMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + mcpAppMessage)
+                    }
                 }
             }
 
@@ -489,9 +503,13 @@ class ChatViewModel @Inject constructor(
                     imageUrl = imagePath,
                     intent = "IMAGE"
                 )
-                // 保存到数据库，observeMessages Flow 会自动更新 UI，实现即时渲染
+                // 保存到数据库 + 显式追加到 state
                 viewModelScope.launch {
                     orchestrator.saveMessage(imageMessage, sessionId)
+                    _uiState.update { state ->
+                        if (imageMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + imageMessage)
+                    }
                 }
             }
 
@@ -509,6 +527,10 @@ class ChatViewModel @Inject constructor(
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(fileMessage, sessionId)
+                    _uiState.update { state ->
+                        if (fileMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + fileMessage)
+                    }
                 }
             }
 
