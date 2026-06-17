@@ -58,7 +58,9 @@
       "Bash(git stash *)",
       "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_phi_template.json'\\)\\); print\\('phi: OK'\\)\")",
       "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/chat/chat_style_guidance_template.json'\\)\\); print\\('style: OK'\\)\")",
-      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/analysis/emotion_analysis_template.json'\\)\\); print\\('emotion: OK'\\)\")"
+      "Bash(python3 -c \"import json; json.load\\(open\\('app/src/main/assets/prompts/analysis/emotion_analysis_template.json'\\)\\); print\\('emotion: OK'\\)\")",
+      "Bash(xargs javap -p)",
+      "mcp__MiniMax__understand_image"
     ]
   },
   "enabledMcpjsonServers": [
