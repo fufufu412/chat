@@ -2,7 +2,7 @@ package com.example.chat.ui.chat.adapter
 
 import android.view.View
 import com.example.chat.ui.chat.ChatUiMessage
-import com.example.chat.ui.chat.model.QuotedMessage
+import com.example.chat.ui.chat.QuotedMessage
 
 /**
  * 消息交互回调接口。

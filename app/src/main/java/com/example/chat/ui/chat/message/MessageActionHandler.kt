@@ -22,7 +22,7 @@ import com.example.chat.core.memory.Sender
 import com.example.chat.ui.chat.ChatUiEvent
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
-import com.example.chat.ui.chat.log.MessageLogActivity
+import com.example.chat.ui.log.MessageLogActivity
 import com.example.chat.ui.common.ToastTop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

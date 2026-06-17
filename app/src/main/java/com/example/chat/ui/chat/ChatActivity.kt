@@ -15,9 +15,6 @@ import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,17 +34,14 @@ import com.example.chat.core.error.UiErrorActionKind
 import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
-import com.example.chat.ui.chat.model.QuotedMessage
 import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
 import com.example.chat.ui.chat.voice.VoiceRecordingController
 import com.example.chat.ui.chat.tools.ToolPanelController
-import com.example.chat.ui.chat.web.WebViewFileChooserDelegate
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.MCPAppFloatingManager
-import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
 import com.example.chat.ui.chat.adapter.MessageInteractionListener
@@ -188,7 +182,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
                 return@registerForActivityResult
             }
             // 立即复制到内部存储，避免 picker URI 临时权限失效
-            val localUri = webViewFileChooserDelegate.copyUriToLocal(it)
+            val localUri = copyUriToLocal(it)
             if (localUri != null) {
                 pendingImageUris.add(localUri)
                 updateImagePreview()
@@ -205,32 +199,99 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         uris.forEach { uri -> handleSelectedFile(uri) }
     }
 
-    // WebView 文件选择委托（用于 MCP Apps 中的 <input type="file">）
-    // 注意：ActivityResultLauncher 必须在 onCreate 前注册，因此 launchers 由 Activity 持有
-    private val webViewFileChooserDelegate by lazy {
-        WebViewFileChooserDelegate(
-            context = applicationContext,
-            singleFileLauncher = webViewFilePickerLauncher,
-            multiFileLauncher = webViewMultiFilePickerLauncher
-        )
-    }
+    // WebView 文件选择回调（用于 MCP Apps 中的 <input type="file">）
+    private var webViewFilePathCallback: android.webkit.ValueCallback<Array<Uri>>? = null
 
-    // WebView 文件选择 launcher（单选）— 必须在 onCreate 前注册
+    // WebView 文件选择 launcher（单选）
     private val webViewFilePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        webViewFileChooserDelegate.handleSingleFileResult(uri)
+        val callback = webViewFilePathCallback
+        if (callback != null) {
+            if (uri != null) {
+                callback.onReceiveValue(arrayOf(uri))
+            } else {
+                callback.onReceiveValue(null)
+            }
+            webViewFilePathCallback = null
+        }
     }
 
-    // WebView 多文件选择 launcher（多选）— 必须在 onCreate 前注册
+    // WebView 多文件选择 launcher（多选）
     private val webViewMultiFilePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
-        webViewFileChooserDelegate.handleMultiFileResult(uris)
+        val callback = webViewFilePathCallback
+        if (callback != null) {
+            if (uris.isNotEmpty()) {
+                callback.onReceiveValue(uris.toTypedArray())
+            } else {
+                callback.onReceiveValue(null)
+            }
+            webViewFilePathCallback = null
+        }
+    }
+
+    // WebView 文件选择回调实现
+    private val webViewFileChooserCallback = object : com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback {
+        override fun onShowFileChooser(
+            filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+            acceptTypes: Array<out String>,
+            captureMode: String?
+        ): Boolean {
+            Log.d("ChatActivity", "onShowFileChooser callback invoked: acceptTypes=${acceptTypes.toList()}, captureMode=$captureMode")
+            webViewFilePathCallback = filePathCallback
+
+            val mimeTypes = acceptTypes.map { type ->
+                when {
+                    type.contains("/") -> type
+                    type == ".xlsx" || type == "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    type == ".xls" || type == "xls" -> "application/vnd.ms-excel"
+                    type == ".csv" || type == "csv" -> "text/csv"
+                    type == ".pdf" || type == "pdf" -> "application/pdf"
+                    type == ".doc" || type == "doc" -> "application/msword"
+                    type == ".docx" || type == "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    type == ".txt" || type == "txt" -> "text/plain"
+                    type == ".json" || type == "json" -> "application/json"
+                    type == ".xml" || type == "xml" -> "application/xml"
+                    type == ".zip" || type == "zip" -> "application/zip"
+                    else -> "*/*"
+                }
+            }.filter { it != "*/*" }.toTypedArray()
+
+            val finalMimeTypes = if (mimeTypes.isEmpty()) arrayOf("*/*") else mimeTypes
+            Log.d("ChatActivity", "Launching file picker with mimeTypes=${finalMimeTypes.toList()}")
+
+            if (captureMode == "open_multiple") {
+                webViewMultiFilePickerLauncher.launch(finalMimeTypes)
+            } else {
+                webViewFilePickerLauncher.launch(finalMimeTypes)
+            }
+            return true
+        }
     }
 
     // Camera manager
     private lateinit var cameraManager: CameraManager
+
+    /**
+     * 将 URI 内容复制到应用内部存储，返回本地 file:/// URI
+     * 解决 Photo Picker URI 临时权限问题（content://media/picker/ 离开回调后无法访问）
+     */
+    private fun copyUriToLocal(uri: Uri): Uri? {
+        return try {
+            val inputStream = contentResolver.openInputStream(uri) ?: return null
+            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${uri.lastPathSegment}")
+            file.parentFile?.mkdirs()
+            inputStream.use { input ->
+                file.outputStream().use { out -> input.copyTo(out) }
+            }
+            Uri.fromFile(file)
+        } catch (e: Exception) {
+            Log.e("ChatActivity", "Failed to copy URI to local: $uri", e)
+            null
+        }
+    }
 
     @SuppressLint("InternalInsetResource")
     @RequiresApi(Build.VERSION_CODES.R)
@@ -251,7 +312,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 设置 MCP Apps WebView 文件选择回调
         // 注意：必须在 Adapter 创建之前设置，因为 Adapter 会访问 mcpAppsRenderer
         // renderer 为全应用共享单例，前台时把回调指向本界面的 picker
-        viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserDelegate
+        viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
         // Initialize camera manager
         cameraManager = CameraManager(
@@ -529,7 +590,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 共享单例 renderer：前台时把文件选择回调重新指向本界面的 picker
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
-        viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserDelegate
+        viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
         // 隐藏前台通知 + 清除该角色的任务通知（无论是通过通知点击还是手动进入）
         val roleId = viewModel.uiState.value.currentRole?.id

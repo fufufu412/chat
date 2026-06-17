@@ -114,7 +114,21 @@
       "Bash(awk 'NR==1762,NR==1766' \"D:/APP/chat/app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt\")",
       "Bash(awk 'NR==1944,NR==1968' \"D:/APP/chat/app/src/main/java/com/example/chat/ui/chat/ChatActivity/kotlin\")",
       "Bash(awk 'NR==1944,NR==1968' \"D:/APP/chat/app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt\")",
-      "Bash(awk 'NR==2075,NR==2101' \"D:/APP/chat/app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt\")"
+      "Bash(awk 'NR==2075,NR==2101' \"D:/APP/chat/app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt\")",
+      "Bash(export HOME=/c/Users/Administrator)",
+      "Bash(cd D:/APP/chat)",
+      "Bash(wc -l app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt app/src/main/java/com/example/chat/ui/chat/keyboard/KeyboardInsetsController.kt)",
+      "Bash(git -c safe.directory='*' branch --show-current)",
+      "Bash(git -c safe.directory='*' diff --stat app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt)",
+      "Bash(git -c safe.directory=\"D:/APP/chat\" status)",
+      "Bash(git -c safe.directory=\"D:/APP/chat\" diff --stat app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt)",
+      "Bash(git -c safe.directory=\"D:/APP/chat\" status --short)",
+      "Bash(mkdir -p \"C:/Users/Administrator\")",
+      "Bash(touch \"C:/Users/Administrator/.gitconfig\")",
+      "Bash(git -c safe.directory=D:/APP/chat log --oneline -10)",
+      "Bash(git -c safe.directory=D:/APP/chat diff .claude/settings.local.json)",
+      "Bash(wc -l app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt)",
+      "Bash(git -c safe.directory=D:/APP/chat status)"
     ]
   },
   "enabledMcpjsonServers": [
