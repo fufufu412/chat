@@ -154,7 +154,8 @@ class SubAgentSpawner @Inject constructor(
                     gson = gson,
                     toolExecutionCallback = wrappedCallback,
                     enableCheckpoint = enableCheckpoint,
-                    retryExecutor = retryExecutor
+                    retryExecutor = retryExecutor,
+                    tracer = tracer
                 )
 
                 val runResult = withTimeoutOrNull(task.timeoutMs) {

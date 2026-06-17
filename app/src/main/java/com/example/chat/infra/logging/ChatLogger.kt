@@ -340,45 +340,6 @@ class ChatLogger @Inject constructor(
     }
 
     /**
-     * 保存多轮对话的日志（带工具调用）
-     * 用于MCP工具调用场景，保存每一轮的交互
-     */
-    fun saveMultiRoundLog(
-        messageId: String,
-        requestUrl: String,
-        requestMethod: String,
-        requestBody: String?,
-        responseStatusCode: Int,
-        responseBody: String?,
-        intentType: Any? = null,
-        modelUsed: String,
-        processingTimeMs: Long,
-        tokensUsed: Int,
-        toolCalls: List<ResponseToolCall>? = null,
-        responseSummary: String? = null,
-        roundType: String = "INITIAL_CALL",
-        roundIndex: Int,
-        previousLogId: String? = null
-    ) {
-        saveCompleteLog(
-            messageId = messageId,
-            requestUrl = requestUrl,
-            requestMethod = requestMethod,
-            requestBody = requestBody,
-            responseStatusCode = responseStatusCode,
-            responseBody = responseBody,
-            intentType = intentType,
-            modelUsed = modelUsed,
-            processingTimeMs = processingTimeMs,
-            tokensUsed = tokensUsed,
-            toolCalls = toolCalls,
-            responseSummary = responseSummary,
-            roundType = roundType,
-            roundIndex = roundIndex
-        )
-    }
-
-    /**
      * 获取指定消息的所有日志
      */
     suspend fun getLogsForMessage(messageId: String): List<MessageLogEntity> {

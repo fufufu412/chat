@@ -354,13 +354,18 @@ class OrchestratorAgent @Inject constructor(
                     agentCallback?.onActionStart(myStepIndex, action)
                     notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
 
-                    val execution = executor.execute(
-                        action = action, thought = plannedStep.description,
-                        confidence = plan.confidence, protocolVersion = executionProtocol.version,
-                        input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
-                        continuationManager = continuationManager, agentCallback = agentCallback,
-                        toolExecutionCallback = toolExecutionCallback, messageId = messageId
-                    )
+                    val execution = tracer.trace("step:$stepId", attributes = mapOf(
+                        "action" to action::class.simpleName.orEmpty(),
+                        "stepIndex" to myStepIndex
+                    )) {
+                        executor.execute(
+                            action = action, thought = plannedStep.description,
+                            confidence = plan.confidence, protocolVersion = executionProtocol.version,
+                            input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
+                            continuationManager = continuationManager, agentCallback = agentCallback,
+                            toolExecutionCallback = toolExecutionCallback, messageId = messageId
+                        )
+                    }
                     listOf(TierStepResult(plannedStep, execution, myStepIndex, stepStart))
                 } else {
                     // 多步骤层：并行执行（supervisorScope：单个步骤失败不影响兄弟步骤）
@@ -378,13 +383,19 @@ class OrchestratorAgent @Inject constructor(
                                 notifier.onActionStart(action, input.sessionId, toolExecutionCallback)
 
                                 try {
-                                    val execution = executor.execute(
-                                        action = action, thought = plannedStep.description,
-                                        confidence = plan.confidence, protocolVersion = executionProtocol.version,
-                                        input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
-                                        continuationManager = continuationManager, agentCallback = agentCallback,
-                                        toolExecutionCallback = toolExecutionCallback, messageId = messageId
-                                    )
+                                    val execution = tracer.trace("step:$stepId", attributes = mapOf(
+                                        "action" to action::class.simpleName.orEmpty(),
+                                        "stepIndex" to myStepIndex,
+                                        "parallel" to true
+                                    )) {
+                                        executor.execute(
+                                            action = action, thought = plannedStep.description,
+                                            confidence = plan.confidence, protocolVersion = executionProtocol.version,
+                                            input = input, config = config, stepIndex = myStepIndex, stepId = stepId,
+                                            continuationManager = continuationManager, agentCallback = agentCallback,
+                                            toolExecutionCallback = toolExecutionCallback, messageId = messageId
+                                        )
+                                    }
                                     TierStepResult(plannedStep, execution, myStepIndex, stepStart)
                                 } catch (e: CancellationException) {
                                     throw e  // 协程取消不吞掉

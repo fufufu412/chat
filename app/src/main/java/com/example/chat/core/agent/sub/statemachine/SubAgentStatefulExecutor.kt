@@ -81,7 +81,9 @@ class SubAgentStatefulExecutor(
      * 让 TRANSIENT 错误（网络抖动、5xx、超时、RateLimit）自动重试，
      * 仅 PERMANENT 错误（Auth、ContextLengthExceeded）一次性失败。
      */
-    private val retryExecutor: RetryExecutor
+    private val retryExecutor: RetryExecutor,
+    /** 可观测性追踪器，用于包裹工具执行 span */
+    private val tracer: com.example.chat.core.agent.infra.trace.AgentTracer? = null
 ) {
     companion object {
         private const val TAG = "SubAgentStatefulExec"
@@ -351,7 +353,17 @@ class SubAgentStatefulExecutor(
         toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), null)
         callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
 
-        val toolResult = toolExecutor.execute(action.tool, action.args, task.sessionId)
+        // 用 tracer.trace 包裹工具执行，发出 TOOL_CALL span
+        val toolResult = if (tracer != null) {
+            tracer.trace("tool:${action.tool}", kind = com.example.chat.core.agent.infra.trace.SpanKind.TOOL_CALL, attributes = mapOf(
+                "toolName" to action.tool,
+                "sessionId" to task.sessionId
+            )) {
+                toolExecutor.execute(action.tool, action.args, task.sessionId)
+            }
+        } else {
+            toolExecutor.execute(action.tool, action.args, task.sessionId)
+        }
         val isError = toolResult?.isError ?: true
         val resultText = toolResult?.text ?: "错误: 工具执行失败"
 
