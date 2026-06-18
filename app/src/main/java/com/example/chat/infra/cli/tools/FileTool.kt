@@ -16,6 +16,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * createFile 工具的结构化返回结果
@@ -71,6 +72,11 @@ class FileTool(private val context: Context) {
 
     companion object {
         private const val MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
+        private const val MAX_FILENAME_LEN = 200          // 单段文件名最大字符数
+        private const val MAX_NAME_RETRIES = 5            // 同名冲突重试次数
+
+        // 文件名白名单：字母数字、中文、点号、下划线、短横线、空格
+        private val FILENAME_WHITELIST = Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5 ]")
     }
 
     @EntryPoint
@@ -96,37 +102,114 @@ class FileTool(private val context: Context) {
         @ToolParam("content", description = "文件内容") content: String,
         @ToolParam("fileType", description = "文件类型：txt/md/json/csv/xml/html/kt/java/py等", defaultValue = "txt") fileType: String = "txt"
     ): CreateFileResult = withContext(Dispatchers.IO) {
-        if (content.toByteArray().size > MAX_FILE_SIZE) {
-            return@withContext CreateFileResult.failure("错误：文件内容超过 5MB 限制，请精简内容")
-        }
-
+        // 1) 文件名加固：basename + 白名单 + 截断 + 去首尾点
         val sanitized = sanitizeFileName(fileName)
         if (sanitized.isBlank()) {
             return@withContext CreateFileResult.failure("错误：文件名非法")
         }
 
-        // 按当前角色分目录归属
+        // 2) 扩展名白名单（与 readFile/FileParser 对齐，避免「写得进读不出」）
+        val ext = sanitized.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty() || !FileParser.isSupported(ext)) {
+            return@withContext CreateFileResult.failure("错误：不支持的文件类型 - ${if (ext.isEmpty()) "无扩展名" else ext}")
+        }
+
+        // 3) 大小校验：UTF-8 单字符最多 4 字节，先走快速通道避免编码
+        //    超过快速通道阈值才真编码一次（同时复用 bytes 用于写入与 fileSize）
+        val bytes: ByteArray = if (content.length.toLong() * 4L < MAX_FILE_SIZE) {
+            content.toByteArray(Charsets.UTF_8)
+        } else {
+            val encoded = content.toByteArray(Charsets.UTF_8)
+            if (encoded.size > MAX_FILE_SIZE) {
+                return@withContext CreateFileResult.failure("错误：文件内容超过 5MB 限制，请精简内容")
+            }
+            encoded
+        }
+
+        // 4) 按当前角色分目录归属
         val roleId = roleManager.getActiveRole()?.id ?: RoleFileStore.DEFAULT_ROLE_ID
         val dir = RoleFileStore.createdFileDir(context.filesDir, roleId)
 
+        // 5) 解决同名冲突：基础名 = "{ts}_{sanitized}"，冲突时追加随机短码
         val timestamp = System.currentTimeMillis()
-        val finalName = "${timestamp}_$sanitized"
-        val file = File(dir, finalName)
-        file.writeText(content)
+        val baseName = "${timestamp}_$sanitized"
+        val target = resolveUniquePath(dir, baseName)
+            ?: return@withContext CreateFileResult.failure("错误：文件名冲突，写入失败")
+
+        // 6) 原子写入：先写 .tmp 再 rename，半截文件不会被 readFile 看到
+        val tmp = File(dir, "${target.name}.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return@withContext CreateFileResult.failure("错误：文件保存失败")
+            }
+        } catch (e: IOException) {
+            tmp.delete()
+            return@withContext CreateFileResult.failure("错误：文件写入异常 - ${e.message}")
+        }
 
         CreateFileResult(
             userMessage = "文件已保存：$sanitized",
-            filePath = file.absolutePath,
+            filePath = target.absolutePath,
             fileName = sanitized,
-            fileType = fileType.lowercase(),
-            fileSize = file.length()
+            fileType = ext,                       // 以实际扩展名为准，忽略 LLM 传入的不一致值
+            fileSize = bytes.size.toLong()        // 复用已知大小，省一次 stat
         )
     }
 
+    /**
+     * 文件名清洗：
+     * 1. 取 basename，剥离任何路径片段（防 `..`/`/` 穿越）
+     * 2. 白名单过滤：只保留字母数字、中文、点号、下划线、短横线、空格
+     * 3. 去掉首尾的点号与空格（避免隐藏文件 / Windows 保留名问题）
+     * 4. 截断到 [MAX_FILENAME_LEN] 字符，保留扩展名
+     */
     private fun sanitizeFileName(name: String): String {
-        return name.replace(Regex("[\\\\/:*?\"<>|\\x00]"), "")
-            .replace("..", "")
-            .trim()
+        // 1) basename：File.name 自动取最后一段，无论分隔符是 / 还是 \
+        val base = File(name.replace('\\', '/')).name
+
+        // 2) 白名单
+        val filtered = base.replace(FILENAME_WHITELIST, "")
+
+        // 3) 去首尾点号与空格
+        val trimmed = filtered.trim().trim('.')
+        if (trimmed.isEmpty()) return ""
+
+        // 4) 截断（保留扩展名）
+        return if (trimmed.length <= MAX_FILENAME_LEN) {
+            trimmed
+        } else {
+            val dot = trimmed.lastIndexOf('.')
+            if (dot <= 0 || dot < trimmed.length - 10) {
+                // 无扩展名 或 扩展名过长（视为伪扩展名）：直接截断
+                trimmed.substring(0, MAX_FILENAME_LEN)
+            } else {
+                val ext = trimmed.substring(dot)               // 含点号
+                val stemMax = MAX_FILENAME_LEN - ext.length
+                trimmed.substring(0, stemMax.coerceAtLeast(1)) + ext
+            }
+        }
+    }
+
+    /**
+     * 同名冲突解决：若 [baseName] 已存在，在 stem 后追加 4 位随机短码（如 note_a3f1.md），
+     * 最多重试 [MAX_NAME_RETRIES] 次。返回最终可用的目标 File；超过重试次数返回 null。
+     */
+    private fun resolveUniquePath(dir: File, baseName: String): File? {
+        val target = File(dir, baseName)
+        if (!target.exists()) return target
+
+        val dot = baseName.lastIndexOf('.')
+        val stem = if (dot > 0) baseName.substring(0, dot) else baseName
+        val ext = if (dot > 0) baseName.substring(dot) else ""
+
+        repeat(MAX_NAME_RETRIES) {
+            val suffix = "%04x".format((Math.random() * 0xFFFF).toInt())
+            val candidate = File(dir, "${stem}_$suffix$ext")
+            if (!candidate.exists()) return candidate
+        }
+        return null
     }
 
     @ToolMethod(
@@ -148,6 +231,17 @@ class FileTool(private val context: Context) {
         val file = File(filePath)
         if (!file.exists()) {
             return@withContext "错误：文件不存在 - $filePath"
+        }
+
+        // 越界检查：仅允许读应用私有目录下的文件，防止 LLM 把任意系统路径喂进来
+        val canonical = try {
+            file.canonicalPath
+        } catch (e: IOException) {
+            return@withContext "错误：路径解析失败 - ${e.message}"
+        }
+        val filesRoot = context.filesDir.canonicalPath
+        if (!canonical.startsWith(filesRoot)) {
+            return@withContext "错误：拒绝读取应用私有目录之外的文件"
         }
 
         val ext = file.extension.lowercase()
