@@ -53,6 +53,9 @@ class TokenUsageActivity : AppCompatActivity() {
     private var currentTimeRange = TimeRange.TODAY
     private val filterButtons = mutableListOf<TextView>()
 
+    /** 当前数据观察协程 Job，切换 tab 时取消旧 Job 避免数据混乱 */
+    private var observeJob: kotlinx.coroutines.Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityTokenUsageBinding.inflate(layoutInflater)
@@ -151,9 +154,12 @@ class TokenUsageActivity : AppCompatActivity() {
     }
 
     private fun observeData() {
+        // 取消旧的观察协程，避免多个 Flow 同时向 UI 发射数据
+        observeJob?.cancel()
+
         val (startTime, endTime) = getTimeRange()
 
-        lifecycleScope.launch {
+        observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (currentTimeRange == TimeRange.TODAY) {
                     // 今日视图：使用按小时聚合
@@ -269,7 +275,7 @@ class TokenUsageActivity : AppCompatActivity() {
             binding.layoutChartCard.visibility = View.GONE
         }
 
-        renderCategories(state.categories, state.totalTokens)
+        renderCategories(state.categories)
 
         if (state.orchestratorDetails.isNotEmpty()) {
             binding.layoutOrchestratorSection.visibility = View.VISIBLE
@@ -297,9 +303,12 @@ class TokenUsageActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderCategories(categories: List<TokenCategorySummary>, total: Long) {
+    private fun renderCategories(categories: List<TokenCategorySummary>) {
         val container = binding.layoutCategories
         container.removeAllViews()
+
+        // 百分比基于分类自身总和计算，确保总和为100%，避免独立查询不一致导致离谱百分比
+        val categoryTotal = categories.sumOf { it.total }
 
         val categoryNames = mapOf(
             "orchestrator" to "编排器（总计）",
@@ -310,7 +319,7 @@ class TokenUsageActivity : AppCompatActivity() {
 
         for (summary in categories) {
             val displayName = categoryNames[summary.category] ?: summary.category
-            val percentage = if (total > 0) (summary.total * 100 / total).toInt() else 0
+            val percentage = if (categoryTotal > 0) (summary.total * 100 / categoryTotal).toInt() else 0
             addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage)
         }
     }
