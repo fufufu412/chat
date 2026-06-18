@@ -2,14 +2,18 @@ package com.example.chat.ui.settings.helpers
 
 import android.net.Uri
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.components.LabeledPercentageSlider
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.ui.common.ToastTop
+import com.example.chat.ui.role.config.theme.MorandiColors
+import com.example.chat.ui.role.config.theme.PersonalityTheme
 import java.io.File
 import java.io.FileOutputStream
 
@@ -54,8 +58,7 @@ class SettingsHelper(
             window?.setWindowAnimations(R.style.DialogSlideAnimation)
 
             // 初始化控件
-            val textTemperatureValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
-            val sliderTemperature = view.findViewById<com.google.android.material.slider.Slider>(R.id.sliderTemperature)
+            val composeTemperature = view.findViewById<androidx.compose.ui.platform.ComposeView>(R.id.temperatureSliderCompose)
             val textMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textMaxTokensValue)
             val chipGroupMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupMaxTokens)
             val editMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editMaxTokens)
@@ -73,8 +76,30 @@ class SettingsHelper(
             // 加载当前值
             val currentTemp = preferencesStorage.temperature
             val currentMaxTokens = preferencesStorage.maxTokens
-            sliderTemperature.value = currentTemp
-            textTemperatureValue.text = String.format("%.1f", currentTemp)
+            // 温度 0.0-2.0 → 百分比 0-100
+            val initialTemperaturePercent = (currentTemp / 2.0f * 100f).toInt().coerceIn(0, 100)
+            val temperatureState = androidx.compose.runtime.mutableIntStateOf(initialTemperaturePercent)
+            composeTemperature.apply {
+                setViewCompositionStrategy(
+                    androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+                )
+                setContent {
+                    PersonalityTheme {
+                        LabeledPercentageSlider(
+                            label = "",
+                            description = "",
+                            value = temperatureState.intValue,
+                            lowLabel = "精确",
+                            highLabel = "创意",
+                            tint = MorandiColors.Accent,
+                            valueRange = 0..100,
+                            step = 5,
+                            onValueChange = { temperatureState.intValue = it }
+                        )
+                    }
+                }
+            }
+
             editMaxTokens.setText(currentMaxTokens.toString())
             textMaxTokensValue.text = currentMaxTokens.toString()
             switchStream.isChecked = preferencesStorage.streamEnabled
@@ -83,11 +108,6 @@ class SettingsHelper(
             val presetIndex = tokenPresets.indexOf(currentMaxTokens)
             if (presetIndex >= 0) {
                 chipGroupMaxTokens.check(chipIds[presetIndex])
-            }
-
-            // 温度滑块监听
-            sliderTemperature.addOnChangeListener { _, value, _ ->
-                textTemperatureValue.text = String.format("%.1f", value)
             }
 
             // Chip 选择监听
@@ -127,8 +147,8 @@ class SettingsHelper(
 
             // 保存按钮
             btnSave.setOnClickListener {
-                // 保存温度
-                preferencesStorage.temperature = sliderTemperature.value
+                // 保存温度：百分比 0-100 转回 0.0-2.0
+                preferencesStorage.temperature = (temperatureState.intValue / 100.0f * 2.0f).coerceIn(0.0f, 2.0f)
 
                 // 保存最大Token
                 val maxTokens = editMaxTokens.text.toString().toIntOrNull() ?: 1000

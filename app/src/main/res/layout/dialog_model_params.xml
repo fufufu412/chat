@@ -106,47 +106,12 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
-            <!-- Slider -->
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderTemperature"
+            <!-- 温度百分比滑块（与角色配置一致的自定义样式） -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/temperatureSliderCompose"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:valueFrom="0.0"
-                android:valueTo="2.0"
-                android:stepSize="0.1"
-                app:thumbColor="@color/accent"
-                app:trackColorActive="@color/accent"
-                app:trackColorInactive="@color/accent_light"
-                app:haloColor="@color/accent_light"
-                app:labelBehavior="floating" />
-
-            <!-- 范围标签 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="精确"
-                    android:textColor="@color/text_hint"
-                    android:textSize="11sp" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="创意"
-                    android:textColor="@color/text_hint"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                android:layout_marginTop="12dp" />
         </LinearLayout>
 
         <!-- Max Tokens 卡片 -->
