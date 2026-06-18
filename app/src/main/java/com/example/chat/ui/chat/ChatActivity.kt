@@ -992,25 +992,32 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     private fun updateUI(state: ChatUiState) {
 
-        // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
+        // 处理加载遮罩层 - 首次加载完成后原地淡出，消息列表随后原地淡入
+        // 注意：RecyclerView 首次提交（DiffUtil + 首屏 ViewHolder 绑定）在主线程同步执行，
+        // 若与消息 fade in 在同帧竞争会丢帧。骨架 fade out 期间 alpha=0 用户看不见，
+        // 利用这段时间让首屏绑定完成，再 post 到下一帧启动消息淡入，避开与骨架淡出争抢主线程。
         if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
             // 停止骨架框动画
             stopSkeletonAnimation()
-            // 消息列表初始透明度为0，加载完成后淡入
+            // 消息列表先保持透明，等骨架淡出完成后再原地淡入
             binding.recyclerMessages.alpha = 0f
-            binding.recyclerMessages.animate()
-                .alpha(1f)
-                .setDuration(300)
-                .start()
 
-            // 加载遮罩层淡出
+            // 加载遮罩层原地淡出（略短于消息淡入，保证骨架先消失）
             binding.loadingOverlay.animate()
                 .alpha(0f)
-                .setDuration(300)
+                .setDuration(180)
                 .withEndAction {
                     binding.loadingOverlay.visibility = View.GONE
                 }
                 .start()
+
+            // 把消息淡入推迟到下一帧，避免与骨架淡出 + RecyclerView 首屏布局同帧竞争主线程
+            binding.recyclerMessages.post {
+                binding.recyclerMessages.animate()
+                    .alpha(1f)
+                    .setDuration(220)
+                    .start()
+            }
         }
 
         // Messages - typing indicator as video in message list
