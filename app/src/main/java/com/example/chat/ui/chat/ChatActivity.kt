@@ -301,6 +301,9 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // 启动骨架框加载动画
+        startSkeletonAnimation()
+
         // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
         ToolDisplayInfo.skillLoader = agentSkillLoader
         // 注入 MCPManager 到 ToolDisplayInfo，使 MCP 工具名能关联服务器名
@@ -453,11 +456,11 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             onRoleSettingsClicked = { openRoleSettings() }
         ).also { it.applyStatusBarInset() }
 
-        // 初始化上下文窗口信息条委托：infoBar 可见性、文案、环形百分比
+        // 初始化上下文窗口信息条委托
         contextWindowIndicatorController = ContextWindowIndicatorController(
             infoBar = binding.contextWindowInfoBar,
             textInfo = binding.textContextWindowInfo,
-            ringView = binding.contextWindowRing
+            textModelInfo = binding.textModelInfo
         )
 
         // 初始化工具面板委托：工具 chip 列表渲染 + 底部工具调用面板 + JSON 格式化
@@ -989,6 +992,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
         if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
+            // 停止骨架框动画
+            stopSkeletonAnimation()
             // 消息列表初始透明度为0，加载完成后淡入
             binding.recyclerMessages.alpha = 0f
             binding.recyclerMessages.animate()
@@ -1274,6 +1279,64 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     override fun onFileLongPress(filePath: String, fileName: String, fileType: String) {
         messageActionHandler.shareFile(filePath, fileName, fileType)
+    }
+
+    // endregion
+
+    // region 骨架框动画
+
+    /**
+     * 启动骨架框加载动画
+     */
+    private fun startSkeletonAnimation() {
+        val shimmerAnim = android.view.animation.AnimationUtils.loadAnimation(
+            this,
+            R.anim.skeleton_shimmer
+        )
+        // 为骨架框中的每个子 View 启动动画
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            // 遍历子 View 的所有子元素（嵌套 LinearLayout）
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    subChild?.startAnimation(shimmerAnim)
+                    // 如果还有嵌套（消息骨架的内部 LinearLayout）
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                            subChild.getChildAt(k)?.startAnimation(shimmerAnim)
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+                child?.startAnimation(shimmerAnim)
+            }
+        }
+    }
+
+    /**
+     * 停止骨架框加载动画
+     */
+    private fun stopSkeletonAnimation() {
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+            }
+        }
     }
 
     // endregion

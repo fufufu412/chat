@@ -355,7 +355,7 @@
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
         <activity
-            android:name=".ui.settings.TokenUsageActivity"
+            android:name=".ui.settings.token.TokenUsageActivity"
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 

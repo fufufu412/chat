@@ -4,87 +4,110 @@ import android.view.View
 import android.widget.TextView
 
 /**
- * ChatActivity 上下文窗口（context window）信息条渲染委托。
+ * ChatActivity 上下文窗口信息条渲染委托。
  *
- * 单一职责：
- * - 根据 `contextWindow` 是否 > 0 切换 [infoBar] 的可见性。
- * - 把 `modelId` / `contextWindow` / `tokensUsed` 格式化后的文案设到 [textInfo]。
- * - 把 `tokensUsed / contextWindow` 的百分比设到 [ringView]，由 `ContextWindowRingView`
- *   内部决定颜色档位（绿/橙/红）。
- *
- * 本类不持有 Activity / ViewModel 引用，纯展示委托，行为与原 `formatModelInfo` /
- * `formatTokenCount` / `updateContextWindowProgressBar` 完全等价。
+ * 简洁风格：
+ * - 左侧显示模型，右侧显示上下文窗口
+ * - 颜色根据占用率变化
  */
 class ContextWindowIndicatorController(
     private val infoBar: View,
-    private val textInfo: TextView,
-    private val ringView: ContextWindowRingView
+    private val textInfo: TextView
 ) {
 
+    private lateinit var textModelInfo: TextView
+
+    constructor(
+        infoBar: View,
+        textInfo: TextView,
+        textModelInfo: TextView
+    ) : this(infoBar, textInfo) {
+        this.textModelInfo = textModelInfo
+    }
+
     /**
-     * 刷新上下文窗口信息条 + 环形进度。
-     *
-     * - `contextWindow > 0`：显示 infoBar 并渲染文案 / 百分比。
-     * - `contextWindow <= 0`：隐藏 infoBar（环形进度由 [ContextWindowRingView] 自身
-     *   在 `update` 之外通过 `percent = 0f` 渲染，本方法不做额外处理以保持原行为）。
+     * 刷新上下文窗口信息条
      */
     fun update(contextWindow: Int, modelId: String?, tokensUsed: Int) {
         if (contextWindow > 0) {
             infoBar.visibility = View.VISIBLE
-            textInfo.text = formatModelInfo(
-                modelId = modelId,
-                contextWindow = contextWindow,
-                tokensUsed = tokensUsed
-            )
-            ringView.visibility = View.VISIBLE
-            ringView.percent = if (tokensUsed > 0) {
-                tokensUsed.toFloat() / contextWindow.toFloat()
-            } else {
-                0f
+
+            // 左侧：模型信息
+            val modelShort = if (!modelId.isNullOrBlank()) getModelShortName(modelId) else "未知"
+            if (::textModelInfo.isInitialized) {
+                textModelInfo.text = "模型: $modelShort"
+            }
+
+            // 右侧：上下文窗口
+            val windowText = formatWindowInfo(contextWindow, tokensUsed)
+            textInfo.text = windowText
+
+            // 根据占用率设置颜色
+            val percent = if (tokensUsed > 0) tokensUsed.toFloat() / contextWindow.toFloat() else 0f
+            val color = getPercentColor(percent)
+            textInfo.setTextColor(color)
+            if (::textModelInfo.isInitialized) {
+                textModelInfo.setTextColor(0xFF8A8A8A.toInt()) // 灰色
             }
         } else {
             infoBar.visibility = View.GONE
-            ringView.visibility = View.GONE
         }
     }
 
     /**
-     * 格式化模型上下文窗口显示文本
+     * 格式化上下文窗口显示文本
      *
      * 示例：
-     * - gpt-4o + 128000 + 0 -> "gpt-4o · 128K"
-     * - gpt-4o + 128000 + 23000 -> "gpt-4o · 23K/128K (18%)"
-     * - deepseek-chat + 1000000 + 800000 -> "deepseek-chat · 800K/1M (80%)"
+     * - 上下文窗口: 128K
+     * - 上下文窗口: 23K/128K（18%）
      */
-    private fun formatModelInfo(
-        modelId: String?,
-        contextWindow: Int,
-        tokensUsed: Int = 0
-    ): String {
-        if (modelId.isNullOrBlank() || contextWindow <= 0) return ""
+    private fun formatWindowInfo(contextWindow: Int, tokensUsed: Int): String {
         val totalSize = formatTokenCount(contextWindow)
+
         if (tokensUsed <= 0) {
-            return "$modelId · $totalSize"
+            return "上下文窗口: $totalSize"
         }
+
         val usedSize = formatTokenCount(tokensUsed)
-        // 用浮点计算，避免大上下文窗口下整数除法直接截断为 0
-        // 占比 < 1% 时保留一位小数（如 0.3%），否则显示整数
         val percentF = (tokensUsed * 100f / contextWindow).coerceIn(0f, 100f)
         val percentStr = if (percentF > 0f && percentF < 1f) {
-            String.format("%.1f", percentF)
+            String.format("%.1f%%", percentF)
         } else {
-            percentF.toInt().toString()
+            "${percentF.toInt()}%"
         }
-        return "$modelId · $usedSize/$totalSize ($percentStr%)"
+
+        return "上下文窗口: $usedSize/$totalSize（$percentStr）"
+    }
+
+    /**
+     * 获取模型显示名称
+     */
+    private fun getModelShortName(modelId: String): String {
+        return when {
+            modelId.startsWith("claude-") -> modelId.removePrefix("claude-")
+            modelId.startsWith("deepseek-") -> modelId.removePrefix("deepseek-")
+            modelId.startsWith("qwen-") -> modelId.removePrefix("qwen-")
+            else -> modelId
+        }
     }
 
     /**
      * 格式化 token 数为可读字符串
      */
     private fun formatTokenCount(tokens: Int): String = when {
-        tokens >= 1_000_000 -> "%.1fM".format(tokens / 1_000_000.0)
-            .removeSuffix(".0M") + "M"
-        tokens >= 1_000 -> "${tokens / 1000}K"
+        tokens >= 1_000_000 -> "${tokens / 1_000_000}M"
+        tokens >= 1_000 -> "${tokens / 1_000}K"
         else -> "$tokens"
+    }
+
+    /**
+     * 根据占用率返回文字颜色
+     */
+    private fun getPercentColor(percent: Float): Int {
+        return when {
+            percent >= 0.8f -> 0xFFC79B9B.toInt() // 柔红
+            percent >= 0.5f -> 0xFFC4A484.toInt() // 暖杏
+            else -> 0xFF6B7A62.toInt()             // 深绿
+        }
     }
 }

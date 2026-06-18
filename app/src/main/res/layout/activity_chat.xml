@@ -67,7 +67,7 @@
                 android:background="@drawable/miku_icon_button_bg"
                 android:contentDescription="音色设置"
                 android:padding="10dp"
-                android:src="@drawable/ic_settings"
+                android:src="@drawable/ic_more_horiz"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
@@ -144,34 +144,50 @@
             android:background="#FFFFFF"
             android:orientation="vertical">
 
-            <!-- 上下文窗口信息条 -->
+            <!-- 上下文窗口信息条（左右分布） -->
             <LinearLayout
                 android:id="@+id/contextWindowInfoBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="2dp"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="4dp"
                 android:visibility="gone">
 
+                <!-- 模型信息（左侧） -->
+                <TextView
+                    android:id="@+id/textModelInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
+
+                <!-- 弹性空间 -->
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- 上下文窗口（右侧） -->
                 <TextView
                     android:id="@+id/textContextWindowInfo"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="sans-serif"
-                    android:textColor="@color/miku_text_secondary"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end" />
-
-                <com.example.chat.ui.chat.widget.ContextWindowRingView
-                    android:id="@+id/contextWindowRing"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="8dp" />
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
             </LinearLayout>
+
+            <!-- 占位圆环，保持 ID 兼容 -->
+            <View
+                android:id="@+id/contextWindowRing"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
             <!-- Quote Preview, Image/File Previews... (Rest of the structure remains) -->
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -369,12 +385,140 @@
 
     <androidx.compose.ui.platform.ComposeView android:id="@+id/voiceRecordingComposeView" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
 
-    <FrameLayout
+    <!-- 骨架框加载动画 -->
+    <LinearLayout
         android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/background"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="20dp"
         android:visibility="visible">
-        <ProgressBar android:layout_width="40dp" android:layout_height="40dp" android:layout_gravity="center" android:indeterminateTint="@color/primary" />
-    </FrameLayout>
+
+        <!-- 骨架消息项 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <!-- 头像骨架 -->
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <!-- 消息骨架 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="200dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="160dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 骨架消息项 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="180dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="220dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="140dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 骨架消息项 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="240dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="120dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 骨架消息项 4 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="160dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="200dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="180dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+    </LinearLayout>
 </FrameLayout>

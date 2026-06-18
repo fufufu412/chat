@@ -39,7 +39,7 @@ data class ChatUiState(
     val modelId: String? = null,  // 当前模型 ID
     val provider: String? = null,  // 当前 Provider
     val contextWindow: Int = 0,  // 当前模型上下文窗口（token 数），0 = 未知
-    /** 主 Orchestrator 最近一次响应累计 token（含 planner + executor + 所有 SubAgent） */
+    /** 当前请求的上下文占用 token 数（Planner promptTokens 峰值），用于显示上下文窗口占用率 */
     val orchestratorTokensUsed: Int = 0
 )
 

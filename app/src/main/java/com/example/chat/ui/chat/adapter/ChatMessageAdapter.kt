@@ -15,6 +15,7 @@ import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.databinding.ItemMessageFileUserBinding
+import com.example.chat.databinding.ItemMessageRevokedBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
@@ -115,11 +116,13 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_MCP_APP = 8  // MCP App 消息
         private const val VIEW_TYPE_FILE = 9  // 文件消息（AI/bot）
         private const val VIEW_TYPE_FILE_USER = 10  // 文件消息（用户）
+        private const val VIEW_TYPE_REVOKED = 11  // 撤回消息（居中系统消息样式）
     }
 
     override fun getItemViewType(position: Int): Int {
         val message = getItem(position)
         return when {
+            message.isRevoked -> VIEW_TYPE_REVOKED  // 撤回消息使用独立布局
             message.type == "IMAGE_GEN_LOADING" -> VIEW_TYPE_IMAGE_GEN_LOADING
             message.type == "VOICE_CALL" && message.sender == Sender.USER -> VIEW_TYPE_VOICE_CALL_USER
             message.type == "VOICE_CALL" && message.sender == Sender.BOT -> VIEW_TYPE_VOICE_CALL_BOT
@@ -218,6 +221,9 @@ class ChatMessageAdapter(
                 )
                 UserFileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress)
             }
+            VIEW_TYPE_REVOKED -> {
+                RevokedMessageViewHolder.create(parent)
+            }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
                     LayoutInflater.from(parent.context),
@@ -243,6 +249,7 @@ class ChatMessageAdapter(
             is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer, mcpManager, listener::onMCPAppReload, listener::onMCPAppTtlRenew)
             is FileMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
             is UserFileMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
+            is RevokedMessageViewHolder -> holder.bind(message, showTimestamp)
         }
     }
 
@@ -290,7 +297,9 @@ class ChatMessageAdapter(
                     }
                 }
                 PAYLOAD_REVOKED_CHANGED -> {
-                    // 撤回状态变化
+                    // 撤回状态变化：需要重新绑定（因为布局完全不同）
+                    // 注意：撤回消息的 ViewHolder 类型不同，此处 payload 不会触发
+                    // 实际撤回会触发 notifyDataSetChanged 或 submitList
                     when (holder) {
                         is UserMessageViewHolder -> holder.updateRevokedState(message)
                         is BotMessageViewHolder -> holder.updateRevokedState(message)

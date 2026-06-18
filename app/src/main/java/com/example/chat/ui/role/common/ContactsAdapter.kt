@@ -126,6 +126,17 @@ class ContactsAdapter(
                 if (!draftText.isNullOrBlank()) {
                     binding.textLatestMessage.text = "[草稿] $draftText"
                     binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_primary))
+                } else if (item.isLatestMessageRevoked) {
+                    // 撤回消息显示
+                    // Sender 枚举存储为字符串 "USER" 或 "BOT"
+                    val revokeText = if (item.latestMessageSender == "USER") {
+                        "你撤回了一条消息"
+                    } else {
+                        "${role.name}撤回了一条消息"
+                    }
+                    android.util.Log.d("ContactsAdapter", "Revoked message: sender=${item.latestMessageSender}, revokeText=$revokeText")
+                    binding.textLatestMessage.text = revokeText
+                    binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_text_secondary))
                 } else {
                     val previewText = when (item.latestMessageType) {
                         "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"

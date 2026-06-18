@@ -10,6 +10,7 @@ import com.example.chat.core.message.MessageManager
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.session.SessionManager
+import com.example.chat.infra.cache.ContactCache
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +35,8 @@ class ChatOrchestrator @Inject constructor(
     private val sessionManager: SessionManager,
     private val botEmotionManager: BotEmotionManager,
     private val stickerSelector: StickerSelector,
-    private val slidingWindowMemory: SlidingWindowMemory
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val contactCache: ContactCache
 ) {
     /**
      * 处理用户消息（支持多图）
@@ -114,6 +116,8 @@ class ChatOrchestrator @Inject constructor(
     suspend fun revokeMessage(messageId: String, sessionId: String) {
         messageManager.updateMessageRevoked(messageId, true)
         slidingWindowMemory.markMessageRevoked(sessionId, messageId)
+        // 使联系人缓存失效，确保预览显示正确
+        contactCache.invalidate()
     }
 
     /**

@@ -154,7 +154,7 @@ class ContactsFragment : Fragment() {
                     val filteredContacts = it.filter { contact ->
                         !contact.role.isOfficialAccount
                     }.map { contact ->
-                        ContactListItem.Contact(ContactItem(contact.role, null, null), showMessageInfo = false)
+                        ContactListItem.Contact(ContactItem(contact.role, null, null, null, null, null, false, null), showMessageInfo = false)
                     }
                     val sortedList = buildSortedContactList(filteredContacts, officialAccounts)
                     recyclerView.adapter = createAdapter(sortedList)
@@ -166,7 +166,7 @@ class ContactsFragment : Fragment() {
             val normalRoles = roleManager.listRoles().filter { it.id !in officialIds }
 
             val contactItems = normalRoles.map { role ->
-                ContactListItem.Contact(ContactItem(role, null, null), showMessageInfo = false)
+                ContactListItem.Contact(ContactItem(role, null, null, null, null, null, false, null), showMessageInfo = false)
             }
             val sortedList = buildSortedContactList(contactItems, officialAccounts)
             recyclerView.adapter = createAdapter(sortedList)

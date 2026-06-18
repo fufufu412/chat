@@ -181,7 +181,19 @@ class MessageListFragment : Fragment() {
                 }
                 // 解析音频时长
                 val audioDuration = extractAudioDuration(latestMsg?.metadataJson)
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, audioDuration, draftText)
+                // 解析撤回状态和发送者
+                val isRevoked = isMessageRevoked(latestMsg?.metadataJson)
+                val sender = latestMsg?.sender
+                ContactItem(
+                    role = role,
+                    latestMessage = latestMsg?.content,
+                    latestMessageTime = latestMsg?.timestamp,
+                    latestMessageType = latestMsg?.type,
+                    latestMessageDuration = audioDuration,
+                    draftText = draftText,
+                    isLatestMessageRevoked = isRevoked,
+                    latestMessageSender = sender
+                )
             }
         }
 
@@ -341,6 +353,20 @@ class MessageListFragment : Fragment() {
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    /**
+     * 检查消息是否已撤回
+     */
+    private fun isMessageRevoked(metadataJson: String?): Boolean {
+        if (metadataJson.isNullOrBlank()) return false
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            map["isRevoked"] == "true" || map["isRevoked"] == true
+        } catch (e: Exception) {
+            false
         }
     }
 }
