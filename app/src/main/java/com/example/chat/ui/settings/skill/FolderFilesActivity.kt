@@ -7,7 +7,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +17,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.databinding.ActivityFolderFilesBinding
 import com.example.chat.databinding.ItemFileListBinding
+import com.example.chat.ui.common.FilePreviewWebView
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -124,18 +124,6 @@ class FolderFilesActivity : AppCompatActivity() {
             topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
         }
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            // 允许 file:// 页面中的 JS 访问 file:// 资源(assets 中的 marked.min.js / highlight.min.js)
-            allowFileAccessFromFileURLs = true
-            allowUniversalAccessFromFileURLs = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
         var pageReady = false
         var contentReady = false
         val mode = if (isMarkdown) "md" else "code"
@@ -151,13 +139,10 @@ class FolderFilesActivity : AppCompatActivity() {
             webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
         }
 
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
+        FilePreviewWebView.setup(webView) {
+            pageReady = true
+            injectIfReady()
         }
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
         contentReady = true
         injectIfReady()
 

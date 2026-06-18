@@ -23,6 +23,7 @@ import com.example.chat.ui.chat.ChatUiEvent
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
 import com.example.chat.ui.log.MessageLogActivity
+import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.ui.common.ToastTop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -254,18 +255,6 @@ class MessageActionHandler(
             topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
         }
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            // 允许 file:// 页面中的 JS 访问 file:// 资源(assets 中的 marked.min.js / highlight.min.js)
-            allowFileAccessFromFileURLs = true
-            allowUniversalAccessFromFileURLs = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
         // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
         var pageReady = false
         var parsedContent: String? = null
@@ -282,14 +271,10 @@ class MessageActionHandler(
             webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
         }
 
-        webView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
+        FilePreviewWebView.setup(webView) {
+            pageReady = true
+            injectIfReady()
         }
-
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
 
         // 异步加载内容：二进制类型（PDF/Office）用 FileParser 解析，文本类型直接读取
         lifecycleScope.launch {

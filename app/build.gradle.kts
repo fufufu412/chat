@@ -151,6 +151,9 @@ dependencies {
     // SwipeRefreshLayout
     implementation(libs.androidx.swiperefreshlayout)
 
+    // WebView(WebViewAssetLoader 把 assets/file_preview/ 映射到 https://appassets.androidplatform.net/assets/)
+    implementation(libs.androidx.webkit)
+
     // Transition (AutoTransition, TransitionManager)
     implementation(libs.androidx.transition)
 

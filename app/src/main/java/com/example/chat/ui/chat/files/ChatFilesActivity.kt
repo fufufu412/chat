@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
 import com.example.chat.databinding.ActivityChatFilesBinding
 import com.example.chat.infra.file.RoleFileStore
+import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -204,18 +205,6 @@ class ChatFilesActivity : AppCompatActivity() {
         btnClose.setOnClickListener { dialog.dismiss() }
         btnRotate.visibility = View.GONE
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            // 允许 file:// 页面中的 JS 访问 file:// 资源(assets 中的 marked.min.js / highlight.min.js)
-            allowFileAccessFromFileURLs = true
-            allowUniversalAccessFromFileURLs = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
         var pageReady = false
         var parsedContent: String? = null
 
@@ -232,13 +221,10 @@ class ChatFilesActivity : AppCompatActivity() {
             webView.evaluateJavascript("renderContent(\"$escaped\", \"$ext\")", null)
         }
 
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
+        FilePreviewWebView.setup(webView) {
+            pageReady = true
+            injectIfReady()
         }
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
 
         lifecycleScope.launch {
             parsedContent = try {

@@ -30,6 +30,7 @@ markwon = "4.6.2"
 pdfboxAndroid = "2.0.27.0"
 poi = "5.2.5"
 desugarJdkLibs = "2.0.4"
+webkit = "1.10.0"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -145,6 +146,9 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+
+# WebView(用于 WebViewAssetLoader 把 assets/file_preview/ 映射到 https://appassets.androidplatform.net/assets/)
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 
 [bundles]
 ktor = ["ktor-client-core", "ktor-client-android", "ktor-client-okhttp", "ktor-client-content-negotiation", "ktor-serialization-kotlinx-json", "ktor-client-logging", "ktor-client-websockets"]

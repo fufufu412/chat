@@ -16,6 +16,7 @@ import com.example.chat.core.agent.skill.SkillMetadata
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.databinding.ActivitySkillDetailBinding
 import com.example.chat.databinding.ItemSkillSubfolderCardBinding
+import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.google.gson.GsonBuilder
 import dagger.hilt.android.AndroidEntryPoint
@@ -191,18 +192,6 @@ class SkillDetailActivity : AppCompatActivity() {
             topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
         }
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            // 允许 file:// 页面中的 JS 访问 file:// 资源(assets 中的 marked.min.js / highlight.min.js)
-            allowFileAccessFromFileURLs = true
-            allowUniversalAccessFromFileURLs = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
         var pageReady = false
         var contentReady = false
         val mode = if (isMarkdown) "md" else "code"
@@ -218,13 +207,10 @@ class SkillDetailActivity : AppCompatActivity() {
             webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
         }
 
-        webView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
+        FilePreviewWebView.setup(webView) {
+            pageReady = true
+            injectIfReady()
         }
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
         contentReady = true
         injectIfReady()
 
