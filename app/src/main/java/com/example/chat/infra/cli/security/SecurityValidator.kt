@@ -600,6 +600,15 @@ object SecurityValidator {
      *   - isValid=true, warningMessage=null: 白名单命中，可直接执行
      *   - isValid=true, warningMessage!=null: 需要用户授权
      */
+    @Deprecated(
+        message = "前缀+黑名单子串实现易被 ; & | \$() 等元字符绕过，且整段会被送入 sh -c。" +
+                "请改用 com.example.chat.infra.cli.shell.ShellPolicy（程序+子命令枚举 + argv 直传）。",
+        replaceWith = ReplaceWith(
+            "ShellPolicy.decide(ShellCommand(argv))",
+            "com.example.chat.infra.cli.shell.ShellPolicy",
+            "com.example.chat.infra.cli.shell.ShellCommand"
+        )
+    )
     fun validateShellCommand(command: String): ValidationResult {
         if (command.isBlank()) {
             return ValidationResult(false, errorMessage = "Shell 命令不能为空")
@@ -635,6 +644,15 @@ object SecurityValidator {
     /**
      * 检查 Shell 命令是否在白名单内
      */
+    @Deprecated(
+        message = "前缀匹配易被绕过，请改用 ShellPolicy.decide()。",
+        replaceWith = ReplaceWith(
+            "ShellPolicy.decide(ShellCommand(argv)) is Decision.Allow",
+            "com.example.chat.infra.cli.shell.ShellPolicy",
+            "com.example.chat.infra.cli.shell.ShellCommand",
+            "com.example.chat.infra.cli.shell.Decision"
+        )
+    )
     fun isShellCommandAllowed(command: String): Boolean {
         val trimmed = command.trim()
         return ALLOWED_PREFIXES.any { trimmed.startsWith(it, ignoreCase = true) }
