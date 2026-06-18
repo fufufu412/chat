@@ -393,8 +393,13 @@
         android:background="@color/background"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
-        android:paddingTop="20dp"
         android:visibility="visible">
+
+        <!-- 顶部占位：与底部 Space 等权，将骨架消息整体推到消息区域垂直居中 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <!-- 骨架消息项 1 -->
         <LinearLayout
@@ -519,6 +524,12 @@
                     android:background="@drawable/skeleton_rounded_rect" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- 底部占位：与顶部 Space 等权，将骨架消息整体推到消息区域垂直居中 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
     </LinearLayout>
 </FrameLayout>
