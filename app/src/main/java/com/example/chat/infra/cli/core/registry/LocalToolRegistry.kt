@@ -11,6 +11,7 @@ import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
 import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
+import com.example.chat.infra.cli.tools.DeviceControlTool
 import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.HumanAssistTool
 import com.example.chat.infra.cli.tools.FileTool
@@ -60,6 +61,7 @@ class LocalToolRegistry private constructor(
         register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context), llmProviderFactory))
         register("LocationTool", LocationTool(context))
         register("ShellTool", ShellTool(context))
+        register("DeviceControlTool", DeviceControlTool(context))
         register("AccessibilityTool", AccessibilityTool(context))
         register("HumanAssistTool", HumanAssistTool(context))
         register("ImageGenerateTool", ImageGenerateTool(context))
