@@ -2,7 +2,7 @@ package com.example.chat.ui.settings.helpers
 
 import android.net.Uri
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.appcompat.app.AppCompatDialog
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
@@ -46,7 +46,7 @@ class SettingsHelper(
     fun showModelParamsDialog() {
         if (activity.isFinishing || activity.isDestroyed) return
 
-        val dialog = android.app.Dialog(activity, R.style.ThemeOverlay_Chat_BottomSheet).apply {
+        val dialog = AppCompatDialog(activity, R.style.ThemeOverlay_Chat_BottomSheet).apply {
             val view = activity.layoutInflater.inflate(R.layout.dialog_model_params, null)
             setContentView(view)
 

@@ -75,6 +75,8 @@ object ModelContextWindowMap {
                 // 2. 扫描 CONFIG_DIR 下的所有子目录，加载 {provider}/models.json
                 val subDirs = context.assets.list(CONFIG_DIR) ?: emptyArray()
                 for (subDir in subDirs) {
+                    // assets.list 会把同级的 index.json 这类文件也列出来，这里只处理子目录
+                    if (subDir.endsWith(".json")) continue
                     val modelsJson = readAssetJson(context, "$CONFIG_DIR/$subDir/$MODELS_FILE")
                     if (modelsJson != null) {
                         for (modelId in modelsJson.keys()) {
