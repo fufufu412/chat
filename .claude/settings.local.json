@@ -128,7 +128,12 @@
       "Bash(git -c safe.directory=D:/APP/chat log --oneline -10)",
       "Bash(git -c safe.directory=D:/APP/chat diff .claude/settings.local.json)",
       "Bash(wc -l app/src/main/java/com/example/chat/ui/chat/ChatActivity.kt)",
-      "Bash(git -c safe.directory=D:/APP/chat status)"
+      "Bash(git -c safe.directory=D:/APP/chat status)",
+      "Bash(GIT_CONFIG_GLOBAL=/dev/null HOME=/tmp git status)",
+      "Bash(GIT_CONFIG_GLOBAL=/tmp/.gitconfig-empty GIT_CONFIG_NOSYSTEM=1 HOME=/tmp git status)",
+      "Bash(git -c safe.directory='D:/APP/chat' status)",
+      "Bash(git -c safe.directory='D:/APP/chat' add .claude/settings.local.json .idea/claudeCodeTabState.xml)",
+      "Bash(git -c safe.directory='D:/APP/chat' commit -m \"chore: save current work before switching branch\")"
     ]
   },
   "enabledMcpjsonServers": [
