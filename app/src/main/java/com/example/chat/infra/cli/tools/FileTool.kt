@@ -164,8 +164,10 @@ class FileTool(private val context: Context) {
      * 2. 白名单过滤：只保留字母数字、中文、点号、下划线、短横线、空格
      * 3. 去掉首尾的点号与空格（避免隐藏文件 / Windows 保留名问题）
      * 4. 截断到 [MAX_FILENAME_LEN] 字符，保留扩展名
+     *
+     * 标记 internal 以便单测访问，不属于公开 API。
      */
-    private fun sanitizeFileName(name: String): String {
+    internal fun sanitizeFileName(name: String): String {
         // 1) basename：File.name 自动取最后一段，无论分隔符是 / 还是 \
         val base = File(name.replace('\\', '/')).name
 
