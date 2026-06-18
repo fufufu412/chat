@@ -76,16 +76,6 @@ class SkillDetailActivity : AppCompatActivity() {
         binding.textDomain.text = meta.domain.ifBlank { "unknown" }
         binding.textPriority.text = if (meta.priority > 0) "P${meta.priority}" else ""
         binding.textSkillId.text = entry.skillDir
-        val summary = meta.description.ifBlank {
-            meta.triggerKeywords.take(5).joinToString("、")
-        }
-        binding.textSkillDescription.text = summary.ifBlank { "（无描述）" }
-        if (meta.triggerKeywords.isNotEmpty()) {
-            binding.textKeywords.text = meta.triggerKeywords.joinToString(" · ")
-            binding.textKeywords.visibility = View.VISIBLE
-        } else {
-            binding.textKeywords.visibility = View.GONE
-        }
     }
 
     private fun setupSubfolderList() {
