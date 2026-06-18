@@ -65,7 +65,8 @@ class MCPAppFloatingView(
         setBackgroundColor(Color.WHITE)
 
         // WebView 容器（四边内边距避开按钮区域）
-        val btnZone = (36 * density).toInt()  // 4dp margin + 32dp button
+        // 缩小按钮到 16dp，padding 设为 20dp（按钮 + 4dp 间隙）
+        val btnZone = (20 * density).toInt()
         webViewContainer = FrameLayout(context).apply {
             id = R.id.floating_webview_container
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -73,7 +74,7 @@ class MCPAppFloatingView(
         }
         addView(webViewContainer)
 
-        val handleSize = (28 * density).toInt()
+        val handleSize = (16 * density).toInt()
         val handleColor = "#804A5C50".toColorInt()
 
         // 左上角拖拽手柄
@@ -87,7 +88,7 @@ class MCPAppFloatingView(
                 topMargin = (4 * density).toInt()
                 marginStart = (4 * density).toInt()
             }
-            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+            setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
             setColorFilter(handleColor)
             contentDescription = "拖拽移动"
             setOnTouchListener(DragTouchListener())
@@ -100,13 +101,13 @@ class MCPAppFloatingView(
             val outValue = android.util.TypedValue()
             context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
             setBackgroundResource(outValue.resourceId)
-            val size = (32 * density).toInt()
+            val size = (16 * density).toInt()
             layoutParams = LayoutParams(size, size).apply {
                 gravity = Gravity.END or Gravity.TOP
                 topMargin = (4 * density).toInt()
                 marginEnd = (4 * density).toInt()
             }
-            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
             setColorFilter(handleColor)
             setOnClickListener { onRestore?.invoke(messageId) }
             contentDescription = "还原到消息"
@@ -119,13 +120,13 @@ class MCPAppFloatingView(
             val outValue = android.util.TypedValue()
             context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
             setBackgroundResource(outValue.resourceId)
-            val size = (32 * density).toInt()
+            val size = (16 * density).toInt()
             layoutParams = LayoutParams(size, size).apply {
                 gravity = Gravity.START or Gravity.BOTTOM
                 bottomMargin = (4 * density).toInt()
                 marginStart = (4 * density).toInt()
             }
-            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
             setColorFilter(handleColor)
             contentDescription = "固定位置"
             setOnClickListener { togglePin() }
@@ -143,7 +144,7 @@ class MCPAppFloatingView(
                 bottomMargin = (4 * density).toInt()
                 marginEnd = (4 * density).toInt()
             }
-            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+            setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
             setColorFilter(handleColor)
             contentDescription = "调整大小"
             setOnTouchListener(ResizeTouchListener())

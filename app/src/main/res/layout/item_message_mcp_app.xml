@@ -37,7 +37,7 @@
         app:layout_constraintTop_toBottomOf="@id/textTime"
         tools:ignore="ContentDescription" />
 
-    <!-- MCP App Card - Integrated style -->
+    <!-- MCP App Card - Embedded style, no border/shadow -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardMCPApp"
         android:layout_width="0dp"
@@ -46,9 +46,8 @@
         android:layout_marginEnd="40dp"
         app:cardBackgroundColor="#FFFFFF"
         app:cardCornerRadius="18dp"
-        app:cardElevation="2dp"
-        app:strokeColor="#E0DED6"
-        app:strokeWidth="0.5dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/imageAvatar"
         app:layout_constraintTop_toBottomOf="@id/textTime">
@@ -58,12 +57,11 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- App Header - Minimalist -->
+            <!-- App Header - Chrome style with window dots -->
             <LinearLayout
                 android:id="@+id/headerContainer"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
-                android:background="#F8F9F8"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
@@ -71,51 +69,70 @@
                 android:visibility="gone"
                 tools:visibility="visible">
 
+                <!-- macOS-style window dots (red/yellow/green) -->
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:background="@drawable/circle_red" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_yellow" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_green" />
+
                 <TextView
                     android:id="@+id/textAppName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
-                    android:textColor="#3D3D3D"
-                    android:textSize="13sp"
+                    android:textColor="#5F6368"
+                    android:textSize="12sp"
                     tools:text="App Name" />
 
                 <ImageButton
                     android:id="@+id/btnFloat"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_float_window"
-                    android:padding="6dp"
-                    app:tint="#666666" />
+                    android:padding="4dp"
+                    app:tint="#5F6368" />
 
                 <ImageButton
                     android:id="@+id/btnFullscreen"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_fullscreen"
-                    android:padding="6dp"
-                    app:tint="#666666" />
+                    android:padding="4dp"
+                    app:tint="#5F6368" />
 
                 <ImageButton
                     android:id="@+id/btnClose"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_close"
-                    android:padding="6dp"
-                    app:tint="#666666" />
+                    android:padding="4dp"
+                    app:tint="#5F6368" />
             </LinearLayout>
 
-            <!-- Divider -->
+            <!-- Divider - hidden for embedded style -->
             <View
                 android:layout_width="match_parent"
-                android:layout_height="0.5dp"
-                android:background="#E8E6E3" />
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
             <FrameLayout
                 android:id="@+id/contentContainer"
@@ -127,14 +144,51 @@
                     android:id="@+id/skeletonContainer"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="24dp"
+                    android:padding="20dp"
                     android:background="#FFFFFF">
-                    <ProgressBar
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:indeterminateTint="@color/primary" />
+
+                    <View
+                        android:layout_width="140dp"
+                        android:layout_height="16dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="12dp"
+                        android:layout_marginTop="20dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="200dp"
+                        android:layout_height="12dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="240dp"
+                        android:layout_height="12dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="100dp"
+                        android:layout_marginTop="20dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="160dp"
+                        android:layout_height="12dp"
+                        android:layout_marginTop="20dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
+                    <View
+                        android:layout_width="210dp"
+                        android:layout_height="12dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/skeleton_rounded_rect" />
+
                 </LinearLayout>
 
                 <!-- WebView Container -->
@@ -174,12 +228,17 @@
                     android:id="@+id/expiredOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#F2FFFFFF"
+                    android:background="#FFFFFF"
                     android:visibility="gone">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="24dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="内容已过期" android:textColor="#666666" android:textSize="14sp" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/btnReload" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="重新加载" app:cornerRadius="20dp" />
-                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/imageExpiredGif"
+                        android:layout_width="180dp"
+                        android:layout_height="180dp"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        tools:ignore="ContentDescription" />
+
                 </FrameLayout>
 
                 <!-- Closed Overlay -->
@@ -187,12 +246,17 @@
                     android:id="@+id/closedOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#F2FFFFFF"
+                    android:background="#FFFFFF"
                     android:visibility="gone">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="24dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="连接已关闭" android:textColor="#666666" android:textSize="14sp" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/btnReconnect" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="重新连接" app:cornerRadius="20dp" />
-                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/imageClosedGif"
+                        android:layout_width="180dp"
+                        android:layout_height="180dp"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter"
+                        tools:ignore="ContentDescription" />
+
                 </FrameLayout>
 
             </FrameLayout>

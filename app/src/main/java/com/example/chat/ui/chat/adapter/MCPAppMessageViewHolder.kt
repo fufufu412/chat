@@ -1,11 +1,14 @@
 package com.example.chat.ui.chat.adapter
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.Handler
 import android.view.View
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
 import coil.load
 import com.example.chat.R
 import com.example.chat.core.protocol.MCPManager
@@ -26,13 +29,42 @@ class MCPAppMessageViewHolder(
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+        // 使用 application context 初始化持久化层（避免持有 Activity 引用导致泄漏）
+        ensureClosedStateInitialized(binding.root.context.applicationContext)
     }
 
     companion object {
         private const val DEFAULT_TTL_MS = 30 * 60 * 1000L  // 默认 TTL 30 分钟
 
+        private const val PREFS_NAME = "mcp_app_closed_state"
+        private const val KEY_CLOSED_IDS = "closed_message_ids"
+
         // 全局关闭状态跟踪：记录已关闭的 messageId
         private val closedMessageIds = mutableSetOf<String>()
+
+        // 持久化层（首次访问时懒加载）
+        @Volatile
+        private var closedPrefs: SharedPreferences? = null
+
+        private fun ensureClosedStateInitialized(appContext: Context) {
+            if (closedPrefs != null) return
+            synchronized(closedMessageIds) {
+                if (closedPrefs != null) return
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                closedPrefs = prefs
+                // 从磁盘恢复（首次冷启动时填充）
+                val restored = prefs.getStringSet(KEY_CLOSED_IDS, null)
+                if (restored != null) {
+                    closedMessageIds.addAll(restored)
+                }
+            }
+        }
+
+        private fun persistClosedState() {
+            val prefs = closedPrefs ?: return
+            // 写入新副本，避免 SharedPreferences 内部持有原 set 引用导致后续变更不生效
+            prefs.edit().putStringSet(KEY_CLOSED_IDS, HashSet(closedMessageIds)).apply()
+        }
 
         /**
          * 检查消息是否已关闭
@@ -48,6 +80,7 @@ class MCPAppMessageViewHolder(
             } else {
                 closedMessageIds.remove(messageId)
             }
+            persistClosedState()
         }
 
         /**
@@ -55,6 +88,7 @@ class MCPAppMessageViewHolder(
          */
         fun clearAllClosedStates() {
             closedMessageIds.clear()
+            closedPrefs?.edit()?.remove(KEY_CLOSED_IDS)?.apply()
         }
     }
 
@@ -121,6 +155,30 @@ class MCPAppMessageViewHolder(
                         activity = binding.root.context.findActivity(),
                         onWebViewDetached = { wv -> onWebViewRestored(wv) }
                     )
+                }
+            }
+            // 同步设置悬浮按钮：必须从容器中取真实 WebView 引用，避免 webView 字段与容器不一致
+            if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
+                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+                binding.btnFloat.setOnClickListener {
+                    // 优先从容器中取，避免字段失效
+                    val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
+                        ?: return@setOnClickListener
+                    MCPAppFloatingManager.getInstance().makeFloating(
+                        messageId = message.id,
+                        webView = wv,
+                        appName = appName,
+                        viewHolder = this
+                    )
+                    webView = null
+                    binding.webViewContainer.visibility = View.GONE
+                    binding.skeletonContainer.visibility = View.GONE
+                    binding.floatingOverlay.visibility = View.VISIBLE
+                    binding.floatingOverlay.alpha = 0f
+                    binding.floatingOverlay.animate()
+                        .alpha(1f)
+                        .setDuration(200)
+                        .start()
                 }
             }
             return
@@ -265,12 +323,9 @@ class MCPAppMessageViewHolder(
                 mcpAppsRenderer?.destroyWebViewByReference(wv)
             }
             webView = null
-            // 删除缓存
-            val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, message.id)
-            if (cacheKey != null) {
-                mcpManager.uiCache.remove(cacheKey)
-                android.util.Log.d("MCPAppMessageViewHolder", "Cache removed: $cacheKey")
-            }
+            // 不再清空 LRU 缓存：让 LRU + 30 分钟 Fresh / 2 小时 Stale 自然管理
+            // 重新连接时若缓存仍在 30 分钟内会走 Fresh 命中，30-120 分钟内走 Stale-While-Revalidate
+            // 超过 2 小时则从服务器重新拉取（fetchUIResourceFromServer 路径会走网络）
             // 显示已关闭蒙版
             showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
             // 隐藏其他容器
@@ -284,7 +339,9 @@ class MCPAppMessageViewHolder(
         // 悬浮窗按钮
         binding.btnFloat.setOnClickListener {
             android.util.Log.d("MCPAppMessageViewHolder", "Float button clicked for message: ${message.id}")
-            val wv = webView ?: return@setOnClickListener
+            // 优先从容器中取真实 WebView，避免 webView 字段失效
+            val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
+                ?: return@setOnClickListener
             // 将 WebView 悬浮化
             MCPAppFloatingManager.getInstance().makeFloating(
                 messageId = message.id,
@@ -666,6 +723,7 @@ class MCPAppMessageViewHolder(
 
     /**
      * 显示失效蒙版
+     * 与关闭蒙版 UI 一致：居中 GIF 动画 + 关闭按钮变为刷新图标
      */
     private fun showExpiredOverlay(
         serverId: String,
@@ -677,45 +735,56 @@ class MCPAppMessageViewHolder(
         onTtlRenew: ((String) -> Unit)?
     ) {
         binding.expiredOverlay.visibility = View.VISIBLE
-        // 取消之前的动画
         binding.expiredOverlay.animate().cancel()
-        // 淡入动画
         binding.expiredOverlay.alpha = 0f
         binding.expiredOverlay.animate()
             .alpha(1f)
             .setDuration(200)
             .start()
 
-        // 重新加载按钮：TTL 续期 + 加载 WebView
-        binding.btnReload.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Reload button clicked, renewing TTL and loading WebView")
+        // 加载失效状态 GIF 动画
+        Glide.with(binding.imageExpiredGif.context)
+            .asGif()
+            .load(R.raw.nothing)
+            .dontTransform()
+            .into(binding.imageExpiredGif)
 
-            // 1. 立即隐藏蒙版（不使用动画，避免白屏）
+        // 将关闭按钮变为重新加载按钮
+        binding.btnClose.setImageResource(R.drawable.ic_refresh)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reload (expired) clicked, renewing TTL and loading WebView")
+
+            // 1. 隐藏失效蒙版
             binding.expiredOverlay.animate().cancel()
             binding.expiredOverlay.visibility = View.GONE
 
-            // 2. 立即显示骨架屏（避免白屏）
+            // 2. 显示骨架屏
             binding.skeletonContainer.visibility = View.VISIBLE
+            binding.skeletonContainer.alpha = 1f
             startSkeletonAnimation()
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
+            binding.closedOverlay.visibility = View.GONE
 
-            // 3. 清除缓存失效状态（使用 instanceId）
+            // 3. 清除缓存失效状态
             val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId)
             if (cacheKey != null) {
                 mcpManager.uiCache.clearExpiredState(cacheKey)
             }
 
-            // 4. TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
+            // 4. TTL 续期
             onTtlRenew?.invoke(messageId)
 
-            // 5. 触发重新加载回调（刷新缓存，指定实例）
+            // 5. 触发重新加载回调
             onReload?.invoke(serverId, uiUri, messageId)
 
-            // 6. 加载 WebView（使用 instanceId）
+            // 6. 加载 WebView
             if (mcpAppsRenderer != null) {
                 loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
             }
+
+            // 7. 恢复关闭按钮的图标和行为
+            restoreCloseButton(messageId, serverId, uiUri, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
         }
     }
 
@@ -746,27 +815,33 @@ class MCPAppMessageViewHolder(
         onTtlRenew: ((String) -> Unit)?
     ) {
         binding.closedOverlay.visibility = View.VISIBLE
-        // 取消之前的动画
         binding.closedOverlay.animate().cancel()
-        // 淡入动画
         binding.closedOverlay.alpha = 0f
         binding.closedOverlay.animate()
             .alpha(1f)
             .setDuration(200)
             .start()
 
-        // 重新连接按钮：清除关闭状态 + 重新加载
-        binding.btnReconnect.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Reconnect button clicked, clearing closed state")
+        // 加载关闭状态 GIF 动画
+        Glide.with(binding.imageClosedGif.context)
+            .asGif()
+            .load(R.raw.nothing)
+            .dontTransform()
+            .into(binding.imageClosedGif)
+
+        // 将关闭按钮变为重新连接按钮
+        binding.btnClose.setImageResource(R.drawable.ic_refresh)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reconnect (close btn) clicked, clearing closed state")
 
             // 1. 清除关闭状态
             setMessageClosed(messageId, false)
 
-            // 2. 立即隐藏关闭蒙版
+            // 2. 隐藏关闭蒙版
             binding.closedOverlay.animate().cancel()
             binding.closedOverlay.visibility = View.GONE
 
-            // 3. 立即显示骨架屏
+            // 3. 显示骨架屏
             binding.skeletonContainer.visibility = View.VISIBLE
             binding.skeletonContainer.alpha = 1f
             startSkeletonAnimation()
@@ -786,11 +861,45 @@ class MCPAppMessageViewHolder(
             // 6. 触发重新加载回调
             onReload?.invoke(serverId, uiUri, messageId)
 
-            // 7. 创建 WebView（使用 loadWebViewAfterClick，它会处理骨架屏状态）
+            // 7. 创建 WebView
             if (mcpAppsRenderer != null) {
-                // 关闭时 WebView 已被销毁，直接创建新的
                 loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
             }
+
+            // 8. 恢复关闭按钮的图标和行为
+            restoreCloseButton(messageId, serverId, uiUri, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+        }
+    }
+
+    /**
+     * 恢复关闭按钮的图标和行为（从重新连接状态切回）
+     */
+    private fun restoreCloseButton(
+        messageId: String,
+        serverId: String,
+        uiUri: String,
+        mcpAppsRenderer: MCPAppsRenderer?,
+        mcpManager: MCPManager?,
+        onReload: ((String, String, String) -> Unit)?,
+        onTtlRenew: ((String) -> Unit)?
+    ) {
+        binding.btnClose.setImageResource(R.drawable.ic_close)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: $messageId")
+            if (MCPAppFloatingManager.getInstance().isFloating(messageId)) {
+                MCPAppFloatingManager.getInstance().restoreFromFloat(messageId)
+            }
+            setMessageClosed(messageId, true)
+            webView?.stopLoading()
+            webView?.let { wv -> mcpAppsRenderer?.destroyWebViewByReference(wv) }
+            webView = null
+            // 不再清空 LRU 缓存（与 bind 时的关闭按钮保持一致）
+            showClosedOverlay(serverId, uiUri, messageId, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+            binding.floatingOverlay.visibility = View.GONE
         }
     }
 
