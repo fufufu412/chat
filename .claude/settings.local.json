@@ -133,7 +133,10 @@
       "Bash(GIT_CONFIG_GLOBAL=/tmp/.gitconfig-empty GIT_CONFIG_NOSYSTEM=1 HOME=/tmp git status)",
       "Bash(git -c safe.directory='D:/APP/chat' status)",
       "Bash(git -c safe.directory='D:/APP/chat' add .claude/settings.local.json .idea/claudeCodeTabState.xml)",
-      "Bash(git -c safe.directory='D:/APP/chat' commit -m \"chore: save current work before switching branch\")"
+      "Bash(git -c safe.directory='D:/APP/chat' commit -m \"chore: save current work before switching branch\")",
+      "Bash(timeout 180 ./gradlew compileDebugKotlin --offline)",
+      "Bash(timeout 90 ./gradlew compileDebugKotlin --offline)",
+      "Bash(git -c safe.directory='D:/APP/chat' diff --stat)"
     ]
   },
   "enabledMcpjsonServers": [
