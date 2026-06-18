@@ -14,7 +14,10 @@ import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.security.SecurityValidator
 import androidx.core.net.toUri
+import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * 应用相关工具类
@@ -296,8 +299,7 @@ class AppTool(private val context: Context) {
                 android.util.Log.d("AppTool", "Method 1 success: getLaunchIntentForPackage")
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
-                return "已成功启动应用: $appName ($packageName)"
+                return waitForAppLoaded(packageName, appName)
             }
             android.util.Log.d("AppTool", "Method 1 failed: getLaunchIntentForPackage returned null")
 
@@ -322,8 +324,7 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
-                return "已成功启动应用: $appName ($packageName)"
+                return waitForAppLoaded(packageName, appName)
             }
 
             // 方法3: 尝试获取所有MAIN/LAUNCHER activities（不限定包名）
@@ -346,8 +347,7 @@ class AppTool(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                delay(3000) // 等待应用加载完成（闪屏/开屏广告）
-                return "已成功启动应用: $appName ($packageName)"
+                return waitForAppLoaded(packageName, appName)
             }
 
             // 方法4: 打开应用详情页（后备方案）
@@ -369,6 +369,68 @@ class AppTool(private val context: Context) {
             android.util.Log.e("AppTool", "launchApp exception", e)
             android.util.Log.e("AppTool", "  StackTrace: ${e.stackTraceToString()}")
             "启动失败: ${e.message}"
+        }
+    }
+
+    /**
+     * 等待目标应用加载到前台
+     * 通过无障碍服务轮询检测：前台包名是否切换到目标应用，且 UI 树有内容（界面已渲染）
+     * 无障碍服务不可用时 fallback 到固定等待
+     */
+    private suspend fun waitForAppLoaded(packageName: String, appName: String): String {
+        val maxWaitMs = 10_000L
+        val pollIntervalMs = 500L
+        val startTime = System.currentTimeMillis()
+        var appLoaded = false
+
+        // 轮询等待应用真正加载到前台
+        while (System.currentTimeMillis() - startTime < maxWaitMs) {
+            delay(pollIntervalMs)
+
+            // 通过无障碍服务检查前台应用
+            val checkResult = withContext(Dispatchers.Main) {
+                val service = UITreeAccessibilityService.getInstance()
+                if (service == null) {
+                    return@withContext null // 无障碍服务不可用
+                }
+                val rootNode = service.rootInActiveWindow ?: return@withContext null
+                try {
+                    val foregroundPkg = rootNode.packageName?.toString() ?: ""
+                    if (foregroundPkg == packageName) {
+                        // 前台包名匹配，再检查 UI 树是否有内容（界面已渲染）
+                        val uiTree = service.getUITree()
+                        val hasContent = uiTree?.elements?.isNotEmpty() == true
+                        Pair(foregroundPkg, hasContent)
+                    } else {
+                        Pair(foregroundPkg, false)
+                    }
+                } finally {
+                    rootNode.recycle()
+                }
+            }
+
+            // 无障碍服务不可用，fallback 到固定等待
+            if (checkResult == null) {
+                android.util.Log.d("AppTool", "AccessibilityService not available, fallback to fixed delay")
+                delay(5000)
+                return "已发送启动指令: $appName ($packageName)"
+            }
+
+            val (foregroundPkg, hasContent) = checkResult
+            if (foregroundPkg == packageName && hasContent) {
+                val elapsed = System.currentTimeMillis() - startTime
+                android.util.Log.d("AppTool", "App loaded: $packageName in ${elapsed}ms")
+                appLoaded = true
+                break
+            }
+
+            android.util.Log.d("AppTool", "Waiting for $packageName, current foreground: $foregroundPkg, hasContent: $hasContent")
+        }
+
+        return if (appLoaded) {
+            "已成功启动应用: $appName ($packageName)"
+        } else {
+            "已发送启动指令: $appName ($packageName)，应用可能仍在加载中（闪屏/广告页），可稍后用 getCurrentPageInfo 确认"
         }
     }
 
