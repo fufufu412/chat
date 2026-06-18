@@ -26,6 +26,30 @@ data class TokenCategorySummary(
     val callCount: Int
 )
 
+/**
+ * 按日期分组的用量数据
+ */
+data class DailyTokenUsage(
+    val date: String,      // 日期字符串 "MM-dd"
+    val timestamp: Long,   // 日期起始时间戳（用于排序）
+    val totalTokens: Long,
+    val promptTokens: Long,
+    val completionTokens: Long,
+    val callCount: Int
+)
+
+/**
+ * 按小时分组的用量数据（用于今日趋势图）
+ */
+data class HourlyTokenUsage(
+    val hour: String,      // 小时字符串 "HH:00"
+    val timestamp: Long,   // 小时起始时间戳（用于排序）
+    val totalTokens: Long,
+    val promptTokens: Long,
+    val completionTokens: Long,
+    val callCount: Int
+)
+
 @Dao
 interface TokenUsageDao {
     @Insert
@@ -91,6 +115,51 @@ interface TokenUsageDao {
     @Query("DELETE FROM token_usage_records")
     suspend fun deleteAll()
 
+    // ==================== 按时间范围查询 ====================
+
+    /** 获取指定时间范围内的总 token 数 */
+    @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM token_usage_records WHERE timestamp >= :startTime AND timestamp < :endTime")
+    suspend fun getTokensInRange(startTime: Long, endTime: Long): Long
+
+    /** 获取指定时间范围内的调用次数 */
+    @Query("SELECT COUNT(*) FROM token_usage_records WHERE timestamp >= :startTime AND timestamp < :endTime")
+    suspend fun getCallCountInRange(startTime: Long, endTime: Long): Int
+
+    /** 获取指定时间范围内的分类用量 */
+    @Query("""
+        SELECT
+            CASE
+                WHEN callerTag LIKE 'subagent:%' THEN 'subagent'
+                WHEN callerTag LIKE 'orchestrator:%' THEN 'orchestrator'
+                ELSE callerTag
+            END as category,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY category
+        ORDER BY total DESC
+    """)
+    suspend fun getUsageByCategoryInRange(startTime: Long, endTime: Long): List<TokenCategorySummary>
+
+    /** 按日期分组获取用量（用于折线图） */
+    @Query("""
+        SELECT
+            strftime('%m-%d', datetime(timestamp / 1000, 'unixepoch', 'localtime')) as date,
+            (timestamp - (timestamp % 86400000)) as timestamp,
+            SUM(totalTokens) as totalTokens,
+            SUM(promptTokens) as promptTokens,
+            SUM(completionTokens) as completionTokens,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY date
+        ORDER BY timestamp ASC
+    """)
+    suspend fun getDailyUsageInRange(startTime: Long, endTime: Long): List<DailyTokenUsage>
+
     // ==================== Flow 版本（实时观察） ====================
 
     @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM token_usage_records")
@@ -149,4 +218,63 @@ interface TokenUsageDao {
         ORDER BY total DESC
     """)
     fun observeSubAgentUsageBySkill(): Flow<List<TokenCategorySummary>>
+
+    /** 按日期分组获取用量（Flow 版本） */
+    @Query("""
+        SELECT
+            strftime('%m-%d', datetime(timestamp / 1000, 'unixepoch', 'localtime')) as date,
+            (timestamp - (timestamp % 86400000)) as timestamp,
+            SUM(totalTokens) as totalTokens,
+            SUM(promptTokens) as promptTokens,
+            SUM(completionTokens) as completionTokens,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY date
+        ORDER BY timestamp ASC
+    """)
+    fun observeDailyUsageInRange(startTime: Long, endTime: Long): Flow<List<DailyTokenUsage>>
+
+    /** 按小时分组获取用量（Flow 版本，用于今日趋势图） */
+    @Query("""
+        SELECT
+            strftime('%H:00', datetime(timestamp / 1000, 'unixepoch', 'localtime')) as hour,
+            (timestamp - (timestamp % 3600000)) as timestamp,
+            SUM(totalTokens) as totalTokens,
+            SUM(promptTokens) as promptTokens,
+            SUM(completionTokens) as completionTokens,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY hour
+        ORDER BY timestamp ASC
+    """)
+    fun observeHourlyUsageInRange(startTime: Long, endTime: Long): Flow<List<HourlyTokenUsage>>
+
+    /** 获取时间范围内的分类用量（Flow 版本） */
+    @Query("""
+        SELECT
+            CASE
+                WHEN callerTag LIKE 'subagent:%' THEN 'subagent'
+                WHEN callerTag LIKE 'orchestrator:%' THEN 'orchestrator'
+                ELSE callerTag
+            END as category,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY category
+        ORDER BY total DESC
+    """)
+    fun observeUsageByCategoryInRange(startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
+
+    /** 获取时间范围内的总 token 数（Flow 版本） */
+    @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM token_usage_records WHERE timestamp >= :startTime AND timestamp < :endTime")
+    fun observeTokensInRange(startTime: Long, endTime: Long): Flow<Long>
+
+    /** 获取时间范围内的调用次数（Flow 版本） */
+    @Query("SELECT COUNT(*) FROM token_usage_records WHERE timestamp >= :startTime AND timestamp < :endTime")
+    fun observeCallCountInRange(startTime: Long, endTime: Long): Flow<Int>
 }
