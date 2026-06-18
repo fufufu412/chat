@@ -207,6 +207,9 @@ class ChatFilesActivity : AppCompatActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             allowFileAccess = true
+            // 允许 file:// 页面中的 JS 访问 file:// 资源(assets 中的 marked.min.js / highlight.min.js)
+            allowFileAccessFromFileURLs = true
+            allowUniversalAccessFromFileURLs = true
             defaultTextEncodingName = "UTF-8"
             setSupportZoom(true)
             builtInZoomControls = true
