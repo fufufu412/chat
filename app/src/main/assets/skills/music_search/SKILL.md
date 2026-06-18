@@ -1,6 +1,6 @@
 ---
 name: 音乐搜索
-description: 音乐搜索：根据用户给出的歌曲名搜索并返回播放链接，支持快速打开播放
+description: 音乐搜索：根据用户给出的歌曲名搜索并返回播放链接，支持快速打开播放链接
 allowed-tools: executeScript, executeCommand
 metadata:
   domain: local
@@ -15,7 +15,7 @@ metadata:
 
 - **原样透传**：用用户原话作为歌曲名，**禁止**注入歌手/专辑/年份等先验知识。
 - **歌曲名必须加引号**：`args` 中的歌曲名必须用双引号包裹，防止含空格的名字被拆成多个参数。
-- **默认不打开**：仅在用户**明确**说"打开 / 试听 / 播放"时才调用 `executeCommand`。
+- **禁止自动打开链接**：在用户明确打开链接的时候先进行询问打开哪一条链接再进行打开
 - **不增参数**：脚本仅支持 `name`（必填）、`--limit`。
 
 ---
@@ -30,7 +30,8 @@ metadata:
 
 用户："搜一下七里香，打开播放链接"
 → 先搜索：`executeScript(skillId="music_search", script="search_music.py", args="\"七里香\"")`
-→ 询问用户打开哪一条，确认后：`executeCommand(command="am start -W -a android.intent.action.VIEW -d <url>")`
+→ 必须先询问用户打开哪一条。
+→ 得到用户的回复之后，`executeCommand(command="am start -W -a android.intent.action.VIEW -d <url>")`
 
 ---
 
