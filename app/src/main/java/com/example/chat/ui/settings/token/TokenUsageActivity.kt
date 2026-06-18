@@ -1,5 +1,6 @@
 package com.example.chat.ui.settings.token
 
+import android.animation.ObjectAnimator
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
@@ -315,10 +316,10 @@ class TokenUsageActivity : AppCompatActivity() {
             "compressor" to "压缩器"
         )
 
-        for (summary in categories) {
+        categories.forEachIndexed { index, summary ->
             val displayName = categoryNames[summary.category] ?: summary.category
             val percentage = if (categoryTotal > 0) (summary.total * 100 / categoryTotal).toInt() else 0
-            addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage)
+            addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage, index)
         }
     }
 
@@ -329,10 +330,10 @@ class TokenUsageActivity : AppCompatActivity() {
         // 百分比基于明细自身总和计算，避免跨查询不一致
         val detailsTotal = details.sumOf { it.total }
 
-        for (detail in details) {
+        details.forEachIndexed { index, detail ->
             val displayName = resolveSkillDisplayName(detail.category)
             val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
+            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage, index)
         }
     }
 
@@ -380,9 +381,9 @@ class TokenUsageActivity : AppCompatActivity() {
             "legacy" to "历史未拆分"
         )
 
-        for (detail in details) {
+        details.forEachIndexed { index, detail ->
             val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
+            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage, index)
         }
     }
 
@@ -393,7 +394,8 @@ class TokenUsageActivity : AppCompatActivity() {
         promptTokens: Long,
         completionTokens: Long,
         callCount: Int,
-        percentage: Int
+        percentage: Int,
+        index: Int = 0
     ) {
         val row = layoutInflater.inflate(R.layout.item_token_usage_row, container, false)
 
@@ -406,7 +408,14 @@ class TokenUsageActivity : AppCompatActivity() {
 
         val progressBar = row.findViewById<ProgressBar>(R.id.progressCategory)
         progressBar.max = 100
-        progressBar.progress = percentage
+        progressBar.progress = 0
+
+        // 动画：进度条从0增长到目标值，每项交错延迟
+        ObjectAnimator.ofInt(progressBar, "progress", 0, percentage).apply {
+            duration = 600L
+            startDelay = 80L * index
+            start()
+        }
 
         container.addView(row)
     }
