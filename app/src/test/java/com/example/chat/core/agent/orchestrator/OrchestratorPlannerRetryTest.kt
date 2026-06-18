@@ -15,7 +15,6 @@ import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 /**
@@ -24,6 +23,11 @@ import org.junit.Test
  *
  * 修复策略：planBatch 解码失败时最多重试 PLAN_MAX_ATTEMPTS 次；
  * 全部失败时降级为非空回复，绝不返回空白。
+ *
+ * 历史变更：
+ * - OrchestratorPlanner 构造器新增 preferencesStorage / retryExecutor，已跟进
+ * - LLM 调用从 LLMCaller.call(...) 切到 callWithMessages(messages, tools, ...)
+ *   mock 打桩相应迁移
  */
 class OrchestratorPlannerRetryTest {
 
@@ -49,17 +53,14 @@ class OrchestratorPlannerRetryTest {
         finishReason = "tool_calls"
     )
 
-    @Ignore("历史失配：mock 仍在打桩 LLMCaller.call(...)，但实现已改为 callWithMessages(...)；待单独 PR 重写")
     @Test
     fun `规划残缺时重试并采用第二次的有效计划`() = runTest {
         val promptBuilder = mockk<OrchestratorPromptBuilder>(relaxed = true)
         val llmCaller = mockk<LLMCaller>()
-        // 跟进 OrchestratorPlanner 构造器新增的 preferencesStorage 参数（历史 commit 引入）
         val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
-        // P1-网络-2: retryExecutor 直接透传 block 的执行结果，等价于不做重试封装
         val retryExecutor = retryExecutorPassthrough()
         coEvery {
-            llmCaller.call(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
         } returnsMany listOf(stubResult(), validResult())
 
         val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage, retryExecutor)
@@ -76,11 +77,10 @@ class OrchestratorPlannerRetryTest {
         assertTrue(action is AgentAction.Finish)
         assertEquals("你好", (action as AgentAction.Finish).answer)
         coVerify(exactly = 2) {
-            llmCaller.call(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
         }
     }
 
-    @Ignore("历史失配：mock 仍在打桩 LLMCaller.call(...)，但实现已改为 callWithMessages(...)；待单独 PR 重写")
     @Test
     fun `规划连续残缺时降级为非空回复而非空白`() = runTest {
         val promptBuilder = mockk<OrchestratorPromptBuilder>(relaxed = true)
@@ -88,7 +88,7 @@ class OrchestratorPlannerRetryTest {
         val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
         val retryExecutor = retryExecutorPassthrough()
         coEvery {
-            llmCaller.call(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
         } returns stubResult()
 
         val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage, retryExecutor)
@@ -104,8 +104,9 @@ class OrchestratorPlannerRetryTest {
         val action = plan.steps.first().action
         assertTrue(action is AgentAction.Finish)
         assertTrue("降级回复不能为空", (action as AgentAction.Finish).answer.isNotBlank())
-        coVerify(exactly = 2) {
-            llmCaller.call(any(), any(), any(), any(), any(), any())
+        // 实现里 PLAN_MAX_ATTEMPTS = 3，连续失败时会调满 3 次再降级
+        coVerify(exactly = 3) {
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
         }
     }
 

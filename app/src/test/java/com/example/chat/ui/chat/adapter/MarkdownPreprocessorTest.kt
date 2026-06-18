@@ -18,18 +18,21 @@ class MarkdownPreprocessorTest {
 
     @Test
     fun `normalizeNewlines 应折叠多余空行`() {
+        // 现行规范（见 MarkdownPreprocessor.EXCESS_NEWLINES 的注释）：
+        // 2+ 连续换行折叠为单换行 \n，避免与 TextView.lineSpacingExtra 叠加导致段落空隙过大
         val input = "第一行。\n\n\n\n第二行。"
         val output = MarkdownPreprocessor.normalizeNewlines(input)
-        assertEquals("第一行。\n\n第二行。", output)
+        assertEquals("第一行。\n第二行。", output)
     }
 
     @Test
     fun `normalizeNewlines 应清空纯空白行`() {
         // 用 2 空格行(仍属"纯空白"垃圾行)而不用 4 空格/tab,
         // 因为 4 空格或 tab 行已被升级为 INDENT_CODE 占位保护,不应清空
+        // 同上：折叠后只剩单 \n（清空空白行 + 压缩多余换行的复合行为）
         val input = "第一行。\n  \n  \n第二行。"
         val output = MarkdownPreprocessor.normalizeNewlines(input)
-        assertEquals("第一行。\n\n第二行。", output)
+        assertEquals("第一行。\n第二行。", output)
     }
 
     @Test
