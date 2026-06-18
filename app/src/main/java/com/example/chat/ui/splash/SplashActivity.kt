@@ -24,6 +24,7 @@ import com.example.chat.ui.role.RoleConfigActivity
 import com.example.chat.ui.splash.initializer.AppInitializer
 import com.example.chat.ui.splash.initializer.InitStateHub
 import com.example.chat.ui.splash.initializer.PermissionHandler
+import com.example.chat.ui.splash.initializer.TermuxInitializer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,6 +47,9 @@ class SplashActivity : AppCompatActivity() {
 
     @Inject
     lateinit var permissionHandler: PermissionHandler
+
+    @Inject
+    lateinit var termuxInitializer: TermuxInitializer
 
     private val hasNavigated = AtomicBoolean(false)
     private var permissionDialog: Dialog? = null
@@ -141,7 +145,8 @@ class SplashActivity : AppCompatActivity() {
                     activityHash = activityHash,
                     onLocationPermissionRequest = {
                         requestLocationPermission()
-                    }
+                    },
+                    activity = this@SplashActivity,
                 )
 
                 if (!result.success) {
@@ -185,6 +190,15 @@ class SplashActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         permissionHandler.checkSettingsResultAndContinue(this)
+        // 用户从 Termux 切回：若之前因 Termux 未就绪被拉过 Termux UI，这里重探测并清标志，
+        // 让首条 Termux 命令可以直接执行，不再触发"未就绪"错误。
+        lifecycleScope.launch {
+            try {
+                termuxInitializer.resumeIfPending(this@SplashActivity)
+            } catch (e: Exception) {
+                Log.w(TAG, "Termux resume 重探测失败（忽略）: ${e.message}")
+            }
+        }
     }
 
     private fun navigateIfNotYet() {

@@ -19,10 +19,18 @@ enum class DangerousOperation {
 
 /**
  * 标记危险操作的注解
+ *
+ * @param type 危险操作类型
+ * @param whitelistMethod 可选：同类内一个签名为 `(Map<String, Any?>) -> Boolean` 的方法名。
+ *                        若返回 true，本次调用将跳过授权弹窗直接执行。用于"白名单立即执行、
+ *                        其它命令需授权"这类按参数动态决定的场景（典型例子：TermuxTool.execute）。
  */
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.FUNCTION)
-annotation class DangerousOp(val type: DangerousOperation)
+annotation class DangerousOp(
+    val type: DangerousOperation,
+    val whitelistMethod: String = ""
+)
 
 /**
  * 危险操作对应的方法映射
@@ -35,7 +43,7 @@ val DANGEROUS_METHODS: Map<String, DangerousOperation> = mapOf(
     "getInstalledApps" to DangerousOperation.QUERY_APP_INFO,
     "getAppPermissions" to DangerousOperation.QUERY_APP_INFO,
     "executeCommand" to DangerousOperation.EXECUTE_SHELL,
-    "executeBash" to DangerousOperation.EXECUTE_TERMUX,
+    "execute" to DangerousOperation.EXECUTE_TERMUX,
     "executeScript" to DangerousOperation.EXECUTE_TERMUX
 )
 

@@ -1,5 +1,6 @@
 package com.example.chat.infra.cli.core.registry
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.example.chat.infra.cli.tools.AccessibilityTool
 import com.example.chat.infra.cli.tools.DeviceTool
@@ -35,6 +36,7 @@ class LocalToolRegistry private constructor(
     }
 
     companion object {
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var INSTANCE: LocalToolRegistry? = null
 

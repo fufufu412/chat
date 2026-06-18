@@ -38,40 +38,38 @@ class TermuxTool(
         private const val TERMUX_ENV_FILE = "$TERMUX_HOME/.chatapp.env"
     }
 
-    suspend fun execute(skillId: String, script: String, args: String): String =
-        executeScript(skillId, script, args)
-
+    /**
+     * Termux 执行入口。LLM 工具描述里只暴露这一个名字。
+     * 白名单前缀直接执行；其它命令走 @DangerousOp 授权；黑名单在 [validateCommand] 拒绝。
+     */
     @ToolMethod(
-        title = "执行简单命令",
-        description = "执行安全白名单内的命令(python/ls/cat/grep等)，无需授权。非白名单命令请用 executeBash。"
+        title = "执行 Shell 命令",
+        description = "通过 Termux 执行 shell 命令。" +
+            "白名单(python/ls/cat/grep/...等只读/常见命令)直接执行，无需授权；" +
+            "其它命令需用户授权；" +
+            "黑名单(rm -rf /、dd if=、reboot 等危险操作)直接拒绝。"
     )
-    suspend fun run(
-        @ToolParam("command", description = "要执行的命令（必须以白名单前缀开头）") command: String,
-        @ToolParam("workDir", description = "工作目录（绝对路径）", defaultValue = "") workDir: String = "",
-    ): String {
-        val validation = validateCommand(command)
-        if (!validation.isValid) return "错误: ${validation.errorMessage}"
-
-        if (!isAllowedCommand(command)) {
-            return "错误: 命令不在安全白名单中，请使用 executeBash（需授权）\n白名单前缀: ${ALLOWED_PREFIXES.joinToString(", ")}"
-        }
-
-        return runOnTermux(command, workDir.ifBlank { TERMUX_HOME })
-    }
-
-    @ToolMethod(
-        title = "执行 Bash 命令",
-        description = "通过 Termux bash 执行任意 shell 命令。白名单命令直接执行，其他命令需授权。"
-    )
-    @DangerousOp(DangerousOperation.EXECUTE_TERMUX)
-    suspend fun executeBash(
-        @ToolParam("command", description = "要执行的 bash 命令") command: String,
+    @DangerousOp(DangerousOperation.EXECUTE_TERMUX, whitelistMethod = "isCommandWhitelisted")
+    suspend fun execute(
+        @ToolParam("command", description = "要执行的命令") command: String,
         @ToolParam("workDir", description = "工作目录（绝对路径），默认为 Termux home 目录", defaultValue = "") workDir: String = "",
     ): String {
         val validation = validateCommand(command)
         if (!validation.isValid) return "错误: ${validation.errorMessage}"
 
         return runOnTermux(command, workDir.ifBlank { TERMUX_HOME })
+    }
+
+    /**
+     * 供 [ToolInvoker] 反射调用：本次参数是否命中白名单，可跳过授权弹窗。
+     * 注意：黑名单已经在 [validateCommand] 阶段拒绝，这里只看白名单前缀。
+     * 反射签名为 (Map<String, Any?>) -> Boolean，由 ToolInvoker 约束。
+     */
+    @Suppress("unused")
+    fun isCommandWhitelisted(args: Map<String, Any?>): Boolean {
+        val command = (args["command"] as? String).orEmpty().trim()
+        if (command.isBlank()) return false
+        return ALLOWED_PREFIXES.any { command.startsWith(it, ignoreCase = true) }
     }
 
     @ToolMethod(
@@ -181,6 +179,11 @@ class TermuxTool(
             }
 
             try {
+                // 检查方法不依赖 runOnTermux 的就绪检查（否则死锁：检查本身要先就绪才能跑命令）
+                if (TermuxExecutor.ensureReady(context) != TermuxExecutor.ReadyState.READY) {
+                    appendLine("RunCommandService: 未就绪（Termux 进程未启动或首次 bootstrap 未完成）")
+                    return@buildString
+                }
                 val result = runOnTermux("echo 'termux_ok' && python3 --version 2>&1", TERMUX_HOME)
                 if (result.contains("termux_ok")) {
                     appendLine("RunCommandService: 可用")
@@ -203,6 +206,12 @@ class TermuxTool(
     private suspend fun runOnTermux(command: String, workDir: String): String {
         if (!TermuxExecutor.isTermuxInstalled(context)) return buildTermuxNotFoundMessage()
         if (!TermuxExecutor.hasRunCommandPermission(context)) return buildPermissionDeniedMessage()
+
+        // 就绪检查：Termux 未启动时让用户命令被 60s 死等吞掉是糟糕体验。
+        // 3s 短超时探测一次，若未就绪直接返回可执行的修复提示。
+        if (TermuxExecutor.ensureReady(context) != TermuxExecutor.ReadyState.READY) {
+            return TermuxExecutor.buildTermuxNotReadyMessage()
+        }
 
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs.toLong()
             .coerceIn(DEFAULT_TIMEOUT_MS, 300_000L)
@@ -305,9 +314,6 @@ class TermuxTool(
         }
         return ValidationResult(true)
     }
-
-    private fun isAllowedCommand(command: String): Boolean =
-        ALLOWED_PREFIXES.any { command.trim().startsWith(it, ignoreCase = true) }
 
     // ========== 错误消息 ==========
 

@@ -112,7 +112,7 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
             val effectiveArgs = methodInfo.filledArgs ?: args
 
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
-            if (dangerousOp != null && !skipDangerousCheck) {
+            if (dangerousOp != null && !skipDangerousCheck && !isWhitelisted(tool, methodInfo, effectiveArgs)) {
                 val targetPackage = effectiveArgs["packageName"] as? String
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
@@ -187,7 +187,7 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
             val effectiveArgs = methodInfo.filledArgs ?: args
 
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
-            if (dangerousOp != null && !skipDangerousCheck) {
+            if (dangerousOp != null && !skipDangerousCheck && !isWhitelisted(tool, methodInfo, effectiveArgs)) {
                 val targetPackage = effectiveArgs["packageName"] as? String
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
@@ -312,7 +312,8 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
                     paramTypes = paramTypes,
                     hasDangerousAnnotation = dangerousAnnotation != null,
                     dangerousType = dangerousAnnotation?.type,
-                    isSuspend = isSuspend
+                    isSuspend = isSuspend,
+                    whitelistMethod = resolveWhitelistMethod(method, dangerousAnnotation)
                 )
             }
         }
@@ -337,7 +338,8 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
                         paramTypes = paramTypes.toList(),
                         hasDangerousAnnotation = dangerousAnnotation != null,
                         dangerousType = dangerousAnnotation?.type,
-                        isSuspend = isSuspend
+                        isSuspend = isSuspend,
+                        whitelistMethod = resolveWhitelistMethod(method, dangerousAnnotation)
                     )
                 }
             }
@@ -386,12 +388,46 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
                     hasDangerousAnnotation = dangerousAnnotation != null,
                     dangerousType = dangerousAnnotation?.type,
                     isSuspend = isSuspend,
-                    filledArgs = filledArgs
+                    filledArgs = filledArgs,
+                    whitelistMethod = resolveWhitelistMethod(method, dangerousAnnotation)
                 )
             }
         }
 
         return null
+    }
+
+    /**
+     * 解析 @DangerousOp.whitelistMethod：必须是同类的 `fun(args: Map<String, Any?>): Boolean`。
+     * 找不到对应方法时返回 null（按"未白名单"处理）。
+     */
+    private fun resolveWhitelistMethod(method: Method, anno: DangerousOp?): Method? {
+        if (anno == null || anno.whitelistMethod.isEmpty()) return null
+        val name = anno.whitelistMethod
+        return try {
+            method.declaringClass.methods.firstOrNull { m ->
+                m.name == name && !Modifier.isStatic(m.modifiers) &&
+                    m.parameterCount == 1 && m.parameterTypes[0] == Map::class.java &&
+                    m.returnType == Boolean::class.javaPrimitiveType
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to resolve whitelist method '$name' for ${method.name}: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * 调用 whitelistMethod 判定本次调用是否可跳过授权。
+     * 任何反射异常都按"未白名单"处理（保守），走原授权流程。
+     */
+    private fun isWhitelisted(tool: Any, methodInfo: MethodInfo, args: Map<String, Any?>): Boolean {
+        val m = methodInfo.whitelistMethod ?: return false
+        return try {
+            (m.invoke(tool, args) as? Boolean) == true
+        } catch (e: Exception) {
+            Log.w(TAG, "whitelistMethod ${m.name} threw, fallback to authorized path: ${e.message}")
+            false
+        }
     }
 
     /**

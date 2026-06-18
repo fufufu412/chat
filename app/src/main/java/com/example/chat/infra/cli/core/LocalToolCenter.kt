@@ -177,7 +177,7 @@ class LocalToolCenter private constructor(
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息需要访问包管理器的数据"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令将通过 Shizuku 以 ADB 权限运行"
             DangerousOperation.ACCESS_UI_TREE -> "访问无障碍服务将读取当前屏幕的 UI 结构信息，密码等敏感信息已自动隐藏"
-            DangerousOperation.EXECUTE_TERMUX -> "执行 Bash 命令将通过 Termux 运行，命令在沙盒目录中执行"
+            DangerousOperation.EXECUTE_TERMUX -> "执行 Termux 命令：白名单前缀自动通过，其它命令需用户授权"
         }
     }
 
@@ -193,7 +193,7 @@ class LocalToolCenter private constructor(
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
             DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
-            DangerousOperation.EXECUTE_TERMUX -> "执行 Bash 命令"
+            DangerousOperation.EXECUTE_TERMUX -> "执行 Termux 命令"
         }
     }
 

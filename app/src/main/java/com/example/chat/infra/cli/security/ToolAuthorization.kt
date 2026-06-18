@@ -133,7 +133,7 @@ class ToolSecurityChecker(private val context: Context) {
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息 ($targetPackage)"
             DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
             DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
-            DangerousOperation.EXECUTE_TERMUX -> "执行 Bash 命令"
+            DangerousOperation.EXECUTE_TERMUX -> "执行 Termux 命令"
         }
     }
 
@@ -335,15 +335,16 @@ object DangerousOperationConfirmDialog {
             )
 
             DangerousOperation.EXECUTE_TERMUX -> Triple(
-                "确认执行 Bash 命令",
+                "确认执行 Termux 命令",
                 buildString {
-                    appendLine("即将通过 Termux 执行 Bash 命令")
+                    appendLine("即将通过 Termux 执行非白名单命令")
                     if (!targetPackage.isNullOrBlank()) {
                         appendLine()
                         appendLine(targetPackage)
                     }
                     appendLine()
-                    appendLine("沙盒限制：工作目录限制在 app files 目录内，30 秒超时")
+                    appendLine("白名单(python/ls/cat/grep/...)通常自动通过，仅非常规命令需确认。")
+                    appendLine("沙盒限制：命令在 Termux 用户空间内执行，30 秒超时")
                 },
                 R.drawable.ic_info
             )

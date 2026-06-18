@@ -36,6 +36,33 @@ object TermuxConstants {
     /** 单次执行的下限/默认超时；上限来自 PreferencesStorage.termuxMaxTimeoutMs */
     const val DEFAULT_TIMEOUT_MS = 60_000L
 
+    /**
+     * 冷启动预热超时。Splash 阶段/首次调用前用这条短超时探测 Termux 进程是否就绪，
+     * 避免用户实际命令被 60s 死等吞掉。
+     */
+    const val WARMUP_TIMEOUT_MS = 3_000L
+
+    /**
+     * 预热探针命令：跑通就视为 RunCommandService 已就绪。magic 串用于回调校验，防止误判。
+     */
+    const val WARMUP_COMMAND = "echo __chatapp_ready__"
+    const val WARMUP_MARKER = "__chatapp_ready__"
+
+    /**
+     * 持久化 ReadyState 用的 SharedPreferences 名称。
+     * 与 TermuxInitializer 的 PREFS_NAME 共用一份，避免拆两个文件。
+     */
+    const val PREFS_READY_STATE = "chatapp_init"
+    const val KEY_READY_STATE = "termux_ready_state"
+    const val KEY_READY_STATE_AT = "termux_ready_state_at"
+
+    /**
+     * 持久化 ReadyState 的有效期。超出后一律当作 UNKNOWN，强制重探测。
+     * 设 5 分钟是为了覆盖"用户切走几分钟后切回"这种热启动场景，又能在 Termux 进程
+     * 被系统杀掉后及时发现。
+     */
+    const val READY_TTL_MS = 5 * 60 * 1000L
+
     // 输出限制
     const val MAX_OUTPUT_LENGTH = 10_000
 

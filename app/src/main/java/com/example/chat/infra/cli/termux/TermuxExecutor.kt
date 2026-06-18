@@ -16,6 +16,13 @@ import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_BASH
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_PKG
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_SERVICE
+import com.example.chat.infra.cli.termux.TermuxConstants.WARMUP_COMMAND
+import com.example.chat.infra.cli.termux.TermuxConstants.WARMUP_MARKER
+import com.example.chat.infra.cli.termux.TermuxConstants.WARMUP_TIMEOUT_MS
+import com.example.chat.infra.cli.termux.TermuxConstants.PREFS_READY_STATE
+import com.example.chat.infra.cli.termux.TermuxConstants.KEY_READY_STATE
+import com.example.chat.infra.cli.termux.TermuxConstants.KEY_READY_STATE_AT
+import com.example.chat.infra.cli.termux.TermuxConstants.READY_TTL_MS
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -69,6 +76,15 @@ object TermuxExecutor {
     // .env 内容的 sha256（一份就够，整文件级别）
     private val envHashCache = AtomicReference<String?>(null)
 
+    // Termux 进程就绪状态。UNKNOWN 首次自动探测；READY 命中后短期免探测；
+    // COLD 表示探测失败，需要用户手动开一次 Termux。
+    private val readyState = AtomicReference(ReadyState.UNKNOWN)
+
+    // 并发探测共享：去锁化版本。第一个 caller 触发探测并把 CompletableDeferred
+    // 放在这里；后续 caller 拿同一个 deferred 复用结果。探测完成后清掉。
+    // 用 AtomicReference 而不是 Mutex，避免并发 caller 在 3s 探测窗口排队等锁。
+    private val readyProbe = AtomicReference<CompletableDeferred<ReadyState>?>(null)
+
     // ========== 结果派发（被 Receiver 调用） ==========
 
     fun dispatchResult(requestId: String, result: RawResult) {
@@ -81,7 +97,111 @@ object TermuxExecutor {
         deferred.complete(result)
     }
 
-    // ========== 主执行入口 ==========
+    // ========== 就绪检查（修复 Termux 未启动时死等） ==========
+
+    enum class ReadyState { UNKNOWN, READY, COLD }
+
+    /**
+     * 探测 Termux 进程是否就绪。流程：
+     *
+     * 1. 内存已 READY → 直接返回
+     * 2. 读 SharedPreferences 的持久化状态（TTL 5 分钟内） → 直接信任为 READY
+     * 3. 已经有 caller 在探测 → await 同一个 CompletableDeferred
+     * 4. 自己抢到探测权 → 跑 doProbe，把结果广播给所有等待者
+     *
+     * 关键点：探测全程不持锁。并发 caller 共享一次探测，避免"3 条命令各等 3s"
+     * 的尾延迟。热启动命中持久化 READY 时完全不探测、不发任何 Termux 命令。
+     */
+    suspend fun ensureReady(appContext: Context): ReadyState {
+        // 1) 内存快路径
+        if (readyState.get() == ReadyState.READY) return ReadyState.READY
+        // 2) 持久化快路径（覆盖热启动场景，避免重复加载资源）
+        val persisted = loadPersistedReadyState(appContext)
+        if (persisted == ReadyState.READY) {
+            readyState.set(ReadyState.READY)
+            return ReadyState.READY
+        }
+        if (persisted == ReadyState.COLD) {
+            // 持久化的 COLD 仍要重试一次（可能在拉 Termux UI 后切回来了）。
+            // 但并发 caller 不要重复跑探测，落入"共享 deferred"路径。
+        }
+        // 3) 已有 caller 探测中
+        val inFlight = readyProbe.get()
+        if (inFlight != null) return inFlight.await()
+        // 4) 抢探测权
+        val newDeferred = CompletableDeferred<ReadyState>()
+        if (!readyProbe.compareAndSet(null, newDeferred)) {
+            return readyProbe.get()!!.await()
+        }
+        return try {
+            val result = doProbe(appContext)
+            newDeferred.complete(result)
+            result
+        } catch (e: Exception) {
+            newDeferred.complete(ReadyState.COLD)
+            ReadyState.COLD
+        } finally {
+            readyProbe.set(null)
+        }
+    }
+
+    /**
+     * 实际探测：发 WARMUP_COMMAND，3s 短超时。把 READY/COLD 状态都持久化。
+     * 安装/权限缺失时直接置 COLD，不浪费一次探测。
+     */
+    private suspend fun doProbe(appContext: Context): ReadyState {
+        if (!isTermuxInstalled(appContext) || !hasRunCommandPermission(appContext)) {
+            readyState.set(ReadyState.COLD)
+            persistReadyState(appContext, ReadyState.COLD)
+            return ReadyState.COLD
+        }
+        Log.d(TAG, "Termux 未标记为就绪，发起预热探测")
+        val outcome = try {
+            execute(appContext, WARMUP_COMMAND, TERMUX_HOME, WARMUP_TIMEOUT_MS)
+        } catch (e: Exception) {
+            Log.w(TAG, "预热探测异常: ${e.message}")
+            null
+        }
+        val ready = outcome != null &&
+            !outcome.timedOut &&
+            outcome.exitCode == 0 &&
+            outcome.stdout.contains(WARMUP_MARKER)
+        val state = if (ready) ReadyState.READY else ReadyState.COLD
+        readyState.set(state)
+        persistReadyState(appContext, state)
+        Log.d(TAG, "Termux 预热结果: $ready (timedOut=${outcome?.timedOut}, exit=${outcome?.exitCode})")
+        return state
+    }
+
+    private fun loadPersistedReadyState(appContext: Context): ReadyState {
+        val prefs = try {
+            appContext.getSharedPreferences(PREFS_READY_STATE, Context.MODE_PRIVATE)
+        } catch (e: Exception) {
+            return ReadyState.UNKNOWN
+        }
+        val saved = prefs.getString(KEY_READY_STATE, null) ?: return ReadyState.UNKNOWN
+        val savedAt = prefs.getLong(KEY_READY_STATE_AT, 0L)
+        val state = runCatching { ReadyState.valueOf(saved) }.getOrNull() ?: return ReadyState.UNKNOWN
+        // 超出 TTL 一律当作 UNKNOWN，强制重探测。Termux 进程可能被系统杀掉，
+        // 不能无限信任过期的 READY 标记。
+        return if (System.currentTimeMillis() - savedAt > READY_TTL_MS) {
+            ReadyState.UNKNOWN
+        } else {
+            state
+        }
+    }
+
+    private fun persistReadyState(appContext: Context, state: ReadyState) {
+        try {
+            appContext.getSharedPreferences(PREFS_READY_STATE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_READY_STATE, state.name)
+                .putLong(KEY_READY_STATE_AT, System.currentTimeMillis())
+                .apply()
+        } catch (e: Exception) {
+            Log.w(TAG, "持久化 ReadyState 失败（忽略）: ${e.message}")
+        }
+    }
 
     /**
      * 执行一条 bash 命令，挂起直到 Termux 回调或超时。
@@ -270,6 +390,43 @@ object TermuxExecutor {
     fun clearCaches() {
         scriptHashCache.clear()
         envHashCache.set(null)
+    }
+
+    /**
+     * 给调用方在 ensureReady=COLD 时展示的明确错误。
+     * 避免用户看到"超时 3000ms"这种含糊不清的提示。
+     */
+    fun buildTermuxNotReadyMessage(): String = buildString {
+        appendLine("错误: Termux 进程未就绪")
+        appendLine()
+        appendLine("可能原因：")
+        appendLine("1. Termux 从未在本机启动过")
+        appendLine("2. Termux 首次初始化（bootstrap）未完成")
+        appendLine("3. RunCommandService 被电池优化杀掉")
+        appendLine()
+        appendLine("修复步骤：")
+        appendLine("1. 手动打开 Termux 一次，等 \"$ \" 提示符出现")
+        appendLine("2. 回到本应用重试")
+    }
+
+    /**
+     * 单元测试/手动调试使用：把就绪状态重置为 UNKNOWN 强制重探测。
+     * 同时清掉 SharedPreferences 里的持久化状态，避免 stale READY 干扰。
+     */
+    fun resetReadyState(appContext: Context? = null) {
+        readyState.set(ReadyState.UNKNOWN)
+        readyProbe.set(null)
+        if (appContext != null) {
+            try {
+                appContext.getSharedPreferences(PREFS_READY_STATE, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(KEY_READY_STATE)
+                    .remove(KEY_READY_STATE_AT)
+                    .apply()
+            } catch (e: Exception) {
+                Log.w(TAG, "清 ReadyState 持久化失败（忽略）: ${e.message}")
+            }
+        }
     }
 
     private fun sha256(bytes: ByteArray): String {

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import android.app.Activity
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
@@ -39,7 +40,8 @@ class AppInitializer @Inject constructor(
     private val memoryPreloader: MemoryPreloader,
     private val permissionHandler: PermissionHandler,
     private val promptRuntime: PromptRuntime,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val termuxInitializer: TermuxInitializer,
 ) {
     companion object {
         private const val TAG = "AppInitializer"
@@ -63,13 +65,15 @@ class AppInitializer @Inject constructor(
      * @param startTime 启动时间戳
      * @param activityHash Activity 的 hashCode，用于生命周期追踪
      * @param onLocationPermissionRequest 定位权限请求回调
+     * @param activity 用于 Termux 预热时拉 Termux UI（可为 null，热启动场景下不拉）
      * @return 初始化结果
      */
     suspend fun initialize(
         context: Context,
         startTime: Long,
         activityHash: Int,
-        onLocationPermissionRequest: () -> Unit
+        onLocationPermissionRequest: () -> Unit,
+        activity: Activity? = null,
     ): InitResult = coroutineScope {
 
         // === 幂等性检查 ===
@@ -185,6 +189,15 @@ class AppInitializer @Inject constructor(
                     mcpInitializer.initialize(context)
                 } catch (e: Exception) {
                     Log.e(TAG, "MCP 初始化失败: ${e.message}")
+                }
+            }
+
+            // 预热 Termux（后台运行，不阻塞）。详见 TermuxInitializer。
+            async(Dispatchers.IO) {
+                try {
+                    termuxInitializer.initialize(activity)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Termux 预热失败（忽略）: ${e.message}")
                 }
             }
 
