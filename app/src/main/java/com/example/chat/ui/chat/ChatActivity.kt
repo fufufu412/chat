@@ -394,6 +394,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
                 onRefreshToolsClick = { viewModel.onEvent(ChatUiEvent.RefreshTools) },
                 onEmojiStickerSelected = { sticker -> onEmojiStickerSelectedInternal(sticker) }
             )
+            // 面板展开/收起时滚动消息列表到最新消息
+            it.onPanelToggle = { scrollToBottom() }
         }
 
         // Set up LocalToolCenter authorization callback

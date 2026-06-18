@@ -64,6 +64,9 @@ class AttachmentPanelController(
     private var onRefreshToolsClick: (() -> Unit)? = null
     private var onEmojiStickerSelected: ((EmojiSticker) -> Unit)? = null
 
+    // 面板展开/收起回调（用于滚动消息列表到最新消息）
+    var onPanelToggle: (() -> Unit)? = null
+
     /**
      * 绑定所有点击回调。
      *
@@ -135,6 +138,8 @@ class AttachmentPanelController(
         }
         TransitionManager.beginDelayedTransition(rootContainer, layoutTransition)
         expandMenuContainer.isVisible = true
+        // 布局变化后滚动消息列表
+        onPanelToggle?.invoke()
     }
 
     /** 隐藏展开菜单 */
@@ -143,6 +148,8 @@ class AttachmentPanelController(
         isExpandMenuVisible = false
         TransitionManager.beginDelayedTransition(rootContainer, layoutTransition)
         expandMenuContainer.isVisible = false
+        // 布局变化后滚动消息列表
+        onPanelToggle?.invoke()
     }
 
     /**
@@ -184,6 +191,8 @@ class AttachmentPanelController(
         TransitionManager.beginDelayedTransition(rootContainer, layoutTransition)
         expandMenuContainer.isVisible = false
         emojiPickerContainer.isVisible = true
+        // 布局变化后滚动消息列表
+        onPanelToggle?.invoke()
     }
 
     /**
@@ -200,5 +209,7 @@ class AttachmentPanelController(
         btnSelectEmoji.isVisible = true
         btnSelectImage.isVisible = true
         isExpandMenuVisible = true
+        // 布局变化后滚动消息列表
+        onPanelToggle?.invoke()
     }
 }
