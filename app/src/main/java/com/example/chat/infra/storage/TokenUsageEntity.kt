@@ -277,4 +277,39 @@ interface TokenUsageDao {
     /** 获取时间范围内的调用次数（Flow 版本） */
     @Query("SELECT COUNT(*) FROM token_usage_records WHERE timestamp >= :startTime AND timestamp < :endTime")
     fun observeCallCountInRange(startTime: Long, endTime: Long): Flow<Int>
+
+    /** 获取时间范围内的编排器阶段用量（Flow 版本） */
+    @Query("""
+        SELECT
+            CASE
+                WHEN callerTag = 'orchestrator' THEN 'legacy'
+                ELSE SUBSTR(callerTag, 14)
+            END as category,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE (callerTag = 'orchestrator' OR callerTag LIKE 'orchestrator:%')
+          AND timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY category
+        ORDER BY total DESC
+    """)
+    fun observeOrchestratorUsageByStageInRange(startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
+
+    /** 获取时间范围内的子Agent用量（Flow 版本） */
+    @Query("""
+        SELECT
+            SUBSTR(callerTag, 10) as category,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE callerTag LIKE 'subagent:%'
+          AND timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY callerTag
+        ORDER BY total DESC
+    """)
+    fun observeSubAgentUsageBySkillInRange(startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
 }

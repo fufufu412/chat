@@ -162,13 +162,13 @@ class TokenUsageActivity : AppCompatActivity() {
         observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (currentTimeRange == TimeRange.TODAY) {
-                    // 今日视图：使用按小时聚合
+                    // 今日视图：使用按小时聚合，所有查询均带时间范围
                     combine(
                         tokenUsageDao.observeTokensInRange(startTime, endTime),
                         tokenUsageDao.observeCallCountInRange(startTime, endTime),
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        tokenUsageDao.observeOrchestratorUsageByStage(),
-                        tokenUsageDao.observeSubAgentUsageBySkill(),
+                        tokenUsageDao.observeOrchestratorUsageByStageInRange(startTime, endTime),
+                        tokenUsageDao.observeSubAgentUsageBySkillInRange(startTime, endTime),
                         tokenUsageDao.observeHourlyUsageInRange(startTime, endTime)
                     ) { values ->
                         TokenUsageState(
@@ -184,13 +184,13 @@ class TokenUsageActivity : AppCompatActivity() {
                         updateUI(state)
                     }
                 } else {
-                    // 其他时间范围：使用按天聚合
+                    // 其他时间范围：使用按天聚合，所有查询均带时间范围
                     combine(
                         tokenUsageDao.observeTokensInRange(startTime, endTime),
                         tokenUsageDao.observeCallCountInRange(startTime, endTime),
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        tokenUsageDao.observeOrchestratorUsageByStage(),
-                        tokenUsageDao.observeSubAgentUsageBySkill(),
+                        tokenUsageDao.observeOrchestratorUsageByStageInRange(startTime, endTime),
+                        tokenUsageDao.observeSubAgentUsageBySkillInRange(startTime, endTime),
                         getDailyUsageFlow(startTime, endTime)
                     ) { values ->
                         TokenUsageState(
@@ -279,16 +279,14 @@ class TokenUsageActivity : AppCompatActivity() {
 
         if (state.orchestratorDetails.isNotEmpty()) {
             binding.layoutOrchestratorSection.visibility = View.VISIBLE
-            val orchestratorTotal = state.categories.find { it.category == "orchestrator" }?.total ?: 1L
-            renderOrchestratorDetails(state.orchestratorDetails, orchestratorTotal)
+            renderOrchestratorDetails(state.orchestratorDetails)
         } else {
             binding.layoutOrchestratorSection.visibility = View.GONE
         }
 
         if (state.subAgentDetails.isNotEmpty()) {
             binding.layoutSubAgentSection.visibility = View.VISIBLE
-            val subAgentTotal = state.categories.find { it.category == "subagent" }?.total ?: 1L
-            renderSubAgentDetails(state.subAgentDetails, subAgentTotal)
+            renderSubAgentDetails(state.subAgentDetails)
         } else {
             binding.layoutSubAgentSection.visibility = View.GONE
         }
@@ -324,13 +322,16 @@ class TokenUsageActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderSubAgentDetails(details: List<TokenCategorySummary>, subAgentTotal: Long) {
+    private fun renderSubAgentDetails(details: List<TokenCategorySummary>) {
         val container = binding.layoutSubAgentDetails
         container.removeAllViews()
 
+        // 百分比基于明细自身总和计算，避免跨查询不一致
+        val detailsTotal = details.sumOf { it.total }
+
         for (detail in details) {
             val displayName = resolveSkillDisplayName(detail.category)
-            val percentage = if (subAgentTotal > 0) (detail.total * 100 / subAgentTotal).toInt() else 0
+            val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
             addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
@@ -365,9 +366,12 @@ class TokenUsageActivity : AppCompatActivity() {
             .trim()
     }
 
-    private fun renderOrchestratorDetails(details: List<TokenCategorySummary>, orchestratorTotal: Long) {
+    private fun renderOrchestratorDetails(details: List<TokenCategorySummary>) {
         val container = binding.layoutOrchestratorDetails
         container.removeAllViews()
+
+        // 百分比基于明细自身总和计算，避免跨查询不一致
+        val detailsTotal = details.sumOf { it.total }
 
         val stageNames = mapOf(
             "planner" to "规划器 Planner",
@@ -377,7 +381,7 @@ class TokenUsageActivity : AppCompatActivity() {
         )
 
         for (detail in details) {
-            val percentage = if (orchestratorTotal > 0) (detail.total * 100 / orchestratorTotal).toInt() else 0
+            val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
             addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
