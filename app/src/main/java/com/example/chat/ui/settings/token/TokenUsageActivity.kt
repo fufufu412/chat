@@ -1,6 +1,6 @@
 package com.example.chat.ui.settings.token
 
-import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
@@ -412,8 +412,13 @@ class TokenUsageActivity : AppCompatActivity() {
         progressBar.progress = 0
 
         // 动画：所有进度条同步从0增长到目标值，同时结束
-        ObjectAnimator.ofInt(progressBar, "progress", 0, percentage * 10).apply {
+        // 使用 ValueAnimator.ofFloat + listener 计算 progress，便于未来扩展插值器
+        ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 600L
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                progressBar.progress = (percentage * 10 * fraction).toInt()
+            }
             start()
         }
 

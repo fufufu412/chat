@@ -275,7 +275,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         stepIndex: Int,
         imageFilePaths: List<String> = emptyList(),
         attachedFilePaths: List<AttachedFileInfo> = emptyList(),
-        contextWindow: Int = 0  // 0 表示不启用 token 感知裁剪，兼容旧调用方
+        contextWindow: Int = 0,  // 0 表示不启用 token 感知裁剪，兼容旧调用方
+        maxOutputTokens: Int = LLMCaller.ORCHESTRATOR_MAX_TOKENS  // 上下文裁剪时预留的输出 token
     ): List<APIMessage> {
         val messages = mutableListOf<APIMessage>()
 
@@ -289,7 +290,7 @@ class OrchestratorPromptBuilder @Inject constructor(
                 tokenEstimator = { ContextWindowGuard.estimateTextTokens(it.content) },
                 contextWindow = contextWindow,
                 systemPrompt = systemPrompt,
-                maxOutputTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS
+                maxOutputTokens = maxOutputTokens
             )
         } else {
             conversationHistory.messages.takeLast(6)

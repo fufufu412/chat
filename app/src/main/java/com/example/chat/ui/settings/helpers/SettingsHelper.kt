@@ -59,26 +59,41 @@ class SettingsHelper(
 
             // 初始化控件
             val composeTemperature = view.findViewById<androidx.compose.ui.platform.ComposeView>(R.id.temperatureSliderCompose)
-            val textMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textMaxTokensValue)
-            val chipGroupMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupMaxTokens)
-            val editMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editMaxTokens)
+            val textTempValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
+            val textOrchMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textOrchestratorMaxTokensValue)
+            val chipGroupOrchMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupOrchestratorMaxTokens)
+            val editOrchMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editOrchestratorMaxTokens)
+            val textSubMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textSubAgentMaxTokensValue)
+            val chipGroupSubMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupSubAgentMaxTokens)
+            val editSubMaxTokens = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editSubAgentMaxTokens)
             val switchStream = view.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchStream)
             val btnClose = view.findViewById<android.widget.ImageView>(R.id.btnClose)
+            val btnCancel = view.findViewById<android.widget.TextView>(R.id.btnCancel)
             val btnSave = view.findViewById<android.widget.TextView>(R.id.btnSave)
 
-            // Token 预设值映射
-            val tokenPresets = listOf(500, 1000, 2000, 4000, 8000)
-            val chipIds = listOf(
-                R.id.chipToken500, R.id.chipToken1000, R.id.chipToken2000,
-                R.id.chipToken4000, R.id.chipToken8000
+            // 编排器 Token 预设值映射（Chip 显示 2k/4k/8k/16k，实际值为 2000/4000/8000/16000）
+            val orchTokenPresets = listOf(2000, 4000, 8000, 16000)
+            val orchChipIds = listOf(
+                R.id.chipOrchToken2000, R.id.chipOrchToken4000,
+                R.id.chipOrchToken8000, R.id.chipOrchToken16000
+            )
+
+            // 子 Agent Token 预设值映射（Chip 显示 2k/5k/8k/10k/16k）
+            val subTokenPresets = listOf(2000, 5000, 8000, 10000, 16000)
+            val subChipIds = listOf(
+                R.id.chipSubToken2000, R.id.chipSubToken5000, R.id.chipSubToken8000,
+                R.id.chipSubToken10000, R.id.chipSubToken16000
             )
 
             // 加载当前值
             val currentTemp = preferencesStorage.temperature
-            val currentMaxTokens = preferencesStorage.maxTokens
+            val currentOrchMaxTokens = preferencesStorage.orchestratorMaxTokens
+            val currentSubMaxTokens = preferencesStorage.subAgentMaxTokens
+
             // 温度 0.0-2.0 → 百分比 0-100
             val initialTemperaturePercent = (currentTemp / 2.0f * 100f).toInt().coerceIn(0, 100)
             val temperatureState = androidx.compose.runtime.mutableIntStateOf(initialTemperaturePercent)
+            textTempValue.text = String.format("%.1f", currentTemp)
             composeTemperature.apply {
                 setViewCompositionStrategy(
                     androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
@@ -94,65 +109,112 @@ class SettingsHelper(
                             tint = MorandiColors.Accent,
                             valueRange = 0..100,
                             step = 5,
-                            onValueChange = { temperatureState.intValue = it }
+                            onValueChange = {
+                                temperatureState.intValue = it
+                                val temp = (it / 100.0f * 2.0f).coerceIn(0.0f, 2.0f)
+                                textTempValue.text = String.format("%.1f", temp)
+                            }
                         )
                     }
                 }
             }
 
-            editMaxTokens.setText(currentMaxTokens.toString())
-            textMaxTokensValue.text = currentMaxTokens.toString()
-            switchStream.isChecked = preferencesStorage.streamEnabled
-
-            // 设置 Chip 选择状态
-            val presetIndex = tokenPresets.indexOf(currentMaxTokens)
-            if (presetIndex >= 0) {
-                chipGroupMaxTokens.check(chipIds[presetIndex])
+            // 初始化编排器 Token
+            editOrchMaxTokens.setText(currentOrchMaxTokens.toString())
+            textOrchMaxTokensValue.text = currentOrchMaxTokens.toString()
+            val orchPresetIndex = orchTokenPresets.indexOf(currentOrchMaxTokens)
+            if (orchPresetIndex >= 0) {
+                chipGroupOrchMaxTokens.check(orchChipIds[orchPresetIndex])
             }
 
-            // Chip 选择监听
-            chipGroupMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
+            // 编排器 Chip 选择监听
+            chipGroupOrchMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
                 if (checkedIds.isNotEmpty()) {
                     val chipId = checkedIds[0]
-                    val index = chipIds.indexOf(chipId)
+                    val index = orchChipIds.indexOf(chipId)
                     if (index >= 0) {
-                        val tokens = tokenPresets[index]
-                        editMaxTokens.setText(tokens.toString())
-                        textMaxTokensValue.text = tokens.toString()
+                        val tokens = orchTokenPresets[index]
+                        editOrchMaxTokens.setText(tokens.toString())
+                        textOrchMaxTokensValue.text = tokens.toString()
                     }
                 }
             }
 
-            // 自定义输入监听
-            editMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
+            // 编排器自定义输入监听
+            editOrchMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: android.text.Editable?) {
                     val value = s?.toString()?.toIntOrNull()
                     if (value != null) {
-                        textMaxTokensValue.text = value.toString()
-                        // 如果是预设值，选中对应 Chip
-                        val index = tokenPresets.indexOf(value)
+                        textOrchMaxTokensValue.text = value.toString()
+                        val index = orchTokenPresets.indexOf(value)
                         if (index >= 0) {
-                            chipGroupMaxTokens.check(chipIds[index])
+                            chipGroupOrchMaxTokens.check(orchChipIds[index])
                         } else {
-                            chipGroupMaxTokens.clearCheck()
+                            chipGroupOrchMaxTokens.clearCheck()
                         }
                     }
                 }
             })
 
-            // 关闭按钮
+            // 初始化子 Agent Token
+            editSubMaxTokens.setText(currentSubMaxTokens.toString())
+            textSubMaxTokensValue.text = currentSubMaxTokens.toString()
+            val subPresetIndex = subTokenPresets.indexOf(currentSubMaxTokens)
+            if (subPresetIndex >= 0) {
+                chipGroupSubMaxTokens.check(subChipIds[subPresetIndex])
+            }
+
+            // 子 Agent Chip 选择监听
+            chipGroupSubMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
+                if (checkedIds.isNotEmpty()) {
+                    val chipId = checkedIds[0]
+                    val index = subChipIds.indexOf(chipId)
+                    if (index >= 0) {
+                        val tokens = subTokenPresets[index]
+                        editSubMaxTokens.setText(tokens.toString())
+                        textSubMaxTokensValue.text = tokens.toString()
+                    }
+                }
+            }
+
+            // 子 Agent 自定义输入监听
+            editSubMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val value = s?.toString()?.toIntOrNull()
+                    if (value != null) {
+                        textSubMaxTokensValue.text = value.toString()
+                        val index = subTokenPresets.indexOf(value)
+                        if (index >= 0) {
+                            chipGroupSubMaxTokens.check(subChipIds[index])
+                        } else {
+                            chipGroupSubMaxTokens.clearCheck()
+                        }
+                    }
+                }
+            })
+
+            switchStream.isChecked = preferencesStorage.streamEnabled
+
+            // 关闭 / 取消按钮
             btnClose.setOnClickListener { dismiss() }
+            btnCancel.setOnClickListener { dismiss() }
 
             // 保存按钮
             btnSave.setOnClickListener {
                 // 保存温度：百分比 0-100 转回 0.0-2.0
                 preferencesStorage.temperature = (temperatureState.intValue / 100.0f * 2.0f).coerceIn(0.0f, 2.0f)
 
-                // 保存最大Token
-                val maxTokens = editMaxTokens.text.toString().toIntOrNull() ?: 1000
-                preferencesStorage.maxTokens = maxTokens.coerceIn(100, 8000)
+                // 保存编排器最大Token
+                val orchMaxTokens = editOrchMaxTokens.text.toString().toIntOrNull() ?: 8000
+                preferencesStorage.orchestratorMaxTokens = orchMaxTokens.coerceIn(1000, 32000)
+
+                // 保存子Agent最大Token
+                val subMaxTokens = editSubMaxTokens.text.toString().toIntOrNull() ?: 10000
+                preferencesStorage.subAgentMaxTokens = subMaxTokens.coerceIn(1000, 32000)
 
                 // 保存流式输出
                 preferencesStorage.streamEnabled = switchStream.isChecked
@@ -323,9 +385,10 @@ class SettingsHelper(
 
     private fun updateParamsSummary() {
         val temp = preferencesStorage.temperature
-        val maxTokens = preferencesStorage.maxTokens
+        val orchMaxTokens = preferencesStorage.orchestratorMaxTokens
+        val subMaxTokens = preferencesStorage.subAgentMaxTokens
         val stream = if (preferencesStorage.streamEnabled) "开" else "关"
-        binding.textParamsSummary.text = "温度 ${String.format("%.1f", temp)} / Token $maxTokens / 流式$stream"
+        binding.textParamsSummary.text = "温度 ${String.format("%.1f", temp)} / 编排$orchMaxTokens / 子Agent$subMaxTokens / 流式$stream"
     }
 
     private fun updateAgentConfigDisplay() {

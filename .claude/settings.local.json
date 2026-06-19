@@ -136,7 +136,10 @@
       "Bash(git -c safe.directory='D:/APP/chat' commit -m \"chore: save current work before switching branch\")",
       "Bash(timeout 180 ./gradlew compileDebugKotlin --offline)",
       "Bash(timeout 90 ./gradlew compileDebugKotlin --offline)",
-      "Bash(git -c safe.directory='D:/APP/chat' diff --stat)"
+      "Bash(git -c safe.directory='D:/APP/chat' diff --stat)",
+      "Bash(git -c core.safeDirectory=D:/APP/chat add -A)",
+      "Bash(git -c core.safeDirectory=D:/APP/chat status)",
+      "Bash(mkdir -p \"C:/Program Files/Git/mnt/c/Users/Administrator\" && git config --global --add safe.directory D:/APP/chat)"
     ]
   },
   "enabledMcpjsonServers": [

@@ -59,6 +59,7 @@ class OrchestratorPlanner @Inject constructor(
             preferencesStorage.currentModelId ?: "",
             preferencesStorage.currentProvider
         )
+        val orchestratorMaxTokens = preferencesStorage.orchestratorMaxTokens
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -67,7 +68,8 @@ class OrchestratorPlanner @Inject constructor(
             stepIndex = 1,
             imageFilePaths = input.imageFilePaths,
             attachedFilePaths = input.attachedFilePaths,
-            contextWindow = contextWindow
+            contextWindow = contextWindow,
+            maxOutputTokens = orchestratorMaxTokens
         )
 
         // 估算消息列表的总 token 数，作为上下文窗口占用量的可靠来源
@@ -86,7 +88,7 @@ class OrchestratorPlanner @Inject constructor(
             val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
                 llmCaller.callWithMessages(
                     messages, tools,
-                    maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                    maxTokens = preferencesStorage.orchestratorMaxTokens,
                     callerTag = "orchestrator:planner:batch",
                     messageId = messageId
                 )
@@ -161,6 +163,7 @@ class OrchestratorPlanner @Inject constructor(
             preferencesStorage.currentModelId ?: "",
             preferencesStorage.currentProvider
         )
+        val orchestratorMaxTokens = preferencesStorage.orchestratorMaxTokens
         val messages = promptBuilder.buildMessages(
             systemPrompt = systemPrompt,
             userMessage = input.userMessage,
@@ -169,7 +172,8 @@ class OrchestratorPlanner @Inject constructor(
             stepIndex = stepIndex,
             imageFilePaths = imageFilePaths,
             attachedFilePaths = attachedFilePaths,
-            contextWindow = contextWindow2
+            contextWindow = contextWindow2,
+            maxOutputTokens = orchestratorMaxTokens
         )
 
         val tools = protocol.toolDefinitions()
@@ -178,7 +182,7 @@ class OrchestratorPlanner @Inject constructor(
         val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
             llmCaller.callWithMessages(
                 messages, tools,
-                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                maxTokens = preferencesStorage.orchestratorMaxTokens,
                 callerTag = "orchestrator:planner",
                 messageId = messageId
             )

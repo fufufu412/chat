@@ -147,7 +147,7 @@ class LLMCaller @Inject constructor(
             model = currentModelId,
             messages = messages,
             stream = false,
-            temperature = 0.3f,
+            temperature = preferencesStorage.temperature,
             maxTokens = maxTokens,
             tools = tools,
             apiKey = "***",  // 不记录真实 key
@@ -216,7 +216,7 @@ class LLMCaller @Inject constructor(
                     model = modelConfig.modelId,
                     messages = currentMessages,
                     stream = false,
-                    temperature = 0.3f,
+                    temperature = preferencesStorage.temperature,
                     maxTokens = maxTokens,
                     tools = tools,
                     apiKey = modelConfig.apiKey ?: "",

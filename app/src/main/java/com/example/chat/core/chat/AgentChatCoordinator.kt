@@ -282,6 +282,7 @@ class AgentChatCoordinator @Inject constructor(
             terminationPolicy = TerminationPolicy(maxSteps = maxSteps),
             subAgentMaxSteps = preferencesStorage.subAgentMaxSteps,
             subAgentTimeoutMs = preferencesStorage.subAgentTimeoutMs,
+            subAgentMaxOutputTokens = preferencesStorage.subAgentMaxTokens,
             enableFastPath = true
         )
 

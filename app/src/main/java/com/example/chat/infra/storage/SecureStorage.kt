@@ -547,9 +547,15 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getFloat(KEY_TEMPERATURE, 0.7f)
         set(value) = prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
 
-    var maxTokens: Int
-        get() = prefs.getInt(KEY_MAX_TOKENS, 1000)
-        set(value) = prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
+    /** 编排器 Planner 单次 LLM 调用最大输出 Token */
+    var orchestratorMaxTokens: Int
+        get() = prefs.getInt(KEY_ORCHESTRATOR_MAX_TOKENS, 8000)
+        set(value) = prefs.edit().putInt(KEY_ORCHESTRATOR_MAX_TOKENS, value).apply()
+
+    /** 子 Agent 单次 LLM 调用最大输出 Token */
+    var subAgentMaxTokens: Int
+        get() = prefs.getInt(KEY_SUB_AGENT_MAX_TOKENS, 10000)
+        set(value) = prefs.edit().putInt(KEY_SUB_AGENT_MAX_TOKENS, value).apply()
 
     // Emotion Recognition Settings
     var emotionRecognitionEnabled: Boolean
@@ -673,7 +679,8 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_STREAM_ENABLED = "stream_enabled"
         private const val KEY_TEMPERATURE = "temperature"
-        private const val KEY_MAX_TOKENS = "max_tokens"
+        private const val KEY_ORCHESTRATOR_MAX_TOKENS = "orchestrator_max_tokens"
+        private const val KEY_SUB_AGENT_MAX_TOKENS = "sub_agent_max_tokens"
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_EMOTION_ENABLED = "emotion_enabled"
         private const val KEY_EMOTION_PROVIDER = "emotion_provider"
