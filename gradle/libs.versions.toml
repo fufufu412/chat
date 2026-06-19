@@ -33,7 +33,7 @@ desugarJdkLibs = "2.0.4"
 webkit = "1.10.0"
 minio = "8.5.12"
 kaml = "0.56.0"
-nacos = "2.2.2"
+nacos = "2.0.4"
 slf4jAndroid = "1.7.36"
 
 [plugins]
