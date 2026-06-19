@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -279,13 +280,17 @@ fun LabeledPercentageSlider(
                         label,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MorandiColors.TextPrimary
+                        color = MorandiColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (description.isNotBlank()) {
                         Text(
                             description,
                             fontSize = 11.sp,
-                            color = MorandiColors.TextSecondary
+                            color = MorandiColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -293,7 +298,8 @@ fun LabeledPercentageSlider(
                     "$value%",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = tint
+                    color = tint,
+                    maxLines = 1
                 )
             }
             Spacer(Modifier.height(6.dp))

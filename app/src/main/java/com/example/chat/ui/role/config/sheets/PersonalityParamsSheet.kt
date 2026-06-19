@@ -4,19 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.chat.core.personality.CareStyleType
 import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.ui.components.LabeledPercentageSlider
+import com.example.chat.ui.role.config.components.LabeledField
 import com.example.chat.ui.role.config.components.MorandiChip
 import com.example.chat.ui.role.config.components.SheetScaffold
 import com.example.chat.ui.role.config.theme.MorandiColors
@@ -95,20 +93,24 @@ fun PersonalityParamsSheet(
             onValueChange = { proactiveness = it }
         )
 
-        // 关心风格
-        Text("关心风格", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = MorandiColors.TextPrimary)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        // 关心风格 — 用 LabeledField 与上方滑块标题保持同一视觉语言
+        LabeledField(
+            label = "关心风格",
+            hint = "决定角色主动关心的方式"
         ) {
-            listOf(
-                "主动关心" to CareStyleType.PROACTIVE,
-                "适度关心" to CareStyleType.MODERATE,
-                "被动回应" to CareStyleType.RESPONSIVE,
-                "不主动关心" to CareStyleType.NONE
-            ).forEach { (label, type) ->
-                MorandiChip(text = label, selected = careStyle == type, onClick = { careStyle = type })
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "主动关心" to CareStyleType.PROACTIVE,
+                    "适度关心" to CareStyleType.MODERATE,
+                    "被动回应" to CareStyleType.RESPONSIVE,
+                    "不主动关心" to CareStyleType.NONE
+                ).forEach { (label, type) ->
+                    MorandiChip(text = label, selected = careStyle == type, onClick = { careStyle = type })
+                }
             }
         }
     }
