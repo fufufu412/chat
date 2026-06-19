@@ -1,11 +1,16 @@
 package com.example.chat.infra.config
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
  * 应用配置数据类（类似 Spring Boot yaml 配置结构）
  *
  * 从 assets/config.yaml 读取默认值，Nacos 配置中心可动态覆盖
+ *
+ * 字段命名约定：
+ * yaml 文件保持 Spring Boot 风格的 kebab-case，Kotlin 字段为 camelCase，
+ * 通过 @SerialName 显式映射，避免 kotlinx-serialization 默认严格匹配导致解析失败。
  */
 @Serializable
 data class AppConfig(
@@ -18,10 +23,10 @@ data class AppConfig(
  */
 @Serializable
 data class NacosConfig(
-    val serverAddr: String = "39.106.125.131:8848",
+    @SerialName("server-addr") val serverAddr: String = "39.106.125.131:8848",
     val namespace: String = "public",
     val group: String = "DEFAULT_GROUP",
-    val dataId: String = "chat-app"
+    @SerialName("data-id") val dataId: String = "chat-app"
 )
 
 /**
@@ -30,7 +35,7 @@ data class NacosConfig(
 @Serializable
 data class MinioConfig(
     val endpoint: String = "http://39.106.125.131:9000",
-    val accessKey: String = "minioadmin",
-    val secretKey: String = "minioadmin123",
-    val bucketName: String = "chat"
+    @SerialName("access-key") val accessKey: String = "minioadmin",
+    @SerialName("secret-key") val secretKey: String = "minioadmin123",
+    @SerialName("bucket-name") val bucketName: String = "chat"
 )
