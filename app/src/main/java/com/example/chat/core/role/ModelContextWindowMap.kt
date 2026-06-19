@@ -135,38 +135,63 @@ object ModelContextWindowMap {
 
     /**
      * 尝试从 Nacos 拉取模型元数据，命中且解析成功时填充到 outMap/outFallback 并返回 true
+     *
+     * Nacos 上传格式：按 provider 拆分 + 1 个 index：
+     * - chat-models.index          → { "providerFallback": { "openai": 128000, ... } }
+     * - chat-models.openai         → { "gpt-4o": 128000, "gpt-4.1": 1000000, ... }
+     * - chat-models.anthropic      → { "claude-*-*-*": 200000, ... }
+     * - chat-models.{provider}     → 各 provider 的扁平 modelId → contextWindow
+     *
+     * 16 + 1 个 dataId 并行拉取，缺失的 provider 自动回退 assets 对应子目录的 models.json。
      */
     private fun tryLoadFromNacos(
         outMap: MutableMap<String, Int>,
         outFallback: MutableMap<String, Int>,
     ): Boolean {
         val loader = remoteTextLoader ?: return false
-        val text = runBlocking {
-            loader.loadText(
-                dataId = ConfigKeys.DATA_ID_MODELS,
-                assetPath = null,  // Nacos 路径无对应 assets 兜底
+        val results = runBlocking {
+            loader.loadAll(
+                dataIds = ConfigKeys.ALL_MODELS_DATA_IDS,
+                assetPathFor = { dataId ->
+                    if (dataId == ConfigKeys.DATA_ID_MODELS_INDEX) {
+                        "$CONFIG_DIR/$INDEX_FILE"
+                    } else {
+                        val provider = dataId.removePrefix("${ConfigKeys.DATA_ID_MODELS_PREFIX}.")
+                        "$CONFIG_DIR/$provider/$MODELS_FILE"
+                    }
+                },
             )
         }
-        if (text.isBlank()) return false
-        return try {
-            val obj = JSONObject(text)
-            val exactObj = obj.optJSONObject("exactMap")
-            if (exactObj != null) {
-                for (key in exactObj.keys()) {
-                    outMap[key] = exactObj.getInt(key)
-                }
-            }
-            val fallbackObj = obj.optJSONObject("providerFallback")
-            if (fallbackObj != null) {
-                for (key in fallbackObj.keys()) {
-                    outFallback[key] = fallbackObj.getInt(key)
-                }
-            }
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Nacos models 解析失败: ${e.message}，回退 assets")
-            false
+        if (results.isEmpty()) {
+            Log.i(TAG, "Nacos 无任何 models 配置命中，回退 assets")
+            return false
         }
+
+        var hasData = false
+        results.forEach { (dataId, text) ->
+            try {
+                val obj = JSONObject(text)
+                if (dataId == ConfigKeys.DATA_ID_MODELS_INDEX) {
+                    // index：只取 providerFallback
+                    val fallbackObj = obj.optJSONObject("providerFallback")
+                    if (fallbackObj != null) {
+                        for (key in fallbackObj.keys()) {
+                            outFallback[key] = fallbackObj.getInt(key)
+                        }
+                    }
+                } else {
+                    // provider：扁平 modelId → contextWindow
+                    for (key in obj.keys()) {
+                        outMap[key] = obj.getInt(key)
+                    }
+                }
+                hasData = true
+            } catch (e: Exception) {
+                Log.w(TAG, "$dataId 解析失败: ${e.message}")
+            }
+        }
+
+        return hasData
     }
 
     /**

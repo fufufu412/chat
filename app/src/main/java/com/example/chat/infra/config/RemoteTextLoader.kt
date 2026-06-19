@@ -3,6 +3,9 @@ package com.example.chat.infra.config
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -128,6 +131,31 @@ class RemoteTextLoader @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "解析失败: $dataId - ${e.message}")
             null
+        }
+    }
+
+    /**
+     * 并行批量加载多个 dataId
+     *
+     * 与 [loadText] 共享同一套三级 fallback 逻辑，但并发执行。
+     * 适用于"按类别/Provider 拆分的 Nacos 配置"场景（如 Prompts 4 个分类、
+     * Models 16 个 provider），避免逐个串行拉取拖慢启动。
+     *
+     * @param dataIds 要加载的 dataId 列表
+     * @param assetPathFor 给定 dataId 返回对应的 assets 兜底路径（可返回 null）
+     * @return dataId → text 的映射，失败/空白的 dataId 不在结果中
+     */
+    suspend fun loadAll(
+        dataIds: List<String>,
+        assetPathFor: (String) -> String? = { null },
+    ): Map<String, String> {
+        return coroutineScope {
+            dataIds.map { dataId ->
+                async(Dispatchers.IO) {
+                    val text = loadText(dataId, assetPathFor(dataId))
+                    if (text.isNotBlank()) dataId to text else null
+                }
+            }.awaitAll().filterNotNull().toMap()
         }
     }
 

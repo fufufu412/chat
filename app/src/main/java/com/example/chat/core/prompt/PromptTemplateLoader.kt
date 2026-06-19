@@ -110,39 +110,60 @@ class PromptTemplateLoader @Inject constructor(
     }
 
     /**
-     * 尝试从 Nacos 加载模板合集
+     * 尝试从 Nacos 加载模板合集（按 category 拆分并行拉取）
      *
-     * Nacos 上传格式：单个 JSON 数组，元素为 [PromptTemplateDto]
-     * （与 assets 中 _template.json 的字段保持一致）
+     * Nacos 上传格式：每个 category 一个 dataId，内容为 PromptTemplateDto 数组：
+     * - chat-prompts.agent       → agent 目录下的模板数组
+     * - chat-prompts.analysis    → analysis 目录下的模板数组
+     * - chat-prompts.chat        → chat 目录下的模板数组（13 条）
+     * - chat-prompts.scheduler   → scheduler 目录下的模板数组
      *
-     * @return true 表示 Nacos 命中（无论解析成功与否，只要拿到非空文本就算"命中"）
+     * 拉取策略：4 个 category 并行拉取，全部失败时回退 assets。
+     * 至少一个 category 命中即视为"部分命中"，会与 assets 兜底合并（已存在的 id 优先远端）。
+     *
+     * @return true 表示至少有 1 个 category 命中
      */
     private suspend fun tryLoadFromNacos(): Boolean {
-        val text = remoteTextLoader.loadText(
-            dataId = ConfigKeys.DATA_ID_PROMPTS,
-            assetPath = null,  // Nacos 路径无对应 assets 兜底
-        )
-        if (text.isBlank()) {
-            Log.i(TAG, "Nacos 无 prompts 配置，回退 assets")
+        val dataIds = ConfigKeys.PROMPT_CATEGORIES.map { ConfigKeys.promptsDataId(it) }
+        // 各 category 单独走 Nacos：失败时该 category 回退 assets 的对应子目录
+        val assetPathFor: (String) -> String? = { dataId ->
+            val category = dataId.removePrefix("${ConfigKeys.DATA_ID_PROMPTS_PREFIX}.")
+            "$PROMPTS_DIR/$category"  // assets/prompts/{category}/ 由 listFilesRecursive 兜底
+        }
+        val results = remoteTextLoader.loadAll(dataIds, assetPathFor)
+        if (results.isEmpty()) {
+            Log.i(TAG, "Nacos 无任何 prompts category 命中，回退 assets")
             return false
         }
-        return try {
-            val type = object : TypeToken<List<PromptTemplateDto>>() {}.type
-            val dtos: List<PromptTemplateDto> = gson.fromJson(text, type) ?: emptyList()
-            if (dtos.isEmpty()) {
-                Log.w(TAG, "Nacos prompts 解析为空列表，回退 assets")
-                return false
+
+        val type = object : TypeToken<List<PromptTemplateDto>>() {}.type
+        var totalLoaded = 0
+        var failedCategories = 0
+        results.forEach { (dataId, text) ->
+            try {
+                val dtos: List<PromptTemplateDto> = gson.fromJson(text, type) ?: emptyList()
+                if (dtos.isEmpty()) {
+                    Log.w(TAG, "$dataId 解析为空数组，跳过")
+                    return@forEach
+                }
+                dtos.forEach { dto ->
+                    val template = dto.toPromptTemplate() ?: return@forEach
+                    cacheTemplate(template)
+                    totalLoaded++
+                }
+                Log.i(TAG, "$dataId 命中：${dtos.size} 条")
+            } catch (e: Exception) {
+                failedCategories++
+                Log.w(TAG, "$dataId 解析失败: ${e.message}")
             }
-            dtos.forEach { dto ->
-                val template = dto.toPromptTemplate() ?: return@forEach
-                cacheTemplate(template)
-            }
-            Log.i(TAG, "Nacos prompts 命中：${dtos.size} 条")
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Nacos prompts 解析失败: ${e.message}，回退 assets")
-            false
         }
+
+        if (totalLoaded == 0) {
+            Log.w(TAG, "Nacos prompts 全部 category 解析失败，回退 assets")
+            return false
+        }
+        Log.i(TAG, "Nacos prompts 共加载 $totalLoaded 条（失败 $failedCategories 个 category）")
+        return true
     }
 
     /**
