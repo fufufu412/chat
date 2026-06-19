@@ -608,7 +608,9 @@ object AppModule {
         botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
         stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector,
         slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory,
-        contactCache: com.example.chat.infra.cache.ContactCache
+        contactCache: com.example.chat.infra.cache.ContactCache,
+        memoryAgent: com.example.chat.core.memory.file.MemoryAgent,
+        roleManager: com.example.chat.core.role.RoleManager
     ): com.example.chat.core.chat.ChatOrchestrator = com.example.chat.core.chat.ChatOrchestrator(
         chatCoordinator = chatCoordinator,
         messageManager = messageManager,
@@ -617,7 +619,9 @@ object AppModule {
         botEmotionManager = botEmotionManager,
         stickerSelector = stickerSelector,
         slidingWindowMemory = slidingWindowMemory,
-        contactCache = contactCache
+        contactCache = contactCache,
+        memoryAgent = memoryAgent,
+        roleManager = roleManager
     )
 
     // McpController - MCP 状态管理

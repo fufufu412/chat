@@ -1,5 +1,6 @@
 package com.example.chat.ui.common
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -30,6 +31,7 @@ object FilePreviewWebView {
      * 给 [webView] 配置好 settings / WebViewClient(拦截 asset 请求) / loadUrl,
      * 并在 preview.html 加载完成时回调 [onPageReady]。
      */
+    @SuppressLint("SetJavaScriptEnabled")
     fun setup(
         webView: WebView,
         onPageReady: (WebView) -> Unit

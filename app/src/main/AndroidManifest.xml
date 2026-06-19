@@ -164,6 +164,12 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
 
+        <!-- Memory Viewer Activity (长期记忆查看与编辑) -->
+        <activity
+            android:name=".ui.memory.MemoryViewerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
+
         <!-- Role Config Activity -->
         <activity
             android:name=".ui.role.RoleConfigActivity"

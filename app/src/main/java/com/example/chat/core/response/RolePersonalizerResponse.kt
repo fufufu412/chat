@@ -11,6 +11,7 @@ import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Sender
+import com.example.chat.core.memory.file.AgentMemoryRepository
 import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.prompt.ChatPromptContext
 import com.example.chat.core.prompt.DepthPromptInjector
@@ -43,7 +44,8 @@ class RolePersonalizerResponse @Inject constructor(
     private val behaviorExecutionEngine: BehaviorExecutionEngine,
     private val depthPromptInjector: DepthPromptInjector,
     private val promptRuntime: PromptRuntime,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    private val agentMemoryRepository: AgentMemoryRepository
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
@@ -211,9 +213,13 @@ class RolePersonalizerResponse @Inject constructor(
      * 使用 OrchestratorPromptBuilder 构建完整的系统提示词。
      * System prompt 包含：核心身份 + 代词语义说明 + 对话风格指导 + 位置时间 + 记忆线索。
      * 情感行为参数（isCold/isWarm 等）放在 user prompt 中，避免与 system prompt 冲突。
+     *
+     * 末尾追加来自 AgentMemoryRepository 的长期记忆（memory.md），仅供润色参考。
+     * 编排器（OrchestratorPromptBuilder.buildSystemPrompt）不会注入此内容，
+     * 避免污染规划逻辑。
      */
-    private fun buildSystemPrompt(context: SummaryContext): String {
-        return promptBuilder.buildSummarizePrompt(
+    private suspend fun buildSystemPrompt(context: SummaryContext): String {
+        val base = promptBuilder.buildSummarizePrompt(
             role = context.role,
             reactResult = context.rawAnswer,
             conversationContext = buildConversationContextSection(context),
@@ -221,6 +227,17 @@ class RolePersonalizerResponse @Inject constructor(
             memoryFragments = buildMemoryFragments(context),
             behaviorParams = emptyMap()  // 情感行为参数在 user prompt 中传递
         )
+        val memoryContent = try {
+            agentMemoryRepository.loadForPrompt(context.role.id)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load agent memory for ${context.role.id}: ${e.message}")
+            ""
+        }
+        return if (memoryContent.isBlank()) {
+            base
+        } else {
+            base + "\n\n## 你的长期记忆（仅供润色参考，不要复述给用户）\n" + memoryContent + "\n"
+        }
     }
 
     /**

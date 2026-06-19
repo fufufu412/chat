@@ -5,10 +5,12 @@ import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.sticker.StickerSelector
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.memory.file.MemoryAgent
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.MessageManager
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.role.RoleManager
 import com.example.chat.core.session.SessionManager
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.ui.chat.ChatUiMessage
@@ -36,8 +38,18 @@ class ChatOrchestrator @Inject constructor(
     private val botEmotionManager: BotEmotionManager,
     private val stickerSelector: StickerSelector,
     private val slidingWindowMemory: SlidingWindowMemory,
-    private val contactCache: ContactCache
+    private val contactCache: ContactCache,
+    private val memoryAgent: MemoryAgent,
+    private val roleManager: RoleManager
 ) {
+    companion object {
+        /**
+         * 每个 sessionId 的轮次计数器，用于 MemoryAgent 节流。
+         * 进程内自增，重启后从 0 开始（节流仅在同一会话连续操作时生效）。
+         */
+        private val turnCounter = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    }
+
     /**
      * 处理用户消息（支持多图）
      */
@@ -49,6 +61,10 @@ class ChatOrchestrator @Inject constructor(
         sessionId: String,
         toolCallback: ResponseGenerator.ToolExecutionCallback
     ): Result<Response> {
+        // 并行启动 MemoryAgent（fire-and-forget，不阻塞主流程）
+        // 即使 LLM 调用失败也不会影响用户响应
+        triggerMemoryExtraction(sessionId, text)
+
         return chatCoordinator.processUserMessage(
             text = text,
             imageUris = imageUris,
@@ -56,6 +72,24 @@ class ChatOrchestrator @Inject constructor(
             quotedMessage = quotedMessage,
             sessionId = sessionId,
             toolExecutionCallback = toolCallback
+        )
+    }
+
+    /**
+     * 触发 MemoryAgent 异步抽取
+     *
+     * 此时用户消息尚未写入 SlidingWindowMemory（在 AgentChatCoordinator 第 4 步才写入），
+     * 因此从短期记忆获取的是「历史消息」，再单独把当前 text 作为 currentUserInput 传入。
+     */
+    private fun triggerMemoryExtraction(sessionId: String, currentUserInput: String) {
+        val role = roleManager.getActiveRole() ?: return
+        val turnIndex = turnCounter.compute(sessionId) { _, v -> (v ?: 0) + 1 } ?: 0
+        val history = slidingWindowMemory.getRecentMessages(sessionId, limit = 12)
+        memoryAgent.extractAsync(
+            roleId = role.id,
+            turnIndex = turnIndex,
+            historyMessages = history,
+            currentUserInput = currentUserInput
         )
     }
 

@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.chat.R
 import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.memory.file.AgentMemoryRepository
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.databinding.ActivityChatSessionSettingsBinding
 import com.example.chat.infra.cache.ShortTermMemoryStorage
@@ -67,6 +68,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     @Inject lateinit var mcpManager: MCPManager
     @Inject lateinit var secureStorage: SecureStorage
     @Inject lateinit var preferencesStorage: PreferencesStorage
+    @Inject lateinit var agentMemoryRepository: AgentMemoryRepository
 
     private var sessionId: String = ""
     private var roleId: String = ""
@@ -93,6 +95,11 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         observeAuthGrants()
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshMemoryDesc()
+    }
+
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.apply {
@@ -116,10 +123,46 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         binding.rowRealtimeVoice.setOnClickListener { showRealtimeVoiceDialog() }
         binding.rowAuthorizedTools.setOnClickListener { openAuthorizedTools() }
         binding.rowChatFiles.setOnClickListener { openChatFiles() }
+        binding.rowMemory.setOnClickListener { openMemoryViewer() }
         binding.rowClearChat.setOnClickListener { confirmClearChat() }
         binding.rowClearTtsAudio.setOnClickListener { confirmClearTtsAudio() }
         binding.rowClearShortTermMemory.setOnClickListener { confirmClearShortTermMemory() }
         binding.rowClearLogs.setOnClickListener { confirmClearLogs() }
+    }
+
+    /**
+     * 跳转到长期记忆查看器
+     */
+    private fun openMemoryViewer() {
+        val intent = Intent(
+            this,
+            com.example.chat.ui.memory.MemoryViewerActivity::class.java
+        ).apply {
+            putExtra(com.example.chat.ui.memory.MemoryViewerActivity.EXTRA_ROLE_ID, roleId)
+            putExtra(com.example.chat.ui.memory.MemoryViewerActivity.EXTRA_ROLE_NAME, roleName)
+        }
+        startActivity(intent)
+    }
+
+    /**
+     * 刷新「长期记忆」副标题，展示当前段落数和最后更新时间
+     */
+    private fun refreshMemoryDesc() {
+        lifecycleScope.launch {
+            val file = agentMemoryRepository.load(roleId)
+            val desc = if (file.sections.isEmpty()) {
+                "暂无记忆，agent 在对话中会自动记录"
+            } else {
+                val time = if (file.lastUpdated > 0) {
+                    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                    sdf.format(java.util.Date(file.lastUpdated))
+                } else {
+                    "未知"
+                }
+                "共 ${file.sections.size} 个段落 · 更新于 $time"
+            }
+            binding.textMemoryDesc.text = desc
+        }
     }
 
     // ==================== 聊天文件 ====================

@@ -313,7 +313,8 @@ class TokenUsageActivity : AppCompatActivity() {
             "orchestrator" to "编排器（总计）",
             "subagent" to "子Agent",
             "summarizer" to "摘要器",
-            "compressor" to "压缩器"
+            "compressor" to "压缩器",
+            "memory_agent" to "记忆抽取 Agent"
         )
 
         categories.forEachIndexed { index, summary ->
