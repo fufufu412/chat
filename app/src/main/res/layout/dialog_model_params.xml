@@ -142,17 +142,14 @@
                 <!-- 可点击编辑的 Badge：显示态 TextView + 编辑态 EditText -->
                 <FrameLayout
                     android:id="@+id/orchTokenBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="44dp"
-                    android:background="@drawable/param_value_badge"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="3dp">
+                    android:layout_width="56dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/param_value_badge">
 
                     <TextView
                         android:id="@+id/textOrchestratorMaxTokensValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:layout_gravity="center"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
@@ -162,11 +159,9 @@
 
                     <EditText
                         android:id="@+id/editOrchestratorMaxTokens"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:layout_gravity="center"
-                        android:minWidth="36dp"
-                        android:maxWidth="64dp"
                         android:background="@android:color/transparent"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
@@ -176,6 +171,7 @@
                         android:textSize="12sp"
                         android:visibility="gone"
                         android:padding="0dp"
+                        android:includeFontPadding="false"
                         android:singleLine="true" />
                 </FrameLayout>
             </LinearLayout>
@@ -279,17 +275,14 @@
                 <!-- 可点击编辑的 Badge -->
                 <FrameLayout
                     android:id="@+id/subTokenBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="44dp"
-                    android:background="@drawable/param_value_badge"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="3dp">
+                    android:layout_width="56dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/param_value_badge">
 
                     <TextView
                         android:id="@+id/textSubAgentMaxTokensValue"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:layout_gravity="center"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
@@ -299,11 +292,9 @@
 
                     <EditText
                         android:id="@+id/editSubAgentMaxTokens"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:layout_gravity="center"
-                        android:minWidth="36dp"
-                        android:maxWidth="64dp"
                         android:background="@android:color/transparent"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
@@ -313,6 +304,7 @@
                         android:textSize="12sp"
                         android:visibility="gone"
                         android:padding="0dp"
+                        android:includeFontPadding="false"
                         android:singleLine="true" />
                 </FrameLayout>
             </LinearLayout>
