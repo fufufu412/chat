@@ -3,9 +3,8 @@ package com.example.chat.ui.moments
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import com.example.chat.R
 import com.example.chat.databinding.ItemMomentsImageBinding
+import com.example.chat.ui.common.loadWithSkeleton
 
 /**
  * 朋友圈图片适配器
@@ -32,11 +31,7 @@ class MomentsImageAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(imageUrl: String) {
-            binding.imageContent.load(imageUrl) {
-                crossfade(true)
-                placeholder(R.drawable.icon)
-                error(R.drawable.icon)
-            }
+            binding.imageContent.loadWithSkeleton(imageUrl)
         }
     }
 }

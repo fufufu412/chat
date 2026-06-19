@@ -10,8 +10,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ActivityPublishMomentsBinding
 import com.example.chat.infra.config.ConfigManager
@@ -21,6 +19,7 @@ import com.example.chat.infra.storage.MomentsPostDao
 import com.example.chat.infra.storage.MomentsPostEntity
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.common.ToastTop
+import com.example.chat.ui.common.loadWithSkeleton
 import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -291,12 +290,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         // 加载用户头像
         val userAvatar = preferencesStorage.userAvatarPath
         if (!userAvatar.isNullOrEmpty()) {
-            binding.imageAvatar.load(File(userAvatar)) {
-                crossfade(true)
-                placeholder(R.drawable.icon)
-                error(R.drawable.icon)
-                transformations(CircleCropTransformation())
-            }
+            binding.imageAvatar.loadWithSkeleton(File(userAvatar), circular = true)
         }
 
         // 加载用户昵称

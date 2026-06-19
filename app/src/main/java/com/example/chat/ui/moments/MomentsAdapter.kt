@@ -9,6 +9,7 @@ import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.FragmentMomentsPostBinding
+import com.example.chat.ui.common.loadWithSkeleton
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,13 +75,9 @@ class MomentsAdapter(
             imageBackground.setImageDrawable(null)
             if (!header.backgroundImage.isNullOrEmpty()) {
                 if (header.backgroundImage.startsWith("http")) {
-                    imageBackground.load(header.backgroundImage) {
-                        crossfade(true)
-                    }
+                    imageBackground.loadWithSkeleton(header.backgroundImage)
                 } else {
-                    imageBackground.load(File(header.backgroundImage)) {
-                        crossfade(true)
-                    }
+                    imageBackground.loadWithSkeleton(File(header.backgroundImage))
                 }
             }
 
@@ -91,12 +88,7 @@ class MomentsAdapter(
 
             // 头像
             if (!header.avatar.isNullOrEmpty()) {
-                imageAvatar.load(java.io.File(header.avatar)) {
-                    crossfade(true)
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.icon)
-                    error(R.drawable.icon)
-                }
+                imageAvatar.loadWithSkeleton(java.io.File(header.avatar), circular = true)
             } else {
                 imageAvatar.setImageResource(R.drawable.icon)
             }
@@ -112,12 +104,7 @@ class MomentsAdapter(
         fun bind(post: MomentsItem.Post) {
             // 用户头像
             if (!post.userAvatar.isNullOrEmpty()) {
-                binding.imageAvatar.load(java.io.File(post.userAvatar)) {
-                    crossfade(true)
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.icon)
-                    error(R.drawable.icon)
-                }
+                binding.imageAvatar.loadWithSkeleton(java.io.File(post.userAvatar), circular = true)
             } else {
                 binding.imageAvatar.setImageResource(R.drawable.icon)
             }
@@ -145,9 +132,7 @@ class MomentsAdapter(
             if (!post.video.isNullOrEmpty()) {
                 binding.videoContainer.visibility = View.VISIBLE
                 if (!post.videoThumbnail.isNullOrEmpty()) {
-                    binding.imageVideoThumbnail.load(post.videoThumbnail) {
-                        crossfade(true)
-                    }
+                    binding.imageVideoThumbnail.loadWithSkeleton(post.videoThumbnail)
                 }
             } else {
                 binding.videoContainer.visibility = View.GONE
