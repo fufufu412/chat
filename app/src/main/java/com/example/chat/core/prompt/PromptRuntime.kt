@@ -267,6 +267,30 @@ class PromptRuntime @Inject constructor(
     }
 
     /**
+     * 仅重试 Nacos 通道（用于 ConfigManager 初始化完成后兜底走 Nacos）
+     *
+     * 配合 AppInitializer 流程：
+     * 1. initialize() 阶段 NacosConfig 未注入，走 assets
+     * 2. ConfigManager.initialize() 完成后调本方法，重新走 Nacos
+     * 3. 命中则覆盖现有 templates，未命中则保持 assets 内容不变
+     */
+    suspend fun retryLoadFromNacos(): Result<Unit> {
+        return try {
+            val hit = templateLoader.retryLoadFromNacosOnly()
+            if (hit) {
+                warmupStaticCache()
+                Log.i(TAG, "Prompt Runtime Nacos 重试完成: ${templateLoader.getStats()}")
+            } else {
+                Log.i(TAG, "Prompt Runtime Nacos 重试未命中，保持 assets 内容")
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.w(TAG, "Prompt Runtime Nacos 重试异常: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
      * 获取模板统计信息
      */
     fun getStats(): TemplateStats {

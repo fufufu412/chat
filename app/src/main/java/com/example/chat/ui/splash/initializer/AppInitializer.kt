@@ -183,6 +183,9 @@ class AppInitializer @Inject constructor(
                     // （ChatApplication.onCreate 阶段 RemoteTextLoader 还未注入 Nacos 配置，
                     //  现在 Nacos 连接信息就绪，可以拿到最新模型元数据）
                     ModelContextWindowMap.retryLoad()
+                    // 同样 retry PromptRuntime：任务6 跑 tryLoadFromNacos 时 NacosConfig
+                    // 也未注入，会回退 assets；现在 NacosConfig 就绪，重试可拿到最新 prompts
+                    promptRuntime.retryLoadFromNacos()
                 } catch (e: Exception) {
                     Log.e(TAG, "配置初始化异常: ${e.message}")
                     errors.add("配置初始化失败")

@@ -215,6 +215,26 @@ class PromptTemplateLoader @Inject constructor(
     }
 
     /**
+     * 仅重试 Nacos 通道（不重置现有 templates）
+     *
+     * 用于修复"initialize 早于 ConfigManager 完成"导致的时序问题：
+     * - 第一次 initialize 时 NacosConfig 尚未注入，prompts 走 assets
+     * - ConfigManager 完成后调本方法，重新走 Nacos，覆盖现有 templates
+     *
+     * 设计：不 clear 现有 templates，Nacos 命中的相同 id 会通过 cacheTemplate 直接覆盖
+     *       categoryIndex 不会膨胀（见 cacheTemplate 内 isNew 判断）
+     *
+     * @return true 表示 Nacos 至少有一个 category 命中
+     */
+    suspend fun retryLoadFromNacosOnly(): Boolean {
+        val hit = tryLoadFromNacos()
+        if (hit) {
+            Log.i(TAG, "Nacos 重新加载完成：当前 ${templateCache.size} 个模板")
+        }
+        return hit
+    }
+
+    /**
      * 加载单个模板文件
      * @param filePath 完整相对路径，如 "prompts/chat/chat_system_template.json"
      */
@@ -296,11 +316,16 @@ class PromptTemplateLoader @Inject constructor(
             Log.w(TAG, "Template ${template.id} is deprecated: ${template.metadata.deprecatedMessage}")
         }
 
-        // 缓存模板
+        // 区分新增 vs 更新：只有新增时才追加到 categoryIndex，避免 retry 路径下分类索引膨胀
+        val isNew = !templateCache.containsKey(template.id)
+
+        // 缓存模板（远端 version 优先于现有，相同 id 直接覆盖）
         templateCache[template.id] = template
 
-        // 更新分类索引
-        categoryIndex.getOrPut(template.category) { mutableListOf() }.add(template.id)
+        // 更新分类索引（仅新增时追加）
+        if (isNew) {
+            categoryIndex.getOrPut(template.category) { mutableListOf() }.add(template.id)
+        }
     }
 
     /**
