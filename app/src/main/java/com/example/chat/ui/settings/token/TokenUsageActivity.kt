@@ -407,11 +407,12 @@ class TokenUsageActivity : AppCompatActivity() {
             "输入:${numberFormat.format(promptTokens)} 输出:${numberFormat.format(completionTokens)}"
 
         val progressBar = row.findViewById<ProgressBar>(R.id.progressCategory)
-        progressBar.max = 100
+        // max 放大到 1000，动画目标同步 ×10，使小百分比也能平滑过渡，避免整数量化卡顿
+        progressBar.max = 1000
         progressBar.progress = 0
 
         // 动画：所有进度条同步从0增长到目标值，同时结束
-        ObjectAnimator.ofInt(progressBar, "progress", 0, percentage).apply {
+        ObjectAnimator.ofInt(progressBar, "progress", 0, percentage * 10).apply {
             duration = 600L
             start()
         }
