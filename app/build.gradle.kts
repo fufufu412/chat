@@ -178,7 +178,14 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     // 文件解析
-    implementation(libs.pdfbox.android)
+    // 注意：pdfbox-android 自带 Bouncy Castle 1.72（jdk15to18），与 minio 引入的 1.78（jdk18on）
+    // 存在类冲突（如 org.bouncycastle.asn1.ASN1Integer）。这里排除旧版 BC，
+    // 统一使用 minio 传递的 BC 1.78。Bouncy Castle API 跨版本兼容，不影响 pdfbox-android 内部使用。
+    implementation(libs.pdfbox.android) {
+        exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+        exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
+        exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
+    }
     implementation(libs.poi.ooxml)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
