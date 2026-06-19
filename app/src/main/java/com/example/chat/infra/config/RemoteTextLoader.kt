@@ -68,6 +68,18 @@ class RemoteTextLoader @Inject constructor(
         dataId: String,
         assetPath: String? = null,
     ): String = withContext(Dispatchers.IO) {
+        loadTextWithSource(dataId, assetPath).text
+    }
+
+    /**
+     * 加载远程文本并标注数据来源
+     *
+     * 与 [loadText] 行为一致，但返回结果包含来源信息（用于日志/诊断）。
+     */
+    suspend fun loadTextWithSource(
+        dataId: String,
+        assetPath: String? = null,
+    ): TextLoadResult = withContext(Dispatchers.IO) {
         // 1. 尝试 Nacos
         val nacos = nacosConfig
         if (nacos != null) {
@@ -79,39 +91,39 @@ class RemoteTextLoader @Inject constructor(
             )) {
                 is FetchResult.Success -> {
                     writeCache(dataId, result.text)
-                    Log.i(TAG, "Nacos 命中: $dataId (${result.text.length} chars)")
-                    return@withContext result.text
+                    Log.i(TAG, "[Nacos] 命中: $dataId (${result.text.length} chars)")
+                    return@withContext TextLoadResult(result.text, LoadSource.NACOS)
                 }
                 is FetchResult.Empty -> {
-                    Log.w(TAG, "Nacos 远端空内容: $dataId，回退 assets")
+                    Log.w(TAG, "[Nacos] 远端空内容: $dataId，回退 assets")
                 }
                 is FetchResult.NotFound -> {
-                    Log.w(TAG, "Nacos 远端无配置: $dataId，回退 assets")
+                    Log.w(TAG, "[Nacos] 远端无配置: $dataId，回退 assets")
                 }
                 is FetchResult.Error -> {
-                    Log.w(TAG, "Nacos 拉取失败: $dataId (${result.reason})，回退 assets")
+                    Log.w(TAG, "[Nacos] 拉取失败: $dataId (${result.reason})，回退 assets")
                 }
             }
         } else {
-            Log.w(TAG, "Nacos 配置未注入，回退 assets: $dataId")
+            Log.w(TAG, "[Nacos] 配置未注入，回退 assets: $dataId")
         }
 
         // 2. 尝试 assets 兜底
         if (assetPath != null) {
             readAsset(assetPath)?.let {
-                Log.i(TAG, "assets 兜底命中: $assetPath")
-                return@withContext it
+                Log.i(TAG, "[assets] 兜底命中: $assetPath")
+                return@withContext TextLoadResult(it, LoadSource.ASSETS)
             }
         }
 
         // 3. 最后尝试本地缓存（理论上 Nacos 成功时已写缓存，这里兜底"两端都不通"）
         readCache(dataId)?.let {
-            Log.w(TAG, "本地缓存兜底命中: $dataId")
-            return@withContext it
+            Log.w(TAG, "[cache] 兜底命中: $dataId")
+            return@withContext TextLoadResult(it, LoadSource.CACHE)
         }
 
         Log.w(TAG, "三级兜底全部失败，返回空串: $dataId")
-        ""
+        TextLoadResult("", LoadSource.NONE)
     }
 
     /**
@@ -185,4 +197,26 @@ class RemoteTextLoader @Inject constructor(
     private fun readAsset(path: String): String? = runCatching {
         context.assets.open(path).bufferedReader().use { it.readText() }
     }.getOrNull()
+}
+
+/**
+ * 远程文本加载结果
+ */
+data class TextLoadResult(
+    val text: String,
+    val source: LoadSource,
+)
+
+/**
+ * 数据来源（用于日志/诊断）
+ */
+enum class LoadSource {
+    /** 来自 Nacos 远端 */
+    NACOS,
+    /** 来自 APK assets 兜底 */
+    ASSETS,
+    /** 来自本地缓存（上次 Nacos 拉取的快照） */
+    CACHE,
+    /** 三级兜底全部失败 */
+    NONE,
 }
