@@ -5,6 +5,7 @@ import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import coil.load
+import coil.transform.Transformation
 import com.example.chat.R
 
 /**
@@ -22,6 +23,8 @@ import com.example.chat.R
  * ```
  * imageView.loadWithSkeleton(url)
  * imageAvatar.loadWithSkeleton(file, circular = true)
+ * // 背景图场景：传 BlurTransformation 渲染模糊版
+ * imageBackgroundBlur.loadWithSkeleton(file, transformation = BlurTransformation(context, 20, 4))
  * ```
  *
  * <p>实现要点：
@@ -35,7 +38,8 @@ import com.example.chat.R
 fun ImageView.loadWithSkeleton(
     data: Any?,
     circular: Boolean = false,
-    @DrawableRes errorDrawable: Int = R.drawable.icon
+    @DrawableRes errorDrawable: Int = R.drawable.icon,
+    transformation: Transformation? = null
 ) {
     // 1. 清理上一次残留（RecyclerView item 复用场景）
     clearAnimation()
@@ -59,6 +63,9 @@ fun ImageView.loadWithSkeleton(
     // 4. 真正加载图片
     load(data) {
         crossfade(true)
+        if (transformation != null) {
+            transformations(transformation)
+        }
         placeholder(
             if (circular) {
                 GradientDrawable().apply {

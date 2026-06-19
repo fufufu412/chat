@@ -9,6 +9,7 @@ import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.FragmentMomentsPostBinding
+import com.example.chat.ui.common.BoxBlurTransformation
 import com.example.chat.ui.common.loadWithSkeleton
 import java.io.File
 import java.text.SimpleDateFormat
@@ -65,20 +66,37 @@ class MomentsAdapter(
     inner class HeaderViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val imageBackground: android.widget.ImageView =
             itemView.findViewById(R.id.imageBackground)
+        private val imageBackgroundBlur: android.widget.ImageView =
+            itemView.findViewById(R.id.imageBackgroundBlur)
         private val imageAvatar: android.widget.ImageView =
             itemView.findViewById(R.id.imageAvatar)
         private val textNickname: android.widget.TextView =
             itemView.findViewById(R.id.textNickname)
 
         fun bind(header: MomentsItem.Header) {
-            // 背景图 - 如果没有设置背景图，则不显示图片
+            // 背景图：双层叠放避免裁剪
+            //   - 底层 imageBackgroundBlur：同图 BlurTransformation(20, 4) + centerCrop
+            //   - 顶层 imageBackground：原图 + centerCrop
             imageBackground.setImageDrawable(null)
+            imageBackgroundBlur.setImageDrawable(null)
             if (!header.backgroundImage.isNullOrEmpty()) {
-                if (header.backgroundImage.startsWith("http")) {
-                    imageBackground.loadWithSkeleton(header.backgroundImage)
+                val data: Any = if (header.backgroundImage.startsWith("http")) {
+                    header.backgroundImage
                 } else {
-                    imageBackground.loadWithSkeleton(File(header.backgroundImage))
+                    File(header.backgroundImage)
                 }
+                // 底层模糊版：sampling=4 降采样以减少 CPU 开销
+                val blurTransformation = BoxBlurTransformation(
+                    context = itemView.context,
+                    radius = 20,
+                    sampling = 4
+                )
+                imageBackgroundBlur.loadWithSkeleton(
+                    data,
+                    transformation = blurTransformation
+                )
+                // 顶层原图
+                imageBackground.loadWithSkeleton(data)
             }
 
             // 背景图点击事件
