@@ -118,9 +118,16 @@ class ConfigManager @Inject constructor(
             val nacosConfig = config.nacos
 
             // 创建 Nacos 配置服务
+            // 注意：Nacos 的「public」默认命名空间在 SDK 层面要传空字符串，
+            // 直接传 "public" 会被当作真实命名空间 ID 查询，返回空结果
+            val namespaceForSdk = if (nacosConfig.namespace.equals("public", ignoreCase = true)) {
+                ""
+            } else {
+                nacosConfig.namespace
+            }
             val properties = java.util.Properties().apply {
                 setProperty("serverAddr", nacosConfig.serverAddr)
-                setProperty("namespace", nacosConfig.namespace)
+                setProperty("namespace", namespaceForSdk)
             }
             nacosConfigService = com.alibaba.nacos.client.config.NacosConfigService(properties)
 
