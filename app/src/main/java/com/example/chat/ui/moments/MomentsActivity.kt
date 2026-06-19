@@ -86,12 +86,9 @@ class MomentsActivity : AppCompatActivity() {
         binding = ActivityMomentsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // 初始化配置管理器
-        lifecycleScope.launch {
-            configManager.initialize()
-            // 配置就绪后加载朋友圈
-            observeMoments()
-        }
+        // ConfigManager 已在 SplashActivity / AppInitializer 启动期 fire-and-forget 初始化
+        // 这里直接订阅朋友圈数据即可
+        observeMoments()
     }
 
     /**

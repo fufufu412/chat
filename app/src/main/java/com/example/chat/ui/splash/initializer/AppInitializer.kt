@@ -10,6 +10,7 @@ import android.app.Activity
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
+import com.example.chat.infra.config.ConfigManager
 import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
@@ -33,6 +34,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class AppInitializer @Inject constructor(
+    private val configManager: ConfigManager,
     private val contactCache: ContactCache,
     private val initStateHub: InitStateHub,
     private val locationInitializer: LocationInitializer,
@@ -168,6 +170,19 @@ class AppInitializer @Inject constructor(
                     errors.add("Prompt Runtime 初始化异常")
                 }
             })
+
+            // 任务7：拉取 Nacos 远程配置（fire-and-forget，不阻塞导航）
+            // - 同步阶段：assets + 本地缓存 yaml，毫秒级，启动期就能命中
+            // - 异步阶段：Nacos 远端拉取 + 监听变更，超时 5s；不通时已有缓存兜底
+            // 选择 fire-and-forget 而非 awaitAll，避免 Nacos gRPC 不通时把 Splash 卡 5 秒
+            async(Dispatchers.IO) {
+                try {
+                    configManager.initialize()
+                } catch (e: Exception) {
+                    Log.e(TAG, "配置初始化异常: ${e.message}")
+                    errors.add("配置初始化失败")
+                }
+            }
 
             // 等待核心任务完成（不含定位），设置超时保护
             kotlinx.coroutines.withTimeoutOrNull(MAX_WAIT_TIME_MS) {

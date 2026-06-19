@@ -12,7 +12,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import com.example.chat.R
 import com.example.chat.databinding.ActivityPublishMomentsBinding
-import com.example.chat.infra.config.ConfigManager
 import com.example.chat.infra.location.LocationManager
 import com.example.chat.infra.minio.MinioService
 import com.example.chat.infra.storage.MomentsPostDao
@@ -43,9 +42,6 @@ class PublishMomentsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var momentsPostDao: MomentsPostDao
-
-    @Inject
-    lateinit var configManager: ConfigManager
 
     @Inject
     lateinit var gson: Gson
@@ -118,10 +114,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         setupUI()
         loadUserInfo()
 
-        // 确保 ConfigManager 已初始化（加载 Nacos/本地配置）
-        lifecycleScope.launch {
-            configManager.initialize()
-        }
+        // ConfigManager 已在 SplashActivity / AppInitializer 启动期 fire-and-forget 初始化，无需在此重复触发
     }
 
     private fun setupUI() {
