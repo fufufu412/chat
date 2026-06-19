@@ -35,6 +35,26 @@ interface MessageContextBuilder {
     ): Message
 
     /**
+     * 创建表情包用户 UI 消息
+     */
+    fun createEmojiUserUiMessage(
+        stickerName: String,
+        stickerDescription: String,
+        emotionTags: List<String>,
+        imageUri: String
+    ): ChatUiMessage
+
+    /**
+     * 创建表情包用户消息（用于记忆存储）
+     */
+    fun createEmojiUserMessage(
+        stickerName: String,
+        stickerDescription: String,
+        emotionTags: List<String>,
+        sessionId: String
+    ): Message
+
+    /**
      * 处理图片 URI，转换为 Base64
      */
     suspend fun processImageToBase64(imageUri: String): Result<String>

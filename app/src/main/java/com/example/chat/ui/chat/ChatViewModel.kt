@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
+import com.example.chat.core.emotion.sticker.StickerEmotionMapping
 import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
@@ -287,6 +288,7 @@ class ChatViewModel @Inject constructor(
             is ChatUiEvent.SendMessageWithFiles -> sendMessageWithFiles(event.text, event.files, event.imageUris)
             is ChatUiEvent.SendVoice -> sendVoiceMessage(event.audioData)
             is ChatUiEvent.SendImage -> sendImageMessage(event.imageUri)
+            is ChatUiEvent.SendEmoji -> sendEmojiMessage(event.stickerName, event.stickerDescription, event.emotionTags, event.imageUri)
             ChatUiEvent.StartRecording -> startRecording()
             ChatUiEvent.StopRecording -> stopRecording()
             ChatUiEvent.CancelRecording -> cancelRecording()
@@ -966,6 +968,215 @@ class ChatViewModel @Inject constructor(
 
     private fun sendImageMessage(imageUri: String) {
         sendMessage("", listOf(imageUri))
+    }
+
+    /**
+     * 发送表情包消息
+     * 表情包走独立通道：不作为图片传递（避免触发 analyzeImage），而是将语义信息嵌入文本
+     */
+    private fun sendEmojiMessage(
+        stickerName: String,
+        stickerDescription: String,
+        emotionTags: List<String>,
+        imageUri: String
+    ) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) {
+            Log.w(TAG, "Session not initialized")
+            return
+        }
+
+        // 构建 UI 消息：type=EMOJI，用于气泡显示
+        val emojiMessage = ChatUiMessage(
+            id = java.util.UUID.randomUUID().toString(),
+            sender = Sender.USER,
+            type = "EMOJI",
+            content = stickerName,
+            timestamp = System.currentTimeMillis(),
+            imageUrl = "file:///android_asset/emoji/${StickerEmotionMapping.getFileName(stickerName) ?: imageUri.substringAfterLast("/")}",
+            localImageUri = imageUri,
+            imageUris = listOf(imageUri),  // 用于 UserMessageViewHolder 显示图片
+            hideTextInBubble = true
+        )
+
+        // 更新 UI
+        _uiState.update {
+            it.copy(
+                messages = it.messages + emojiMessage,
+                isLoading = true,
+                isTyping = true,
+                typingMessage = "思考中...",
+                inputText = "",
+                currentToolCalls = emptyList(),
+                isWaitingForToolResults = false
+            )
+        }
+
+        // 组装表情包语义信息文本，发送给底层
+        val emotionTagsStr = emotionTags.joinToString("、")
+        val emojiText = buildString {
+            appendLine("[用户发送了表情包: $stickerName]")
+            appendLine("描述：$stickerDescription")
+            appendLine("情绪标签：$emotionTagsStr")
+            appendLine("这是用户在用表情包表达情绪，不需要分析图片内容，请根据表情包的语义理解用户的心情并作出回应。")
+        }
+
+        val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
+            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Emoji message - Tool started: $toolName")
+                val toolCallInfo = ToolCallInfo(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = toolName,
+                    arguments = arguments,
+                    isLoading = true
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        currentToolCalls = state.currentToolCalls + toolCallInfo,
+                        isWaitingForToolResults = true
+                    )
+                }
+                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false, sessionId = sessionId, isResult = false)
+                serverId?.let { sid ->
+                    try {
+                        val argsMap = ARGS_GSON.fromJson(arguments, Map::class.java) as Map<String, Any?>
+                        mcpAppsRenderer?.notifyToolInput(sid, argsMap)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to parse tool arguments for notification: ${e.message}")
+                    }
+                }
+            }
+
+            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                _uiState.update { state ->
+                    val updatedCalls = state.currentToolCalls.map { call ->
+                        if (call.name == toolName && call.isLoading) {
+                            call.copy(isLoading = false, result = result, error = if (isError) result else null, resultTimestamp = System.currentTimeMillis())
+                        } else call
+                    }
+                    state.copy(currentToolCalls = updatedCalls, isWaitingForToolResults = updatedCalls.any { it.isLoading })
+                }
+                floatingLiveIslandManager.setStateMulti(toolName, result, isError, sessionId = sessionId, isResult = true)
+                serverId?.let { sid -> invokeResult?.let { ir -> mcpAppsRenderer?.notifyToolResult(sid, ir) } }
+            }
+
+            override fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {
+                val mcpAppMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = Sender.BOT, type = "MCP_APP", content = serverName ?: "",
+                    timestamp = System.currentTimeMillis(), mcpAppUri = mcpAppUri,
+                    mcpAppServerId = serverId, mcpAppToolName = serverName,
+                    mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+                )
+                viewModelScope.launch {
+                    orchestrator.saveMessage(mcpAppMessage, sessionId)
+                    _uiState.update { state ->
+                        if (mcpAppMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + mcpAppMessage)
+                    }
+                }
+            }
+
+            override fun onImageGenerated(imagePath: String) {
+                val imageMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = Sender.BOT, type = "IMAGE", content = "图片",
+                    timestamp = System.currentTimeMillis(), imageUrl = imagePath, intent = "IMAGE"
+                )
+                viewModelScope.launch {
+                    orchestrator.saveMessage(imageMessage, sessionId)
+                    _uiState.update { state ->
+                        if (imageMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + imageMessage)
+                    }
+                }
+            }
+
+            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
+                val fileMessage = ChatUiMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    sender = Sender.BOT, type = "FILE", content = fileName,
+                    timestamp = System.currentTimeMillis(), filePath = filePath,
+                    fileName = fileName, fileType = fileType, fileSize = fileSize
+                )
+                viewModelScope.launch {
+                    orchestrator.saveMessage(fileMessage, sessionId)
+                    _uiState.update { state ->
+                        if (fileMessage.id in state.messages.map { it.id }.toSet()) state
+                        else state.copy(messages = state.messages + fileMessage)
+                    }
+                }
+            }
+
+            override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
+                if (!isResult) floatingLiveIslandManager.updateSubAgentTool(sessionId, agentId, toolName)
+            }
+
+            override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
+                floatingLiveIslandManager.completeSubAgent(sessionId, agentId, success, summary)
+            }
+        }
+
+        val role = _uiState.value.currentRole
+        val roleName = role?.name ?: "AI助手"
+        val roleId = role?.id ?: ""
+
+        // 表情包不走图片通道：imageUris 为空，语义信息嵌入 text
+        AgentStopSignal.isAgentRunning = true
+        currentGenerationJob = backgroundTaskExecutor.processMessageInBackground(
+            chatOrchestrator = orchestrator,
+            text = emojiText,
+            imageUris = emptyList(),  // 表情包不作为图片传递
+            attachedFiles = emptyList(),
+            quotedMessage = null,
+            sessionId = sessionId,
+            toolCallback = toolCallback,
+            onSuccess = { response ->
+                response.metadata?.let { meta ->
+                    if (meta.contextPromptTokens > 0) {
+                        _uiState.update { it.copy(orchestratorTokensUsed = meta.contextPromptTokens) }
+                        preferencesStorage.orchestratorTokensUsed = meta.contextPromptTokens
+                    }
+                }
+                backgroundTaskExecutor.processBotResponseInBackground(
+                    chatOrchestrator = orchestrator,
+                    botEmotionManager = botEmotionManager,
+                    preferencesStorage = preferencesStorage,
+                    secureStorage = secureStorage,
+                    response = response,
+                    sessionId = sessionId,
+                    roleName = roleName,
+                    roleId = roleId,
+                    isInForegroundSupplier = { _uiState.value.isInForeground },
+                    onMessagesReady = { messages, botMessageId ->
+                        handleMessagesReady(messages, response, sessionId, botMessageId)
+                    },
+                    onComplete = {
+                        AgentStopSignal.isAgentRunning = false
+                        currentGenerationJob = null
+                        floatingLiveIslandManager.hideAll()
+                        _uiState.update { it.copy(isLoading = false, isTyping = false, isGeneratingImage = false, currentToolCalls = emptyList()) }
+                    },
+                    onFailure = { error ->
+                        AgentStopSignal.isAgentRunning = false
+                        currentGenerationJob = null
+                        floatingLiveIslandManager.hideAll()
+                        val agentError: Any = if (error is AgentError || error is MediaError) error else errorClassifier.classify(error, ErrorContext.Generic)
+                        _uiState.update { it.copy(isLoading = false, isTyping = false, isGeneratingImage = false, uiError = errorPresenter.present(agentError, messageId = sessionId)) }
+                    }
+                )
+            },
+            onFailure = { error ->
+                AgentStopSignal.isAgentRunning = false
+                currentGenerationJob = null
+                floatingLiveIslandManager.hideAll()
+                val agentError: Any = if (error is AgentError || error is MediaError) error else errorClassifier.classify(error, ErrorContext.Generic)
+                _uiState.update { it.copy(isLoading = false, isTyping = false, isGeneratingImage = false, uiError = errorPresenter.present(agentError, messageId = sessionId)) }
+            }
+        )
+
+        // 保存用户表情包消息
+        backgroundTaskExecutor.saveMessageInBackground(orchestrator, emojiMessage, sessionId)
     }
 
     // ==================== 会话操作 ====================

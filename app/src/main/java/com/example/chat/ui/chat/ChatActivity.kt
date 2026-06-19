@@ -875,8 +875,13 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         lifecycleScope.launch {
             val cacheUri = EmojiStickerLoader.copyToCache(this@ChatActivity, sticker)
             if (cacheUri != null) {
-                // 发送表情包：text 是 sticker.name（发送给大模型），hideTextInBubble=true（气泡中不显示文字）
-                viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, listOf(cacheUri.toString()), hideTextInBubble = true))
+                // 发送表情包：走独立通道，携带完整语义信息（name、description、emotionTags）
+                viewModel.onEvent(ChatUiEvent.SendEmoji(
+                    stickerName = sticker.name,
+                    stickerDescription = sticker.description,
+                    emotionTags = sticker.emotionTags,
+                    imageUri = cacheUri.toString()
+                ))
                 attachmentPanelController.hideEmojiPicker()
             } else {
                 ToastTop.show(binding.root, "表情包发送失败")

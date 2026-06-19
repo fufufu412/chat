@@ -140,11 +140,27 @@ class AgentChatCoordinator @Inject constructor(
                 Log.d(TAG, "User attached file paths added to metadata, count: ${attachedFiles.size}")
             }
 
+            // 检测表情包消息：text 以 "[用户发送了表情包:" 开头，注入 metadata 供历史渲染
+            var messageType = if (imageUris.isNotEmpty()) MessageType.IMAGE else MessageType.TEXT
+            if (text.startsWith("[用户发送了表情包:")) {
+                messageType = MessageType.EMOJI
+                // 解析表情包信息（格式：[用户发送了表情包: xxx]\n描述：xxx\n情绪标签：xxx）
+                val nameMatch = Regex("\\[用户发送了表情包: (.+?)]").find(text)
+                val descMatch = Regex("描述：(.+)").find(text)
+                val tagsMatch = Regex("情绪标签：(.+)").find(text)
+                nameMatch?.groupValues?.get(1)?.let { userMessageMetadata["emojiStickerName"] = it }
+                descMatch?.groupValues?.get(1)?.let { userMessageMetadata["emojiStickerDescription"] = it }
+                tagsMatch?.groupValues?.get(1)?.let {
+                    userMessageMetadata["emojiEmotionTags"] = it.split("、")
+                }
+                Log.d(TAG, "Emoji sticker metadata injected: name=${nameMatch?.groupValues?.get(1)}")
+            }
+
             val userMessage = Message(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
                 sender = Sender.USER,
-                type = if (imageUris.isNotEmpty()) MessageType.IMAGE else MessageType.TEXT,
+                type = messageType,
                 content = messageContent,
                 timestamp = System.currentTimeMillis(),
                 metadata = userMessageMetadata.toMap()

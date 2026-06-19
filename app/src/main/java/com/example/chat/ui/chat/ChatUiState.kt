@@ -155,6 +155,12 @@ sealed class ChatUiEvent {
     ) : ChatUiEvent()
     data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
     data class SendImage(val imageUri: String) : ChatUiEvent()
+    data class SendEmoji(
+        val stickerName: String,
+        val stickerDescription: String,
+        val emotionTags: List<String>,
+        val imageUri: String
+    ) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()
     data object StopRecording : ChatUiEvent()
     data object CancelRecording : ChatUiEvent()

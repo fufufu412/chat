@@ -147,10 +147,19 @@ class OrchestratorPromptBuilder @Inject constructor(
 
                 // 渲染用户消息中的图片信息
                 if (msg.sender == Sender.USER) {
-                    @Suppress("UNCHECKED_CAST")
-                    val paths = msg.metadata["imageFilePaths"] as? List<String>
-                    if (!paths.isNullOrEmpty()) {
-                        sb.appendLine("  [用户附带了 ${paths.size} 张图片]")
+                    // 优先渲染表情包信息
+                    val emojiStickerName = msg.metadata["emojiStickerName"] as? String
+                    if (!emojiStickerName.isNullOrEmpty()) {
+                        val emojiDesc = msg.metadata["emojiStickerDescription"] as? String ?: ""
+                        @Suppress("UNCHECKED_CAST")
+                        val emojiTags = msg.metadata["emojiEmotionTags"] as? List<String> ?: emptyList()
+                        sb.appendLine("  [用户发送了表情包: $emojiStickerName - $emojiDesc 情绪标签: ${emojiTags.joinToString("、")}]")
+                    } else {
+                        @Suppress("UNCHECKED_CAST")
+                        val paths = msg.metadata["imageFilePaths"] as? List<String>
+                        if (!paths.isNullOrEmpty()) {
+                            sb.appendLine("  [用户附带了 ${paths.size} 张图片]")
+                        }
                     }
 
                     // 渲染用户消息中的附件文件信息（含路径，方便后续 readFile 读取）
@@ -302,11 +311,21 @@ class OrchestratorPromptBuilder @Inject constructor(
 
                 // 渲染用户消息中的图片信息
                 if (msg.sender == Sender.USER) {
-                    @Suppress("UNCHECKED_CAST")
-                    val paths = msg.metadata["imageFilePaths"] as? List<String>
-                    if (!paths.isNullOrEmpty()) {
+                    // 优先渲染表情包信息
+                    val emojiStickerName = msg.metadata["emojiStickerName"] as? String
+                    if (!emojiStickerName.isNullOrEmpty()) {
+                        val emojiDesc = msg.metadata["emojiStickerDescription"] as? String ?: ""
+                        @Suppress("UNCHECKED_CAST")
+                        val emojiTags = msg.metadata["emojiEmotionTags"] as? List<String> ?: emptyList()
                         appendLine()
-                        append("[用户附带了 ${paths.size} 张图片]")
+                        append("[用户发送了表情包: $emojiStickerName - $emojiDesc 情绪标签: ${emojiTags.joinToString("、")}]")
+                    } else {
+                        @Suppress("UNCHECKED_CAST")
+                        val paths = msg.metadata["imageFilePaths"] as? List<String>
+                        if (!paths.isNullOrEmpty()) {
+                            appendLine()
+                            append("[用户附带了 ${paths.size} 张图片]")
+                        }
                     }
 
                     @Suppress("UNCHECKED_CAST")

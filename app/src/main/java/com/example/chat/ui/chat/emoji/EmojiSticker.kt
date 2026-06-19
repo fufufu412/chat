@@ -13,7 +13,9 @@ import java.io.FileOutputStream
 data class EmojiSticker(
     val id: String,
     val name: String,
-    val fileName: String  // assets/emoji/ 下的文件名，如 "emoji_1.png"
+    val fileName: String,  // assets/emoji/ 下的文件名，如 "sad.gif"
+    val description: String = "",  // 表情包描述（来自 emojis.json）
+    val emotionTags: List<String> = emptyList()  // 情绪标签（来自 emojis.json）
 ) {
     /**
      * 获取 assets URI
@@ -66,7 +68,9 @@ object EmojiStickerLoader {
                 EmojiSticker(
                     id = sticker.id,
                     name = sticker.name,
-                    fileName = sticker.fileName
+                    fileName = sticker.fileName,
+                    description = sticker.description,
+                    emotionTags = sticker.emotionTags
                 )
             }
         } catch (e: Exception) {
@@ -111,5 +115,11 @@ object EmojiStickerLoader {
      * JSON 数据结构
      */
     private data class EmojiRoot(val stickers: List<EmojiStickerJson>)
-    private data class EmojiStickerJson(val id: String, val name: String, val fileName: String)
+    private data class EmojiStickerJson(
+        val id: String,
+        val name: String,
+        val fileName: String,
+        val description: String = "",
+        val emotionTags: List<String> = emptyList()
+    )
 }
