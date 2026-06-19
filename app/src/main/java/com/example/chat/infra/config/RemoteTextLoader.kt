@@ -95,31 +95,33 @@ class RemoteTextLoader @Inject constructor(
                     return@withContext TextLoadResult(result.text, LoadSource.NACOS)
                 }
                 is FetchResult.Empty -> {
-                    Log.w(TAG, "[Nacos] 远端空内容: $dataId，回退 assets")
+                    Log.w(TAG, "[Nacos] 远端空内容: $dataId，回退 cache")
                 }
                 is FetchResult.NotFound -> {
-                    Log.w(TAG, "[Nacos] 远端无配置: $dataId，回退 assets")
+                    Log.w(TAG, "[Nacos] 远端无配置: $dataId，回退 cache")
                 }
                 is FetchResult.Error -> {
-                    Log.w(TAG, "[Nacos] 拉取失败: $dataId (${result.reason})，回退 assets")
+                    Log.w(TAG, "[Nacos] 拉取失败: $dataId (${result.reason})，回退 cache")
                 }
             }
         } else {
-            Log.w(TAG, "[Nacos] 配置未注入，回退 assets: $dataId")
+            Log.w(TAG, "[Nacos] 配置未注入，回退 cache: $dataId")
         }
 
-        // 2. 尝试 assets 兜底
-        if (assetPath != null) {
-            readAsset(assetPath)?.let {
-                Log.i(TAG, "[assets] 兜底命中: $assetPath")
-                return@withContext TextLoadResult(it, LoadSource.ASSETS)
-            }
-        }
-
-        // 3. 最后尝试本地缓存（理论上 Nacos 成功时已写缓存，这里兜底"两端都不通"）
+        // 2. 尝试本地 cache（"以 Nacos 为准"：上次 Nacos 成功拉的快照优先于 APK 内置）
+        // 写入条件：只有 Nacos 真正拉取成功才会写 cache（见上方 writeCache 调用）
+        // 所以 cache 内容必然比 assets 新（assets 是发版时打进去的）
         readCache(dataId)?.let {
             Log.w(TAG, "[cache] 兜底命中: $dataId")
             return@withContext TextLoadResult(it, LoadSource.CACHE)
+        }
+
+        // 3. 最后尝试 assets 兜底（仅在 cache 为空 + Nacos 失败时使用，相当于"原始出厂数据"）
+        if (assetPath != null) {
+            readAsset(assetPath)?.let {
+                Log.w(TAG, "[assets] 兜底命中: $assetPath (cache 为空)")
+                return@withContext TextLoadResult(it, LoadSource.ASSETS)
+            }
         }
 
         Log.w(TAG, "三级兜底全部失败，返回空串: $dataId")
