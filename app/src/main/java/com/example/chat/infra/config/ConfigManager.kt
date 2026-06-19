@@ -59,7 +59,7 @@ class ConfigManager @Inject constructor(
         try {
             initNacosAndFetch()
         } catch (e: Exception) {
-            Log.w(TAG, "Nacos 配置拉取失败，使用缓存/本地兜底配置: ${e.message}")
+            Log.w(TAG, "Nacos 配置拉取失败，使用缓存/本地兜底配置", e)
         }
 
         initialized = true
@@ -132,11 +132,17 @@ class ConfigManager @Inject constructor(
             nacosConfigService = com.alibaba.nacos.client.config.NacosConfigService(properties)
 
             // 从 Nacos 拉取配置
-            val remoteYaml = nacosConfigService?.getConfig(
-                nacosConfig.dataId,
-                nacosConfig.group,
-                5000L // 超时 5 秒
-            )
+            val remoteYaml = try {
+                nacosConfigService?.getConfig(
+                    nacosConfig.dataId,
+                    nacosConfig.group,
+                    5000L // 超时 5 秒
+                )
+            } catch (e: Throwable) {
+                // SDK 内部某些路径会用 printStackTrace 吞掉真实原因，这里显式记录完整堆栈
+                Log.e(TAG, "Nacos getConfig 抛出异常", e)
+                null
+            }
 
             if (!remoteYaml.isNullOrBlank()) {
                 val remoteConfig = Yaml.default.decodeFromString(AppConfig.serializer(), remoteYaml)
@@ -168,7 +174,7 @@ class ConfigManager @Inject constructor(
                 Log.w(TAG, "Nacos 配置为空，使用缓存/本地兜底配置")
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Nacos 连接失败: ${e.message}")
+            Log.e(TAG, "Nacos 连接失败", e)
             throw e
         }
     }
