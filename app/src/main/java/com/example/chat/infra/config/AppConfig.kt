@@ -32,5 +32,5 @@ data class MinioConfig(
     val endpoint: String = "http://39.106.125.131:9000",
     val accessKey: String = "minioadmin",
     val secretKey: String = "minioadmin123",
-    val bucketName: String = "moments"
+    val bucketName: String = "chat"
 )
