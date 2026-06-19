@@ -11,12 +11,9 @@ import com.example.chat.R
 import com.example.chat.databinding.ActivityMomentsBinding
 import com.example.chat.infra.config.ConfigManager
 import com.example.chat.infra.minio.MinioService
-import com.example.chat.infra.storage.MomentsPostDao
-import com.example.chat.infra.storage.MomentsPostEntity
+import com.example.chat.infra.moments.MomentsRepository
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
@@ -35,16 +32,13 @@ class MomentsActivity : AppCompatActivity() {
     lateinit var secureStorage: SecureStorage
 
     @Inject
-    lateinit var momentsPostDao: MomentsPostDao
-
-    @Inject
     lateinit var minioService: MinioService
 
     @Inject
     lateinit var configManager: ConfigManager
 
     @Inject
-    lateinit var gson: Gson
+    lateinit var momentsRepository: MomentsRepository
 
     private var pendingBackgroundImage: String? = null
 
@@ -64,7 +58,7 @@ class MomentsActivity : AppCompatActivity() {
     }
 
     private fun updateBackgroundImage(path: String) {
-        loadMoments()
+        // Header 重新由 Flow 渲染时构造，这里无需额外动作
     }
 
     private suspend fun copyBackgroundToInternalStorage(uri: Uri): String? {
@@ -105,15 +99,11 @@ class MomentsActivity : AppCompatActivity() {
      */
     private fun observeMoments() {
         lifecycleScope.launch {
-            momentsPostDao.getAllPosts().collect { posts ->
+            momentsRepository.observePosts().collect { posts ->
                 val items = buildMomentsItems(posts)
                 updateRecyclerView(items)
             }
         }
-    }
-
-    private fun loadMoments() {
-        // 由 Flow 自动驱动，这里保留空实现兼容
     }
 
     private fun updateRecyclerView(items: List<MomentsItem>) {
@@ -134,76 +124,14 @@ class MomentsActivity : AppCompatActivity() {
     }
 
     /**
-     * 从 Room 数据构建朋友圈列表项
-     * 图片 URL 通过 MinIO 签名 URL 获取
+     * 在帖子列表前拼上 Header（用户头像/昵称/朋友圈背景图）。
      */
-    private suspend fun buildMomentsItems(posts: List<MomentsPostEntity>): List<MomentsItem> {
-        val items = mutableListOf<MomentsItem>()
-
-        // 用户头部信息
-        val userNickname = preferencesStorage.userNickname ?: "我"
-        val userAvatar = preferencesStorage.userAvatarPath
-        val backgroundImage = secureStorage.momentsBackgroundImage
-
-        items.add(MomentsItem.Header(
-            backgroundImage = backgroundImage,
-            avatar = userAvatar,
-            nickname = userNickname
-        ))
-
-        // 将 Room 实体转换为 MomentsItem.Post
-        for (post in posts) {
-            // 解析图片对象名列表
-            val imageObjectList: List<String> = try {
-                gson.fromJson(post.imageObjects, object : TypeToken<List<String>>() {}.type)
-            } catch (e: Exception) {
-                emptyList()
-            }
-
-            // 获取图片签名 URL
-            val imageUrls = mutableListOf<String>()
-            for (objName in imageObjectList) {
-                try {
-                    val url = minioService.getPresignedUrl(objName)
-                    imageUrls.add(url)
-                } catch (e: Exception) {
-                    // 签名 URL 获取失败，跳过该图片
-                }
-            }
-
-            // 获取视频签名 URL
-            var videoUrl: String? = null
-            if (!post.videoObject.isNullOrEmpty()) {
-                try {
-                    videoUrl = minioService.getPresignedUrl(post.videoObject)
-                } catch (e: Exception) {
-                    // 忽略
-                }
-            }
-
-            // 解析点赞列表
-            val likesList: List<String> = try {
-                gson.fromJson(post.likes, object : TypeToken<List<String>>() {}.type)
-            } catch (e: Exception) {
-                emptyList()
-            }
-
-            items.add(MomentsItem.Post(
-                id = post.id,
-                userId = post.userId,
-                userName = post.userName,
-                userAvatar = post.userAvatar,
-                content = post.content,
-                images = imageUrls,
-                video = videoUrl,
-                videoThumbnail = null,
-                timestamp = post.timestamp,
-                liked = post.liked,
-                likes = likesList,
-                location = post.location
-            ))
-        }
-
-        return items
+    private fun buildMomentsItems(posts: List<MomentsItem.Post>): List<MomentsItem> {
+        val header = MomentsItem.Header(
+            backgroundImage = secureStorage.momentsBackgroundImage,
+            avatar = preferencesStorage.userAvatarPath,
+            nickname = preferencesStorage.userNickname ?: "我"
+        )
+        return listOf<MomentsItem>(header) + posts
     }
 }
