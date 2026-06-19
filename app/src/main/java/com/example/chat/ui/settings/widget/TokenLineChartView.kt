@@ -15,7 +15,7 @@ import java.util.Locale
  * 设计特点：
  * - 渐变填充区域（从主色到透明）
  * - 平滑曲线（贝塞尔曲线）
- * - 精致的数据点（带光晕效果）
+ * - 精致的数据点（实心圆 + 白色描边）
  * - 动态显示峰值点和标注
  * - Y轴自适应范围
  */
@@ -99,12 +99,6 @@ class TokenLineChartView @JvmOverloads constructor(
         color = primaryColor
     }
 
-    private val pointGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = primaryColor
-        alpha = 50
-    }
-
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
@@ -155,7 +149,6 @@ class TokenLineChartView @JvmOverloads constructor(
     private val paddingTopValue = 20f * density     // 顶部留白（顶部数值标签空间）
     private val paddingBottomValue = 40f * density  // 底部留白（日期标签 + 统计摘要空间）
     private val pointRadiusValue = 5f * density
-    private val glowRadius = 12f * density
 
     private fun calculateStats() {
         if (chartData.isEmpty()) {
@@ -289,9 +282,6 @@ class TokenLineChartView @JvmOverloads constructor(
         points.forEachIndexed { index, (x, y) ->
             val dataPoint = chartData[index]
             val isPeak = index == peakIndex && maxTokens > 0
-
-            // 光晕效果（所有点都有轻微光晕）
-            canvas.drawCircle(x, y, glowRadius, pointGlowPaint)
 
             // 数据点（峰值点用强调色）
             val pointColor = if (isPeak) accentColor else primaryColor
