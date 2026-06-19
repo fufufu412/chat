@@ -134,8 +134,9 @@ class SettingsHelper(
                 textOrchMaxTokensValue.visibility = android.view.View.GONE
                 editOrchMaxTokens.visibility = android.view.View.VISIBLE
                 editOrchMaxTokens.setText(textOrchMaxTokensValue.text)
-                editOrchMaxTokens.selectAll()
                 editOrchMaxTokens.requestFocus()
+                // 光标移到末尾，避免全选产生紫色高亮
+                editOrchMaxTokens.setSelection(editOrchMaxTokens.text.length)
                 // 弹出软键盘
                 val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
                 imm?.showSoftInput(editOrchMaxTokens, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
@@ -200,8 +201,9 @@ class SettingsHelper(
                 textSubMaxTokensValue.visibility = android.view.View.GONE
                 editSubMaxTokens.visibility = android.view.View.VISIBLE
                 editSubMaxTokens.setText(textSubMaxTokensValue.text)
-                editSubMaxTokens.selectAll()
                 editSubMaxTokens.requestFocus()
+                // 光标移到末尾，避免全选产生紫色高亮
+                editSubMaxTokens.setSelection(editSubMaxTokens.text.length)
                 val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
                 imm?.showSoftInput(editSubMaxTokens, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }
