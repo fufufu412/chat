@@ -317,10 +317,10 @@ class TokenUsageActivity : AppCompatActivity() {
             "memory_agent" to "记忆抽取 Agent"
         )
 
-        categories.forEachIndexed { index, summary ->
+        categories.forEach { summary ->
             val displayName = categoryNames[summary.category] ?: summary.category
             val percentage = if (categoryTotal > 0) (summary.total * 100 / categoryTotal).toInt() else 0
-            addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage, index)
+            addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage)
         }
     }
 
@@ -331,10 +331,10 @@ class TokenUsageActivity : AppCompatActivity() {
         // 百分比基于明细自身总和计算，避免跨查询不一致
         val detailsTotal = details.sumOf { it.total }
 
-        details.forEachIndexed { index, detail ->
+        details.forEach { detail ->
             val displayName = resolveSkillDisplayName(detail.category)
             val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage, index)
+            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
 
@@ -382,9 +382,9 @@ class TokenUsageActivity : AppCompatActivity() {
             "legacy" to "历史未拆分"
         )
 
-        details.forEachIndexed { index, detail ->
+        details.forEach { detail ->
             val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage, index)
+            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
 
@@ -395,8 +395,7 @@ class TokenUsageActivity : AppCompatActivity() {
         promptTokens: Long,
         completionTokens: Long,
         callCount: Int,
-        percentage: Int,
-        index: Int = 0
+        percentage: Int
     ) {
         val row = layoutInflater.inflate(R.layout.item_token_usage_row, container, false)
 
@@ -411,10 +410,9 @@ class TokenUsageActivity : AppCompatActivity() {
         progressBar.max = 100
         progressBar.progress = 0
 
-        // 动画：进度条从0增长到目标值，每项交错延迟
+        // 动画：所有进度条同步从0增长到目标值，同时结束
         ObjectAnimator.ofInt(progressBar, "progress", 0, percentage).apply {
             duration = 600L
-            startDelay = 80L * index
             start()
         }
 
