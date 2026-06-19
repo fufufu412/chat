@@ -80,6 +80,32 @@ class ConfigManager @Inject constructor(
     }
 
     /**
+     * 引导 NacosConfig：从 assets/config.yaml 读取连接信息并注入 RemoteTextLoader
+     *
+     * 目的：让 ChatApplication.onCreate 阶段就能使用 NacosConfig，
+     *       避免 ModelContextWindowMap / PromptTemplateLoader 第一次走 fallback 链
+     *       （"Nacos 未注入 → cache"产生大量冗余日志）
+     *
+     * 特点：
+     * - 仅读本地 assets（毫秒级，无网络 IO）
+     * - 不修改 [config] 字段（真正的 Nacos 拉取仍由 [initialize] 在 Splash 阶段完成）
+     * - 失败时静默（assets 不存在时使用 AppConfig 默认值，行为同 [initialize] 兜底）
+     */
+    fun bootstrapNacosConfig() {
+        try {
+            val yamlContent = context.assets.open(LOCAL_CONFIG_ASSET).bufferedReader().use { it.readText() }
+            val bootstrapConfig = Yaml.default.decodeFromString(AppConfig.serializer(), yamlContent)
+            remoteTextLoader.setNacosConfig(bootstrapConfig.nacos)
+            Log.i(TAG, "Bootstrap NacosConfig (from assets): server=${bootstrapConfig.nacos.serverAddr}, namespace=${bootstrapConfig.nacos.namespace}")
+        } catch (e: Exception) {
+            // assets 解析失败时使用代码默认值（与 initialize 的兜底行为一致）
+            val defaultConfig = AppConfig()
+            remoteTextLoader.setNacosConfig(defaultConfig.nacos)
+            Log.w(TAG, "Bootstrap NacosConfig 失败，使用默认值: ${e.message}")
+        }
+    }
+
+    /**
      * 从 assets/config.yaml 加载本地默认配置
      */
     private suspend fun loadLocalConfig() = withContext(Dispatchers.IO) {

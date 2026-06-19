@@ -47,6 +47,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     @Inject
     lateinit var remoteTextLoader: RemoteTextLoader
 
+    // 配置管理器
+    @Inject
+    lateinit var configManager: com.example.chat.infra.config.ConfigManager
+
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
 
@@ -97,10 +101,13 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         super.onCreate()
         appContext = this
 
-        // 加载模型上下文窗口配置（Nacos 优先，assets 兜底）
-        // 注意：此时 ConfigManager 还未完成 Nacos 远端拉取，Nacos 路径会失败；
-        //      RemoteTextLoader 自动回退 assets。后续 ConfigManager.initialize 完成后
-        //      若需热更新，可手动调用 ModelContextWindowMap.init() 重新加载。
+        // [早期] 引导 NacosConfig：从 assets/config.yaml 读取连接信息，注入到 RemoteTextLoader
+        // 让后续的 ModelContextWindowMap.init 第一次加载就能走 Nacos，避免 fallback 噪音日志
+        // （毫秒级，仅本地 IO，不阻塞启动）
+        configManager.bootstrapNacosConfig()
+
+        // 加载模型上下文窗口配置（Nacos 优先 → cache → assets 三级 fallback）
+        // 此时 NacosConfig 已就绪，第一次加载可直接走 Nacos
         ModelContextWindowMap.init(this, remoteTextLoader)
 
         UITreeSecurityFilter.init(this)
