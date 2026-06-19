@@ -182,6 +182,23 @@ dependencies {
     implementation(libs.poi.ooxml)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
+    // MinIO 对象存储
+    implementation(libs.minio)
+
+    // YAML 解析 (kotlinx.serialization 的 YAML 前端)
+    implementation(libs.kaml)
+
+    // Nacos 配置中心客户端
+    implementation(libs.nacos.client) {
+        // 排除与 Android 不兼容的依赖
+        exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
+        exclude(group = "com.fasterxml.jackson.core", module = "jackson-core")
+        exclude(group = "com.fasterxml.jackson.core", module = "jackson-annotations")
+    }
+
+    // SLF4J Android 桥接（Nacos 依赖 slf4j，Android 端需要桥接到 android.util.Log）
+    implementation(libs.slf4j.android)
+
     // Testing
     testImplementation(libs.junit)
     testImplementation("io.mockk:mockk:1.13.8")

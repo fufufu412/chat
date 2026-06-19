@@ -219,6 +219,12 @@ object AppModule {
     fun provideTokenUsageDao(database: ChatDatabase): TokenUsageDao =
         database.tokenUsageDao()
 
+    // 朋友圈帖子 DAO
+    @Provides
+    @Singleton
+    fun provideMomentsPostDao(database: ChatDatabase): com.example.chat.infra.storage.MomentsPostDao =
+        database.momentsPostDao()
+
     @Provides
     @Singleton
     fun provideTokenTrackingInterceptor(dao: TokenUsageDao): TokenTrackingInterceptor =
@@ -516,6 +522,20 @@ object AppModule {
     fun provideLocationManager(
         @ApplicationContext context: Context
     ): LocationManager = LocationManager(context)
+
+    // 配置管理器（Nacos + 本地 yaml）
+    @Provides
+    @Singleton
+    fun provideConfigManager(
+        @ApplicationContext context: Context
+    ): com.example.chat.infra.config.ConfigManager = com.example.chat.infra.config.ConfigManager(context)
+
+    // MinIO 对象存储服务
+    @Provides
+    @Singleton
+    fun provideMinioService(
+        configManager: com.example.chat.infra.config.ConfigManager
+    ): com.example.chat.infra.minio.MinioService = com.example.chat.infra.minio.MinioService(configManager)
 
     // ==================== 新增 Manager Providers ====================
 

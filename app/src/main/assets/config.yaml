@@ -1,0 +1,11 @@
+nacos:
+  server-addr: 39.106.125.131:8848
+  namespace: public
+  group: DEFAULT_GROUP
+  data-id: chat-app
+
+minio:
+  endpoint: http://39.106.125.131:9000
+  access-key: minioadmin
+  secret-key: minioadmin123
+  bucket-name: chat

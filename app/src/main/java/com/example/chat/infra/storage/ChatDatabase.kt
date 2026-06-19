@@ -37,9 +37,11 @@ import kotlinx.parcelize.Parcelize
         // 对话示例实体
         ConversationExampleEntity::class,
         // Token 用量统计
-        TokenUsageEntity::class
+        TokenUsageEntity::class,
+        // 朋友圈帖子
+        MomentsPostEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -68,6 +70,8 @@ abstract class ChatDatabase : RoomDatabase() {
     abstract fun conversationExampleDao(): ConversationExampleDao
     // Token 用量统计 DAO
     abstract fun tokenUsageDao(): TokenUsageDao
+    // 朋友圈帖子 DAO
+    abstract fun momentsPostDao(): MomentsPostDao
 }
 
 /**
