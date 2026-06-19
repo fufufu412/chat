@@ -178,13 +178,7 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     // 文件解析
-    // 排除 pdfbox-android 传递的旧版 Bouncy Castle（jdk15to18 系列），
-    // 避免与 Nacos 引入的 jdk18on 系列产生类路径冲突，统一使用 nacos 的 1.78 版本
-    implementation(libs.pdfbox.android) {
-        exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
-        exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
-        exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
-    }
+    implementation(libs.pdfbox.android)
     implementation(libs.poi.ooxml)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
@@ -198,17 +192,6 @@ dependencies {
 
     // YAML 解析 (kotlinx.serialization 的 YAML 前端)
     implementation(libs.kaml)
-
-    // Nacos 配置中心客户端
-    implementation(libs.nacos.client) {
-        // 排除与 Android 不兼容的依赖
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-core")
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-annotations")
-    }
-
-    // SLF4J Android 桥接（Nacos 依赖 slf4j，Android 端需要桥接到 android.util.Log）
-    implementation(libs.slf4j.android)
 
     // Testing
     testImplementation(libs.junit)

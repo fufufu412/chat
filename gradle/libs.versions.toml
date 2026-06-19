@@ -33,8 +33,6 @@ desugarJdkLibs = "2.0.4"
 webkit = "1.10.0"
 minio = "8.5.12"
 kaml = "0.56.0"
-nacos = "2.0.4"
-slf4jAndroid = "1.7.36"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -159,12 +157,6 @@ minio = { group = "io.minio", name = "minio", version.ref = "minio" }
 
 # YAML 解析 (kotlinx.serialization 的 YAML 前端)
 kaml = { group = "com.charleskorn.kaml", name = "kaml", version.ref = "kaml" }
-
-# Nacos 配置中心客户端
-nacos-client = { group = "com.alibaba.nacos", name = "nacos-client", version.ref = "nacos" }
-
-# SLF4J Android 桥接（Nacos 依赖 slf4j）
-slf4j-android = { group = "org.slf4j", name = "slf4j-android", version.ref = "slf4jAndroid" }
 
 [bundles]
 ktor = ["ktor-client-core", "ktor-client-android", "ktor-client-okhttp", "ktor-client-content-negotiation", "ktor-serialization-kotlinx-json", "ktor-client-logging", "ktor-client-websockets"]

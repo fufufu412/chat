@@ -130,11 +130,5 @@
 -keep class io.minio.** { *; }
 -dontwarn io.minio.**
 
-# Nacos
--keep class com.alibaba.nacos.** { *; }
--dontwarn com.alibaba.nacos.**
--dontwarn javax.management.**
--dontwarn javax.naming.**
-
 # kaml (YAML 解析)
 -keep class com.charleskorn.kaml.** { *; }
