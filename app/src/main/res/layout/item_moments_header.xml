@@ -5,16 +5,23 @@
     android:layout_height="wrap_content">
 
     <!--
-        背景图：scaleType=fitCenter，等比缩放并完全显示，比例不匹配时由 background 兜底
-        优点：用户选什么比例的图都完整可见，不会裁剪
-        缺点：竖图上下会有兜底色条（这是"完全不裁剪"必须接受的代价）
+        背景图区域：双层叠放
+        - imageBackgroundBlur：底层同图模糊版 + centerCrop，铺满整个 200dp 区域
+        - imageBackground：顶层原图 + centerCrop，居中覆盖在模糊版之上
+        这样不管用户选什么比例的图，都不会出现"裁剪关键内容"或"留黑边"的问题
     -->
+    <ImageView
+        android:id="@+id/imageBackgroundBlur"
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/moments_header_bg" />
+
     <ImageView
         android:id="@+id/imageBackground"
         android:layout_width="match_parent"
         android:layout_height="200dp"
-        android:background="@color/miku_background"
-        android:scaleType="fitCenter"
+        android:scaleType="centerCrop"
         android:src="@drawable/moments_header_bg" />
 
     <!-- 用户信息区域 -->

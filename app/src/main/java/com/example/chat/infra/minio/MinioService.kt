@@ -36,6 +36,45 @@ class MinioService @Inject constructor(
     private var currentConfig: MinioConfig? = null
 
     /**
+     * 签名 URL 缓存条目。
+     *
+     * <p>MinIO 签名 URL 有有效期（默认 1 小时），在有效期内 URL 是稳定可复用的。
+     * 用 LRU + TTL 缓存避免每次进入朋友圈都重新生成签名 URL 触发网络/签名计算。
+     */
+    private data class CachedPresignedUrl(
+        val url: String,
+        /** URL 失效时间（millis since epoch） */
+        val expireAt: Long
+    )
+
+    /**
+     * 签名 URL LRU 缓存（按 objectName 索引）。
+     *
+     * <p>容量 500：朋友圈 100 条帖子 × 9 图 ≈ 900 个 object，但 90% 用户场景远低于此。
+     * 超过容量按 LRU 淘汰最久未访问的条目。
+     *
+     * <p>`accessOrder = true` 让 `get()` 命中时把条目移到队尾（最近使用），
+     * `removeEldestEntry` 返回 true 时淘汰队头（最久未用）。
+     */
+    private val presignedUrlCache = object : LinkedHashMap<String, CachedPresignedUrl>(
+        /* initialCapacity = */ 128,
+        /* loadFactor = */ 0.75f,
+        /* accessOrder = */ true
+    ) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, CachedPresignedUrl>?): Boolean {
+            return size > MAX_PRESIGNED_URL_CACHE_SIZE
+        }
+    }
+
+    companion object {
+        private const val MAX_PRESIGNED_URL_CACHE_SIZE = 500
+        /**
+         * 提前 60s 把 URL 视为过期，避免用户拿到 URL 时刚好过期
+         */
+        private const val PRESIGNED_URL_EXPIRY_BUFFER_SECONDS = 60
+    }
+
+    /**
      * 获取或创建 MinioClient
      * 配置变更时自动重建
      */
@@ -113,14 +152,36 @@ class MinioService @Inject constructor(
     }
 
     /**
-     * 获取文件的预签名访问 URL
+     * 获取文件的预签名访问 URL（带 LRU + TTL 缓存）。
+     *
+     * <p>缓存策略：
+     * <ul>
+     *   <li>命中且未过期：直接返回缓存的 URL，零网络请求</li>
+     *   <li>命中但已过期：重新生成，刷新缓存</li>
+     *   <li>未命中：调用 MinIO 生成，写入缓存</li>
+     * </ul>
+     *
+     * <p>缓存默认按 1 小时有效期管理（提前 60s 视为过期）。
+     * 配置变更（`getClient()` 检测到 `currentConfig != config`）时缓存仍有效，
+     * 因为 URL 本身不依赖当前 config，但 bucket 名变了就会失效——这种情况由上层处理。
      *
      * @param objectName MinIO 对象名
      * @param expirySeconds URL 有效期（秒），默认 1 小时
      * @return 签名 URL
      */
     suspend fun getPresignedUrl(objectName: String, expirySeconds: Int = 3600): String = withContext(Dispatchers.IO) {
-        try {
+        val now = System.currentTimeMillis()
+
+        // 1. 缓存命中且未过期：直接返回
+        synchronized(presignedUrlCache) {
+            val cached = presignedUrlCache[objectName]
+            if (cached != null && cached.expireAt > now) {
+                return@withContext cached.url
+            }
+        }
+
+        // 2. 缓存未命中或已过期：调用 MinIO 生成
+        val url = try {
             val config = configManager.getMinioConfig()
             getClient().getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
@@ -134,6 +195,26 @@ class MinioService @Inject constructor(
             Log.e(TAG, "获取签名 URL 失败: ${e.message}", e)
             throw e
         }
+
+        // 3. 写入缓存：实际 TTL = expirySeconds - 60s buffer
+        //   buffer 保证：用户拿到 URL 时还有至少 60s 有效期可用
+        val effectiveTtlSeconds = (expirySeconds - PRESIGNED_URL_EXPIRY_BUFFER_SECONDS).coerceAtLeast(60)
+        val expireAt = now + effectiveTtlSeconds * 1000L
+        synchronized(presignedUrlCache) {
+            presignedUrlCache[objectName] = CachedPresignedUrl(url, expireAt)
+        }
+
+        return@withContext url
+    }
+
+    /**
+     * 清空签名 URL 缓存（用于配置变更、登出等场景）。
+     */
+    fun clearPresignedUrlCache() {
+        synchronized(presignedUrlCache) {
+            presignedUrlCache.clear()
+        }
+        Log.i(TAG, "签名 URL 缓存已清空")
     }
 
     /**
