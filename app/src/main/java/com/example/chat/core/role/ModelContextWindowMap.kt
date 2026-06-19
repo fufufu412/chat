@@ -2,14 +2,19 @@ package com.example.chat.core.role
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.infra.config.ConfigKeys
+import com.example.chat.infra.config.RemoteTextLoader
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 /**
  * 模型上下文窗口映射表
  *
- * 配置数据从 assets/model_context_window/ 目录加载：
- * - index.json：providerFallback（Provider 级兜底值）
- * - {provider}/models.json：各厂商子目录下的扁平 modelId → contextWindow 映射
+ * 配置数据加载策略（优先级从高到低）：
+ * 1. Nacos 配置中心 dataId=[ConfigKeys.DATA_ID_MODELS]（远程运维下发）
+ * 2. assets/model_context_window/ 目录（APK 打包兜底）
+ *    - index.json：providerFallback（Provider 级兜底值）
+ *    - {provider}/models.json：各厂商子目录下的扁平 modelId → contextWindow 映射
  *
  * 四级查找策略（优先级从高到低）：
  * 1. 用户自定义覆盖 — 用户手动配置，优先级最高
@@ -18,7 +23,15 @@ import org.json.JSONObject
  * 4. Provider 兜底 — 按 provider 提供合理默认值
  * 5. 全局兜底 — 8192（保守策略，对未知模型假定小窗口更安全）
  *
- * 更新模型信息只需修改 assets 下的 JSON 文件，无需改代码重新编译。
+ * Nacos 上传格式：
+ * ```
+ * {
+ *   "exactMap": { "gpt-4o": 128000, "claude-sonnet-4-6": 200000, ... },
+ *   "providerFallback": { "openai": 128000, "anthropic": 200000, ... }
+ * }
+ * ```
+ *
+ * 更新模型信息只需修改 Nacos 配置或 assets JSON 文件，无需改代码重新编译。
  */
 object ModelContextWindowMap {
 
@@ -43,14 +56,30 @@ object ModelContextWindowMap {
     @Volatile
     private var loaded = false
 
+    /** 注入的 RemoteTextLoader（在 Application 启动时由 ConfigManager 初始化后回调） */
+    @Volatile
+    private var remoteTextLoader: RemoteTextLoader? = null
+
     /**
-     * 从 assets 加载配置（应在 Application.onCreate 中调用）
+     * 由 ChatApplication 在启动时调用：仅注入 RemoteTextLoader 引用，并触发一次加载
      *
-     * 加载策略：
-     * 1. 读取 index.json 获取 providerFallback
-     * 2. 扫描 CONFIG_DIR 下的所有子目录，加载每个子目录的 models.json
-     * 3. 单个文件读取失败不影响其他文件
-     * 4. 加载失败时使用空 Map + 全局兜底
+     * 时序说明：
+     * 1. ChatApplication.onCreate 调用本方法（此时 ConfigManager 尚未初始化，
+     *    RemoteTextLoader 未注入 Nacos 连接信息，会自动回退到 assets）
+     * 2. AppInitializer.initialize 完成 ConfigManager 初始化后，调用 [retryLoad]
+     *    重新走 Nacos 通道拿远端配置
+     *
+     * 该方法幂等：可多次调用，只有第一次会执行实际加载。
+     */
+    fun init(context: Context, loader: RemoteTextLoader) {
+        remoteTextLoader = loader
+        if (!loaded) {
+            loadFromAssets(context)
+        }
+    }
+
+    /**
+     * 兼容旧调用：仅传 context 时回退到 assets 路径（不拉 Nacos）
      */
     fun loadFromAssets(context: Context) {
         if (loaded) return
@@ -61,36 +90,114 @@ object ModelContextWindowMap {
                 val loadedExactMap = mutableMapOf<String, Int>()
                 val loadedProviderFallback = mutableMapOf<String, Int>()
 
-                // 1. 加载 index.json（providerFallback）
-                val indexJson = readAssetJson(context, "$CONFIG_DIR/$INDEX_FILE")
-                if (indexJson != null) {
-                    val fallbackObj = indexJson.optJSONObject("providerFallback")
-                    if (fallbackObj != null) {
-                        for (key in fallbackObj.keys()) {
-                            loadedProviderFallback[key] = fallbackObj.getInt(key)
-                        }
-                    }
+                // 1. 尝试 Nacos 远端配置
+                val nacosLoaded = tryLoadFromNacos(loadedExactMap, loadedProviderFallback)
+                if (nacosLoaded) {
+                    exactMap = loadedExactMap
+                    providerFallback = loadedProviderFallback
+                    loaded = true
+                    Log.i(TAG, "Nacos 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底")
+                    return
                 }
 
-                // 2. 扫描 CONFIG_DIR 下的所有子目录，加载 {provider}/models.json
-                val subDirs = context.assets.list(CONFIG_DIR) ?: emptyArray()
-                for (subDir in subDirs) {
-                    // assets.list 会把同级的 index.json 这类文件也列出来，这里只处理子目录
-                    if (subDir.endsWith(".json")) continue
-                    val modelsJson = readAssetJson(context, "$CONFIG_DIR/$subDir/$MODELS_FILE")
-                    if (modelsJson != null) {
-                        for (modelId in modelsJson.keys()) {
-                            loadedExactMap[modelId] = modelsJson.getInt(modelId)
-                        }
-                    }
-                }
+                // 2. assets 兜底
+                loadFromAssetsFallback(context, loadedExactMap, loadedProviderFallback)
 
                 exactMap = loadedExactMap
                 providerFallback = loadedProviderFallback
                 loaded = true
-                Log.i(TAG, "配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底")
+                Log.i(TAG, "assets 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底")
             } catch (e: Exception) {
                 Log.e(TAG, "加载配置失败", e)
+            }
+        }
+    }
+
+    /**
+     * 重新走 Nacos 通道拉取（用于 ConfigManager 初始化完成后触发）
+     *
+     * 如果 Nacos 拉取成功或解析成功，覆盖现有 maps；否则保持原状。
+     * 总是重新尝试 Nacos（无论之前是否从 assets 加载过），便于"远端配置生效"。
+     */
+    fun retryLoad() {
+        synchronized(this) {
+            val loader = remoteTextLoader ?: return
+            val newExact = mutableMapOf<String, Int>()
+            val newFallback = mutableMapOf<String, Int>()
+            if (tryLoadFromNacos(newExact, newFallback)) {
+                exactMap = newExact
+                providerFallback = newFallback
+                loaded = true
+                Log.i(TAG, "Nacos 重新加载完成：${newExact.size} 个模型，${newFallback.size} 个 Provider 兜底")
+            }
+        }
+    }
+
+    /**
+     * 尝试从 Nacos 拉取模型元数据，命中且解析成功时填充到 outMap/outFallback 并返回 true
+     */
+    private fun tryLoadFromNacos(
+        outMap: MutableMap<String, Int>,
+        outFallback: MutableMap<String, Int>,
+    ): Boolean {
+        val loader = remoteTextLoader ?: return false
+        val text = runBlocking {
+            loader.loadText(
+                dataId = ConfigKeys.DATA_ID_MODELS,
+                assetPath = null,  // Nacos 路径无对应 assets 兜底
+            )
+        }
+        if (text.isBlank()) return false
+        return try {
+            val obj = JSONObject(text)
+            val exactObj = obj.optJSONObject("exactMap")
+            if (exactObj != null) {
+                for (key in exactObj.keys()) {
+                    outMap[key] = exactObj.getInt(key)
+                }
+            }
+            val fallbackObj = obj.optJSONObject("providerFallback")
+            if (fallbackObj != null) {
+                for (key in fallbackObj.keys()) {
+                    outFallback[key] = fallbackObj.getInt(key)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Nacos models 解析失败: ${e.message}，回退 assets")
+            false
+        }
+    }
+
+    /**
+     * 从 assets 目录扫描加载模型元数据（兜底路径）
+     */
+    private fun loadFromAssetsFallback(
+        context: Context,
+        outMap: MutableMap<String, Int>,
+        outFallback: MutableMap<String, Int>,
+    ) {
+        // 1. 加载 index.json（providerFallback）
+        val indexJson = readAssetJson(context, "$CONFIG_DIR/$INDEX_FILE")
+        if (indexJson != null) {
+            val fallbackObj = indexJson.optJSONObject("providerFallback")
+            if (fallbackObj != null) {
+                for (key in fallbackObj.keys()) {
+                    outFallback[key] = fallbackObj.getInt(key)
+                }
+            }
+        }
+
+        // 2. 扫描 CONFIG_DIR 下的所有子目录，加载 {provider}/models.json
+        val subDirs = context.assets.list(CONFIG_DIR) ?: emptyArray()
+        for (subDir in subDirs) {
+            // assets.list 会把同级的 index.json 这类文件也列出来，这里只处理子目录
+            if (subDir.endsWith(".json")) continue
+            val modelsJson = readAssetJson(context, "$CONFIG_DIR/$subDir/$MODELS_FILE")
+            if (modelsJson != null) {
+                for (modelId in modelsJson.keys()) {
+                    outMap[modelId] = modelsJson.getInt(modelId)
+                }
             }
         }
     }

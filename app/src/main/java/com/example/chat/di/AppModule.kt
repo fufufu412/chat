@@ -527,8 +527,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideConfigManager(
-        @ApplicationContext context: Context
-    ): com.example.chat.infra.config.ConfigManager = com.example.chat.infra.config.ConfigManager(context)
+        @ApplicationContext context: Context,
+        nacosClient: com.example.chat.infra.config.NacosClient,
+        remoteTextLoader: com.example.chat.infra.config.RemoteTextLoader,
+    ): com.example.chat.infra.config.ConfigManager =
+        com.example.chat.infra.config.ConfigManager(context, nacosClient, remoteTextLoader)
 
     // MinIO 对象存储服务
     @Provides

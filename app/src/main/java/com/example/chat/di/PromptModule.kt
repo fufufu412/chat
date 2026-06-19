@@ -25,9 +25,10 @@ object PromptModule {
     @Singleton
     fun providePromptTemplateLoader(
         @ApplicationContext context: Context,
-        gson: Gson
+        gson: Gson,
+        remoteTextLoader: com.example.chat.infra.config.RemoteTextLoader,
     ): PromptTemplateLoader {
-        return PromptTemplateLoader(context, gson)
+        return PromptTemplateLoader(context, gson, remoteTextLoader)
     }
 
     @Provides

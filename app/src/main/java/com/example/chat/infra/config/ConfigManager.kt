@@ -5,25 +5,21 @@ import android.util.Log
 import com.charleskorn.kaml.Yaml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "ConfigManager"
 private const val CACHE_FILE_NAME = "config_cache.yaml"
-private const val NACOS_TIMEOUT_SECONDS = 5L
+private const val LOCAL_CONFIG_ASSET = "config.yaml"
 
 /**
  * 配置管理器
  *
  * 配置优先级（启动时按顺序应用，后者覆盖前者）：
- * 1. assets/config.yaml          （随 APK 打包的兜底默认值）
- * 2. filesDir/config_cache.yaml  （上次成功拉到的 Nacos 快照，离线/弱网兜底）
- * 3. Nacos 配置中心（HTTP REST）  （在线最新值；拉到后写回缓存）
+ * 1. assets/config.yaml              （随 APK 打包的兜底默认值）
+ * 2. filesDir/config_cache.yaml      （上次成功拉到的 Nacos 快照，离线/弱网兜底）
+ * 3. Nacos 配置中心（HTTP REST）      （在线最新值；拉到后写回缓存）
  *
  * 实现说明：
  * - 通过 Nacos OpenAPI v1: GET /nacos/v1/cs/configs?dataId=...&group=...&tenant=...
@@ -32,13 +28,18 @@ private const val NACOS_TIMEOUT_SECONDS = 5L
  *   导致 SDK 内部日志失败 → 后续 getConfig 异常被静默吞掉返回 null
  * - 启动时拉取一次，无长轮询；远端配置变更需用户重启应用生效
  *
+ * 启动成功后向 [RemoteTextLoader] 注入 Nacos 连接信息，供 Prompts / Models 等
+ * 其它资源走同一通道拉取（避免每个 Loader 各自实现 HTTP 逻辑）。
+ *
  * 调用方语义：
  * - getMinioConfig() / getAppConfig() 始终返回 @Volatile 的最新值
  * - Splash 启动时 fire-and-forget 调用 initialize()，不阻塞导航
  */
 @Singleton
 class ConfigManager @Inject constructor(
-    private val context: Context
+    private val context: Context,
+    private val nacosClient: NacosClient,
+    private val remoteTextLoader: RemoteTextLoader,
 ) {
     // 缓存文件（持久化最近一次成功拉到的 Nacos 配置，便于断网冷启动复用）
     private val cacheFile: File by lazy { File(context.filesDir, CACHE_FILE_NAME) }
@@ -71,6 +72,9 @@ class ConfigManager @Inject constructor(
             Log.w(TAG, "Nacos 配置拉取失败，使用缓存/本地兜底配置", e)
         }
 
+        // 第四步：把 Nacos 连接信息注入 RemoteTextLoader，供其他资源走同一通道
+        remoteTextLoader.setNacosConfig(config.nacos)
+
         initialized = true
         Log.i(TAG, "配置初始化完成，MinIO endpoint: ${config.minio.endpoint}")
     }
@@ -80,7 +84,7 @@ class ConfigManager @Inject constructor(
      */
     private suspend fun loadLocalConfig() = withContext(Dispatchers.IO) {
         try {
-            val yamlContent = context.assets.open("config.yaml").bufferedReader().use { it.readText() }
+            val yamlContent = context.assets.open(LOCAL_CONFIG_ASSET).bufferedReader().use { it.readText() }
             config = Yaml.default.decodeFromString(AppConfig.serializer(), yamlContent)
             Log.i(TAG, "本地配置加载成功")
         } catch (e: Exception) {
@@ -126,49 +130,30 @@ class ConfigManager @Inject constructor(
      * - 200：响应体即为配置内容（yaml 文本）
      * - 404：配置不存在（dataId/group/tenant 没匹配上），按"远端无配置"处理，不抛异常
      * - 其它：视为远端故障，抛异常由 initialize() 的 catch 兜底
-     *
-     * 「public」默认命名空间在 Nacos 内部用空字符串表示，提交参数时按空串发送
      */
-    private suspend fun fetchFromNacos() = withContext(Dispatchers.IO) {
+    private suspend fun fetchFromNacos() {
         val nacosConfig = config.nacos
-        val tenant = if (nacosConfig.namespace.equals("public", ignoreCase = true)) {
-            ""
-        } else {
-            nacosConfig.namespace
-        }
-
-        val url = buildString {
-            append("http://").append(nacosConfig.serverAddr).append("/nacos/v1/cs/configs")
-            append("?dataId=").append(URLEncoder.encode(nacosConfig.dataId, "UTF-8"))
-            append("&group=").append(URLEncoder.encode(nacosConfig.group, "UTF-8"))
-            append("&tenant=").append(URLEncoder.encode(tenant, "UTF-8"))
-        }
-
-        val client = OkHttpClient.Builder()
-            .connectTimeout(NACOS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(NACOS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .build()
-        val request = Request.Builder().url(url).get().build()
-
-        client.newCall(request).execute().use { response ->
-            when (response.code) {
-                200 -> {
-                    val yamlText = response.body?.string().orEmpty()
-                    if (yamlText.isBlank()) {
-                        Log.w(TAG, "Nacos 配置为空，使用缓存/本地兜底配置")
-                        return@use
-                    }
-                    val remoteConfig = Yaml.default.decodeFromString(AppConfig.serializer(), yamlText)
-                    config = remoteConfig
-                    writeCache(yamlText)
-                    Log.i(TAG, "Nacos 配置拉取成功，MinIO endpoint: ${config.minio.endpoint}")
-                }
-                404 -> {
-                    Log.w(TAG, "Nacos 远端无该配置（404），使用缓存/本地兜底配置")
-                }
-                else -> {
-                    error("Nacos HTTP ${response.code}: ${response.message}")
-                }
+        val result = nacosClient.fetchText(
+            serverAddr = nacosConfig.serverAddr,
+            namespace = nacosConfig.namespace,
+            dataId = ConfigKeys.DATA_ID_APP_CONFIG,
+            group = nacosConfig.group,
+        )
+        when (result) {
+            is FetchResult.Success -> {
+                val remoteConfig = Yaml.default.decodeFromString(AppConfig.serializer(), result.text)
+                config = remoteConfig
+                writeCache(result.text)
+                Log.i(TAG, "Nacos 配置拉取成功，MinIO endpoint: ${config.minio.endpoint}")
+            }
+            is FetchResult.Empty -> {
+                Log.w(TAG, "Nacos 配置为空，使用缓存/本地兜底配置")
+            }
+            is FetchResult.NotFound -> {
+                Log.w(TAG, "Nacos 远端无该配置（404），使用缓存/本地兜底配置")
+            }
+            is FetchResult.Error -> {
+                error("Nacos 拉取失败: ${result.reason}")
             }
         }
     }

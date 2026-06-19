@@ -13,6 +13,7 @@ import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
+import com.example.chat.infra.config.RemoteTextLoader
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.scheduler.executor.AIAgentItineraryGenerator
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
@@ -41,6 +42,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     // A-01: 注入 MCPManager，使用 ProcessLifecycleOwner 监听生命周期
     @Inject
     lateinit var mcpManager: MCPManager
+
+    // 远程文本加载器（Nacos + assets 兜底通道）
+    @Inject
+    lateinit var remoteTextLoader: RemoteTextLoader
 
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
@@ -92,8 +97,11 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         super.onCreate()
         appContext = this
 
-        // 加载模型上下文窗口配置（从 assets JSON 文件）
-        ModelContextWindowMap.loadFromAssets(this)
+        // 加载模型上下文窗口配置（Nacos 优先，assets 兜底）
+        // 注意：此时 ConfigManager 还未完成 Nacos 远端拉取，Nacos 路径会失败；
+        //      RemoteTextLoader 自动回退 assets。后续 ConfigManager.initialize 完成后
+        //      若需热更新，可手动调用 ModelContextWindowMap.init() 重新加载。
+        ModelContextWindowMap.init(this, remoteTextLoader)
 
         UITreeSecurityFilter.init(this)
 

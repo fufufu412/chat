@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import android.app.Activity
 import com.example.chat.core.prompt.PromptRuntime
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.config.ConfigManager
@@ -178,6 +179,10 @@ class AppInitializer @Inject constructor(
             async(Dispatchers.IO) {
                 try {
                     configManager.initialize()
+                    // ConfigManager 完成后，重试 ModelContextWindowMap 走 Nacos 通道
+                    // （ChatApplication.onCreate 阶段 RemoteTextLoader 还未注入 Nacos 配置，
+                    //  现在 Nacos 连接信息就绪，可以拿到最新模型元数据）
+                    ModelContextWindowMap.retryLoad()
                 } catch (e: Exception) {
                     Log.e(TAG, "配置初始化异常: ${e.message}")
                     errors.add("配置初始化失败")

@@ -2,6 +2,8 @@ package com.example.chat.core.prompt
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.infra.config.ConfigKeys
+import com.example.chat.infra.config.RemoteTextLoader
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
@@ -14,15 +16,21 @@ import javax.inject.Singleton
 /**
  * Prompt 模板加载器
  *
- * 从 assets/prompts/ 目录加载模板文件
- * 支持两种格式：
+ * 加载策略（优先级从高到低）：
+ * 1. Nacos 配置中心 dataId=[ConfigKeys.DATA_ID_PROMPTS]（远程运维下发，无需发版）
+ * 2. assets/prompts/ 目录（APK 打包兜底）
+ *
+ * 支持两种文件格式（assets 兜底路径）：
  * 1. .json 文件 - 单个模板定义
  * 2. .jsonl 文件 - 多个模板定义（每行一个 JSON）
+ *
+ * Nacos 路径格式：单个 JSON 数组，元素为 [PromptTemplateDto]
  */
 @Singleton
 class PromptTemplateLoader @Inject constructor(
     private val context: Context,
-    private val gson: Gson
+    private val gson: Gson,
+    private val remoteTextLoader: RemoteTextLoader,
 ) {
     companion object {
         private const val TAG = "PromptTemplateLoader"
@@ -60,9 +68,17 @@ class PromptTemplateLoader @Inject constructor(
             templateCache.clear()
             categoryIndex.clear()
 
+            // 第一步：尝试从 Nacos 拉取（远程运维热更）
+            val nacosLoaded = tryLoadFromNacos()
+            if (nacosLoaded) {
+                Log.i(TAG, "Loaded ${templateCache.size} prompt templates from Nacos")
+                return@withContext Result.success(Unit)
+            }
+
+            // 第二步：assets 目录兜底
             val allFiles = listFilesRecursive(PROMPTS_DIR)
             if (allFiles.isEmpty()) {
-                Log.w(TAG, "No prompts found in assets/$PROMPTS_DIR")
+                Log.w(TAG, "No prompts found in Nacos or assets/$PROMPTS_DIR")
                 return@withContext Result.success(Unit)
             }
 
@@ -85,11 +101,47 @@ class PromptTemplateLoader @Inject constructor(
                 }
             }
 
-            Log.i(TAG, "Loaded ${templateCache.size} prompt templates")
+            Log.i(TAG, "Loaded ${templateCache.size} prompt templates from assets")
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize prompt templates", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * 尝试从 Nacos 加载模板合集
+     *
+     * Nacos 上传格式：单个 JSON 数组，元素为 [PromptTemplateDto]
+     * （与 assets 中 _template.json 的字段保持一致）
+     *
+     * @return true 表示 Nacos 命中（无论解析成功与否，只要拿到非空文本就算"命中"）
+     */
+    private suspend fun tryLoadFromNacos(): Boolean {
+        val text = remoteTextLoader.loadText(
+            dataId = ConfigKeys.DATA_ID_PROMPTS,
+            assetPath = null,  // Nacos 路径无对应 assets 兜底
+        )
+        if (text.isBlank()) {
+            Log.i(TAG, "Nacos 无 prompts 配置，回退 assets")
+            return false
+        }
+        return try {
+            val type = object : TypeToken<List<PromptTemplateDto>>() {}.type
+            val dtos: List<PromptTemplateDto> = gson.fromJson(text, type) ?: emptyList()
+            if (dtos.isEmpty()) {
+                Log.w(TAG, "Nacos prompts 解析为空列表，回退 assets")
+                return false
+            }
+            dtos.forEach { dto ->
+                val template = dto.toPromptTemplate() ?: return@forEach
+                cacheTemplate(template)
+            }
+            Log.i(TAG, "Nacos prompts 命中：${dtos.size} 条")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Nacos prompts 解析失败: ${e.message}，回退 assets")
+            false
         }
     }
 
