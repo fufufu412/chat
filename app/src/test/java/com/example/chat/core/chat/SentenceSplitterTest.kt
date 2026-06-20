@@ -55,6 +55,30 @@ class SentenceSplitterTest {
     }
 
     @Test
+    fun `英文三连点省略号作为终止符拆句`() {
+        // "..." 三个连续英文句点作为整体终止符，吸入当前句后切分
+        val text = "我想说...可是不知道怎么开口。算了。"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("我想说...", "可是不知道怎么开口。", "算了。"), out)
+    }
+
+    @Test
+    fun `英文三连点省略号在句末拆句`() {
+        // "..." 出现在句末，作为终止符拆分
+        val text = "就这样...后来再说吧。"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("就这样...", "后来再说吧。"), out)
+    }
+
+    @Test
+    fun `英文三连点省略号后跟右引号吸入当前句`() {
+        // "..." 后跟右引号，引号应吸入当前句
+        val text = "他说\"就这样...\"然后走了。"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("他说\"就这样...\"", "然后走了。"), out)
+    }
+
+    @Test
     fun `逗号顿号冒号不拆`() {
         val text = "苹果，香蕉、橙子：都买。"
         val out = SentenceSplitter.DEFAULT.split(text)
@@ -262,4 +286,49 @@ class SentenceSplitterTest {
         assertEquals(1, out.size)
         assertTrue(out[0].contains("| 哇! | 真的? |"))
     }
+
+    // ─────────── 连续标点作为整体 ───────────
+
+    @Test
+    fun `连续感叹号作为整体不拆分`() {
+        val text = "太棒了！！！"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("太棒了！！！"), out)
+    }
+
+    @Test
+    fun `连续句号作为整体不拆分`() {
+        val text = "好吧。。。"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("好吧。。。"), out)
+    }
+
+    @Test
+    fun `混合连续标点作为整体不拆分`() {
+        val text = "什么！？！真的吗！？"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("什么！？！", "真的吗！？"), out)
+    }
+
+    @Test
+    fun `连续标点后跟右引号吸入当前句`() {
+        val text = "他说「太棒了！！！」然后走了。"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("他说「太棒了！！！」", "然后走了。"), out)
+    }
+
+    @Test
+    fun `连续英文感叹号作为整体不拆分`() {
+        val text = "Wow!!! That is amazing!!!"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("Wow!!!", "That is amazing!!!"), out)
+    }
+
+    @Test
+    fun `连续标点中间穿插文本正常拆分`() {
+        val text = "太好了！！！真的吗？当然！"
+        val out = SentenceSplitter.DEFAULT.split(text)
+        assertEquals(listOf("太好了！！！", "真的吗？", "当然！"), out)
+    }
+
 }

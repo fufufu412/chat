@@ -97,8 +97,24 @@ class SentenceSplitter(
         while (i < text.length) {
             val ch = text[i]
             buf.append(ch)
+            // 英文省略号 "..."：三个连续 '.' 作为一个整体终止符，吸入当前句后切分
+            if (ch == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
+                buf.append("..")
+                i += 2
+                // 与普通终止符一样，吸入紧随的右引号/右括号
+                while (i + 1 < text.length && text[i + 1] in closingPunct) {
+                    i++
+                    buf.append(text[i])
+                }
+                flushBuffer(buf, out)
+            }
             // 句末标点：把标点本身收进当前句，然后切
-            if (ch in terminators) {
+            else if (ch in terminators) {
+                // 连续的句末标点（如 ！！！。。。！？！）作为一个整体吸入当前句
+                while (i + 1 < text.length && text[i + 1] in terminators) {
+                    i++
+                    buf.append(text[i])
+                }
                 // 处理"标点 + 引号/括号"的情况：把紧随的右引号 / 右括号也吃进当前句
                 while (i + 1 < text.length && text[i + 1] in closingPunct) {
                     i++
