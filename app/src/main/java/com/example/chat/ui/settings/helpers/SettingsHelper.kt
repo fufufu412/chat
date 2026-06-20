@@ -60,14 +60,10 @@ class SettingsHelper(
             // 初始化控件
             val composeTemperature = view.findViewById<androidx.compose.ui.platform.ComposeView>(R.id.temperatureSliderCompose)
             val textTempValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
-            val textOrchMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textOrchestratorMaxTokensValue)
             val editOrchMaxTokens = view.findViewById<android.widget.EditText>(R.id.editOrchestratorMaxTokens)
             val chipGroupOrchMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupOrchestratorMaxTokens)
-            val orchTokenBadge = view.findViewById<android.widget.FrameLayout>(R.id.orchTokenBadge)
-            val textSubMaxTokensValue = view.findViewById<android.widget.TextView>(R.id.textSubAgentMaxTokensValue)
             val editSubMaxTokens = view.findViewById<android.widget.EditText>(R.id.editSubAgentMaxTokens)
             val chipGroupSubMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupSubAgentMaxTokens)
-            val subTokenBadge = view.findViewById<android.widget.FrameLayout>(R.id.subTokenBadge)
             val switchStream = view.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchStream)
             val btnClose = view.findViewById<android.widget.ImageView>(R.id.btnClose)
             val btnCancel = view.findViewById<android.widget.TextView>(R.id.btnCancel)
@@ -121,121 +117,48 @@ class SettingsHelper(
                 }
             }
 
-            // 初始化编排器 Token
+            // 初始化编排器 Token：EditText 始终可见可直接输入，Chip 为快捷预设
             editOrchMaxTokens.setText(currentOrchMaxTokens.toString())
-            textOrchMaxTokensValue.text = currentOrchMaxTokens.toString()
             val orchPresetIndex = orchTokenPresets.indexOf(currentOrchMaxTokens)
             if (orchPresetIndex >= 0) {
                 chipGroupOrchMaxTokens.check(orchChipIds[orchPresetIndex])
             }
 
-            // 编排器 Badge 点击进入编辑模式
-            textOrchMaxTokensValue.setOnClickListener {
-                textOrchMaxTokensValue.visibility = android.view.View.GONE
-                editOrchMaxTokens.visibility = android.view.View.VISIBLE
-                editOrchMaxTokens.setText(textOrchMaxTokensValue.text)
-                editOrchMaxTokens.requestFocus()
-                // 光标移到末尾，避免全选产生紫色高亮
-                editOrchMaxTokens.setSelection(editOrchMaxTokens.text.length)
-                // 弹出软键盘
-                val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                imm?.showSoftInput(editOrchMaxTokens, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            }
-
-            // 编排器编辑态退出：失焦或回车 → 回到显示态
-            val exitOrchEditMode = {
-                val value = editOrchMaxTokens.text.toString().toIntOrNull()
-                if (value != null && value in 1000..32000) {
-                    textOrchMaxTokensValue.text = value.toString()
-                    // 同步 Chip 选中状态
-                    val index = orchTokenPresets.indexOf(value)
-                    if (index >= 0) {
-                        chipGroupOrchMaxTokens.check(orchChipIds[index])
-                    } else {
-                        chipGroupOrchMaxTokens.clearCheck()
-                    }
-                } else {
-                    // 无效值恢复原值
-                    textOrchMaxTokensValue.text = currentOrchMaxTokens.toString()
-                    editOrchMaxTokens.setText(currentOrchMaxTokens.toString())
-                }
-                editOrchMaxTokens.visibility = android.view.View.GONE
-                textOrchMaxTokensValue.visibility = android.view.View.VISIBLE
-                // 收起软键盘
-                val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                imm?.hideSoftInputFromWindow(editOrchMaxTokens.windowToken, 0)
-            }
-            editOrchMaxTokens.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) exitOrchEditMode()
-            }
-            editOrchMaxTokens.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                    editOrchMaxTokens.clearFocus()
-                    true
-                } else false
-            }
-
-            // 编排器 Chip 选择监听
+            // 编排器 Chip 选择监听：选择预设时同步 EditText
             chipGroupOrchMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
                 if (checkedIds.isNotEmpty()) {
                     val chipId = checkedIds[0]
                     val index = orchChipIds.indexOf(chipId)
                     if (index >= 0) {
-                        val tokens = orchTokenPresets[index]
-                        textOrchMaxTokensValue.text = tokens.toString()
-                        editOrchMaxTokens.setText(tokens.toString())
+                        editOrchMaxTokens.setText(orchTokenPresets[index].toString())
                     }
                 }
             }
 
-            // 初始化子 Agent Token
+            // 编排器 EditText 输入监听：输入自定义值时取消 Chip 选中
+            editOrchMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val value = s?.toString()?.toIntOrNull()
+                    if (value != null) {
+                        val index = orchTokenPresets.indexOf(value)
+                        if (index >= 0) {
+                            chipGroupOrchMaxTokens.check(orchChipIds[index])
+                        } else {
+                            chipGroupOrchMaxTokens.clearCheck()
+                        }
+                    } else {
+                        chipGroupOrchMaxTokens.clearCheck()
+                    }
+                }
+            })
+
+            // 初始化子 Agent Token：EditText 始终可见可直接输入，Chip 为快捷预设
             editSubMaxTokens.setText(currentSubMaxTokens.toString())
-            textSubMaxTokensValue.text = currentSubMaxTokens.toString()
             val subPresetIndex = subTokenPresets.indexOf(currentSubMaxTokens)
             if (subPresetIndex >= 0) {
                 chipGroupSubMaxTokens.check(subChipIds[subPresetIndex])
-            }
-
-            // 子 Agent Badge 点击进入编辑模式
-            textSubMaxTokensValue.setOnClickListener {
-                textSubMaxTokensValue.visibility = android.view.View.GONE
-                editSubMaxTokens.visibility = android.view.View.VISIBLE
-                editSubMaxTokens.setText(textSubMaxTokensValue.text)
-                editSubMaxTokens.requestFocus()
-                // 光标移到末尾，避免全选产生紫色高亮
-                editSubMaxTokens.setSelection(editSubMaxTokens.text.length)
-                val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                imm?.showSoftInput(editSubMaxTokens, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-            }
-
-            // 子 Agent 编辑态退出：失焦或回车 → 回到显示态
-            val exitSubEditMode = {
-                val value = editSubMaxTokens.text.toString().toIntOrNull()
-                if (value != null && value in 1000..32000) {
-                    textSubMaxTokensValue.text = value.toString()
-                    val index = subTokenPresets.indexOf(value)
-                    if (index >= 0) {
-                        chipGroupSubMaxTokens.check(subChipIds[index])
-                    } else {
-                        chipGroupSubMaxTokens.clearCheck()
-                    }
-                } else {
-                    textSubMaxTokensValue.text = currentSubMaxTokens.toString()
-                    editSubMaxTokens.setText(currentSubMaxTokens.toString())
-                }
-                editSubMaxTokens.visibility = android.view.View.GONE
-                textSubMaxTokensValue.visibility = android.view.View.VISIBLE
-                val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                imm?.hideSoftInputFromWindow(editSubMaxTokens.windowToken, 0)
-            }
-            editSubMaxTokens.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) exitSubEditMode()
-            }
-            editSubMaxTokens.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                    editSubMaxTokens.clearFocus()
-                    true
-                } else false
             }
 
             // 子 Agent Chip 选择监听
@@ -244,12 +167,29 @@ class SettingsHelper(
                     val chipId = checkedIds[0]
                     val index = subChipIds.indexOf(chipId)
                     if (index >= 0) {
-                        val tokens = subTokenPresets[index]
-                        textSubMaxTokensValue.text = tokens.toString()
-                        editSubMaxTokens.setText(tokens.toString())
+                        editSubMaxTokens.setText(subTokenPresets[index].toString())
                     }
                 }
             }
+
+            // 子 Agent EditText 输入监听
+            editSubMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val value = s?.toString()?.toIntOrNull()
+                    if (value != null) {
+                        val index = subTokenPresets.indexOf(value)
+                        if (index >= 0) {
+                            chipGroupSubMaxTokens.check(subChipIds[index])
+                        } else {
+                            chipGroupSubMaxTokens.clearCheck()
+                        }
+                    } else {
+                        chipGroupSubMaxTokens.clearCheck()
+                    }
+                }
+            })
 
             switchStream.isChecked = preferencesStorage.streamEnabled
 
@@ -262,12 +202,12 @@ class SettingsHelper(
                 // 保存温度：百分比 0-100 转回 0.0-2.0
                 preferencesStorage.temperature = (temperatureState.intValue / 100.0f * 2.0f).coerceIn(0.0f, 2.0f)
 
-                // 保存编排器最大Token（从显示态 TextView 读取）
-                val orchMaxTokens = textOrchMaxTokensValue.text.toString().toIntOrNull() ?: 8000
+                // 保存编排器最大Token（从 EditText 直接读取）
+                val orchMaxTokens = editOrchMaxTokens.text.toString().toIntOrNull() ?: 8000
                 preferencesStorage.orchestratorMaxTokens = orchMaxTokens.coerceIn(1000, 32000)
 
-                // 保存子Agent最大Token（从显示态 TextView 读取）
-                val subMaxTokens = textSubMaxTokensValue.text.toString().toIntOrNull() ?: 10000
+                // 保存子Agent最大Token（从 EditText 直接读取）
+                val subMaxTokens = editSubMaxTokens.text.toString().toIntOrNull() ?: 10000
                 preferencesStorage.subAgentMaxTokens = subMaxTokens.coerceIn(1000, 32000)
 
                 // 保存流式输出
