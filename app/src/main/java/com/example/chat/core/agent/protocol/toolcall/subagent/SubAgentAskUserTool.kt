@@ -19,7 +19,7 @@ class SubAgentAskUserTool(
 
     override val name: String = "ask_user"
 
-    override fun definition() = ToolSchema.tool(name, "向用户提问以获取更多信息或确认。**这是最后手段**——仅在所有可用工具（包括 searchApp、launchApp、captureScreen、analyzeImage、getUITree、getCurrentPageInfo 等感知类工具）都无法获取所需信息时才使用。参数有多个合理选项时自己选择最合理的一个继续执行，禁止把不确定性抛给用户。调用后会暂停执行等待用户回复，**注意：用户消息中已隐含的偏好（如「帮我点外卖」「搜索一下」）不要重复询问**。") {
+    override fun definition() = ToolSchema.tool(name, "向用户提问以获取关键参数或确认。**何时该用**：关键参数（影响结果方向、不可逆、涉及金额/账户/收件人/具体目标对象/文件等）有多个合理选项，且无法从用户消息或工具结果推断时，应当让用户决策。**何时不该用**：装饰性 / 可替代参数（歌曲、搜索词、配色、排序等）自己选最合理的一个；用户消息中已隐含的偏好（如「帮我点外卖」「搜索一下」）不要重复询问；遇到权限弹窗优先用 captureScreen+analyzeImage 或 getUITree 识别后自行处理；ask_user 不是用来汇报成功结果的——任务完成走 finish。调用后会暂停执行等待用户回复。") {
         askUserParams()
     }
 

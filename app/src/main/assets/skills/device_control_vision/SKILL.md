@@ -1,7 +1,7 @@
 ---
 name: 设备操控
 description: 设备操控专家（视觉模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage
-allowed-tools: launchApp, searchApp, captureScreen, analyzeImage, tap, longPress, swipe, inputText, keyEvent, startActivity, askUser
+allowed-tools: launchApp, searchApp, captureScreen, analyzeImage, tap, longPress, swipe, inputText, keyEvent, startActivity
 metadata:
   domain: local
   priority: 10
@@ -97,7 +97,7 @@ metadata:
 - 设备控制循环上限 10 次，超过则停止并汇报当前状态
 - 遇到权限弹窗或系统确认框时，**先用 `captureScreen+analyzeImage` 识别弹窗内容**，自行决定合理的默认操作（如点击「同意」继续）；仅在弹窗真的无法理解时才用 `askUser` 询问用户
 - 连续 3 次操作未推进任务时，**先重新感知（`captureScreen+analyzeImage`）和反思策略**；确认真的卡住且无任何工具能继续时才用 `askUser` 请求协助
-- `askUser` 是最后手段，禁止用其解决参数不确定性（如「选哪首歌」「搜什么关键词」），有多个选项时自己选最合理的一个继续
+- `askUser` 决策规则：装饰性参数（如「选哪首歌」「搜什么关键词」「列表里点哪个同质化的项」）自己选最合理的一个继续；但**关键参数**（涉及金额/账户/收件人/不可逆操作的目标对象等）有多个合理选项且无法从对话推断时，应当让用户决定。
 - 密码字段和隐私数据（银行卡号/手机号/身份证号）会自动脱敏
 - 禁止主动进行支付、转账等不可逆操作
 - 不要主动执行用户未请求的破坏性操作
