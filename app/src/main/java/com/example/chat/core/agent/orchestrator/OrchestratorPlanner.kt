@@ -81,10 +81,15 @@ class OrchestratorPlanner @Inject constructor(
         Log.d(TAG, "planner.protocol=${protocol.version}, tools=${tools?.map { it.function.name }}")
 
         // MiniMax-M3 偶发返回残缺的 submit_execution_plan 参数（如仅 {"steps": ），
-        // 此时 finishReason=tool_calls 且 token 远未用尽，纯属模型间歇性故障。
+        // 原因：模型在 content 中输出思考过程消耗大量 token，导致 tool_call arguments 被截断。
+        // 此时 finishReason 可能报告为 tool_calls 而非 length（API 行为不一致），
+        // LLMCaller 已做修正：completionTokens >= maxTokens 时强制 finishReason=length。
         // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
+        // 截断重试时会增大 maxTokens，避免反复因 token 不足而截断。
         var lastResult: LLMCaller.LLMCallResult? = null
         var lastNoToolCallContent: String? = null  // 记录 LLM 未调用工具时的文本内容，用于重试提示
+        var adaptiveMaxTokens = preferencesStorage.orchestratorMaxTokens  // 自适应 maxTokens，截断时增大
+        val maxTokenCap = 16000  // maxTokens 增大上限，防止无限增长
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
             // 构建重试时的 messages：如果上次 LLM 没调用工具，注入强制提示
             val retryMessages = if (attempt > 0 && lastNoToolCallContent != null) {
@@ -97,7 +102,7 @@ class OrchestratorPlanner @Inject constructor(
             val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
                 llmCaller.callWithMessages(
                     retryMessages, tools,
-                    maxTokens = preferencesStorage.orchestratorMaxTokens,
+                    maxTokens = adaptiveMaxTokens,
                     callerTag = "orchestrator:planner:batch",
                     messageId = messageId
                 )
@@ -121,8 +126,20 @@ class OrchestratorPlanner @Inject constructor(
                         promptTokens = effectivePromptTokens
                     )
                 }
-                // 记录 LLM 未调用工具时的文本内容，用于下次重试提示
-                if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+
+                // 截断检测：当输出被 maxTokens 截断导致 tool_call arguments 不完整时，
+                // 增大 maxTokens 重试，避免反复因 token 不足而截断
+                val isTruncated = llmResult.finishReason == "length"
+                    || llmResult.completionTokens >= adaptiveMaxTokens * 0.9
+                if (isTruncated && adaptiveMaxTokens < maxTokenCap) {
+                    val newMaxTokens = minOf(adaptiveMaxTokens * 2, maxTokenCap)
+                    Log.w(TAG, "检测到输出截断 (finishReason=${llmResult.finishReason}, " +
+                        "completionTokens=${llmResult.completionTokens}, maxTokens=$adaptiveMaxTokens)，" +
+                        "增大 maxTokens 为 $newMaxTokens 重试")
+                    adaptiveMaxTokens = newMaxTokens
+                    lastNoToolCallContent = null  // 截断不是"未调用工具"，不需要工具调用提醒
+                } else if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+                    // 记录 LLM 未调用工具时的文本内容，用于下次重试提示
                     lastNoToolCallContent = llmResult.content
                 } else {
                     lastNoToolCallContent = null  // LLM 调用了工具但解码失败，不需要工具调用提醒

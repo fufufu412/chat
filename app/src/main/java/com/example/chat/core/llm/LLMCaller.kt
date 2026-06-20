@@ -229,6 +229,20 @@ class LLMCaller @Inject constructor(
                     val rawContent = choice?.message?.content ?: ""
                     val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
 
+                    // 修正 finishReason：部分 API（如 MiniMax）在输出触及 maxTokens 时
+                    // 仍报告 finishReason=tool_calls 而非 length，导致调用方无法检测截断。
+                    // 当 completionTokens >= maxTokens 时，强制修正为 "length"。
+                    val effectiveFinishReason = if (
+                        response.usage.completionTokens >= maxTokens
+                        && choice?.finishReason != "length"
+                    ) {
+                        Log.w(TAG, "修正 finishReason: ${choice?.finishReason} → length " +
+                            "(completionTokens=${response.usage.completionTokens} >= maxTokens=$maxTokens)")
+                        "length"
+                    } else {
+                        choice?.finishReason
+                    }
+
                     val responseBodyJson = gson.toJson(response)
 
                     LLMCallResult(
@@ -237,7 +251,7 @@ class LLMCaller @Inject constructor(
                         promptTokens = response.usage.promptTokens,
                         completionTokens = response.usage.completionTokens,
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
-                        finishReason = choice?.finishReason,
+                        finishReason = effectiveFinishReason,
                         rawResponseBody = responseBodyJson
                     )
                 }
@@ -409,6 +423,20 @@ class LLMCaller @Inject constructor(
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
                     val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
+
+                    // 修正 finishReason：部分 API 在输出触及 maxTokens 时
+                    // 仍报告 finishReason=tool_calls 而非 length
+                    val effectiveFinishReason = if (
+                        response.usage.completionTokens >= request.maxTokens
+                        && choice?.finishReason != "length"
+                    ) {
+                        Log.w(TAG, "修正 finishReason: ${choice?.finishReason} → length " +
+                            "(completionTokens=${response.usage.completionTokens} >= maxTokens=${request.maxTokens})")
+                        "length"
+                    } else {
+                        choice?.finishReason
+                    }
+
                     val responseBodyJson = gson.toJson(response)
 
                     LLMCallResult(
@@ -417,7 +445,7 @@ class LLMCaller @Inject constructor(
                         promptTokens = response.usage.promptTokens,
                         completionTokens = response.usage.completionTokens,
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
-                        finishReason = choice?.finishReason,
+                        finishReason = effectiveFinishReason,
                         rawResponseBody = responseBodyJson
                     )
                 }
