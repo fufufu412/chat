@@ -27,7 +27,6 @@ class SubAgentPromptBuilder(
         )
         /** 简单 skill：使用精简 prompt，跳过 DAG/batch 策略 */
         private val SIMPLE_SKILL_IDS = setOf(
-            "info_query_agent",
             "reminder",
             "app_manage",
             "image_generate",
@@ -161,15 +160,14 @@ $toolDescriptions
 4. 直接调用单个工具：仅当需要等待结果再决定时使用
 
 ## ask_user 严格规则
-- **这是最后手段**：仅在所有可用工具（含 searchApp/launchApp/captureScreen/analyzeImage/getUITree/getCurrentPageInfo 等感知类工具）都无法获取所需信息时才允许调用 ask_user
-- **禁止用 ask_user 解决参数不确定性**：参数有多个合理选项时自己选择最合理的一个继续，禁止把不确定性抛给用户
 - **禁止重复询问**：用户消息中已隐含的偏好、从工具结果中能推断出的信息，禁止再 ask_user 确认
-- **遇到权限弹窗/系统确认框**：先 captureScreen+analyzeImage 或 getUITree 识别弹窗内容，自行决定合理的默认操作，仅在真的无任何工具能继续时才 ask_user
 - 频繁调用 ask_user 会严重破坏用户体验，请严肃评估必要性
 
 ## 规则
 - 尽量在一轮内通过 execute_tools 完成多个操作
+- 尽量高效的完成任务，根据输入以及工具找到，最快能够完成任务的方式，而不是自由发挥
 - 任务完成后立即调用 finish，answer 中直接写出完整结果，不要创建额外文件来"保存"结果
+- 不要使用 ask_user 向用户汇报任务执行成功的结果，这不是你的职能，不要滥用ask_user工具
 - 禁止使用 emoji"""
     }
 

@@ -32,7 +32,7 @@ class HumanAssistTool(private val context: Context) {
      */
     @ToolMethod(
         title = "请求用户协助",
-        description = "向用户提问并等待回复。当你无法独立完成任务、需要用户确认或提供信息时使用。每个任务最多3次，禁止询问敏感信息",
+        description = "向用户提问并等待回复。注意不要轻易询问，不要频繁使用，仅在当所有工具无法都无法解决、或是一个工具的调用有多个可能的参数时候，即需要用户确认或提供信息时使用。禁止询问敏感信息",
         category = "人工协助"
     )
     suspend fun askUser(

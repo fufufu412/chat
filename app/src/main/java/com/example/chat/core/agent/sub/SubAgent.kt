@@ -60,10 +60,10 @@ class SubAgent(
         private const val TAG = "SubAgent"
         /** 简单 skill：通常 1-2 个工具调用即可完成，不需要 DAG/batch */
         private val SIMPLE_SKILL_IDS = setOf(
-            "info_query_agent",
             "reminder",
             "app_manage",
-            "image_generate"
+            "image_generate",
+            "location"
         )
     }
 
