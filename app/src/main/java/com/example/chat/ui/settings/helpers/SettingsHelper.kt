@@ -35,6 +35,7 @@ class SettingsHelper(
         updateAgentConfigDisplay()
         updateTermuxTimeoutDisplay()
         updateAskUserTimeoutDisplay()
+        updatePolisherTimeoutDisplay()
         loadMemoryApiUrlSettings()
         loadArkApiKeySettings()
         loadUserAvatar()
@@ -460,6 +461,41 @@ class SettingsHelper(
     fun updateAskUserTimeoutDisplay() {
         val timeoutSeconds = preferencesStorage.askUserTimeoutSeconds
         binding.textAskUserTimeout.text = "${timeoutSeconds}秒"
+    }
+
+    /**
+     * 显示润色器超时配置弹窗（自定义输入）
+     */
+    fun showPolisherTimeoutDialog() {
+        val currentTimeoutSec = preferencesStorage.polisherTimeoutMs / 1000
+
+        ModernDialogHelper.showSingleInputDialog(
+            context = activity,
+            title = "润色超时时间",
+            hint = "超时时间（秒）",
+            value = currentTimeoutSec.toString(),
+            showHint = true,
+            hintText = "范围 10~300秒。润色器处理回复超过此时间将使用原始文本。",
+            isPassword = false
+        ) { valueStr ->
+            val timeoutSec = valueStr.toIntOrNull()
+            if (timeoutSec == null) {
+                showToast("请输入数字")
+                return@showSingleInputDialog
+            }
+            if (timeoutSec !in 10..300) {
+                showToast("超时时间需在 10~300秒 范围内")
+                return@showSingleInputDialog
+            }
+            preferencesStorage.polisherTimeoutMs = timeoutSec * 1000L
+            updatePolisherTimeoutDisplay()
+            showToast("润色超时时间已保存：${timeoutSec}秒")
+        }
+    }
+
+    fun updatePolisherTimeoutDisplay() {
+        val timeoutMs = preferencesStorage.polisherTimeoutMs
+        binding.textPolisherTimeout.text = "${timeoutMs / 1000}秒"
     }
 
     private fun loadMemoryApiUrlSettings() {

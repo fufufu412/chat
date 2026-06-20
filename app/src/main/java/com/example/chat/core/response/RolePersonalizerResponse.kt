@@ -50,8 +50,6 @@ class RolePersonalizerResponse @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentSummarizer"
-        private const val SHORT_CONTENT_TIMEOUT_MS = 60_000L  // 短内容超时
-        private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
 
         /**
@@ -121,14 +119,11 @@ class RolePersonalizerResponse @Inject constructor(
             context
         }
 
-        // 动态超时：根据内容长度选择超时时间
-        // 注意：这里用抽取后的长度判断；抽取后通常可走"短内容"超时
+        // 从配置读取润色超时时间
+        val timeoutMs = preferencesStorage.polisherTimeoutMs
         val effectiveLen = effectiveContext.rawAnswer.length
-        val timeoutMs = if (effectiveLen >= LONG_CONTENT_THRESHOLD) {
-            Log.d(TAG, "Long content detected ($effectiveLen chars), using ${LONG_CONTENT_TIMEOUT_MS}ms timeout")
-            LONG_CONTENT_TIMEOUT_MS
-        } else {
-            SHORT_CONTENT_TIMEOUT_MS
+        if (effectiveLen >= LONG_CONTENT_THRESHOLD) {
+            Log.d(TAG, "Long content detected ($effectiveLen chars), using ${timeoutMs}ms timeout")
         }
         val polishedText = try {
             withContext(Dispatchers.IO) {

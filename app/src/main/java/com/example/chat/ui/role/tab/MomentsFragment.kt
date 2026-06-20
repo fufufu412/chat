@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -129,7 +130,11 @@ class MomentsFragment : Fragment() {
         val items = buildMomentsItems(posts)
         recyclerView.adapter = MomentsAdapter(
             items,
-            onHeaderBackgroundClick = { backgroundPickerLauncher.launch("image/*") },
+            onHeaderBackgroundClick = {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    backgroundPickerLauncher.launch("image/*")
+                }
+            },
             onLikeClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "点赞功能待实现") },
             onCommentClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "评论功能待实现") }
         )

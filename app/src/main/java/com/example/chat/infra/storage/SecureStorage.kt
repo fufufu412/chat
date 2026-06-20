@@ -713,6 +713,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
+        private const val KEY_POLISHER_TIMEOUT_MS = "polisher_timeout_ms"
     }
 
     var userAvatarPath: String?
@@ -754,6 +755,11 @@ class PreferencesStorage @Inject constructor(
     var askUserTimeoutSeconds: Int
         get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 120)
         set(value) = prefs.edit().putInt(KEY_ASK_USER_TIMEOUT, value).apply()
+
+    // 润色器超时时间（毫秒），默认 60s
+    var polisherTimeoutMs: Long
+        get() = prefs.getLong(KEY_POLISHER_TIMEOUT_MS, 60_000L)
+        set(value) = prefs.edit().putLong(KEY_POLISHER_TIMEOUT_MS, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

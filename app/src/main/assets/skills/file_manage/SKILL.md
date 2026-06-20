@@ -21,7 +21,7 @@ metadata:
 - readFile 一次只读取一个文件；多文件场景按需多次调用
 - readFile 仅支持本地文件路径，不支持 http/https/ftp 等网络路径；若上下文中出现 URL 形式的文件引用，禁止将其作为 filePath 传入
 
-### ⚠️ 任务完成协议（重要）
+### 任务完成协议（重要）
 - 任务完成后**必须**调用 `finish` 工具返回 answer，answer 中描述任务结果（创建了哪些文件、关键内容等）
 - **禁止**使用 `createFile` 创建 `finish.json`、`result.json`、`task_result.json` 等元数据/汇报文件
 - **禁止**用 `createFile` 存储任务执行状态、对话总结、结果描述等非用户请求的内容

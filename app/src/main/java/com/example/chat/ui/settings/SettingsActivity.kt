@@ -253,6 +253,10 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showAskUserTimeoutDialog()
             }
 
+            btnPolisherTimeout.setOnClickListener {
+                settingsHelper.showPolisherTimeoutDialog()
+            }
+
             btnConfigArkApiKey.setOnClickListener {
                 settingsHelper.showArkApiKeyConfigDialog()
             }
