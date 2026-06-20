@@ -62,5 +62,9 @@ object ToolResultStrategy : PersonalizerStrategy {
     override fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?) {
         // 工具执行结果不注入回复长度限制，避免 LLM 过度压缩结构化内容
         appendLine("- 工具返回的结构化信息（列表、数据、步骤等）必须完整保留，不要删减或概括")
+        // 配合 StructuredContentExtractor：占位符必须原样保留，否则会丢失原始结构化内容
+        appendLine("- 如果「要回复的内容」中出现 `<<BLOCK_数字>>` 形式的占位符（如 <<BLOCK_1>>、<<BLOCK_2>>），" +
+            "请把它原样保留在你的回复中（不要翻译、不要解释、不要去掉尖括号），系统会自动替换为对应的代码块/表格/列表。" +
+            "你只需要在占位符前后用角色语气写过渡的句子。")
     }
 }

@@ -21,6 +21,7 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 import com.example.chat.core.response.strategy.FastFinishStrategy
 import com.example.chat.core.response.strategy.PersonalizerStrategyFactory
+import com.example.chat.core.response.strategy.ToolResultStrategy
 import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.storage.PreferencesStorage
@@ -79,18 +80,39 @@ class RolePersonalizerResponse @Inject constructor(
 
     suspend fun summarize(context: SummaryContext): SummaryResult {
         val rawAnswer = context.rawAnswer
+
+        // 方案 A：仅对工具结果场景启用结构化内容抽取
+        // - rawAnswer 中的代码块/表格/长列表 → 替换为 <<BLOCK_N>> 占位符
+        // - 仅把精简后的文本送给润色器，避免大段结构化内容拖慢思考、撞超时
+        // - LLM 返回后用 restore() 把原始结构化块原样回填
+        val isToolResult = PersonalizerStrategyFactory.create(rawAnswer) is ToolResultStrategy
+        val extracted = if (isToolResult) {
+            StructuredContentExtractor.extract(rawAnswer)
+        } else {
+            StructuredContentExtractor.ExtractResult(rawAnswer, emptyList())
+        }
+        val effectiveContext = if (extracted.hasExtraction) {
+            Log.d(TAG, "Extracted ${extracted.blocks.size} structured blocks: " +
+                "raw=${rawAnswer.length} chars → polish input=${extracted.placeholderText.length} chars")
+            context.copy(rawAnswer = extracted.placeholderText)
+        } else {
+            context
+        }
+
         // 动态超时：根据内容长度选择超时时间
-        val timeoutMs = if (rawAnswer.length >= LONG_CONTENT_THRESHOLD) {
-            Log.d(TAG, "Long content detected (${rawAnswer.length} chars), using ${LONG_CONTENT_TIMEOUT_MS}ms timeout")
+        // 注意：这里用抽取后的长度判断；抽取后通常可走"短内容"超时
+        val effectiveLen = effectiveContext.rawAnswer.length
+        val timeoutMs = if (effectiveLen >= LONG_CONTENT_THRESHOLD) {
+            Log.d(TAG, "Long content detected ($effectiveLen chars), using ${LONG_CONTENT_TIMEOUT_MS}ms timeout")
             LONG_CONTENT_TIMEOUT_MS
         } else {
             SHORT_CONTENT_TIMEOUT_MS
         }
-        val summarizedText = try {
+        val polishedText = try {
             withContext(Dispatchers.IO) {
                 withTimeout(timeoutMs) {
-                    val systemPrompt = buildSystemPrompt(context)
-                    val messages = buildMessages(systemPrompt, context)
+                    val systemPrompt = buildSystemPrompt(effectiveContext)
+                    val messages = buildMessages(systemPrompt, effectiveContext)
                     Log.d(TAG, "========== Summarize Messages ==========")
                     messages.forEach { msg ->
                         Log.d(TAG, "${msg.role}: ${msg.content.take(200)}")
@@ -103,11 +125,12 @@ class RolePersonalizerResponse @Inject constructor(
                         tools = null,
                         maxTokens = LLMCaller.SUMMARIZER_MAX_TOKENS,
                         callerTag = "summarizer",
-                        messageId = context.messageId
+                        messageId = effectiveContext.messageId
                     )
 
                     if (llmResult == null) {
                         Log.w(TAG, "Summarizer LLM call failed, using raw answer")
+                        // 兜底：LLM 失败时直接回退原文（不带占位符）
                         com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
                     } else {
                         llmResult.content.trim().ifEmpty {
@@ -119,12 +142,17 @@ class RolePersonalizerResponse @Inject constructor(
             }
         } catch (e: Exception) {
             Log.w(TAG, "Summarize failed, using raw answer: ${e.message}")
-            // 兜底：润色失败时直接回退到 rawAnswer。rawAnswer 可能来自 OrchestratorAgent 的
-            // max-steps 兜底（reviewer.fallbackOnMaxSteps），仍可能残留 [成功 子agent mcp_xxx] 等
-            // 内部标签——此处再做一次剥离，防止泄漏到用户对话气泡。
+            // 兜底：润色失败时直接回退到 rawAnswer（不带占位符），避免占位符泄漏给用户
             com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
         }
-        return SummaryResult(text = summarizedText)
+
+        // 抽取场景：把占位符回填为原始结构化块；非抽取场景：直接返回
+        val finalText = if (extracted.hasExtraction) {
+            StructuredContentExtractor.restore(polishedText, extracted.blocks)
+        } else {
+            polishedText
+        }
+        return SummaryResult(text = finalText)
     }
 
     /**
