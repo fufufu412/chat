@@ -29,6 +29,7 @@ class PromptRuntime @Inject constructor(
 
         // 预定义的模板 ID
         const val EMOTION_ANALYSIS = "emotion_analysis"
+        const val BOT_EMOTION_ANALYSIS = "bot_emotion_analysis"
         const val IMAGE_ENHANCE = "image_enhance"
         const val CHAT_SYSTEM = "chat_system"
         const val CHAT_SIMPLE = "chat_simple"

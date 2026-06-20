@@ -2,6 +2,7 @@ package com.example.chat.core.chat
 
 import android.util.Log
 import com.example.chat.core.emotion.analyzer.EmotionAnalyzer
+import com.example.chat.core.emotion.analyzer.LLMBotEmotionAnalyzer
 import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.emotion.manager.BotEmotionHistory
@@ -36,6 +37,7 @@ import javax.inject.Singleton
 @Singleton
 class MessagePreprocessor @Inject constructor(
     private val emotionAnalyzer: EmotionAnalyzer,
+    private val llmBotEmotionAnalyzer: LLMBotEmotionAnalyzer,
     private val userEmotionHistory: UserEmotionHistory,
     private val botEmotionManager: BotEmotionManager,
     private val behaviorStateMachine: BehaviorStateMachine,
@@ -101,10 +103,41 @@ class MessagePreprocessor @Inject constructor(
             }
         }
 
-        // 3. 更新 Bot 情绪状态（传入性格调节参数）
+        // 2.5 LLM分析Bot情绪反应（在用户情感分析之后执行）
+        // 先分析用户情感，再把用户情感结果作为输入推断Bot应该产生什么情绪变化
+        val botEmotionAnalysis = try {
+            if (userEmotionState != null) {
+                val botCurrentState = botEmotionManager.getCurrentState()
+                val personality = behaviorStateMachine.getPersonality()
+                val botEmotionBrief = try {
+                    botEmotionManager.getEmotionHistory().generateBriefStatus(isEmotionRecovered = false)
+                } catch (_: Exception) { null }
+
+                llmBotEmotionAnalyzer.analyze(
+                    userMessage = userMessage.content,
+                    userEmotion = userEmotionState,
+                    botCurrentState = botCurrentState,
+                    personality = personality,
+                    recentContext = recentContext,
+                    botEmotionBrief = botEmotionBrief
+                ).also {
+                    Log.d(TAG, "Bot emotion LLM analysis: reason=${it?.reason}, confidence=${it?.confidence}")
+                }
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Bot emotion LLM analysis failed", e)
+            null
+        }
+
+        // 3. 更新 Bot 情绪状态（传入性格调节参数和LLM分析结果）
         try {
             val personality = behaviorStateMachine.getPersonality()
-            botEmotionManager.updateOnUserMessage(userMessage.content, userEmotionState, personality)
+            botEmotionManager.updateOnUserMessage(
+                userMessage.content, userEmotionState, personality,
+                llmAnalysis = botEmotionAnalysis
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Bot emotion update failed", e)
         }
