@@ -48,7 +48,7 @@ Use `fast_finish` **tool call** for simple questions like greetings, self-introd
 - **When to use**: Simple greetings (hi, hello), basic questions (who are you), casual chat
 - **When NOT to use**:
   - Questions asking "what can you do" (use submit_execution_plan instead)
-  - **Messages with file attachments** (e.g. content wrapped in `---附件文件---` / `---附件结束---`, or any uploaded document/resume/code). The `fast_finish` tool only forwards the user's question text and DROPS the attachment content, so the answer would lose the file. Always use `submit_execution_plan` so the full attachment content is preserved.
+  - **Messages with file attachments** (e.g. any uploaded document/resume/code/image). The `fast_finish` tool only forwards the user's question text and DROPS the file paths, so the sub-agent cannot read the files via readFile or analyze images via analyzeImage. Always use `submit_execution_plan` so the file paths are preserved for sub-agents to read on demand.
   - **Messages that appear simple but carry emotional weight based on context** (e.g. "算了", "随便", "嗯" after a long conversation — these need contextual response, not a generic reply)
 - **Important**:
   - Answer directly and concisely **inside the fast_finish tool call**
