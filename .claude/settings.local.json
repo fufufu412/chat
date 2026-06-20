@@ -139,7 +139,8 @@
       "Bash(git -c safe.directory='D:/APP/chat' diff --stat)",
       "Bash(git -c core.safeDirectory=D:/APP/chat add -A)",
       "Bash(git -c core.safeDirectory=D:/APP/chat status)",
-      "Bash(mkdir -p \"C:/Program Files/Git/mnt/c/Users/Administrator\" && git config --global --add safe.directory D:/APP/chat)"
+      "Bash(mkdir -p \"C:/Program Files/Git/mnt/c/Users/Administrator\" && git config --global --add safe.directory D:/APP/chat)",
+      "Bash(powershell -ExecutionPolicy Bypass -File tools/nacos-sync/upload-config.ps1)"
     ]
   },
   "enabledMcpjsonServers": [
