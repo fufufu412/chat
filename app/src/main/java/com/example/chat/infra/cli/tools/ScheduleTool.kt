@@ -300,6 +300,96 @@ class ScheduleTool(private val context: Context) {
     }
 
     /**
+     * 获取所有提醒详情
+     * 用于查看当前已创建的提醒列表，以便根据用户意图匹配并取消特定提醒
+     * @return 提醒列表
+     */
+    @ToolMethod(title = "获取所有提醒", description = "获取当前所有已启用的提醒详情列表，包含ID、标题、触发类型、触发时间等信息，用于匹配用户要取消的提醒")
+    suspend fun getAllReminders(): Map<String, Any> = withContext(Dispatchers.IO) {
+        try {
+            val taskRuleManager = getTaskRuleManager()
+                ?: return@withContext mapOf(
+                    "success" to false,
+                    "error" to "TaskRuleManager not available"
+                )
+
+            val roleId = getCurrentRoleId()
+            val allRules = taskRuleManager.getEnabledRulesOnce()
+            // 过滤当前角色的提醒
+            val reminders = allRules.filter { it.roleId == roleId }
+
+            if (reminders.isEmpty()) {
+                return@withContext mapOf(
+                    "success" to true,
+                    "reminders" to emptyList<Map<String, Any>>(),
+                    "count" to 0,
+                    "message" to "当前没有任何提醒"
+                )
+            }
+
+            val reminderList = reminders.map { rule ->
+                val triggerInfo = parseTriggerInfo(rule.triggerType, rule.triggerConfig)
+                mutableMapOf<String, Any>(
+                    "ruleId" to rule.id,
+                    "title" to rule.name,
+                    "description" to rule.description,
+                    "triggerType" to rule.triggerType,
+                    "triggerInfo" to triggerInfo,
+                    "isRecurring" to rule.isRecurring,
+                    "isEnabled" to rule.isEnabled,
+                    "createdAt" to rule.createdAt
+                ).also { map ->
+                    rule.nextTriggerAt?.let { map["nextTriggerTime"] = formatTime(it) }
+                    rule.lastTriggeredAt?.let { map["lastTriggeredTime"] = formatTime(it) }
+                }
+            }
+
+            mapOf(
+                "success" to true,
+                "reminders" to reminderList,
+                "count" to reminderList.size,
+                "message" to "当前共有 ${reminderList.size} 个提醒"
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get all reminders", e)
+            mapOf(
+                "success" to false,
+                "error" to (e.message ?: "Unknown error")
+            )
+        }
+    }
+
+    /**
+     * 解析触发配置为可读信息
+     */
+    private fun parseTriggerInfo(triggerType: String, triggerConfig: String): String {
+        return try {
+            when (triggerType) {
+                "INTERVAL" -> {
+                    val config = gson.fromJson(triggerConfig, Map::class.java)
+                    val minutes = config["intervalMinutes"]?.toString()?.toInt() ?: 0
+                    "每隔 $minutes 分钟"
+                }
+                "CRON" -> {
+                    val config = gson.fromJson(triggerConfig, Map::class.java)
+                    val expression = config["expression"]?.toString() ?: ""
+                    val isOneTime = config["oneTime"]?.toString()?.toBoolean() ?: false
+                    if (isOneTime) "一次性定时" else "CRON: $expression"
+                }
+                "SPECIFIC_TIME" -> {
+                    val config = gson.fromJson(triggerConfig, Map::class.java)
+                    @Suppress("UNCHECKED_CAST")
+                    val times = config["times"] as? List<String> ?: emptyList()
+                    "每日 ${times.joinToString(", ")}"
+                }
+                else -> triggerConfig
+            }
+        } catch (e: Exception) {
+            triggerConfig
+        }
+    }
+
+    /**
      * 取消提醒
      * @param ruleId 规则ID
      * @return 取消结果
