@@ -102,23 +102,50 @@ object SubAgentExecutionUtils {
     /**
      * 聚合所有迭代中成功工具调用的结构化输出
      *
-     * 以工具名为 key，如果同一工具被调用多次，后者覆盖前者。
-     * 这样下游通过 {{nodeId.output.getLatestNews}} 就能精确引用工具原始结构化数据，
-     * 而不是靠 OutputExtractor 从 summary 文本里猜测。
+     * 输出结构（双通道）：
+     * 1) **顶层字段提升**：把每次工具调用 output 里的字段直接 promote 到顶层 Map。
+     *    例如工具 getLocation 返回 {city:"上海", lat:31.2}，则 aggregated["city"]="上海"。
+     *    下游可以用 {{stepN.output.city}} 直接命中业务字段（这是 Planner 写占位符的常见写法）。
+     * 2) **按工具名分组旁路**：同时把每个工具的完整结构化输出存到 aggregated["_byTool"][toolName]，
+     *    供需要原始分组数据的场景使用，例如 {{stepN.output._byTool.getLocation.city}}。
+     *
+     * 同名冲突策略：
+     * - 顶层字段：后写覆盖前（同一 sub-agent 内多次调用同字段名时，保留最近一次）。
+     * - _byTool 子 Map：同工具多次调用时同样后写覆盖（与历史行为一致）。
+     * - 完整数据始终保留在 _byTool 下，可作冲突时的兜底。
+     *
+     * 兜底：工具 output 为空但 result 非空时，把 result 字符串挂在 aggregated[toolName]
+     * 与 aggregated["_byTool"][toolName]，保持对老式占位符 {{stepN.output.<toolName>}} 的兼容。
+     *
+     * 注意：`_byTool` 是保留字段，工具自身 output 中若有同名字段会被旁路覆盖。
      */
     fun aggregateStructuredOutput(history: List<DAGIterationRecord>): Map<String, Any?> {
         val aggregated = mutableMapOf<String, Any?>()
+        val byTool = mutableMapOf<String, Any?>()
+
         for (record in history) {
             for ((nodeId, output) in record.results) {
                 if (output.isError) continue
                 val node = record.nodes.find { it.id == nodeId }
-                val key = node?.tool ?: nodeId
+                val toolName = node?.tool ?: nodeId
+
                 if (output.output.isNotEmpty()) {
-                    aggregated[key] = output.output
+                    // 1) 字段提升到顶层（后写覆盖前）
+                    for ((field, value) in output.output) {
+                        aggregated[field] = value
+                    }
+                    // 2) 按工具名归档完整结构化数据
+                    byTool[toolName] = output.output
                 } else if (output.result.isNotBlank()) {
-                    aggregated[key] = output.result
+                    // 兜底：无结构化数据时退回到工具名 → result 字符串映射
+                    aggregated[toolName] = output.result
+                    byTool[toolName] = output.result
                 }
             }
+        }
+
+        if (byTool.isNotEmpty()) {
+            aggregated["_byTool"] = byTool
         }
         return aggregated
     }

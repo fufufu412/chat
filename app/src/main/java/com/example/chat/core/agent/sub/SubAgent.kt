@@ -125,9 +125,15 @@ class SubAgent(
                 is SubAgentAction.Finish -> {
                     Log.d(TAG, "任务完成: ${action.answer.take(100)}")
                     finished = true
+                    val structuredOutput = aggregateStructuredOutput(history)
+                    if (structuredOutput.isNotEmpty()) {
+                        // P0 修复后定位用：确认 output 顶层 key 是业务字段而非工具名
+                        val topKeys = structuredOutput.keys.filter { it != "_byTool" }
+                        Log.d(TAG, "结构化 output keys=$topKeys (顶层提升), 旁路工具=${(structuredOutput["_byTool"] as? Map<*, *>)?.keys}")
+                    }
                     return@withContext SubAgentResult(
                         summary = action.answer,
-                        output = aggregateStructuredOutput(history),
+                        output = structuredOutput,
                         toolCalls = allToolCalls,
                         steps = reActSteps,
                         tokensUsed = totalTokens,
