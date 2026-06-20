@@ -89,7 +89,11 @@ class OrchestratorPlanner @Inject constructor(
         var lastResult: LLMCaller.LLMCallResult? = null
         var lastNoToolCallContent: String? = null  // 记录 LLM 未调用工具时的文本内容，用于重试提示
         var adaptiveMaxTokens = preferencesStorage.orchestratorMaxTokens  // 自适应 maxTokens，截断时增大
-        val maxTokenCap = 16000  // maxTokens 增大上限，防止无限增长
+        // maxTokens 增大上限：与用户配置的 orchestratorMaxTokens 联动（2 倍），同时不超过模型上下文窗口剩余空间
+        val maxTokenCap = minOf(
+            preferencesStorage.orchestratorMaxTokens * 2,
+            (contextWindow - estimatedPromptTokens).coerceAtLeast(preferencesStorage.orchestratorMaxTokens)
+        )
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
             // 构建重试时的 messages：如果上次 LLM 没调用工具，注入强制提示
             val retryMessages = if (attempt > 0 && lastNoToolCallContent != null) {
