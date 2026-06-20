@@ -38,8 +38,10 @@ object McpToolResultCompressor {
      * - 每次工具结果占用 1.5K tokens → 10 次共 15K tokens → 占比 15%，合理
      * - 低于 1K tokens：搜索结果可能丢失关键信息
      * - 高于 3K tokens：多次调用后累积过大
+     *
+     * 由 SubAgentStatefulExecutor 引用，统一阈值避免不一致
      */
-    private const val MAX_RESULT_CHARS = 3000
+    const val MAX_RESULT_CHARS = 15000
 
     /**
      * 搜索类工具保留的最大结果条数
@@ -51,7 +53,7 @@ object McpToolResultCompressor {
     /**
      * 单条搜索结果的 content 最大字符数
      */
-    private const val MAX_CONTENT_CHARS = 500
+    private const val MAX_CONTENT_CHARS = 5000
 
     /**
      * 需要移除的字段（对 LLM 决策无帮助，仅增加 token 消耗）
@@ -371,7 +373,7 @@ object McpToolResultCompressor {
         return if (lastSentenceEnd > MAX_CONTENT_CHARS * 2 / 3) {
             truncated.take(lastSentenceEnd + 1) + "..."
         } else {
-            truncated + "..."
+            "$truncated..."
         }
     }
 

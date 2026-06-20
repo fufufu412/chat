@@ -433,7 +433,7 @@ class SubAgentStatefulExecutor(
         // MCP 工具结果智能压缩：解析 JSON → 过滤无用字段 → 截断长内容 → 控制总量
         // 仅压缩 messageHistory 中的文本，reActSteps/allToolCalls 仍保留完整结果
         val rawHistoryText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
-        val historyText = if (toolResult?.isEmpty != true && resultText.length > 3000) {
+        val historyText = if (toolResult?.isEmpty != true && resultText.length > McpToolResultCompressor.MAX_RESULT_CHARS) {
             McpToolResultCompressor.compress(resultText, action.tool)
         } else {
             rawHistoryText
@@ -545,7 +545,7 @@ class SubAgentStatefulExecutor(
                 // 空结果使用占位符，避免发送无意义内容给 LLM
                 // MCP 工具结果智能压缩：仅压缩 messageHistory，不影响 reActSteps/allToolCalls
                 val rawHistoryText = if (output?.isEmpty == true) "执行成功（无返回内容）" else resultText
-                val historyText = if (output?.isEmpty != true && resultText.length > 3000) {
+                val historyText = if (output?.isEmpty != true && resultText.length > McpToolResultCompressor.MAX_RESULT_CHARS) {
                     McpToolResultCompressor.compress(resultText, toolName)
                 } else {
                     rawHistoryText
@@ -557,7 +557,7 @@ class SubAgentStatefulExecutor(
             }
         } else {
             // execute_tools 单工具调用：dagSummary 通常较短，但安全起见也压缩
-            val compressedSummary = if (dagSummary.length > 3000) {
+            val compressedSummary = if (dagSummary.length > McpToolResultCompressor.MAX_RESULT_CHARS) {
                 McpToolResultCompressor.compress(dagSummary, action.nodes.firstOrNull()?.tool ?: "")
             } else {
                 dagSummary
