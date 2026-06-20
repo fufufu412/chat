@@ -53,7 +53,7 @@ class LocationTool(private val context: Context) {
 
     @ToolMethod(
         title = "获取位置",
-        description = "获取用户当前位置（基于设备定位，含地址 + 经纬度）。30 分钟内复用应用启动时的定位缓存，避免重复定位。"
+        description = "获取用户当前位置，包含地址 ，经纬度。"
     )
     suspend fun getLocation(): String {
         runCatching { locationCache.initialize() }

@@ -26,13 +26,11 @@ class HumanAssistTool(private val context: Context) {
      * 请求用户协助
      * 通过全局 Overlay 弹窗向用户提问，等待用户回复后返回结果
      * 适用场景：需要用户确认操作、提供额外信息、选择方案
-     *
-     * 注意：每个任务最多请求 3 次，两次请求间隔至少 30 秒
      * 禁止询问密码、支付、银行卡等敏感信息
      */
     @ToolMethod(
         title = "请求用户协助",
-        description = "向用户提问并等待回复。注意不要轻易询问，不要频繁使用，仅在当所有工具无法都无法解决、或是一个工具的调用有多个可能的参数时候，即需要用户确认或提供信息时使用。禁止询问敏感信息",
+        description = "向用户提问并等待回复。",
         category = "人工协助"
     )
     suspend fun askUser(
