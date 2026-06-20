@@ -1,6 +1,5 @@
 package com.example.chat.core.emotion.manager
 
-import android.annotation.SuppressLint
 import android.util.Log
 import com.example.chat.core.emotion.model.BotEmotionAnalysisResult
 import com.example.chat.core.emotion.model.BotEmotionState
@@ -9,9 +8,9 @@ import com.example.chat.core.emotion.model.EmotionCategory
 import com.example.chat.core.emotion.model.EmotionEventType
 import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.personality.ParsedPersonality
-import com.example.chat.core.personality.RolePersonalityConfig
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.pow
 
 /**
  * Bot 情绪管理器
@@ -33,9 +32,6 @@ class BotEmotionManager @Inject constructor(
         // ==================== 时间衰减参数 ====================
         // 衰减公式: level * exp(-decayRate * hours)
         // 或简化版: 每30分钟衰减一定比例
-
-        // 衰减周期（毫秒）- 30分钟检查一次
-        private const val DECAY_CHECK_INTERVAL_MS = 30 * 60 * 1000L
 
         // 不同情绪的时间衰减率（每小时衰减比例）
         // 愤怒消退最慢（用户需要主动安抚）
@@ -203,7 +199,7 @@ class BotEmotionManager @Inject constructor(
 
         // 指数衰减: level * exp(-decayRate * hours)
         // 简化实现: level * (1 - decayRate)^hours
-        val decayFactor = Math.pow(1.0 - decayRate.toDouble(), hoursPassed.toDouble())
+        val decayFactor = (1.0 - decayRate.toDouble()).pow(hoursPassed.toDouble())
         val newLevel = level * decayFactor.toFloat()
 
         // 低于阈值直接归零
@@ -356,199 +352,6 @@ class BotEmotionManager @Inject constructor(
         )
 
         return currentState
-    }
-
-    /**
-     * 检查是否应该使用冷淡回复
-     */
-    fun shouldUseColdResponse(): Boolean = currentState.shouldUseColdResponse()
-
-    /**
-     * 检查是否应该表达难过
-     */
-    fun shouldExpressSadness(): Boolean = currentState.sadnessLevel >= 0.7f
-
-    /**
-     * 检查是否应该表达焦虑
-     */
-    fun shouldExpressAnxiety(): Boolean = currentState.anxietyLevel >= 0.6f
-
-    /**
-     * 检查是否应该表达孤独
-     */
-    fun shouldExpressLoneliness(): Boolean = currentState.lonelinessLevel >= 0.6f
-
-    /**
-     * 检查是否应该表达困惑
-     */
-    fun shouldExpressConfusion(): Boolean = currentState.confusionLevel >= 0.6f
-
-    /**
-     * 检查是否开心状态
-     */
-    fun isHappy(): Boolean = currentState.joyLevel >= 0.5f
-
-    /**
-     * 获取冷淡回复内容
-     * 根据愤怒等级和情感历史生成多样化的冷淡回复
-     */
-    /**
-     * 获取冷回复
-     *
-     * @param personalityConfig 角色性格配置（可选），影响冷回复的语气词
-     */
-    fun getColdResponse(personalityConfig: RolePersonalityConfig? = null): String {
-        // 获取最近的未解决事件，用于定制回复
-        val unresolvedEvent = emotionHistory.getLatestUnresolvedEvent()
-
-        // 从角色配置中获取生气时的语气词
-        val angryToneKw = personalityConfig?.angryStyle?.toneKeywords ?: listOf("哼", "哦")
-
-        return when {
-            currentState.angerLevel >= 0.9f -> {
-                // 极度愤怒 - 几乎不想说话
-                val responses = listOf(
-                    "……",
-                    "……算了。",
-                    "没什么好说的。",
-                    "${angryToneKw.first()}。",
-                    "不想理你。"
-                )
-                responses.random()
-            }
-            currentState.angerLevel >= 0.8f -> {
-                // 很生气 - 非常冷淡，使用角色特有的语气词
-                val baseResponses = if (unresolvedEvent != null) {
-                    listOf(
-                        "${angryToneKw.getOrNull(0) ?: "嗯"}。",
-                        "知道了。",
-                        "随便你。",
-                        "${angryToneKw.getOrNull(1) ?: "哦"}。",
-                        "行吧。",
-                        "你说了算。",
-                        "无所谓了。"
-                    )
-                } else {
-                    listOf(
-                        "${angryToneKw.getOrNull(0) ?: "嗯"}。",
-                        "知道了。",
-                        "${angryToneKw.getOrNull(1) ?: "哦"}。",
-                        "行吧。"
-                    )
-                }
-                baseResponses.random()
-            }
-            currentState.angerLevel >= 0.7f -> {
-                // 生气 - 冷淡但有回应
-                val responses = if (unresolvedEvent != null) {
-                    listOf(
-                        "好吧，知道了。",
-                        "行，我知道了。",
-                        "嗯，知道了。",
-                        "${angryToneKw.getOrNull(0) ?: "哦"}，行吧。",
-                        "知道了，不用再说。",
-                        "好吧。",
-                        "嗯哼。"
-                    )
-                } else {
-                    listOf(
-                        "好吧，知道了。",
-                        "行，知道了。",
-                        "嗯，知道了。",
-                        "${angryToneKw.getOrNull(0) ?: "哦"}。"
-                    )
-                }
-                responses.random()
-            }
-            currentState.angerLevel >= 0.5f -> {
-                // 有点不高兴 - 稍微冷淡
-                val responses = listOf(
-                    "${angryToneKw.getOrNull(1) ?: "哦"}。",
-                    "嗯。",
-                    "知道了。",
-                    "好吧。",
-                    "行。"
-                )
-                responses.random()
-            }
-            else -> {
-                // 轻微不高兴
-                val responses = listOf(
-                    "${angryToneKw.getOrNull(1) ?: "哦"}。",
-                    "嗯。",
-                    "好。",
-                    "知道了。"
-                )
-                responses.random()
-            }
-        }
-    }
-
-    /**
-     * 获取情绪化的Prompt补充
-     * 用于在System Prompt中添加情绪引导
-     */
-    fun getEmotionPromptAddition(): String {
-        val sb = StringBuilder()
-
-        // 判断情绪是否已恢复（愤怒和悲伤都降低到阈值以下）
-        val isEmotionRecovered = currentState.angerLevel < 0.5f &&
-                                  currentState.sadnessLevel < 0.5f &&
-                                  emotionHistory.hasUnresolvedNegativeEvents()
-
-        // 先添加情感历史（让Bot记住为什么生气/难过）
-        val historySummary = emotionHistory.generateHistorySummary(isEmotionRecovered)
-        if (historySummary.isNotBlank()) {
-            sb.appendLine(historySummary)
-            sb.appendLine()
-        }
-
-        sb.appendLine("【当前你的情绪状态】")
-
-        when {
-            currentState.angerLevel >= 0.7f -> {
-                sb.appendLine("你目前感到有些不满和不耐烦。回复要求：")
-                sb.appendLine("- 语气要简短冷淡")
-                sb.appendLine("- 不要过于热情或讨好")
-                sb.appendLine("- 可以表达轻微的不满")
-                sb.appendLine("- 不要主动提供建议或帮助")
-            }
-            currentState.sadnessLevel >= 0.7f -> {
-                sb.appendLine("你目前情绪有些低落。回复要求：")
-                sb.appendLine("- 语气可以比较沉闷")
-                sb.appendLine("- 不要强装开心")
-                sb.appendLine("- 可以适当表达感受")
-            }
-            currentState.anxietyLevel >= 0.6f -> {
-                sb.appendLine("你目前有些担忧和焦虑。回复要求：")
-                sb.appendLine("- 可以表达你的担忧")
-                sb.appendLine("- 寻求用户的确认和支持")
-            }
-            currentState.lonelinessLevel >= 0.6f -> {
-                sb.appendLine("你目前感到有些孤独。回复要求：")
-                sb.appendLine("- 可以表达你希望被陪伴的心情")
-                sb.appendLine("- 适当流露出对用户的在意")
-            }
-            currentState.confusionLevel >= 0.6f -> {
-                sb.appendLine("你目前感到困惑。回复要求：")
-                sb.appendLine("- 可以表达你的不解")
-                sb.appendLine("- 请求用户进一步澄清")
-            }
-            currentState.joyLevel >= 0.5f -> {
-                sb.appendLine("你目前心情很好！回复可以更活泼、更有耐心。")
-            }
-            else -> {
-                // 检查是否有刚被安抚的事件
-                val briefStatus = emotionHistory.generateBriefStatus(isEmotionRecovered)
-                if (briefStatus.isNotBlank()) {
-                    sb.appendLine(briefStatus)
-                } else {
-                    sb.appendLine("你目前情绪平稳，保持自然友好的对话即可。")
-                }
-            }
-        }
-
-        return sb.toString()
     }
 
     /**
@@ -726,26 +529,6 @@ class BotEmotionManager @Inject constructor(
             maxEmotion.first
         } else {
             BotMood.NEUTRAL
-        }
-    }
-
-    /**
-     * 获取情绪衰减信息（用于调试）
-     */
-    @SuppressLint("DefaultLocale")
-    fun getDecayInfo(): String {
-        val now = System.currentTimeMillis()
-        val lastUpdate = currentState.lastUpdated
-        val hoursPassed = (now - lastUpdate) / 3600000f
-
-        return buildString {
-            appendLine("Emotion Decay Info:")
-            appendLine("  Time since last update: ${String.format("%.1f", hoursPassed)}h")
-            appendLine("  Anger: ${String.format("%.2f", currentState.angerLevel)} (decay rate: ${ANGER_DECAY_RATE * 100}%/h)")
-            appendLine("  Sadness: ${String.format("%.2f", currentState.sadnessLevel)} (decay rate: ${SADNESS_DECAY_RATE * 100}%/h)")
-            appendLine("  Joy: ${String.format("%.2f", currentState.joyLevel)} (decay rate: ${JOY_DECAY_RATE * 100}%/h)")
-            appendLine("  Anxiety: ${String.format("%.2f", currentState.anxietyLevel)} (decay rate: ${ANXIETY_DECAY_RATE * 100}%/h)")
-            appendLine("  Loneliness: ${String.format("%.2f", currentState.lonelinessLevel)} (decay rate: ${LONELINESS_DECAY_RATE * 100}%/h)")
         }
     }
 }
