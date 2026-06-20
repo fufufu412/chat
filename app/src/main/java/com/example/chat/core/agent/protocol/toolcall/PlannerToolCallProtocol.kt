@@ -95,11 +95,18 @@ class PlannerToolCallProtocol(
                 }
                 fastFinishTool.name -> {
                     // 解码 fast_finish，转换为单步 Finish 的 ExecutionPlan
-                    // 只传递原始问题，让润色器根据问题生成回答
+                    // 使用调用方传入的 userMessage（真实用户消息），而非 LLM 填写的 question 参数
+                    // 原因：LLM 在重试场景下可能填写错误的 question（如历史消息），
+                    // 而 userMessage 由 OrchestratorPlanner 从 input.userMessage 传入，始终正确
                     val fastFinish = fastFinishTool.decode(toolCall.function.arguments)
-                    Log.d(TAG, "Fast finish: question=${fastFinish.question.take(100)}")
+                    val effectiveQuestion = userMessage.ifBlank { fastFinish.question }
+                    if (fastFinish.question != effectiveQuestion) {
+                        Log.w(TAG, "Fast finish: LLM question 与真实用户消息不一致，已修正 " +
+                            "llmQuestion=${fastFinish.question.take(60)} → effectiveQuestion=${effectiveQuestion.take(60)}")
+                    }
+                    Log.d(TAG, "Fast finish: question=${effectiveQuestion.take(100)}")
                     // 使用前缀标记，让润色器识别这是 fastFinish 场景
-                    val questionWithPrefix = "【question】：${fastFinish.question}"
+                    val questionWithPrefix = "【question】：${effectiveQuestion}"
                     ExecutionPlan(
                         steps = listOf(
                             com.example.chat.core.agent.model.action.PlannedStep(
@@ -109,7 +116,7 @@ class PlannerToolCallProtocol(
                                 expectedOutcome = "直接返回答案给用户"
                             )
                         ),
-                        thought = fastFinish.question ?: "简单聊天问题，快速完成",
+                        thought = effectiveQuestion,
                         confidence = 1.0f,
                         isFastPath = true  // 标记为快速路径
                     )
