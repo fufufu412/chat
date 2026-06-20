@@ -882,7 +882,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
                     emotionTags = sticker.emotionTags,
                     imageUri = cacheUri.toString()
                 ))
-                attachmentPanelController.hideEmojiPicker()
+                attachmentPanelController.hideEmojiPicker(restoreExpandMenu = false)
             } else {
                 ToastTop.show(binding.root, "表情包发送失败")
             }

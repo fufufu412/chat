@@ -196,19 +196,26 @@ class AttachmentPanelController(
     }
 
     /**
-     * 隐藏表情包选择器，恢复展开菜单显示。
+     * 隐藏表情包选择器。
+     *
+     * @param restoreExpandMenu 是否恢复展开菜单显示。
+     *   - true（默认）：隐藏表情包后恢复展开菜单（用户手动关闭表情包选择器的场景）
+     *   - false：隐藏表情包后不恢复展开菜单（发送表情包后两个面板都应关闭）
      */
-    fun hideEmojiPicker() {
+    fun hideEmojiPicker(restoreExpandMenu: Boolean = true) {
         if (!isEmojiPickerVisible) return
         isEmojiPickerVisible = false
 
         // 使用 TransitionManager 处理布局过渡，自动添加淡入淡出效果
         TransitionManager.beginDelayedTransition(rootContainer, layoutTransition)
         emojiPickerContainer.isVisible = false
-        expandMenuContainer.isVisible = true
         btnSelectEmoji.isVisible = true
         btnSelectImage.isVisible = true
-        isExpandMenuVisible = true
+
+        if (restoreExpandMenu) {
+            expandMenuContainer.isVisible = true
+            isExpandMenuVisible = true
+        }
         // 布局变化后滚动消息列表
         onPanelToggle?.invoke()
     }
