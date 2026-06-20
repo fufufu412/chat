@@ -169,6 +169,9 @@ class ChatFilesActivity : AppCompatActivity() {
         btnClose.setOnClickListener { dialog.dismiss() }
         btnRotate.visibility = View.GONE
 
+        // 适配状态栏，避免预览顶部栏与系统状态栏重叠
+        applyStatusBarInset(dialog)
+
         webView.settings.apply {
             javaScriptEnabled = true
             allowFileAccess = true
@@ -211,6 +214,9 @@ class ChatFilesActivity : AppCompatActivity() {
         textFileName.text = item.displayName
         btnClose.setOnClickListener { dialog.dismiss() }
         btnRotate.visibility = View.GONE
+
+        // 适配状态栏，避免预览顶部栏与系统状态栏重叠
+        applyStatusBarInset(dialog)
 
         // HTML / HTM 文件：复用 mcpapps config 层（安全 / 性能 / CSP），跳过 preview.html 中转
         if (item.name.substringAfterLast('.', "").lowercase() in HTML_FILE_TYPES) {
@@ -314,6 +320,25 @@ class ChatFilesActivity : AppCompatActivity() {
                 }
                 loadFiles()
             }
+        }
+    }
+
+    /**
+     * 为文件预览 Dialog 的顶部栏适配系统状态栏高度，
+     * 避免全屏 Dialog 顶部栏与系统状态栏重叠。
+     */
+    @SuppressLint("InternalInsetResource")
+    private fun applyStatusBarInset(dialog: Dialog) {
+        val topBar = dialog.findViewById<View>(R.id.filePreviewTopBar)
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (statusBarResId > 0) {
+            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
+            topBar.setPadding(
+                topBar.paddingLeft,
+                statusBarHeight,
+                topBar.paddingRight,
+                topBar.paddingBottom
+            )
         }
     }
 
