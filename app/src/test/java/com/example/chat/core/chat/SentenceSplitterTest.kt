@@ -21,28 +21,28 @@ class SentenceSplitterTest {
     @Test
     fun `中文句号拆句`() {
         val text = "今天天气不错。我们去散步吧。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("今天天气不错。", "我们去散步吧。"), out)
     }
 
     @Test
     fun `感叹号问号拆句`() {
         val text = "真的吗？太好了！我们走吧。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("真的吗？", "太好了！", "我们走吧。"), out)
     }
 
     @Test
     fun `英文句末标点拆句`() {
         val text = "Hello world. How are you? I am fine!"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("Hello world.", "How are you?", "I am fine!"), out)
     }
 
     @Test
     fun `分号不拆`() {
         val text = "第一项；第二项；第三项。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         // 分号不在终止符集合中，整段视为一句
         assertEquals(listOf("第一项；第二项；第三项。"), out)
     }
@@ -50,21 +50,21 @@ class SentenceSplitterTest {
     @Test
     fun `省略号不拆`() {
         val text = "我想说…可是不知道怎么开口。算了。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("我想说…可是不知道怎么开口。", "算了。"), out)
     }
 
     @Test
     fun `逗号顿号冒号不拆`() {
         val text = "苹果，香蕉、橙子：都买。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("苹果，香蕉、橙子：都买。"), out)
     }
 
     @Test
     fun `右引号跟随上一句`() {
         val text = "他说「你来了」。我点了点头。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         // 句号本身已经把句子切开；右书名号 / 引号在前一句尾的情况已通过 CLOSING_PUNCT 处理
         // 这里测的是"。"后面没有右引号的常见场景
         assertEquals(listOf("他说「你来了」。", "我点了点头。"), out)
@@ -74,21 +74,21 @@ class SentenceSplitterTest {
     fun `标点后跟右括号被吸入当前句`() {
         // "好。)" 中 ")" 应该跟随上一句，不该独占
         val text = "他笑了(很开心。)然后离开。"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("他笑了(很开心。)", "然后离开。"), out)
     }
 
     @Test
     fun `双换行作为段落切分`() {
         val text = "第一段没有句号\n\n第二段也没有句号"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("第一段没有句号", "第二段也没有句号"), out)
     }
 
     @Test
     fun `无终止符的短句作为单段返回`() {
         val text = "嗯"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("嗯"), out)
     }
 
@@ -96,12 +96,12 @@ class SentenceSplitterTest {
 
     @Test
     fun `空字符串返回空列表`() {
-        assertTrue(SentenceSplitter.split("").isEmpty())
+        assertTrue(SentenceSplitter.DEFAULT.split("").isEmpty())
     }
 
     @Test
     fun `全空白返回空列表`() {
-        assertTrue(SentenceSplitter.split("   \n\n  \t").isEmpty())
+        assertTrue(SentenceSplitter.DEFAULT.split("   \n\n  \t").isEmpty())
     }
 
     // ─────────── Markdown 块整块保留 ───────────
@@ -117,7 +117,7 @@ class SentenceSplitterTest {
             ```
             后面继续聊。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("这是一段说明。", out[0])
         assertTrue("代码块应整块保留", out[1].startsWith("```kotlin") && out[1].endsWith("```"))
@@ -134,7 +134,7 @@ class SentenceSplitterTest {
             | 香蕉 | 5 |
             就这些。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("数据如下。", out[0])
         // 表格块包含至少 4 行 |...|
@@ -152,7 +152,7 @@ class SentenceSplitterTest {
             - 第三项
             完毕。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("清单。", out[0])
         assertTrue(out[1].contains("- 第一项"))
@@ -169,7 +169,7 @@ class SentenceSplitterTest {
             3. 保存
             完成。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("步骤。", out[0])
         assertTrue(out[1].contains("1. 打开"))
@@ -185,7 +185,7 @@ class SentenceSplitterTest {
             > 也在引用里
             然后呢。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("他说道。", out[0])
         assertTrue(out[1].contains("> 这是引用"))
@@ -199,7 +199,7 @@ class SentenceSplitterTest {
             ## 标题二
             正文。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         assertEquals("介绍。", out[0])
         assertEquals("## 标题二", out[1])
@@ -218,7 +218,7 @@ class SentenceSplitterTest {
             ```
             就这样。
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(3, out.size)
         // 关键：代码块内的多个 "." 不应触发拆分
         assertTrue("代码块整块保留", out[1].contains("print(\"a.b.c.\")") && out[1].contains("x = 1.0"))
@@ -227,7 +227,7 @@ class SentenceSplitterTest {
     @Test
     fun `多段纯文本被句号正确拆开`() {
         val text = "你好啊！最近怎么样？我挺好的。你呢？"
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(listOf("你好啊！", "最近怎么样？", "我挺好的。", "你呢？"), out)
     }
 
@@ -241,7 +241,7 @@ class SentenceSplitterTest {
             ```
             第三句！第四句？
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         assertEquals(5, out.size)
         assertEquals("第一句。", out[0])
         assertEquals("第二句。", out[1])
@@ -257,7 +257,7 @@ class SentenceSplitterTest {
             | --- | --- |
             | 哇! | 真的? |
         """.trimIndent()
-        val out = SentenceSplitter.split(text)
+        val out = SentenceSplitter.DEFAULT.split(text)
         // 整段都是表格，应该只有一段
         assertEquals(1, out.size)
         assertTrue(out[0].contains("| 哇! | 真的? |"))

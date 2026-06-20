@@ -612,11 +612,22 @@ object AppModule {
         toolResultSummarizer, botResponseProcessor, tracer
     )
 
-    // BotMessageBuilder - Bot 消息构造器（不再分句，由 Markdown 渲染层处理）
+    // BotMessageBuilder - Bot 消息构造器（按句号 / Markdown 块拆气泡）
+    // 分句符号配置由 ConfigManager 从 assets/config.yaml 加载（chat.sentence-split 节）。
+    // ConfigManager 在 Splash 阶段 initialize() 之前，getAppConfig() 已能返回 assets 兜底值，
+    // 因此在这里同步读取是安全的；后续 Nacos 拉到新值需重启生效（与 ConfigManager 设计一致）。
     @Provides
     @Singleton
-    fun provideBotMessageBuilder(): com.example.chat.core.chat.BotMessageBuilder =
-        com.example.chat.core.chat.BotMessageBuilder()
+    fun provideBotMessageBuilder(
+        configManager: com.example.chat.infra.config.ConfigManager,
+    ): com.example.chat.core.chat.BotMessageBuilder {
+        val cfg = configManager.getAppConfig().chat.sentenceSplit
+        val splitter = com.example.chat.core.chat.SentenceSplitter.fromConfig(
+            terminators = cfg.terminators,
+            closingPunct = cfg.closingPunct,
+        )
+        return com.example.chat.core.chat.BotMessageBuilder(splitter)
+    }
 
     // ==================== 新架构组件 ====================
 

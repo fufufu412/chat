@@ -15,7 +15,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AppConfig(
     val nacos: NacosConfig = NacosConfig(),
-    val minio: MinioConfig = MinioConfig()
+    val minio: MinioConfig = MinioConfig(),
+    val chat: ChatConfig = ChatConfig()
 )
 
 /**
@@ -38,4 +39,26 @@ data class MinioConfig(
     @SerialName("access-key") val accessKey: String = "minioadmin",
     @SerialName("secret-key") val secretKey: String = "minioadmin123",
     @SerialName("bucket-name") val bucketName: String = "chat"
+)
+
+/**
+ * 聊天 UI 相关配置
+ */
+@Serializable
+data class ChatConfig(
+    @SerialName("sentence-split") val sentenceSplit: SentenceSplitConfig = SentenceSplitConfig()
+)
+
+/**
+ * Bot 回复分句配置（影响 [com.example.chat.core.chat.SentenceSplitter] 行为）。
+ *
+ * 字段为字符串：每个字符独立判定。分号 `；` / 省略号 `…` 默认不在 [terminators]，
+ * 与原始硬编码行为一致。要恢复任何字符的拆分作用，把它加进 yaml 里即可。
+ */
+@Serializable
+data class SentenceSplitConfig(
+    /** 句末标点：遇到这些字符时切下一句 */
+    val terminators: String = "。！？.!?",
+    /** 句末标点之后允许吸入当前句的右侧标点（中英引号 / 括号） */
+    @SerialName("closing-punct") val closingPunct: String = "\"'”’」』)）]】》"
 )

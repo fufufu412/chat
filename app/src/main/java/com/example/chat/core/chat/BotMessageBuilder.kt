@@ -9,11 +9,16 @@ import java.util.UUID
  *
  * 拆分规则委托给 [SentenceSplitter]：
  * - Markdown 块（代码块、表格、长列表、引用、标题）整块作为一个气泡
- * - 块外纯文本按句末标点 `。！？.!?` 与双换行拆句，每句一个气泡
+ * - 块外纯文本按句末标点（默认 `。！？.!?` + 双换行）拆句，每句一个气泡
  *
  * 仍由渲染层（Markwon）做 Markdown 解析，本类只决定"切成几条 ChatUiMessage"。
+ *
+ * [splitter] 由 DI 注入（携带从 yaml 加载的运行时配置）。无参构造保留默认实例，
+ * 便于单元测试与不依赖 DI 的调用方使用。
  */
-class BotMessageBuilder {
+class BotMessageBuilder(
+    private val splitter: SentenceSplitter = SentenceSplitter.DEFAULT,
+) {
 
     /**
      * 构造上下文：携带共享元数据，确保消息保持一致性。
@@ -42,7 +47,7 @@ class BotMessageBuilder {
     fun buildSentences(text: String, ctx: Context): List<ChatUiMessage> {
         if (text.isBlank()) return emptyList()
 
-        val segments = SentenceSplitter.split(text)
+        val segments = splitter.split(text)
         if (segments.isEmpty()) return emptyList()
 
         return segments.mapIndexed { i, seg ->
