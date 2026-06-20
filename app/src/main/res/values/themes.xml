@@ -16,6 +16,11 @@
         <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
+        <!-- 文字选中：高亮背景 + 选择手柄统一透明，避免 Material3 默认紫色 -->
+        <item name="android:textColorHighlight">@android:color/transparent</item>
+        <item name="android:textSelectHandle">@drawable/text_select_handle_transparent</item>
+        <item name="android:textSelectHandleLeft">@drawable/text_select_handle_transparent</item>
+        <item name="android:textSelectHandleRight">@drawable/text_select_handle_transparent</item>
     </style>
 
     <style name="Theme.Chat" parent="Base.Theme.Chat">
