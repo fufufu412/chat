@@ -30,6 +30,10 @@ object PersonalizerStrategyFactory {
     private const val FAST_FINISH_PREFIX = "【question】："
 
     fun create(rawAnswer: String): PersonalizerStrategy {
+        // 优先检测表情包消息：fast_finish 中包含表情包结构化信息
+        if (rawAnswer.startsWith(FAST_FINISH_PREFIX) && EmojiStickerStrategy.isEmojiMessage(rawAnswer)) {
+            return EmojiStickerStrategy
+        }
         return if (rawAnswer.startsWith(FAST_FINISH_PREFIX)) {
             FastFinishStrategy
         } else {

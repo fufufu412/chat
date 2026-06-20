@@ -30,7 +30,8 @@ class SubAgentPromptBuilder(
             "info_query_agent",
             "reminder",
             "app_manage",
-            "image_generate"
+            "image_generate",
+            "location"
         )
     }
 
