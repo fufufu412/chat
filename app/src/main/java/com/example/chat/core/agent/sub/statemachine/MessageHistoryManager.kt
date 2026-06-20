@@ -169,6 +169,112 @@ class MessageHistoryManager(
     }
 
     /**
+     * 强制压缩上下文（比常规压缩更激进）
+     *
+     * 当 LLM 调用因 ContextLengthExceeded 失败时调用此方法，
+     * 尝试通过更激进的压缩腾出空间后重试 LLM 调用。
+     *
+     * 与常规 compress() 的区别：
+     * - 常规压缩：保留最近 3 轮完整交互，压缩早期消息
+     * - 强制压缩：仅保留最近 1 轮完整交互，压缩所有更早的消息
+     *
+     * @return 压缩前的 token 估算值（用于日志）
+     */
+    fun forceCompress(): Int {
+        val tokensBefore = currentTokens
+        if (messages.size <= 2) {
+            Log.d(TAG, "强制压缩：消息太少，跳过")
+            return tokensBefore
+        }
+
+        val systemEndIndex = systemEndIdx
+
+        // 仅保留最近 1 轮完整交互（比常规的 3 轮更激进）
+        val compressEnd = findCompleteRoundBoundary(systemEndIndex, keepRounds = 1)
+        val compressibleCount = compressEnd - systemEndIndex
+
+        if (compressibleCount < 2) {
+            Log.d(TAG, "强制压缩：可压缩消息太少 ($compressibleCount)，跳过")
+            return tokensBefore
+        }
+
+        // 提取需要压缩的消息
+        val compressStart = systemEndIndex
+        val toCompress = messages.subList(compressStart, compressEnd).toList()
+
+        Log.i(TAG, "强制压缩开始: 消息数=${toCompress.size}, tokens≈$currentTokens")
+
+        // 生成摘要
+        val summary = buildSmartSummary(toCompress)
+
+        // 移除旧的摘要消息（如果存在）
+        if (hasSummary) {
+            val summaryIndex = messages.indexOfFirst {
+                it.role == "user" && it.name == SUMMARY_MESSAGE_NAME
+            }
+            if (summaryIndex >= 0) {
+                messages.removeAt(summaryIndex)
+                Log.d(TAG, "移除旧摘要: index=$summaryIndex")
+            }
+        }
+
+        // 移除被压缩的消息
+        for (i in compressEnd - 1 downTo compressStart) {
+            messages.removeAt(i)
+        }
+
+        // 重建索引
+        rebuildIndex()
+
+        // 插入摘要消息
+        val summaryMessage = APIMessage(
+            role = "user",
+            content = summary,
+            name = SUMMARY_MESSAGE_NAME
+        )
+        messages.add(systemEndIndex, summaryMessage)
+        hasSummary = true
+
+        // 重新计算 tokens
+        recalculateTokens()
+
+        // 强制截断超长的 tool result 内容（兜底措施）
+        truncateLongToolResults()
+
+        val tokensAfter = currentTokens
+        Log.i(TAG, "强制压缩完成: tokens $tokensBefore → $tokensAfter (节省 ${tokensBefore - tokensAfter})")
+
+        return tokensBefore
+    }
+
+    /**
+     * 截断过长的 tool result 内容（强制压缩的兜底措施）
+     *
+     * 当 forceCompress 后 token 仍较高时，对 tool result 内容做硬截断。
+     * 只截断超过 2000 字符的 tool result，避免关键信息丢失。
+     */
+    private fun truncateLongToolResults() {
+        val TRUNCATE_THRESHOLD = 2000
+        val TRUNCATE_TARGET = 1000
+        var truncated = 0
+
+        for (i in messages.indices) {
+            val msg = messages[i]
+            if (msg.role == "tool" && msg.content.orEmpty().length > TRUNCATE_THRESHOLD) {
+                messages[i] = msg.copy(
+                    content = msg.content.take(TRUNCATE_TARGET) + "\n...（结果已截断）"
+                )
+                truncated++
+            }
+        }
+
+        if (truncated > 0) {
+            recalculateTokens()
+            Log.i(TAG, "截断了 $truncated 条过长的 tool result")
+        }
+    }
+
+    /**
      * 获取当前消息列表（只读）
      */
     fun getMessages(): List<APIMessage> = messages.toList()

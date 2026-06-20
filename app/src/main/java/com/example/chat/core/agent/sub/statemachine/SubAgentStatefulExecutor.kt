@@ -261,9 +261,22 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.LLMCallStart)
 
         val callerTag = "subagent:${task.skillId ?: "general"}"
-        val llmResult = retryExecutor.execute(ErrorContext.SubAgent(agentIndex ?: 0)) { _ ->
+        var llmResult = retryExecutor.execute(ErrorContext.SubAgent(agentIndex ?: 0)) { _ ->
             llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
-        }.getOrNull()
+        }.getOrElse { error ->
+            // ContextLengthExceeded：上下文超限时尝试强制压缩后重试一次
+            // 这不是"真正的失败"，而是上下文膨胀导致的可恢复错误
+            if (error is AgentError.LLMError.ContextLengthExceeded) {
+                Log.w(TAG, "上下文超限（模型窗口=${error.contextWindow}），尝试强制压缩后重试")
+                val tokensBefore = messageHistory.forceCompress()
+                Log.i(TAG, "强制压缩完成（tokens $tokensBefore → ${messageHistory.getStats().estimatedTokens}），重试 LLM 调用")
+                retryExecutor.execute(ErrorContext.SubAgent(agentIndex ?: 0)) { _ ->
+                    llmCaller.callWithMessages(messageHistory.getMessages(), toolDefs, task.maxOutputTokens, callerTag, task.messageId)
+                }.getOrNull()
+            } else {
+                null
+            }
+        }
 
         if (llmResult == null) {
             // iteration 是 0-based，显示时 +1 更友好
@@ -417,7 +430,14 @@ class SubAgentStatefulExecutor(
         }
 
         // 空结果使用占位符，避免发送无意义内容给 LLM
-        val historyText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
+        // MCP 工具结果智能压缩：解析 JSON → 过滤无用字段 → 截断长内容 → 控制总量
+        // 仅压缩 messageHistory 中的文本，reActSteps/allToolCalls 仍保留完整结果
+        val rawHistoryText = if (toolResult?.isEmpty == true) "执行成功（无返回内容）" else resultText
+        val historyText = if (toolResult?.isEmpty != true && resultText.length > 3000) {
+            McpToolResultCompressor.compress(resultText, action.tool)
+        } else {
+            rawHistoryText
+        }
         messageHistory.addMessage(APIMessage(role = "tool", content = historyText, toolCallId = callId))
 
         // 快照去重：新 UI 树/截图使旧的过期，节省上下文 token
@@ -521,16 +541,29 @@ class SubAgentStatefulExecutor(
                 val nodeId = action.nodes.getOrNull(index)?.id ?: "tc_$index"
                 val output = dagResult.nodeOutputs[nodeId]
                 val resultText = output?.result ?: "无结果"
+                val toolName = action.nodes.getOrNull(index)?.tool ?: ""
                 // 空结果使用占位符，避免发送无意义内容给 LLM
-                val historyText = if (output?.isEmpty == true) "执行成功（无返回内容）" else resultText
+                // MCP 工具结果智能压缩：仅压缩 messageHistory，不影响 reActSteps/allToolCalls
+                val rawHistoryText = if (output?.isEmpty == true) "执行成功（无返回内容）" else resultText
+                val historyText = if (output?.isEmpty != true && resultText.length > 3000) {
+                    McpToolResultCompressor.compress(resultText, toolName)
+                } else {
+                    rawHistoryText
+                }
                 messageHistory.addMessage(APIMessage(
                     role = "tool", content = historyText,
                     toolCallId = tc.id
                 ))
             }
         } else {
+            // execute_tools 单工具调用：dagSummary 通常较短，但安全起见也压缩
+            val compressedSummary = if (dagSummary.length > 3000) {
+                McpToolResultCompressor.compress(dagSummary, action.nodes.firstOrNull()?.tool ?: "")
+            } else {
+                dagSummary
+            }
             messageHistory.addMessage(APIMessage(
-                role = "tool", content = dagSummary,
+                role = "tool", content = compressedSummary,
                 toolCallId = cleanToolCalls.first().id
             ))
         }
