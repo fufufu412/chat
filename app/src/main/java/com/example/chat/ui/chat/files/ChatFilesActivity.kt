@@ -1,5 +1,6 @@
 package com.example.chat.ui.chat.files
 
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
@@ -18,6 +19,7 @@ import com.example.chat.R
 import com.example.chat.databinding.ActivityChatFilesBinding
 import com.example.chat.infra.file.RoleFileStore
 import com.example.chat.ui.common.FilePreviewWebView
+import com.example.chat.ui.common.HtmlPreviewHelper
 import com.example.chat.ui.components.ModernDialogHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +40,9 @@ class ChatFilesActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_ROLE_NAME = "role_name"
+
+        /** 走 [HtmlPreviewHelper] 的文件扩展名（复用 mcpapps config 层） */
+        private val HTML_FILE_TYPES = setOf("html", "htm")
     }
 
     private lateinit var binding: ActivityChatFilesBinding
@@ -133,6 +138,7 @@ class ChatFilesActivity : AppCompatActivity() {
         binding.textEmptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    @SuppressLint("SetTextI18n")
     private fun updateStats() {
         val totalCount = allFiles.size
         val totalSize = allFiles.sumOf { it.size }
@@ -148,6 +154,7 @@ class ChatFilesActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
     private fun showImagePreviewDialog(item: ChatFileInfo) {
         val dialog = Dialog(this, R.style.FilePreviewDialog)
         dialog.setContentView(R.layout.dialog_file_preview)
@@ -204,6 +211,18 @@ class ChatFilesActivity : AppCompatActivity() {
         textFileName.text = item.displayName
         btnClose.setOnClickListener { dialog.dismiss() }
         btnRotate.visibility = View.GONE
+
+        // HTML / HTM 文件：复用 mcpapps config 层（安全 / 性能 / CSP），跳过 preview.html 中转
+        if (item.name.substringAfterLast('.', "").lowercase() in HTML_FILE_TYPES) {
+            HtmlPreviewHelper.show(this, webView, item.path, item.displayName)
+            dialog.window?.setDimAmount(0.85f)
+            dialog.show()
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            return
+        }
 
         var pageReady = false
         var parsedContent: String? = null
@@ -298,6 +317,7 @@ class ChatFilesActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("DefaultLocale")
     private fun formatSize(bytes: Long): String = when {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${bytes / 1024} KB"

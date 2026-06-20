@@ -24,6 +24,7 @@ import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
 import com.example.chat.ui.log.MessageLogActivity
 import com.example.chat.ui.common.FilePreviewWebView
+import com.example.chat.ui.common.HtmlPreviewHelper
 import com.example.chat.ui.common.ToastTop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -234,6 +235,18 @@ class MessageActionHandler(
         textFileName.text = fileName
         btnClose.setOnClickListener { dialog.dismiss() }
 
+        // HTML / HTM 文件：复用 mcpapps config 层（安全 / 性能 / CSP），跳过 preview.html 中转
+        if (fileType.lowercase() in HTML_FILE_TYPES) {
+            HtmlPreviewHelper.show(activity as androidx.appcompat.app.AppCompatActivity, webView, filePath, fileName)
+            dialog.window?.setDimAmount(0.85f)
+            dialog.show()
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            return
+        }
+
         // 横屏/竖屏切换
         val originalOrientation = activity.requestedOrientation
         btnRotate.setOnClickListener {
@@ -437,5 +450,10 @@ class MessageActionHandler(
         val intent = android.content.Intent(activity, MessageLogActivity::class.java)
         intent.putExtra(MessageLogActivity.EXTRA_MESSAGE_ID, messageId)
         activity.startActivity(intent)
+    }
+
+    companion object {
+        /** 走 [HtmlPreviewHelper] 的文件类型（复用 mcpapps config 层） */
+        private val HTML_FILE_TYPES = setOf("html", "htm")
     }
 }

@@ -188,7 +188,8 @@ class ToolDAGExecutor(
             toolExecutionCallback?.onToolExtra(node.tool, toolResult!!.extra)
         }
 
-        val output = OutputExtractor.extract(result, gson)
+        val output: Map<String, Any?> = toolResult?.structured?.takeIf { it.isNotEmpty() }
+            ?: OutputExtractor.extract(result, gson)
         val durationMs = System.currentTimeMillis() - startTime
         Log.d(TAG, "[${node.id}] ${node.tool} ${if (isError) "失败" else "成功"} (${durationMs}ms)")
 

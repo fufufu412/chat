@@ -197,6 +197,7 @@ class SubAgent(
                         nodeId = "single",
                         result = resultText,
                         isError = isError,
+                        output = toolResult?.structured ?: emptyMap(),
                         durationMs = 0
                     )
                     history.add(DAGIterationRecord(

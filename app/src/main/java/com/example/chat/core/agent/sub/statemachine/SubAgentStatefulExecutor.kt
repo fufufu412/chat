@@ -449,7 +449,11 @@ class SubAgentStatefulExecutor(
         history.add(DAGIterationRecord(
             iteration = iteration,
             nodes = listOf(ToolCallNode("single", action.tool, action.args)),
-            results = mapOf("single" to ToolNodeOutput("single", resultText, isError, durationMs = 0))
+            results = mapOf("single" to ToolNodeOutput(
+                nodeId = "single", result = resultText, isError = isError,
+                output = toolResult?.structured ?: emptyMap(),
+                durationMs = 0
+            ))
         ))
 
         reActSteps.add(ReActStep(
@@ -787,9 +791,15 @@ class SubAgentStatefulExecutor(
         val completionRatio = computeCompletionRatio()
         val failure = if (!success) buildFailureFor(effectiveReason) else null
 
+        val structuredOutput = aggregateStructuredOutput(history)
+        if (structuredOutput.isNotEmpty()) {
+            val topKeys = structuredOutput.keys.filter { it != "_byTool" }
+            Log.d(TAG, "结构化 output keys=$topKeys (顶层提升), 旁路工具=${(structuredOutput["_byTool"] as? Map<*, *>)?.keys}")
+        }
+
         return SubAgentResult(
             summary = finishAnswer ?: buildPartialSummary(history),
-            output = aggregateStructuredOutput(history),
+            output = structuredOutput,
             toolCalls = allToolCalls,
             steps = reActSteps,
             tokensUsed = totalTokens,

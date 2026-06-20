@@ -80,23 +80,22 @@ class ToolExecutor @Inject constructor(
             val block: suspend () -> ToolExecuteResult = {
                 withTimeoutOrNull(getTimeoutMs(toolName)) {
                     val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
-                    val (text, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
+                    val empty: Map<String, Any?> = emptyMap()
+                    val (text, structured, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
                         is ToolResult.Success -> {
                             val value = result.value
                             when (value) {
-                                // 工具声明了结构化返回：把 LLM-facing 文本与系统 extra 拆开，
-                                // 避免 filePath 等内部数据进入 LLM Observation 造成泄漏
                                 is com.example.chat.core.agent.tool.ToolStructuredResult ->
-                                    value.userMessage to value.extra
-                                null -> "执行成功" to emptyMap()
-                                else -> value.toString() to emptyMap()
+                                    Triple(value.userMessage, value.structured, value.extra)
+                                null -> Triple("执行成功", empty, empty)
+                                else -> Triple(value.toString(), empty, empty)
                             }
                         }
-                        is ToolResult.Error -> "错误: ${result.message}" to emptyMap()
-                        is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}" to emptyMap()
+                        is ToolResult.Error -> Triple("错误: ${result.message}", empty, empty)
+                        is ToolResult.PendingAuthorization -> Triple("需要授权: ${result.operation.name}", empty, empty)
                     }
                     val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                    ToolExecuteResult(text, isError = hasError, extra = extra)
+                    ToolExecuteResult(text, isError = hasError, structured = structured, extra = extra)
                 } ?: ToolExecuteResult(
                     "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
                     isError = true

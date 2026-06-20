@@ -18,6 +18,13 @@ data class ToolExecuteResult(
     /** 工具执行成功但无实际返回内容（如 MCP 服务器返回空 body） */
     val isEmpty: Boolean = false,
     /**
+     * LLM 可见的结构化业务字段（如 location 工具的 city/lat/lng）。
+     * 由实现 [ToolStructuredResult] 的工具填充，sub-agent 透传到 ToolNodeOutput.output，
+     * 经 SubAgentExecutionUtils.aggregateStructuredOutput 字段提升后供
+     * {{stepN.output.<field>}} 占位符直接命中。
+     */
+    val structured: Map<String, Any?> = emptyMap(),
+    /**
      * 系统内部元数据（LLM 不可见）。
      * 由实现 [ToolStructuredResult] 的工具返回，ToolExecutor 自动拆分。
      */
