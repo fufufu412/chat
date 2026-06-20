@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.gateway.handler
 
+import android.util.Log
 import com.google.gson.Gson
 
 /**
@@ -10,6 +11,7 @@ import com.google.gson.Gson
  */
 object DotPathResolver {
 
+    private const val TAG = "DotPathResolver"
     private val ARRAY_INDEX_PATTERN = Regex("^(\\w+)\\[(\\d+)]$")
 
     /**
@@ -90,19 +92,31 @@ object DotPathResolver {
         return when {
             path.isEmpty() || path == "result" -> fallback
             path == "output" -> {
-                if (nodeOutput.output.isEmpty()) fallback
-                else gson.toJson(nodeOutput.output)
+                if (nodeOutput.output.isEmpty()) {
+                    Log.w(TAG, "占位符 miss: 路径 'output' 但 nodeOutput.output 为空，fallback→summary (len=${fallback.length})")
+                    fallback
+                } else {
+                    gson.toJson(nodeOutput.output)
+                }
             }
             path.startsWith("output.") -> {
                 val subPath = path.removePrefix("output.")
                 val value = resolveAsString(subPath, nodeOutput.output, gson)
-                value.ifEmpty { fallback }
+                if (value.isEmpty()) {
+                    Log.w(TAG, "占位符 miss: 路径 'output.$subPath' 在 output 中找不到 (output keys=${nodeOutput.output.keys})，fallback→summary")
+                    fallback
+                } else {
+                    value
+                }
             }
             path.startsWith("metadata.") -> {
                 val subPath = path.removePrefix("metadata.")
                 resolveAsString(subPath, nodeOutput.metadata, gson)
             }
-            else -> fallback
+            else -> {
+                Log.w(TAG, "占位符 miss: 未识别的路径前缀 '$path'，fallback→summary")
+                fallback
+            }
         }
     }
 }

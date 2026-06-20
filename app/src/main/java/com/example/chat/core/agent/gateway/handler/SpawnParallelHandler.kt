@@ -107,7 +107,14 @@ class SpawnParallelHandler(
 
             val entries = results.mapIndexed { index, result ->
                 val agent = action.agents.getOrNull(index)
-                val output = OutputExtractor.extract(result.summary, gson)
+                // 优先使用 SubAgent 自身聚合的结构化 output（aggregateStructuredOutput 已把工具字段提升到顶层），
+                // 仅在 output 为空时才 fallback 到 OutputExtractor 从 summary 文本里猜测。
+                // 与 DAGExecutor / DataflowDAGExecutor 保持一致。
+                val output = if (result.output.isNotEmpty()) {
+                    result.output
+                } else {
+                    OutputExtractor.extract(result.summary, gson)
+                }
                 AgentResultEntry(
                     agentId = agent?.id,
                     skillId = agent?.skillId ?: "",

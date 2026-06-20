@@ -32,6 +32,14 @@ class ContinuationManager(
     private val gson: Gson = Gson()
 ) {
 
+    companion object {
+        /**
+         * Prompt 没有任何 stepN 引用时，注入前序结果的最大步数（按最新优先）。
+         * 防止长任务历史步累积污染下游 prompt。
+         */
+        private const val MAX_FALLBACK_STEPS = 3
+    }
+
     /**
      * P1-数据-1: 执行纪元（单调递增），跨 replan 时递增，
      * 防止 stepResultCache/stepPartialOutputsCache 中相同 stepId 覆盖前轮结果
@@ -95,11 +103,16 @@ class ContinuationManager(
         // 按步骤 ID 缓存（用于跨步骤占位符引用）
         if (epochKey != null && results.isNotEmpty()) {
             val result = results.first()
+            val reusableOutputs = result.partialOutputs.filter { it.reusable }
             if (result.success) {
                 stepResultCache[epochKey] = result
+            } else if (reusableOutputs.isNotEmpty()) {
+                // P2: 失败但有 reusable partialOutputs 时，合成「半成功」结果存入 stepResultCache，
+                // 让下游通过 {{stepN.output.<businessKey>}} 也能引用失败前的产出。
+                // metadata.partialSuccess=true 让 LLM/Planner 知晓这是部分产出。
+                stepResultCache[epochKey] = synthesizePartialResult(result, reusableOutputs)
             }
-            // 缓存部分产出（失败时仍可能复用）
-            val reusableOutputs = result.partialOutputs.filter { it.reusable }
+            // 缓存部分产出原始列表（失败时仍可能复用，用于 replan prompt 渲染）
             if (reusableOutputs.isNotEmpty()) {
                 stepPartialOutputsCache[epochKey] = reusableOutputs
             }
@@ -250,6 +263,27 @@ class ContinuationManager(
         }
     }
 
+    /**
+     * 从失败但有 reusable partialOutputs 的结果合成「半成功」SubAgentResult。
+     *
+     * - output：把 partialOutput.key → value 投影成 Map，让 {{stepN.output.<key>}} 能命中
+     * - 保留原 summary（一般是失败说明）
+     * - success 仍为 false，但 metadata 通过 partialOutputs 携带原始资产清单
+     *
+     * 调用方：updateCache 在 result.success=false 但有 reusable 资产时调用。
+     */
+    private fun synthesizePartialResult(
+        original: SubAgentResult,
+        reusableOutputs: List<PartialOutput>
+    ): SubAgentResult {
+        // 投影：partialOutput.key → value，作为下游可引用的结构化字段
+        val projected = reusableOutputs.associate { it.key to it.value }
+        return original.copy(
+            // 合并：partialOutputs 投影 + 原 result.output（原 output 优先，避免覆盖正经字段）
+            output = projected + original.output
+        )
+    }
+
     // ---- P1-数据-1: epoch 前缀辅助方法 ----
 
     /** 生成带 epoch 前缀的 key，格式 "epochN_stepId" */
@@ -280,14 +314,14 @@ class ContinuationManager(
      * - {{stepN.output}} → 完整 output JSON
      * - {{stepN.output.field}} → 点路径访问具体字段
      * - {{stepN.metadata.field}} → 访问执行元信息
+     *
+     * P1-数据-1: 同 stepId 多 epoch 时按 epoch 取最新（避免 ConcurrentHashMap 顺序依赖）
      */
     private fun resolveStepPlaceholders(prompt: String): String {
         if (stepResultCache.isEmpty()) return prompt
 
         var resolved = prompt
-        // P1-数据-1: 遍历所有 epoch 前缀的 key，用 stepId 部分匹配占位符
-        for ((epochKey, result) in stepResultCache) {
-            val stepId = stripEpochPrefix(epochKey)
+        for ((stepId, result) in latestResultByStepId()) {
             val pattern = Regex("\\{\\{${Regex.escape(stepId)}(?:\\.([^}]+))?\\}\\}")
             if (pattern.containsMatchIn(resolved)) {
                 resolved = pattern.replace(resolved) { match ->
@@ -297,6 +331,18 @@ class ContinuationManager(
             }
         }
         return resolved
+    }
+
+    /**
+     * 按 stepId 分组取最大 epoch 的结果。
+     *
+     * 避免直接遍历 stepResultCache.entries 时受 ConcurrentHashMap 无序遍历影响，
+     * 导致同 stepId 多 epoch 场景下用旧值替换。
+     */
+    private fun latestResultByStepId(): Map<String, SubAgentResult> {
+        return stepResultCache.entries
+            .groupBy { stripEpochPrefix(it.key) }
+            .mapValues { (_, group) -> group.maxByOrNull { it.key }!!.value }
     }
 
     /**
@@ -319,32 +365,60 @@ class ContinuationManager(
     /**
      * 注入前序步骤的成功结果摘要，让当前子代理了解之前步骤已完成的工作
      *
-     * 改进：如果 prompt 中已有占位符被替换，则不再重复注入（避免冗余）
+     * 改进策略：
+     * - 已通过占位符 {{stepN...}} 引用过的步骤：跳过自动注入（避免冗余）
+     * - prompt 文本里裸提到 "stepN" 的步骤：仅注入这些（相关性过滤）
+     * - 都没提到的兜底情况：cap 至最近 [MAX_FALLBACK_STEPS] 步，按 epoch 倒序取最新
+     *
+     * 设计考量：
+     * - Planner 在 prompt 里只挑相关步骤写 stepN 关键字，无关步骤不应被注入污染上下文
+     * - 兜底覆盖"Planner 没写任何步骤引用"的极端情况（如简单单步），仍保留可用信息但 cap 防 token 膨胀
      */
     private fun injectPriorStepResults(prompt: String): String {
         if (stepResultCache.isEmpty()) return prompt
 
-        // 检查是否已经通过占位符引用了前序结果
-        // P1-数据-1: 从 epoch 前缀 key 中提取 stepId 来匹配占位符
-        val hasPlaceholders = stepResultCache.keys.any { epochKey ->
-            val stepId = stripEpochPrefix(epochKey)
+        // P1-数据-1 + P2: 用 latestResultByStepId 拿到稳定的「stepId → 最新 epoch 的 result」映射
+        val latestByStep = latestResultByStepId()
+
+        // 1) 已通过占位符引用过的步骤
+        val placeholderRefs = latestByStep.keys.filter { stepId ->
+            // 占位符 {{stepN...}} 已在 resolveStepPlaceholders 替换成 wrapAsToolOutput 包裹的内容，
+            // 此时 prompt 不再含 {{stepN}} 字面，因此识别为"已被占位符引用"。
+            // 直接判 prompt 是否还残留 {{stepN 即可。
             Regex("\\{\\{${Regex.escape(stepId)}").containsMatchIn(prompt)
         }
+        if (placeholderRefs.isNotEmpty()) {
+            // 占位符仍在 prompt 中说明还没解析（理论上 enrichPrompt 内 resolveStepPlaceholders 先于本函数调用，
+            // 走到这条分支属于异常路径），保守起见跳过自动注入避免重复。
+            return prompt
+        }
 
-        // 如果已有占位符，说明 planner 已经明确指定了如何使用前序结果，不再自动注入
-        if (hasPlaceholders) return prompt
+        // 2) 相关性过滤：找出 prompt 文本里裸提到 stepN 的步骤
+        val mentioned = latestByStep.keys.filter { stepId ->
+            // 词边界匹配："step1" 不应误匹配 "step10"
+            Regex("\\b${Regex.escape(stepId)}\\b").containsMatchIn(prompt)
+        }
 
-        // 兜底机制：自动注入前序结果（结构化优先，fallback 到 summary）
+        val toInject: List<Pair<String, SubAgentResult>> = when {
+            mentioned.isNotEmpty() ->
+                mentioned.map { it to latestByStep.getValue(it) }
+            // 3) 兜底：都没提及，注入最近 N 步（按 stepId 数字部分倒序）
+            else -> latestByStep.entries
+                .sortedByDescending { extractStepNumber(it.key) }
+                .take(MAX_FALLBACK_STEPS)
+                .map { it.key to it.value }
+        }
+
+        if (toInject.isEmpty()) return prompt
+
         val sb = StringBuilder(prompt)
         sb.appendLine("\n\n## 前序步骤结果")
         sb.appendLine("以下是之前步骤已完成的结果，请直接使用这些信息，不要重复获取：")
-
-        for ((epochKey, result) in stepResultCache) {
-            val stepId = stripEpochPrefix(epochKey)
+        for ((stepId, result) in toInject) {
             if (result.output.isNotEmpty()) {
-                // 优先展示结构化输出
                 sb.appendLine("\n[$stepId] 结构化输出：")
                 for ((key, value) in result.output) {
+                    if (key == "_byTool") continue  // 旁路通道不在 prompt 里展开
                     val valueStr = when (value) {
                         is String -> value.take(200)
                         else -> value.toString().take(200)
@@ -352,12 +426,15 @@ class ContinuationManager(
                     sb.appendLine("  - $key: $valueStr")
                 }
             } else {
-                // fallback 到 summary
                 sb.appendLine("- [$stepId] ${result.summary.take(500)}")
             }
         }
         return sb.toString()
     }
+
+    /** 从 stepId（如 "step12"）提取数字用于倒序排序；非数字时返回 0 */
+    private fun extractStepNumber(stepId: String): Int =
+        Regex("\\d+").find(stepId)?.value?.toIntOrNull() ?: 0
 
     private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
         val contextParts = mutableListOf<String>()
