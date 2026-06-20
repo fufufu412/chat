@@ -5,13 +5,13 @@ import com.example.chat.ui.chat.ChatUiMessage
 import java.util.UUID
 
 /**
- * Bot 消息构造器：把模型回复整体包装为单个 [ChatUiMessage]，由 Markdown 渲染层
- * 负责处理换行、代码块、列表等格式。
+ * Bot 消息构造器：把模型回复拆成多个气泡。
  *
- * 设计目标：
- * 1. 不再做基于标点的分句，避免同一段回复被切碎
- * 2. 整段文本作为一条消息展示，由 Markdown 解析器按换行 / 块级语法渲染
- * 3. 保留 logMessageId / intent 透传能力
+ * 拆分规则委托给 [SentenceSplitter]：
+ * - Markdown 块（代码块、表格、长列表、引用、标题）整块作为一个气泡
+ * - 块外纯文本按句末标点 `。！？.!?` 与双换行拆句，每句一个气泡
+ *
+ * 仍由渲染层（Markwon）做 Markdown 解析，本类只决定"切成几条 ChatUiMessage"。
  */
 class BotMessageBuilder {
 
@@ -33,26 +33,29 @@ class BotMessageBuilder {
     )
 
     /**
-     * 将模型回复文本作为单条 [ChatUiMessage] 返回。
+     * 把模型回复文本拆成有序的 [ChatUiMessage] 列表。
      *
-     * @param text 模型回复文本
-     * @param ctx 构造上下文
-     * @return 单条消息列表（Markdown 解析由渲染层负责）
+     * - 第一条复用 [Context.messageId]，让长按引用 / 双击查日志的关联保留在头条上
+     * - 后续每条用新 UUID，timestamp 单调递增以保持气泡排序稳定
+     * - 所有条目共享同一个 `logMessageId`，撤回 / 日志查询仍可一次定位整段回复
      */
     fun buildSentences(text: String, ctx: Context): List<ChatUiMessage> {
         if (text.isBlank()) return emptyList()
 
-        val msgId = if (ctx.startIndex == 0) ctx.messageId else UUID.randomUUID().toString()
-        return listOf(
+        val segments = SentenceSplitter.split(text)
+        if (segments.isEmpty()) return emptyList()
+
+        return segments.mapIndexed { i, seg ->
+            val msgId = if (i == 0 && ctx.startIndex == 0) ctx.messageId else UUID.randomUUID().toString()
             ChatUiMessage(
                 id = msgId,
                 sender = Sender.BOT,
                 type = "TEXT",
-                content = text,
-                timestamp = ctx.baseTimestamp + ctx.startIndex,
+                content = seg,
+                timestamp = ctx.baseTimestamp + ctx.startIndex + i,
                 intent = ctx.intent,
                 logMessageId = ctx.messageId,
             )
-        )
+        }
     }
 }

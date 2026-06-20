@@ -92,7 +92,9 @@ class BotResponseProcessor @Inject constructor(
                         messages.addAll(newSentences)
 
                         if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
-                            val fullContent = newSentences.first().content
+                            // 拆分后第一条只是首句，记忆需要完整原文（用 response.text 即可，
+                            // 避免再 join 一遍导致空白被 trim 影响）
+                            val fullContent = response.text
 
                             val botMetadata = mutableMapOf<String, Any>()
                             val visionResults = response.toolCalls
