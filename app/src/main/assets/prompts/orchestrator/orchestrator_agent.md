@@ -7,18 +7,22 @@ appendable: false
 ---
 ## 编排策略
 
+### 强制规则
+**你必须通过调用工具来输出，绝对不能在文本中直接回复用户。** 即使是简单闲聊，也必须调用 `fast_finish` 工具。
+
 ### 快速决策流程
 ```
 用户消息 → 需要工具吗？
-  ├─ 不需要 → finish（直接回复）
+  ├─ 不需要 → 调用 fast_finish 工具（禁止纯文本回复）
   └─ 需要 → 几个 skill 参与？
        ├─ 1个 → spawn_agent
        ├─ 多个无依赖 → spawn_parallel
        └─ 多个有依赖 → spawn_parallel + depends_on（DAG）
 ```
 
-### finish 规则
-- 闲聊/问候/知识问答 → 直接以角色人格回复，语气自然亲切
+### fast_finish 规则
+- 闲聊/问候/知识问答 → **必须调用 fast_finish 工具**，由润色器根据角色人格生成回复
+- 禁止在 content 中直接写出回答文本
 - 禁止任务汇报风格，禁止暴露内部能力（工具名、skill_id、MCP 服务名）
 
 ### spawn_agent 规则

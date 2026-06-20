@@ -16,6 +16,7 @@ import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
 import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.error.RetryExecutor
+import com.example.chat.core.protocol.APIMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -83,11 +84,19 @@ class OrchestratorPlanner @Inject constructor(
         // 此时 finishReason=tool_calls 且 token 远未用尽，纯属模型间歇性故障。
         // 解码失败若直接兜底会产生空白最终回复，故这里最多尝试 PLAN_MAX_ATTEMPTS 次。
         var lastResult: LLMCaller.LLMCallResult? = null
+        var lastNoToolCallContent: String? = null  // 记录 LLM 未调用工具时的文本内容，用于重试提示
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
+            // 构建重试时的 messages：如果上次 LLM 没调用工具，注入强制提示
+            val retryMessages = if (attempt > 0 && lastNoToolCallContent != null) {
+                buildRetryMessagesWithToolCallReminder(messages, lastNoToolCallContent)
+            } else {
+                messages
+            }
+
             // P1-网络-2: 用 RetryExecutor 包裹单次 LLM 调用，让 TRANSIENT 错误自动重试
             val llmResult = retryExecutor.execute(ErrorContext.LLM) { _ ->
                 llmCaller.callWithMessages(
-                    messages, tools,
+                    retryMessages, tools,
                     maxTokens = preferencesStorage.orchestratorMaxTokens,
                     callerTag = "orchestrator:planner:batch",
                     messageId = messageId
@@ -111,6 +120,12 @@ class OrchestratorPlanner @Inject constructor(
                         tokensUsed = llmResult.tokensUsed,
                         promptTokens = effectivePromptTokens
                     )
+                }
+                // 记录 LLM 未调用工具时的文本内容，用于下次重试提示
+                if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+                    lastNoToolCallContent = llmResult.content
+                } else {
+                    lastNoToolCallContent = null  // LLM 调用了工具但解码失败，不需要工具调用提醒
                 }
             }
             Log.w(TAG, "Planner 解码失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS) " +
@@ -222,6 +237,35 @@ class OrchestratorPlanner @Inject constructor(
             thought = llmResult.content,
             tokensUsed = llmResult.tokensUsed
         )
+    }
+
+    /**
+     * 构建重试时的 messages 列表，注入"必须调用工具"的强制提示。
+     *
+     * 当 LLM 未调用任何工具（纯文本回复）时，将 LLM 的原始回复作为 assistant message，
+     * 然后追加一条 user message 明确告知必须调用工具。这利用了多轮对话的上下文，
+     * 让 LLM 意识到自己的错误并纠正行为。
+     *
+     * @param originalMessages 原始 messages 列表
+     * @param lastContent LLM 上次的纯文本回复内容
+     * @return 注入了强制提示的新 messages 列表
+     */
+    private fun buildRetryMessagesWithToolCallReminder(
+        originalMessages: List<APIMessage>,
+        lastContent: String
+    ): List<APIMessage> {
+        val retryMessages = originalMessages.toMutableList()
+        // 注入 LLM 上次的纯文本回复，让它看到自己没有调用工具
+        retryMessages.add(APIMessage(role = "assistant", content = lastContent.take(500)))
+        // 追加强制提示
+        retryMessages.add(APIMessage(
+            role = "user",
+            content = "你刚才没有调用任何工具，这是不允许的。你必须调用 fast_finish 或 submit_execution_plan 工具。" +
+                "简单闲聊请调用 fast_finish，需要执行任务请调用 submit_execution_plan。" +
+                "禁止在文本中直接回复用户。"
+        ))
+        Log.d(TAG, "重试时注入工具调用提醒: lastContent=${lastContent.take(100)}")
+        return retryMessages
     }
 
     /**

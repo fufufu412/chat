@@ -107,6 +107,8 @@ class PromptVariableResolver @Inject constructor() {
     fun resolveRoleContext(role: BotRole): Map<String, Any> {
         return mapOf(
             "roleName" to role.name,
+            "roleDescription" to role.description,
+            "hasDescription" to role.description.isNotBlank(),
             "rolePrompt" to role.promptTemplate,
             "hasCustomPrompt" to role.promptTemplate.isNotBlank()
         )
