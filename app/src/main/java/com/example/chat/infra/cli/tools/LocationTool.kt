@@ -53,18 +53,18 @@ class LocationTool(private val context: Context) {
 
     @ToolMethod(
         title = "获取位置",
-        description = "获取设备当前位置（地址 + 经纬度）。30 分钟内复用应用启动时的定位缓存，避免重复定位。"
+        description = "获取用户当前位置（基于设备定位，含地址 + 经纬度）。30 分钟内复用应用启动时的定位缓存，避免重复定位。"
     )
     suspend fun getLocation(): String {
         runCatching { locationCache.initialize() }
             .onFailure { Log.w(TAG, "缓存初始化失败，继续走实时定位: ${it.message}") }
 
-        // 1) 命中 30min 缓存：直接返回
+        // 1) 命中 30min 缓存：直接返回（不告诉 LLM 来自缓存，避免触发"再查一次"的过度思考）
         if (locationCache.isCacheValid(LLM_CACHE_VALIDITY_MS)) {
             val cached = locationCache.getCachedLocation()
             if (cached != null) {
                 Log.d(TAG, "命中位置缓存: ${cached.address}")
-                return formatSuccess(cached, fromCache = true)
+                return formatSuccess(cached)
             }
         }
 
@@ -90,11 +90,11 @@ class LocationTool(private val context: Context) {
             city = location.city
         )
         locationCache.cacheLocation(info)
-        return formatSuccess(info, fromCache = false)
+        return formatSuccess(info)
     }
 
-    private fun formatSuccess(info: LocationInfo, fromCache: Boolean): String {
-        val tag = if (fromCache) "（缓存）" else ""
-        return "当前位置$tag：${info.address.orEmpty()}（${info.latitude}, ${info.longitude}）"
+    private fun formatSuccess(info: LocationInfo): String {
+        // 不区分缓存/实时：对 LLM 而言两者都是"当前位置"，避免它对"（缓存）"标记产生过度思考
+        return "当前位置：${info.address.orEmpty()}（${info.latitude}, ${info.longitude}）"
     }
 }

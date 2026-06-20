@@ -22,6 +22,7 @@ import com.example.chat.core.agent.sub.model.DAGIterationRecord
 import com.example.chat.core.agent.sub.model.SubAgentAction
 import com.example.chat.core.agent.sub.model.ToolCallNode
 import com.example.chat.core.agent.sub.model.ToolNodeOutput
+import com.example.chat.core.agent.tool.ToolExecuteResult
 import com.example.chat.core.agent.tool.ToolExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.protocol.APIMessage
@@ -113,6 +114,18 @@ class SubAgentStatefulExecutor(
     private val partialOutputs = mutableListOf<PartialOutput>()
     /** 用于同 key 去重计数 */
     private val outputKeyCounters = mutableMapOf<String, Int>()
+
+    /**
+     * 同子 agent 内的工具调用去重缓存：key = toolName + 规范化 args。
+     *
+     * 触发场景：LLM 反复调同一工具+同一参数（典型例子：getLocation 命中 30min 缓存仍被叫 3 次），
+     * 浪费 token 同时延长用户等待。命中此缓存时跳过真正的 toolExecutor.execute()，
+     * 直接返回上次结果并附加"重复调用：使用上次结果"的 LLM 可见提示，强烈暗示模型该 finish。
+     *
+     * 仅在同一子 agent 任务实例（同一个 SubAgentStatefulExecutor）内生效；
+     * 跨子 agent 不去重（不同任务可能合理需要重新查）。
+     */
+    private val executedTools = mutableMapOf<String, ToolExecuteResult>()
     private lateinit var messageHistory: MessageHistoryManager
     private var totalTokens = 0
     private var terminationReason: TerminationReason? = null
@@ -353,8 +366,17 @@ class SubAgentStatefulExecutor(
         toolExecutionCallback?.onToolStart(action.tool, gson.toJson(action.args), null)
         callback?.onSubAgentToolCall(parentStepIndex, action.tool, gson.toJson(action.args))
 
-        // 用 tracer.trace 包裹工具执行，发出 TOOL_CALL span
-        val toolResult = if (tracer != null) {
+        // 同子 agent 重复调用去重：命中则直接复用上次结果，跳过真实工具执行
+        // 同时给结果文本追加显式提示，让 LLM 在下一轮立刻意识到"再调没用 → 该 finish 了"
+        val dedupKey = makeDedupKey(action.tool, action.args)
+        val cachedResult = executedTools[dedupKey]
+        val toolResult = if (cachedResult != null) {
+            Log.w(TAG, "去重命中: tool=${action.tool} args=${gson.toJson(action.args).take(120)} → 复用首次结果")
+            cachedResult.copy(
+                text = "${cachedResult.text}\n（重复调用：本工具+参数已在本任务内调用过，结果未变。请基于此结果立即调用 finish。）"
+            )
+        } else if (tracer != null) {
+            // 用 tracer.trace 包裹工具执行，发出 TOOL_CALL span
             tracer.trace("tool:${action.tool}", kind = com.example.chat.core.agent.infra.trace.SpanKind.TOOL_CALL, attributes = mapOf(
                 "toolName" to action.tool,
                 "sessionId" to task.sessionId
@@ -363,6 +385,10 @@ class SubAgentStatefulExecutor(
             }
         } else {
             toolExecutor.execute(action.tool, action.args, task.sessionId)
+        }
+        // 仅成功且非去重命中的真实结果进入缓存（失败结果不缓存，让 LLM 下轮可重试）
+        if (cachedResult == null && toolResult != null && !toolResult.isError) {
+            executedTools[dedupKey] = toolResult
         }
         val isError = toolResult?.isError ?: true
         val resultText = toolResult?.text ?: "错误: 工具执行失败"
@@ -474,6 +500,16 @@ class SubAgentStatefulExecutor(
                         resultText = output.result,
                         iteration = iteration
                     )
+                    // 同步登记到去重缓存：DAG 内成功执行过的工具+参数下次（包括下一轮单工具调用）
+                    // 命中即复用，配合 executeSingleTool 的拦截构成完整保护
+                    val dedupKey = makeDedupKey(node.tool, node.args)
+                    if (!executedTools.containsKey(dedupKey)) {
+                        executedTools[dedupKey] = ToolExecuteResult(
+                            text = output.result,
+                            isError = output.isError,
+                            isEmpty = output.isEmpty,
+                        )
+                    }
                 }
             }
         }
@@ -991,5 +1027,16 @@ class SubAgentStatefulExecutor(
 
     private fun buildPartialSummary(history: List<DAGIterationRecord>): String =
         SubAgentExecutionUtils.buildPartialSummary(history)
+
+    /**
+     * 生成同子 agent 内的工具调用去重 key。
+     *
+     * 规范化：args 的键按字典序排序后再 toJson，确保 `{"a":1,"b":2}` 与 `{"b":2,"a":1}`
+     * 视为同一调用。仅用于内存去重缓存，不参与跨进程持久化，无安全敏感性。
+     */
+    private fun makeDedupKey(toolName: String, args: Map<String, Any?>): String {
+        val sortedArgs = args.toSortedMap()
+        return "$toolName::${gson.toJson(sortedArgs)}"
+    }
 
 }

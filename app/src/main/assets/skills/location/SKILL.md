@@ -1,6 +1,6 @@
 ---
 name: 位置查询
-description: 能够使用其来获取用户当前位置信息，包括经纬度和详细地址
+description: 获取用户当前位置（基于设备定位）：地址 + 经纬度
 allowed-tools: getLocation
 metadata:
   domain: local
@@ -10,4 +10,5 @@ metadata:
 ---
 
 ## 使用要点
-- `getLocation` 一次调用即可拿到完整位置信息（地址 + 经纬度），重复调用无意义。
+- `getLocation` 一次调用即可拿到完整位置信息（地址 + 经纬度），**禁止重复调用**。
+- 拿到结果后立即调用 `finish`，answer 中直接写出位置，不要再调任何工具。
