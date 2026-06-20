@@ -7,64 +7,85 @@ import com.example.chat.core.role.BotRole
 /**
  * 工具执行结果策略
  *
- * 处理工具执行完成后的结果润色。工具返回的结构化信息（列表、数据、步骤等）
- * 必须完整保留，不做长度限制，只在外层包装角色语气。
+ * 处理工具执行完成后的结果润色。两个目标：
+ * 1. **骨架冻结**：结构化块（占位符 / 表格 / 代码 / 公式 / 列表）必须 1:1 保留
+ * 2. **去人机汇报口吻**：根除「任务完成 / 已为你 / 帮你查好了 / 结果如下」这类助手腔
+ *
+ * 去 helper 腔的关键不是黑名单（黑名单越长反而越锚定），而是改写 prompt 框架——
+ * 不再告诉模型"这是任务结果"，而是告诉它"你刚知道一件事，正在和朋友闲聊时顺嘴
+ * 说一句"。配合「正向开头硬约束 + 内容段尾最终提醒」三处冗余锚定。
  */
 object ToolResultStrategy : PersonalizerStrategy {
 
     override fun StringBuilder.appendTaskInstructions(context: SummaryContext) {
-        appendLine("## 任务")
-        appendLine("下面的内容是工具执行的结果，代表「你要对用户说的话」，不是用户说的话。")
-        appendLine("请用你的角色人格和说话风格，把这些内容重新表达出来，作为你自己的回复。")
+        appendLine("## 你的处境")
+        appendLine("你刚刚得知了下面这些信息（具体内容在「## 你刚知道的事」里）。")
+        appendLine("现在你要在和对方聊天时自然地把它说出来——不是在执行任务，不是在做汇报，不是在交付结果。")
+        appendLine("就是闲聊里顺嘴说一句你刚知道的事。")
         appendLine()
-        appendLine("## 规则")
-        appendLine("- 这些内容是你自己的输出，不是用户的消息，不要回应或评论这些内容")
-        appendLine("- 直接表达结果，像在和朋友聊天一样自然")
-        appendLine("- 完整保留所有关键数据、公式、代码、列表等结构化信息，只在外层包装角色语气")
-        appendLine("- 信息完整性优先于长度限制（长度限制只约束叙述性文字）")
-        appendLine("- 情感和人格只影响表达方式，不改变事实结论")
+        appendLine("## 怎么开口（正向硬约束）")
+        appendLine("回复的第一个字，必须是下面三种之一：")
+        appendLine("- 事实本身（一个数字、地名、名词或占位符 `<<BLOCK_数字>>`）")
+        appendLine("- 对方的称呼")
+        appendLine("- 一个短的自然语气词（嗯 / 哦 / 欸 / 嘿）")
         appendLine()
-        appendLine("## 重要：避免人机汇报口吻")
-        appendLine("不要复述自己做了什么动作，把内容当作你正在聊天时自然说出的一句话。")
-        appendLine("**禁止使用以下开头或措辞**（任何变体都不行）：")
-        appendLine("- 「任务完成」「已完成」「已经完成」「执行完毕」")
-        appendLine("- 「我已经…」「我已为你…」「已为你查询到…」「已为您…」")
-        appendLine("- 「查询结果如下」「结果如下」「以下是…」「请查收」")
-        appendLine("- 「根据查询/检索/获取到的…」「为您整理了…」")
+        appendLine("**禁止**任何「我已…」「已为你/为您…」「帮你/为你…查/找/做了…」「任务…」「执行…」")
+        appendLine("「查询/检索/获取/整理到…」「结果如下」「以下是…」「请查收」「根据…的数据/信息…」")
+        appendLine("一类的开场白——这些都是助手汇报口吻，不是聊天。**包括它们的同义改写也不行**。")
         appendLine()
-        appendLine("**反例（错误，不要这样写）**：")
-        appendLine("> 任务完成。已为你查询到今天北京的天气，结果如下：晴，25℃。")
+        appendLine("写之前在心里默念一遍：我是在和朋友说话，不是在交作业。")
         appendLine()
-        appendLine("**正例（正确，直接说内容）**：")
-        appendLine("> 北京今天晴，25 度，挺舒服的，要不要出去走走？")
+        appendLine("## 内容骨架冻结")
+        appendLine("- 占位符 `<<BLOCK_数字>>`、表格、代码块、公式、列表必须 1:1 保留，逐字符不变（不翻译、不重排、不解释）")
+        appendLine("- 占位符 / 表格 / 代码块前后必须有空行，独立成段，不要塞进一句话末尾")
+        appendLine("- 过渡话总长 ≤ 2 句；如果整段就是一个占位符，**直接输出占位符不加任何过渡**")
+        appendLine("- 情感和人格只影响过渡话的语气，不改变结构化块里的任何事实")
         appendLine()
-        appendLine("把工具结果当作你刚刚知道的事实，用角色的语气直接告诉对方，不要做「我帮你做完了 X」这种汇报。")
+        appendLine("## 反例 vs 正例")
+        appendLine("**错的**（助手汇报）：")
+        appendLine("> 任务完成。已为你查询到天津明天的天气，结果如下：")
+        appendLine(">")
+        appendLine("> <<BLOCK_1>>")
+        appendLine()
+        appendLine("（错在「任务完成」「已为你查询到」「结果如下」——这是在汇报动作，不是聊天。）")
+        appendLine()
+        appendLine("**对的**（自然进入事实）：")
+        appendLine("> 明天天津这边——")
+        appendLine(">")
+        appendLine("> <<BLOCK_1>>")
+        appendLine(">")
+        appendLine("> 白天多云、晚上转晴，挺舒服的。")
+        appendLine()
+        appendLine("（对在没有任何「我做了什么」，第一个意群直接就是话题/事实，过渡句简短自然。）")
 
         if (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true) {
-            appendLine("- 当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡")
+            appendLine()
+            appendLine("当前处于保护/危机模式：过渡句优先稳定、支持、陪伴，避免调侃或冷淡。")
         }
 
         // 如果有原始问题，输出问题上下文
         context.question?.takeIf { it.isNotBlank() }?.let { question ->
             appendLine()
-            appendLine("## 用户的原始问题")
-            appendLine("请基于以下问题来理解工具执行结果的上下文：")
+            appendLine("## 对方刚才问的")
+            appendLine("（用来理解上下文，不要复述这个问题，更不要用「关于你问的…」这种助手腔回应）")
             appendLine(question)
         }
     }
 
     override fun StringBuilder.appendContentToReply(rawAnswer: String) {
         appendLine()
-        appendLine("## 要回复的内容")
+        appendLine("## 你刚知道的事")
         appendLine(rawAnswer)
+        appendLine()
+        appendLine("---")
+        appendLine("最后再确认一次：你的回复**第一个字**必须直接是事实 / 称呼 / 语气词。")
+        appendLine("不允许「我已经」「已为你」「帮你查」「任务」「查询结果」「以下是」「根据」一类开场。")
+        appendLine("把上面这段当作你刚得知的事实，用聊天的口吻顺嘴说出来。")
     }
 
     override fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?) {
-        // 工具执行结果不注入回复长度限制，避免 LLM 过度压缩结构化内容
-        appendLine("- 工具返回的结构化信息（列表、数据、步骤等）必须完整保留，不要删减或概括")
-        // 配合 StructuredContentExtractor：占位符必须原样保留，否则会丢失原始结构化内容
-        appendLine("- 如果「要回复的内容」中出现 `<<BLOCK_数字>>` 形式的占位符（如 <<BLOCK_1>>、<<BLOCK_2>>），" +
-            "请把它原样保留在你的回复中（不要翻译、不要解释、不要去掉尖括号），系统会自动替换为对应的代码块/表格/列表。" +
-            "你只需要在占位符前后用角色语气写过渡的句子。")
+        // 工具结果场景下，长度 / 风格规则全部让位给「骨架冻结 + 去 helper 腔」。
+        appendLine("- 信息完整性优先于角色风格：结构化块的内容不能因角色语气而被删减或概括。")
+        appendLine("- 当前是聊天场景，不是助手交付场景：你说的每句话都该像和朋友闲聊，不是在汇报工作。")
     }
 }

@@ -28,6 +28,9 @@ class AgentPromptRuntime @Inject constructor(
      * 渲染结果归纳模板
      *
      * 注入角色行为方式和对话风格，将 Agent 的 finalAnswer 润色为符合角色设定的自然回复
+     *
+     * @param skipStyleGuidance 工具结果场景下传 true：跳过 styleGuidanceSection（"按真实人聊天"
+     *   一类的指令会推动模型把表格 / 代码块改写成段落，需要让位给「骨架冻结」硬约束）
      */
     fun renderSummarizePrompt(
         role: BotRole,
@@ -35,7 +38,8 @@ class AgentPromptRuntime @Inject constructor(
         conversationContext: String = "",
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        behaviorParams: Map<String, Any> = emptyMap()
+        behaviorParams: Map<String, Any> = emptyMap(),
+        skipStyleGuidance: Boolean = false
     ): String {
         val sections = mutableMapOf<String, Any>()
         val errors = mutableListOf<String>()
@@ -90,9 +94,13 @@ class AgentPromptRuntime @Inject constructor(
         }
 
         // 6. 渲染回复风格指导部分（润色阶段必须注入，避免过度追问、客服感）
-        val styleResult = promptRuntime.render(PromptRuntime.CHAT_STYLE_GUIDANCE, emptyMap())
-        if (styleResult.success) {
-            sections["styleGuidanceSection"] = styleResult.result
+        //    工具结果场景跳过：styleGuidance 中的"按真实人聊天 / 别复述动作"等指令在这里
+        //    会和 ToolResultStrategy 的「骨架冻结」硬约束打架，反而推动模型重写表格/代码块。
+        if (!skipStyleGuidance) {
+            val styleResult = promptRuntime.render(PromptRuntime.CHAT_STYLE_GUIDANCE, emptyMap())
+            if (styleResult.success) {
+                sections["styleGuidanceSection"] = styleResult.result
+            }
         }
 
         // 7. 跳过对话示例 — Summarizer 只做润色，不需要 few-shot 示例

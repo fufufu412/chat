@@ -472,6 +472,9 @@ class OrchestratorPromptBuilder @Inject constructor(
 
     /**
      * 构建归纳润色 Prompt（复用旧逻辑）
+     *
+     * @param skipStyleGuidance 工具结果场景下传 true，避免"按真实人聊天"一类指令
+     *   推动模型重写结构化块。详见 AgentPromptRuntime.renderSummarizePrompt。
      */
     fun buildSummarizePrompt(
         role: BotRole,
@@ -479,7 +482,8 @@ class OrchestratorPromptBuilder @Inject constructor(
         conversationContext: String = "",
         locationInfo: LocationInfo? = null,
         memoryFragments: List<String> = emptyList(),
-        behaviorParams: Map<String, Any> = emptyMap()
+        behaviorParams: Map<String, Any> = emptyMap(),
+        skipStyleGuidance: Boolean = false
     ): String {
         return agentPromptRuntime.renderSummarizePrompt(
             role = role,
@@ -487,7 +491,8 @@ class OrchestratorPromptBuilder @Inject constructor(
             conversationContext = conversationContext,
             locationInfo = locationInfo,
             memoryFragments = memoryFragments,
-            behaviorParams = behaviorParams
+            behaviorParams = behaviorParams,
+            skipStyleGuidance = skipStyleGuidance
         )
     }
 }

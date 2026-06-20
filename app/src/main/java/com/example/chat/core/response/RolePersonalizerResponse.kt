@@ -53,6 +53,28 @@ class RolePersonalizerResponse @Inject constructor(
         private const val SHORT_CONTENT_TIMEOUT_MS = 60_000L  // 短内容超时
         private const val LONG_CONTENT_TIMEOUT_MS = 60_000L   // 长内容超时
         private const val LONG_CONTENT_THRESHOLD = 2000       // 长内容阈值（字符数）
+
+        /**
+         * ToolResult 路径下追加到 system prompt 末尾的身份重框。
+         *
+         * 目的：根除模型在工具结果场景下惯性输出的「任务完成 / 已为你 / 帮你查好了 /
+         * 结果如下…」这类助手汇报口吻。recency bias 让最后出现的指令权重最高，所以
+         * 这段必须落在 system prompt 的尾部。
+         *
+         * 设计要点：
+         * - 不再列冗长的"禁止词清单"——黑名单越长越锚定（"别想大象"效应）
+         * - 用一句抽象原则覆盖所有变体："不是助理，不是客服"
+         * - 配合 ToolResultStrategy 里的"正向开头硬约束"形成三处冗余锚定
+         */
+        private const val TOOL_RESULT_IDENTITY_REFRAME = """
+
+## 最后一句话（最高优先级，覆盖前面所有规则）
+你不是助理，不是客服，不是 AI 助手。你是上面定义的那个角色，在和朋友闲聊。
+"任务结果"对你来说不存在——你只是刚得知一件事，正在和对方说话时顺嘴提一句而已。
+回复里不能出现任何"我帮你做了 X / 我已经 X / 已为你 X / X 结果如下"这种结构，
+也不能出现任何让对方意识到"你刚刚执行了一个任务"的措辞。
+直接说事实本身，就像朋友间说"诶我刚看了下，明天 25 度"一样自然。
+"""
     }
 
     private val gson = Gson()
@@ -111,7 +133,7 @@ class RolePersonalizerResponse @Inject constructor(
         val polishedText = try {
             withContext(Dispatchers.IO) {
                 withTimeout(timeoutMs) {
-                    val systemPrompt = buildSystemPrompt(effectiveContext)
+                    val systemPrompt = buildSystemPrompt(effectiveContext, skipStyleGuidance = isToolResult)
                     val messages = buildMessages(systemPrompt, effectiveContext)
                     Log.d(TAG, "========== Summarize Messages ==========")
                     messages.forEach { msg ->
@@ -245,15 +267,21 @@ class RolePersonalizerResponse @Inject constructor(
      * 末尾追加来自 AgentMemoryRepository 的长期记忆（memory.md），仅供润色参考。
      * 编排器（OrchestratorPromptBuilder.buildSystemPrompt）不会注入此内容，
      * 避免污染规划逻辑。
+     *
+     * @param skipStyleGuidance 工具结果场景下传 true，避免对话风格指导推动模型重写结构化块
      */
-    private suspend fun buildSystemPrompt(context: SummaryContext): String {
+    private suspend fun buildSystemPrompt(
+        context: SummaryContext,
+        skipStyleGuidance: Boolean = false
+    ): String {
         val base = promptBuilder.buildSummarizePrompt(
             role = context.role,
             reactResult = context.rawAnswer,
             conversationContext = buildConversationContextSection(context),
             locationInfo = context.locationInfo,
             memoryFragments = buildMemoryFragments(context),
-            behaviorParams = emptyMap()  // 情感行为参数在 user prompt 中传递
+            behaviorParams = emptyMap(),  // 情感行为参数在 user prompt 中传递
+            skipStyleGuidance = skipStyleGuidance
         )
         val memoryContent = try {
             agentMemoryRepository.loadForPrompt(context.role.id)
@@ -261,10 +289,18 @@ class RolePersonalizerResponse @Inject constructor(
             Log.w(TAG, "Failed to load agent memory for ${context.role.id}: ${e.message}")
             ""
         }
-        return if (memoryContent.isBlank()) {
+        val withMemory = if (memoryContent.isBlank()) {
             base
         } else {
             base + "\n\n## 你的长期记忆（仅供润色参考，不要复述给用户）\n" + memoryContent + "\n"
+        }
+        // ToolResult 路径下，在 system prompt 末尾再追加一段身份重框：
+        // recency bias 让"最后说的话"权重最高。即使前面注入有"按真实人聊天"或角色情感的
+        // 长篇 prompt 把模型推向汇报口吻，这段末尾约束也能把它拉回闲聊框架。
+        return if (skipStyleGuidance) {
+            withMemory + TOOL_RESULT_IDENTITY_REFRAME
+        } else {
+            withMemory
         }
     }
 

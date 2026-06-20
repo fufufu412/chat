@@ -12,13 +12,14 @@ package com.example.chat.core.response
  *
  * 设计原则：
  * - 纯函数，无状态，便于单元测试
- * - 启用阈值：rawAnswer 长度 ≥ [ENABLE_THRESHOLD]，短内容直接 noop
+ * - 启用条件：rawAnswer 中**包含任一结构化块**才抽取（与长度无关）
+ *   旧版按 800 字符长度阈值，导致绝大多数工具回复绕开抽取，
+ *   表格 / 列表被原样塞给 LLM 重写，回复格式抖动严重
  * - 抽取后若占位符被 LLM 丢失，restore() 会兜底追加，避免内容彻底丢失
+ * - restore() 还会在结构化块前后强制补空行，防止润色器把占位符压进句尾
+ *   导致 Markwon 表格/代码块识别失败（视觉上"详细数据气泡为空"）
  */
 object StructuredContentExtractor {
-
-    /** 启用阈值：低于此长度不抽取，直接走完整润色 */
-    const val ENABLE_THRESHOLD = 800
 
     /** 占位符正则：必须与 [makePlaceholder] 保持一致 */
     private val PLACEHOLDER_REGEX = Regex("""<<BLOCK_(\d+)>>""")
@@ -26,23 +27,27 @@ object StructuredContentExtractor {
     /** 围栏式代码块：```lang\n...\n``` */
     private val CODE_FENCE_REGEX = Regex("""(?ms)```[a-zA-Z0-9_+\-]*\n.*?\n```""")
 
-    /** 表格：连续 `|...|` 行（≥ 2 行视为表格） */
-    private val TABLE_BLOCK_REGEX = Regex("""(?m)(^\s*\|.*\|\s*$\n?){2,}""")
-
-    /** 列表：连续 `- ` / `* ` / `数字.` 行（≥ 5 行视为长列表） */
-    private val LIST_BLOCK_REGEX = Regex("""(?m)(^\s{0,3}([-*]|\d+\.)\s.+$\n?){5,}""")
+    /**
+     * 表格：必须含分隔符行（`|---|`），否则不视为真正的 Markdown 表格。
+     * Markwon TablePlugin 也强依赖分隔行；旧规则只看「连续 |...| 行 ≥2」会误抽伪表。
+     */
+    private val TABLE_BLOCK_REGEX = Regex(
+        """(?m)(^\s*\|.*\|\s*$\n)+^\s*\|[\s:|\-]+\|\s*$\n(^\s*\|.*\|\s*$\n?)*"""
+    )
 
     /**
-     * 抽取出的结构化块。
-     *
-     * @property placeholder 占位符文本，例如 `<<BLOCK_1>>`
-     * @property original 原始内容（含换行；回填时原样写回）
+     * 列表：连续 `- ` / `* ` / `数字.` 行（≥ 3 行视为列表，旧版 5 行偏严，
+     * 短列表也容易被润色器改写成段落）。
      */
+    private val LIST_BLOCK_REGEX = Regex("""(?m)(^\s{0,3}([-*]|\d+\.)\s.+$\n?){3,}""")
+
+    /** 块级公式 `$$...$$`（含跨行；与 MarkdownPreprocessor 的块级公式规则保持一致） */
+    private val BLOCK_LATEX_REGEX = Regex("""(?<!\\)\$\$(?!\$)[\s\S]*?(?<!\\)\$\$""")
+
+    /** 抽取结果。*/
     data class Block(val placeholder: String, val original: String)
 
     /**
-     * 抽取结果。
-     *
      * @property placeholderText 替换占位符后的精简文本（送给 LLM 润色）
      * @property blocks 抽取出的块列表，按 placeholder 序号升序
      */
@@ -54,22 +59,23 @@ object StructuredContentExtractor {
     /**
      * 从 rawAnswer 中抽取结构化块。
      *
-     * 抽取顺序（避免相互覆盖）：代码块 → 表格 → 长列表。
+     * 抽取顺序（避免相互覆盖）：代码块 → 块级公式 → 表格 → 长列表。
      * 已被前一规则抽走的区段不会被后续规则二次匹配（占位符已替换原文）。
      *
-     * @param rawAnswer 工具结果原文
-     * @return 抽取结果；若 rawAnswer 长度 < [ENABLE_THRESHOLD]，返回空抽取（原样透传）
+     * 不再按总长度过滤：只要含任一结构化块就抽取，确保短工具结果（如 400 字
+     * 的天气表格）也能被冻结。
      */
     fun extract(rawAnswer: String): ExtractResult {
-        if (rawAnswer.length < ENABLE_THRESHOLD) {
+        if (rawAnswer.isBlank()) {
             return ExtractResult(rawAnswer, emptyList())
         }
 
         val blocks = mutableListOf<Block>()
         var text = rawAnswer
 
-        // 顺序很重要：先抽代码块（可能内嵌 |、-，避免被后续规则误伤）
+        // 顺序很重要：先抽代码块（可能内嵌 |、-、$，避免被后续规则误伤）
         text = replaceMatches(text, CODE_FENCE_REGEX, blocks)
+        text = replaceMatches(text, BLOCK_LATEX_REGEX, blocks)
         text = replaceMatches(text, TABLE_BLOCK_REGEX, blocks)
         text = replaceMatches(text, LIST_BLOCK_REGEX, blocks)
 
@@ -79,12 +85,10 @@ object StructuredContentExtractor {
     /**
      * 用原始结构化块回填 LLM 润色后的文本。
      *
-     * 兜底策略：若 LLM 漏写了某个占位符，将该块以单独一段追加到末尾，
-     * 避免数据/代码彻底丢失。
-     *
-     * @param polishedText LLM 返回的润色文本（应保留 `<<BLOCK_N>>` 占位符）
-     * @param blocks [extract] 返回的块列表
-     * @return 回填后的最终文本
+     * 兜底策略：
+     * 1. 若 LLM 漏写了某个占位符，将该块以单独一段追加到末尾，避免内容丢失
+     * 2. 命中的占位符回填后，若所在位置不是独立段落（前后没有空行），
+     *    自动补 `\n\n`，防止表格 / 代码块紧挨叙述文字导致 Markwon 识别失败
      */
     fun restore(polishedText: String, blocks: List<Block>): String {
         if (blocks.isEmpty()) return polishedText
@@ -92,19 +96,39 @@ object StructuredContentExtractor {
         val byPlaceholder = blocks.associateBy { it.placeholder }
         val used = mutableSetOf<String>()
 
+        // 第一步：把占位符替换回原始块，并在前后补空行
         // Kotlin Regex.replace 的 lambda 版本不会对返回值做反向引用替换，
         // 因此可以直接返回 block.original，无需 Matcher.quoteReplacement。
-        val restored = PLACEHOLDER_REGEX.replace(polishedText) { match ->
+        val sb = StringBuilder()
+        var lastEnd = 0
+        PLACEHOLDER_REGEX.findAll(polishedText).forEach { match ->
             val ph = match.value
             val block = byPlaceholder[ph]
+            // 占位符之前的普通文本
+            sb.append(polishedText, lastEnd, match.range.first)
             if (block != null) {
                 used.add(ph)
-                block.original
+                // 前置空行：占位符之前若不是段落起点（已有 \n\n），追加一个换行
+                if (sb.isNotEmpty() && !sb.endsWith("\n\n")) {
+                    if (sb.endsWith("\n")) sb.append("\n") else sb.append("\n\n")
+                }
+                sb.append(block.original.trimEnd())
+                // 后置空行：占位符紧跟非空白文本时补两个换行
+                val afterIndex = match.range.last + 1
+                val nextChar = polishedText.getOrNull(afterIndex)
+                if (nextChar != null && nextChar != '\n') {
+                    sb.append("\n\n")
+                } else {
+                    sb.append('\n')
+                }
             } else {
                 // 未知占位符：保留原样（不应发生）
-                ph
+                sb.append(ph)
             }
+            lastEnd = match.range.last + 1
         }
+        sb.append(polishedText, lastEnd, polishedText.length)
+        val restored = sb.toString()
 
         // 兜底：被 LLM 漏写的块追加到末尾
         val missing = blocks.filterNot { used.contains(it.placeholder) }
@@ -114,7 +138,7 @@ object StructuredContentExtractor {
             append(restored.trimEnd())
             for (block in missing) {
                 append("\n\n")
-                append(block.original)
+                append(block.original.trimEnd())
             }
         }
     }
