@@ -132,7 +132,7 @@ class OrchestratorPlanner @Inject constructor(
                     adaptiveMaxTokens = newMaxTokens
                     lastNoToolCallContent = null  // 截断不是"未调用工具"，不需要工具调用提醒
                 } else {
-                    // 非截断场景：正常解码
+                    // 非截断场景（前置检测通过）：正常解码
                     val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
                     if (plan != null) {
                         Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
@@ -145,8 +145,21 @@ class OrchestratorPlanner @Inject constructor(
                         )
                     }
 
-                    // 解码失败：区分"未调用工具"和"调用了工具但解析失败"
-                    if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+                    // 后置截断检测：前置检测未识别但 decodeToPlan 失败，
+                    // 检查 toolCall.arguments 是否像截断的 JSON（如 {"steps": ），
+                    // 这是 API/模型层面截断的典型表现（finishReason=tool_calls 但 arguments 不完整）
+                    val hasTruncatedArgs = llmResult.toolCalls?.any { tc ->
+                        looksLikeTruncatedJson(tc.function.arguments)
+                    } == true
+                    if (hasTruncatedArgs && adaptiveMaxTokens < maxTokenCap) {
+                        val newMaxTokens = minOf(adaptiveMaxTokens * 2, maxTokenCap)
+                        Log.w(TAG, "后置检测: tool_call arguments JSON 截断 " +
+                            "(args=${llmResult.toolCalls?.firstOrNull()?.function?.arguments?.take(50)}...)，" +
+                            "增大 maxTokens 为 $newMaxTokens 重试")
+                        adaptiveMaxTokens = newMaxTokens
+                        lastNoToolCallContent = null
+                    } else if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+                        // 解码失败：区分"未调用工具"和"调用了工具但解析失败"
                         lastNoToolCallContent = llmResult.content
                     } else {
                         lastNoToolCallContent = null
@@ -372,5 +385,18 @@ class OrchestratorPlanner @Inject constructor(
     }
 
     // isPlaceholderAnswer() 已移至 OrchestratorOutputParser.companion object 共享
+
+    /**
+     * 检测 JSON 字符串是否像被截断的
+     *
+     * 典型截断模式：以 { 开头但不以 } 结尾，或以 [ 开头但不以 ] 结尾。
+     * 例如 MiniMax-M3 截断的 submit_execution_plan 参数：{"steps":
+     */
+    private fun looksLikeTruncatedJson(json: String): Boolean {
+        val trimmed = json.trim()
+        if (trimmed.isEmpty()) return false
+        return (trimmed.startsWith("{") && !trimmed.endsWith("}"))
+            || (trimmed.startsWith("[") && !trimmed.endsWith("]"))
+    }
 }
 
