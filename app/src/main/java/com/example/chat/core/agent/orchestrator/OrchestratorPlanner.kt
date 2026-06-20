@@ -119,22 +119,11 @@ class OrchestratorPlanner @Inject constructor(
             Log.d(TAG, "planner.llm finishReason=${llmResult.finishReason}, toolCalls=${llmResult.toolCalls?.size ?: 0}, content=${llmResult.content.take(240)}")
 
             if (protocol is PlannerToolCallProtocol) {
-                val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
-                if (plan != null) {
-                    Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
-                    val validatedPlan = validatePlan(plan, protocol)
-                    val effectivePromptTokens = maxOf(estimatedPromptTokens, llmResult.promptTokens)
-                    Log.d(TAG, "promptTokens: estimated=$estimatedPromptTokens, api=${llmResult.promptTokens}, effective=$effectivePromptTokens")
-                    return@withContext validatedPlan.copy(
-                        tokensUsed = llmResult.tokensUsed,
-                        promptTokens = effectivePromptTokens
-                    )
-                }
-
-                // 截断检测：当输出被 maxTokens 截断导致 tool_call arguments 不完整时，
-                // 增大 maxTokens 重试，避免反复因 token 不足而截断
+                // 截断前置检测：当 finishReason=length 或 completionTokens 接近上限时，
+                // tool_call arguments 必然不完整，跳过 decodeToPlan 避免无意义的异常堆栈
                 val isTruncated = llmResult.finishReason == "length"
                     || llmResult.completionTokens >= adaptiveMaxTokens * 0.9
+
                 if (isTruncated && adaptiveMaxTokens < maxTokenCap) {
                     val newMaxTokens = minOf(adaptiveMaxTokens * 2, maxTokenCap)
                     Log.w(TAG, "检测到输出截断 (finishReason=${llmResult.finishReason}, " +
@@ -142,11 +131,26 @@ class OrchestratorPlanner @Inject constructor(
                         "增大 maxTokens 为 $newMaxTokens 重试")
                     adaptiveMaxTokens = newMaxTokens
                     lastNoToolCallContent = null  // 截断不是"未调用工具"，不需要工具调用提醒
-                } else if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
-                    // 记录 LLM 未调用工具时的文本内容，用于下次重试提示
-                    lastNoToolCallContent = llmResult.content
                 } else {
-                    lastNoToolCallContent = null  // LLM 调用了工具但解码失败，不需要工具调用提醒
+                    // 非截断场景：正常解码
+                    val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
+                    if (plan != null) {
+                        Log.d(TAG, "解码成功: ${plan.steps.size} steps, confidence=${plan.confidence}")
+                        val validatedPlan = validatePlan(plan, protocol)
+                        val effectivePromptTokens = maxOf(estimatedPromptTokens, llmResult.promptTokens)
+                        Log.d(TAG, "promptTokens: estimated=$estimatedPromptTokens, api=${llmResult.promptTokens}, effective=$effectivePromptTokens")
+                        return@withContext validatedPlan.copy(
+                            tokensUsed = llmResult.tokensUsed,
+                            promptTokens = effectivePromptTokens
+                        )
+                    }
+
+                    // 解码失败：区分"未调用工具"和"调用了工具但解析失败"
+                    if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
+                        lastNoToolCallContent = llmResult.content
+                    } else {
+                        lastNoToolCallContent = null
+                    }
                 }
             }
             Log.w(TAG, "Planner 解码失败 (attempt ${attempt + 1}/$PLAN_MAX_ATTEMPTS) " +
