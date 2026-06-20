@@ -285,22 +285,22 @@ class ContinuationManager(
     }
 
     // ---- P1-数据-1: epoch 前缀辅助方法 ----
+    // 算法实现委托给 ContinuationRouting（internal object，单测可直接调用），
+    // 这里只做实例字段（executionEpoch / stepPartialOutputsCache）的胶水。
 
-    /** 生成带 epoch 前缀的 key，格式 "epochN_stepId" */
-    private fun epochPrefixedKey(stepId: String): String = "epoch${executionEpoch}_$stepId"
+    /** 生成带当前 epoch 前缀的 key，格式 "epochN_stepId" */
+    private fun epochPrefixedKey(stepId: String): String =
+        ContinuationRouting.epochPrefixedKey(executionEpoch, stepId)
 
     /** 从 epoch 前缀 key 中提取原始 stepId */
-    private fun stripEpochPrefix(epochKey: String): String {
-        val underscore = epochKey.indexOf('_')
-        return if (underscore >= 0) epochKey.substring(underscore + 1) else epochKey
-    }
+    private fun stripEpochPrefix(epochKey: String): String =
+        ContinuationRouting.stripEpochPrefix(epochKey)
 
     /** 按 stepId 后缀查找 stepPartialOutputsCache 中最新 epoch 的条目 */
     private fun findStepPartialOutputs(stepId: String): List<PartialOutput>? {
-        // 取所有匹配 stepId 的 key，按 epoch 倒序取最新的
         return stepPartialOutputsCache.entries
             .filter { stripEpochPrefix(it.key) == stepId }
-            .maxByOrNull { it.key }
+            .maxByOrNull { ContinuationRouting.extractEpochNumber(it.key) }
             ?.value
     }
 
@@ -335,15 +335,10 @@ class ContinuationManager(
 
     /**
      * 按 stepId 分组取最大 epoch 的结果。
-     *
-     * 避免直接遍历 stepResultCache.entries 时受 ConcurrentHashMap 无序遍历影响，
-     * 导致同 stepId 多 epoch 场景下用旧值替换。
+     * 算法委托 ContinuationRouting.latestByStep（按 epoch 数值序，避免字典序跨数位 bug）。
      */
-    private fun latestResultByStepId(): Map<String, SubAgentResult> {
-        return stepResultCache.entries
-            .groupBy { stripEpochPrefix(it.key) }
-            .mapValues { (_, group) -> group.maxByOrNull { it.key }!!.value }
-    }
+    private fun latestResultByStepId(): Map<String, SubAgentResult> =
+        ContinuationRouting.latestByStep(stepResultCache)
 
     /**
      * 根据路径从 SubAgentResult 中取值
@@ -377,39 +372,19 @@ class ContinuationManager(
     private fun injectPriorStepResults(prompt: String): String {
         if (stepResultCache.isEmpty()) return prompt
 
-        // P1-数据-1 + P2: 用 latestResultByStepId 拿到稳定的「stepId → 最新 epoch 的 result」映射
+        // P1-数据-1 + P2: 拿到稳定的「stepId → 最新 epoch 的 result」映射
         val latestByStep = latestResultByStepId()
 
-        // 1) 已通过占位符引用过的步骤
-        val placeholderRefs = latestByStep.keys.filter { stepId ->
-            // 占位符 {{stepN...}} 已在 resolveStepPlaceholders 替换成 wrapAsToolOutput 包裹的内容，
-            // 此时 prompt 不再含 {{stepN}} 字面，因此识别为"已被占位符引用"。
-            // 直接判 prompt 是否还残留 {{stepN 即可。
-            Regex("\\{\\{${Regex.escape(stepId)}").containsMatchIn(prompt)
-        }
-        if (placeholderRefs.isNotEmpty()) {
-            // 占位符仍在 prompt 中说明还没解析（理论上 enrichPrompt 内 resolveStepPlaceholders 先于本函数调用，
-            // 走到这条分支属于异常路径），保守起见跳过自动注入避免重复。
-            return prompt
-        }
+        // 候选决策（占位符 skip / 相关性过滤 / 兜底 cap）委托 ContinuationRouting
+        val selected = ContinuationRouting.selectInjectionCandidates(
+            prompt = prompt,
+            latestByStep = latestByStep,
+            maxFallback = MAX_FALLBACK_STEPS
+        )
+        if (selected.isEmpty()) return prompt
 
-        // 2) 相关性过滤：找出 prompt 文本里裸提到 stepN 的步骤
-        val mentioned = latestByStep.keys.filter { stepId ->
-            // 词边界匹配："step1" 不应误匹配 "step10"
-            Regex("\\b${Regex.escape(stepId)}\\b").containsMatchIn(prompt)
-        }
-
-        val toInject: List<Pair<String, SubAgentResult>> = when {
-            mentioned.isNotEmpty() ->
-                mentioned.map { it to latestByStep.getValue(it) }
-            // 3) 兜底：都没提及，注入最近 N 步（按 stepId 数字部分倒序）
-            else -> latestByStep.entries
-                .sortedByDescending { extractStepNumber(it.key) }
-                .take(MAX_FALLBACK_STEPS)
-                .map { it.key to it.value }
-        }
-
-        if (toInject.isEmpty()) return prompt
+        val toInject: List<Pair<String, SubAgentResult>> =
+            selected.map { it to latestByStep.getValue(it) }
 
         val sb = StringBuilder(prompt)
         sb.appendLine("\n\n## 前序步骤结果")
@@ -431,10 +406,6 @@ class ContinuationManager(
         }
         return sb.toString()
     }
-
-    /** 从 stepId（如 "step12"）提取数字用于倒序排序；非数字时返回 0 */
-    private fun extractStepNumber(stepId: String): Int =
-        Regex("\\d+").find(stepId)?.value?.toIntOrNull() ?: 0
 
     private fun enrichPromptWithContext(prompt: String, input: AgentInput): String {
         val contextParts = mutableListOf<String>()
