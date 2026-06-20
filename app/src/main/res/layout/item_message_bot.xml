@@ -53,6 +53,7 @@
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHorizontal_bias="0"
         android:layout_marginEnd="42dp">
 
         <TextView
@@ -95,6 +96,7 @@
         app:layout_constrainedWidth="true"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHorizontal_bias="0"
         app:layout_constraintTop_toBottomOf="@id/textTime">
 
         <!--
@@ -166,6 +168,7 @@
         app:layout_constrainedWidth="true"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHorizontal_bias="0"
         app:layout_constraintTop_toBottomOf="@id/bubble" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
