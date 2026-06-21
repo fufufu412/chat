@@ -13,8 +13,8 @@ import com.example.chat.R
 /**
  * 支持文字选中的自定义 TextView。
  *
- * 在文字行内绘制莫兰迪绿色竖线作为选择边界指示，
- * 竖线精确对齐到字符间隙位置，不与文字重叠。
+ * 在文字行内绘制莫兰迪绿色竖线，竖线从行顶向下延伸穿过行底，
+ * 与底部圆点手柄无缝衔接，形成一体化的选择指示器。
  */
 class SelectableTextView @JvmOverloads constructor(
     context: Context,
@@ -24,14 +24,16 @@ class SelectableTextView @JvmOverloads constructor(
 
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** 竖线像素宽度（1.5dp，足够细不遮挡字符） */
-    private val handleWidthPx: Float = 1.5f * resources.displayMetrics.density
+    /** 竖线像素宽度 */
+    private val barWidthPx: Float = 1.5f * resources.displayMetrics.density
+
+    /** 竖线向下延伸超过 lineBottom 的距离，用于和底部圆点手柄无缝衔接 */
+    private val extendBelowLinePx: Float = 8f * resources.displayMetrics.density
 
     init {
         handlePaint.color = ContextCompat.getColor(context, R.color.text_select_handle)
         handlePaint.style = Paint.Style.FILL
 
-        // 确保 textIsSelectable 生效
         setTextIsSelectable(true)
     }
 
@@ -57,8 +59,9 @@ class SelectableTextView @JvmOverloads constructor(
     }
 
     /**
-     * 在指定字符偏移量位置绘制竖线。
-     * 竖线中心对齐到 getPrimaryHorizontal(offset)，即字符间隙位置。
+     * 在字符间隙位置绘制竖线。
+     * 竖线从 lineTop 延伸到 lineBottom + extendBelowLinePx，
+     * 与 Android 放置在 lineBottom 下方的圆点手柄无缝衔接。
      */
     private fun drawHandleAtOffset(
         canvas: Canvas,
@@ -71,17 +74,14 @@ class SelectableTextView @JvmOverloads constructor(
         val lineTop = layout.getLineTop(line).toFloat()
         val lineBottom = layout.getLineBottom(line).toFloat()
 
-        // getPrimaryHorizontal(offset) 返回 offset 字符的起始 x，
-        // 即左侧字符的右边缘与当前字符的左边缘之间的间隙
         val centerX = layout.getPrimaryHorizontal(offset)
-
-        val left = centerX - handleWidthPx / 2f
-        val right = centerX + handleWidthPx / 2f
+        val left = centerX - barWidthPx / 2f
+        val right = centerX + barWidthPx / 2f
 
         canvas.drawRoundRect(
-            RectF(left, lineTop, right, lineBottom),
-            handleWidthPx / 2f,
-            handleWidthPx / 2f,
+            RectF(left, lineTop, right, lineBottom + extendBelowLinePx),
+            barWidthPx / 2f,
+            barWidthPx / 2f,
             handlePaint
         )
     }

@@ -1,7 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 莫兰迪绿色小圆点选择手柄 - 右侧 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="@color/text_select_handle" />
-    <size android:width="10dp" android:height="10dp" />
-</shape>
+<!-- 莫兰迪绿色选择手柄 - 右侧：竖线+圆点一体化 -->
+<!-- 顶部竖线段与 SelectableTextView 的行内竖线无缝衔接 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 顶部细竖线（衔接行内竖线） -->
+    <item
+        android:width="1.5dp"
+        android:height="6dp"
+        android:top="0dp"
+        android:left="3.25dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/text_select_handle" />
+        </shape>
+    </item>
+    <!-- 底部圆点 -->
+    <item
+        android:width="8dp"
+        android:height="8dp"
+        android:top="5dp"
+        android:left="0dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/text_select_handle" />
+        </shape>
+    </item>
+</layer-list>
