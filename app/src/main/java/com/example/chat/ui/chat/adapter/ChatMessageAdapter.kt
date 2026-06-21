@@ -186,7 +186,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick)
+                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick, listener::onVoiceMessageLongClick)
             }
             VIEW_TYPE_TTS_AUDIO_LOADING -> {
                 // 加载中状态复用 VoiceMessageViewHolder，显示加载动画
@@ -195,7 +195,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick)
+                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick, listener::onVoiceMessageLongClick)
             }
             VIEW_TYPE_MCP_APP -> {
                 val binding = ItemMessageMcpAppBinding.inflate(
@@ -211,7 +211,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                FileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress)
+                FileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress, listener::onFileMessageLongClick)
             }
             VIEW_TYPE_FILE_USER -> {
                 val binding = ItemMessageFileUserBinding.inflate(
@@ -219,7 +219,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserFileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress)
+                UserFileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress, listener::onFileMessageLongClick)
             }
             VIEW_TYPE_REVOKED -> {
                 RevokedMessageViewHolder.create(parent)

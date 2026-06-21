@@ -43,4 +43,10 @@ interface MessageInteractionListener {
 
     /** 文件长按（分享文件） */
     fun onFileLongPress(filePath: String, fileName: String, fileType: String)
+
+    /** 文件消息长按（显示上下文菜单） */
+    fun onFileMessageLongClick(message: ChatUiMessage, bubbleView: View)
+
+    /** 语音消息长按（显示上下文菜单） */
+    fun onVoiceMessageLongClick(message: ChatUiMessage, bubbleView: View)
 }

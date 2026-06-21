@@ -363,6 +363,9 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             onRevokeMessage = { messageId ->
                 viewModel.onEvent(ChatUiEvent.RevokeMessage(messageId))
             },
+            onDeleteMessage = { messageId ->
+                viewModel.onEvent(ChatUiEvent.DeleteMessage(messageId))
+            },
             sharedOkHttpClient = sharedOkHttpClient
         )
 
@@ -1370,6 +1373,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     override fun onFileLongPress(filePath: String, fileName: String, fileType: String) {
         messageActionHandler.shareFile(filePath, fileName, fileType)
+    }
+
+    override fun onFileMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showFileContextMenu(message, bubbleView)
+    }
+
+    override fun onVoiceMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showVoiceContextMenu(message, bubbleView)
     }
 
     // endregion

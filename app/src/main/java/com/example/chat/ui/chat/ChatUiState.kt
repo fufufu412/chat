@@ -184,4 +184,5 @@ sealed class ChatUiEvent {
     data object SaveDraft : ChatUiEvent()  // 保存草稿
     data object StopGeneration : ChatUiEvent()  // 停止 Agent 生成
     data class RevokeMessage(val messageId: String) : ChatUiEvent()  // 撤回消息
+    data class DeleteMessage(val messageId: String) : ChatUiEvent()  // 删除消息
 }

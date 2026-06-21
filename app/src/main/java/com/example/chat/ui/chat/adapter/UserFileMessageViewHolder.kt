@@ -17,7 +17,8 @@ import java.util.Locale
 class UserFileMessageViewHolder(
     private val binding: ItemMessageFileUserBinding,
     private val onFileClick: ((String, String, String) -> Unit)?,
-    private val onFileLongPress: ((String, String, String) -> Unit)?
+    private val onFileLongPress: ((String, String, String) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
     init {
@@ -53,6 +54,12 @@ class UserFileMessageViewHolder(
 
         binding.fileCard.setOnLongClickListener {
             onFileLongPress?.invoke(filePath, fileName, fileType)
+            true
+        }
+
+        // 长按整条消息显示上下文菜单
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message, binding.fileCard)
             true
         }
     }

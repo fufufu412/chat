@@ -1,5 +1,6 @@
 package com.example.chat.ui.chat.adapter
 
+import android.annotation.SuppressLint
 import android.util.Log
 import android.view.View
 import androidx.core.view.isVisible
@@ -24,7 +25,8 @@ import java.io.File
 class VoiceMessageViewHolder(
     private val binding: ItemMessageVoiceBinding,
     private val audioPlayerController: AudioPlayerController?,
-    private val onBotMessageDoubleClick: ((String) -> Unit)? = null
+    private val onBotMessageDoubleClick: ((String) -> Unit)? = null,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
 
     init {
@@ -33,6 +35,7 @@ class VoiceMessageViewHolder(
 
     companion object {
         // 当前显示文本覆盖层的 ViewHolder 引用
+        @SuppressLint("StaticFieldLeak")
         private var currentTextOverlayHolder: VoiceMessageViewHolder? = null
 
         // LOADING 状态最大等待时长（10 分钟）—— 超过则自动停止计时器
@@ -81,7 +84,7 @@ class VoiceMessageViewHolder(
                 audioPlayerController?.togglePlay(audioPath, message.id)
             }
             binding.voiceContainer.setOnLongClickListener {
-                showTextOverlay(message.content)
+                currentMessage?.let { msg -> onMessageLongClick?.invoke(msg, binding.voiceContainer) }
                 true
             }
         } else {
@@ -155,14 +158,20 @@ class VoiceMessageViewHolder(
                 audioPlayerController?.togglePlay(audioPath, message.id)
             }
 
-            // 长按显示文本
+            // 长按显示上下文菜单
             binding.voiceContainer.setOnLongClickListener {
-                showTextOverlay(message.content)
+                currentMessage?.let { msg -> onMessageLongClick?.invoke(msg, binding.voiceContainer) }
                 true
             }
         } else {
             binding.textDuration.text = formatDuration(duration)
             stopTimerAndAnimation()  // 停止计时器和动画
+        }
+
+        // 长按整条消息显示上下文菜单（与 voiceContainer 长按一致）
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message, binding.voiceContainer)
+            true
         }
 
         // 观察播放状态
@@ -181,6 +190,7 @@ class VoiceMessageViewHolder(
         }
     }
 
+    @SuppressLint("DefaultLocale")
     private fun formatDuration(seconds: Int): String {
         val minutes = seconds / 60
         val secs = seconds % 60

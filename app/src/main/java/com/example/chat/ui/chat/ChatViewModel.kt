@@ -312,6 +312,7 @@ class ChatViewModel @Inject constructor(
             ChatUiEvent.SaveDraft -> saveDraft()
             ChatUiEvent.StopGeneration -> stopGeneration()
             is ChatUiEvent.RevokeMessage -> revokeMessage(event.messageId)
+            is ChatUiEvent.DeleteMessage -> deleteMessage(event.messageId)
         }
     }
 
@@ -1406,6 +1407,20 @@ class ChatViewModel @Inject constructor(
         // 异步持久化 + 内存标记
         viewModelScope.launch {
             orchestrator.revokeMessage(messageId, sessionId)
+        }
+    }
+
+    /**
+     * 删除消息：从 UI 消息列表中移除该消息（含拆分子消息）。
+     * 纯 UI 层操作，不涉及数据库/服务端持久化删除。
+     */
+    private fun deleteMessage(messageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.filterNot { msg ->
+                    msg.id == messageId || msg.id.startsWith("${messageId}_")
+                }
+            )
         }
     }
 

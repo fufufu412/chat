@@ -52,6 +52,7 @@ class MessageActionHandler(
     private val lifecycleScope: LifecycleCoroutineScope,
     private val onQuoteMessage: (messageId: String, sender: String, content: String, isImage: Boolean, imageUrl: String?) -> Unit,
     private val onRevokeMessage: (messageId: String) -> Unit,
+    private val onDeleteMessage: (messageId: String) -> Unit,
     private val sharedOkHttpClient: OkHttpClient
 ) {
 
@@ -128,6 +129,144 @@ class MessageActionHandler(
         val finalOffsetX = if (adjustedOffsetX > maxOffsetX) maxOffsetX else adjustedOffsetX
 
         popup.showAtLocation(bubbleView, android.view.Gravity.NO_GRAVITY, anchorX + finalOffsetX, anchorY)
+    }
+
+    /**
+     * 显示文件消息上下文菜单（撤回 / 删除 / 分享）
+     */
+    fun showFileContextMenu(message: ChatUiMessage, bubbleView: View) {
+        bubbleActionPopup?.dismiss()
+        bubbleActionPopup = null
+
+        val popupView = activity.layoutInflater.inflate(R.layout.popup_file_action, null)
+        val actionRevoke = popupView.findViewById<TextView>(R.id.actionRevoke)
+        val actionDelete = popupView.findViewById<TextView>(R.id.actionDelete)
+        val actionShare = popupView.findViewById<TextView>(R.id.actionShare)
+
+        // 撤回：仅用户消息可撤回
+        actionRevoke.visibility = if (message.sender == Sender.USER && !message.isRevoked) View.VISIBLE else View.GONE
+
+        actionRevoke.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            onRevokeMessage(message.id)
+        }
+        actionDelete.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            onDeleteMessage(message.id)
+        }
+        actionShare.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            val filePath = message.filePath ?: return@setOnClickListener
+            val fileName = message.fileName ?: "file"
+            val fileType = message.fileType ?: "txt"
+            shareFile(filePath, fileName, fileType)
+        }
+
+        val popup = PopupWindow(
+            popupView,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        )
+        popup.isOutsideTouchable = true
+        popup.isFocusable = true
+        popup.elevation = 4f
+
+        bubbleActionPopup = popup
+
+        // 定位到气泡下方
+        val location = IntArray(2)
+        bubbleView.getLocationOnScreen(location)
+        val anchorX = location[0]
+        val anchorY = location[1] + bubbleView.height + 2
+
+        popupView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val popupWidth = popupView.measuredWidth
+        val bubbleWidth = bubbleView.width
+        val offsetX = (bubbleWidth - popupWidth) / 2
+
+        val adjustedOffsetX = if (anchorX + offsetX < 0) -anchorX else offsetX
+        val screenWidth = activity.resources.displayMetrics.widthPixels
+        val maxOffsetX = screenWidth - anchorX - popupWidth
+        val finalOffsetX = if (adjustedOffsetX > maxOffsetX) maxOffsetX else adjustedOffsetX
+
+        popup.showAtLocation(bubbleView, android.view.Gravity.NO_GRAVITY, anchorX + finalOffsetX, anchorY)
+    }
+
+    /**
+     * 显示语音消息上下文菜单（撤回 / 删除 / 转文字）
+     */
+    fun showVoiceContextMenu(message: ChatUiMessage, bubbleView: View) {
+        bubbleActionPopup?.dismiss()
+        bubbleActionPopup = null
+
+        val popupView = activity.layoutInflater.inflate(R.layout.popup_voice_action, null)
+        val actionRevoke = popupView.findViewById<TextView>(R.id.actionRevoke)
+        val actionDelete = popupView.findViewById<TextView>(R.id.actionDelete)
+        val actionToText = popupView.findViewById<TextView>(R.id.actionToText)
+
+        // 撤回：仅用户消息可撤回
+        actionRevoke.visibility = if (message.sender == Sender.USER && !message.isRevoked) View.VISIBLE else View.GONE
+
+        actionRevoke.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            onRevokeMessage(message.id)
+        }
+        actionDelete.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            onDeleteMessage(message.id)
+        }
+        actionToText.setOnClickListener {
+            bubbleActionPopup?.dismiss()
+            showVoiceTextDialog(message)
+        }
+
+        val popup = PopupWindow(
+            popupView,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        )
+        popup.isOutsideTouchable = true
+        popup.isFocusable = true
+        popup.elevation = 4f
+
+        bubbleActionPopup = popup
+
+        // 定位到气泡下方
+        val location = IntArray(2)
+        bubbleView.getLocationOnScreen(location)
+        val anchorX = location[0]
+        val anchorY = location[1] + bubbleView.height + 2
+
+        popupView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val popupWidth = popupView.measuredWidth
+        val bubbleWidth = bubbleView.width
+        val offsetX = (bubbleWidth - popupWidth) / 2
+
+        val adjustedOffsetX = if (anchorX + offsetX < 0) -anchorX else offsetX
+        val screenWidth = activity.resources.displayMetrics.widthPixels
+        val maxOffsetX = screenWidth - anchorX - popupWidth
+        val finalOffsetX = if (adjustedOffsetX > maxOffsetX) maxOffsetX else adjustedOffsetX
+
+        popup.showAtLocation(bubbleView, android.view.Gravity.NO_GRAVITY, anchorX + finalOffsetX, anchorY)
+    }
+
+    /**
+     * 显示语音消息转文字对话框
+     */
+    private fun showVoiceTextDialog(message: ChatUiMessage) {
+        val text = message.content.ifBlank { "无文字内容" }
+        AlertDialog.Builder(activity, R.style.PixelDialog)
+            .setTitle("语音转文字")
+            .setMessage(text)
+            .setPositiveButton("复制") { _, _ ->
+                val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("voice_text", text))
+                ToastTop.show(rootView, "已复制")
+            }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 
     /**
