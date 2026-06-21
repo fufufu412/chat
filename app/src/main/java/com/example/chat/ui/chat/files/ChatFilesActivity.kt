@@ -85,7 +85,8 @@ class ChatFilesActivity : AppCompatActivity() {
         adapter = ChatFileAdapter(
             onPreview = { previewFile(it) },
             onShare = { shareFile(it) },
-            onDelete = { deleteFile(it) }
+            onDelete = { deleteFile(it) },
+            onForward = { forwardFile(it) }
         )
         binding.recyclerFiles.layoutManager = LinearLayoutManager(this)
         binding.recyclerFiles.adapter = adapter
@@ -266,6 +267,14 @@ class ChatFilesActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
+    }
+
+    private fun forwardFile(item: ChatFileInfo) {
+        val file = File(item.path)
+        if (!file.exists()) return
+
+        ForwardBottomSheet.newInstance(item.path, item.displayName)
+            .show(supportFragmentManager, "forward")
     }
 
     private fun shareFile(item: ChatFileInfo) {

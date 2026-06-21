@@ -70,6 +70,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     companion object {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_SCROLL_TO_LATEST = "scroll_to_latest"
+        const val EXTRA_FORWARD_FILE_PATH = "forward_file_path"
+        const val EXTRA_FORWARD_FILE_NAME = "forward_file_name"
 
         // 共享 OkHttpClient，复用连接池
         private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
@@ -593,6 +595,9 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // Update foreground state
         viewModel.setInForeground(true)
 
+        // 处理转发文件 Intent（从 ForwardBottomSheet 跳转过来）
+        handleForwardFileIntent()
+
         // 共享单例 renderer：前台时把文件选择回调重新指向本界面的 picker
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
         viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
@@ -927,6 +932,48 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         binding.btnSend.visibility = if (shouldShow) View.VISIBLE else View.GONE
         // 发送按钮显示时隐藏语音和扬声器按钮容器
         binding.voiceSpeakerContainer.visibility = if (shouldShow) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * 处理转发文件 Intent。
+     * 从 ForwardBottomSheet 跳转过来时携带 EXTRA_FORWARD_FILE_PATH，
+     * 将文件作为消息发送到当前聊天会话。
+     */
+    private fun handleForwardFileIntent() {
+        val filePath = intent.getStringExtra(EXTRA_FORWARD_FILE_PATH) ?: return
+        val fileName = intent.getStringExtra(EXTRA_FORWARD_FILE_NAME) ?: return
+
+        // 清除 Intent 数据，避免 onResume 重复处理
+        intent.removeExtra(EXTRA_FORWARD_FILE_PATH)
+        intent.removeExtra(EXTRA_FORWARD_FILE_NAME)
+
+        val file = java.io.File(filePath)
+        if (!file.exists()) {
+            ToastTop.show(binding.root, "转发文件不存在")
+            return
+        }
+
+        // 判断文件类型
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val fileType = when {
+            ext in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
+            ext == "md" -> "markdown"
+            ext == "json" -> "json"
+            ext == "csv" -> "csv"
+            ext in listOf("kt", "java", "py", "js", "ts", "xml", "html", "css", "sh") -> "code"
+            else -> "text"
+        }
+
+        val attachedFile = AttachedFile(
+            filePath, fileName, fileType, file.length()
+        )
+        viewModel.onEvent(
+            ChatUiEvent.SendMessageWithFiles(
+                text = "转发文件：$fileName",
+                files = listOf(attachedFile),
+                imageUris = emptyList()
+            )
+        )
     }
 
     private fun sendMessage() {

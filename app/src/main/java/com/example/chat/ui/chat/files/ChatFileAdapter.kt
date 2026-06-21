@@ -21,7 +21,8 @@ import java.util.Locale
 class ChatFileAdapter(
     private val onPreview: (ChatFileInfo) -> Unit,
     private val onShare: (ChatFileInfo) -> Unit,
-    private val onDelete: (ChatFileInfo) -> Unit
+    private val onDelete: (ChatFileInfo) -> Unit,
+    private val onForward: (ChatFileInfo) -> Unit
 ) : ListAdapter<ChatFileInfo, ChatFileAdapter.ViewHolder>(DiffCallback()) {
 
     companion object {
@@ -60,6 +61,9 @@ class ChatFileAdapter(
 
             // 点击整个项目预览
             binding.root.setOnClickListener { onPreview(item) }
+
+            // 转发按钮
+            binding.btnForward.setOnClickListener { onForward(item) }
 
             // 分享按钮
             binding.btnShare.setOnClickListener { onShare(item) }
