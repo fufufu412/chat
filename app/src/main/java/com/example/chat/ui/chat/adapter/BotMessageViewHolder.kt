@@ -78,6 +78,8 @@ class BotMessageViewHolder(
         binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
         // 使用 Markwon 渲染 Markdown / LaTeX（标题、代码块、公式、表格等）
         MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
+        // 覆盖 Material3 运行时默认的蓝色选中效果
+        binding.textMessage.highlightColor = android.graphics.Color.TRANSPARENT
         // Markwon 的 LinkifyPlugin 会处理 URL 链接，LinkMovementMethod 让链接可点击
         binding.textMessage.movementMethod = LinkMovementMethod.getInstance()
 

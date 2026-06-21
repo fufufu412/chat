@@ -673,6 +673,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // Input field
         binding.editTextInput.apply {
+            // 代码显式设置：覆盖 Material3 运行时默认的蓝色选中效果
+            highlightColor = android.graphics.Color.TRANSPARENT
             doAfterTextChanged { text ->
                 updateSendButtonState()
             }

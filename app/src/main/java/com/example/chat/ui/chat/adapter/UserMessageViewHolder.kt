@@ -125,6 +125,8 @@ class UserMessageViewHolder(
             binding.messageBubble.visibility = View.VISIBLE
             binding.textMessage.visibility = View.VISIBLE
             binding.textMessage.text = message.content
+            // 覆盖 Material3 运行时默认的蓝色选中效果
+            binding.textMessage.highlightColor = android.graphics.Color.TRANSPARENT
         } else {
             binding.messageBubble.visibility = View.GONE
             binding.textMessage.visibility = View.GONE

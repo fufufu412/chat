@@ -16,11 +16,11 @@
         <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
-        <!-- 文字选中：纯透明高亮 + 莫兰迪绿选择手柄 -->
+        <!-- 文字选中：纯透明高亮 + 莫兰迪绿选择手柄（左右分设） -->
         <item name="android:textColorHighlight">@android:color/transparent</item>
-        <item name="android:textSelectHandle">@drawable/text_select_handle_morandi</item>
-        <item name="android:textSelectHandleLeft">@drawable/text_select_handle_morandi</item>
-        <item name="android:textSelectHandleRight">@drawable/text_select_handle_morandi</item>
+        <item name="android:textSelectHandle">@drawable/text_select_handle_left</item>
+        <item name="android:textSelectHandleLeft">@drawable/text_select_handle_left</item>
+        <item name="android:textSelectHandleRight">@drawable/text_select_handle_right</item>
     </style>
 
     <style name="Theme.Chat" parent="Base.Theme.Chat">

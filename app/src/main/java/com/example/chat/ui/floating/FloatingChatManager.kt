@@ -420,6 +420,8 @@ class FloatingChatManager @Inject constructor(
 
         // 输入框
         val editTextInput = view.findViewById<EditText>(R.id.editTextInput)
+        // 覆盖 Material3 运行时默认的蓝色选中效果
+        editTextInput?.highlightColor = android.graphics.Color.TRANSPARENT
         editTextInput?.doAfterTextChanged { text ->
             _uiState.update { it.copy(inputText = text?.toString() ?: "") }
             updateSendButtonState()
