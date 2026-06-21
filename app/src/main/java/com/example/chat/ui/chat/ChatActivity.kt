@@ -39,7 +39,9 @@ import com.example.chat.ui.chat.voice.VoiceRecordingController
 import com.example.chat.ui.chat.tools.ToolPanelController
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.MCPAppFloatingManager
 import com.example.chat.ui.components.CameraManager
@@ -586,6 +588,12 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         floatingLiveIslandManager.setEmbeddedMode(false)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 更新 Activity 持有的 Intent，使 onResume 中能读取到新数据
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
@@ -936,8 +944,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     /**
      * 处理转发文件 Intent。
-     * 从 ForwardBottomSheet 跳转过来时携带 EXTRA_FORWARD_FILE_PATH，
-     * 将文件作为消息发送到当前聊天会话。
+     * 从转发面板跳转过来时携带 EXTRA_FORWARD_FILE_PATH，
+     * 将文件添加到预览区，等待用户确认后发送。
      */
     private fun handleForwardFileIntent() {
         val filePath = intent.getStringExtra(EXTRA_FORWARD_FILE_PATH) ?: return
@@ -953,27 +961,47 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             return
         }
 
-        // 判断文件类型
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        val fileType = when {
-            ext in listOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
-            ext == "md" -> "markdown"
-            ext == "json" -> "json"
-            ext == "csv" -> "csv"
-            ext in listOf("kt", "java", "py", "js", "ts", "xml", "html", "css", "sh") -> "code"
-            else -> "text"
-        }
+        lifecycleScope.launch {
+            // 如果携带了角色 ID 且与当前角色不同，先切换角色再添加文件
+            val targetRoleId = intent.getStringExtra(EXTRA_ROLE_ID)
+            if (targetRoleId != null) {
+                val currentRoleId = viewModel.uiState.value.currentRole?.id
+                if (currentRoleId != targetRoleId) {
+                    viewModel.onEvent(ChatUiEvent.SelectRole(targetRoleId))
+                    // 等待角色切换完成（selectRole 内部是异步的，通过状态流观察）
+                    withTimeoutOrNull(3000L) {
+                        viewModel.uiState
+                            .first { state -> state.currentRole?.id == targetRoleId }
+                    }
+                    // 角色切换后清空预览区（不同角色的文件不应混合）
+                    filePreviewManager.clear()
+                    updateFilePreview()
+                }
+            }
 
-        val attachedFile = AttachedFile(
-            filePath, fileName, fileType, file.length()
-        )
-        viewModel.onEvent(
-            ChatUiEvent.SendMessageWithFiles(
-                text = "转发文件：$fileName",
-                files = listOf(attachedFile),
-                imageUris = emptyList()
-            )
-        )
+            // 将文件添加到预览区（与手动选择文件的流程一致）
+            val uri = Uri.fromFile(file)
+            when (val result = filePreviewManager.addFile(uri)) {
+                is FilePreviewManager.AddResult.Rejected -> {
+                    val msg = when {
+                        result.unsupported -> "不支持解析该文件类型"
+                        result.reason is FilePreviewManager.ValidationResult.TooMany -> "最多只能选择3个文件"
+                        result.reason is FilePreviewManager.ValidationResult.FileTooLarge -> "文件过大，最大支持5MB"
+                        result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
+                        else -> "无法添加该文件"
+                    }
+                    ToastTop.show(binding.root, msg)
+                }
+                FilePreviewManager.AddResult.CopyFailed -> {
+                    ToastTop.show(binding.root, "文件读取失败")
+                }
+                is FilePreviewManager.AddResult.Added -> {
+                    updateFilePreview()
+                    filePreviewManager.parse(result.file)
+                    updateFilePreview()
+                }
+            }
+        }
     }
 
     private fun sendMessage() {

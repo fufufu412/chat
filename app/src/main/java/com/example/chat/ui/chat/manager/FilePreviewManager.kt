@@ -70,9 +70,18 @@ class FilePreviewManager(private val context: Context) {
     }
 
     /**
-     * 查询 URI 的文件名与大小（content resolver）。
+     * 查询 URI 的文件名与大小。
+     * content:// URI 通过 ContentResolver 查询；
+     * file:// URI 直接从 File 读取（ContentResolver 对 file:// 可能返回空 Cursor）。
      */
     private fun queryNameAndSize(uri: Uri): Pair<String, Long> {
+        // file:// URI：直接从 File 读取
+        if (uri.scheme == "file") {
+            val file = File(uri.path ?: return "file" to 0L)
+            return (file.name ?: "file") to file.length()
+        }
+
+        // content:// URI：通过 ContentResolver 查询
         var name = "file"
         var size = 0L
         context.contentResolver.query(uri, null, null, null, null)?.use { c ->
