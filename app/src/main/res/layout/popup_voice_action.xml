@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 语音消息操作条：撤回 / 删除 / 转文字 -->
+<!-- 语音消息操作条：撤回 / 转文字 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/voiceActionLayout"
     android:layout_width="wrap_content"
@@ -18,19 +18,6 @@
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
         android:text="撤回"
-        android:textColor="#FFFFFF"
-        android:textSize="10sp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/actionDelete"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:drawableTop="@drawable/ic_action_delete"
-        android:gravity="center"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:text="删除"
         android:textColor="#FFFFFF"
         android:textSize="10sp" />
 

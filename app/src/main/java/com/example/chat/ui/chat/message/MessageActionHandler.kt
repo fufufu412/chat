@@ -132,7 +132,7 @@ class MessageActionHandler(
     }
 
     /**
-     * 显示文件消息上下文菜单（撤回 / 删除 / 分享）
+     * 显示文件消息上下文菜单（撤回 / 分享）
      */
     fun showFileContextMenu(message: ChatUiMessage, bubbleView: View) {
         bubbleActionPopup?.dismiss()
@@ -140,19 +140,16 @@ class MessageActionHandler(
 
         val popupView = activity.layoutInflater.inflate(R.layout.popup_file_action, null)
         val actionRevoke = popupView.findViewById<TextView>(R.id.actionRevoke)
-        val actionDelete = popupView.findViewById<TextView>(R.id.actionDelete)
         val actionShare = popupView.findViewById<TextView>(R.id.actionShare)
 
-        // 撤回：仅用户消息可撤回
-        actionRevoke.visibility = if (message.sender == Sender.USER && !message.isRevoked) View.VISIBLE else View.GONE
-
+        // 撤回按钮：用户消息执行撤回，Bot消息执行删除
         actionRevoke.setOnClickListener {
             bubbleActionPopup?.dismiss()
-            onRevokeMessage(message.id)
-        }
-        actionDelete.setOnClickListener {
-            bubbleActionPopup?.dismiss()
-            onDeleteMessage(message.id)
+            if (message.sender == Sender.USER) {
+                onRevokeMessage(message.id)
+            } else {
+                onDeleteMessage(message.id)
+            }
         }
         actionShare.setOnClickListener {
             bubbleActionPopup?.dismiss()
@@ -194,7 +191,7 @@ class MessageActionHandler(
     }
 
     /**
-     * 显示语音消息上下文菜单（撤回 / 删除 / 转文字）
+     * 显示语音消息上下文菜单（撤回 / 转文字）
      */
     fun showVoiceContextMenu(message: ChatUiMessage, bubbleView: View) {
         bubbleActionPopup?.dismiss()
@@ -202,19 +199,16 @@ class MessageActionHandler(
 
         val popupView = activity.layoutInflater.inflate(R.layout.popup_voice_action, null)
         val actionRevoke = popupView.findViewById<TextView>(R.id.actionRevoke)
-        val actionDelete = popupView.findViewById<TextView>(R.id.actionDelete)
         val actionToText = popupView.findViewById<TextView>(R.id.actionToText)
 
-        // 撤回：仅用户消息可撤回
-        actionRevoke.visibility = if (message.sender == Sender.USER && !message.isRevoked) View.VISIBLE else View.GONE
-
+        // 撤回按钮：用户消息执行撤回，Bot消息执行删除
         actionRevoke.setOnClickListener {
             bubbleActionPopup?.dismiss()
-            onRevokeMessage(message.id)
-        }
-        actionDelete.setOnClickListener {
-            bubbleActionPopup?.dismiss()
-            onDeleteMessage(message.id)
+            if (message.sender == Sender.USER) {
+                onRevokeMessage(message.id)
+            } else {
+                onDeleteMessage(message.id)
+            }
         }
         actionToText.setOnClickListener {
             bubbleActionPopup?.dismiss()
