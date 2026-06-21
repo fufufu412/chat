@@ -49,6 +49,43 @@ class LLMCaller @Inject constructor(
         private const val MAX_CONTEXT_LENGTH_RETRY = 2
         /** 剥离 <think>...</think> 标签的正则 */
         private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
+
+        /**
+         * MiniMax 模型输出标记清理
+         *
+         * MiniMax 在 content 中可能输出自有的协议标记：
+         * -  ]<]minimax[>[  内部 token 边界/流式分隔符（以及变体）
+         * -  <invoke ...>...</invoke>  工具调用标签（剥标签，保留内容）
+         * -  <answer>...</answer>  答案包裹标签（剥标签，保留内容）
+         *
+         * 这些标记不应暴露给用户，需在 content 清理时统一剥离。
+         * invoke 和 answer 标签都只剥标签、保留内部内容，因为 invoke 内部可能嵌套 answer。
+         *
+         * 分隔符 ]<]minimax[>[ 的字符分解：] < ] m i n i m a x [ > [
+         * 首尾的方括号可能有变体（缺失或重复），用可选量词覆盖。
+         */
+        private val MINIMAX_SEPARATOR_PATTERN = Regex("""\]?<\]?minimax\[?>\[?""")
+        /** invoke 标签（仅剥标签，保留内容） */
+        private val MINIMAX_INVOKE_TAG_PATTERN = Regex("""</?invoke[^>]*>""")
+        /** answer 标签（仅剥标签，保留内容） */
+        private val MINIMAX_ANSWER_TAG_PATTERN = Regex("""</?answer>""")
+
+        /**
+         * 清理 LLM 原始输出中的协议标记
+         *
+         * 按顺序清理：
+         * 1. <think>...</think> — 推理模型的思考过程
+         * 2. MiniMax 内部分隔符 — ]<]minimax[>[ 等变体
+         * 3. MiniMax <invoke> 标签 — 剥标签，保留内容（invoke 内可能嵌套 answer）
+         * 4. MiniMax <answer> 标签 — 剥标签，保留内容（answer 中是实际回复）
+         */
+        fun cleanRawContent(rawContent: String): String {
+            var text = THINK_TAG_PATTERN.replace(rawContent, "")
+            text = MINIMAX_SEPARATOR_PATTERN.replace(text, "")
+            text = MINIMAX_INVOKE_TAG_PATTERN.replace(text, "")
+            text = MINIMAX_ANSWER_TAG_PATTERN.replace(text, "")
+            return text.trim()
+        }
     }
 
     data class LLMCallResult(
@@ -227,7 +264,7 @@ class LLMCaller @Inject constructor(
                 return result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
-                    val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
+                    val cleanContent = cleanRawContent(rawContent)
 
                     // 修正 finishReason：部分 API（如 MiniMax）在输出触及 maxTokens 时
                     // 仍报告 finishReason=tool_calls 而非 length，导致调用方无法检测截断。
@@ -422,7 +459,7 @@ class LLMCaller @Inject constructor(
                 result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
-                    val cleanContent = THINK_TAG_PATTERN.replace(rawContent, "").trim()
+                    val cleanContent = cleanRawContent(rawContent)
 
                     // 修正 finishReason：部分 API 在输出触及 maxTokens 时
                     // 仍报告 finishReason=tool_calls 而非 length
