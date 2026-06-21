@@ -56,6 +56,11 @@
     <color name="input_hint">#B0B0B0</color>
     <color name="cursor_morandi_green">#8B9A82</color>
 
+    <!-- 文字选中高亮：半透明莫兰迪绿 -->
+    <color name="text_highlight">#338B9A82</color>
+    <!-- 文字选中手柄：莫兰迪绿 -->
+    <color name="text_select_handle">#8B9A82</color>
+
     <color name="overlay">#80000000</color>
     <color name="divider">#E8E6E3</color>
 
