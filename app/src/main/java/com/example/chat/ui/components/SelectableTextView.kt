@@ -13,8 +13,10 @@ import com.example.chat.R
 /**
  * 支持文字选中的自定义 TextView。
  *
- * 在文字行内绘制莫兰迪绿色竖线，竖线从行顶向下延伸穿过行底，
- * 与底部圆点手柄无缝衔接，形成一体化的选择指示器。
+ * 在文字行内绘制莫兰迪绿色竖线 + 底部圆点，全部由 onDraw 统一绘制，
+ * 避免 Android 默认 HandleView 与自定义竖线之间的亚像素偏移割裂。
+ *
+ * 默认的 textSelectHandle 设为透明（隐藏），拖拽仍由系统 HandleView 提供触摸区域。
  */
 class SelectableTextView @JvmOverloads constructor(
     context: Context,
@@ -22,17 +24,20 @@ class SelectableTextView @JvmOverloads constructor(
     defStyleAttr: Int = android.R.attr.textViewStyle
 ) : AppCompatTextView(context, attrs, defStyleAttr) {
 
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 竖线像素宽度 */
     private val barWidthPx: Float = 1.5f * resources.displayMetrics.density
 
-    /** 竖线向下延伸超过 lineBottom 的距离，用于和底部圆点手柄无缝衔接 */
-    private val extendBelowLinePx: Float = 8f * resources.displayMetrics.density
+    /** 底部圆点像素半径 */
+    private val dotRadiusPx: Float = 3f * resources.displayMetrics.density
+
+    /** 圆点中心相对 lineBottom 的偏移 */
+    private val dotOffsetBelowLinePx: Float = dotRadiusPx + 1f * resources.displayMetrics.density
 
     init {
-        handlePaint.color = ContextCompat.getColor(context, R.color.text_select_handle)
-        handlePaint.style = Paint.Style.FILL
+        paint.color = ContextCompat.getColor(context, R.color.text_select_handle)
+        paint.style = Paint.Style.FILL
 
         setTextIsSelectable(true)
     }
@@ -59,9 +64,7 @@ class SelectableTextView @JvmOverloads constructor(
     }
 
     /**
-     * 在字符间隙位置绘制竖线。
-     * 竖线从 lineTop 延伸到 lineBottom + extendBelowLinePx，
-     * 与 Android 放置在 lineBottom 下方的圆点手柄无缝衔接。
+     * 在字符间隙位置绘制竖线 + 底部圆点，一体化渲染。
      */
     private fun drawHandleAtOffset(
         canvas: Canvas,
@@ -75,14 +78,20 @@ class SelectableTextView @JvmOverloads constructor(
         val lineBottom = layout.getLineBottom(line).toFloat()
 
         val centerX = layout.getPrimaryHorizontal(offset)
-        val left = centerX - barWidthPx / 2f
-        val right = centerX + barWidthPx / 2f
+
+        // 竖线：从行顶延伸到圆点中心
+        val dotCenterY = lineBottom + dotOffsetBelowLinePx
+        val barLeft = centerX - barWidthPx / 2f
+        val barRight = centerX + barWidthPx / 2f
 
         canvas.drawRoundRect(
-            RectF(left, lineTop, right, lineBottom + extendBelowLinePx),
+            RectF(barLeft, lineTop, barRight, dotCenterY),
             barWidthPx / 2f,
             barWidthPx / 2f,
-            handlePaint
+            paint
         )
+
+        // 底部圆点
+        canvas.drawCircle(centerX, dotCenterY, dotRadiusPx, paint)
     }
 }
