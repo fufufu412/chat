@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 莫兰迪绿色选择手柄 - 左侧竖线 -->
-<!-- Android 会将此 drawable 底部中心对齐到选区起始位置 -->
+<!-- 莫兰迪绿色小圆点选择手柄 - 左侧 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
+    android:shape="oval">
     <solid android:color="@color/text_select_handle" />
-    <size android:width="2dp" android:height="22dp" />
-    <corners android:radius="1dp" />
+    <size android:width="10dp" android:height="10dp" />
 </shape>
