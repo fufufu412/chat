@@ -339,7 +339,7 @@
                         android:hint="输入消息..."
                         android:textColor="#1F2937"
                         android:textColorHint="#9CA3AF"
-                        android:textColorHighlight="@color/text_highlight"
+                        android:textColorHighlight="@android:color/transparent"
                         android:textCursorDrawable="@drawable/cursor_morandi_green"
                         android:textSelectHandle="@drawable/text_select_handle_morandi"
                         android:textSelectHandleLeft="@drawable/text_select_handle_morandi"

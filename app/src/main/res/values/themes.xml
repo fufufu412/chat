@@ -16,8 +16,8 @@
         <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
-        <!-- 文字选中：半透明莫兰迪绿高亮 + 莫兰迪绿选择手柄 -->
-        <item name="android:textColorHighlight">@color/text_highlight</item>
+        <!-- 文字选中：纯透明高亮 + 莫兰迪绿选择手柄 -->
+        <item name="android:textColorHighlight">@android:color/transparent</item>
         <item name="android:textSelectHandle">@drawable/text_select_handle_morandi</item>
         <item name="android:textSelectHandleLeft">@drawable/text_select_handle_morandi</item>
         <item name="android:textSelectHandleRight">@drawable/text_select_handle_morandi</item>

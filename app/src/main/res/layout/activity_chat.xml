@@ -242,7 +242,7 @@
                     android:padding="12dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_hint"
-                    android:textColorHighlight="@color/text_highlight"
+                    android:textColorHighlight="@android:color/transparent"
                     android:textCursorDrawable="@drawable/cursor_morandi_green"
                     android:textSelectHandle="@drawable/text_select_handle_morandi"
                     android:textSelectHandleLeft="@drawable/text_select_handle_morandi"
