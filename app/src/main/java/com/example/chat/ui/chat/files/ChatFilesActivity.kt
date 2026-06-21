@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
@@ -17,10 +18,15 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
 import com.example.chat.databinding.ActivityChatFilesBinding
+import com.example.chat.databinding.ItemForwardContactBinding
 import com.example.chat.infra.file.RoleFileStore
+import com.example.chat.core.role.BotRole
+import com.example.chat.ui.chat.adapter.AvatarClipHelper
+import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.ui.common.HtmlPreviewHelper
 import com.example.chat.ui.components.ModernDialogHelper
+import coil.load
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -276,10 +282,45 @@ class ChatFilesActivity : AppCompatActivity() {
         val file = File(item.path)
         if (!file.exists()) return
 
-        val nonOfficialRoles = roleManager.listRoles().filter { !it.isOfficialAccount }
-        ForwardBottomSheet.newInstance(item.path, item.displayName).apply {
-            roles = nonOfficialRoles
-        }.show(supportFragmentManager, "forward")
+        showForwardDialog(item, roleManager.listRoles().filter { !it.isOfficialAccount })
+    }
+
+    /**
+     * 显示转发 BottomSheet 对话框
+     */
+    private fun showForwardDialog(item: ChatFileInfo, roles: List<BotRole>) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.ThemeOverlay_Chat_BottomSheet)
+        val view = layoutInflater.inflate(R.layout.bottom_sheet_forward, null)
+        dialog.setContentView(view)
+
+        val textFileName = view.findViewById<TextView>(R.id.textFileName)
+        val recyclerRoles = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.recyclerRoles)
+        val textEmptyState = view.findViewById<View>(R.id.textEmptyState)
+
+        textFileName.text = item.displayName
+
+        if (roles.isEmpty()) {
+            recyclerRoles.visibility = View.GONE
+            textEmptyState.visibility = View.VISIBLE
+        } else {
+            recyclerRoles.visibility = View.VISIBLE
+            textEmptyState.visibility = View.GONE
+
+            recyclerRoles.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+            recyclerRoles.adapter = ForwardContactAdapter(roles) { role ->
+                // 跳转到 ChatActivity 并携带转发文件信息
+                val intent = Intent(this, ChatActivity::class.java).apply {
+                    putExtra(ChatActivity.EXTRA_ROLE_ID, role.id)
+                    putExtra(ChatActivity.EXTRA_FORWARD_FILE_PATH, item.path)
+                    putExtra(ChatActivity.EXTRA_FORWARD_FILE_NAME, item.displayName)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                startActivity(intent)
+                dialog.dismiss()
+            }
+        }
+
+        dialog.show()
     }
 
     private fun shareFile(item: ChatFileInfo) {
@@ -376,5 +417,53 @@ class ChatFilesActivity : AppCompatActivity() {
      */
     private enum class FileFilter {
         ALL, IMAGES, FILES
+    }
+
+    /**
+     * 转发联系人列表适配器
+     */
+    private class ForwardContactAdapter(
+        private val roles: List<BotRole>,
+        private val onClick: (BotRole) -> Unit
+    ) : androidx.recyclerview.widget.RecyclerView.Adapter<ForwardContactAdapter.ViewHolder>() {
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+            val binding = ItemForwardContactBinding.inflate(
+                LayoutInflater.from(parent.context), parent, false
+            )
+            return ViewHolder(binding)
+        }
+
+        override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+            holder.bind(roles[position])
+        }
+
+        override fun getItemCount() = roles.size
+
+        inner class ViewHolder(
+            private val binding: ItemForwardContactBinding
+        ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(binding.root) {
+
+            init {
+                AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+            }
+
+            fun bind(role: BotRole) {
+                binding.textRoleName.text = role.name
+
+                val avatarPath = role.avatar
+                if (!avatarPath.isNullOrEmpty()) {
+                    binding.imageAvatar.load(java.io.File(avatarPath)) {
+                        crossfade(true)
+                        placeholder(R.drawable.icon)
+                        error(R.drawable.icon)
+                    }
+                } else {
+                    binding.imageAvatar.setImageResource(R.drawable.icon)
+                }
+
+                binding.root.setOnClickListener { onClick(role) }
+            }
+        }
     }
 }
