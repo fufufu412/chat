@@ -101,7 +101,7 @@
         app:layout_constraintTop_toBottomOf="@id/textTime"
         app:layout_goneMarginEnd="42dp">
 
-        <TextView
+        <com.example.chat.ui.components.SelectableTextView
             android:id="@+id/textMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -109,7 +109,6 @@
             android:lineSpacingExtra="2dp"
             android:textColor="#3D3D3D"
             android:textSize="15.5sp"
-            android:textIsSelectable="true"
             tools:text="你好，这是用户消息" />
 
     </LinearLayout>

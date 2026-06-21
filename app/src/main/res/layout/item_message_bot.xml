@@ -103,7 +103,7 @@
             maxWidth 由父 LinearLayout 的 layout_constrainedWidth 自动约束，
             不再需要显式硬编码 dp 值。链接识别由 Markwon LinkifyPlugin 统一处理。
         -->
-        <TextView
+        <com.example.chat.ui.components.SelectableTextView
             android:id="@+id/textMessage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -111,7 +111,6 @@
             android:lineSpacingExtra="2dp"
             android:textColor="@color/miku_text"
             android:textSize="15.5sp"
-            android:textIsSelectable="true"
             tools:text="Hello, this is the AI response." />
 
         <!-- Emojis -->
