@@ -13,8 +13,8 @@ import com.example.chat.R
 /**
  * 支持文字选中的自定义 TextView。
  *
- * 在文字行内绘制莫兰迪绿色竖线作为选择手柄，
- * 替代 Android 默认的下方水滴手柄（始终在文字行下方，无法移入行内）。
+ * 在文字行内绘制莫兰迪绿色竖线作为选择边界指示，
+ * 竖线精确对齐到字符间隙位置，不与文字重叠。
  */
 class SelectableTextView @JvmOverloads constructor(
     context: Context,
@@ -24,8 +24,8 @@ class SelectableTextView @JvmOverloads constructor(
 
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    /** 竖线实际像素宽度 */
-    private val handleWidthPx: Float = 2f * resources.displayMetrics.density
+    /** 竖线像素宽度（1.5dp，足够细不遮挡字符） */
+    private val handleWidthPx: Float = 1.5f * resources.displayMetrics.density
 
     init {
         handlePaint.color = ContextCompat.getColor(context, R.color.text_select_handle)
@@ -36,10 +36,7 @@ class SelectableTextView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 先让父类绘制文字和高亮背景
         super.onDraw(canvas)
-
-        // 绘制选择竖线
         drawSelectionHandles(canvas)
     }
 
@@ -48,55 +45,44 @@ class SelectableTextView @JvmOverloads constructor(
         val selStart = Selection.getSelectionStart(textContent)
         val selEnd = Selection.getSelectionEnd(textContent)
 
-        // 无选中或选择无效时不绘制
         if (selStart == selEnd || selStart < 0 || selEnd < 0) return
         if (selStart >= textContent.length || selEnd > textContent.length) return
 
         val layout = layout ?: return
-
         val start = minOf(selStart, selEnd)
         val end = maxOf(selStart, selEnd)
 
-        // 绘制选区起始位置的竖线
-        drawHandleAtOffset(canvas, layout, textContent, start)
-        // 绘制选区结束位置的竖线
-        drawHandleAtOffset(canvas, layout, textContent, end)
+        drawHandleAtOffset(canvas, layout, start)
+        drawHandleAtOffset(canvas, layout, end)
     }
 
     /**
      * 在指定字符偏移量位置绘制竖线。
-     * 竖线从行顶延伸到行底，穿插入文字行内。
+     * 竖线中心对齐到 getPrimaryHorizontal(offset)，即字符间隙位置。
      */
     private fun drawHandleAtOffset(
         canvas: Canvas,
         layout: android.text.Layout,
-        textContent: CharSequence,
         offset: Int
     ) {
-        if (offset < 0 || offset > textContent.length) return
+        if (offset < 0) return
 
         val line = layout.getLineForOffset(offset)
         val lineTop = layout.getLineTop(line).toFloat()
         val lineBottom = layout.getLineBottom(line).toFloat()
 
-        // 获取选中字符的水平位置
-        val charX = layout.getPrimaryHorizontal(offset)
+        // getPrimaryHorizontal(offset) 返回 offset 字符的起始 x，
+        // 即左侧字符的右边缘与当前字符的左边缘之间的间隙
+        val centerX = layout.getPrimaryHorizontal(offset)
 
-        // 竖线绘制在字符间隙中（偏移半个字符宽度）
-        val nextCharX = if (offset < textContent.length) {
-            layout.getPrimaryHorizontal(offset + 1)
-        } else {
-            charX + 10f * resources.displayMetrics.density
-        }
-        val handleX = (charX + nextCharX) / 2f - handleWidthPx / 2f
+        val left = centerX - handleWidthPx / 2f
+        val right = centerX + handleWidthPx / 2f
 
-        val rect = RectF(
-            handleX,
-            lineTop,
-            handleX + handleWidthPx,
-            lineBottom
+        canvas.drawRoundRect(
+            RectF(left, lineTop, right, lineBottom),
+            handleWidthPx / 2f,
+            handleWidthPx / 2f,
+            handlePaint
         )
-
-        canvas.drawRoundRect(rect, handleWidthPx / 2f, handleWidthPx / 2f, handlePaint)
     }
 }
