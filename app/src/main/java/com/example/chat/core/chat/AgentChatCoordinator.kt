@@ -59,7 +59,6 @@ class AgentChatCoordinator @Inject constructor(
     private val promptRuntime: PromptRuntime,
     private val orchestratorAgent: OrchestratorAgent,
     private val rolePersonalizerResponse: RolePersonalizerResponse,
-    private val botMessageBuilder: BotMessageBuilder,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val botResponseProcessor: BotResponseProcessor,
     private val tracer: AgentTracer

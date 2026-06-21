@@ -247,56 +247,6 @@ class DefaultMessageManager @Inject constructor(
         }
     }
 
-    /**
-     * 将文本按句子分割
-     * 仅对 。！？ 和省略号（…、...）进行分句
-     */
-    override fun splitIntoSentences(text: String): List<String> {
-        if (text.isBlank()) return emptyList()
-
-        val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？')
-        val chineseEllipsis = '…'
-        val sb = StringBuilder()
-        var i = 0
-
-        while (i < text.length) {
-            val char = text[i]
-
-            // 处理英文省略号 ... - 作为分句符
-            if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
-                sb.append("...")
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) {
-                    sentences.add(sentence)
-                }
-                sb.clear()
-                i += 3
-                continue
-            }
-
-            sb.append(char)
-
-            // 检查是否是分隔符：。！？ 或中文省略号 …
-            if (char in singleDelimiters || char == chineseEllipsis) {
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) {
-                    sentences.add(sentence)
-                }
-                sb.clear()
-            }
-            i++
-        }
-
-        // 处理剩余的文本
-        val remaining = sb.toString().trim()
-        if (remaining.isNotEmpty()) {
-            sentences.add(remaining)
-        }
-
-        return sentences
-    }
-
     override suspend fun updateSessionTimestamp(sessionId: String, timestamp: Long) {
         try {
             sessionDao.updateTimestamp(sessionId, timestamp)

@@ -7,10 +7,10 @@
           <value>
             <TabSessionState>
               <option name="provider" value="claude" />
-              <option name="sessionId" value="82498aab-4924-4412-9984-fe2219723678" />
+              <option name="sessionId" value="2bdd1d95-1159-4618-8a46-3856079d07b8" />
               <option name="cwd" value="D:\APP\chat" />
               <option name="model" value="claude-sonnet-4-6" />
-              <option name="permissionMode" value="plan" />
+              <option name="permissionMode" value="acceptEdits" />
             </TabSessionState>
           </value>
         </entry>

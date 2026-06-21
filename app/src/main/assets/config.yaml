@@ -9,12 +9,3 @@ minio:
   access-key: minioadmin
   secret-key: minioadmin123
   bucket-name: chat
-
-chat:
-  # Bot 回复气泡分句规则（影响 BotMessageBuilder + SentenceSplitter）
-  # - terminators: 句末标点（拆点）；遇到这些字符时切下一句
-  # - closing-punct: 句末标点之后允许"吸入当前句"的右侧标点（中英引号 / 括号）
-  # 注意：这里写字符串，每个字符都是独立的判定字符；分号 ; 与省略号 … 已按需求排除
-  sentence-split:
-    terminators: "。！？.!?"
-    closing-punct: "\"'”’」』)）]】》"

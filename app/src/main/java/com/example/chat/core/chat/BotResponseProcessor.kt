@@ -30,7 +30,6 @@ class BotResponseProcessor @Inject constructor(
     private val mcpManager: MCPManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preprocessor: MessagePreprocessor,
-    private val botMessageBuilder: BotMessageBuilder,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val toolContextManager: ToolContextManager,
 ) {
@@ -77,23 +76,20 @@ class BotResponseProcessor @Inject constructor(
                     }
 
                     if (response.text.isNotBlank()) {
-                        val textStartIndex = mcpAppMessages.size
-                        val newSentences = botMessageBuilder.buildSentences(
-                            text = response.text,
-                            ctx = BotMessageBuilder.Context(
-                                messageId = messageId,
-                                sessionId = sessionId,
-                                baseTimestamp = baseTimestamp,
-                                startIndex = textStartIndex,
-                                intent = response.metadata.intent,
-                            ),
+                        val textMsgId = if (mcpAppMessages.isEmpty()) messageId else UUID.randomUUID().toString()
+                        val textMessage = ChatUiMessage(
+                            id = textMsgId,
+                            sender = Sender.BOT,
+                            type = "TEXT",
+                            content = response.text,
+                            timestamp = baseTimestamp + mcpAppMessages.size,
+                            intent = response.metadata.intent,
+                            logMessageId = messageId,
                         )
-                        Log.d(TAG, "Split response into ${newSentences.size} sentence units")
-                        messages.addAll(newSentences)
+                        messages.add(textMessage)
+                        Log.d(TAG, "Created single text message for response")
 
-                        if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
-                            // 拆分后第一条只是首句，记忆需要完整原文（用 response.text 即可，
-                            // 避免再 join 一遍导致空白被 trim 影响）
+                        if (sessionId.isNotEmpty()) {
                             val fullContent = response.text
 
                             val botMetadata = mutableMapOf<String, Any>()
