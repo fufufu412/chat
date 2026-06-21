@@ -1,24 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 莫兰迪绿色选择手柄 - 右侧：竖线在左，锚点在右下 -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 竖线（靠左对齐） -->
-    <item
-        android:width="2.5dp"
-        android:height="22dp"
-        android:left="4dp"
-        android:top="0dp">
-        <shape android:shape="rectangle">
-            <solid android:color="@color/text_select_handle" />
-            <corners android:radius="1.25dp" />
-        </shape>
-    </item>
-    <!-- 底部锚点区域（透明，用于定位） -->
-    <item
-        android:width="10dp"
-        android:height="4dp"
-        android:gravity="bottom|center_horizontal">
-        <shape android:shape="rectangle">
-            <solid android:color="@android:color/transparent" />
-        </shape>
-    </item>
-</layer-list>
+<!-- 莫兰迪绿色选择手柄 - 右侧竖线 -->
+<!-- Android 会将此 drawable 底部中心对齐到选区结束位置 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/text_select_handle" />
+    <size android:width="2dp" android:height="22dp" />
+    <corners android:radius="1dp" />
+</shape>
