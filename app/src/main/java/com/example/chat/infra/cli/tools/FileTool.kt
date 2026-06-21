@@ -236,13 +236,15 @@ class FileTool(private val context: Context) {
         }
 
         // 越界检查：仅允许读应用私有目录下的文件，防止 LLM 把任意系统路径喂进来
+        // 合法路径：filesDir（createFile / RoleFileStore）+ cacheDir（用户附件缓存目录）
         val canonical = try {
             file.canonicalPath
         } catch (e: IOException) {
             return@withContext "错误：路径解析失败 - ${e.message}"
         }
         val filesRoot = context.filesDir.canonicalPath
-        if (!canonical.startsWith(filesRoot)) {
+        val cacheRoot = context.cacheDir.canonicalPath
+        if (!canonical.startsWith(filesRoot) && !canonical.startsWith(cacheRoot)) {
             return@withContext "错误：拒绝读取应用私有目录之外的文件"
         }
 
