@@ -188,7 +188,18 @@ data class ToolCallFunction(
 )
 
 data class Usage(
-    @SerializedName("prompt_tokens") val promptTokens: Int,
-    @SerializedName("completion_tokens") val completionTokens: Int,
-    @SerializedName("total_tokens") val totalTokens: Int
+    @SerializedName("prompt_tokens") val promptTokens: Int = 0,
+    @SerializedName("completion_tokens") val completionTokens: Int = 0,
+    @SerializedName("total_tokens") val totalTokens: Int = 0,
+    @SerializedName("completion_tokens_details") val completionTokensDetails: CompletionTokensDetails? = null
+)
+
+/**
+ * completion_tokens 详情（推理模型返回 reasoning_tokens）
+ *
+ * DeepSeek/Qwen 等推理模型在 usage 中返回此字段，区分思考 token 和内容 token。
+ * MiniMax 等不返回此字段，Gson 反序列化时默认为 null。
+ */
+data class CompletionTokensDetails(
+    @SerializedName("reasoning_tokens") val reasoningTokens: Int = 0
 )

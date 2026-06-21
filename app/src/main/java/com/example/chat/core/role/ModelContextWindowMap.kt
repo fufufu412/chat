@@ -52,6 +52,9 @@ object ModelContextWindowMap {
     /** Provider 级兜底（从 JSON 加载） */
     private var providerFallback: Map<String, Int> = emptyMap()
 
+    /** 推理模型集合：modelId → 是否为推理模型（从 JSON 加载 + 关键字兜底） */
+    private var thinkingModels: Set<String> = emptySet()
+
     /** 是否已从 assets 加载过配置 */
     @Volatile
     private var loaded = false
@@ -89,24 +92,27 @@ object ModelContextWindowMap {
             try {
                 val loadedExactMap = mutableMapOf<String, Int>()
                 val loadedProviderFallback = mutableMapOf<String, Int>()
+                val loadedThinkingModels = mutableSetOf<String>()
 
                 // 1. 尝试 Nacos 远端配置
-                val nacosLoaded = tryLoadFromNacos(loadedExactMap, loadedProviderFallback)
+                val nacosLoaded = tryLoadFromNacos(loadedExactMap, loadedProviderFallback, loadedThinkingModels)
                 if (nacosLoaded) {
                     exactMap = loadedExactMap
                     providerFallback = loadedProviderFallback
+                    thinkingModels = loadedThinkingModels
                     loaded = true
-                    Log.i(TAG, "Nacos 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底")
+                    Log.i(TAG, "Nacos 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底，${loadedThinkingModels.size} 个推理模型")
                     return
                 }
 
                 // 2. assets 兜底
-                loadFromAssetsFallback(context, loadedExactMap, loadedProviderFallback)
+                loadFromAssetsFallback(context, loadedExactMap, loadedProviderFallback, loadedThinkingModels)
 
                 exactMap = loadedExactMap
                 providerFallback = loadedProviderFallback
+                thinkingModels = loadedThinkingModels
                 loaded = true
-                Log.i(TAG, "assets 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底")
+                Log.i(TAG, "assets 配置加载完成：${loadedExactMap.size} 个模型，${loadedProviderFallback.size} 个 Provider 兜底，${loadedThinkingModels.size} 个推理模型")
             } catch (e: Exception) {
                 Log.e(TAG, "加载配置失败", e)
             }
@@ -124,11 +130,13 @@ object ModelContextWindowMap {
             val loader = remoteTextLoader ?: return
             val newExact = mutableMapOf<String, Int>()
             val newFallback = mutableMapOf<String, Int>()
-            if (tryLoadFromNacos(newExact, newFallback)) {
+            val newThinkingModels = mutableSetOf<String>()
+            if (tryLoadFromNacos(newExact, newFallback, newThinkingModels)) {
                 exactMap = newExact
                 providerFallback = newFallback
+                thinkingModels = newThinkingModels
                 loaded = true
-                Log.i(TAG, "Nacos 重新加载完成：${newExact.size} 个模型，${newFallback.size} 个 Provider 兜底")
+                Log.i(TAG, "Nacos 重新加载完成：${newExact.size} 个模型，${newFallback.size} 个 Provider 兜底，${newThinkingModels.size} 个推理模型")
             }
         }
     }
@@ -147,6 +155,7 @@ object ModelContextWindowMap {
     private fun tryLoadFromNacos(
         outMap: MutableMap<String, Int>,
         outFallback: MutableMap<String, Int>,
+        outThinkingModels: MutableSet<String>,
     ): Boolean {
         val loader = remoteTextLoader ?: return false
         val results = runBlocking {
@@ -172,11 +181,17 @@ object ModelContextWindowMap {
             try {
                 val obj = JSONObject(text)
                 if (dataId == ConfigKeys.DATA_ID_MODELS_INDEX) {
-                    // index：只取 providerFallback
+                    // index：取 providerFallback + thinkingModels
                     val fallbackObj = obj.optJSONObject("providerFallback")
                     if (fallbackObj != null) {
                         for (key in fallbackObj.keys()) {
                             outFallback[key] = fallbackObj.getInt(key)
+                        }
+                    }
+                    val thinkingArr = obj.optJSONArray("thinkingModels")
+                    if (thinkingArr != null) {
+                        for (i in 0 until thinkingArr.length()) {
+                            outThinkingModels.add(thinkingArr.getString(i))
                         }
                     }
                 } else {
@@ -201,14 +216,21 @@ object ModelContextWindowMap {
         context: Context,
         outMap: MutableMap<String, Int>,
         outFallback: MutableMap<String, Int>,
+        outThinkingModels: MutableSet<String>,
     ) {
-        // 1. 加载 index.json（providerFallback）
+        // 1. 加载 index.json（providerFallback + thinkingModels）
         val indexJson = readAssetJson(context, "$CONFIG_DIR/$INDEX_FILE")
         if (indexJson != null) {
             val fallbackObj = indexJson.optJSONObject("providerFallback")
             if (fallbackObj != null) {
                 for (key in fallbackObj.keys()) {
                     outFallback[key] = fallbackObj.getInt(key)
+                }
+            }
+            val thinkingArr = indexJson.optJSONArray("thinkingModels")
+            if (thinkingArr != null) {
+                for (i in 0 until thinkingArr.length()) {
+                    outThinkingModels.add(thinkingArr.getString(i))
                 }
             }
         }
@@ -291,5 +313,46 @@ object ModelContextWindowMap {
     fun loadUserOverrides(overrides: Map<String, Int>) {
         userOverrides.clear()
         userOverrides.putAll(overrides)
+    }
+
+    /**
+     * 判断模型是否为推理模型（输出中包含 thinking/reasoning token）
+     *
+     * 查找策略（优先级从高到低）：
+     * 1. 精确匹配 — thinkingModels 集合中的 modelId
+     * 2. 部分匹配 — modelId 包含已知推理模型关键字
+     *
+     * 兜底关键字：MiniMax-M1、MiniMax-M3、deepseek-reasoner、deepseek-r1、qwq、qwen3、
+     *            QwQ、Qwen3 等（不区分大小写匹配）
+     *
+     * @param modelId 模型 ID（如 "MiniMax-M1"、"deepseek-reasoner"）
+     * @param provider 提供商（如 "minimax"、"deepseek"）
+     * @return 是否为推理模型
+     */
+    fun isThinkingModel(modelId: String, provider: String): Boolean {
+        // 1. 精确匹配
+        if (modelId in thinkingModels) return true
+
+        // 2. 部分匹配（thinkingModels 集合中的 key 是 modelId 的子串）
+        for (known in thinkingModels) {
+            if (modelId.contains(known, ignoreCase = true)) return true
+        }
+
+        // 3. 关键字兜底（覆盖未在配置中声明但已知是推理模型的情况）
+        val lower = modelId.lowercase()
+        return lower.contains("minimax-m1") ||
+               lower.contains("minimax-m3") ||
+               lower.contains("deepseek-reasoner") ||
+               lower.contains("deepseek-r1") ||
+               lower.contains("qwq") ||
+               lower.contains("qwen3") ||
+               lower.contains("o1-mini") ||
+               lower.contains("o1-preview") ||
+               lower.contains("o3-mini") ||
+               lower.contains("o3") ||
+               lower.contains("claude-opus-4") ||
+               lower.contains("claude-sonnet-4") ||
+               lower.contains("gemini-2.5-pro") ||
+               lower.contains("gemini-2.5-flash")
     }
 }

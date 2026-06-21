@@ -47,6 +47,8 @@ class LLMCaller @Inject constructor(
         const val SUMMARIZER_MAX_TOKENS = 2000
         /** 上下文超限自动重试次数 */
         private const val MAX_CONTEXT_LENGTH_RETRY = 2
+        /** 推理模型 thinking token 补偿系数：发送给 API 的 max_tokens 乘以此系数，为 thinking 预留空间 */
+        const val THINKING_MODEL_TOKEN_MULTIPLIER = 3
         /** 剥离 <think>...</think> 标签的正则 */
         private val THINK_TAG_PATTERN = Regex("<think>[\\s\\S]*?</think>", RegexOption.DOT_MATCHES_ALL)
 
@@ -96,7 +98,9 @@ class LLMCaller @Inject constructor(
         val toolCalls: List<ToolCall>? = null,
         val finishReason: String? = null,
         /** 原始响应体（用于日志记录） */
-        val rawResponseBody: String? = null
+        val rawResponseBody: String? = null,
+        /** 推理模型的思考 token 数（DeepSeek/Qwen 等 API 通过 completion_tokens_details 返回） */
+        val reasoningTokens: Int = 0
     )
 
     // 缓存 provider 实例，避免重复创建
@@ -249,12 +253,29 @@ class LLMCaller @Inject constructor(
                     Log.d(TAG, "携带 ${tools.size} 个工具定义，${currentMessages.size} 条消息调用 LLM")
                 }
 
+                // 推理模型 maxTokens 补偿：thinking token 计入 max_tokens，
+                // 需放大请求的 maxTokens 为用户期望值的 THINKING_MODEL_TOKEN_MULTIPLIER 倍，
+                // 确保内容部分有足够空间。上限不超过模型上下文窗口剩余空间。
+                val isThinkingModel = ModelContextWindowMap.isThinkingModel(currentModelId, currentProvider)
+                val effectiveMaxTokens = if (isThinkingModel) {
+                    val contextWindow = ModelContextWindowMap.getContextWindow(currentModelId, currentProvider)
+                    val expandedMaxTokens = maxTokens * THINKING_MODEL_TOKEN_MULTIPLIER
+                    val cappedMaxTokens = minOf(expandedMaxTokens, contextWindow)
+                    if (cappedMaxTokens != maxTokens) {
+                        Log.d(TAG, "推理模型 maxTokens 补偿: $maxTokens → $cappedMaxTokens " +
+                            "(model=$currentModelId, multiplier=$THINKING_MODEL_TOKEN_MULTIPLIER, contextWindow=$contextWindow)")
+                    }
+                    cappedMaxTokens
+                } else {
+                    maxTokens
+                }
+
                 val httpRequest = ChatCompletionRequest(
                     model = modelConfig.modelId,
                     messages = currentMessages,
                     stream = false,
                     temperature = preferencesStorage.temperature,
-                    maxTokens = maxTokens,
+                    maxTokens = effectiveMaxTokens,
                     tools = tools,
                     apiKey = modelConfig.apiKey ?: "",
                     url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
@@ -266,15 +287,24 @@ class LLMCaller @Inject constructor(
                     val rawContent = choice?.message?.content ?: ""
                     val cleanContent = cleanRawContent(rawContent)
 
+                    // 推理模型截断检测：排除 reasoningTokens，只看内容 token 是否触及用户设置的原始 maxTokens
+                    val reasoningTokens = response.usage.completionTokensDetails?.reasoningTokens ?: 0
+                    val effectiveCompletionTokens = if (isThinkingModel && reasoningTokens > 0) {
+                        response.usage.completionTokens - reasoningTokens
+                    } else {
+                        response.usage.completionTokens
+                    }
+
                     // 修正 finishReason：部分 API（如 MiniMax）在输出触及 maxTokens 时
                     // 仍报告 finishReason=tool_calls 而非 length，导致调用方无法检测截断。
-                    // 当 completionTokens >= maxTokens 时，强制修正为 "length"。
+                    // 推理模型用 effectiveCompletionTokens（排除 thinking token）与原始 maxTokens 比较。
                     val effectiveFinishReason = if (
-                        response.usage.completionTokens >= maxTokens
+                        effectiveCompletionTokens >= maxTokens
                         && choice?.finishReason != "length"
                     ) {
                         Log.w(TAG, "修正 finishReason: ${choice?.finishReason} → length " +
-                            "(completionTokens=${response.usage.completionTokens} >= maxTokens=$maxTokens)")
+                            "(effectiveCompletionTokens=$effectiveCompletionTokens >= maxTokens=$maxTokens" +
+                            ", completionTokens=${response.usage.completionTokens}, reasoningTokens=$reasoningTokens)")
                         "length"
                     } else {
                         choice?.finishReason
@@ -289,7 +319,8 @@ class LLMCaller @Inject constructor(
                         completionTokens = response.usage.completionTokens,
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
                         finishReason = effectiveFinishReason,
-                        rawResponseBody = responseBodyJson
+                        rawResponseBody = responseBodyJson,
+                        reasoningTokens = reasoningTokens
                     )
                 }
             } catch (e: ContextLengthExceededException) {
@@ -455,20 +486,43 @@ class LLMCaller @Inject constructor(
                 )
                 val connector = getOrCreateConnector(currentProvider, modelConfig)
 
-                val result = connector.complete(request)
+                // 推理模型 maxTokens 补偿
+                val isThinkingModel = ModelContextWindowMap.isThinkingModel(request.model, currentProvider)
+                val effectiveRequest = if (isThinkingModel) {
+                    val contextWindow = ModelContextWindowMap.getContextWindow(request.model, currentProvider)
+                    val expandedMaxTokens = request.maxTokens * THINKING_MODEL_TOKEN_MULTIPLIER
+                    val cappedMaxTokens = minOf(expandedMaxTokens, contextWindow)
+                    if (cappedMaxTokens != request.maxTokens) {
+                        Log.d(TAG, "推理模型 maxTokens 补偿(custom): ${request.maxTokens} → $cappedMaxTokens " +
+                            "(model=${request.model})")
+                    }
+                    request.copy(maxTokens = cappedMaxTokens)
+                } else {
+                    request
+                }
+
+                val result = connector.complete(effectiveRequest)
                 result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
                     val cleanContent = cleanRawContent(rawContent)
 
-                    // 修正 finishReason：部分 API 在输出触及 maxTokens 时
-                    // 仍报告 finishReason=tool_calls 而非 length
+                    // 推理模型截断检测：排除 reasoningTokens
+                    val reasoningTokens = response.usage.completionTokensDetails?.reasoningTokens ?: 0
+                    val effectiveCompletionTokens = if (isThinkingModel && reasoningTokens > 0) {
+                        response.usage.completionTokens - reasoningTokens
+                    } else {
+                        response.usage.completionTokens
+                    }
+
+                    // 修正 finishReason：用原始 maxTokens（用户期望值）与 effectiveCompletionTokens 比较
                     val effectiveFinishReason = if (
-                        response.usage.completionTokens >= request.maxTokens
+                        effectiveCompletionTokens >= request.maxTokens
                         && choice?.finishReason != "length"
                     ) {
                         Log.w(TAG, "修正 finishReason: ${choice?.finishReason} → length " +
-                            "(completionTokens=${response.usage.completionTokens} >= maxTokens=${request.maxTokens})")
+                            "(effectiveCompletionTokens=$effectiveCompletionTokens >= maxTokens=${request.maxTokens}" +
+                            ", completionTokens=${response.usage.completionTokens}, reasoningTokens=$reasoningTokens)")
                         "length"
                     } else {
                         choice?.finishReason
@@ -483,7 +537,8 @@ class LLMCaller @Inject constructor(
                         completionTokens = response.usage.completionTokens,
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
                         finishReason = effectiveFinishReason,
-                        rawResponseBody = responseBodyJson
+                        rawResponseBody = responseBodyJson,
+                        reasoningTokens = reasoningTokens
                     )
                 }
             } catch (e: Exception) {

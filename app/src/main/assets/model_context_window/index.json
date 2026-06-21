@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "description": "模型上下文窗口配置索引。各厂商详细配置在子目录下的 models.json 文件中。",
   "providerFallback": {
     "openai": 128000,
@@ -19,5 +19,20 @@
     "sparkdesk": 131072,
     "siliconflow": 131072,
     "local": 8192
-  }
+  },
+  "thinkingModels": [
+    "MiniMax-M1",
+    "MiniMax-M1-40k",
+    "MiniMax-M1-80k",
+    "MiniMax-M3",
+    "deepseek-reasoner",
+    "deepseek-r1",
+    "deepseek-v4-pro",
+    "qwq-32b",
+    "qwen3-235b-a22b",
+    "qwen3-30b-a3b",
+    "o1-mini",
+    "o1-preview",
+    "o3-mini"
+  ]
 }
