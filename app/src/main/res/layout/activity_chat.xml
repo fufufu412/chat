@@ -144,6 +144,16 @@
             android:background="#FFFFFF"
             android:orientation="vertical">
 
+            <!-- 图片预览（放在模型信息栏上方，避免增减图片时下方元素上下移动） -->
+            <FrameLayout android:id="@+id/imagePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerImagePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
+            </FrameLayout>
+
+            <!-- 文件预览（放在模型信息栏上方，避免增减文件时下方元素上下移动） -->
+            <FrameLayout android:id="@+id/filePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerFilePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
+            </FrameLayout>
+
             <!-- 上下文窗口信息条（左右分布） -->
             <LinearLayout
                 android:id="@+id/contextWindowInfoBar"
@@ -189,7 +199,7 @@
                 android:layout_height="0dp"
                 android:visibility="gone" />
 
-            <!-- Quote Preview, Image/File Previews... (Rest of the structure remains) -->
+            <!-- Quote Preview -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/quotePreviewContainer"
                 android:layout_width="match_parent"
@@ -202,14 +212,6 @@
                 <TextView android:id="@+id/textQuoteContent" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_marginTop="2dp" android:ellipsize="end" android:maxLines="2" android:textColor="@color/miku_text_secondary" android:textSize="13sp" app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote" app:layout_constraintStart_toEndOf="@id/quoteIndicator" app:layout_constraintTop_toBottomOf="@id/textQuoteSender" />
                 <ImageButton android:id="@+id/btnRemoveQuote" android:layout_width="28dp" android:layout_height="28dp" android:background="@drawable/miku_icon_button_bg" android:padding="4dp" android:src="@drawable/ic_close" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" app:tint="@color/miku_text_secondary" />
             </androidx.constraintlayout.widget.ConstraintLayout>
-
-            <FrameLayout android:id="@+id/imagePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
-                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerImagePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
-            </FrameLayout>
-
-            <FrameLayout android:id="@+id/filePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
-                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerFilePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
-            </FrameLayout>
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/inputContainer"
