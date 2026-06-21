@@ -40,35 +40,38 @@
     <!-- File Card - Bot Style -->
     <LinearLayout
         android:id="@+id/fileCard"
-        android:layout_width="280dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
         android:background="@drawable/bg_file_card_default"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="16dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp"
         app:layout_constraintStart_toEndOf="@id/imageAvatar"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
+        app:layout_constraintTop_toBottomOf="@id/textTime"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constrainedWidth="true">
 
         <!-- File Icon -->
         <ImageView
             android:id="@+id/imageFileIcon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_file"
             tools:ignore="ContentDescription" />
 
         <!-- File Info -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
                 android:id="@+id/textFileName"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="middle"
                 android:fontFamily="sans-serif-medium"
