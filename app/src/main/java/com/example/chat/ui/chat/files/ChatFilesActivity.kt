@@ -71,6 +71,12 @@ class ChatFilesActivity : AppCompatActivity() {
         binding = ActivityChatFilesBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // 状态栏与顶部栏统一纯白背景
+        window.statusBarColor = android.graphics.Color.WHITE
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+
         roleId = intent.getStringExtra(EXTRA_ROLE_ID).orEmpty().ifBlank { RoleFileStore.DEFAULT_ROLE_ID }
         roleName = intent.getStringExtra(EXTRA_ROLE_NAME).orEmpty().ifBlank { "当前角色" }
 
