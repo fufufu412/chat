@@ -1,13 +1,21 @@
 package com.example.chat.ui.chat.adapter
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.text.Layout
 import android.text.Spanned
+import android.text.style.LeadingMarginSpan
 import android.util.Log
 import android.util.LruCache
 import android.widget.TextView
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
+import io.noties.markwon.MarkwonConfiguration
+import io.noties.markwon.MarkwonSpansFactory
+import io.noties.markwon.RenderProps
+import io.noties.markwon.SpanFactory
 import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
@@ -16,6 +24,7 @@ import io.noties.markwon.ext.tables.TableTheme
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
 import androidx.core.graphics.toColorInt
+import org.commonmark.node.ListItem
 
 /**
  * 聊天气泡的 Markdown / LaTeX 渲染器。
@@ -92,19 +101,22 @@ object MarkdownRenderer {
         val latexSizePx = LATEX_TEXT_SIZE_SP * appContext.resources.displayMetrics.scaledDensity
         val density = appContext.resources.displayMetrics.density
         return Markwon.builder(appContext)
-            // 自定义主题插件：列表用浅色小圆点，标题缩小与正文更协调
+            // 自定义主题插件：列表去掉圆点/数字前缀，标题缩小与正文更协调
             .usePlugin(BubbleThemePlugin(density))
             // 行内解析插件:inline LaTeX 的前置依赖
             .usePlugin(MarkwonInlineParserPlugin.create())
-            // 表格：简约无边框风格，仅用背景色区分表头与数据行
+            // 表格：跟随气泡背景色。
+            // Markwon 4.6.2 的 applyTableOddRowStyle 在 tableOddRowBackgroundColor==0 时
+            // 不会画透明，而是 fallback 到"文本颜色 × 22% alpha = 浅灰"，所以必须显式
+            // 设一个"非 0 但 alpha=0"的白（0x00FFFFFF）。这样 TableRowSpan.draw 里
+            // paint.getColor()!=0 检查通过、进入绘制分支，但绘制时 alpha=0 视觉完全透明，
+            // 气泡本身的背景色从 cell 底色透出。
             .usePlugin(
                 TablePlugin.create(
                     TableTheme.Builder()
                         .tableBorderWidth(0)
                         .tableCellPadding((4 * density).toInt())
-                        .tableOddRowBackgroundColor("#0D000000".toColorInt())
-                        .tableEvenRowBackgroundColor(Color.TRANSPARENT)
-                        .tableHeaderRowBackgroundColor("#14000000".toColorInt())
+                        .tableOddRowBackgroundColor(0x00FFFFFF)
                         .build()
                 )
             )
@@ -130,10 +142,10 @@ object MarkdownRenderer {
     private class BubbleThemePlugin(private val density: Float) : AbstractMarkwonPlugin() {
 
         override fun configureTheme(builder: MarkwonTheme.Builder) {
-            // 列表项（圆点 & 数字）颜色：莫兰迪浅灰，视觉更柔和
-            builder.listItemColor("#B0A89E".toColorInt())
-            // 圆点更小（2dp），不抢视觉焦点
-            builder.bulletWidth((2 * density).toInt())
+            // 列表项（无序圆点 & 有序数字）由 configureSpansFactory 中替换的
+            // NoMarginListItemSpanFactory 统一处理：返回 NoMarginSpan，不绘制前缀、
+            // 不占缩进。这里不再对 listItemColor/bulletWidth 做 hack，因为 NoMarginSpan
+            // 完全不会读取这两个值。
             // 标题字号倍数：H1~H6 逐步递减，与正文 15.5sp 差距不大
             builder.headingTextSizeMultipliers(floatArrayOf(
                 1.16f,  // H1 ≈ 18sp
@@ -151,5 +163,38 @@ object MarkdownRenderer {
             builder.blockQuoteColor("#C0B8AE".toColorInt())
             builder.blockQuoteWidth((2 * density).toInt())
         }
+
+        override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
+            // 替换 ListItem 节点的 SpanFactory。Markwon 4.6.2 默认 builderWithDefaults
+            // 会把 blockMargin 设为 24dp，BulletListItemSpan / OrderedListItemSpan 的
+            // getLeadingMargin 返回该值，造成"圆点（已隐藏）+ 24dp 空白缩进"的视觉问题。
+            // 改用 NoMarginListItemSpanFactory 返回 NoMarginSpan，缩进归零且不再绘制前缀，
+            // 列表项文字完全紧贴正文左边缘。
+            builder.setFactory(ListItem::class.java, NoMarginListItemSpanFactory)
+        }
+    }
+
+    /**
+     * 不绘制、不缩进的 LeadingMarginSpan，用作 ListItem 节点的占位 span。
+     * - getLeadingMargin 返回 0，列表项文字不向右偏移
+     * - drawLeadingMargin 是 no-op，不再绘制圆点/数字
+     */
+    private object NoMarginSpan : LeadingMarginSpan {
+        override fun getLeadingMargin(first: Boolean): Int = 0
+        override fun drawLeadingMargin(
+            c: Canvas?, p: Paint?, x: Int, dir: Int,
+            top: Int, baseline: Int, bottom: Int,
+            text: CharSequence?, start: Int, end: Int,
+            first: Boolean, layout: Layout?
+        ) {
+            // no-op: 既不画圆点也不画"1."等有序数字
+        }
+    }
+
+    private object NoMarginListItemSpanFactory : SpanFactory {
+        override fun getSpans(
+            configuration: MarkwonConfiguration,
+            props: RenderProps
+        ): Any = NoMarginSpan
     }
 }
