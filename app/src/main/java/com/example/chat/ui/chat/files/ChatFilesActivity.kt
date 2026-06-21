@@ -51,6 +51,9 @@ class ChatFilesActivity : AppCompatActivity() {
     @Inject
     lateinit var context: android.content.Context
 
+    @Inject
+    lateinit var roleManager: com.example.chat.core.role.RoleManager
+
     private var roleId: String = RoleFileStore.DEFAULT_ROLE_ID
     private var roleName: String = "当前角色"
 
@@ -273,8 +276,10 @@ class ChatFilesActivity : AppCompatActivity() {
         val file = File(item.path)
         if (!file.exists()) return
 
-        ForwardBottomSheet.newInstance(item.path, item.displayName)
-            .show(supportFragmentManager, "forward")
+        val nonOfficialRoles = roleManager.listRoles().filter { !it.isOfficialAccount }
+        ForwardBottomSheet.newInstance(item.path, item.displayName).apply {
+            roles = nonOfficialRoles
+        }.show(supportFragmentManager, "forward")
     }
 
     private fun shareFile(item: ChatFileInfo) {
