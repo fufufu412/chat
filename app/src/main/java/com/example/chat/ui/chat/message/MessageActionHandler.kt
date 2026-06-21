@@ -260,14 +260,6 @@ class MessageActionHandler(
             activity.requestedOrientation = originalOrientation
         }
 
-        // 给顶部栏添加状态栏高度的 paddingTop，避免与系统状态栏重叠
-        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
-        val statusBarResId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = activity.resources.getDimensionPixelSize(statusBarResId)
-            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
-        }
-
         // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
         var pageReady = false
         var parsedContent: String? = null
