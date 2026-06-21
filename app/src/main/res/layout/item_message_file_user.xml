@@ -76,7 +76,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:gravity="end"
-                android:textColor="#5A7060"
+                android:textColor="#8A8A8A"
                 android:textSize="12sp"
                 tools:text="4.5 MB · DOCX" />
         </LinearLayout>
@@ -87,7 +87,6 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_file"
-            app:tint="#5A7060"
             tools:ignore="ContentDescription" />
 
     </LinearLayout>

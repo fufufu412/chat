@@ -1,5 +1,6 @@
 package com.example.chat.ui.chat.adapter
 
+import android.content.res.ColorStateList
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
@@ -40,9 +41,9 @@ class FileMessageViewHolder(
         binding.textFileName.text = ellipsizeFileName(fileName)
         binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
 
-        val (iconRes, bgRes) = getFileTypeVisuals(fileType)
+        val (iconRes, iconTint) = getFileTypeVisuals(fileType)
         binding.imageFileIcon.setImageResource(iconRes)
-        binding.fileCard.setBackgroundResource(bgRes)
+        binding.imageFileIcon.imageTintList = iconTint
 
         binding.fileCard.setOnClickListener {
             onFileClick?.invoke(filePath, fileName, fileType)
@@ -55,17 +56,22 @@ class FileMessageViewHolder(
     }
 
     companion object {
-        fun getFileTypeVisuals(fileType: String): Pair<Int, Int> {
-            return when (fileType.lowercase()) {
-                "md", "markdown" -> R.drawable.ic_file_md to R.drawable.bg_file_card_md
-                "txt", "text" -> R.drawable.ic_file_txt to R.drawable.bg_file_card_txt
-                "json" -> R.drawable.ic_file_json to R.drawable.bg_file_card_json
-                "csv" -> R.drawable.ic_file_csv to R.drawable.bg_file_card_csv
-                "xml", "html", "htm" -> R.drawable.ic_file_markup to R.drawable.bg_file_card_markup
+        /**
+         * 根据文件类型返回图标资源和图标 tint 颜色。
+         * 背景统一白色，仅通过图标颜色区分文件格式。
+         */
+        fun getFileTypeVisuals(fileType: String): Pair<Int, ColorStateList> {
+            val (iconRes, colorHex) = when (fileType.lowercase()) {
+                "md", "markdown" -> R.drawable.ic_file_md to "#C4A69A"
+                "txt", "text" -> R.drawable.ic_file_txt to "#7BA67B"
+                "json" -> R.drawable.ic_file_json to "#7986CB"
+                "csv" -> R.drawable.ic_file_csv to "#B8A04A"
+                "xml", "html", "htm" -> R.drawable.ic_file_markup to "#9575CD"
                 "kt", "java", "py", "js", "ts", "c", "cpp", "go", "rs", "swift" ->
-                    R.drawable.ic_file_code to R.drawable.bg_file_card_code
-                else -> R.drawable.ic_file to R.drawable.bg_file_card_default
+                    R.drawable.ic_file_code to "#4DB6AC"
+                else -> R.drawable.ic_file to "#9E9E9E"
             }
+            return iconRes to ColorStateList.valueOf(android.graphics.Color.parseColor(colorHex))
         }
 
         fun formatFileSize(bytes: Long): String {

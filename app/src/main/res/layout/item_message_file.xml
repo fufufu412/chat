@@ -56,7 +56,6 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_file"
-            app:tint="@color/miku_primary"
             tools:ignore="ContentDescription" />
 
         <!-- File Info -->

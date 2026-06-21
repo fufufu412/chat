@@ -11,7 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 用户发送的文件消息卡片：右对齐、用户头像、用户配色。
+ * 用户发送的文件消息卡片：右对齐、用户头像、白色背景 + 图标颜色区分格式。
  * 点击 / 长按交互与 AI 文件卡片一致（预览 / 分享）。
  */
 class UserFileMessageViewHolder(
@@ -43,8 +43,9 @@ class UserFileMessageViewHolder(
         binding.textFileName.text = FileMessageViewHolder.ellipsizeFileName(fileName)
         binding.textFileInfo.text = "${FileMessageViewHolder.formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
 
-        val (iconRes, _) = FileMessageViewHolder.getFileTypeVisuals(fileType)
+        val (iconRes, iconTint) = FileMessageViewHolder.getFileTypeVisuals(fileType)
         binding.imageFileIcon.setImageResource(iconRes)
+        binding.imageFileIcon.imageTintList = iconTint
 
         binding.fileCard.setOnClickListener {
             onFileClick?.invoke(filePath, fileName, fileType)
