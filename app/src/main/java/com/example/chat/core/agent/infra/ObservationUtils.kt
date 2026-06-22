@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.infra
 
+import android.annotation.SuppressLint
 import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import java.text.Normalizer
 
@@ -38,7 +39,20 @@ object ObservationUtils {
         RegexOption.IGNORE_CASE
     )
 
+    // LLM 误输出的 <tool_call> 空标签正则（子 agent 常把空标签框架写进 finish.answer）
+    private val EMPTY_TOOL_CALL_REGEX = Regex(
+        "^\\s*<tool_call>\\s*</tool_call>\\s*$",
+        RegexOption.DOT_MATCHES_ALL
+    )
+
+    // 剥离 <tool_call> 包裹标签，提取内容（保留里面的文本）
+    private val TOOL_CALL_WRAPPER_REGEX = Regex(
+        "^\\s*<tool_call>\\s*(.*?)\\s*</tool_call>\\s*$",
+        RegexOption.DOT_MATCHES_ALL
+    )
+
     // 需要剥离的零宽字符（Unicode 转义，避免源码不可见）
+    @SuppressLint("ByteOrderMark")
     private val ZERO_WIDTH_CHARS = charArrayOf(
         '​', // ZERO WIDTH SPACE
         '‌', // ZERO WIDTH NON-JOINER
@@ -79,6 +93,7 @@ object ObservationUtils {
      * - `[超时 子agent xxx] ...`
      * - `[并行结果] 1/2 成功，1 失败`
      * - `[注意：子代理步数用尽但仍在推进中]`
+     * - `<tool_call>...</tool_call>`（LLM 误输出的空标签框架）
      *
      * 用于在把 observation 用作"用户可见回复"时去除内部调试前缀，避免泄漏到对话气泡。
      * 多次出现（并行多 sub-agent）也会全部剥离。
@@ -88,6 +103,28 @@ object ObservationUtils {
      */
     fun stripInternalLabels(observation: String?): String {
         if (observation.isNullOrEmpty()) return observation ?: ""
-        return ToolCallV2Protocol.internalLabelsOf().replace(observation, "").trim()
+        val stripped = ToolCallV2Protocol.internalLabelsOf().replace(observation, "").trim()
+        // 额外剥离 LLM 误输出的 <tool_call> 包装：如果是纯包裹则剥离标签保留内容，
+        // 如果是空标签则整段清除
+        val cleaned = stripToolCallWrapper(stripped)
+        return cleaned
+    }
+
+    /**
+     * 剥离 <tool_call>...</tool_call> 包裹标签。
+     *
+     * - 空标签（标签内无有效内容）→ 整段清除
+     * - 非空标签 → 剥离标签本身，保留标签内的实际内容
+     *
+     * 注意：如果是正常的工具调用（场景：observation 来自 execute_tools 结果），
+     * 内容不会被此正则匹配，因为正常的多行工具结果不会恰好被 `<tool_call>` 标签包裹。
+     */
+    private fun stripToolCallWrapper(text: String): String {
+        // 先检查是否为空标签，若是则全部清除
+        if (EMPTY_TOOL_CALL_REGEX.matches(text)) return ""
+        // 非空标签：剥掉 <tool_call> 外壳，保留内部内容
+        return TOOL_CALL_WRAPPER_REGEX.replace(text) { match ->
+            match.groupValues[1].trim()
+        }.trim()
     }
 }

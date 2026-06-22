@@ -1034,7 +1034,14 @@ class SubAgentStatefulExecutor(
         if (funcName == "finish") {
             return try {
                 val args = parseArgs(first.function.arguments)
-                SubAgentAction.Finish(args["answer"] as? String ?: "任务完成")
+                val rawAnswer = args["answer"] as? String ?: "任务完成"
+                // 清洗：LLM 偶尔把 <tool_call>...</tool_call> 框架当 answer 字面值写进来。
+                // 若清洗后为空（如 <tool_call></tool_call>），回退到 textContent 或占位文本，
+                // 避免空标签向上传播污染 finalAnswer。
+                val cleaned = com.example.chat.core.agent.infra.ObservationUtils
+                    .stripInternalLabels(rawAnswer)
+                val effective = cleaned.ifBlank { textContent?.takeIf { it.isNotBlank() } ?: "任务完成" }
+                SubAgentAction.Finish(effective)
             } catch (e: Exception) {
                 SubAgentAction.Finish(textContent ?: "任务完成")
             }
