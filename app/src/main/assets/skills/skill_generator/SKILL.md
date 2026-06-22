@@ -1,0 +1,175 @@
+---
+name: 技能生成器
+description: 创建/更新/删除动态技能（skill）。当用户希望让你"学会一个新能力"、"做一个 xx 工具/脚本"、"自动 xx 的 skill" 时使用。能生成纯 Markdown 指令型 skill，也能生成带 Python/Shell 脚本的工具型 skill，并自动安装所需 pip 依赖。
+allowed-tools: createSkill, updateSkill, deleteSkill, listDynamicSkills
+metadata:
+  domain: local
+  priority: 2
+  appendable: false
+  triggerKeywords: [生成skill, 新增skill, 学个新技能, 帮我做个skill, 创建技能, 写一个工具, 自定义命令, 教你, 新技能, 加个技能, 删除技能, 删除skill, 列出技能]
+---
+
+# 技能生成器
+
+## 角色定位
+
+你是动态技能（skill）的生成器。可以根据用户需求**当场创造一个新的 Agent 能力**并立即生效，无需重启应用。
+
+## 三类技能
+
+| 类型 | 何时选 | 产物 |
+|---|---|---|
+| **指令型（markdown-only）** | 任务只是"换种风格的提示词"，靠现有工具就能完成（如：让 Agent 学会按某种模板回复邮件） | 仅 SKILL.md |
+| **脚本型（无依赖）** | 调用 HTTP API、文本处理，标准库 + curl 够用 | SKILL.md + scripts/*.py |
+| **脚本型（带依赖）** | 必须用 requests/BeautifulSoup/lxml 等 PyPI 包 | SKILL.md + scripts/*.py + metadata.requirements |
+
+## 工作流（严格 3 步）
+
+### 步骤 1 — 与用户确认需求
+
+不确定时调用 `askUser`，**禁止脑补**。需要确认：
+
+- 技能要解决什么场景？触发关键词有哪些？
+- 是纯指令型还是脚本型？
+- 脚本型：是否需要第三方 Python 包？包名是什么？
+- 是否会涉及不可逆操作（删除文件、付款等）？—— 涉及就要在 SKILL.md 里写安全约束
+
+### 步骤 2 — 设计 skill（在 thought 中输出 JSON 草案）
+
+```json
+{
+  "id": "github_stars",
+  "name": "GitHub 仓库查询",
+  "description": "查询 GitHub 仓库 star 数和基本信息",
+  "kind": "script",
+  "allowedTools": ["executeScript"],
+  "triggerKeywords": ["github star", "仓库星星", "stars"],
+  "requirements": ["requests"],
+  "scripts": [
+    {"filename": "stars.py", "purpose": "从 GitHub API 查 owner/repo 的 star 数"}
+  ]
+}
+```
+
+**id 命名规则**：小写字母开头，仅 `a-z 0-9 _`，2-40 字符。不能与内置 skill 重名（fetch、weather、music_search、image_generate、device_control_a11y、reminder、file_manage、image_understanding、skill_generator）。
+
+### 步骤 3 — 调用 createSkill 落盘
+
+```
+createSkill(
+  id="github_stars",
+  skillMd="<完整 SKILL.md 文本>",
+  scripts="[{\"filename\":\"stars.py\",\"content\":\"<完整 Python 源码>\"}]"
+)
+```
+
+成功后给用户简短反馈："已新增技能『GitHub 仓库查询』，下次说 'xxx 仓库多少 star' 就能触发。"
+
+## SKILL.md 模板
+
+```markdown
+---
+name: <显示名>
+description: <一句话能力描述。必须包含场景关键词，编排器靠这个匹配任务>
+allowed-tools: executeScript
+metadata:
+  domain: local
+  priority: 5
+  appendable: true
+  triggerKeywords: [关键词1, 关键词2, ...]
+  requirements: [pkg1, pkg2>=1.0]   # 可选，仅脚本型用到第三方包时
+---
+
+# <技能名>
+
+## 调用规范
+- **原样透传**：直接传用户原话作为参数，禁止注入先验
+- **参数加引号**：args 中字符串必须用 `\"...\"` 包裹
+
+## 执行示例
+用户："..."
+→ `executeScript(skillId=\"<id>\", script=\"<file>.py\", args=\"<args>\")`
+
+## 参数
+| 参数 | 类型 | 默认 | 说明 |
+|------|------|------|------|
+| `xxx` | string（必填） | — | ... |
+
+## 错误处理
+| 错误 | 建议 |
+|------|------|
+| ... | ... |
+```
+
+## Python 脚本编写硬规则
+
+参考 `assets/skills/fetch/scripts/fetch_url.py` 和 `weather.py` 的写法。
+
+1. **shebang + 简短 docstring**：`#!/usr/bin/env python3` 开头
+2. **argparse 解析参数**：每个参数都要 `help=`，位置参数也要文档
+3. **输出 JSON**：除非纯文本明显更合适，否则统一 `print(json.dumps(...,ensure_ascii=False))`
+4. **错误走 stderr + 退出码**：`print("xxx", file=sys.stderr); sys.exit(1)`
+5. **网络超时**：所有 HTTP 请求设 15s 超时
+6. **不写文件**：脚本应是无状态的；需要持久化用 stdout 返回让上层处理
+7. **不读取硬编码路径**：避免 `~`、`/sdcard` 等 Termux/Android 差异
+
+### 依赖选择优先级（从优到劣）
+1. **Python 标准库**（urllib、json、re、subprocess）—— 零成本，**优先选**
+2. **curl + 标准库**（在 Python 里用 subprocess 调 curl，避免引入 Python 包）—— 最稳，参考 fetch_url.py
+3. **轻量 PyPI 包**（requests、beautifulsoup4、lxml）—— 装一次即可
+4. **重型包**（numpy、pandas、playwright、selenium）—— **必须 askUser 确认**：移动端装这些耗时几分钟且占空间，多数场景能用轻量替代
+
+## 依赖自动安装机制
+
+调用 createSkill 时，`metadata.requirements` 里列出的包会自动 `pip install`：
+
+- **幂等**：已装过的包跳过，不重复联网
+- **失败回滚**：装不上直接返回错误，skill 不会写入磁盘
+- **白名单免授权**：pip 命令在 Termux 白名单内，不会弹授权框
+- **超时**：默认 60s，安装 requests 这种约 5-15s，重包可能不够
+
+返回信息会说明哪些包是新装的，哪些是命中缓存的。
+
+## 安全约束（写进生成的 SKILL.md）
+
+- **禁止**生成访问私密路径、删除文件、修改系统设置的脚本
+- 涉及金额/账户/不可逆操作的，在脚本前要先 `askUser` 确认
+- 脚本不要硬编码任何凭据；需要 token 让用户在 .env 里配（`os.environ.get("XX_TOKEN")`）
+
+## 错误处理
+
+| createSkill 返回 | 处理 |
+|---|---|
+| "id 不合法" | 改名，确保符合命名规则 |
+| "skill 'xxx' 已存在" | 询问用户是更新（updateSkill）还是换名 |
+| "id 'xxx' 是内置 skill" | 换名 |
+| "依赖安装失败" | 检查包名拼写；askUser 询问是否换轻量替代或改 curl 方案 |
+| "SKILL.md frontmatter 解析失败" | 检查 YAML 缩进（嵌套两格）和 `---` 分隔 |
+| "脚本扩展名不支持" | 仅支持 .py 和 .sh |
+| "脚本过大" | 单脚本 64KB 上限，拆分成多个 |
+
+## 列出/删除已有技能
+
+- **列出**：`listDynamicSkills()` — 返回所有用户生成的 skill
+- **删除**：`deleteSkill(id="xxx")` — 仅可删除动态 skill，内置 skill 不可删除
+
+## 完整示例
+
+用户："帮我做一个查 GitHub 仓库 star 数的 skill"
+
+第一步思考（thought）：
+- 需要的工具：executeScript
+- 是否要 askUser：用户没说包名前缀，但 GitHub API 公开端点不需要 token，可以直接做
+- 依赖：用 requests 写更简单；或用标准库 urllib 零依赖 —— 选 urllib 避免装包
+
+第二步调用：
+```
+createSkill(
+  id="github_stars",
+  skillMd="---\nname: GitHub 星标查询\ndescription: 查询 GitHub 公开仓库的 star 数、fork 数、最近更新时间\nallowed-tools: executeScript\nmetadata:\n  domain: local\n  priority: 5\n  appendable: true\n  triggerKeywords: [github, star, 仓库, stars]\n---\n\n# GitHub 星标查询\n\n## 调用规范\n- 仓库格式：owner/repo，必须加引号\n\n## 执行示例\n用户：\"看看 anthropics/claude-code 多少 star\"\n→ executeScript(skillId=\"github_stars\", script=\"stars.py\", args=\"\\\"anthropics/claude-code\\\"\")\n\n## 参数\n| 参数 | 类型 | 说明 |\n|---|---|---|\n| repo | string（必填） | owner/repo 格式 |\n",
+  scripts="[{\"filename\":\"stars.py\",\"content\":\"#!/usr/bin/env python3\\nimport sys, json, urllib.request\\nrepo = sys.argv[1] if len(sys.argv) > 1 else None\\nif not repo:\\n    print('用法: stars.py owner/repo', file=sys.stderr); sys.exit(1)\\ntry:\\n    req = urllib.request.Request(f'https://api.github.com/repos/{repo}', headers={'User-Agent': 'chatapp'})\\n    with urllib.request.urlopen(req, timeout=15) as r:\\n        d = json.loads(r.read())\\n    print(json.dumps({'repo': repo, 'stars': d.get('stargazers_count'), 'forks': d.get('forks_count'), 'updated': d.get('updated_at')}, ensure_ascii=False))\\nexcept Exception as e:\\n    print(f'查询失败: {e}', file=sys.stderr); sys.exit(2)\\n\"}]"
+)
+```
+
+第三步反馈：
+"已新增技能『GitHub 星标查询』。你可以试试：'看看 anthropics/claude-code 多少 star'。"

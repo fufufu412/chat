@@ -28,6 +28,9 @@ package com.example.chat.core.agent.skill
  * @property priority 优先级（从 metadata 块提取）
  * @property appendable 是否可与其他 skill 拼接（从 metadata 块提取）
  * @property triggerKeywords 触发关键词列表（从 metadata 块提取，用于任务匹配）
+ * @property requirements pip 依赖声明（从 metadata 块提取），如 ["requests", "beautifulsoup4>=4.12"]。
+ *                       仅对动态生成的脚本型 skill 有意义；静态 skill 留空。由 DynamicSkillStore
+ *                       在创建/恢复时调用 PipDependencyManager.ensure() 自动安装。
  */
 data class SkillMetadata(
     val name: String = "",
@@ -39,7 +42,8 @@ data class SkillMetadata(
     val domain: String = "",
     val priority: Int = 0,
     val appendable: Boolean = false,
-    val triggerKeywords: List<String> = emptyList()
+    val triggerKeywords: List<String> = emptyList(),
+    val requirements: List<String> = emptyList()
 )
 
 /**

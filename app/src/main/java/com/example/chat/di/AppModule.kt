@@ -36,6 +36,7 @@ import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.cache.ShortTermMemoryStorage
+import com.example.chat.infra.cli.tools.TermuxTool
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
 import com.example.chat.infra.logging.ChatLogger
@@ -120,6 +121,13 @@ object AppModule {
     @Singleton
     fun providePreferencesStorage(@ApplicationContext context: Context): PreferencesStorage =
         PreferencesStorage(context)
+
+    @Provides
+    @Singleton
+    fun provideTermuxTool(
+        @ApplicationContext context: Context,
+        preferencesStorage: PreferencesStorage,
+    ): TermuxTool = TermuxTool(context, preferencesStorage)
 
     @Provides
     @Singleton

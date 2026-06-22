@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import android.app.Activity
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.config.ConfigManager
@@ -45,6 +46,7 @@ class AppInitializer @Inject constructor(
     private val promptRuntime: PromptRuntime,
     private val secureStorage: SecureStorage,
     private val termuxInitializer: TermuxInitializer,
+    private val dynamicSkillStore: DynamicSkillStore,
 ) {
     companion object {
         private const val TAG = "AppInitializer"
@@ -221,6 +223,17 @@ class AppInitializer @Inject constructor(
                     termuxInitializer.initialize(activity)
                 } catch (e: Exception) {
                     Log.w(TAG, "Termux 预热失败（忽略）: ${e.message}")
+                }
+            }
+
+            // 恢复动态 skill（后台运行，不阻塞）
+            // 把之前 LLM 生成的 skill 从 filesDir 重新注册到内存，重启后仍可用
+            async(Dispatchers.IO) {
+                try {
+                    val count = dynamicSkillStore.restoreOnBoot()
+                    if (count > 0) Log.i(TAG, "动态 skill 恢复: $count 个")
+                } catch (e: Exception) {
+                    Log.w(TAG, "动态 skill 恢复失败（忽略）: ${e.message}")
                 }
             }
 
