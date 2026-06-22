@@ -100,6 +100,12 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     /** 灵动岛状态监听器：前台时将状态同步到 typing ViewHolder 中的内嵌卡片 */
     private val islandStateListener = object : FloatingLiveIslandManager.OnIslandStateListener {
         override fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>) {
+            // 后台任务完成后 hideAll() 会导致 tasks 为空，
+            // 此时如果 isTyping 仍为 true（ViewModel 重建后恢复的状态），
+            // 需要通知 ViewModel 结束 typing 状态，让 Room Flow 重新加载消息
+            if (tasks.isEmpty() && viewModel.uiState.value.isTyping) {
+                viewModel.onAgentBackgroundComplete()
+            }
             // 在 RecyclerView 中查找 TypingMessageViewHolder
             val count = adapter.itemCount
             if (count == 0) return
@@ -582,6 +588,20 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 覆盖时只触发 onPause 不触发 onStop，避免悬浮窗在弹窗时被错误唤起
         floatingLiveIslandManager.addListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(true)
+        // 延迟一帧后主动同步灵动岛状态到嵌入式卡片，
+        // 解决 Activity 重建后 RecyclerView 尚未完成布局导致 findViewHolderForAdapterPosition 返回 null 的问题
+        binding.recyclerMessages.post {
+            if (viewModel.uiState.value.isTyping) {
+                val count = adapter.itemCount
+                if (count > 0) {
+                    val lastPos = count - 1
+                    val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+                    if (holder is TypingMessageViewHolder) {
+                        holder.updateIsland(floatingLiveIslandManager.getCurrentTasks())
+                    }
+                }
+            }
+        }
     }
 
     override fun onStop() {

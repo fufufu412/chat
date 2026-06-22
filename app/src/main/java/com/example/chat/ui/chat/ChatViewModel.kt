@@ -26,6 +26,7 @@ import com.example.chat.infra.tts.TTSAudioRecorder
 import com.example.chat.infra.tts.TTSService
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
+import com.example.chat.ui.chat.widget.TaskStateManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -108,6 +109,39 @@ class ChatViewModel @Inject constructor(
         // 设置 TTS 音频数据回调，累积音频数据
         ttsService.setAudioDataCallback { pcmData ->
             ttsAudioRecorder.appendAudioData(pcmData)
+        }
+
+        // 恢复后台任务执行状态：如果 Agent 仍在后台运行（Activity 被销毁后重建），
+        // 恢复 isTyping/isLoading 状态，确保 UI 显示 typing indicator 和嵌入式卡片
+        if (AgentStopSignal.isAgentRunning) {
+            Log.d(TAG, "Restoring typing state: AgentStopSignal.isAgentRunning=true")
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    isTyping = true,
+                    typingMessage = "思考中..."
+                )
+            }
+            // 恢复灵动岛任务状态到嵌入式卡片
+            val currentTasks = floatingLiveIslandManager.getCurrentTasks()
+            if (currentTasks.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        isWaitingForToolResults = currentTasks.any { it is TaskStateManager.TaskState.Loading },
+                        currentToolCalls = currentTasks.mapIndexed { index, task ->
+                            ToolCallInfo(
+                                id = "restored_tool_$index",
+                                name = (task as? TaskStateManager.TaskState.Loading)?.toolName ?: task.promptPreview,
+                                arguments = "",
+                                isLoading = task is TaskStateManager.TaskState.Loading,
+                                result = if (task is TaskStateManager.TaskState.Success) task.summary else null,
+                                error = if (task is TaskStateManager.TaskState.Error) task.error else null,
+                                resultTimestamp = if (task !is TaskStateManager.TaskState.Loading) System.currentTimeMillis() else 0L
+                            )
+                        }
+                    )
+                }
+            }
         }
 
         // 初始化当前角色
@@ -1449,6 +1483,60 @@ class ChatViewModel @Inject constructor(
      */
     fun setInForeground(inForeground: Boolean) {
         _uiState.update { it.copy(isInForeground = inForeground) }
+    }
+
+    /**
+     * 后台 Agent 任务完成通知
+     *
+     * 当 Activity 重建后，旧 ViewModel 的回调（handleMessagesReady/onComplete/onFailure）
+     * 更新的是旧 _uiState，新 ViewModel 无法感知。
+     * 此方法由 ChatActivity 的 islandStateListener 在检测到灵动岛任务清空时调用，
+     * 用于将恢复的 isTyping 状态设为 false，让 Room Flow 重新加载最新消息。
+     */
+    fun onAgentBackgroundComplete() {
+        Log.d(TAG, "onAgentBackgroundComplete: Agent completed while ViewModel was recreated")
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isTyping = false,
+                isGeneratingImage = false,
+                currentToolCalls = emptyList(),
+                isWaitingForToolResults = false
+            )
+        }
+        // 重新启动消息观察，确保 Room Flow 被解除屏蔽后能重新发射最新消息
+        // （在 isTyping=true 期间 Room Flow 的更新被屏蔽，需要重新订阅来获取最新数据）
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isNotEmpty()) {
+            messagesObserverJob?.cancel()
+            messagesObserverJob = viewModelScope.launch {
+                orchestrator.observeMessages(sessionId)
+                    .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
+                        if (old.size != new.size) return@distinctUntilChanged false
+                        old.zip(new).all { (oldMsg, newMsg) ->
+                            oldMsg.id == newMsg.id &&
+                            oldMsg.sender == newMsg.sender &&
+                            oldMsg.type == newMsg.type &&
+                            oldMsg.content == newMsg.content &&
+                            oldMsg.timestamp == newMsg.timestamp &&
+                            oldMsg.imageUrl == newMsg.imageUrl &&
+                            oldMsg.audioFilePath == newMsg.audioFilePath &&
+                            oldMsg.audioDuration == newMsg.audioDuration &&
+                            oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                            oldMsg.quotedMessage == newMsg.quotedMessage &&
+                            oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                            oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                            oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                        }
+                    }
+                    .collect { messages ->
+                        if (_uiState.value.isTyping) return@collect
+                        _uiState.update {
+                            it.copy(messages = messages, isInitialLoading = false)
+                        }
+                    }
+            }
+        }
     }
 
     override fun onCleared() {
