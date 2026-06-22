@@ -13,6 +13,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -26,7 +28,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class ToolDAGExecutor(
     private val toolExecutor: ToolExecutor,
-    private val gson: Gson
+    private val gson: Gson,
+    /**
+     * 单次 execute_tools 调用内同时运行的工具节点数上限。
+     * 用 Semaphore 兜底——无论 LLM 的 plan 如何放飞，实际并发都受控。
+     * 默认 3：Termux 串行化、网络/UI 推送是真实瓶颈，超过此值收益递减且引发资源争用。
+     */
+    private val maxConcurrency: Int = 3,
 ) {
     companion object {
         private const val TAG = "ToolDAGExecutor"
@@ -52,11 +60,13 @@ class ToolDAGExecutor(
 
         // 2. Kahn 拓扑排序
         val layers = kahnTopologicalSort(nodes, idToIndex)
-        Log.i(TAG, "DAG 分层: ${layers.size} 层, 分布: ${layers.map { it.size }}")
+        Log.i(TAG, "DAG 分层: ${layers.size} 层, 分布: ${layers.map { it.size }}, 并发上限=$maxConcurrency")
 
-        // 3. 逐层执行
+        // 3. 逐层执行（同层节点并发，但全局受 Semaphore 限制）
         val nodeOutputs = mutableMapOf<String, ToolNodeOutput>()
         val executionOrder = mutableListOf<List<String>>()
+        // Semaphore per-execute 创建：避免跨 DAG 调用相互阻塞，与 DataflowDAGExecutor 同款做法
+        val semaphore = Semaphore(maxConcurrency.coerceAtLeast(1))
 
         for ((layerIndex, layer) in layers.withIndex()) {
             Log.d(TAG, "执行第 ${layerIndex + 1}/${layers.size} 层: ${layer.map { nodes[it].id }}")
@@ -67,18 +77,21 @@ class ToolDAGExecutor(
                 layer.map { nodeIndex ->
                     async {
                         val node = nodes[nodeIndex]
-                        try {
-                            executeNode(node, nodeOutputs, sessionId, toolExecutionCallback)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e  // 协程取消不吞掉
-                        } catch (e: Exception) {
-                            Log.e(TAG, "工具节点 ${node.id} 执行异常: ${e.message}", e)
-                            ToolNodeOutput(
-                                nodeId = node.id,
-                                result = "执行异常: ${e.message}",
-                                isError = true,
-                                durationMs = 0
-                            )
+                        // ★ 限流入口：超过 maxConcurrency 的节点在此挂起等待槽位
+                        semaphore.withPermit {
+                            try {
+                                executeNode(node, nodeOutputs, sessionId, toolExecutionCallback)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e  // 协程取消不吞掉
+                            } catch (e: Exception) {
+                                Log.e(TAG, "工具节点 ${node.id} 执行异常: ${e.message}", e)
+                                ToolNodeOutput(
+                                    nodeId = node.id,
+                                    result = "执行异常: ${e.message}",
+                                    isError = true,
+                                    durationMs = 0
+                                )
+                            }
                         }
                     }
                 }.awaitAll()

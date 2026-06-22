@@ -113,6 +113,21 @@ metadata:
 6. **不写文件**：脚本应是无状态的；需要持久化用 stdout 返回让上层处理
 7. **不读取硬编码路径**：避免 `~`、`/sdcard` 等 Termux/Android 差异
 
+## 调用本 skill 的执行纪律（重要）
+
+调用 createSkill / updateSkill / deleteSkill 时，**严格 1 个一组**，禁止下面的反模式：
+
+- ❌ 禁止 execute_tools 批量并行调用 createSkill（一次只能创建一个 skill）
+- ❌ 禁止"为保险起见"同时调用 listDynamicSkills + createSkill 验证
+- ❌ 禁止用一个 execute_tools 同时调多个 createSkill 试不同 id
+
+正确做法：
+1. **一次只 createSkill 一个 skill**：直接单 tool call，不要走 execute_tools 包一层
+2. 创建后让上层用户测试，**不要主动"立刻调用 executeScript 验证脚本能用"**——这种"验证"经常变成 LLM 拿用户的真实任务参数（如"查天津邮编"）去并行跑十几个备选 API
+3. 如果脚本有问题，让用户实际触发后报错再修，不要预测性地批量试错
+
+**核心原则**：你是技能"生产者"，不是技能"使用者"。生产完就交付，使用由后续 SubAgent/用户负责。
+
 ### 依赖选择优先级（从优到劣）
 1. **Python 标准库**（urllib、json、re、subprocess）—— 零成本，**优先选**
 2. **curl + 标准库**（在 Python 里用 subprocess 调 curl，避免引入 Python 包）—— 最稳，参考 fetch_url.py

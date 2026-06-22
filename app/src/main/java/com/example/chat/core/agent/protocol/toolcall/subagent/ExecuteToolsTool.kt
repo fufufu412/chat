@@ -26,12 +26,14 @@ class ExecuteToolsTool(
 
     companion object {
         private const val TAG = "ExecuteToolsTool"
+        /** 单次 execute_tools 最大节点数。超出时直接拒绝，LLM 收到错误后拆批次重试。 */
+        const val MAX_NODES = 8
     }
 
     override val name: String = "execute_tools"
 
-    override fun definition() = ToolSchema.tool(name, "规划并执行多个工具调用，支持依赖关系。工具按依赖拓扑排序后分层并行执行。依赖节点的结果可通过 {{nodeId}} 在后续节点的 args 中引用。") {
-        array("tools", "工具调用列表", required = true) {
+    override fun definition() = ToolSchema.tool(name, "规划并执行多个工具调用，支持依赖关系。工具按依赖拓扑排序后分层并行执行。依赖节点的结果可通过 {{nodeId}} 在后续节点的 args 中引用。单次最多 $MAX_NODES 个节点（超出请拆批次调用）。") {
+        array("tools", "工具调用列表（最多 $MAX_NODES 个，超出会被拒绝）", required = true) {
             string("id", "节点 ID，供其他节点声明依赖和引用结果", required = true)
             string("tool", "要调用的工具名称", required = true)
             obj("args", "工具参数") {}
@@ -94,6 +96,18 @@ class ExecuteToolsTool(
         val validNodes = nodes.filter { it.tool.isNotBlank() }
         if (validNodes.isEmpty()) {
             throw IllegalArgumentException("execute_tools: 解析后无有效工具节点")
+        }
+
+        // ★ 节点数硬上限：超出直接拒绝，让 LLM 收到错误后拆批次。
+        //   防止 LLM 一次塞十几个 executeScript 把 Termux/网络/UI 压爆。
+        //   错误消息明确告诉 LLM 怎么改。
+        if (validNodes.size > MAX_NODES) {
+            throw IllegalArgumentException(
+                "execute_tools: 单次最多 $MAX_NODES 个节点，本次 ${validNodes.size} 个。" +
+                    "请拆成多批：先调一批关键节点拿到结果，再根据需要继续。" +
+                    "如果是想批量查询多个相似项（如多个城市/多个仓库），" +
+                    "先用 1 个节点查最关键的一项，确认脚本能用再扩展。"
+            )
         }
 
         return SubAgentAction.ExecuteDAG(nodes = validNodes)
