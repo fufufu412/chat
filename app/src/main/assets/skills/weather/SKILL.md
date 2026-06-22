@@ -39,6 +39,16 @@ metadata:
 → 先获取位置，然后：
 → `executeScript(skillId="weather", script="weather.py", args="按照要求的格式填入经纬度 --hours 6")`
 
+用户："明天天气怎么样？"
+→ 先获取位置，然后：
+→ `executeScript(skillId="weather", script="weather.py", args="按照要求的格式填入经纬度 --hours 48")`
+→ 从返回的 hourly 数据中筛选明天日期的条目
+
+用户："后天会下雨吗？"
+→ 先获取位置，然后：
+→ `executeScript(skillId="weather", script="weather.py", args="按照要求的格式填入经纬度 --hours 72")`
+→ 从返回的 hourly 数据中筛选后天日期的条目
+
 ---
 
 ## 参数
