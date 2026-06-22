@@ -292,6 +292,15 @@ class ChatViewModel @Inject constructor(
                             }
                         }
                         .collect { messages ->
+                            // 首次加载不受 isTyping 屏蔽影响：
+                            // Activity 重建后恢复 isTyping=true 时，Room Flow 必须能
+                            // 正常发射首次消息并关闭 loadingOverlay，否则界面卡死。
+                            if (_uiState.value.isInitialLoading) {
+                                _uiState.update {
+                                    it.copy(messages = messages, isInitialLoading = false)
+                                }
+                                return@collect
+                            }
                             // typing 期间屏蔽 Room Flow 更新：handleMessagesReady 会把
                             // 最终 bot 回复原子写入（同时 isTyping=false），
                             // 若不在此处屏蔽，Room Flow 会抢先用 messages=[..., bot回复]
