@@ -46,8 +46,9 @@ class McpSkillGenerator @Inject constructor(
             buildSkillEntry(server)
         }
 
-        // 一次性 clear + register：持有锁时对外部 reader 而言是原子操作
-        agentSkillLoader.clearDynamic()
+        // 一次性 clear + register：持有锁时对外部 reader 而言是原子操作。
+        // 关键：仅清除 mcp_ 前缀的动态 skill，避免误伤 SkillGeneratorTool 生成的用户技能。
+        agentSkillLoader.clearDynamicWhere { it.startsWith("mcp_") }
         for (entry in newEntries) {
             agentSkillLoader.registerDynamic(entry)
         }

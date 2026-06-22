@@ -69,6 +69,8 @@ class DynamicSkillStore @Inject constructor(
      *
      * 不会触发依赖安装——假设之前装过且本地还在；如果某个包被 Termux 升级搞丢了，
      * 实际调用脚本时报错，用户重新走 createSkill / updateSkill 即可。
+     *
+     * 恢复时会扫描 scripts 子目录填充 entry.scripts，使详情页能正确显示脚本列表。
      */
     suspend fun restoreOnBoot(): Int = withContext(Dispatchers.IO) {
         val root = rootDir
@@ -87,9 +89,15 @@ class DynamicSkillStore @Inject constructor(
             try {
                 val md = skillMdFile.readText()
                 val entry = parseToEntry(id, md) ?: return@forEach
-                skillLoader.registerDynamic(entry)
+                // ★ 扫描 scripts 子目录，填充 scripts 列表
+                val scriptDir = File(dir, SCRIPTS_SUBDIR)
+                val scripts = if (scriptDir.exists() && scriptDir.isDirectory) {
+                    scriptDir.listFiles { f -> f.isFile }?.map { it.name }?.sorted() ?: emptyList()
+                } else emptyList()
+                val restored = entry.copy(scripts = scripts)
+                skillLoader.registerDynamic(restored)
                 count++
-                Log.d(TAG, "恢复动态 skill: $id")
+                Log.d(TAG, "恢复动态 skill: $id (scripts=${scripts.size})")
             } catch (e: Exception) {
                 Log.w(TAG, "恢复 skill 失败 $id: ${e.message}")
             }

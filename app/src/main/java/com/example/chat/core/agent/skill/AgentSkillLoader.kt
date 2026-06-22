@@ -82,6 +82,17 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
+     * 仅清除符合 [predicate] 的动态 skill。
+     *
+     * 设计目的：McpSkillGenerator.refreshMcpSkills 每次编排前刷新 MCP 服务，
+     * 但不应误伤其它来源的动态 skill（如 SkillGeneratorTool 生成的用户技能）。
+     * MCP skill 的 id 统一以 `mcp_` 为前缀，传 `it.startsWith("mcp_")` 即可。
+     */
+    fun clearDynamicWhere(predicate: (String) -> Boolean) {
+        dynamicSkills.keys.toList().filter(predicate).forEach { unregisterDynamic(it) }
+    }
+
+    /**
      * 获取所有动态 skill 的 id 集合（用于 UI 区分静态/动态）
      */
     fun getDynamicIds(): Set<String> = dynamicSkills.keys.toSet()
@@ -236,6 +247,10 @@ class AgentSkillLoader @Inject constructor(
      * loadSkillResource("pdf", "references/api-docs.md")
      * ```
      *
+     * 查找顺序：先查 assets（静态 skill），未命中再回退到 filesDir（动态 skill）。
+     * 这样 [com.example.chat.core.agent.skill.DynamicSkillStore] 落盘到
+     * `filesDir/skills/{id}/` 的资源也能被 UI 和工具复用。
+     *
      * @param skillId skill 目录名
      * @param relativePath 相对于 skill 目录的路径（如 "scripts/helper.py"）
      * @return 文件内容，不存在时返回 null
@@ -243,14 +258,29 @@ class AgentSkillLoader @Inject constructor(
     fun loadSkillResource(skillId: String, relativePath: String): String? {
         val cacheKey = "$skillId/$relativePath"
         contentCache[cacheKey]?.let { return it }
-        return try {
+        // 1) assets 优先（静态 skill）
+        try {
             val filePath = "$SKILLS_DIR/$skillId/$relativePath"
             val content = context.assets.open(filePath).bufferedReader().use { it.readText() }
             contentCache[cacheKey] = content
-            Log.d(TAG, "Loaded resource: $skillId/$relativePath (${content.length} chars)")
+            Log.d(TAG, "Loaded resource(assets): $skillId/$relativePath (${content.length} chars)")
+            return content
+        } catch (_: Exception) {
+            // 落到 filesDir 兜底
+        }
+        // 2) filesDir 兜底（动态 skill）
+        return try {
+            val f = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/$relativePath")
+            if (!f.exists() || !f.isFile) return null
+            // 防路径越界（避免传入 ../ 跳出 skill 根）
+            val skillRoot = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId")
+            if (!f.canonicalPath.startsWith(skillRoot.canonicalPath)) return null
+            val content = f.readText()
+            contentCache[cacheKey] = content
+            Log.d(TAG, "Loaded resource(filesDir): $skillId/$relativePath (${content.length} chars)")
             content
         } catch (e: Exception) {
-            Log.d(TAG, "No resource: $skillId/$relativePath")
+            Log.d(TAG, "No resource: $skillId/$relativePath - ${e.message}")
             null
         }
     }
@@ -258,14 +288,26 @@ class AgentSkillLoader @Inject constructor(
     /**
      * 列出 skill 目录下某个子目录中的文件名
      *
+     * 查找顺序：assets 优先，未命中再回退到 filesDir，保证动态 skill 的资源也能被列出。
+     *
      * @param skillId skill 目录名
      * @param subDir 子目录名（如 "scripts", "references", "assets"）
      * @return 文件名列表，子目录不存在时返回空列表
      */
     fun listSkillResources(skillId: String, subDir: String): List<String> {
-        return try {
+        // 1) assets
+        val fromAssets = try {
             context.assets.list("$SKILLS_DIR/$skillId/$subDir")?.toList() ?: emptyList()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (fromAssets.isNotEmpty()) return fromAssets
+        // 2) filesDir 兜底
+        return try {
+            val dir = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/$subDir")
+            if (!dir.exists() || !dir.isDirectory) emptyList()
+            else dir.listFiles { f -> f.isFile }?.map { it.name } ?: emptyList()
+        } catch (_: Exception) {
             emptyList()
         }
     }
