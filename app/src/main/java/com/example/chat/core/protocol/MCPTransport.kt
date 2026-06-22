@@ -196,19 +196,23 @@ class StreamableHTTPTransport(
     override fun getSessionId(): String? = sessionId
 
     // FIX-3: 优雅关闭：向服务端发送 DELETE session 通知（2025-11-25 规范）
-    // 忽略失败，不阻塞关闭流程
+    // FIX-4: DELETE 必须在 transportScope.cancel() 和 client.close() 之前完成，
+    //        否则协程被取消/客户端被关闭导致 DELETE 永远无法发出，
+    //        远端 session 泄露，子进程累积导致 MCP 代理卡死
     override fun close() {
         val sid = sessionId
         if (sid != null) {
-            transportScope.launch {
-                try {
-                    client.delete {
-                        url(baseUrl)
-                        header("MCP-Protocol-Version", protocolVersion)
-                        header("MCP-Session-Id", sid)
-                        addAuthHeader(this)
-                    }
-                } catch (_: Exception) { /* 优雅关闭失败不影响本地清理 */ }
+            runBlocking {
+                withTimeoutOrNull(3000) {
+                    try {
+                        client.delete {
+                            url(baseUrl)
+                            header("MCP-Protocol-Version", protocolVersion)
+                            header("MCP-Session-Id", sid)
+                            addAuthHeader(this)
+                        }
+                    } catch (_: Exception) { /* 优雅关闭失败不影响本地清理 */ }
+                }
             }
         }
         stopSSEStream()
