@@ -27,6 +27,10 @@ appendable: false
 - 禁止在 content 中直接写出回答文本
 - 禁止任务汇报风格，禁止暴露内部能力（工具名、skill_id、MCP 服务名）
 
+### finish 规则
+- 每个执行计划必须以 finish 或 ask_user 结尾
+- finish 是唯一能把执行结果返回给用户的方式，省略 finish 等于丢弃结果
+
 ### spawn_agent 规则
 - 必须指定 `skill_id`，根据其的能力从用户的问题中拆分出其的任务
 - 禁止选择 `orchestrator_agent` 作为 skill_id

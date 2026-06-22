@@ -166,9 +166,10 @@ class RolePersonalizerResponse @Inject constructor(
             com.example.chat.core.agent.infra.ObservationUtils.stripInternalLabels(rawAnswer)
         }
 
-        // 抽取场景：把占位符回填为原始结构化块；非抽取场景：直接返回
+        // 抽取场景：把占位符回填为原始结构化块，再做格式净化；非抽取场景：直接返回
         val finalText = if (extracted.hasExtraction) {
-            StructuredContentExtractor.restore(polishedText, extracted.blocks)
+            val restored = StructuredContentExtractor.restore(polishedText, extracted.blocks)
+            MarkdownSanitizer.sanitize(restored)
         } else {
             polishedText
         }

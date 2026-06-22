@@ -381,6 +381,20 @@ class OrchestratorPlanner @Inject constructor(
             Log.w(TAG, "移除了 ${invalidReasons.size} 个不合格步骤，保留 ${validSteps.size} 个有效步骤")
         }
 
+        // 自动补充终止步骤：如果计划的最后一步不是 Finish 或 AskUser，追加 Finish("")
+        // 确保 StepDAGScheduler 和 OrchestratorAgent 都有明确的终端步骤，
+        // 避免执行完所有 spawn 后走 fallbackOnMaxSteps 降级路径
+        val lastStep = validSteps.lastOrNull()
+        if (lastStep != null && !lastStep.isTerminal() && lastStep.action !is AgentAction.AskUser) {
+            val nextIndex = (validSteps.maxOfOrNull { it.stepIndex } ?: 0) + 1
+            Log.w(TAG, "计划缺少终止步骤，自动补充 Finish (step $nextIndex)")
+            validSteps.add(PlannedStep(
+                stepIndex = nextIndex,
+                action = AgentAction.Finish(""),
+                description = "汇总并返回最终结果"
+            ))
+        }
+
         return plan.copy(steps = validSteps)
     }
 

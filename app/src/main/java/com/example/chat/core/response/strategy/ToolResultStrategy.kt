@@ -41,6 +41,8 @@ object ToolResultStrategy : PersonalizerStrategy {
         appendLine("- 表格、代码块、公式、列表如果直接出现在原文里，也要 1:1 保留（不翻译、不重排、不解释）")
         appendLine("- 过渡话总长 ≤ 2 句；如果整段就是一个占位符，**直接输出占位符不加任何过渡**")
         appendLine("- 情感和人格只影响过渡话的语气，不改变结构化块里的任何事实")
+        appendLine("- 不要在占位符或结构化块前后插入 `---` 分隔线")
+        appendLine("- 不要在回复末尾追加对结构化块内容的总结句（避免与结构化块本身重复）")
         appendLine()
         appendLine("## 反例 vs 正例")
         appendLine("**错的**（助手汇报）：")
@@ -77,11 +79,6 @@ object ToolResultStrategy : PersonalizerStrategy {
         appendLine()
         appendLine("## 你刚知道的事")
         appendLine(rawAnswer)
-        appendLine()
-        appendLine("---")
-        appendLine("最后再确认一次：你的回复**第一个字**必须直接是事实 / 称呼 / 语气词。")
-        appendLine("不允许「我已经」「已为你」「帮你查」「任务」「查询结果」「以下是」「根据」一类开场。")
-        appendLine("把上面这段当作你刚得知的事实，用聊天的口吻顺嘴说出来。")
     }
 
     override fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?) {

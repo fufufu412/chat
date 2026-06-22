@@ -167,34 +167,47 @@ object MarkdownRenderer {
         override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
             // 替换 ListItem 节点的 SpanFactory。Markwon 4.6.2 默认 builderWithDefaults
             // 会把 blockMargin 设为 24dp，BulletListItemSpan / OrderedListItemSpan 的
-            // getLeadingMargin 返回该值，造成"圆点（已隐藏）+ 24dp 空白缩进"的视觉问题。
-            // 改用 NoMarginListItemSpanFactory 返回 NoMarginSpan，缩进归零且不再绘制前缀，
-            // 列表项文字完全紧贴正文左边缘。
-            builder.setFactory(ListItem::class.java, NoMarginListItemSpanFactory)
+            // getLeadingMargin 返回该值，造成"圆点 + 24dp 空白缩进"的视觉问题。
+            // 改用 CompactListItemSpanFactory 返回 CompactListItemSpan：
+            // 轻量缩进（8dp）+ 小圆点，让列表项与段落有视觉区分，
+            // 同时不会像默认 24dp 缩进那样占太多空间。
+            builder.setFactory(ListItem::class.java, CompactListItemSpanFactory(density))
         }
     }
 
     /**
-     * 不绘制、不缩进的 LeadingMarginSpan，用作 ListItem 节点的占位 span。
-     * - getLeadingMargin 返回 0，列表项文字不向右偏移
-     * - drawLeadingMargin 是 no-op，不再绘制圆点/数字
+     * 紧凑型列表项 Span：轻量缩进 + 小圆点前缀。
+     *
+     * 取代旧的 NoMarginSpan（无缩进无前缀，列表项与段落视觉无区分）。
+     * - 缩进 8dp，圆点半径 2dp，颜色与引用块竖线一致 (#C0B8AE)
+     * - 仅在首行绘制圆点，续行保持缩进但不重复绘制
      */
-    private object NoMarginSpan : LeadingMarginSpan {
-        override fun getLeadingMargin(first: Boolean): Int = 0
+    private class CompactListItemSpan(private val density: Float) : LeadingMarginSpan {
+        override fun getLeadingMargin(first: Boolean): Int = (8 * density).toInt()
+
         override fun drawLeadingMargin(
             c: Canvas?, p: Paint?, x: Int, dir: Int,
             top: Int, baseline: Int, bottom: Int,
             text: CharSequence?, start: Int, end: Int,
             first: Boolean, layout: Layout?
         ) {
-            // no-op: 既不画圆点也不画"1."等有序数字
+            if (!first || c == null || p == null) return
+            val bulletRadius = (2 * density).toFloat()
+            val cx = (x + 4 * density).toInt() * dir.toFloat()
+            val cy = (top + bottom) / 2f
+            val paint = Paint(p).apply {
+                color = Color.parseColor("#C0B8AE")
+                style = Paint.Style.FILL
+                isAntiAlias = true
+            }
+            c.drawCircle(cx, cy, bulletRadius, paint)
         }
     }
 
-    private object NoMarginListItemSpanFactory : SpanFactory {
+    private class CompactListItemSpanFactory(private val density: Float) : SpanFactory {
         override fun getSpans(
             configuration: MarkwonConfiguration,
             props: RenderProps
-        ): Any = NoMarginSpan
+        ): Any = CompactListItemSpan(density)
     }
 }
