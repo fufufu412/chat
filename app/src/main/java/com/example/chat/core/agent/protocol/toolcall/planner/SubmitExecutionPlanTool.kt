@@ -7,7 +7,6 @@ import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.protocol.toolcall.ActionDecoder
 import com.example.chat.core.agent.protocol.toolcall.ActionDecoder.AgentActionFields
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getFloat
-import com.example.chat.core.agent.protocol.toolcall.JsonExt.getInt
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getJsonArray
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getString
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringOrNull
@@ -31,6 +30,33 @@ class SubmitExecutionPlanTool(
 ) {
     companion object {
        private const val TAG = "SubmitExecutionPlanTool"
+
+        /**
+         * 解析 step_index 字段，兼容 LLM 偶发输出成数组的情况（如 [1, 1]）。
+         *
+         * 解析顺序：
+         * 1. 字段缺失或为 null → 返回 fallback
+         * 2. 字段是数字 → 返回数字
+         * 3. 字段是数组 → 取第一个数字元素，否则 fallback
+         * 4. 其它情况 → 返回 fallback
+         */
+        private fun parseStepIndex(stepObj: JsonObject, fallback: Int): Int {
+            val element = stepObj.get("step_index") ?: return fallback
+            if (element.isJsonNull) return fallback
+            return when {
+                element.isJsonPrimitive && element.asJsonPrimitive.isNumber -> element.asInt
+                element.isJsonArray -> {
+                    val arr = element.asJsonArray
+                    val first = if (arr.size() >= 1) arr[0] else null
+                    if (first != null && first.isJsonPrimitive && first.asJsonPrimitive.isNumber) {
+                        first.asInt
+                    } else {
+                        fallback
+                    }
+                }
+                else -> fallback
+            }
+        }
     }
 
     val name: String = "submit_execution_plan"
@@ -93,7 +119,8 @@ class SubmitExecutionPlanTool(
             try {
                 val stepObj = element.asJsonObject
                 // 优先使用 LLM 提供的 step_index，如果没有则自动分配（从 1 开始）
-                val stepIndex = stepObj.getInt("step_index", index + 1)
+                // 容错：部分模型会把 step_index 输出成数组（如 [1, 1]），此时取首元素
+                val stepIndex = parseStepIndex(stepObj, fallback = index + 1)
                 val actionType = stepObj.getStringOrNull("action_type")
                     ?: throw IllegalArgumentException("action_type is required in step $stepIndex")
                 val description = stepObj.getStringOrNull("description")
