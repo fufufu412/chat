@@ -12,7 +12,6 @@ import com.example.chat.core.agent.protocol.toolcall.JsonExt.getJsonArray
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getString
 import com.example.chat.core.agent.protocol.toolcall.JsonExt.getStringOrNull
 import com.example.chat.core.agent.protocol.toolcall.ToolSchema
-import com.example.chat.core.agent.protocol.toolcall.agentItem
 import com.example.chat.core.agent.protocol.toolcall.askUserParams
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
@@ -43,20 +42,20 @@ class SubmitExecutionPlanTool(
             "可用的 skill_id"
         }
 
-        return ToolSchema.tool(name, "提交一个完整的多步执行计划。Planner 必须一次性规划所有步骤，Executor 将按顺序执行。") {
-            array("steps", "执行步骤列表，按顺序执行", required = true) {
-                integer("step_index", "步骤索引，从 1 开始。可选，如果不提供则自动按顺序分配")
-                enum("action_type", listOf("spawn_agent", "spawn_parallel", "finish", "ask_user"), "动作类型", required = true)
-                string("description", "该步骤的目的和说明", required = true)
+        return ToolSchema.tool(
+            name,
+            "提交一份完整的多步执行计划，一次调用包含所有步骤。steps 数组内每一项是一个步骤，通过 action_type 区分步骤类型；一个步骤只填与其类型匹配的字段，其它字段省略。"
+        ) {
+            array("steps", "执行步骤列表", required = true) {
+                integer("step_index", "步骤索引，从 1 开始。可省略，省略时按数组顺序自动分配")
+                enum("action_type", listOf("spawn_agent", "finish", "ask_user"), "动作类型", required = true)
+                string("description", "该步骤的目的说明", required = true)
                 string("skill_id", skillIdDesc)
-                string("prompt", "给目标能力的任务说明")
-                array("agents", "并行任务列表，仅 action_type=spawn_parallel 时使用") {
-                    agentItem(skillIdDesc)
-                }
+                string("prompt", "给目标能力的任务说明，仅 action_type=spawn_agent 时使用")
                 string("answer", "最终回答，仅 action_type=finish 时使用")
                 askUserParams()
                 string("expected_outcome", "该步骤的预期结果")
-                array("depends_on", "依赖的前置步骤索引列表", itemsType = "integer")
+                array("depends_on", "依赖的前置步骤索引列表（整数）；无依赖留空数组或省略", itemsType = "integer")
             }
             string("thought", "整体规划思路")
             number("confidence", "0 到 1 的置信度")

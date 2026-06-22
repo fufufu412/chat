@@ -16,8 +16,8 @@ appendable: false
   ├─ 不需要 → 调用 fast_finish 工具（禁止纯文本回复）
   └─ 需要 → 几个 skill 参与？
        ├─ 1个 → spawn_agent
-       ├─ 多个无依赖 → spawn_parallel
-       └─ 多个有依赖 → spawn_parallel + depends_on（DAG）
+       ├─ 多个无依赖 → 多个 spawn_agent 并行（或 spawn_parallel，取决于协议）
+       └─ 多个有依赖 → spawn_agent + depends_on（DAG，协议自动调度）
 ```
 
 ### fast_finish 规则

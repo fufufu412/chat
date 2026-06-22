@@ -63,14 +63,13 @@ appendable: false
 
 1. **分析请求**：确定完成用户目标所需的所有子任务
 2. **分解为步骤**：创建操作序列，每个步骤包含：
-    - `action_type`: finish / spawn_agent / spawn_parallel / ask_user
+    - `action_type`: finish / spawn_agent / ask_user
     - `description`: 本步骤完成什么
     - `expected_outcome`: 本步骤应产生什么结果
-    - `depends_on`: (可选) 整数数组，声明本步骤依赖哪些前置步骤（填入它们的 step_index）。执行器会按依赖关系自动并行：无依赖的步骤同时执行，有依赖的步骤等待上游完成后再执行
+    - `depends_on`: (可选) 整数数组，声明本步骤依赖哪些前置步骤（填入它们的 step_index）。执行器会按依赖关系自动调度：同层（彼此不依赖）的步骤同时执行，有依赖的步骤等待上游完成后再执行
 3. **优化计划**：
     - 合并可由同一能力处理的步骤
-    - 逻辑上属于同一组的独立子任务可使用 `spawn_parallel`
-    - **声明步骤间依赖以启用自动并行**：执行器会分析所有步骤的 `depends_on`，将互不依赖的步骤放入同一层并行执行。只需等待已声明步骤完成的那些步骤会被调度等待——这比把不相关任务强行塞进一个 `spawn_parallel` 更灵活、更高效
+    - 需要并行的独立子任务：**写成多个并列的 spawn_agent 步骤，让 depends_on 为空即可**——执行器会自动将其调度到同层并行执行。不需要使用 spawn_parallel。
     - 保持合理的总步骤数（通常 3-8 步）
 4. **示例**——用户要同时查天气和新闻：
     - step_index=1, action_type=spawn_agent, skill_id=weather, depends_on=[]
@@ -80,8 +79,7 @@ appendable: false
 
 ## Action Types
 - `finish`: 仅作为最后一步，当所有工作完成、答案就绪时使用
-- `spawn_agent`: 将子任务委派给特定能力
-- `spawn_parallel`: 同时执行多个独立的子任务
+- `spawn_agent`: 将子任务委派给特定能力。需要并行执行多个独立子任务时，写多个 spawn_agent 步骤，让它们的 depends_on 都为空，执行器会自动将它们调度到同一层并行执行
 - `ask_user`: 请求缺失的信息，且该信息是任何能力都无法获取的
 
 ## 常见错误（禁止）
