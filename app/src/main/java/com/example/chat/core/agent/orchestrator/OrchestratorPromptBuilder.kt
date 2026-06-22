@@ -3,6 +3,7 @@ package com.example.chat.core.agent.orchestrator
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
 import com.example.chat.core.agent.model.AttachedFileInfo
+import com.google.gson.internal.LinkedTreeMap
 import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.infra.file.FileParser
 import com.example.chat.core.agent.protocol.AgentProtocol
@@ -162,10 +163,8 @@ class OrchestratorPromptBuilder @Inject constructor(
                         }
                     }
 
-                    // 渲染用户消息中的附件文件信息（含路径，方便后续 readFile 读取）
-                    @Suppress("UNCHECKED_CAST")
-                    val attachedFiles = msg.metadata["attachedFilePaths"] as? List<AttachedFileInfo>
-                    if (!attachedFiles.isNullOrEmpty()) {
+                    val attachedFiles = safeGetAttachedFiles(msg.metadata)
+                    if (attachedFiles.isNotEmpty()) {
                         val summary = attachedFiles.joinToString("; ") {
                             "${it.fileName}(${it.fileType.uppercase()}) @ ${it.filePath}"
                         }
@@ -188,8 +187,7 @@ class OrchestratorPromptBuilder @Inject constructor(
         // 汇总本会话中所有出现过的文件（去重），便于 LLM 跨轮次使用 readFile
         val allHistoricalFiles = conversationHistory.messages
             .filter { it.sender == Sender.USER }
-            .mapNotNull { it.metadata["attachedFilePaths"] as? List<AttachedFileInfo> }
-            .flatten()
+            .flatMap { safeGetAttachedFiles(it.metadata) }
         if (allHistoricalFiles.isNotEmpty()) {
             val deduped = allHistoricalFiles.distinctBy { it.filePath }
             sb.appendLine("## 本会话中已出现过的文件")
@@ -328,9 +326,8 @@ class OrchestratorPromptBuilder @Inject constructor(
                         }
                     }
 
-                    @Suppress("UNCHECKED_CAST")
-                    val attachedFiles = msg.metadata["attachedFilePaths"] as? List<AttachedFileInfo>
-                    if (!attachedFiles.isNullOrEmpty()) {
+                    val attachedFiles = safeGetAttachedFiles(msg.metadata)
+                    if (attachedFiles.isNotEmpty()) {
                         val summary = attachedFiles.joinToString("; ") {
                             "${it.fileName}(${it.fileType.uppercase()}) @ ${it.filePath}"
                         }
@@ -357,8 +354,7 @@ class OrchestratorPromptBuilder @Inject constructor(
             // 汇总本会话中所有出现过的文件（去重）
             val allHistoricalFiles = conversationHistory.messages
                 .filter { it.sender == Sender.USER }
-                .mapNotNull { it.metadata["attachedFilePaths"] as? List<AttachedFileInfo> }
-                .flatten()
+                .flatMap { safeGetAttachedFiles(it.metadata) }
             if (allHistoricalFiles.isNotEmpty()) {
                 val deduped = allHistoricalFiles.distinctBy { it.filePath }
                 appendLine("## 本会话中已出现过的文件")
@@ -494,5 +490,31 @@ class OrchestratorPromptBuilder @Inject constructor(
             behaviorParams = behaviorParams,
             skipStyleGuidance = skipStyleGuidance
         )
+    }
+
+    /**
+     * 安全地从 metadata 中获取 AttachedFileInfo 列表
+     *
+     * Gson 反序列化 Map<String, Any> 时，嵌套对象会变成 LinkedTreeMap 而非原始类型。
+     * 由于 Kotlin 泛型擦除，as? List<AttachedFileInfo> 运行时只检查 List<*>,
+     * 不会检查元素类型，导致转换"成功"但实际元素是 LinkedTreeMap，
+     * 后续访问属性时抛出 ClassCastException。
+     */
+    private fun safeGetAttachedFiles(metadata: Map<String, Any>, key: String = "attachedFilePaths"): List<AttachedFileInfo> {
+        val raw = metadata[key] as? List<*> ?: return emptyList()
+        return raw.mapNotNull { item ->
+            when (item) {
+                is AttachedFileInfo -> item
+                is LinkedTreeMap<*, *> -> try {
+                    AttachedFileInfo(
+                        filePath = item["filePath"] as? String ?: return@mapNotNull null,
+                        fileName = item["fileName"] as? String ?: return@mapNotNull null,
+                        fileType = item["fileType"] as? String ?: return@mapNotNull null,
+                        fileSize = (item["fileSize"] as? Number)?.toLong() ?: 0L
+                    )
+                } catch (_: Exception) { null }
+                else -> null
+            }
+        }
     }
 }
