@@ -88,7 +88,6 @@ class OrchestratorPlanner @Inject constructor(
         // 截断重试时会增大 maxTokens，避免反复因 token 不足而截断。
         var lastResult: LLMCaller.LLMCallResult? = null
         var lastNoToolCallContent: String? = null  // 记录 LLM 未调用工具时的文本内容，用于重试提示
-        var lastTruncatedContent: String? = null   // 记录截断时的 content，用于重试提醒 LLM 不要输出文本
         var adaptiveMaxTokens = preferencesStorage.orchestratorMaxTokens  // 自适应 maxTokens，截断时增大
         // maxTokens 增大上限：与用户配置的 orchestratorMaxTokens 联动（2 倍），同时不超过模型上下文窗口剩余空间
         val maxTokenCap = minOf(
@@ -96,13 +95,11 @@ class OrchestratorPlanner @Inject constructor(
             (contextWindow - estimatedPromptTokens).coerceAtLeast(preferencesStorage.orchestratorMaxTokens)
         )
         repeat(PLAN_MAX_ATTEMPTS) { attempt ->
-            // 构建重试时的 messages：根据上次失败原因注入不同提醒
-            val retryMessages = when {
-                attempt > 0 && lastNoToolCallContent != null ->
-                    buildRetryMessagesWithToolCallReminder(messages, lastNoToolCallContent)
-                attempt > 0 && lastTruncatedContent != null ->
-                    buildRetryMessagesWithTruncationReminder(messages, lastTruncatedContent)
-                else -> messages
+            // 构建重试时的 messages：如果上次 LLM 没调用工具，注入强制提示
+            val retryMessages = if (attempt > 0 && lastNoToolCallContent != null) {
+                buildRetryMessagesWithToolCallReminder(messages, lastNoToolCallContent)
+            } else {
+                messages
             }
 
             // P1-网络-2: 用 RetryExecutor 包裹单次 LLM 调用，让 TRANSIENT 错误自动重试
@@ -134,8 +131,6 @@ class OrchestratorPlanner @Inject constructor(
                         "增大 maxTokens 为 $newMaxTokens 重试")
                     adaptiveMaxTokens = newMaxTokens
                     lastNoToolCallContent = null  // 截断不是"未调用工具"，不需要工具调用提醒
-                    // 截断时如果 content 非空，说明 LLM 浪费 token 在文本输出上，重试时需提醒
-                    lastTruncatedContent = llmResult.content.takeIf { it.isNotBlank() }
                 } else {
                     // 非截断场景（前置检测通过）：正常解码
                     val plan = protocol.decodeToPlan(llmResult.toolCalls, llmResult.content, input.userMessage)
@@ -163,14 +158,11 @@ class OrchestratorPlanner @Inject constructor(
                             "增大 maxTokens 为 $newMaxTokens 重试")
                         adaptiveMaxTokens = newMaxTokens
                         lastNoToolCallContent = null
-                        // 截断时如果 content 非空，说明 LLM 浪费 token 在文本输出上，重试时需提醒
-                        lastTruncatedContent = llmResult.content.takeIf { it.isNotBlank() }
                     } else if (llmResult.toolCalls.isNullOrEmpty() && llmResult.content.isNotBlank()) {
                         // 解码失败：区分"未调用工具"和"调用了工具但解析失败"
                         lastNoToolCallContent = llmResult.content
                     } else {
                         lastNoToolCallContent = null
-                        lastTruncatedContent = null
                     }
                 }
             }
@@ -179,11 +171,10 @@ class OrchestratorPlanner @Inject constructor(
         }
 
         // 全部尝试失败：降级为非空回复，避免出现空白/崩溃的最终回答
-        val fallbackContent = lastResult?.content?.take(500).orEmpty()
-        val fallbackAnswer = fallbackContent.ifBlank {
-            "抱歉，我没能正确理解并规划这个任务，请换种说法再试一次。"
-        }
-        Log.w(TAG, "Planner tool-call decode failed after $PLAN_MAX_ATTEMPTS attempts; fallback blank=${fallbackContent.isBlank()}")
+        // 不使用 lastResult?.content 作为 fallback：planner 的 content 是 LLM 违规输出的文本，
+        // 不应展示给用户；且 content 浪费 token 导致截断，用它做回复等于纵容违规行为
+        val fallbackAnswer = "抱歉，我没能正确理解并规划这个任务，请换种说法再试一次。"
+        Log.w(TAG, "Planner tool-call decode failed after $PLAN_MAX_ATTEMPTS attempts")
         ExecutionPlan(
             steps = listOf(
                 PlannedStep(
@@ -192,7 +183,7 @@ class OrchestratorPlanner @Inject constructor(
                     description = "解码失败，降级回复"
                 )
             ),
-            thought = lastResult?.content ?: "规划解码失败",
+            thought = "规划解码失败",
             promptTokens = estimatedPromptTokens
         )
     }
@@ -311,34 +302,6 @@ class OrchestratorPlanner @Inject constructor(
                 "禁止在文本中直接回复用户。"
         ))
         Log.d(TAG, "重试时注入工具调用提醒: lastContent=${lastContent.take(100)}")
-        return retryMessages
-    }
-
-    /**
-     * 构建重试时的 messages 列表，注入"不要在 content 中输出文本"的提醒。
-     *
-     * 当 LLM 在 content 中输出了大量文本，导致 tool_call arguments 被截断时，
-     * 将 LLM 的原始回复作为 assistant message，然后追加提醒让 LLM 把 token 留给工具参数。
-     *
-     * @param originalMessages 原始 messages 列表
-     * @param lastContent LLM 上次在 content 中输出的文本
-     * @return 注入了截断提醒的新 messages 列表
-     */
-    private fun buildRetryMessagesWithTruncationReminder(
-        originalMessages: List<APIMessage>,
-        lastContent: String
-    ): List<APIMessage> {
-        val retryMessages = originalMessages.toMutableList()
-        // 注入 LLM 上次的回复（包含 content 文本和被截断的 tool_call），让它看到问题
-        retryMessages.add(APIMessage(role = "assistant", content = lastContent.take(500)))
-        // 追加截断提醒
-        retryMessages.add(APIMessage(
-            role = "user",
-            content = "你刚才在文本回复中浪费了 token，导致工具调用参数被截断。" +
-                "请直接调用工具，不要在文本中输出任何内容。" +
-                "把所有 token 留给工具调用的参数（arguments），确保参数 JSON 完整。"
-        ))
-        Log.d(TAG, "重试时注入截断提醒: lastContent=${lastContent.take(100)}")
         return retryMessages
     }
 
