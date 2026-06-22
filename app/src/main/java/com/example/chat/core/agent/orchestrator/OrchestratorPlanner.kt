@@ -338,11 +338,12 @@ class OrchestratorPlanner @Inject constructor(
                     }
                 }
                 is AgentAction.Finish -> {
-                    when {
-                        action.answer.isBlank() -> "步骤 ${step.stepIndex}: finish 的 answer 为空"
-                        OrchestratorOutputParser.isPlaceholderAnswer(action.answer) -> "步骤 ${step.stepIndex}: finish 的 answer 是占位描述"
-                        else -> null
-                    }
+                    // 仅校验 answer 是否为空，不再校验是否为"占位描述"。
+                    // 原因：多步计划中 finish 的 answer 是描述性的（Planner 无法预知执行结果），
+                    // 运行时 selectFinalAnswer() 已有正确逻辑——当前一步是成功的子代理执行时，
+                    // 优先使用真实 observation 而非 plannerAnswer，无需在规划阶段提前拦截。
+                    if (action.answer.isBlank()) "步骤 ${step.stepIndex}: finish 的 answer 为空"
+                    else null
                 }
                 is AgentAction.AskUser -> {
                     if (action.question.isBlank()) "步骤 ${step.stepIndex}: ask_user 的 question 为空"
