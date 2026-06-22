@@ -1,6 +1,8 @@
 ﻿package com.example.chat.core.response
 
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.orchestrator.OrchestratorPromptBuilder
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
@@ -98,6 +100,7 @@ class RolePersonalizerResponse @Inject constructor(
         val question: String? = null  // 用户的原始问题，用于润色器上下文
     )
 
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     suspend fun summarize(context: SummaryContext): SummaryResult {
         val rawAnswer = context.rawAnswer
 
@@ -265,6 +268,7 @@ class RolePersonalizerResponse @Inject constructor(
      *
      * @param skipStyleGuidance 工具结果场景下传 true，避免对话风格指导推动模型重写结构化块
      */
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private suspend fun buildSystemPrompt(
         context: SummaryContext,
         skipStyleGuidance: Boolean = false

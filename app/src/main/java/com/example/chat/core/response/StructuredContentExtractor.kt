@@ -21,18 +21,52 @@ package com.example.chat.core.response
  */
 object StructuredContentExtractor {
 
-    /** 占位符正则：必须与 [makePlaceholder] 保持一致 */
-    private val PLACEHOLDER_REGEX = Regex("""<<BLOCK_(\d+)>>""")
+    /**
+     * 占位符正则。
+     *
+     * 兼容点（实测润色器经常做这种「人性化包装」，必须容忍）：
+     * - 内部数字两侧可能有空格：`<<BLOCK_ 1 >>`
+     * - 大小写：`<<block_1>>`
+     * - 外层包裹会在 [restore] 单独剥离，这里只识别核心 token
+     *
+     * 注意：必须与 [makePlaceholder] 输出的核心形式保持兼容。
+     */
+    private val PLACEHOLDER_REGEX = Regex("""<<\s*BLOCK_\s*(\d+)\s*>>""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 容易把占位符"包起来"的字符：反引号、加粗 `**`、单星号 `*`、
+     * 中文「」『』""''、英文 "" ''。
+     *
+     * [restore] 把这些前后缀剥掉后再做替换，避免出现：
+     *   `\`<<BLOCK_1>>\``  →  渲染成代码字面量
+     *   `**<<BLOCK_1>>**`  →  整段被加粗包住的占位符泄漏
+     */
+    private val PLACEHOLDER_WRAPPER_REGEX = Regex(
+        """(?:\*\*|\*|`|「|」|『|』|"|"|"|'|'|')+"""
+    )
 
     /** 围栏式代码块：```lang\n...\n``` */
     private val CODE_FENCE_REGEX = Regex("""(?ms)```[a-zA-Z0-9_+\-]*\n.*?\n```""")
 
     /**
-     * 表格：必须含分隔符行（`|---|`），否则不视为真正的 Markdown 表格。
-     * Markwon TablePlugin 也强依赖分隔行；旧规则只看「连续 |...| 行 ≥2」会误抽伪表。
+     * GFM 表格（含分隔符行 `|---|`）。
+     *
+     * 兼容三种常见 LLM 输出差异：
+     * 1. 每行末尾 `|` 可选（CommonMark $4.4.1: trailing `|` is optional）
+     * 2. 最后一行可能没有 `\n`（工具返回常 trim 尾部换行）
+     * 3. 首行可能是分隔符行（无表头表格）
+     *
+     * 结构上拆为三段：
+     * ① 表头行（可选）：以 `|` 开头、可选尾 `|`（1 行或多行，如占位表头）
+     * ② 分隔符行（必选）：`|` 开头，内容为 `-` `:` `|` 空格组合，至少 3 个 `-`
+     * ③ 数据行（可选）：以 `|` 开头、可选尾 `|`；末行可无 `\n`
+     *
+     * 仍要求所有行都以 `|` 开头（CommonMark $4.4.1: initial `|` 是 required）。
+     * 旧版要求每行结尾 `|` + `\n`，导致"末尾表格无尾换行"和"行尾无 `|`"
+     * 两种常见 LLM 输出直接不被抽取，表格被原样塞给润色器改写为段落。
      */
     private val TABLE_BLOCK_REGEX = Regex(
-        """(?m)(^\s*\|.*\|\s*$\n)+^\s*\|[\s:|\-]+\|\s*$\n(^\s*\|.*\|\s*$\n?)*"""
+        """(?m)(?:^\s*\|.*(?:\|\s*)?$\n)*^\s*\|[\s:|\-]{3,}(?:\|\s*)?$\n(?:^\s*\|.*(?:\|\s*)?$\n?)*"""
     )
 
     /**
@@ -71,15 +105,22 @@ object StructuredContentExtractor {
         }
 
         val blocks = mutableListOf<Block>()
-        var text = rawAnswer
+
+        // 兜底：确保换行结尾 regex 能匹配末尾表格/列表/代码块。
+        // 工具返回的字符串经常 trim 掉尾部换行，而 TABLE_BLOCK_REGEX /
+        // LIST_BLOCK_REGEX / CODE_FENCE_REGEX 都依赖行结尾 \n。
+        // 末尾多一个 \n 在回填后会被 MarkdownPreprocessor 的
+        // EXCESS_NEWLINES 正确折叠，不会产生多余空行。
+        val text = if (rawAnswer.endsWith('\n')) rawAnswer else "$rawAnswer\n"
 
         // 顺序很重要：先抽代码块（可能内嵌 |、-、$，避免被后续规则误伤）
-        text = replaceMatches(text, CODE_FENCE_REGEX, blocks)
-        text = replaceMatches(text, BLOCK_LATEX_REGEX, blocks)
-        text = replaceMatches(text, TABLE_BLOCK_REGEX, blocks)
-        text = replaceMatches(text, LIST_BLOCK_REGEX, blocks)
+        var working = text
+        working = replaceMatches(working, CODE_FENCE_REGEX, blocks)
+        working = replaceMatches(working, BLOCK_LATEX_REGEX, blocks)
+        working = replaceMatches(working, TABLE_BLOCK_REGEX, blocks)
+        working = replaceMatches(working, LIST_BLOCK_REGEX, blocks)
 
-        return ExtractResult(text, blocks)
+        return ExtractResult(working, blocks)
     }
 
     /**
@@ -96,38 +137,51 @@ object StructuredContentExtractor {
         val byPlaceholder = blocks.associateBy { it.placeholder }
         val used = mutableSetOf<String>()
 
+        // 预处理：剥掉占位符四周的包裹符号（反引号 / 加粗 / 中英文引号等）。
+        // 这一步必须在 findAll 之前做，否则 `\`<<BLOCK_1>>\`` 会被 Markwon
+        // 当成"内含占位符 token 的代码字面量"渲染出来。
+        val stripped = stripPlaceholderWrappers(polishedText)
+
         // 第一步：把占位符替换回原始块，并在前后补空行
         // Kotlin Regex.replace 的 lambda 版本不会对返回值做反向引用替换，
         // 因此可以直接返回 block.original，无需 Matcher.quoteReplacement。
         val sb = StringBuilder()
         var lastEnd = 0
-        PLACEHOLDER_REGEX.findAll(polishedText).forEach { match ->
-            val ph = match.value
-            val block = byPlaceholder[ph]
+        PLACEHOLDER_REGEX.findAll(stripped).forEach { match ->
+            // 把匹配到的占位符归一化为 <<BLOCK_N>>（去内部空格、大写化），再查 map
+            val canonical = makePlaceholder(match.groupValues[1].toInt())
+            val block = byPlaceholder[canonical]
             // 占位符之前的普通文本
-            sb.append(polishedText, lastEnd, match.range.first)
+            sb.append(stripped, lastEnd, match.range.first)
             if (block != null) {
-                used.add(ph)
-                // 前置空行：占位符之前若不是段落起点（已有 \n\n），追加一个换行
+                used.add(canonical)
+                // 前置空行：占位符之前若不是段落起点（已有 \n\n），追加换行直到形成 blank line
                 if (sb.isNotEmpty() && !sb.endsWith("\n\n")) {
                     if (sb.endsWith("\n")) sb.append("\n") else sb.append("\n\n")
                 }
                 sb.append(block.original.trimEnd())
-                // 后置空行：占位符紧跟非空白文本时补两个换行
-                val afterIndex = match.range.last + 1
-                val nextChar = polishedText.getOrNull(afterIndex)
-                if (nextChar != null && nextChar != '\n') {
-                    sb.append("\n\n")
-                } else {
-                    sb.append('\n')
-                }
+                // 后置空行：**无条件**补 \n\n，让结构化块独立成段。
+                //
+                // 旧版只在「下一个字符不是 \n」时补 \n\n，否则只补 1 个 \n。
+                // 问题：润色器最常输出
+                //   <<BLOCK_1>>\n后续句子
+                // 这种形态——占位符后第一个字符就是 \n，于是只补 1 个 \n，
+                // 回填后表格末行后只隔单个 \n，CommonMark / GFM TablePlugin
+                // 严格要求表格后必须 blank line，否则整张表格被降级成段落。
+                //
+                // 表现就是"表格神秘失踪"：表格前空行正常、表格自己看起来对，
+                // 但渲染不出来。
+                //
+                // 一律补 \n\n 是安全的：MarkdownPreprocessor 会把 3+ 连续换行
+                // 折叠回 \n\n，不会产生超大段落空隙。
+                sb.append("\n\n")
             } else {
                 // 未知占位符：保留原样（不应发生）
-                sb.append(ph)
+                sb.append(match.value)
             }
             lastEnd = match.range.last + 1
         }
-        sb.append(polishedText, lastEnd, polishedText.length)
+        sb.append(stripped, lastEnd, stripped.length)
         val restored = sb.toString()
 
         // 兜底：被 LLM 漏写的块追加到末尾
@@ -141,6 +195,33 @@ object StructuredContentExtractor {
                 append(block.original.trimEnd())
             }
         }
+    }
+
+    /**
+     * 剥掉占位符四周一层（或多层）包裹符号。
+     *
+     * 例如：
+     *   `\`<<BLOCK_1>>\``   → `<<BLOCK_1>>`
+     *   `**<<BLOCK_2>>**`   → `<<BLOCK_2>>`
+     *   `「<<BLOCK_3>>」`   → `<<BLOCK_3>>`
+     *
+     * 实现上用一个简单的"占位符 token + 前后包裹"匹配，
+     * 只在占位符出现的位置做剥离，不会影响普通文本里的反引号 / 加粗。
+     */
+    private fun stripPlaceholderWrappers(text: String): String {
+        if (!text.contains("BLOCK_", ignoreCase = true)) return text
+        val wrappedRegex = Regex(
+            """(${PLACEHOLDER_WRAPPER_REGEX.pattern})(<<\s*BLOCK_\s*\d+\s*>>)(${PLACEHOLDER_WRAPPER_REGEX.pattern})""",
+            RegexOption.IGNORE_CASE
+        )
+        // 多轮替换，防止出现嵌套包裹（例如 **`<<BLOCK_1>>`**）
+        var current = text
+        repeat(3) {
+            val next = wrappedRegex.replace(current) { m -> m.groupValues[2] }
+            if (next == current) return current
+            current = next
+        }
+        return current
     }
 
     // ─────────── 内部工具 ───────────
