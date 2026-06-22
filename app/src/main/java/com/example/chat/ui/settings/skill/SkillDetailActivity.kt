@@ -185,13 +185,6 @@ class SkillDetailActivity : AppCompatActivity() {
         btnClose.setOnClickListener { dialog.dismiss() }
         btnRotate.visibility = View.GONE
 
-        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
-        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
-            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
-        }
-
         var pageReady = false
         var contentReady = false
         val mode = if (isMarkdown) "md" else "code"

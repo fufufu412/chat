@@ -152,8 +152,23 @@ class SubmitExecutionPlanTool(
                 }
 
                 val expectedOutcome = stepObj.getStringOrNull("expected_outcome")
-                val dependsOn = stepObj.getJsonArray("depends_on")?.let {
-                    it.map { elem -> elem.asInt }
+                val dependsOn = stepObj.getJsonArray("depends_on")?.let { arr ->
+                    arr.mapNotNull { elem ->
+                        when {
+                            // 正常情况：整数 [1]
+                            elem.isJsonPrimitive && elem.asJsonPrimitive.isNumber -> elem.asInt
+                            // 容错：LLM 偶发输出嵌套数组 [[1]] 或 [[]]，取首元素
+                            elem.isJsonArray -> {
+                                val sub = elem.asJsonArray
+                                if (sub.size() >= 1 && sub[0].isJsonPrimitive && sub[0].asJsonPrimitive.isNumber) {
+                                    sub[0].asInt
+                                } else {
+                                    null // 空数组或非数字 → 跳过
+                                }
+                            }
+                            else -> null
+                        }
+                    }
                 } ?: emptyList()
 
                 steps.add(PlannedStep(
