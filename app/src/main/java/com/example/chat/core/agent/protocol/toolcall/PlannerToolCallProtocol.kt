@@ -1,8 +1,10 @@
 package com.example.chat.core.agent.protocol.toolcall
 
 import android.util.Log
-import com.example.chat.core.agent.model.action.ExecutionPlan
+import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.DecodeResult
+import com.example.chat.core.agent.model.action.ExecutionPlan
+import com.example.chat.core.agent.model.action.PlannedStep
 import com.example.chat.core.agent.protocol.AgentProtocol
 import com.example.chat.core.agent.protocol.AgentRequest
 import com.example.chat.core.agent.protocol.AgentResponse
@@ -12,6 +14,7 @@ import com.example.chat.core.agent.protocol.toolcall.planner.SubmitExecutionPlan
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 
 /** Planner 专用 ToolCall 协议：只暴露 submit_execution_plan（批量规划模式）。 */
 class PlannerToolCallProtocol(
@@ -122,8 +125,35 @@ class PlannerToolCallProtocol(
                     )
                 }
                 else -> {
-                    Log.w(TAG, "Unexpected planner tool: ${toolCall.function.name}")
-                    null
+                    // 容错：LLM 误将 skill_id 当作工具名调用（如调用 fetch 而非 submit_execution_plan）
+                    val calledName = toolCall.function.name
+                    if (calledName in availableSkillIds) {
+                        Log.w(TAG, "LLM 误将 skill_id '$calledName' 当作工具名调用，自动构造等效计划")
+                        val prompt = extractPromptFromMisplacedToolCall(toolCall, content)
+                        ExecutionPlan(
+                            steps = listOf(
+                                PlannedStep(
+                                    stepIndex = 1,
+                                    action = AgentAction.SpawnAgent(
+                                        prompt = prompt,
+                                        skillId = calledName
+                                    ),
+                                    description = "委派给 $calledName 能力执行任务"
+                                ),
+                                PlannedStep(
+                                    stepIndex = 2,
+                                    action = AgentAction.Finish(""),
+                                    description = "返回执行结果",
+                                    dependsOn = listOf(1)
+                                )
+                            ),
+                            thought = content.ifBlank { "LLM 误调 skill_id '$calledName' 作为工具名" },
+                            confidence = 0.7f
+                        )
+                    } else {
+                        Log.w(TAG, "Unexpected planner tool: $calledName")
+                        null
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -132,5 +162,36 @@ class PlannerToolCallProtocol(
             Log.e(TAG, "Stack trace:", e)
             null
         }
+    }
+
+    /**
+     * 从 LLM 误调的 tool_call 中提取任务描述。
+     *
+     * LLM 误将 skill_id 当作工具名调用时，arguments 中可能包含有意义的参数
+     * （如 fetch 的 url、weather 的 city 等），尝试提取这些参数构造 prompt。
+     * 如果 arguments 解析失败，回退使用 content 文本。
+     */
+    private fun extractPromptFromMisplacedToolCall(toolCall: ToolCall, content: String): String {
+        val args = toolCall.function.arguments
+        if (args.isNotBlank()) {
+            try {
+                val json = gson.fromJson(args, JsonObject::class.java)
+                // 将 arguments 的所有键值对拼接为自然语言 prompt
+                val parts = json.entrySet().map { (key, value) ->
+                    val valueStr = when {
+                        value.isJsonPrimitive -> value.asString
+                        else -> value.toString()
+                    }
+                    if (valueStr.isNotBlank()) "$key: $valueStr" else null
+                }.filterNotNull()
+                if (parts.isNotEmpty()) {
+                    return parts.joinToString(", ")
+                }
+            } catch (_: Exception) {
+                // JSON 解析失败，回退到 content
+            }
+        }
+        // 回退：使用 LLM 的 content 文本（思考过程）作为 prompt
+        return content.ifBlank { "执行 ${toolCall.function.name} 任务" }
     }
 }
