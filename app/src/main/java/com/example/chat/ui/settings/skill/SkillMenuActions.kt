@@ -2,13 +2,13 @@ package com.example.chat.ui.settings.skill
 
 import android.content.Context
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.ui.components.ModernDialogHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 object SkillMenuActions {
 
     /**
-     * 弹出确认框并执行删除（仅动态 skill 可用）。
+     * 弹出底部确认弹窗并执行删除（仅动态 skill 可用）。
      *
      * @param onDone 任意结果后回调（成功/失败都触发），通常用于刷新列表
      */
@@ -46,36 +46,36 @@ object SkillMenuActions {
             "确认删除动态技能「$displayName」吗？\n该操作不可撤销。"
         }
 
-        AlertDialog.Builder(context)
-            .setTitle("删除技能")
-            .setMessage(message)
-            .setPositiveButton("删除") { dialog, _ ->
-                dialog.dismiss()
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        dynamicSkillStore.delete(entry.skillDir)
-                    }
-                    result.fold(
-                        onSuccess = {
-                            Toast.makeText(
-                                context,
-                                "已删除「$displayName」",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            onDone()
-                        },
-                        onFailure = { e ->
-                            Toast.makeText(
-                                context,
-                                "删除失败: ${e.message ?: "未知错误"}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    )
+        ModernDialogHelper.showConfirmDialog(
+            context = context,
+            title = "删除技能",
+            message = message,
+            confirmText = "删除",
+            cancelText = "取消",
+        ) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    dynamicSkillStore.delete(entry.skillDir)
                 }
+                result.fold(
+                    onSuccess = {
+                        Toast.makeText(
+                            context,
+                            "已删除「$displayName」",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onDone()
+                    },
+                    onFailure = { e ->
+                        Toast.makeText(
+                            context,
+                            "删除失败: ${e.message ?: "未知错误"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     /**
