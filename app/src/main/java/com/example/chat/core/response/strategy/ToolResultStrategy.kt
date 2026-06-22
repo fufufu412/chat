@@ -37,6 +37,7 @@ object ToolResultStrategy : PersonalizerStrategy {
         appendLine()
         appendLine("## 内容骨架冻结（**最重要**）")
         appendLine("- 占位符 <<BLOCK_1>>、<<BLOCK_2>> 这种形式必须 **逐字符照抄**，不要改大小写、不要加空格、不要包反引号、不要加粗")
+        appendLine("- 占位符下一行可能有 `[摘要: ...]`，这是帮你理解占位符内容的参考信息，**不要出现在你的输出中**")
         appendLine("- 占位符 / 表格 / 代码块前后必须各留一个空行，独立成段，不要塞进一句话末尾")
         appendLine("- 表格、代码块、公式、列表如果直接出现在原文里，也要 1:1 保留（不翻译、不重排、不解释）")
         appendLine("- 过渡话总长 ≤ 2 句；如果整段就是一个占位符，**直接输出占位符不加任何过渡**")

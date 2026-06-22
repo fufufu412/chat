@@ -10,7 +10,8 @@ package com.example.chat.core.response
  * a) 删除结构化块前后的 `---` 分隔线（Markwon 隐藏分隔线但它的存在会破坏段落结构）
  * b) 确保结构化块（表格/代码块/公式）前后各有且仅有 1 个空行
  * c) 删除残留的占位符字面量（`<<BLOCK_N>>` 泄漏兜底）
- * d) 合并相邻的多余空行段
+ * d) 删除残留的摘要行（`[摘要: ...]` 泄漏兜底）
+ * e) 合并相邻的多余空行段
  */
 object MarkdownSanitizer {
 
@@ -27,29 +28,44 @@ object MarkdownSanitizer {
      * 对润色 + 回填后的 Markdown 文本做确定性格式净化。
      *
      * 执行顺序：
-     * 1. 删除残留占位符（优先级最高，避免后续正则误匹配占位符中的特殊字符）
-     * 2. 删除结构化块前后的分隔线
-     * 3. 确保结构化块前后有空行
-     * 4. 折叠多余空行
+     * 1. 删除残留摘要行（优先级最高，避免方括号内容干扰后续正则）
+     * 2. 删除残留占位符（避免后续正则误匹配占位符中的特殊字符）
+     * 3. 删除结构化块前后的分隔线
+     * 4. 确保结构化块前后有空行
+     * 5. 折叠多余空行
      */
     fun sanitize(text: String): String {
         if (text.isBlank()) return text
 
         var working = text
 
-        // 1. 删除残留占位符
+        // 1. 删除残留摘要行
+        working = removeLeakedSummaries(working)
+
+        // 2. 删除残留占位符
         working = removeLeakedPlaceholders(working)
 
-        // 2. 删除结构化块前后的分隔线
+        // 3. 删除结构化块前后的分隔线
         working = removeThematicBreaksNearBlocks(working)
 
-        // 3. 确保结构化块前后有空行
+        // 4. 确保结构化块前后有空行
         working = ensureBlankLinesAroundBlocks(working)
 
-        // 4. 折叠多余空行
+        // 5. 折叠多余空行
         working = working.replace(EXCESS_NEWLINES, "\n\n").trim()
 
         return working
+    }
+
+    /**
+     * 删除残留的摘要行字面量。
+     *
+     * restore() 会清理摘要行，但作为防御性兜底：
+     * 如果 restore() 的正则未命中（如 LLM 改写了摘要行格式），
+     * `[摘要: ...]` 可能泄漏给用户。
+     */
+    private fun removeLeakedSummaries(text: String): String {
+        return StructuredContentExtractor.SUMMARY_LINE_REGEX.replace(text, "")
     }
 
     /**

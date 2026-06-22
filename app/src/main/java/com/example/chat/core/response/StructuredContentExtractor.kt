@@ -4,11 +4,12 @@ package com.example.chat.core.response
  * 结构化内容抽取器（方案 A：包装层润色）
  *
  * 用于工具执行结果场景：把 rawAnswer 中的代码块、表格、长列表等结构化内容
- * 抽取出来替换为占位符 `<<BLOCK_N>>`，仅把"摘要 + 占位符"的精简文本送给
- * 润色器。LLM 返回后再用原始结构化块原样回填，保证：
+ * 抽取出来替换为占位符 `<<BLOCK_N>>` + 内容摘要行，仅把"摘要 + 占位符 + 摘要注释"
+ * 的精简文本送给润色器。LLM 返回后再用原始结构化块原样回填，保证：
  *
  * - 输入 token 大幅下降（避免润色器因输入过长而思考超时）
  * - 结构化内容 0 风险被 LLM 误改写（公式 / 代码 / 数据列表）
+ * - 润色器通过摘要行理解占位符内容，写出准确的过渡话（而非瞎编）
  *
  * 设计原则：
  * - 纯函数，无状态，便于单元测试
@@ -18,6 +19,11 @@ package com.example.chat.core.response
  * - 抽取后若占位符被 LLM 丢失，restore() 会兜底追加，避免内容彻底丢失
  * - restore() 还会在结构化块前后强制补空行，防止润色器把占位符压进句尾
  *   导致 Markwon 表格/代码块识别失败（视觉上"详细数据气泡为空"）
+ *
+ * 摘要行机制：
+ * - extract() 在每个占位符下一行添加 `[摘要: ...]`，帮助润色器理解内容
+ * - restore() 在替换占位符之前先清理残留摘要行（LLM 可能照抄），再回填原始块
+ * - MarkdownSanitizer 作为兜底也会清理泄漏的摘要行
  */
 object StructuredContentExtractor {
 
@@ -32,6 +38,18 @@ object StructuredContentExtractor {
      * 注意：必须与 [makePlaceholder] 输出的核心形式保持兼容。
      */
     private val PLACEHOLDER_REGEX = Regex("""<<\s*BLOCK_\s*(\d+)\s*>>""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 摘要行正则：匹配 `[摘要: ...]` 独占一行。
+     *
+     * extract() 在每个占位符下一行添加摘要行，帮助润色器理解内容。
+     * restore() 在替换占位符之前先清理残留摘要行（LLM 可能照抄）。
+     * MarkdownSanitizer 也用此正则做兜底清理。
+     */
+    internal val SUMMARY_LINE_REGEX = Regex("""(?m)^\[摘要:.*]$\n?""")
+
+    /** 摘要内容最大长度（字符数），避免过长占用 token */
+    private const val SUMMARY_MAX_LENGTH = 80
 
     /**
      * 容易把占位符"包起来"的字符：反引号、加粗 `**`、单星号 `*`、
@@ -79,7 +97,7 @@ object StructuredContentExtractor {
     private val BLOCK_LATEX_REGEX = Regex("""(?<!\\)\$\$(?!\$)[\s\S]*?(?<!\\)\$\$""")
 
     /** 抽取结果。*/
-    data class Block(val placeholder: String, val original: String)
+    data class Block(val placeholder: String, val original: String, val summary: String = "")
 
     /**
      * @property placeholderText 替换占位符后的精简文本（送给 LLM 润色）
@@ -115,10 +133,10 @@ object StructuredContentExtractor {
 
         // 顺序很重要：先抽代码块（可能内嵌 |、-、$，避免被后续规则误伤）
         var working = text
-        working = replaceMatches(working, CODE_FENCE_REGEX, blocks)
-        working = replaceMatches(working, BLOCK_LATEX_REGEX, blocks)
-        working = replaceMatches(working, TABLE_BLOCK_REGEX, blocks)
-        working = replaceMatches(working, LIST_BLOCK_REGEX, blocks)
+        working = replaceMatches(working, CODE_FENCE_REGEX, blocks, "code")
+        working = replaceMatches(working, BLOCK_LATEX_REGEX, blocks, "latex")
+        working = replaceMatches(working, TABLE_BLOCK_REGEX, blocks, "table")
+        working = replaceMatches(working, LIST_BLOCK_REGEX, blocks, "list")
 
         return ExtractResult(working, blocks)
     }
@@ -137,10 +155,14 @@ object StructuredContentExtractor {
         val byPlaceholder = blocks.associateBy { it.placeholder }
         val used = mutableSetOf<String>()
 
-        // 预处理：剥掉占位符四周的包裹符号（反引号 / 加粗 / 中英文引号等）。
+        // 预处理 1：清理 LLM 可能照抄的摘要行 `[摘要: ...]`。
+        // 摘要行是给润色器看的参考信息，不应出现在最终输出中。
+        val cleaned = SUMMARY_LINE_REGEX.replace(polishedText, "")
+
+        // 预处理 2：剥掉占位符四周的包裹符号（反引号 / 加粗 / 中英文引号等）。
         // 这一步必须在 findAll 之前做，否则 `\`<<BLOCK_1>>\`` 会被 Markwon
         // 当成"内含占位符 token 的代码字面量"渲染出来。
-        val stripped = stripPlaceholderWrappers(polishedText)
+        val stripped = stripPlaceholderWrappers(cleaned)
 
         // 第一步：把占位符替换回原始块，并在前后补空行
         // Kotlin Regex.replace 的 lambda 版本不会对返回值做反向引用替换，
@@ -228,16 +250,84 @@ object StructuredContentExtractor {
 
     /**
      * 用占位符替换所有匹配项；按发现顺序追加到 [blocks]。
+     *
+     * 替换结果为 `<<BLOCK_N>>\n[摘要: xxx]`，摘要帮助润色器理解占位符内容。
      */
     private fun replaceMatches(
         text: String,
         regex: Regex,
-        blocks: MutableList<Block>
+        blocks: MutableList<Block>,
+        blockType: String
     ): String {
         return regex.replace(text) { match ->
-            val placeholder = makePlaceholder(blocks.size + 1)
-            blocks.add(Block(placeholder, match.value))
-            placeholder
+            val index = blocks.size + 1
+            val placeholder = makePlaceholder(index)
+            val summary = generateSummary(match.value, blockType)
+            blocks.add(Block(placeholder, match.value, summary))
+            if (summary.isNotEmpty()) {
+                "$placeholder\n[摘要: $summary]"
+            } else {
+                placeholder
+            }
+        }
+    }
+
+    /**
+     * 为结构化块生成纯文本摘要，帮助润色器理解占位符内容。
+     *
+     * 规则：
+     * - 代码块：语言 + 行数 + 第一行代码
+     * - 表格：列名 + 数据行数
+     * - 列表：前 1-2 项
+     * - 公式：标记为"数学公式"
+     * - 摘要总长不超过 [SUMMARY_MAX_LENGTH] 字符
+     */
+    private fun generateSummary(blockContent: String, blockType: String): String {
+        val lines = blockContent.lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) return ""
+
+        return when (blockType) {
+            "code" -> {
+                val firstLine = lines.first().trim()
+                // 提取语言标识
+                val lang = if (firstLine.startsWith("```")) {
+                    firstLine.removePrefix("```").trim().ifEmpty { null }
+                } else null
+                val lineCount = lines.size - 2 // 去掉首尾 ```
+                val parts = mutableListOf<String>()
+                parts.add("代码")
+                if (lang != null) parts.add(lang)
+                parts.add("${lineCount}行")
+                parts.joinToString(", ").take(SUMMARY_MAX_LENGTH)
+            }
+            "table" -> {
+                // 提取表头列名
+                val headerLine = lines.firstOrNull { it.trim().startsWith("|") }
+                val columns = headerLine
+                    ?.trim()
+                    ?.trim('|')
+                    ?.split('|')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() && !it.all { c -> c in ":- " } }
+                    ?: emptyList()
+                val dataRows = lines.count { it.trim().startsWith("|") && !it.trim().contains("---") }
+                val parts = mutableListOf<String>()
+                if (columns.isNotEmpty()) parts.add("列: ${columns.joinToString("|")}")
+                parts.add("${dataRows}行数据")
+                parts.joinToString(", ").take(SUMMARY_MAX_LENGTH)
+            }
+            "list" -> {
+                // 提取前 1-2 项
+                val items = lines.take(2).map { line ->
+                    line.trim().replaceFirst(Regex("""^[-*\d.]+\s+"""), "").take(30)
+                }
+                "列表: ${items.joinToString(", ")}${if (lines.size > 2) ", ..." else ""}"
+                    .take(SUMMARY_MAX_LENGTH)
+            }
+            "latex" -> {
+                "数学公式".take(SUMMARY_MAX_LENGTH)
+            }
+            else -> ""
         }
     }
 
