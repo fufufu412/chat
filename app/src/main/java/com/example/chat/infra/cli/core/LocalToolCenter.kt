@@ -6,6 +6,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.example.chat.infra.cli.anno.DANGEROUS_METHODS
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.infra.cli.anno.extractCommandTarget
 import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.cli.core.registry.LocalToolRegistry
 import com.example.chat.infra.cli.security.AuthOutcome
@@ -253,7 +254,7 @@ class LocalToolCenter private constructor(
     private suspend fun callWithAuthorization(toolClass: String, methodName: String, args: Map<String, Any?>, roleId: String?): ToolResult {
         // 先做一次预检以命中"今天内不再询问"缓存
         val op = DANGEROUS_METHODS[methodName]
-        val targetPackage = args["packageName"] as? String
+        val targetPackage = if (op != null) extractCommandTarget(op, args) else null
         if (op != null && AuthorizationGrantStore.isGranted(roleId, op, targetPackage)) {
             return invoker.invokeSuspend(toolClass, methodName, args, skipDangerousCheck = true)
         }

@@ -56,3 +56,34 @@ val RUNTIME_PERMISSION_METHODS: Map<String, String> = mapOf(
     "getWifiSsid" to Manifest.permission.ACCESS_FINE_LOCATION,
     "getLocation" to Manifest.permission.ACCESS_FINE_LOCATION
 )
+
+/**
+ * 对于命令级授权的操作（EXECUTE_SHELL / EXECUTE_TERMUX），
+ * 从方法参数中提取具体命令作为授权粒度的 key。
+ *
+ * 返回值将存入 [AuthorizationGrantStore] 的 targetPackage 字段，
+ * 使"今天内不再询问"只对**同一条命令**生效，而非对整个工具类别放行。
+ *
+ * @return 具体命令字符串；若无法提取则返回 null（退化为工具级授权）
+ */
+fun extractCommandTarget(op: DangerousOperation, args: Map<String, Any?>): String? {
+    return when (op) {
+        DangerousOperation.EXECUTE_SHELL,
+        DangerousOperation.EXECUTE_TERMUX -> {
+            // execute / executeCommand 的参数名为 "command"
+            (args["command"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                // executeScript 的参数为 skillId + script
+                ?: buildScriptTarget(args)
+        }
+        else -> args["packageName"] as? String
+    }
+}
+
+/**
+ * 对 TermuxTool.executeScript，用 "skillId/script" 作为授权标识。
+ */
+private fun buildScriptTarget(args: Map<String, Any?>): String? {
+    val skillId = args["skillId"] as? String ?: return null
+    val script = args["script"] as? String ?: return null
+    return "$skillId/$script"
+}

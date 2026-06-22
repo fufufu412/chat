@@ -8,6 +8,7 @@ import com.example.chat.infra.cli.anno.DANGEROUS_METHODS
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.RUNTIME_PERMISSION_METHODS
+import com.example.chat.infra.cli.anno.extractCommandTarget
 import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.cli.core.cache.CacheStats
 import com.example.chat.infra.cli.core.cache.MethodCacheRegistry
@@ -113,7 +114,7 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
 
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
             if (dangerousOp != null && !skipDangerousCheck && !isWhitelisted(tool, methodInfo, effectiveArgs)) {
-                val targetPackage = effectiveArgs["packageName"] as? String
+                val targetPackage = extractCommandTarget(dangerousOp, effectiveArgs)
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
 
@@ -188,7 +189,7 @@ open class ToolInvoker(context: Context, llmProviderFactory: LLMProviderFactory)
 
             val dangerousOp = methodInfo.dangerousType ?: isDangerousOperation(methodName)
             if (dangerousOp != null && !skipDangerousCheck && !isWhitelisted(tool, methodInfo, effectiveArgs)) {
-                val targetPackage = effectiveArgs["packageName"] as? String
+                val targetPackage = extractCommandTarget(dangerousOp, effectiveArgs)
                 return ToolResult.PendingAuthorization(dangerousOp, targetPackage, methodName)
             }
 

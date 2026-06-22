@@ -131,9 +131,9 @@ class ToolSecurityChecker(private val context: Context) {
             DangerousOperation.OPEN_APP_SETTINGS -> "打开应用设置 ($targetPackage)"
             DangerousOperation.INSTALL_APP -> "安装应用"
             DangerousOperation.QUERY_APP_INFO -> "查询应用信息 ($targetPackage)"
-            DangerousOperation.EXECUTE_SHELL -> "执行 Shell 命令"
+            DangerousOperation.EXECUTE_SHELL -> if (!targetPackage.isNullOrBlank()) "执行 Shell 命令: $targetPackage" else "执行 Shell 命令"
             DangerousOperation.ACCESS_UI_TREE -> "访问 UI 树"
-            DangerousOperation.EXECUTE_TERMUX -> "执行 Termux 命令"
+            DangerousOperation.EXECUTE_TERMUX -> if (!targetPackage.isNullOrBlank()) "执行 Termux 命令: $targetPackage" else "执行 Termux 命令"
         }
     }
 

@@ -155,9 +155,19 @@ class AuthorizationManageActivity : AppCompatActivity() {
                 onRevoke: (AuthorizationGrantStore.Grant) -> Unit
             ) {
                 title.text = getOperationTitle(grant.operation)
-                val pkgPart = grant.targetPackage?.let { "$it  ·  " } ?: "全部应用  ·  "
+                val targetPart = when (grant.operation) {
+                    DangerousOperation.EXECUTE_SHELL,
+                    DangerousOperation.EXECUTE_TERMUX -> {
+                        // 命令级授权：显示具体命令
+                        grant.targetPackage?.let { "$it  ·  " } ?: "全部命令  ·  "
+                    }
+                    else -> {
+                        // 包名级授权：显示目标包名
+                        grant.targetPackage?.let { "$it  ·  " } ?: "全部应用  ·  "
+                    }
+                }
                 val timeText = "今日 " + timeFormat.format(Date(grant.grantedAt)) + " 授权"
-                subtitle.text = pkgPart + timeText
+                subtitle.text = targetPart + timeText
                 image.setImageResource(getOperationIcon(grant.operation))
                 revoke.setOnClickListener { onRevoke(grant) }
             }
