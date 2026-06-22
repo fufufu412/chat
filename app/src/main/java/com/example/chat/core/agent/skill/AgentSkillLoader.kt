@@ -59,6 +59,38 @@ class AgentSkillLoader @Inject constructor(
     private val loadLock = Any()
 
     /**
+     * 用户禁用的 skill id 集合（运行时内存态，由 UI 写入持久化偏好后同步进来）。
+     *
+     * 过滤点（所有公开的「查询/列表」API 都会跳过该集合）：
+     * - [loadAllSkillEntries] / [loadAvailableSkillEntries]：list 入口
+     * - [findSkills]                       ：按 domain 列表
+     * - [loadSkillEntry] / [loadSkill]     ：单 skill 加载
+     * - [loadSkillResource]                ：静态/动态子资源
+     * - [listSkillResources]               ：子目录文件列表
+     *
+     * 注：注册/反注册接口 [registerDynamic] / [unregisterDynamic] 不动 disabled 集合，
+     * 仅作为内存态过滤层。
+     */
+    @Volatile
+    private var disabledIds: Set<String> = emptySet()
+
+    /**
+     * 替换内存中的 disabled 集合。
+     *
+     * 调用方负责把同样的 Set 持久化到 PreferencesStorage.disabledSkillIds。
+     * 不清空 entryCache：缓存的 SkillEntry 仍然有效，下游入口处统一过滤即可。
+     */
+    fun setDisabledIds(ids: Set<String>) {
+        disabledIds = ids.toSet()
+    }
+
+    /** 当前 disabled 集合（用于 UI 同步/调试） */
+    fun getDisabledIds(): Set<String> = disabledIds
+
+    /** 判定单个 skill 是否被禁用 */
+    fun isDisabled(skillId: String): Boolean = skillId in disabledIds
+
+    /**
      * 注册动态生成的 skill（运行时生成，非 assets 文件）
      */
     fun registerDynamic(entry: SkillEntry) {
@@ -101,6 +133,7 @@ class AgentSkillLoader @Inject constructor(
      * 根据 agentId 加载 skill 正文内容（向后兼容）
      */
     fun loadSkill(agentId: String): String? {
+        if (agentId in disabledIds) return null
         return loadSkillEntry(agentId)?.content
     }
 
@@ -118,6 +151,7 @@ class AgentSkillLoader @Inject constructor(
      * 故采用同步块方案。
      */
     fun loadSkillEntry(agentId: String): SkillEntry? {
+        if (agentId in disabledIds) return null
         // 快速路径：cache 命中直接返回
         entryCache[agentId]?.let { cached ->
             // 脚本提取幂等操作，仅在 cache 命中时补做（首次加载已在锁内路径处理）
@@ -164,7 +198,7 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 加载所有 SkillEntry（静态 assets + 动态注册）
+     * 加载所有 SkillEntry（静态 assets + 动态注册，已过滤 disabled）
      */
     fun loadAllSkillEntries(): List<SkillEntry> {
         val staticEntries = try {
@@ -182,12 +216,14 @@ class AgentSkillLoader @Inject constructor(
         }
         // 追加动态 skill（去重：动态 skill 覆盖同 id 的静态 skill）
         val staticIds = staticEntries.map { it.skillDir }.toSet()
-        val extraDynamic = dynamicSkills.values.filter { it.skillDir !in staticIds }
+        val extraDynamic = dynamicSkills.values
+            .filter { it.skillDir !in staticIds }
+            .filter { it.skillDir !in disabledIds }
         return staticEntries + extraDynamic
     }
 
     /**
-     * 加载可用的 SkillEntry（排除 domain: system 的内部 skill）
+     * 加载可用的 SkillEntry（排除 domain: system 的内部 skill，已过滤 disabled）
      */
     fun loadAvailableSkillEntries(): List<SkillEntry> {
         val entries = loadAllSkillEntries().filter { it.metadata.domain != "system" }
@@ -256,6 +292,7 @@ class AgentSkillLoader @Inject constructor(
      * @return 文件内容，不存在时返回 null
      */
     fun loadSkillResource(skillId: String, relativePath: String): String? {
+        if (skillId in disabledIds) return null
         val cacheKey = "$skillId/$relativePath"
         contentCache[cacheKey]?.let { return it }
         // 1) assets 优先（静态 skill）
@@ -295,6 +332,7 @@ class AgentSkillLoader @Inject constructor(
      * @return 文件名列表，子目录不存在时返回空列表
      */
     fun listSkillResources(skillId: String, subDir: String): List<String> {
+        if (skillId in disabledIds) return emptyList()
         // 1) assets
         val fromAssets = try {
             context.assets.list("$SKILLS_DIR/$skillId/$subDir")?.toList() ?: emptyList()

@@ -711,6 +711,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
+        private const val KEY_DISABLED_SKILLS = "disabled_skill_ids"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
         private const val KEY_POLISHER_TIMEOUT_MS = "polisher_timeout_ms"
@@ -745,6 +746,18 @@ class PreferencesStorage @Inject constructor(
     var uiTreeBlacklistApps: Set<String>
         get() = prefs.getStringSet(KEY_UI_TREE_BLACKLIST, emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_UI_TREE_BLACKLIST, value).apply()
+
+    /**
+     * 用户禁用的 skill id 集合
+     *
+     * 被禁用的 skill 仍保留在磁盘和内存中，但 [com.example.chat.core.agent.skill.AgentSkillLoader]
+     * 在加载/查询时会过滤掉这些 id，编排器/子代理将看不到它们。
+     * - 静态 assets skill 和动态 skill 均可被禁用
+     * - 不影响"删除"操作（删除仅动态 skill 可见，由 DynamicSkillStore 负责）
+     */
+    var disabledSkillIds: Set<String>
+        get() = prefs.getStringSet(KEY_DISABLED_SKILLS, emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_DISABLED_SKILLS, value).apply()
 
     // Termux 脚本最大超时时间（毫秒），默认 120s
     var termuxMaxTimeoutMs: Int

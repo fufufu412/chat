@@ -110,6 +110,16 @@ class OrchestratorAgent @Inject constructor(
     @Volatile
     private var lastRegisteredSkillIds: List<String>? = null
 
+    /**
+     * 强制下次 run() 重新注册协议（Planner / ToolCall）。
+     *
+     * 调用场景：用户在 [com.example.chat.ui.settings.skill.SkillsActivity] 启用/禁用/删除
+     * skill 后，下一次编排必须看到新的可用 skill 列表，否则协议仍引用旧的 availableSkillIds。
+     */
+    fun invalidateProtocolCache() {
+        lastRegisteredSkillIds = null
+    }
+
     private fun ensureProtocolsRegistered() {
         // MarkdownV1Protocol：仅首次注册（无状态，不依赖 skill 列表）
         if (ProtocolRegistry.get("markdown-v1") == null) {
