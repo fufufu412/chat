@@ -62,7 +62,11 @@ class PlannerToolCallProtocol(
         }.trimEnd()
     }
 
-    override fun promptContribution(): String = ""
+    /**
+     * Planner 协议专属 prompt 增量：注入 orchestrator_planner.md 内容，
+     * 指导 LLM 按 Planner 的规则生成执行计划（提交 submit_execution_plan / fast_finish 工具）。
+     */
+    override fun promptContribution(): String = plannerFormatContent
 
     override fun formatOutputSection(maxSteps: Int): String = ""
 

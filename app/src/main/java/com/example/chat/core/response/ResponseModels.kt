@@ -203,8 +203,14 @@ interface ResponseGenerator {
         /** 图片生成完成后立即回调，供 UI 层即时显示图片消息 */
         fun onImageGenerated(imagePath: String) {}
 
-        /** 文件创建完成后立即回调，供 UI 层即时显示文件卡片 */
-        fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {}
+        /**
+         * 文件创建完成后立即回调，供 UI 层即时显示文件卡片
+         *
+         * @param skillId 当文件来自 SkillGeneratorTool 的 createSkill/updateSkill 时，
+         *                携带 skill id；UI 据此把"长按"行为切到"打开 SkillManager"。
+         *                普通 createFile 时为 null，保持原有"分享"长按行为。
+         */
+        fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long, skillId: String? = null) {}
 
         /** 子 Agent 内部工具事件，携带 agent 身份，供灵动岛更新对应卡片的当前工具 */
         fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {}

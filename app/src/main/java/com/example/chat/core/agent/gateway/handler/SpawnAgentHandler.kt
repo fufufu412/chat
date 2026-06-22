@@ -32,8 +32,6 @@ class SpawnAgentHandler(
         /** 禁止被委派的 system 域 skill（防止编排器自委派） */
         private val BLOCKED_SKILL_IDS = setOf(
             "orchestrator_agent",
-            "orchestrator_markdown_output",
-            "orchestrator_toolcall_format",
             "subagent_plan_format"
         )
 

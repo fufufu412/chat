@@ -22,7 +22,8 @@ import com.google.gson.Gson
  * 消除 Markdown 解析的脆弱性，提供精确的参数校验。
  *
  * @param availableSkillIds 当前可用的 skill ID 列表，注入到 spawn_agent 的参数描述中
- * @param toolCallFormatContent 从 orchestrator_toolcall_format.md 加载的格式说明内容
+ * @param toolCallFormatContent 已废弃：当前架构下执行器不再调大模型，编排器走 PlannerToolCallProtocol，
+ *   该参数保留以兼容历史调用方，注入到 prompt 的方法已不再被调用
  */
 class ToolCallV2Protocol(
     private val availableSkillIds: List<String> = emptyList(),

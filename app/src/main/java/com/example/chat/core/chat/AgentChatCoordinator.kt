@@ -332,6 +332,9 @@ class AgentChatCoordinator @Inject constructor(
                 /**
                  * 文件创建等结构化结果：系统从 extra 通道读取 filePath/fileName/fileType/fileSize
                  * 通知 UI 渲染文件卡片。这些字段 LLM 看不到，杜绝了本地路径被回显到用户回复的泄漏。
+                 *
+                 * 同时拦截 SkillGeneratorTool 的 createSkill/updateSkill（与 createFile 复用同一
+                 * 个 onFileCreated 通道），把 SKILL.md 与每个脚本循环推给 UI，让聊天界面渲染文件卡片。
                  */
                 override fun onToolExtra(toolName: String, extra: Map<String, Any?>) {
                     original.onToolExtra(toolName, extra)
@@ -345,6 +348,8 @@ class AgentChatCoordinator @Inject constructor(
                             val fileSize = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_SIZE] as? Long) ?: 0L
                             original.onFileCreated(filePath, fileName, fileType, fileSize)
                         }
+                    } else if (toolName == "createSkill" || toolName == "updateSkill") {
+                        dispatchSkillFiles(toolName, extra, original)
                     }
                 }
 
@@ -356,8 +361,8 @@ class AgentChatCoordinator @Inject constructor(
                     original.onImageGenerated(imagePath)
                 }
 
-                override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
-                    original.onFileCreated(filePath, fileName, fileType, fileSize)
+                override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long, skillId: String?) {
+                    original.onFileCreated(filePath, fileName, fileType, fileSize, skillId)
                 }
 
                 override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
@@ -633,4 +638,40 @@ class AgentChatCoordinator @Inject constructor(
         return botResponseProcessor.processResponse(response, sessionId, messageId)
     }
 
+}
+
+/**
+ * 技能生成器工具的 extra 派发器
+ *
+ * 把 SkillOperationResult.extra 中的 SKILL.md 路径与脚本路径列表转成一系列 onFileCreated
+ * 回调，复用现有 FileMessageViewHolder 在聊天界面渲染文件卡片。
+ *
+ * 失败场景（isError=true）跳过派发，避免指向已删除/未创建的路径。
+ */
+private fun dispatchSkillFiles(
+    toolName: String,
+    extra: Map<String, Any?>,
+    callback: com.example.chat.core.response.ResponseGenerator.ToolExecutionCallback,
+) {
+    val isError = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_IS_ERROR] as? Boolean) ?: false
+    if (isError) return
+
+    val skillId = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_ID] as? String).orEmpty()
+    val skillMdPath = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_MD_PATH] as? String).orEmpty()
+    val skillMdSize = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_MD_SIZE] as? Long) ?: 0L
+
+    // 1) 先推 SKILL.md 主产物，附带 skillId 供 UI 区分长按行为
+    if (skillMdPath.isNotBlank()) {
+        callback.onFileCreated(skillMdPath, "SKILL.md", "md", skillMdSize, skillId.ifBlank { null })
+    }
+
+    // 2) 再按 scripts 顺序逐个推脚本文件
+    @Suppress("UNCHECKED_CAST")
+    val scripts = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SCRIPT_PATHS]
+        as? List<com.example.chat.infra.cli.tools.SkillOperationResult.ScriptFileInfo>) ?: return
+    scripts.forEach { sf ->
+        if (sf.filePath.isNotBlank() && sf.fileName.isNotBlank()) {
+            callback.onFileCreated(sf.filePath, sf.fileName, sf.fileType, sf.fileSize, skillId.ifBlank { null })
+        }
+    }
 }

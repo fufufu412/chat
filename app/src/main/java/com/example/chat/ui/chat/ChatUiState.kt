@@ -130,6 +130,12 @@ data class ChatUiMessage(
     val fileName: String? = null,
     val fileType: String? = null,
     val fileSize: Long = 0L,
+    /**
+     * 当文件来自 SkillGeneratorTool 的 createSkill/updateSkill 时携带 skill id，
+     * FileMessageViewHolder 据此把"长按"行为切到"打开 SkillManager"。
+     * 普通 createFile 时为 null，保持原有"分享"长按行为。
+     */
+    val skillId: String? = null,
     val isRevoked: Boolean = false  // 是否已撤回
 )
 

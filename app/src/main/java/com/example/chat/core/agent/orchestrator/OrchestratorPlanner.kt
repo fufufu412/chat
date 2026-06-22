@@ -108,7 +108,10 @@ class OrchestratorPlanner @Inject constructor(
                     retryMessages, tools,
                     maxTokens = adaptiveMaxTokens,
                     callerTag = "orchestrator:planner:batch",
-                    messageId = messageId
+                    messageId = messageId,
+                    // API 协议层强制必须调用工具（submit_execution_plan / fast_finish），
+                    // 杜绝模型在 content 中纯文本回复用户
+                    toolChoice = "required"
                 )
             }.getOrNull()
             if (llmResult == null) {
@@ -236,7 +239,8 @@ class OrchestratorPlanner @Inject constructor(
                 messages, tools,
                 maxTokens = preferencesStorage.orchestratorMaxTokens,
                 callerTag = "orchestrator:planner",
-                messageId = messageId
+                messageId = messageId,
+                toolChoice = "required"
             )
         }.getOrNull()
 

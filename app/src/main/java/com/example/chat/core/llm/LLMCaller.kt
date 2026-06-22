@@ -168,7 +168,9 @@ class LLMCaller @Inject constructor(
         maxTokens: Int = DEFAULT_MAX_TOKENS,
         callerTag: String = "unknown",
         messageId: String? = null,
-        logRoundIndex: Int = 0
+        logRoundIndex: Int = 0,
+        /** 工具选择策略，透传为请求体顶层 tool_choice（如 "required" 强制必须调用工具）；仅在携带 tools 时生效 */
+        toolChoice: String? = null
     ): LLMCallResult? {
         // 先获取配置信息用于构建 URL
         val currentProvider = preferencesStorage.currentProvider
@@ -183,6 +185,12 @@ class LLMCaller @Inject constructor(
         )
         val requestUrl = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
 
+        // 仅当指定 toolChoice 且本次携带工具时，通过 extraParams 注入 tool_choice，
+        // 在 API 协议层强制模型必须返回 tool_call（如 OrchestratorPlanner 使用的 "required"）
+        val toolChoiceParams = if (toolChoice != null && !tools.isNullOrEmpty()) {
+            mapOf("tool_choice" to toolChoice)
+        } else null
+
         // 构建请求体用于日志
         val httpRequest = ChatCompletionRequest(
             model = currentModelId,
@@ -192,7 +200,8 @@ class LLMCaller @Inject constructor(
             maxTokens = maxTokens,
             tools = tools,
             apiKey = "***",  // 不记录真实 key
-            url = requestUrl
+            url = requestUrl,
+            extraParams = toolChoiceParams
         )
         val requestBodyJson = gson.toJson(httpRequest)
 
@@ -209,7 +218,7 @@ class LLMCaller @Inject constructor(
             logRoundIndex = logRoundIndex
         )
         return interceptorChain.execute(request) {
-            doCallWithMessages(messages, tools, maxTokens)
+            doCallWithMessages(messages, tools, maxTokens, toolChoice)
         }
     }
 
@@ -219,7 +228,8 @@ class LLMCaller @Inject constructor(
     private suspend fun doCallWithMessages(
         messages: List<Any>,
         tools: List<ToolDefinition>?,
-        maxTokens: Int
+        maxTokens: Int,
+        toolChoice: String? = null
     ): LLMCallResult? {
         var attempt = 0
         var currentMessages = messages
@@ -270,6 +280,10 @@ class LLMCaller @Inject constructor(
                     maxTokens
                 }
 
+                val toolChoiceParams = if (toolChoice != null && !tools.isNullOrEmpty()) {
+                    mapOf("tool_choice" to toolChoice)
+                } else null
+
                 val httpRequest = ChatCompletionRequest(
                     model = modelConfig.modelId,
                     messages = currentMessages,
@@ -278,7 +292,8 @@ class LLMCaller @Inject constructor(
                     maxTokens = effectiveMaxTokens,
                     tools = tools,
                     apiKey = modelConfig.apiKey ?: "",
-                    url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
+                    url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions",
+                    extraParams = toolChoiceParams
                 )
 
                 val result = connector.complete(httpRequest)

@@ -53,7 +53,7 @@ object ToolResultStrategy : PersonalizerStrategy {
         appendLine("（错在「任务完成」「已为你查询到」「结果如下」——这是在汇报动作，不是聊天。）")
         appendLine()
         appendLine("**对的**（自然进入事实）：")
-        appendLine("> 明天天津这边——")
+        appendLine("> 明天天津这边")
         appendLine(">")
         appendLine("> <<BLOCK_1>>")
         appendLine(">")

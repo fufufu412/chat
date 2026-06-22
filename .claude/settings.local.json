@@ -142,7 +142,11 @@
       "Bash(mkdir -p \"C:/Program Files/Git/mnt/c/Users/Administrator\" && git config --global --add safe.directory D:/APP/chat)",
       "Bash(powershell -ExecutionPolicy Bypass -File tools/nacos-sync/upload-config.ps1)",
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.llm.MinimaxSeparatorDebugTest\")",
-      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.llm.LLMCallerCleanContentTest\")"
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.llm.LLMCallerCleanContentTest\")",
+      "WebFetch(domain:help.janitorai.com)",
+      "Bash(./gradlew :app:compileDebugKotlin --offline -q)",
+      "Bash(./gradlew :app:compileDebugKotlin --offline)",
+      "Bash(./gradlew :app:compileDebugKotlin --offline --rerun-tasks)"
     ]
   },
   "enabledMcpjsonServers": [

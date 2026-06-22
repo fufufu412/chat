@@ -37,11 +37,8 @@ class OrchestratorPromptBuilder @Inject constructor(
     /**
      * 构建主 agent 的 system prompt
      *
-     * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数。
-     *
-     * 根据协议策略自动组装 skill 内容：
-     * - 共享策略：orchestrator_agent.md（何时 finish/spawn/置信度等）
-     * - 协议通过 [AgentProtocol] 统一提供格式内容和模板段落
+     * 使用 orchestrator_system 模板，注入能力域摘要而非具体工具参数，
+     * 再叠加协议提供的策略内容（PlannerToolCallProtocol 注入 orchestrator_planner.md）。
      *
      * @param protocol 当前协议实例，提供 formatOutputSection / promptContribution
      */
@@ -54,7 +51,6 @@ class OrchestratorPromptBuilder @Inject constructor(
         toolRecords: List<Map<String, String>> = emptyList()
     ): String {
         val capabilityDescriptions = buildCapabilityDescriptions()
-        val orchestratorSkill = agentSkillLoader.loadSkill("orchestrator_agent")
 
         // 协议决定模板的 outputFormatSection：
         // Markdown 模式：从 skill 文件动态加载完整格式说明
@@ -71,20 +67,14 @@ class OrchestratorPromptBuilder @Inject constructor(
             outputFormatSection = outputFormatSection
         )
 
-        // 组装：基础 prompt + 共享策略 + 协议格式
+        // 组装：模板渲染结果 + 协议策略（PlannerToolCallProtocol 注入 orchestrator_planner.md）
         // 情感/KG/长期记忆上下文由润色层（RolePersonalizerResponse）注入，Agent 不负责
-        val sb = StringBuilder(systemPrompt)
-
-        if (orchestratorSkill != null) {
-            sb.append("\n\n").append(orchestratorSkill)
-        }
-
         val promptContribution = protocol.promptContribution()
-        if (promptContribution.isNotBlank()) {
-            sb.append("\n\n").append(promptContribution)
+        return if (promptContribution.isNotBlank()) {
+            "$systemPrompt\n\n$promptContribution"
+        } else {
+            systemPrompt
         }
-
-        return sb.toString()
     }
 
     /**

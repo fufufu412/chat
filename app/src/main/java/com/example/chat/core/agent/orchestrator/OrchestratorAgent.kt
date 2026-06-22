@@ -18,9 +18,7 @@ import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.FailureDetector
 import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.protocol.ProtocolRegistry
-import com.example.chat.core.agent.protocol.markdown.MarkdownV1Protocol
 import com.example.chat.core.agent.protocol.toolcall.PlannerToolCallProtocol
-import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.McpSkillGenerator
 import com.example.chat.core.agent.sub.statemachine.SubAgentTermination
@@ -121,13 +119,6 @@ class OrchestratorAgent @Inject constructor(
     }
 
     private fun ensureProtocolsRegistered() {
-        // MarkdownV1Protocol：仅首次注册（无状态，不依赖 skill 列表）
-        if (ProtocolRegistry.get("markdown-v1") == null) {
-            val parser = OrchestratorOutputParser(gson)
-            val markdownFormat = agentSkillLoader.loadSkill("orchestrator_markdown_output")
-            ProtocolRegistry.register(MarkdownV1Protocol(parser, markdownFormat ?: ""))
-        }
-
         // 计算当前可用 skill 列表（依赖无障碍服务状态）
         val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
         val skillIds = agentSkillLoader.loadAvailableSkillEntries()
@@ -140,10 +131,13 @@ class OrchestratorAgent @Inject constructor(
             }
             .map { it.skillDir }
 
-        // 仅在 skill 列表变化时重新注册 Planner/ToolCall 协议
+        // 仅在 skill 列表变化时重新注册 Planner 协议
         if (skillIds == lastRegisteredSkillIds) return
 
-        val plannerFormatContent = agentSkillLoader.loadSkill("orchestrator_planner") ?: ""
+        // Planner 专用协议：注入 orchestrator_planner.md 内容指导 LLM 生成执行计划
+        // 注意：orchestrator_planner.md 位于 assets/prompts/orchestrator/，不是 skill 目录，
+        // 必须直接从 assets 读取，不能用 AgentSkillLoader.loadSkill
+        val plannerFormatContent = readPromptAsset("orchestrator_planner.md")
         ProtocolRegistry.register(
             PlannerToolCallProtocol(
                 availableSkillIds = skillIds,
@@ -152,17 +146,18 @@ class OrchestratorAgent @Inject constructor(
             )
         )
 
-        val formatContent = agentSkillLoader.loadSkill("orchestrator_toolcall_format")
-        ProtocolRegistry.register(
-            ToolCallV2Protocol(
-                availableSkillIds = skillIds,
-                gson = gson,
-                toolCallFormatContent = formatContent ?: ""
-            )
-        )
-
         lastRegisteredSkillIds = skillIds
         Log.d(FLOW_TAG, "协议已注册/更新: skillIds=${skillIds.size} 个")
+    }
+
+    /**
+     * 从 assets/prompts/orchestrator/ 读取提示词 md 文件
+     */
+    private fun readPromptAsset(filename: String): String = try {
+        context.assets.open("prompts/orchestrator/$filename").bufferedReader().use { it.readText() }
+    } catch (e: Exception) {
+        Log.w(FLOW_TAG, "加载 prompts/orchestrator/$filename 失败: ${e.message}")
+        ""
     }
 
     suspend fun run(

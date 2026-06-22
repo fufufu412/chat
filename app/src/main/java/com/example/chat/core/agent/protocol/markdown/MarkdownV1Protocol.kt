@@ -18,7 +18,8 @@ import com.example.chat.core.protocol.ToolDefinition
  * 封装现有 OrchestratorOutputParser，将其输出映射为统一的 AgentAction。
  * 这是适配器模式：保持现有解析逻辑不变，仅转换输出格式。
  *
- * @param markdownFormatContent 从 orchestrator_markdown_output.md 加载的完整格式说明内容
+ * 注意：当前架构下编排器走 PlannerToolCallProtocol，markdown 协议仅作为兜底解码器使用，
+ * 不再自动注入 prompt 内容。markdownFormatContent 参数保留以兼容历史调用方。
  */
 class MarkdownV1Protocol(
     private val parser: OrchestratorOutputParser,

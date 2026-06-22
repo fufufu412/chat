@@ -211,7 +211,13 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                FileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress, listener::onFileMessageLongClick)
+                FileMessageViewHolder(
+                    binding,
+                    listener::onFileClick,
+                    listener::onFileLongPress,
+                    listener::onSkillFileLongPress,
+                    listener::onFileMessageLongClick,
+                )
             }
             VIEW_TYPE_FILE_USER -> {
                 val binding = ItemMessageFileUserBinding.inflate(
@@ -219,7 +225,13 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserFileMessageViewHolder(binding, listener::onFileClick, listener::onFileLongPress, listener::onFileMessageLongClick)
+                UserFileMessageViewHolder(
+                    binding,
+                    listener::onFileClick,
+                    listener::onFileLongPress,
+                    listener::onSkillFileLongPress,
+                    listener::onFileMessageLongClick,
+                )
             }
             VIEW_TYPE_REVOKED -> {
                 RevokedMessageViewHolder.create(parent)

@@ -550,7 +550,7 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
+            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long, skillId: String?) {
                 val fileMessage = ChatUiMessage(
                     id = java.util.UUID.randomUUID().toString(),
                     sender = com.example.chat.core.memory.Sender.BOT,
@@ -560,7 +560,8 @@ class ChatViewModel @Inject constructor(
                     filePath = filePath,
                     fileName = fileName,
                     fileType = fileType,
-                    fileSize = fileSize
+                    fileSize = fileSize,
+                    skillId = skillId,
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(fileMessage, sessionId)
@@ -1127,12 +1128,13 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long) {
+            override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long, skillId: String?) {
                 val fileMessage = ChatUiMessage(
                     id = java.util.UUID.randomUUID().toString(),
                     sender = Sender.BOT, type = "FILE", content = fileName,
                     timestamp = System.currentTimeMillis(), filePath = filePath,
-                    fileName = fileName, fileType = fileType, fileSize = fileSize
+                    fileName = fileName, fileType = fileType, fileSize = fileSize,
+                    skillId = skillId,
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(fileMessage, sessionId)

@@ -164,6 +164,13 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
 
+        <!-- Skill Manager Activity (动态技能详情) -->
+        <activity
+            android:name=".ui.chat.skill.SkillManagerActivity"
+            android:exported="false"
+            android:label="@string/skill_manager_files_title"
+            android:parentActivityName=".ui.chat.ChatActivity" />
+
         <!-- Memory Viewer Activity (长期记忆查看与编辑) -->
         <activity
             android:name=".ui.memory.MemoryViewerActivity"

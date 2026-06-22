@@ -18,6 +18,7 @@ class UserFileMessageViewHolder(
     private val binding: ItemMessageFileUserBinding,
     private val onFileClick: ((String, String, String) -> Unit)?,
     private val onFileLongPress: ((String, String, String) -> Unit)?,
+    private val onSkillFileLongPress: ((String, String, String, String) -> Unit)?,
     private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
 
@@ -40,6 +41,7 @@ class UserFileMessageViewHolder(
         val fileType = message.fileType?.lowercase() ?: "txt"
         val fileName = message.fileName ?: "file"
         val filePath = message.filePath ?: ""
+        val skillId = message.skillId
 
         binding.textFileName.text = FileMessageViewHolder.ellipsizeFileName(fileName)
         binding.textFileInfo.text = "${FileMessageViewHolder.formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
@@ -53,7 +55,12 @@ class UserFileMessageViewHolder(
         }
 
         binding.fileCard.setOnLongClickListener {
-            onFileLongPress?.invoke(filePath, fileName, fileType)
+            // ★ 技能文件长按优先调用 onSkillFileLongPress，跳转 SkillManager
+            if (skillId != null && onSkillFileLongPress != null) {
+                onSkillFileLongPress.invoke(skillId, filePath, fileName, fileType)
+            } else {
+                onFileLongPress?.invoke(filePath, fileName, fileType)
+            }
             true
         }
 

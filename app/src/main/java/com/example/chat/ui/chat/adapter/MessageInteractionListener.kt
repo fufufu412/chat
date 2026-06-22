@@ -44,6 +44,17 @@ interface MessageInteractionListener {
     /** 文件长按（分享文件） */
     fun onFileLongPress(filePath: String, fileName: String, fileType: String)
 
+    /**
+     * 技能文件长按（打开 SkillManagerActivity）
+     *
+     * 当文件来自 SkillGeneratorTool 时携带 skillId，FileMessageViewHolder 长按时
+     * 优先调用此回调，而非普通的分享文件。
+     */
+    fun onSkillFileLongPress(skillId: String, filePath: String, fileName: String, fileType: String) {
+        // 默认降级为普通文件长按：保持向后兼容，新实现应 override 跳转 SkillManagerActivity
+        onFileLongPress(filePath, fileName, fileType)
+    }
+
     /** 文件消息长按（显示上下文菜单） */
     fun onFileMessageLongClick(message: ChatUiMessage, bubbleView: View)
 

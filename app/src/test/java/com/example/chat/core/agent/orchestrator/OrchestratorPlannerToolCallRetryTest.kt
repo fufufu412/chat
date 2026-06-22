@@ -67,7 +67,7 @@ class OrchestratorPlannerToolCallRetryTest {
         val retryExecutor = retryExecutorPassthrough()
 
         coEvery {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         } returnsMany listOf(
             noToolCallResult("你好！我是AI助手。"),  // 第一次：纯文本
             fastFinishResult("你好")                  // 第二次：调用 fast_finish
@@ -85,7 +85,7 @@ class OrchestratorPlannerToolCallRetryTest {
         assertTrue("重试后应走 fast_finish 路径", plan.isFastPath)
         assertEquals(1, plan.steps.size)
         coVerify(exactly = 2) {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -100,7 +100,7 @@ class OrchestratorPlannerToolCallRetryTest {
 
         val messagesSlot = slot<List<APIMessage>>()
         coEvery {
-            llmCaller.callWithMessages(capture(messagesSlot), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(capture(messagesSlot), any(), any(), any(), any(), any(), any())
         } returnsMany listOf(
             noToolCallResult("直接回答文本"),  // 第一次
             fastFinishResult("你好")             // 第二次
@@ -117,7 +117,7 @@ class OrchestratorPlannerToolCallRetryTest {
 
         // 第二次调用时的 messages 应包含强制提示
         coVerify(exactly = 2) {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         }
 
         // 验证第二次调用注入了提醒 message
@@ -145,7 +145,7 @@ class OrchestratorPlannerToolCallRetryTest {
         val retryExecutor = retryExecutorPassthrough()
 
         coEvery {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         } returnsMany listOf(
             noToolCallResult("我来帮你查天气"),  // 第一次：纯文本
             submitPlanResult()                      // 第二次：调用 submit_execution_plan
@@ -177,7 +177,7 @@ class OrchestratorPlannerToolCallRetryTest {
         val retryExecutor = retryExecutorPassthrough()
 
         coEvery {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         } returns noToolCallResult("我直接回答你了")
 
         val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage, retryExecutor)
@@ -197,7 +197,7 @@ class OrchestratorPlannerToolCallRetryTest {
             (action as AgentAction.Finish).answer.isNotBlank()
         )
         coVerify(exactly = 3) {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -214,7 +214,7 @@ class OrchestratorPlannerToolCallRetryTest {
 
         val messagesSlot = slot<List<APIMessage>>()
         coEvery {
-            llmCaller.callWithMessages(capture(messagesSlot), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(capture(messagesSlot), any(), any(), any(), any(), any(), any())
         } returnsMany listOf(
             LLMCaller.LLMCallResult(  // 第一次：调用了工具但参数残缺
                 content = "",

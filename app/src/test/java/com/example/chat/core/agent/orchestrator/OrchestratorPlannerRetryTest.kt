@@ -60,7 +60,7 @@ class OrchestratorPlannerRetryTest {
         val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
         val retryExecutor = retryExecutorPassthrough()
         coEvery {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         } returnsMany listOf(stubResult(), validResult())
 
         val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage, retryExecutor)
@@ -77,7 +77,7 @@ class OrchestratorPlannerRetryTest {
         assertTrue(action is AgentAction.Finish)
         assertEquals("你好", (action as AgentAction.Finish).answer)
         coVerify(exactly = 2) {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -88,7 +88,7 @@ class OrchestratorPlannerRetryTest {
         val preferencesStorage = mockk<PreferencesStorage>(relaxed = true)
         val retryExecutor = retryExecutorPassthrough()
         coEvery {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         } returns stubResult()
 
         val planner = OrchestratorPlanner(promptBuilder, llmCaller, preferencesStorage, retryExecutor)
@@ -106,7 +106,7 @@ class OrchestratorPlannerRetryTest {
         assertTrue("降级回复不能为空", (action as AgentAction.Finish).answer.isNotBlank())
         // 实现里 PLAN_MAX_ATTEMPTS = 3，连续失败时会调满 3 次再降级
         coVerify(exactly = 3) {
-            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any())
+            llmCaller.callWithMessages(any(), any(), any(), any(), any(), any(), any())
         }
     }
 

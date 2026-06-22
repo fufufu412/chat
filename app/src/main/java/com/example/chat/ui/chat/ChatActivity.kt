@@ -59,6 +59,7 @@ import com.example.chat.ui.chat.topbar.TopBarController
 import com.example.chat.ui.chat.widget.ContextWindowIndicatorController
 import com.example.chat.ui.chat.manager.FilePreviewManager
 import com.example.chat.ui.chat.emoji.EmojiSticker
+import com.example.chat.ui.chat.skill.SkillManagerActivity
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
@@ -1393,6 +1394,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     override fun onFileLongPress(filePath: String, fileName: String, fileType: String) {
         messageActionHandler.shareFile(filePath, fileName, fileType)
+    }
+
+    override fun onSkillFileLongPress(skillId: String, filePath: String, fileName: String, fileType: String) {
+        // 来自 SkillGeneratorTool 的文件卡片，长按跳转到技能详情页
+        val intent = Intent(this, SkillManagerActivity::class.java).apply {
+            putExtra(SkillManagerActivity.EXTRA_SKILL_ID, skillId)
+        }
+        startActivity(intent)
     }
 
     override fun onFileMessageLongClick(message: ChatUiMessage, bubbleView: View) {
