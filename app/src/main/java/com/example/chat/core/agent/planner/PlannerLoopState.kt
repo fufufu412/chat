@@ -13,9 +13,9 @@ internal class PlannerLoopState(
     val messages: MutableList<APIMessage> = mutableListOf(),
     /** 所有工具调用的结构化记录（替代 ReActStep 作为可观测序列） */
     val toolCallHistory: MutableList<ToolCallRecord> = mutableListOf(),
-    /** 已经在 message history 中注入过 body 的 skill id 集合（lazy 注入去重） */
-    val loadedSkills: MutableSet<String> = mutableSetOf(),
-    /** 已激活 skill 声明的 extra 工具名（lazy inject 后聚合，用于每轮动态追加 tools 参数） */
+    /** FIFO: 当前激活的 skill id（同一时刻只有一个 skill 的完整 body 在上下文中） */
+    var currentSkillId: String? = null,
+    /** 当前激活 skill 声明的 extra 工具名（load_skill 新 skill 时清空重建，实现 FIFO 驱逐） */
     val activeSkillTools: MutableSet<String> = mutableSetOf(),
     /** 累计 LLM token 消耗（prompt + completion 之和，跨多轮累加） */
     var totalTokensUsed: Int = 0,
@@ -30,14 +30,17 @@ internal class PlannerLoopState(
     var warningInjectedAt90Percent: Boolean = false
 ) {
     /**
-     * 判定该 skill 是否需要 lazy 注入 SKILL.md body。
-     *
-     * 调用时会同时把 skillId 标记为已加载，确保同一 skill 后续工具调用不重复注入。
+     * FIFO 加载 skill：如果切换为新 skill，驱逐旧 skill 的工具。
+     * 返回 true 表示需要注入 body（新 skill 或切换 skill）。
      */
-    fun shouldLoadSkillBody(skillId: String): Boolean {
+    fun activateSkill(skillId: String): Boolean {
         if (skillId.isBlank()) return false
-        if (skillId in loadedSkills) return false
-        loadedSkills.add(skillId)
+        if (skillId == currentSkillId) return false // 同一 skill 不重复注入 body
+        // FIFO 驱逐：清空旧 skill 的工具，为新 skill 腾空间
+        if (currentSkillId != null) {
+            activeSkillTools.clear()
+        }
+        currentSkillId = skillId
         return true
     }
 }

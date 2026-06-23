@@ -210,19 +210,20 @@ class PlannerRunner @Inject constructor(
                             }
                             BuiltinToolNames.LOAD_SKILL -> {
                                 // Hermes skill_view 风格：LLM 显式调用 load_skill 激活一个 skill
+                                // FIFO 策略：同一时刻只有一个 skill 的完整信息在上下文中
                                 val skillId = parseLoadSkillId(dispatchResult.argumentsJson)
                                 val skillDef = skillRegistry.findById(skillId, allToolNames)
                                 if (skillDef != null) {
-                                    // 注入 SKILL.md body 到 message history
-                                    skillInjector.buildInjectionMessage(skillDef)
-                                        ?.let { state.messages.add(it) }
-                                    // 把该 skill 的 extra tools 加入后续轮次的 tools 参数
-                                    if (skillDef.tools.isNotEmpty()) {
-                                        state.activeSkillTools.addAll(skillDef.tools)
-                                        tools = buildToolDefinitions(skills, state)
+                                    val isNew = state.activateSkill(skillId)
+                                    // 注入 SKILL.md body（新 skill 或切换 skill 时才注入）
+                                    if (isNew) {
+                                        skillInjector.buildInjectionMessage(skillDef)
+                                            ?.let { state.messages.add(it) }
                                     }
-                                    state.shouldLoadSkillBody(skillId) // 标记已加载
-                                    val msg = "已加载技能「${skillDef.name}」，可用工具：${skillDef.tools.joinToString(", ")}"
+                                    // FIFO 驱逐旧 + 注入新 tools
+                                    state.activeSkillTools.addAll(skillDef.tools)
+                                    tools = buildToolDefinitions(skills, state)
+                                    val msg = if (isNew) "已加载技能「${skillDef.name}」" else "已激活技能「${skillDef.name}」"
                                     appendToolResponse(state, toolCall, msg)
                                     toolExecutionCallback?.onToolResult(BuiltinToolNames.LOAD_SKILL, msg, isError = false, serverId = null, invokeResult = null)
                                 } else {
