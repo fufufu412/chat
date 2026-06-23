@@ -191,7 +191,28 @@ data class Usage(
     @SerializedName("prompt_tokens") val promptTokens: Int = 0,
     @SerializedName("completion_tokens") val completionTokens: Int = 0,
     @SerializedName("total_tokens") val totalTokens: Int = 0,
-    @SerializedName("completion_tokens_details") val completionTokensDetails: CompletionTokensDetails? = null
+    @SerializedName("completion_tokens_details") val completionTokensDetails: CompletionTokensDetails? = null,
+    /**
+     * Prompt 中命中缓存的 token 数（OpenAI 风格嵌套字段）。
+     * Anthropic 通过 `cache_creation_input_tokens` + `cache_read_input_tokens` 区分；
+     * DeepSeek 通过 `prompt_cache_hit_tokens` 平铺；
+     * OpenAI / OpenRouter 通过 `prompt_tokens_details.cached_tokens` 嵌套。
+     * 为统一接口，本字段优先取嵌套结构。
+     */
+    @SerializedName("prompt_tokens_details") val promptTokensDetails: PromptTokensDetails? = null,
+    /** DeepSeek 风格平铺字段 */
+    @SerializedName("prompt_cache_hit_tokens") val promptCacheHitTokens: Int = 0,
+    /** Anthropic 风格：本轮写入缓存的 token */
+    @SerializedName("cache_creation_input_tokens") val cacheCreationInputTokens: Int = 0,
+    /** Anthropic 风格：本轮从缓存读取的 token */
+    @SerializedName("cache_read_input_tokens") val cacheReadInputTokens: Int = 0
+)
+
+/**
+ * OpenAI / OpenRouter 风格的 prompt_tokens_details 嵌套对象。
+ */
+data class PromptTokensDetails(
+    @SerializedName("cached_tokens") val cachedTokens: Int = 0
 )
 
 /**

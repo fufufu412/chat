@@ -100,8 +100,16 @@ class LLMCaller @Inject constructor(
         /** 原始响应体（用于日志记录） */
         val rawResponseBody: String? = null,
         /** 推理模型的思考 token 数（DeepSeek/Qwen 等 API 通过 completion_tokens_details 返回） */
-        val reasoningTokens: Int = 0
-    )
+        val reasoningTokens: Int = 0,
+        /** 本次 prompt 中命中缓存的 token 数（聚合 Anthropic/DeepSeek/OpenAI 三种风格） */
+        val cachedTokens: Int = 0,
+        /** 本次新写入缓存的 token 数（仅 Anthropic 风格） */
+        val cacheCreatedTokens: Int = 0
+    ) {
+        /** 缓存命中率（0.0~1.0），promptTokens 为 0 时返回 0 */
+        val cacheHitRate: Float
+            get() = if (promptTokens > 0) cachedTokens.toFloat() / promptTokens else 0f
+    }
 
     // 缓存 provider 实例，避免重复创建
     @Volatile private var cachedConnector: LLMConnector? = null
@@ -327,6 +335,20 @@ class LLMCaller @Inject constructor(
 
                     val responseBodyJson = gson.toJson(response)
 
+                    // 聚合各提供商风格的 cache 命中字段
+                    val cachedTokens = response.usage.promptTokensDetails?.cachedTokens ?: 0
+                    val cachedFromDeepSeek = response.usage.promptCacheHitTokens
+                    val cachedFromAnthropic = response.usage.cacheReadInputTokens
+                    val effectiveCachedTokens = maxOf(cachedTokens, cachedFromDeepSeek, cachedFromAnthropic)
+                    val cacheCreated = response.usage.cacheCreationInputTokens
+
+                    if (effectiveCachedTokens > 0 || cacheCreated > 0) {
+                        val hitPercent = if (response.usage.promptTokens > 0)
+                            (effectiveCachedTokens * 100 / response.usage.promptTokens) else 0
+                        Log.i(TAG, "LLM cache: prompt=${response.usage.promptTokens} cached=$effectiveCachedTokens " +
+                            "(${hitPercent}%) created=$cacheCreated completion=${response.usage.completionTokens}")
+                    }
+
                     LLMCallResult(
                         content = cleanContent,
                         tokensUsed = response.usage.totalTokens,
@@ -335,7 +357,9 @@ class LLMCaller @Inject constructor(
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
                         finishReason = effectiveFinishReason,
                         rawResponseBody = responseBodyJson,
-                        reasoningTokens = reasoningTokens
+                        reasoningTokens = reasoningTokens,
+                        cachedTokens = effectiveCachedTokens,
+                        cacheCreatedTokens = cacheCreated
                     )
                 }
             } catch (e: ContextLengthExceededException) {
@@ -545,6 +569,13 @@ class LLMCaller @Inject constructor(
 
                     val responseBodyJson = gson.toJson(response)
 
+                    // 聚合各提供商风格的 cache 命中字段（参见 doCallWithMessages 注释）
+                    val cachedTokens = response.usage.promptTokensDetails?.cachedTokens ?: 0
+                    val cachedFromDeepSeek = response.usage.promptCacheHitTokens
+                    val cachedFromAnthropic = response.usage.cacheReadInputTokens
+                    val effectiveCachedTokens = maxOf(cachedTokens, cachedFromDeepSeek, cachedFromAnthropic)
+                    val cacheCreated = response.usage.cacheCreationInputTokens
+
                     LLMCallResult(
                         content = cleanContent,
                         tokensUsed = response.usage.totalTokens,
@@ -553,7 +584,9 @@ class LLMCaller @Inject constructor(
                         toolCalls = choice?.let { it.message.toolCalls ?: it.toolCalls },
                         finishReason = effectiveFinishReason,
                         rawResponseBody = responseBodyJson,
-                        reasoningTokens = reasoningTokens
+                        reasoningTokens = reasoningTokens,
+                        cachedTokens = effectiveCachedTokens,
+                        cacheCreatedTokens = cacheCreated
                     )
                 }
             } catch (e: Exception) {
