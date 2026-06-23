@@ -292,7 +292,7 @@ class RolePersonalizerResponse @Inject constructor(
         val withMemory = if (memoryContent.isBlank()) {
             base
         } else {
-            base + "\n\n## 你的长期记忆（仅供润色参考，不要复述给用户）\n" + memoryContent + "\n"
+            "$base\n\n## 你的长期记忆（仅供润色参考，不要复述给用户）\n$memoryContent\n"
         }
         // ToolResult 路径下，在 system prompt 末尾再追加一段身份重框：
         // recency bias 让"最后说的话"权重最高。即使前面注入有"按真实人聊天"或角色情感的
