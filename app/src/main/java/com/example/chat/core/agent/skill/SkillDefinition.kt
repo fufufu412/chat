@@ -48,7 +48,8 @@ data class SkillDefinition(
                 name = meta.name.ifBlank { entry.skillDir },
                 description = meta.description,
                 body = entry.content,
-                tools = scanToolsFromBody(entry.content, knownToolNames),
+                // tools = metadata.tools（显式声明） + body 扫描结果（隐式引用）
+                tools = (meta.tools + scanToolsFromBody(entry.content, knownToolNames)).toSet(),
                 scripts = entry.scripts,
                 references = entry.references,
                 assets = entry.assets,

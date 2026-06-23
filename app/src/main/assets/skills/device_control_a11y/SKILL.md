@@ -4,6 +4,7 @@ description: 设备操控专家（无障碍模式）：打开应用并且在应�
 metadata:
   domain: local
   priority: 10
+  tools: [getUITree, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, getCurrentPageInfo]
 ---
 # 设备操控 Agent（无障碍模式）
 

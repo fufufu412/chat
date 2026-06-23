@@ -2,6 +2,7 @@ package com.example.chat.core.agent.tool
 
 import android.util.Log
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 
 /**
@@ -124,7 +125,7 @@ class DelegateTasksScheduler {
                                 )
                             }
                         }
-                    }.map { it.await() }
+                    }.awaitAll()
                 }
             }
             results.forEach { allOutcomes[it.id] = it }

@@ -4,6 +4,7 @@ description: 提醒与定时任务：创建一次性/每日/间隔提醒，查�
 metadata:
   domain: local
   priority: 5
+  tools: [createOneTimeReminder, createDailyReminder, createIntervalReminder, getAllReminders, cancelReminder]
 ---
 # 提醒与定时 Agent 工作指南
 

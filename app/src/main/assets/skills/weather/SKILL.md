@@ -4,6 +4,7 @@ description: 查询指定城市或查询用户当前位置的天气信息。已�
 metadata:
   domain: local
   priority: 5
+  tools: [getLocation]
 ---
 
 # 天气查询

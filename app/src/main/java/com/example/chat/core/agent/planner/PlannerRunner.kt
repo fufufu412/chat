@@ -7,6 +7,7 @@ import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.prompt.EphemeralLayerInjector
 import com.example.chat.core.agent.prompt.SystemPromptAssembler
+import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.agent.skill.SkillInjector
 import com.example.chat.core.agent.skill.SkillRegistry
 import com.example.chat.core.agent.skill.SkillScope
@@ -96,12 +97,14 @@ class PlannerRunner @Inject constructor(
         val state = PlannerLoopState()
         val maxIterations = config.terminationPolicy.maxSteps
 
-        // 1. 构建工具白名单（先于 skill 扫描，skill body 中的工具名引用需要 knownToolNames）
-        val tools = buildToolDefinitions()
-        val knownToolNames = tools.map { it.function.name }.toSet()
+        // 1. 获取全量工具名（用于 skill body 扫描）
+        val allToolNames = toolRegistry.getAllToolDefinitions().map { it.function.name }.toSet()
 
-        // 2. 列出可见 skill（传入 knownToolNames 以扫描 body 中的工具引用）
-        val skills = skillRegistry.listActive(skillScope, knownToolNames)
+        // 2. 列出可见 skill（传入 allToolNames 以扫描 body 中的工具引用）
+        val skills = skillRegistry.listActive(skillScope, allToolNames)
+
+        // 3. 分层构建工具白名单（two-tier: always-inject + skill-scoped）
+        var tools = buildToolDefinitions(skills, state)
 
         // 3. 构建 system prompt
         val systemPrompt = if (snapshot != null) {
@@ -214,9 +217,16 @@ class PlannerRunner @Inject constructor(
                         // Hermes 风格 progressive disclosure：
                         val skillId = dispatchResult.skillId
                         if (skillId != null && state.shouldLoadSkillBody(skillId)) {
-                            skillRegistry.findById(skillId)
-                                ?.let(skillInjector::buildInjectionMessage)
-                                ?.let { state.messages.add(it) }
+                            val skillDef = skillRegistry.findById(skillId, allToolNames)
+                            if (skillDef != null) {
+                                // 注入 SKILL.md body 到 message history
+                                skillInjector.buildInjectionMessage(skillDef)
+                                    ?.let { state.messages.add(it) }
+                                // 该 skill 声明的 extra tools 加入下轮 tools 参数
+                                if (skillDef.tools.isNotEmpty()) {
+                                    state.activeSkillTools.addAll(skillDef.tools)
+                                }
+                            }
                         }
 
                         val record = ToolCallRecord(
@@ -263,6 +273,11 @@ class PlannerRunner @Inject constructor(
                 }
 
                 if (finishedAnswer != null) break
+            }
+
+            // 本轮加载了 skill body 后，把对应 extra tools 注入到下一轮的 tools 参数
+            if (state.activeSkillTools.isNotEmpty()) {
+                tools = buildToolDefinitions(skills, state)
             }
 
             if (finishedAnswer != null) {
@@ -391,9 +406,23 @@ class PlannerRunner @Inject constructor(
         }
     }
 
-    private fun buildToolDefinitions(): List<ToolDefinition> {
-        val realTools = toolRegistry.getAllToolDefinitions()
-        return realTools + BuiltinToolDefinitions.all
+    /**
+     * 分层构建工具列表（two-tier injection）。
+     *
+     * Tier 1: always-inject 基础工具（[ToolRegistry.ALWAYS_INJECT_TOOLS]）。
+     * Tier 2: skill-scoped 工具（从已激活 skill 的 [SkillDefinition.tools] 聚合）。
+     * Tier 3: 内建元工具（finish / ask_user / delegate_tasks）。
+     *
+     * 在每轮 LLM 调用前调用，以保证新加载的 skill 的工具能被追加。
+     */
+    private fun buildToolDefinitions(
+        skills: List<SkillDefinition>,
+        state: PlannerLoopState
+    ): List<ToolDefinition> {
+        val base = toolRegistry.getBaseToolDefinitions()
+        val skillNames = (skills.flatMap { it.tools } + state.activeSkillTools).toSet()
+        val skillTools = toolRegistry.getToolDefinitionsByNames(skillNames)
+        return (base + skillTools).distinctBy { it.function.name } + BuiltinToolDefinitions.all
     }
 
     private fun appendToolResponse(state: PlannerLoopState, toolCall: ToolCall, text: String) {

@@ -4,6 +4,7 @@ description: 设备操控专家（视觉模式）：在应用内部执行多步U
 metadata:
   domain: local
   priority: 10
+  tools: [tap, longPress, swipe, inputText, keyEvent, startActivity]
 ---
 # 设备操控 Agent 工作指南（视觉模式）
 

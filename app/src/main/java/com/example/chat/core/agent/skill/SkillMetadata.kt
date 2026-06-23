@@ -27,7 +27,9 @@ data class SkillMetadata(
     val version: String = "",
     val domain: String = "",
     val priority: Int = 0,
-    val requirements: List<String> = emptyList()
+    val requirements: List<String> = emptyList(),
+    /** 该 skill 被 lazy 激活时需要注入的工具名列表（与旧 allowed-tools 不同——这是"加载时追加"，不是"白名单过滤"） */
+    val tools: List<String> = emptyList()
 )
 
 /**

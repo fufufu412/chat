@@ -4,6 +4,7 @@ description: 根据用户描述生成图片，支持人物参考图和风格控�
 metadata:
   domain: local
   priority: 8
+  tools: [enhanceImagePrompt, generateImage]
 ---
 
 # 图片生成 Agent

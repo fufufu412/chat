@@ -274,7 +274,8 @@ class DynamicSkillStore @Inject constructor(
             version = str("version"),
             domain = str("metadata.domain"),
             priority = int("metadata.priority"),
-            requirements = strList("metadata.requirements")
+            requirements = strList("metadata.requirements"),
+            tools = strList("metadata.tools")
         )
     }
 
