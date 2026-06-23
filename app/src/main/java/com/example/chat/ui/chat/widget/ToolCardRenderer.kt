@@ -124,9 +124,9 @@ class ToolCardRenderer private constructor() {
         if (entries.isEmpty()) return null
 
         return if (entries.size == 1) {
-            truncate(entries[0].second, 40)
+            entries[0].second
         } else {
-            truncate(entries.joinToString(", ") { "${it.first}=${it.second}" }, 50)
+            entries.joinToString(", ") { "${it.first}=${it.second}" }
         }
     }
 

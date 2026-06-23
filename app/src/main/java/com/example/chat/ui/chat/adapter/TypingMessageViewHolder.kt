@@ -234,23 +234,17 @@ class TypingMessageViewHolder(
             // 文字区域：标题和副标题左右排列
             val textWrap = LinearLayout(binding.root.context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = Gravity.TOP
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 lp.marginStart = (8 * dp).toInt()
                 layoutParams = lp
             }
 
-            // 标题和副标题统一使用同一样式：11sp 浅灰、不加粗
+            // 标题：允许换行完整显示，权重 1
             val title = TextView(binding.root.context).apply {
                 text = task.promptPreview
                 setTextColor(0xFFB0B0B0.toInt())
                 textSize = 11f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                marqueeRepeatLimit = -1
-                setHorizontallyScrolling(true)
-                isSingleLine = true
-                isSelected = true
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 layoutParams = lp
             }
@@ -271,13 +265,8 @@ class TypingMessageViewHolder(
                     text = subtitleText
                     setTextColor(0xFFB0B0B0.toInt())
                     textSize = 11f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                    marqueeRepeatLimit = -1
-                    setHorizontallyScrolling(true)
-                    isSingleLine = true
-                    isSelected = true
-                    val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    // 副标题允许多行换行，权重 2 给值更多空间，避免参数值被截断
+                    val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f)
                     lp.marginStart = (6 * dp).toInt()
                     layoutParams = lp
                 }
@@ -295,7 +284,7 @@ class TypingMessageViewHolder(
                     for (line in content.paramLines) {
                         val paramRow = LinearLayout(binding.root.context).apply {
                             orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
+                            gravity = Gravity.TOP
                             setPadding(padH, smallPadV, padH, smallPadV)
                         }
 
@@ -305,16 +294,15 @@ class TypingMessageViewHolder(
                         }
                         paramRow.addView(spacer)
 
+                        // label：wrap_content 不参与权重；value 占满剩余宽度并允许换行
                         val paramLabel = TextView(binding.root.context).apply {
                             text = "${line.label}："
                             setTextColor(0xFFB0B0B0.toInt())
                             textSize = 11f
-                            maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                            marqueeRepeatLimit = -1
-                            setHorizontallyScrolling(true)
-                            isSingleLine = true
-                            isSelected = true
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            )
                         }
                         paramRow.addView(paramLabel)
 
@@ -322,12 +310,9 @@ class TypingMessageViewHolder(
                             text = line.value
                             setTextColor(0xFFB0B0B0.toInt())
                             textSize = 11f
-                            maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                            marqueeRepeatLimit = -1
-                            setHorizontallyScrolling(true)
-                            isSingleLine = true
-                            isSelected = true
+                            // 占满剩余宽度，允许多行换行完整显示参数值
+                            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            layoutParams = lp
                         }
                         paramRow.addView(paramValue)
 

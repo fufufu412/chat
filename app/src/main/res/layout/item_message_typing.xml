@@ -26,15 +26,20 @@
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
 
-    <!-- 内嵌任务信息区域 - 纯白背景 + 文字直显 -->
+    <!-- 内嵌任务信息区域 - 纯白背景 + 文字直显
+         约束 start/top/end 三边，宽度受限于聊天可视区，
+         避免参数行内容过长时水平溢出屏幕 -->
     <LinearLayout
         android:id="@+id/islandContainer"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
+        android:layout_marginEnd="12dp"
         android:orientation="vertical"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/thinkingVideo"
-        app:layout_constraintTop_toTopOf="@id/thinkingVideo" />
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/thinkingVideo"
+        app:layout_constraintWidth_default="spread" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
