@@ -148,7 +148,9 @@
       "Bash(./gradlew :app:compileDebugKotlin --offline)",
       "Bash(./gradlew :app:compileDebugKotlin --offline --rerun-tasks)",
       "Bash(git reset *)",
-      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.response.*\" --offline -q)"
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.response.*\" --offline -q)",
+      "Bash(dir \"D:\\\\APP\\\\chat\\\\app\\\\src\\\\main\\\\assets\\\\\")",
+      "Bash(xargs -I {} bash -c 'wc -c \"{}\"')"
     ]
   },
   "enabledMcpjsonServers": [
