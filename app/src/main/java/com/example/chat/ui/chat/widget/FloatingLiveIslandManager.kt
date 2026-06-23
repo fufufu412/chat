@@ -299,10 +299,9 @@ class FloatingLiveIslandManager @Inject constructor(
         if (sessionId.isEmpty()) return
 
         val data = parseArgumentsToJson(arguments)
-        // 仅响应编排层事件（DynamicIslandNotifier 发出的 spawn_agent/spawn_parallel/ask_user，
-        // 其 JSON 必带 session_id）；子 Agent 内部工具调用（如 maps_weather）的原始回调无 session_id，
-        // 过滤掉以免在灵动岛中产生多余的工具卡片。
-        if (!data.has("session_id")) return
+        // Planner-First 架构：所有工具调用均由 PlannerRunner 统一发出，
+        // 不再区分"编排层"与"子 Agent 层"。直接使用传入的 sessionId 参数。
+        // 旧架构的 session_id 字段过滤已移除。
 
         // 新 session 即时清空旧状态，解决状态残留
         taskStateManager.onNewSession(sessionId)

@@ -470,7 +470,8 @@ class AgentChatCoordinator @Inject constructor(
                 input = agentInput,
                 config = config,
                 messageId = botMessageId,
-                snapshot = snapshot
+                snapshot = snapshot,
+                toolExecutionCallback = wrappedCallback  // 灵动岛 + MCP App + 图片生成即时通知
             )
         } ?: run {
             Log.w("AgentChatCoordinator", "planner timeout after ${orchestratorTimeoutMs}ms")

@@ -19,6 +19,7 @@ import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
+import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -86,7 +87,8 @@ class PlannerRunner @Inject constructor(
         config: AgentConfig,
         messageId: String? = null,
         skillScope: SkillScope = SkillScope.ALL,
-        snapshot: ContextSnapshot? = null
+        snapshot: ContextSnapshot? = null,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
         val state = PlannerLoopState()
@@ -163,6 +165,13 @@ class PlannerRunner @Inject constructor(
             var finishedAnswer: String? = null
             for (toolCall in toolCalls) {
                 currentCoroutineContext().ensureActive()
+                val toolName = toolCall.function.name
+                val toolArgsJson = toolCall.function.arguments
+
+                // === 灵动岛 / UI 进度通知：工具开始执行 ===
+                toolExecutionCallback?.onToolStart(toolName, toolArgsJson, serverId = null)
+
+                val dispatchStartMs = System.currentTimeMillis()
                 val dispatchResult = toolDispatcher.dispatch(toolCall, input.sessionId)
                 when (dispatchResult) {
                     is ToolDispatcher.DispatchResult.BuiltinIntercepted -> {
@@ -170,14 +179,16 @@ class PlannerRunner @Inject constructor(
                             BuiltinToolNames.FINISH -> {
                                 finishedAnswer = parseFinishAnswer(dispatchResult.argumentsJson)
                                 appendToolResponse(state, toolCall, "ok")
+                                // === 灵动岛：finish 完成（不显示为工具卡片） ===
                             }
                             BuiltinToolNames.ASK_USER -> {
-                                // 阶段 B.1：暂未接入 HumanAssistManager，先直接终止并把问题作为 finalAnswer
                                 val question = parseAskUserQuestion(dispatchResult.argumentsJson)
                                 finishedAnswer = question
                                 appendToolResponse(state, toolCall, "（已向用户提问，等待回复）")
+                                toolExecutionCallback?.onToolResult(BuiltinToolNames.ASK_USER, question, isError = false, serverId = null, invokeResult = null)
                             }
                             BuiltinToolNames.DELEGATE_TASKS -> {
+                                // onToolStart 已由外层 dispatch 前触发，此处只处理执行 + 结果回调
                                 val summary = executeDelegateTasks(
                                     argsJson = dispatchResult.argumentsJson,
                                     input = input,
@@ -187,6 +198,8 @@ class PlannerRunner @Inject constructor(
                                     state = state
                                 )
                                 appendToolResponse(state, toolCall, summary)
+                                val hasError = summary.contains("失败")
+                                toolExecutionCallback?.onToolResult(BuiltinToolNames.DELEGATE_TASKS, summary, isError = hasError, serverId = null, invokeResult = null)
                             }
                         }
                     }
@@ -194,9 +207,6 @@ class PlannerRunner @Inject constructor(
                         val result = dispatchResult.result
 
                         // Hermes 风格 progressive disclosure：
-                        // 若该工具属于某 skill 且该 skill 首次被调用，把 SKILL.md body 作为 user message 追加
-                        // body 会出现在 [assistant(tool_calls) → tool_response → user(body)] 顺序中
-                        // 下一轮 LLM 调用即可看到完整指南
                         val skillId = dispatchResult.skillId
                         if (skillId != null && state.shouldLoadSkillBody(skillId)) {
                             skillRegistry.findById(skillId)
@@ -213,8 +223,8 @@ class PlannerRunner @Inject constructor(
                             thought = llmResult.content,
                             observation = result.text,
                             success = !result.isError,
-                            durationMs = 0L,
-                            startedAt = System.currentTimeMillis(),
+                            durationMs = System.currentTimeMillis() - dispatchStartMs,
+                            startedAt = dispatchStartMs,
                             partialOutputs = result.structured
                         )
                         state.toolCallHistory.add(record)
@@ -222,6 +232,20 @@ class PlannerRunner @Inject constructor(
                         else state.consecutiveFailureCount++
 
                         appendToolResponse(state, toolCall, result.text)
+
+                        // === 灵动岛 / UI 进度通知：工具执行结果 ===
+                        val serverId = result.serverId
+                        toolExecutionCallback?.onToolResult(
+                            toolName = dispatchResult.toolName,
+                            result = result.text,
+                            isError = result.isError,
+                            serverId = serverId,
+                            invokeResult = result.invokeResult
+                        )
+                        // === 灵动岛 / UI 进度通知：文件创建等 extra 数据 ===
+                        if (!result.extra.isNullOrEmpty()) {
+                            toolExecutionCallback?.onToolExtra(dispatchResult.toolName, result.extra)
+                        }
                     }
                 }
 
