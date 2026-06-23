@@ -16,7 +16,8 @@ import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
  * ```
  * val content = ToolCardRenderer.get().render("searchApp", "{\"keyword\":\"微信\"}")
  * // content.title = "搜索应用包名"
- * // content.paramLines = [ParamLine("应用名称关键词", "微信")]
+ * // content.subtitle = "微信"          // 单参数工具：值直接作为副标题
+ * // content.paramLines = emptyList()   // 默认不展开参数行
  * ```
  */
 class ToolCardRenderer private constructor() {
@@ -80,41 +81,52 @@ class ToolCardRenderer private constructor() {
     }
 
     /**
-     * 默认渲染：从 KSP 注册表读取工具标题/分类/参数描述，
-     * 从 arguments JSON 提取参数值。
+     * 默认渲染：标题为工具友好名，副标题优先显示参数值。
+     *
+     * - 单参数工具：subtitle = 参数值
+     * - 多参数工具：subtitle = name1=value1, name2=value2（紧凑形式）
+     * - 无参数或无法解析参数：subtitle = 分类 · 工具名
+     *
+     * 参数描述（description）不再作为 UI 标签显示，仅用于 LLM function schema。
      */
     private fun renderDefault(toolName: String, arguments: String?): CardContent {
         val baseTitle = ToolDisplayInfo.getTitle(toolName)
-        val baseSubtitle = ToolDisplayInfo.getSubtitle(toolName)
+        val paramDefs = GeneratedToolRegistryBridge.paramDisplayInfo[toolName] ?: emptyList()
+        val argsMap = if (arguments.isNullOrBlank()) emptyMap() else parseArgsLight(arguments)
 
         return CardContent(
             title = baseTitle,
-            subtitle = baseSubtitle,
-            paramLines = buildDefaultParamLines(toolName, arguments),
+            subtitle = buildValueSubtitle(paramDefs, argsMap)
+                ?: ToolDisplayInfo.getSubtitle(toolName),
+            paramLines = emptyList(),
             contextLabel = ""
         )
     }
 
     /**
-     * 从 KSP 注册表 + arguments JSON 构建参数展示行。
+     * 从参数定义和 arguments JSON 构建“值优先”的副标题。
      */
-    private fun buildDefaultParamLines(toolName: String, arguments: String?): List<ParamLine> {
-        if (arguments.isNullOrBlank()) return emptyList()
-        val paramDefs = GeneratedToolRegistryBridge.paramDisplayInfo[toolName] ?: return emptyList()
-        if (paramDefs.isEmpty()) return emptyList()
+    private fun buildValueSubtitle(
+        paramDefs: List<GeneratedToolRegistryBridge.ParamDisplayEntry>,
+        argsMap: Map<String, Any?>
+    ): String? {
+        if (paramDefs.isEmpty()) return null
 
-        val argsMap = parseArgsLight(arguments)
-        return paramDefs.mapNotNull { def ->
+        val entries = paramDefs.mapNotNull { def ->
             val rawValue = argsMap[def.name] ?: return@mapNotNull null
             val value = when (rawValue) {
                 is String -> rawValue
                 else -> rawValue.toString()
             }
             if (value.isBlank()) return@mapNotNull null
-            ParamLine(
-                label = def.description.ifEmpty { def.name },
-                value = truncate(value, 24)
-            )
+            def.name to value
+        }
+        if (entries.isEmpty()) return null
+
+        return if (entries.size == 1) {
+            truncate(entries[0].second, 40)
+        } else {
+            truncate(entries.joinToString(", ") { "${it.first}=${it.second}" }, 50)
         }
     }
 
@@ -141,10 +153,7 @@ class ToolCardRenderer private constructor() {
             CardContent(
                 title = if (prompt != null) "子任务: ${truncate(prompt, 15)}" else "分派子任务",
                 subtitle = if (prompt != null) "$skillLabel · ${truncate(prompt, 20)}" else "任务编排 · 分派子任务",
-                paramLines = buildList {
-                    skillId?.let { add(ParamLine("技能", it)) }
-                    prompt?.let { add(ParamLine("任务", truncate(it, 30))) }
-                },
+                paramLines = emptyList(),
                 contextLabel = if (prompt != null) "▸ $agentName — ${truncate(prompt, 20)}" else "▸ 子智能体 — 执行任务"
             )
         }
@@ -172,10 +181,7 @@ class ToolCardRenderer private constructor() {
             CardContent(
                 title = title,
                 subtitle = subtitle,
-                paramLines = buildList {
-                    count?.let { add(ParamLine("数量", it)) }
-                    if (hasDAG) add(ParamLine("依赖", "有"))
-                },
+                paramLines = emptyList(),
                 contextLabel = contextLabel
             )
         }
