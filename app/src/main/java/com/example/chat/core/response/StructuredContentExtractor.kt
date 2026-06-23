@@ -4,8 +4,8 @@ package com.example.chat.core.response
  * 结构化内容抽取器（方案 A：包装层润色）
  *
  * 用于工具执行结果场景：把 rawAnswer 中的代码块、表格、长列表等结构化内容
- * 抽取出来替换为占位符 `<<BLOCK_N>>` + 内容摘要行，仅把"摘要 + 占位符 + 摘要注释"
- * 的精简文本送给润色器。LLM 返回后再用原始结构化块原样回填，保证：
+ * 抽取出来替换为 PUA 哨兵占位符（详见 PLACEHOLDER_OPEN/CLOSE），仅把"摘要 + 占位符
+ * + 摘要注释"的精简文本送给润色器。LLM 返回后再用原始结构化块原样回填，保证：
  *
  * - 输入 token 大幅下降（避免润色器因输入过长而思考超时）
  * - 结构化内容 0 风险被 LLM 误改写（公式 / 代码 / 数据列表）
@@ -20,6 +20,14 @@ package com.example.chat.core.response
  * - restore() 还会在结构化块前后强制补空行，防止润色器把占位符压进句尾
  *   导致 Markwon 表格/代码块识别失败（视觉上"详细数据气泡为空"）
  *
+ * 哨兵字符选择（PUA）：
+ * - 旧版用 `<<BLOCK_N>>` 这类自然语言字符串，LLM 经常包反引号 / 加粗 /
+ *   加空格 / 改大小写 / 完全丢失；即便 restore() 兜底，MarkdownSanitizer 的
+ *   "删除残留占位符"分支会把表格内容一起删掉——这是历史"占位符 + 表格神秘失踪"
+ *   的根因
+ * - PUA（Private Use Area）字符不在主流 LLM 训练语料里，LLM 几乎不可能
+ *   误打也不可能"人性化包装"。即便乱码，兜底删除即可，损失可控
+ *
  * 摘要行机制：
  * - extract() 在每个占位符下一行添加 `[摘要: ...]`，帮助润色器理解内容
  * - restore() 在替换占位符之前先清理残留摘要行（LLM 可能照抄），再回填原始块
@@ -28,16 +36,35 @@ package com.example.chat.core.response
 object StructuredContentExtractor {
 
     /**
-     * 占位符正则。
+     * 占位符格式：PUA 哨兵字符包裹数字。
      *
-     * 兼容点（实测润色器经常做这种「人性化包装」，必须容忍）：
-     * - 内部数字两侧可能有空格：`<<BLOCK_ 1 >>`
-     * - 大小写：`<<block_1>>`
-     * - 外层包裹会在 [restore] 单独剥离，这里只识别核心 token
+     * 设计依据：旧版用 `<<BLOCK_N>>` 这种自然语言里的字符串占位符，LLM 经常
+     * - 包反引号 / 加粗 / 加引号：`\`<<BLOCK_1>>\`` / `**<<BLOCK_1>>**`
+     * - 加空格：`<<BLOCK 1>>`
+     * - 改大小写：`<<Block_1>>`
+     * - 完全丢失
+     * 即便 [restore] 有兜底，MarkdownSanitizer 的"删除残留占位符"分支会**连
+     * 带把表格内容一起删掉**——这才是用户看到的"占位符 + 表格神秘失踪"的根因。
+     *
+     * PUA（Private Use Area，U+E000..U+F8FF）字符不在主流 LLM 训练语料里，
+     * LLM 几乎不可能输出也不可能"误打"。即便乱码，兜底删除即可，损失可控。
+     *
+     * 格式：`<N>`（3 字符：开始哨兵 + 数字 + 结束哨兵）
+     * 其中 `<N>` 是单个 ASCII 数字字符 1-9（典型工具结果不会超过 9 个块）。
+     */
+    private const val PLACEHOLDER_OPEN = ""
+    private const val PLACEHOLDER_CLOSE = ""
+
+    /**
+     * 占位符正则：匹配 PUA 哨兵包裹的数字（兼容 LLM 偶尔在数字两侧加空格）。
+     *
+     * 兼容点：
+     * - 数字两侧可能有空格：` 1 `
+     * - 数字位可能多余：通常 1-9，过长视为异常跳过
      *
      * 注意：必须与 [makePlaceholder] 输出的核心形式保持兼容。
      */
-    private val PLACEHOLDER_REGEX = Regex("""<<\s*BLOCK_\s*(\d+)\s*>>""", RegexOption.IGNORE_CASE)
+    private val PLACEHOLDER_REGEX = Regex("""\s*(\d{1,2})\s*""")
 
     /**
      * 摘要行正则：匹配 `[摘要: ...]` 独占一行。
@@ -52,12 +79,11 @@ object StructuredContentExtractor {
     private const val SUMMARY_MAX_LENGTH = 80
 
     /**
-     * 容易把占位符"包起来"的字符：反引号、加粗 `**`、单星号 `*`、
+     * 容易把 PUA 哨兵"包起来"的字符：反引号、加粗 `**`、单星号 `*`、
      * 中文「」『』""''、英文 "" ''。
      *
-     * [restore] 把这些前后缀剥掉后再做替换，避免出现：
-     *   `\`<<BLOCK_1>>\``  →  渲染成代码字面量
-     *   `**<<BLOCK_1>>**`  →  整段被加粗包住的占位符泄漏
+     * PUA 字符 LLM 几乎不会包，但保留兜底以防少数模型学会。
+     * [restore] 把这些前后缀剥掉后再做替换，避免渲染异常。
      */
     private val PLACEHOLDER_WRAPPER_REGEX = Regex(
         """(?:\*\*|\*|`|「|」|『|』|"|"|"|'|'|')+"""
@@ -165,8 +191,8 @@ object StructuredContentExtractor {
         val cleaned = SUMMARY_LINE_REGEX.replace(polishedText, "")
 
         // 预处理 2：剥掉占位符四周的包裹符号（反引号 / 加粗 / 中英文引号等）。
-        // 这一步必须在 findAll 之前做，否则 `\`<<BLOCK_1>>\`` 会被 Markwon
-        // 当成"内含占位符 token 的代码字面量"渲染出来。
+        // 这一步必须在 findAll 之前做，否则 `\`1\`` 会被 Markwon
+        // 当成"内含哨兵 token 的代码字面量"渲染出来。
         val stripped = stripPlaceholderWrappers(cleaned)
 
         // 第一步：把占位符替换回原始块，并在前后补空行
@@ -175,7 +201,7 @@ object StructuredContentExtractor {
         val sb = StringBuilder()
         var lastEnd = 0
         PLACEHOLDER_REGEX.findAll(stripped).forEach { match ->
-            // 把匹配到的占位符归一化为 <<BLOCK_N>>（去内部空格、大写化），再查 map
+            // 把匹配到的占位符归一化为标准 PUA 哨兵（去内部空格），再查 map
             val canonical = makePlaceholder(match.groupValues[1].toInt())
             val block = byPlaceholder[canonical]
             // 占位符之前的普通文本
@@ -191,7 +217,7 @@ object StructuredContentExtractor {
                 //
                 // 旧版只在「下一个字符不是 \n」时补 \n\n，否则只补 1 个 \n。
                 // 问题：润色器最常输出
-                //   <<BLOCK_1>>\n后续句子
+                //   1\n后续句子
                 // 这种形态——占位符后第一个字符就是 \n，于是只补 1 个 \n，
                 // 回填后表格末行后只隔单个 \n，CommonMark / GFM TablePlugin
                 // 严格要求表格后必须 blank line，否则整张表格被降级成段落。
@@ -225,23 +251,24 @@ object StructuredContentExtractor {
     }
 
     /**
-     * 剥掉占位符四周一层（或多层）包裹符号。
+     * 剥掉 PUA 哨兵四周一层（或多层）包裹符号。
      *
      * 例如：
-     *   `\`<<BLOCK_1>>\``   → `<<BLOCK_1>>`
-     *   `**<<BLOCK_2>>**`   → `<<BLOCK_2>>`
-     *   `「<<BLOCK_3>>」`   → `<<BLOCK_3>>`
+     *   `\`1\``   → `1`
+     *   `**2**`   → `2`
+     *   `「3」`   → `3`
      *
-     * 实现上用一个简单的"占位符 token + 前后包裹"匹配，
-     * 只在占位符出现的位置做剥离，不会影响普通文本里的反引号 / 加粗。
+     * 实现上用一个简单的"哨兵 token + 前后包裹"匹配，
+     * 只在哨兵出现的位置做剥离，不会影响普通文本里的反引号 / 加粗。
+     *
+     * 早退检查改为"是否包含开始哨字符"，避免对纯文本做无谓正则扫描。
      */
     private fun stripPlaceholderWrappers(text: String): String {
-        if (!text.contains("BLOCK_", ignoreCase = true)) return text
+        if (!text.contains(PLACEHOLDER_OPEN)) return text
         val wrappedRegex = Regex(
-            """(${PLACEHOLDER_WRAPPER_REGEX.pattern})(<<\s*BLOCK_\s*\d+\s*>>)(${PLACEHOLDER_WRAPPER_REGEX.pattern})""",
-            RegexOption.IGNORE_CASE
+            """(${PLACEHOLDER_WRAPPER_REGEX.pattern})($PLACEHOLDER_OPEN\s*\d{1,2}\s*$PLACEHOLDER_CLOSE)(${PLACEHOLDER_WRAPPER_REGEX.pattern})"""
         )
-        // 多轮替换，防止出现嵌套包裹（例如 **`<<BLOCK_1>>`**）
+        // 多轮替换，防止出现嵌套包裹（例如 **`1`**）
         var current = text
         repeat(3) {
             val next = wrappedRegex.replace(current) { m -> m.groupValues[2] }
@@ -256,7 +283,8 @@ object StructuredContentExtractor {
     /**
      * 用占位符替换所有匹配项；按发现顺序追加到 [blocks]。
      *
-     * 替换结果为 `<<BLOCK_N>>\n[摘要: xxx]`，摘要帮助润色器理解占位符内容。
+     * 替换结果为 `<PUA_OPEN>N<PUA_CLOSE>\n[摘要: xxx]`，摘要帮助润色器理解占位符内容。
+     * 哨兵字符不可见，prompt 里展示给 LLM 时需用 ASCII 等价物（见 ToolResultStrategy）。
      */
     private fun replaceMatches(
         text: String,
@@ -336,5 +364,14 @@ object StructuredContentExtractor {
         }
     }
 
-    private fun makePlaceholder(index: Int): String = "<<BLOCK_$index>>"
+    /**
+     * 生成 PUA 哨兵占位符：`<OPEN>N<CLOSE>`，N 为 1-9 的数字。
+     *
+     * 用单字符哨兵而非 `<<BLOCK_N>>` 长字符串：
+     * - 哨兵字符 LLM 几乎无法误打（不在训练语料中）
+     * - 即便 LLM 误输出（包反引号/加粗），MarkdownSanitizer 兜底删除损失可控
+     * - 即便 restore() 完全失败，至少不再泄漏可读字符串 `<<BLOCK_1>>`
+     */
+    private fun makePlaceholder(index: Int): String =
+        "$PLACEHOLDER_OPEN$index$PLACEHOLDER_CLOSE"
 }

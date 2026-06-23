@@ -9,7 +9,7 @@ package com.example.chat.core.response
  * 职责：
  * a) 删除结构化块前后的 `---` 分隔线（Markwon 隐藏分隔线但它的存在会破坏段落结构）
  * b) 确保结构化块（表格/代码块/公式）前后各有且仅有 1 个空行
- * c) 删除残留的占位符字面量（`<<BLOCK_N>>` 泄漏兜底）
+ * c) 删除残留的 PUA 哨兵占位符（兜底；详见 StructuredContentExtractor 的哨兵设计）
  * d) 删除残留的摘要行（`[摘要: ...]` 泄漏兜底）
  * e) 合并相邻的多余空行段
  */
@@ -18,8 +18,13 @@ object MarkdownSanitizer {
     /** 水平分隔线：3 个及以上短横线（也兼容 *** 和 ___） */
     private val THEMATIC_BREAK = Regex("""(?m)^[ ]{0,3}[-*_][ ]{0,2}[-*_][ ]{0,2}[-*_][ \t]*$""")
 
-    /** 残留占位符：<<BLOCK_N>> 及各种大小写/空格变体 */
-    private val LEAKED_PLACEHOLDER = Regex("""<<\s*BLOCK_\s*\d+\s*>>""", RegexOption.IGNORE_CASE)
+    /**
+     * 残留 PUA 哨兵清理正则：匹配哨兵包裹的数字（含 LLM 偶尔在数字两侧加空格的变体）。
+     *
+     * 必须与 StructuredContentExtractor.PLACEHOLDER_REGEX 保持兼容——这里独立维护
+     * 一份是为了避免包间循环依赖。
+     */
+    private val LEAKED_PLACEHOLDER = Regex("""\s*\d{1,2}\s*""")
 
     /** 3 个及以上连续换行 → 折叠为 2 个（1 个空行） */
     private val EXCESS_NEWLINES = Regex("""\n{3,}""")
@@ -69,10 +74,11 @@ object MarkdownSanitizer {
     }
 
     /**
-     * 删除残留的占位符字面量。
+     * 删除残留的 PUA 哨兵占位符。
      *
      * restore() 正常工作时不应有残留，但作为防御性兜底：
-     * 如果 LLM 丢失占位符 + restore() 追加失败，<<BLOCK_N>> 可能泄漏给用户。
+     * 如果 LLM 丢失占位符 + restore() 追加失败，PUA 哨兵可能泄漏。
+     * 注意：哨兵是不可见字符，用户看不见，但保留在文本里会污染 Markdown 结构。
      */
     private fun removeLeakedPlaceholders(text: String): String {
         return LEAKED_PLACEHOLDER.replace(text, "")
