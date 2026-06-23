@@ -13,8 +13,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.R
-import com.example.chat.core.agent.skill.AgentSkillLoader
-import com.example.chat.core.protocol.MCPManager
 import com.example.chat.databinding.ActivityTokenUsageBinding
 import com.example.chat.infra.storage.DailyTokenUsage
 import com.example.chat.infra.storage.HourlyTokenUsage
@@ -37,12 +35,6 @@ class TokenUsageActivity : AppCompatActivity() {
 
     @Inject
     lateinit var tokenUsageDao: TokenUsageDao
-
-    @Inject
-    lateinit var mcpManager: MCPManager
-
-    @Inject
-    lateinit var agentSkillLoader: AgentSkillLoader
 
     private val numberFormat = NumberFormat.getNumberInstance(Locale.getDefault())
 
@@ -155,57 +147,41 @@ class TokenUsageActivity : AppCompatActivity() {
     }
 
     private fun observeData() {
-        // 取消旧的观察协程，避免多个 Flow 同时向 UI 发射数据
         observeJob?.cancel()
-
         val (startTime, endTime) = getTimeRange()
 
         observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (currentTimeRange == TimeRange.TODAY) {
-                    // 今日视图：使用按小时聚合，所有查询均带时间范围
                     combine(
                         tokenUsageDao.observeTokensInRange(startTime, endTime),
                         tokenUsageDao.observeCallCountInRange(startTime, endTime),
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        tokenUsageDao.observeOrchestratorUsageByStageInRange(startTime, endTime),
-                        tokenUsageDao.observeSubAgentUsageBySkillInRange(startTime, endTime),
                         tokenUsageDao.observeHourlyUsageInRange(startTime, endTime)
-                    ) { values ->
+                    ) { totalTokens, totalCalls, categories, hourlyUsage ->
                         TokenUsageState(
-                            totalTokens = values[0] as Long,
-                            totalCalls = values[1] as Int,
-                            categories = values[2] as List<TokenCategorySummary>,
-                            orchestratorDetails = values[3] as List<TokenCategorySummary>,
-                            subAgentDetails = values[4] as List<TokenCategorySummary>,
+                            totalTokens = totalTokens,
+                            totalCalls = totalCalls,
+                            categories = categories,
                             dailyUsage = emptyList(),
-                            hourlyUsage = values[5] as List<HourlyTokenUsage>
+                            hourlyUsage = hourlyUsage
                         )
-                    }.collect { state ->
-                        updateUI(state)
-                    }
+                    }.collect { state -> updateUI(state) }
                 } else {
-                    // 其他时间范围：使用按天聚合，所有查询均带时间范围
                     combine(
                         tokenUsageDao.observeTokensInRange(startTime, endTime),
                         tokenUsageDao.observeCallCountInRange(startTime, endTime),
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        tokenUsageDao.observeOrchestratorUsageByStageInRange(startTime, endTime),
-                        tokenUsageDao.observeSubAgentUsageBySkillInRange(startTime, endTime),
                         getDailyUsageFlow(startTime, endTime)
-                    ) { values ->
+                    ) { totalTokens, totalCalls, categories, dailyUsage ->
                         TokenUsageState(
-                            totalTokens = values[0] as Long,
-                            totalCalls = values[1] as Int,
-                            categories = values[2] as List<TokenCategorySummary>,
-                            orchestratorDetails = values[3] as List<TokenCategorySummary>,
-                            subAgentDetails = values[4] as List<TokenCategorySummary>,
-                            dailyUsage = values[5] as List<DailyTokenUsage>,
+                            totalTokens = totalTokens,
+                            totalCalls = totalCalls,
+                            categories = categories,
+                            dailyUsage = dailyUsage,
                             hourlyUsage = emptyList()
                         )
-                    }.collect { state ->
-                        updateUI(state)
-                    }
+                    }.collect { state -> updateUI(state) }
                 }
             }
         }
@@ -228,8 +204,6 @@ class TokenUsageActivity : AppCompatActivity() {
         val totalTokens: Long,
         val totalCalls: Int,
         val categories: List<TokenCategorySummary>,
-        val orchestratorDetails: List<TokenCategorySummary>,
-        val subAgentDetails: List<TokenCategorySummary>,
         val dailyUsage: List<DailyTokenUsage>,
         val hourlyUsage: List<HourlyTokenUsage>
     )
@@ -239,18 +213,18 @@ class TokenUsageActivity : AppCompatActivity() {
         binding.textTotalTokens.text = numberFormat.format(state.totalTokens)
         binding.textTotalCalls.text = "${numberFormat.format(state.totalCalls)}次"
 
-        // 计算平均值
         val avgTokens = if (state.totalCalls > 0) state.totalTokens / state.totalCalls else 0L
         binding.textAverageTokens.text = "平均每次调用: ${numberFormat.format(avgTokens)} tokens"
 
         if (state.totalTokens == 0L) {
             binding.textEmptyState.visibility = View.VISIBLE
             binding.layoutCategories.visibility = View.GONE
-            binding.layoutOrchestratorSection.visibility = View.GONE
-            binding.layoutSubAgentSection.visibility = View.GONE
             binding.layoutChartCard.visibility = View.GONE
             binding.btnClearTokenUsage.visibility = View.GONE
             binding.textCategoryTitle.visibility = View.GONE
+            // Planner-First 架构：无 orchestrator/subAgent 双层之分，隐藏旧区块
+            binding.layoutOrchestratorSection.visibility = View.GONE
+            binding.layoutSubAgentSection.visibility = View.GONE
             return
         }
 
@@ -258,6 +232,9 @@ class TokenUsageActivity : AppCompatActivity() {
         binding.layoutCategories.visibility = View.VISIBLE
         binding.btnClearTokenUsage.visibility = View.VISIBLE
         binding.textCategoryTitle.visibility = View.VISIBLE
+        // Planner-First 架构：单循环，无需展示 orchestrator / subAgent 拆分
+        binding.layoutOrchestratorSection.visibility = View.GONE
+        binding.layoutSubAgentSection.visibility = View.GONE
 
         // 更新折线图
         val isHourly = currentTimeRange == TimeRange.TODAY
@@ -277,20 +254,6 @@ class TokenUsageActivity : AppCompatActivity() {
         }
 
         renderCategories(state.categories)
-
-        if (state.orchestratorDetails.isNotEmpty()) {
-            binding.layoutOrchestratorSection.visibility = View.VISIBLE
-            renderOrchestratorDetails(state.orchestratorDetails)
-        } else {
-            binding.layoutOrchestratorSection.visibility = View.GONE
-        }
-
-        if (state.subAgentDetails.isNotEmpty()) {
-            binding.layoutSubAgentSection.visibility = View.VISIBLE
-            renderSubAgentDetails(state.subAgentDetails)
-        } else {
-            binding.layoutSubAgentSection.visibility = View.GONE
-        }
     }
 
     private fun getTimeRangeTitle(): String {
@@ -306,85 +269,23 @@ class TokenUsageActivity : AppCompatActivity() {
         val container = binding.layoutCategories
         container.removeAllViews()
 
-        // 百分比基于分类自身总和计算，确保总和为100%，避免独立查询不一致导致离谱百分比
         val categoryTotal = categories.sumOf { it.total }
 
+        // Planner-First 架构：callerTag 即类别，按新架构标签映射显示名
         val categoryNames = mapOf(
-            "orchestrator" to "编排器（总计）",
-            "subagent" to "子Agent",
+            "planner" to "Planner 引擎（单循环）",
+            "memory_agent" to "记忆抽取",
+            "image_prompt_enhancer" to "图片提示词增强",
+            "emotion_analyzer" to "用户情绪分析",
+            "bot_emotion_analyzer" to "Bot 情绪分析",
             "summarizer" to "摘要器",
-            "compressor" to "压缩器",
-            "memory_agent" to "记忆抽取 Agent"
+            "compressor" to "上下文压缩"
         )
 
         categories.forEach { summary ->
             val displayName = categoryNames[summary.category] ?: summary.category
             val percentage = if (categoryTotal > 0) (summary.total * 100 / categoryTotal).toInt() else 0
             addCategoryRow(container, displayName, summary.total, summary.prompt, summary.completion, summary.callCount, percentage)
-        }
-    }
-
-    private fun renderSubAgentDetails(details: List<TokenCategorySummary>) {
-        val container = binding.layoutSubAgentDetails
-        container.removeAllViews()
-
-        // 百分比基于明细自身总和计算，避免跨查询不一致
-        val detailsTotal = details.sumOf { it.total }
-
-        details.forEach { detail ->
-            val displayName = resolveSkillDisplayName(detail.category)
-            val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, displayName, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
-        }
-    }
-
-    /**
-     * 将 skillId 映射为友好显示名称
-     *
-     * 优先级：
-     * 1. MCP skill (mcp_xxx) → 通过 MCPManager 获取服务器名称
-     * 2. 其他 skill → 通过 AgentSkillLoader 获取元数据名称
-     * 3. fallback → 格式化原始 ID
-     */
-    private fun resolveSkillDisplayName(skillId: String): String {
-        // MCP skill: "mcp_<serverId>" → 查询服务器名称
-        if (skillId.startsWith("mcp_")) {
-            val serverId = skillId.removePrefix("mcp_")
-            val serverName = mcpManager.getServerNameById(serverId)
-            if (!serverName.isNullOrEmpty()) return serverName
-        }
-
-        // 通过 skillLoader 查找元数据名称
-        val entry = agentSkillLoader.loadSkillEntry(skillId)
-        if (entry != null) {
-            val name = entry.metadata.name
-            if (name.isNotEmpty()) return name
-        }
-
-        // fallback: 格式化原始 ID
-        return skillId
-            .replace("_", " ")
-            .replace("([a-z])([A-Z])".toRegex(), "$1 $2")
-            .trim()
-    }
-
-    private fun renderOrchestratorDetails(details: List<TokenCategorySummary>) {
-        val container = binding.layoutOrchestratorDetails
-        container.removeAllViews()
-
-        // 百分比基于明细自身总和计算，避免跨查询不一致
-        val detailsTotal = details.sumOf { it.total }
-
-        val stageNames = mapOf(
-            "planner" to "规划器 Planner",
-            "executor" to "执行器 Executor",
-            "reviewer" to "审查器 Reviewer",
-            "legacy" to "历史未拆分"
-        )
-
-        details.forEach { detail ->
-            val percentage = if (detailsTotal > 0) (detail.total * 100 / detailsTotal).toInt() else 0
-            addCategoryRow(container, stageNames[detail.category] ?: detail.category, detail.total, detail.prompt, detail.completion, detail.callCount, percentage)
         }
     }
 
