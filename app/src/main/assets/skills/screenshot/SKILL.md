@@ -1,6 +1,6 @@
 ---
 name: 屏幕截图
-description: 当用户明确要求"截屏/截图/给我看屏幕"，或你需要查看当前屏幕内容以决定下一步动作时使用。返回截图的本地文件路径，可配合 image_understanding 进行视觉分析
+description: 需要获取当前屏幕画面（如 JPEG 文件路径）时使用。两类典型情境：1) 用户显式要求截屏；2) 多步任务中需要确认 UI 当前状态以决定下一步动作（操作后的验证、定位元素位置、检测弹窗等）。截图后若要理解图像内容，再加载 image_understanding
 metadata:
   domain: local
   priority: 7

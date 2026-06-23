@@ -1,6 +1,6 @@
 ---
 name: 命令执行
-description: 当用户明确要求"执行 shell 命令"、"跑一下 XX 命令"、"用 termux 跑 XX"、"用 adb 跑 XX"，或需要执行一次性临时脚本（非已存在的 skill 脚本）时使用。常见场景："帮我跑 ls /sdcard"、"用 curl 测一下网络"、"看看 python 版本"、"用 am 启动一个 activity"。已封装为 skill 的能力（如 weather/fetch）请直接加载对应 skill，**不要**用本 skill 重复实现
+description: 需要执行任意 shell 命令时使用（Termux 用户态 或 Shizuku/ADB 系统级）。覆盖三类情境：1) 用户直接要求跑命令；2) 任务过程中需要 am/pm/input/dumpsys 等 Android shell 工具；3) 调试时需要查环境变量、文件存在性、网络连通性。已封装为 skill 的能力（天气/网页抓取/音乐搜索等）应直接加载对应 skill 用 executeScript，不要用本 skill 重复实现
 metadata:
   domain: local
   priority: 2

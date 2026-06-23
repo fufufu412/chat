@@ -1,6 +1,6 @@
 ---
 name: 设备操控
-description: 当用户需要在某个具体应用内执行多步 UI 交互（点击按钮、填表、搜索、导航、滑动浏览）时使用（无障碍模式）。常见场景："帮我在微信发条消息"、"在淘宝搜索 XX 并加购物车"、"打开支付宝扫一扫"。仅"打开应用"不在此 skill 范围
+description: 需要在某个具体应用的界面内执行 UI 交互（点击按钮、填写输入框、搜索、导航、滚动浏览、长按、滑动手势）时使用（无障碍模式，依赖 getUITree 精确取坐标）。覆盖从"打开应用"到"完成应用内多步操作"的完整链路：含 searchApp/launchApp、屏幕感知（getUITree / captureScreen+analyzeImage 兜底）、交互动作。仅"启动应用"用 app_manage 即可
 metadata:
   domain: local
   priority: 10

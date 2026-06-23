@@ -1,6 +1,6 @@
 ---
 name: 设备操控
-description: 当用户需要在某个具体应用内执行多步 UI 交互（点击按钮、填表、搜索、导航、滑动浏览）时使用（视觉模式，依赖截图+视觉分析）。常见场景："帮我在微信发条消息"、"在淘宝搜索 XX 并加购物车"。仅"打开应用"请用 app_manage
+description: 需要在某个具体应用的界面内执行 UI 交互（点击按钮、填写输入框、搜索、导航、滚动浏览、长按、滑动手势）时使用（视觉模式，依赖截图 + 视觉分析取坐标）。覆盖从"打开应用"到"完成应用内多步操作"的完整链路：含 searchApp/launchApp、感知（captureScreen + analyzeImage）、交互动作（tap/swipe/inputText/keyEvent 等）。仅"启动应用"用 app_manage 即可
 metadata:
   domain: local
   priority: 10

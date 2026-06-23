@@ -1,6 +1,6 @@
 ---
 name: 系统信息
-description: 当用户询问设备硬件/系统状态（型号、Android 版本、内存、电量、网络、Wi-Fi 名称、是否充电、是否 root），或需要读取某个 Android system property 时使用。常见场景："我手机什么型号"、"现在电量多少"、"连的什么 Wi-Fi"
+description: 需要读取设备硬件/系统状态时使用：型号、品牌、Android 版本、SDK、内核、语言、网络类型、Wi-Fi SSID、电量、是否充电、是否 root；或读取任意 Android system property（getprop）。既覆盖用户直接询问（"我手机什么型号"），也覆盖任务过程中需要根据环境信息分支决策的情形
 metadata:
   domain: local
   priority: 3

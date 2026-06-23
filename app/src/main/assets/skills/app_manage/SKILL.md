@@ -1,6 +1,6 @@
 ---
 name: 应用管理
-description: 当用户想"打开/启动某个应用"，或需要查询某个应用的包名时使用。常见场景："打开微信"、"启动支付宝"、"QQ音乐的包名是什么"。仅负责定位与启动，应用内的点击/输入请用设备操控
+description: 需要启动某个 Android 应用，或需要通过应用中文名/关键词查询其包名时使用。覆盖任务首步"打开 X"，也覆盖多步任务中途需要重新拉起目标应用的情况。仅负责定位与启动；进入应用后的点击/输入请改用 device_control_a11y 或 device_control_vision
 metadata:
   domain: local
   priority: 6
