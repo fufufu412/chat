@@ -427,8 +427,8 @@ class PlannerRunner @Inject constructor(
         state: PlannerLoopState
     ): List<ToolDefinition> {
         val base = toolRegistry.getBaseToolDefinitions()
-        val skillNames = (skills.flatMap { it.tools } + state.activeSkillTools).toSet()
-        val skillTools = toolRegistry.getToolDefinitionsByNames(skillNames)
+        // 仅通过 load_skill 显式激活的 skill 才注入其 tools
+        val skillTools = toolRegistry.getToolDefinitionsByNames(state.activeSkillTools)
         return (base + skillTools).distinctBy { it.function.name } + BuiltinToolDefinitions.all
     }
 
