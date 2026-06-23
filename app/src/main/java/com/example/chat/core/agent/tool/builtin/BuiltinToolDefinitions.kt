@@ -65,6 +65,21 @@ object BuiltinToolDefinitions {
         )
     }
 
+    val loadSkill: ToolDefinition = ToolSchema.tool(
+        name = BuiltinToolNames.LOAD_SKILL,
+        description = "加载指定技能（skill）的完整操作指南和专属工具。" +
+            "当你需要对某个场景执行任务（天气查询、设备操控、图片生成、设置提醒等）" +
+            "但不清楚具体有哪些可用工具和调用规范时，先调用此工具加载该技能的指南。" +
+            "skill_id 来自 <available_skills> 列表中的 id 字段。" +
+            "加载后你将在下一轮对话中看到该技能的完整说明和专属工具列表。"
+    ) {
+        string(
+            name = "skill_id",
+            description = "要加载的技能 ID，来自系统提示中的 <available_skills> 列表",
+            required = true
+        )
+    }
+
     /** 所有内建工具的 ToolDefinition 列表（顺序与 LLM 看到的一致） */
-    val all: List<ToolDefinition> = listOf(finish, askUser, delegateTasks)
+    val all: List<ToolDefinition> = listOf(finish, askUser, delegateTasks, loadSkill)
 }

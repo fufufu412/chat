@@ -196,7 +196,6 @@ class PlannerRunner @Inject constructor(
                                 toolExecutionCallback?.onToolResult(BuiltinToolNames.ASK_USER, question, isError = false, serverId = null, invokeResult = null)
                             }
                             BuiltinToolNames.DELEGATE_TASKS -> {
-                                // onToolStart 已由外层 dispatch 前触发，此处只处理执行 + 结果回调
                                 val summary = executeDelegateTasks(
                                     argsJson = dispatchResult.argumentsJson,
                                     input = input,
@@ -209,32 +208,40 @@ class PlannerRunner @Inject constructor(
                                 val hasError = summary.contains("失败")
                                 toolExecutionCallback?.onToolResult(BuiltinToolNames.DELEGATE_TASKS, summary, isError = hasError, serverId = null, invokeResult = null)
                             }
+                            BuiltinToolNames.LOAD_SKILL -> {
+                                // Hermes skill_view 风格：LLM 显式调用 load_skill 激活一个 skill
+                                val skillId = parseLoadSkillId(dispatchResult.argumentsJson)
+                                val skillDef = skillRegistry.findById(skillId, allToolNames)
+                                if (skillDef != null) {
+                                    // 注入 SKILL.md body 到 message history
+                                    skillInjector.buildInjectionMessage(skillDef)
+                                        ?.let { state.messages.add(it) }
+                                    // 把该 skill 的 extra tools 加入后续轮次的 tools 参数
+                                    if (skillDef.tools.isNotEmpty()) {
+                                        state.activeSkillTools.addAll(skillDef.tools)
+                                        tools = buildToolDefinitions(skills, state)
+                                    }
+                                    state.shouldLoadSkillBody(skillId) // 标记已加载
+                                    val msg = "已加载技能「${skillDef.name}」，可用工具：${skillDef.tools.joinToString(", ")}"
+                                    appendToolResponse(state, toolCall, msg)
+                                    toolExecutionCallback?.onToolResult(BuiltinToolNames.LOAD_SKILL, msg, isError = false, serverId = null, invokeResult = null)
+                                } else {
+                                    val err = "技能「$skillId」不存在或已被禁用"
+                                    appendToolResponse(state, toolCall, err)
+                                    toolExecutionCallback?.onToolResult(BuiltinToolNames.LOAD_SKILL, err, isError = true, serverId = null, invokeResult = null)
+                                }
+                            }
                         }
                     }
                     is ToolDispatcher.DispatchResult.ToolResult -> {
                         val result = dispatchResult.result
-
-                        // Hermes 风格 progressive disclosure：
-                        val skillId = dispatchResult.skillId
-                        if (skillId != null && state.shouldLoadSkillBody(skillId)) {
-                            val skillDef = skillRegistry.findById(skillId, allToolNames)
-                            if (skillDef != null) {
-                                // 注入 SKILL.md body 到 message history
-                                skillInjector.buildInjectionMessage(skillDef)
-                                    ?.let { state.messages.add(it) }
-                                // 该 skill 声明的 extra tools 加入下轮 tools 参数
-                                if (skillDef.tools.isNotEmpty()) {
-                                    state.activeSkillTools.addAll(skillDef.tools)
-                                }
-                            }
-                        }
 
                         val record = ToolCallRecord(
                             sequence = state.toolCallHistory.size + 1,
                             toolCallId = toolCall.id,
                             toolName = dispatchResult.toolName,
                             toolArgs = parseArgsForRecord(toolCall.function.arguments),
-                            skillId = skillId,
+                            skillId = null,
                             thought = llmResult.content,
                             observation = result.text,
                             success = !result.isError,
@@ -447,6 +454,15 @@ class PlannerRunner @Inject constructor(
         return try {
             val obj = gson.fromJson(argsJson, JsonObject::class.java)
             obj.get("question")?.asString?.trim().orEmpty()
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    private fun parseLoadSkillId(argsJson: String): String {
+        return try {
+            val obj = gson.fromJson(argsJson, JsonObject::class.java)
+            obj.get("skill_id")?.asString?.trim().orEmpty()
         } catch (e: Exception) {
             ""
         }

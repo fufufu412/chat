@@ -16,6 +16,7 @@ object BuiltinToolNames {
     const val FINISH = "finish"
     const val ASK_USER = "ask_user"
     const val DELEGATE_TASKS = "delegate_tasks"
+    const val LOAD_SKILL = "load_skill"
 
-    val ALL: Set<String> = setOf(FINISH, ASK_USER, DELEGATE_TASKS)
+    val ALL: Set<String> = setOf(FINISH, ASK_USER, DELEGATE_TASKS, LOAD_SKILL)
 }

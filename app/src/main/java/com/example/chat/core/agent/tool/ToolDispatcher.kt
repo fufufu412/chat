@@ -1,32 +1,23 @@
 package com.example.chat.core.agent.tool
 
 import android.util.Log
-import com.example.chat.core.agent.skill.SkillRegistry
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
 import com.example.chat.core.protocol.ToolCall
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 工具调用统一分发器（Planner-First 架构）
- *
- * 替代旧 [com.example.chat.core.agent.gateway.AgentGateway] + [com.example.chat.core.agent.gateway.ActionRouter]
- * 的 Handler 路由机制，简化为单一 `dispatch(toolCall)` 入口。
+ * 工具调用统一分发器（Planner-First 架构）。
  *
  * 路由策略：
- * 1. 内建元工具（finish / ask_user / delegate_tasks）→ 由 PlannerRunner 内部直接处理，
- *    ToolDispatcher 返回 [DispatchResult.BuiltinIntercepted]
- * 2. 裸工具（local + MCP）→ 转发到 [ToolExecutor.execute]，返回 [DispatchResult.ToolResult]
+ * 1. 内建元工具（finish / ask_user / delegate_tasks / load_skill）→ BuiltinIntercepted
+ * 2. 裸工具（local + MCP）→ 转发到 [ToolExecutor.execute]
  *
- * 设计要点（参考 Hermes）：
- * - 单循环统一分发，不分 planner/executor 两层
- * - SKILL.md body 的 lazy 注入由 `PlannerRunner` 在收到 [DispatchResult.ToolResult] 后处理，
- *   ToolDispatcher 只负责"该工具属于哪个 skill"的信息透传（通过 [DispatchResult.ToolResult.skillId]）
+ * skill body 由 [load_skill] 内建工具显式加载，不再走隐式 per-tool 注入。
  */
 @Singleton
 class ToolDispatcher @Inject constructor(
-    private val toolExecutor: ToolExecutor,
-    private val skillRegistry: SkillRegistry
+    private val toolExecutor: ToolExecutor
 ) {
     companion object {
         private const val TAG = "ToolDispatcher"
@@ -66,12 +57,10 @@ class ToolDispatcher @Inject constructor(
         }
 
         // 裸工具：通过 ToolExecutor 执行（复用所有现有能力：超时/熔断/风险评估/emoji 过滤）
+        // 注：skill body 现由 load_skill 内建工具显式加载，不再需要隐式 per-tool 注入
         val args = parseArgs(toolCall.function.arguments)
         val result = toolExecutor.execute(name, args, sessionId)
-
-        // 反查该工具属于哪个 skill（供 SKILL.md body lazy 注入）
-        val skillId = skillRegistry.mapToolsToSkills(listOf(name))[name]
-        return DispatchResult.ToolResult(toolName = name, result = result, skillId = skillId)
+        return DispatchResult.ToolResult(toolName = name, result = result, skillId = null)
     }
 
     /**
