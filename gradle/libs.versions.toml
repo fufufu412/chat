@@ -33,6 +33,7 @@ desugarJdkLibs = "2.0.4"
 webkit = "1.10.0"
 minio = "8.5.12"
 kaml = "0.56.0"
+remoteCreationCore = "1.0.0-alpha13"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -157,6 +158,7 @@ minio = { group = "io.minio", name = "minio", version.ref = "minio" }
 
 # YAML 解析 (kotlinx.serialization 的 YAML 前端)
 kaml = { group = "com.charleskorn.kaml", name = "kaml", version.ref = "kaml" }
+androidx-compose-remote-creation-core = { group = "androidx.compose.remote", name = "remote-creation-core", version.ref = "remoteCreationCore" }
 
 [bundles]
 ktor = ["ktor-client-core", "ktor-client-android", "ktor-client-okhttp", "ktor-client-content-negotiation", "ktor-serialization-kotlinx-json", "ktor-client-logging", "ktor-client-websockets"]

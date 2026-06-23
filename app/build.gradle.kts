@@ -73,6 +73,7 @@ dependencies {
     // Annotations module (for @Tool, @ToolMethod, @ToolParam)
     implementation(project(":annotations"))
     implementation(libs.play.services.location)
+    implementation(libs.androidx.compose.remote.creation.core)
     ksp(project(":ksp-processor"))
 
     // Android Core
