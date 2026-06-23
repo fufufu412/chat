@@ -5,8 +5,10 @@ import com.example.chat.core.agent.context.ToolCallRecord
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.skill.SkillInjector
 import com.example.chat.core.agent.skill.SkillRegistry
 import com.example.chat.core.agent.skill.SkillScope
+import com.example.chat.core.agent.tool.DelegateTasksScheduler
 import com.example.chat.core.agent.tool.ToolDispatcher
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
@@ -62,6 +64,8 @@ class PlannerRunner @Inject constructor(
     }
 
     private val promptBuilder = PlannerPromptBuilder()
+    private val skillInjector = SkillInjector()
+    private val delegateScheduler = DelegateTasksScheduler()
 
     /**
      * 单轮对话主入口。
@@ -155,20 +159,38 @@ class PlannerRunner @Inject constructor(
                                 appendToolResponse(state, toolCall, "（已向用户提问，等待回复）")
                             }
                             BuiltinToolNames.DELEGATE_TASKS -> {
-                                // 阶段 C 接入；当前先返回提示让 LLM 重试或自行执行
-                                Log.w(FLOW_TAG, "delegate_tasks not yet implemented in stage B, returning placeholder")
-                                appendToolResponse(state, toolCall, "[delegate_tasks 尚未启用，请直接调用具体工具]")
+                                val summary = executeDelegateTasks(
+                                    argsJson = dispatchResult.argumentsJson,
+                                    input = input,
+                                    config = config,
+                                    messageId = messageId,
+                                    parentSkillScope = skillScope,
+                                    state = state
+                                )
+                                appendToolResponse(state, toolCall, summary)
                             }
                         }
                     }
                     is ToolDispatcher.DispatchResult.ToolResult -> {
                         val result = dispatchResult.result
+
+                        // Hermes 风格 progressive disclosure：
+                        // 若该工具属于某 skill 且该 skill 首次被调用，把 SKILL.md body 作为 user message 追加
+                        // body 会出现在 [assistant(tool_calls) → tool_response → user(body)] 顺序中
+                        // 下一轮 LLM 调用即可看到完整指南
+                        val skillId = dispatchResult.skillId
+                        if (skillId != null && state.shouldLoadSkillBody(skillId)) {
+                            skillRegistry.findById(skillId)
+                                ?.let(skillInjector::buildInjectionMessage)
+                                ?.let { state.messages.add(it) }
+                        }
+
                         val record = ToolCallRecord(
                             sequence = state.toolCallHistory.size + 1,
                             toolCallId = toolCall.id,
                             toolName = dispatchResult.toolName,
                             toolArgs = parseArgsForRecord(toolCall.function.arguments),
-                            skillId = dispatchResult.skillId,
+                            skillId = skillId,
                             thought = llmResult.content,
                             observation = result.text,
                             success = !result.isError,
@@ -204,6 +226,114 @@ class PlannerRunner @Inject constructor(
     }
 
     // ───────────────────────── helpers ─────────────────────────
+
+    /**
+     * 解析 delegate_tasks 元工具参数，按 Kahn 拓扑分层并行执行子任务，
+     * 把所有子任务的 summary 聚合成单条 tool_response 返回给主循环。
+     *
+     * 每个子任务执行 = 嵌套一次 `run(...)`，共享 LLMCaller / ToolRegistry / SkillRegistry / Dispatcher。
+     * 子任务的 ContextSnapshot 隔离（不复用父任务的 message history）。
+     */
+    private suspend fun executeDelegateTasks(
+        argsJson: String,
+        input: AgentInput,
+        config: AgentConfig,
+        messageId: String?,
+        parentSkillScope: SkillScope,
+        state: PlannerLoopState
+    ): String {
+        val tasks = parseDelegateTasks(argsJson)
+        if (tasks.isEmpty()) return "[delegate_tasks 调用为空，跳过执行]"
+
+        Log.i(FLOW_TAG, "delegate.start count=${tasks.size}")
+        val outcomes = try {
+            delegateScheduler.execute(tasks) { task, upstreams ->
+                executeSingleDelegated(
+                    task = task,
+                    upstreams = upstreams,
+                    input = input,
+                    config = config,
+                    messageId = messageId,
+                    parentSkillScope = parentSkillScope
+                )
+            }
+        } catch (e: IllegalArgumentException) {
+            Log.w(FLOW_TAG, "delegate.invalid_dag: ${e.message}")
+            return "[delegate_tasks 拓扑错误：${e.message}]"
+        }
+
+        // 累加 tokens
+        val tokensFromDelegates = outcomes.sumOf { it.tokensUsed }
+        state.totalTokensUsed += tokensFromDelegates
+
+        // 聚合 summary
+        return buildString(capacity = 1024) {
+            appendLine("delegate_tasks 执行结果：")
+            outcomes.forEach { o ->
+                val status = if (o.success) "✓" else "✗"
+                appendLine("- [$status] ${o.id}: ${o.summary.take(400)}")
+            }
+        }
+    }
+
+    private suspend fun executeSingleDelegated(
+        task: DelegateTasksScheduler.Task,
+        upstreams: Map<String, DelegateTasksScheduler.TaskOutcome>,
+        input: AgentInput,
+        config: AgentConfig,
+        messageId: String?,
+        parentSkillScope: SkillScope
+    ): DelegateTasksScheduler.TaskOutcome {
+        // 拼接 prompt：原始 prompt + 上游产出
+        val effectivePrompt = if (upstreams.isEmpty()) {
+            task.prompt
+        } else buildString {
+            appendLine("## 上游任务产出")
+            upstreams.forEach { (id, o) -> appendLine("- $id: ${o.summary.take(500)}") }
+            appendLine()
+            appendLine("## 你的任务")
+            append(task.prompt)
+        }
+
+        val subInput = input.copy(userMessage = effectivePrompt)
+        val subScope = if (task.skillId != null) {
+            SkillScope.only(task.skillId)
+        } else parentSkillScope
+
+        val output = run(subInput, config, messageId, subScope)
+        return DelegateTasksScheduler.TaskOutcome(
+            id = task.id,
+            summary = output.finalAnswer,
+            success = true,
+            tokensUsed = output.totalTokensUsed
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseDelegateTasks(argsJson: String): List<DelegateTasksScheduler.Task> {
+        if (argsJson.isBlank()) return emptyList()
+        return try {
+            val obj = gson.fromJson(argsJson, JsonObject::class.java)
+            val rawArray = obj.getAsJsonArray("tasks") ?: return emptyList()
+            rawArray.mapNotNull { el ->
+                val o = el.asJsonObject
+                val id = o.get("id")?.asString?.trim().orEmpty()
+                val prompt = o.get("prompt")?.asString?.trim().orEmpty()
+                if (id.isEmpty() || prompt.isEmpty()) return@mapNotNull null
+                val skillId = o.get("skill_id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                val dependsOn = o.getAsJsonArray("depends_on")?.mapNotNull { it.asString } ?: emptyList()
+                DelegateTasksScheduler.Task(
+                    id = id,
+                    prompt = prompt,
+                    skillId = skillId,
+                    dependsOn = dependsOn
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse delegate_tasks args: ${e.message}")
+            emptyList()
+        }
+    }
 
     private fun buildToolDefinitions(): List<ToolDefinition> {
         val realTools = toolRegistry.getAllToolDefinitions()
