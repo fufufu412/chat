@@ -3,7 +3,6 @@ package com.example.chat.ui.settings.skill
 import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.core.agent.skill.SkillEntry
@@ -81,7 +80,9 @@ object SkillMenuActions {
     /**
      * 切换 skill 的禁用状态。
      *
-     * 同步更新三处：内存 loader 集合 / SharedPreferences / OrchestratorAgent 协议缓存。
+     * 同步更新两处：内存 loader 集合 / SharedPreferences。
+     * 新架构下 SkillRegistry 是无状态门面，每次查询都按 disabledIds 实时过滤，
+     * 不再需要"协议缓存失效"操作。
      * 调用方在回调后自行刷新 UI 列表。
      */
     fun toggleDisable(
@@ -90,14 +91,11 @@ object SkillMenuActions {
         disable: Boolean,
         preferencesStorage: PreferencesStorage,
         agentSkillLoader: AgentSkillLoader,
-        orchestratorAgent: OrchestratorAgent,
     ) {
         val current = preferencesStorage.disabledSkillIds.toMutableSet()
         if (disable) current.add(entry.skillDir) else current.remove(entry.skillDir)
         preferencesStorage.disabledSkillIds = current
         agentSkillLoader.setDisabledIds(current)
-        // 协议层缓存的 availableSkillIds 已变，下次 run() 必须重注册
-        orchestratorAgent.invalidateProtocolCache()
 
         val displayName = entry.metadata.name.ifBlank { entry.skillDir }
         val msg = if (disable) "已禁用「$displayName」" else "已启用「$displayName」"

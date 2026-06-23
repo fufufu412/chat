@@ -8,7 +8,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
-import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.core.agent.skill.McpSkillGenerator
@@ -46,9 +45,6 @@ class SkillsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var preferencesStorage: PreferencesStorage
-
-    @Inject
-    lateinit var orchestratorAgent: OrchestratorAgent
 
     private var allItems: List<SkillItem> = emptyList()
     private var currentFilter = SkillFilter.ALL
@@ -93,7 +89,6 @@ class SkillsActivity : AppCompatActivity() {
                     disable = disable,
                     preferencesStorage = preferencesStorage,
                     agentSkillLoader = agentSkillLoader,
-                    orchestratorAgent = orchestratorAgent,
                 )
                 // 同步列表里这一项的 isDisabled 状态（其他项未变，无需全量 reload）
                 updateSingleItemDisabled(entry.skillDir, disable)

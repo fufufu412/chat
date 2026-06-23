@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.tool.builtin
 
-import com.example.chat.core.agent.protocol.toolcall.ToolSchema
+import com.example.chat.core.agent.tool.dsl.ToolSchema
 import com.example.chat.core.protocol.ToolDefinition
 
 /**

@@ -606,11 +606,9 @@ object AppModule {
         locationCache: LocationCache,
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
-        orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
         plannerRunner: com.example.chat.core.agent.planner.PlannerRunner,
         personalityProfileBuilder: com.example.chat.core.personality.PersonalityProfileBuilder,
         agentMemoryRepository: com.example.chat.core.memory.file.AgentMemoryRepository,
-        rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse,
         toolResultSummarizer: com.example.chat.core.chat.ToolResultSummarizer,
         botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor,
         tracer: AgentTracer
@@ -618,8 +616,8 @@ object AppModule {
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent, plannerRunner, personalityProfileBuilder,
-        agentMemoryRepository, rolePersonalizerResponse,
+        plannerRunner, personalityProfileBuilder,
+        agentMemoryRepository,
         toolResultSummarizer, botResponseProcessor, tracer
     )
 

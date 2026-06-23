@@ -8,7 +8,6 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
-import com.example.chat.core.agent.orchestrator.OrchestratorAgent
 import com.example.chat.core.agent.planner.ContextSnapshot
 import com.example.chat.core.agent.planner.ConversationFocus
 import com.example.chat.core.agent.planner.PlannerRunner
@@ -26,7 +25,6 @@ import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.Response
-import com.example.chat.core.response.RolePersonalizerResponse
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseMetadata
 import com.example.chat.core.role.BotRole
@@ -61,11 +59,9 @@ class AgentChatCoordinator @Inject constructor(
     private val locationCache: LocationCache,
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
-    private val orchestratorAgent: OrchestratorAgent,
     private val plannerRunner: PlannerRunner,
     private val personalityProfileBuilder: PersonalityProfileBuilder,
     private val agentMemoryRepository: AgentMemoryRepository,
-    private val rolePersonalizerResponse: RolePersonalizerResponse,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val botResponseProcessor: BotResponseProcessor,
     private val tracer: AgentTracer
@@ -482,7 +478,6 @@ class AgentChatCoordinator @Inject constructor(
             com.example.chat.core.agent.model.AgentOutput(
                 finalAnswer = fallbackAnswer,
                 toolCalls = emptyList(),
-                steps = emptyList(),
                 totalTokensUsed = 0,
                 plannerTokensUsed = 0,
                 executorTokensUsed = 0,

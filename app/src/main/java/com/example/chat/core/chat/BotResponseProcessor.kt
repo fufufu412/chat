@@ -289,4 +289,107 @@ class BotResponseProcessor @Inject constructor(
             null
         }
     }
+
+    /**
+     * Markdown 格式净化器（确定性保障层）
+     *
+     * 从原 [com.example.chat.core.response.MarkdownSanitizer] 移植并精简：
+     * - 新架构下 LLM 一次生成回复，不再有 StructuredContentExtractor 占位符抽取/回填，
+     *   因此 `restore/哨兵占位符/PUA` 三段逻辑全部删除
+     * - 保留：删除结构化块前后的 `---` 分隔线、确保结构化块前后各 1 空行、折叠多余空行
+     *   作为 Markdown 渲染前的最后一道兜底
+     */
+    object MarkdownSanitizer {
+        /** 水平分隔线：3 个及以上短横线（也兼容 *** 和 ___） */
+        private val THEMATIC_BREAK = Regex("""(?m)^[ ]{0,3}[-*_][ ]{0,2}[-*_][ ]{0,2}[-*_][ \t]*$""")
+        /** 3 个及以上连续换行 → 折叠为 2 个（1 个空行） */
+        private val EXCESS_NEWLINES = Regex("""\n{3,}""")
+
+        fun sanitize(text: String): String {
+            if (text.isBlank()) return text
+            var working = text
+            working = removeThematicBreaksNearBlocks(working)
+            working = ensureBlankLinesAroundBlocks(working)
+            working = working.replace(EXCESS_NEWLINES, "\n\n").trim()
+            return working
+        }
+
+        private fun removeThematicBreaksNearBlocks(text: String): String {
+            val lines = text.lines()
+            val result = mutableListOf<String>()
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (THEMATIC_BREAK.matches(line)) {
+                    val prevLine = result.lastOrNull()?.trim() ?: ""
+                    val nextLine = lines.getOrNull(i + 1)?.trim() ?: ""
+                    val nearBlock = isBlockStart(nextLine) || isBlockEnd(prevLine)
+                    if (nearBlock) continue
+                }
+                result.add(line)
+            }
+            return result.joinToString("\n")
+        }
+
+        private fun ensureBlankLinesAroundBlocks(text: String): String {
+            val lines = text.lines()
+            val result = mutableListOf<String>()
+            var i = 0
+            while (i < lines.size) {
+                val line = lines[i]
+                if (isBlockStartLine(lines, i)) {
+                    if (result.isNotEmpty() && result.last().isNotBlank()) result.add("")
+                    result.add(line)
+                    val blockEnd = findBlockEnd(lines, i)
+                    for (j in (i + 1)..blockEnd) result.add(lines[j])
+                    if (blockEnd < lines.size - 1 && lines[blockEnd + 1].isNotBlank()) result.add("")
+                    i = blockEnd + 1
+                } else {
+                    result.add(line)
+                    i++
+                }
+            }
+            return result.joinToString("\n")
+        }
+
+        private fun isBlockStartLine(lines: List<String>, i: Int): Boolean {
+            val trimmed = lines[i].trim()
+            if (trimmed.startsWith("```")) return true
+            if (trimmed.startsWith("$$")) return true
+            if (trimmed.startsWith("|")) {
+                val prevTrimmed = if (i > 0) lines[i - 1].trim() else ""
+                return !prevTrimmed.startsWith("|")
+            }
+            return false
+        }
+
+        private fun isBlockStart(trimmedLine: String): Boolean =
+            trimmedLine.startsWith("|") || trimmedLine.startsWith("```") || trimmedLine.startsWith("$$")
+
+        private fun isBlockEnd(trimmedLine: String): Boolean =
+            trimmedLine == "```" || trimmedLine == "$$" ||
+                (trimmedLine.endsWith("|") && trimmedLine.startsWith("|"))
+
+        private fun findBlockEnd(lines: List<String>, startIndex: Int): Int {
+            val firstLine = lines[startIndex].trim()
+            if (firstLine.startsWith("```")) {
+                for (i in (startIndex + 1) until lines.size) {
+                    if (lines[i].trim() == "```") return i
+                }
+                return lines.size - 1
+            }
+            if (firstLine.startsWith("$$")) {
+                if (firstLine.endsWith("$$") && firstLine.length > 4) return startIndex
+                for (i in (startIndex + 1) until lines.size) {
+                    if (lines[i].trim().endsWith("$$")) return i
+                }
+                return lines.size - 1
+            }
+            var end = startIndex
+            for (i in (startIndex + 1) until lines.size) {
+                val trimmed = lines[i].trim()
+                if (trimmed.startsWith("|")) end = i else if (trimmed.isEmpty()) continue else break
+            }
+            return end
+        }
+    }
 }

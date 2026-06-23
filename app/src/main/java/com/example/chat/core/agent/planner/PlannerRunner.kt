@@ -33,7 +33,6 @@ import javax.inject.Singleton
 /**
  * Planner-First 单循环引擎（Hermes 风格 ReAct）。
  *
- * 与旧 [com.example.chat.core.agent.orchestrator.OrchestratorAgent] 的根本差异：
  * - **没有 plan-then-execute 两阶段**：每轮 LLM 自己决定下一步（finish / 工具 / delegate / ask_user）
  * - **没有 SubAgent 包装**：所有工具直接由 PlannerRunner 持有的 ToolDispatcher 执行
  * - **没有 submit_execution_plan 截断重试**：单工具调用截断 LLM 自然会重试
@@ -416,9 +415,8 @@ class PlannerRunner @Inject constructor(
         return AgentOutput(
             finalAnswer = answer,
             toolCalls = toolCalls,
-            steps = emptyList(),  // 阶段 B 暂不构造 ReActStep；阶段 E 接 Compat 时按需补
             totalTokensUsed = state.totalTokensUsed,
-            plannerTokensUsed = state.totalTokensUsed,  // 单循环没有 planner/executor 之分
+            plannerTokensUsed = state.totalTokensUsed,
             executorTokensUsed = 0,
             contextPromptTokens = state.maxPromptTokens,
             isFastPath = isFastPath,

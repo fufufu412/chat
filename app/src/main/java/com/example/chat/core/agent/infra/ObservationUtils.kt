@@ -1,24 +1,13 @@
 package com.example.chat.core.agent.infra
 
 import android.annotation.SuppressLint
-import com.example.chat.core.agent.protocol.toolcall.ToolCallV2Protocol
 import java.text.Normalizer
 
 /**
- * 统一的 observation/结果文本错误判断工具
+ * 统一的 observation/结果文本错误判断工具。
  *
- * 集中管理错误前缀和失败关键词的判断逻辑，
- * 避免各模块分散硬编码 "错误:"/"错误："/"失败" 等字符串匹配。
- *
- * 匹配规则（NFKC 归一化后）：
- * - 错误前缀：`^\s*(错误|error|failed|失败)[:：]?`（大小写不敏感，允许前导空白）
- * - 工具失败标签：`^\[工具 .*失败\]`
- * - 失败关键词：包含 "失败"（中文常用，不加词边界以避免漏判）
- * - STUCK 关键词：`\bSTUCK\b`（加词边界避免命中 UNSTUCKABLE 等）
- *
- * 内部标签（[成功 子agent xxx] 等）的定义由 ToolCallV2Protocol 维护，
- * 本工具通过 ToolCallV2Protocol.internalLabelsOf() 复用同一份定义，
- * 保证"生产方"和"消费方"对内部标签的认知一致。
+ * Planner-First 架构精简版：旧 SubAgent 的内部标签（[成功 子agent xxx] 等）
+ * 已随 sub/ 删除而移除。当前只用轻量正则清理遗留的 <tool_call> 空标签。
  */
 object ObservationUtils {
 
@@ -101,13 +90,10 @@ object ObservationUtils {
      * 标签定义从 ToolCallV2Protocol.internalLabelsOf() 读取，
      * 保证 strip 规则与 encodeResponse 注入规则一致。
      */
+    /** Planner-First 架构下内部标签已极大减少，仅保留空 <tool_call> 包装清除 */
     fun stripInternalLabels(observation: String?): String {
         if (observation.isNullOrEmpty()) return observation ?: ""
-        val stripped = ToolCallV2Protocol.internalLabelsOf().replace(observation, "").trim()
-        // 额外剥离 LLM 误输出的 <tool_call> 包装：如果是纯包裹则剥离标签保留内容，
-        // 如果是空标签则整段清除
-        val cleaned = stripToolCallWrapper(stripped)
-        return cleaned
+        return stripToolCallWrapper(observation.trim())
     }
 
     /**
