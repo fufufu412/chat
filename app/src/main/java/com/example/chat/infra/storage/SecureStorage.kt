@@ -547,15 +547,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getFloat(KEY_TEMPERATURE, 0.7f)
         set(value) = prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
 
-    /** 编排器 Planner 单次 LLM 调用最大输出 Token */
-    var orchestratorMaxTokens: Int
-        get() = prefs.getInt(KEY_ORCHESTRATOR_MAX_TOKENS, 8000)
-        set(value) = prefs.edit().putInt(KEY_ORCHESTRATOR_MAX_TOKENS, value).apply()
-
-    /** 子 Agent 单次 LLM 调用最大输出 Token */
-    var subAgentMaxTokens: Int
-        get() = prefs.getInt(KEY_SUB_AGENT_MAX_TOKENS, 10000)
-        set(value) = prefs.edit().putInt(KEY_SUB_AGENT_MAX_TOKENS, value).apply()
+    /** Planner 单次 LLM 调用最大输出 Token（编排器/子 Agent 统一） */
+    var plannerMaxOutputTokens: Int
+        get() = prefs.getInt(KEY_PLANNER_MAX_OUTPUT_TOKENS, 8000)
+        set(value) = prefs.edit().putInt(KEY_PLANNER_MAX_OUTPUT_TOKENS, value).apply()
 
     // Emotion Recognition Settings
     var emotionRecognitionEnabled: Boolean
@@ -574,38 +569,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
-    // maxRecursions 设置 - 工具调用递归上限
-    // 0=干简单活(5), 1=有点难的东东(15), 2=世纪难题(25)
-    var maxRecursionsLevel: Int
-        get() = prefs.getInt(KEY_MAX_RECURSIONS_LEVEL, 1)  // 默认"有点难的东东"
-        set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
-
-    fun getMaxRecursions(): Int {
-        // 优先使用用户自定义值，如果不存在则回退到档位制
-        val custom = prefs.getInt(KEY_GLOBAL_MAX_STEPS, -1)
-        if (custom > 0) return custom
-        return when (maxRecursionsLevel) {
-            0 -> 5    // 干简单活
-            1 -> 15   // 有点难的东东
-            2 -> 25   // 世纪难题（token爆炸）
-            else -> 15
-        }
-    }
-
-    // 编排器全局最大步数（用户自定义，覆盖 maxRecursionsLevel 档位）
-    var globalMaxSteps: Int
-        get() = getMaxRecursions()
-        set(value) = prefs.edit().putInt(KEY_GLOBAL_MAX_STEPS, value).apply()
-
-    // 子 Agent 最大迭代步数（默认 20，范围 5~50）
-    var subAgentMaxSteps: Int
-        get() = prefs.getInt(KEY_SUB_AGENT_MAX_STEPS, 20)
-        set(value) = prefs.edit().putInt(KEY_SUB_AGENT_MAX_STEPS, value).apply()
-
-    // 子 Agent 超时时间（毫秒，默认 180000=3分钟，范围 30000~600000）
-    var subAgentTimeoutMs: Long
-        get() = prefs.getLong(KEY_SUB_AGENT_TIMEOUT_MS, 180_000L)
-        set(value) = prefs.edit().putLong(KEY_SUB_AGENT_TIMEOUT_MS, value).apply()
+    // Planner 单循环最大迭代步数（Hermes 风格 ReAct 上限，默认 25）
+    var maxIterations: Int
+        get() = prefs.getInt(KEY_MAX_ITERATIONS, 25)
+        set(value) = prefs.edit().putInt(KEY_MAX_ITERATIONS, value).apply()
 
     // 自动发送表情包功能开关
     var autoSendEmojiEnabled: Boolean
@@ -679,8 +646,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_STREAM_ENABLED = "stream_enabled"
         private const val KEY_TEMPERATURE = "temperature"
-        private const val KEY_ORCHESTRATOR_MAX_TOKENS = "orchestrator_max_tokens"
-        private const val KEY_SUB_AGENT_MAX_TOKENS = "sub_agent_max_tokens"
+        private const val KEY_PLANNER_MAX_OUTPUT_TOKENS = "planner_max_output_tokens"
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_EMOTION_ENABLED = "emotion_enabled"
         private const val KEY_EMOTION_PROVIDER = "emotion_provider"
@@ -690,10 +656,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_USER_NICKNAME = "user_nickname"
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
-        private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
-        private const val KEY_GLOBAL_MAX_STEPS = "global_max_steps"
-        private const val KEY_SUB_AGENT_MAX_STEPS = "sub_agent_max_steps"
-        private const val KEY_SUB_AGENT_TIMEOUT_MS = "sub_agent_timeout_ms"
+        private const val KEY_MAX_ITERATIONS = "max_iterations"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
         private const val KEY_LOCAL_TOOL_ENABLED = "local_tool_enabled"
@@ -714,7 +677,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_DISABLED_SKILLS = "disabled_skill_ids"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
-        private const val KEY_POLISHER_TIMEOUT_MS = "polisher_timeout_ms"
+        private const val KEY_PLANNER_TIMEOUT_MS = "planner_timeout_ms"
     }
 
     var userAvatarPath: String?
@@ -769,10 +732,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 120)
         set(value) = prefs.edit().putInt(KEY_ASK_USER_TIMEOUT, value).apply()
 
-    // 润色器超时时间（毫秒），默认 60s
-    var polisherTimeoutMs: Long
-        get() = prefs.getLong(KEY_POLISHER_TIMEOUT_MS, 60_000L)
-        set(value) = prefs.edit().putLong(KEY_POLISHER_TIMEOUT_MS, value).apply()
+    // Planner 总超时（毫秒），默认 10 分钟
+    var plannerTimeoutMs: Long
+        get() = prefs.getLong(KEY_PLANNER_TIMEOUT_MS, 600_000L)
+        set(value) = prefs.edit().putLong(KEY_PLANNER_TIMEOUT_MS, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

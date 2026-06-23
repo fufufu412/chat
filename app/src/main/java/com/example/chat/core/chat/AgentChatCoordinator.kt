@@ -250,19 +250,15 @@ class AgentChatCoordinator @Inject constructor(
         )
 
         // 每次调用时实时构建 config，确保读到最新设置值
-        // globalMaxSteps 和 terminationPolicy.maxSteps 必须同步：
-        // 前者注入 prompt 告知 LLM 最多规划几步，后者是主循环的硬性上限
-        val maxSteps = preferencesStorage.getMaxRecursions()
+        // maxIterations 是 Planner 单循环硬性上限（Hermes 风格 ReAct）
+        val maxSteps = preferencesStorage.maxIterations
         val config = AgentConfig(
-            globalMaxSteps = maxSteps,
             terminationPolicy = TerminationPolicy(maxSteps = maxSteps),
-            subAgentMaxSteps = preferencesStorage.subAgentMaxSteps,
-            subAgentTimeoutMs = preferencesStorage.subAgentTimeoutMs,
-            subAgentMaxOutputTokens = preferencesStorage.subAgentMaxTokens,
             enableFastPath = true
         )
 
-        // 包装回调：MCP 工具执行成功后，如果带有 ui:// 资源，立即通知 UI 渲染
+        // 包装回调：MCP App / Image / File 路径产物已改由 ToolArtifactBus 拦截器链分发。
+        // 这里只保留透传给 ChatViewModel（用于灵动岛等"流式进度通知"）。
         val wrappedCallback = toolExecutionCallback?.let { original ->
             object : ResponseGenerator.ToolExecutionCallback {
                 override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
@@ -271,47 +267,10 @@ class AgentChatCoordinator @Inject constructor(
 
                 override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
                     original.onToolResult(toolName, result, isError, serverId, invokeResult)
-
-                    // 成功执行后检测是否为 MCP App 工具
-                    if (!isError) {
-                        val tool = mcpManager.getToolByName(toolName)
-                        val uiUri = tool?.meta?.ui?.resourceUri
-                        if (uiUri != null) {
-                            val sid = serverId ?: mcpManager.getServerIdByToolName(toolName)
-                            val sName = sid?.let { mcpManager.getServerNameById(it) } ?: toolName
-                            botResponseProcessor.emittedMcpAppTools.add(toolName)
-                            original.onMcpAppReady(uiUri, sid, sName)
-                        }
-
-                        // 图片生成完成后即时通知 UI
-                        if (toolName == "generateImage" && result.isNotBlank() && result != "图片生成失败") {
-                            original.onImageGenerated(result)
-                        }
-                    }
                 }
 
-                /**
-                 * 文件创建等结构化结果：系统从 extra 通道读取 filePath/fileName/fileType/fileSize
-                 * 通知 UI 渲染文件卡片。这些字段 LLM 看不到，杜绝了本地路径被回显到用户回复的泄漏。
-                 *
-                 * 同时拦截 SkillGeneratorTool 的 createSkill/updateSkill（与 createFile 复用同一
-                 * 个 onFileCreated 通道），把 SKILL.md 与每个脚本循环推给 UI，让聊天界面渲染文件卡片。
-                 */
                 override fun onToolExtra(toolName: String, extra: Map<String, Any?>) {
                     original.onToolExtra(toolName, extra)
-                    if (toolName == "createFile" &&
-                        extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] is String
-                    ) {
-                        val filePath = extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_PATH] as String
-                        if (filePath.isNotBlank()) {
-                            val fileName = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_NAME] as? String).orEmpty()
-                            val fileType = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_TYPE] as? String).orEmpty()
-                            val fileSize = (extra[com.example.chat.infra.cli.tools.CreateFileResult.KEY_FILE_SIZE] as? Long) ?: 0L
-                            original.onFileCreated(filePath, fileName, fileType, fileSize)
-                        }
-                    } else if (toolName == "createSkill" || toolName == "updateSkill") {
-                        dispatchSkillFiles(toolName, extra, original)
-                    }
                 }
 
                 override fun onMcpAppReady(mcpAppUri: String, serverId: String?, serverName: String?) {
@@ -342,7 +301,7 @@ class AgentChatCoordinator @Inject constructor(
         val botMessageId = UUID.randomUUID().toString()
 
         // P0-3: 编排器层整体超时
-        val orchestratorTimeoutMs = config.orchestratorTimeoutMs
+        val orchestratorTimeoutMs = preferencesStorage.plannerTimeoutMs
 
         // 用 tracer.trace 包裹 agent 执行，自动发出 SpanStarted/SpanEnded 事件
         // traceId = botMessageId，所有 LLM 调用通过拦截器自动关联到此 span

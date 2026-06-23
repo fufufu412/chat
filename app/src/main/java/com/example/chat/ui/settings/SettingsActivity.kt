@@ -1,5 +1,6 @@
 package com.example.chat.ui.settings
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -241,9 +242,6 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 其他设置 ====================
-            btnAgentAdvancedConfig.setOnClickListener {
-                settingsHelper.showAgentConfigDialog()
-            }
 
             btnTermuxTimeout.setOnClickListener {
                 settingsHelper.showTermuxTimeoutDialog()
@@ -253,9 +251,6 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showAskUserTimeoutDialog()
             }
 
-            btnPolisherTimeout.setOnClickListener {
-                settingsHelper.showPolisherTimeoutDialog()
-            }
 
             btnConfigArkApiKey.setOnClickListener {
                 settingsHelper.showArkApiKeyConfigDialog()
@@ -335,6 +330,7 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
+    @SuppressLint("SetTextI18n")
     private fun updateUITreeBlacklistCount() {
         val builtInCount = com.example.chat.infra.cli.security.UITreeSecurityFilter.getBuiltInApps().size
         val userCount = preferencesStorage.uiTreeBlacklistApps.size

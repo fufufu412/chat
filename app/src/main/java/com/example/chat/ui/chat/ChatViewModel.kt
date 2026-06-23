@@ -3,6 +3,8 @@ package com.example.chat.ui.chat
 import android.content.Context
 import android.util.Log
 import com.example.chat.core.agent.infra.AgentStopSignal
+import com.example.chat.core.agent.tool.artifact.ToolArtifact
+import com.example.chat.core.agent.tool.artifact.ToolArtifactBus
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
@@ -65,6 +67,8 @@ class ChatViewModel @Inject constructor(
     private val secureStorage: SecureStorage,  // 用于检查 TTS 凭证是否已配置
     // MCP Apps 渲染器（全应用单例，与角色 Tab 共享）
     val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer,
+    // 工具 artifact 事件总线（拦截器链产物：文件/MCP App/图片）
+    private val toolArtifactBus: ToolArtifactBus,
     // 灵动岛管理器（用于多任务状态显示）
     private val floatingLiveIslandManager: FloatingLiveIslandManager,
     // 错误分类与展示（统一路由失败到 UiError）
@@ -160,6 +164,9 @@ class ChatViewModel @Inject constructor(
             initializeSession()
         }
 
+        // 观察 ToolArtifactBus：拦截器产出的文件/MCP App/图片 artifact → 即时推送给 UI
+        observeToolArtifacts()
+
         // 观察状态
         observeMediaStates()
         observeMcpTools()
@@ -246,6 +253,96 @@ class ChatViewModel @Inject constructor(
             mcpController.enabledTools.collect { enabledIds ->
                 _uiState.update { it.copy(enabledToolIds = enabledIds) }
             }
+        }
+    }
+
+    /**
+     * 订阅 ToolArtifactBus（拦截器链产出）：
+     * - FileArtifact → 文件消息卡片
+     * - McpAppArtifact → MCP App WebView 卡片
+     * - ImageArtifact → 图片消息
+     *
+     * 取代旧 AgentChatCoordinator 内的 onToolExtra + onMcpAppReady + onImageGenerated 硬编码分支。
+     */
+    private fun observeToolArtifacts() {
+        viewModelScope.launch {
+            toolArtifactBus.events.collect { artifact ->
+                when (artifact) {
+                    is ToolArtifact.FileArtifact -> handleFileArtifact(artifact)
+                    is ToolArtifact.McpAppArtifact -> handleMcpAppArtifact(artifact)
+                    is ToolArtifact.ImageArtifact -> handleImageArtifact(artifact)
+                }
+            }
+        }
+    }
+
+    private suspend fun handleFileArtifact(artifact: ToolArtifact.FileArtifact) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) return
+        val botMessageId = "file_${System.currentTimeMillis()}"
+        val msg = ChatUiMessage(
+            id = botMessageId,
+            sender = Sender.BOT,
+            type = "FILE",
+            content = artifact.fileName.ifBlank { artifact.filePath },
+            timestamp = System.currentTimeMillis(),
+            filePath = artifact.filePath,
+            fileName = artifact.fileName,
+            fileType = artifact.fileType,
+            fileSize = artifact.fileSize,
+            intent = null,
+            logMessageId = botMessageId,
+            skillId = artifact.skillId
+        )
+        orchestrator.saveMessage(msg, sessionId)
+        _uiState.update { state ->
+            if (msg.id in state.messages.map { it.id }.toSet()) state
+            else state.copy(messages = state.messages + msg)
+        }
+    }
+
+    private suspend fun handleMcpAppArtifact(artifact: ToolArtifact.McpAppArtifact) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) return
+        val botMessageId = "mcp_app_${System.currentTimeMillis()}"
+        val msg = ChatUiMessage(
+            id = botMessageId,
+            sender = Sender.BOT,
+            type = "MCP_APP",
+            content = artifact.serverName ?: artifact.toolName,
+            timestamp = System.currentTimeMillis(),
+            intent = null,
+            logMessageId = botMessageId,
+            mcpAppUri = artifact.uiUri,
+            mcpAppServerId = artifact.serverId,
+            mcpAppToolName = artifact.serverName,
+            mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+        )
+        orchestrator.saveMessage(msg, sessionId)
+        _uiState.update { state ->
+            if (msg.id in state.messages.map { it.id }.toSet()) state
+            else state.copy(messages = state.messages + msg)
+        }
+    }
+
+    private suspend fun handleImageArtifact(artifact: ToolArtifact.ImageArtifact) {
+        val sessionId = _uiState.value.sessionId
+        if (sessionId.isEmpty()) return
+        val botMessageId = "img_${System.currentTimeMillis()}"
+        val msg = ChatUiMessage(
+            id = botMessageId,
+            sender = Sender.BOT,
+            type = "IMAGE",
+            content = "[图片]",
+            timestamp = System.currentTimeMillis(),
+            imageUrl = artifact.imagePath,
+            intent = null,
+            logMessageId = botMessageId
+        )
+        orchestrator.saveMessage(msg, sessionId)
+        _uiState.update { state ->
+            if (msg.id in state.messages.map { it.id }.toSet()) state
+            else state.copy(messages = state.messages + msg)
         }
     }
 

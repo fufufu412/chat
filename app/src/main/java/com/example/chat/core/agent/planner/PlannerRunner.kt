@@ -13,6 +13,7 @@ import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.tool.DelegateTasksScheduler
 import com.example.chat.core.agent.tool.ToolDispatcher
 import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
 import com.example.chat.core.llm.LLMCaller
@@ -55,6 +56,7 @@ class PlannerRunner @Inject constructor(
     private val toolRegistry: ToolRegistry,
     private val skillRegistry: SkillRegistry,
     private val toolDispatcher: ToolDispatcher,
+    private val toolInterceptorChain: ToolInterceptorChain,
     private val systemPromptAssembler: SystemPromptAssembler,
     private val ephemeralLayerInjector: EphemeralLayerInjector,
     private val gson: Gson
@@ -235,6 +237,14 @@ class PlannerRunner @Inject constructor(
                         else state.consecutiveFailureCount++
 
                         appendToolResponse(state, toolCall, result.text)
+
+                        // === 拦截器链：把 tool 结果转为 UI artifact（文件卡片 / MCP App / 图片）===
+                        // 解耦自旧 AgentChatCoordinator 内嵌的 if-else 逻辑，新增 artifact 类型只需加一个拦截器
+                        toolInterceptorChain.interceptAll(
+                            toolName = dispatchResult.toolName,
+                            args = parseArgsForRecord(toolCall.function.arguments),
+                            result = result
+                        )
 
                         // === 灵动岛 / UI 进度通知：工具执行结果 ===
                         val serverId = result.serverId
