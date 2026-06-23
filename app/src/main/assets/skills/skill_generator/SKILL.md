@@ -1,9 +1,10 @@
 ---
 name: 技能生成器
-description: 创建/更新/删除动态技能（skill）。当用户希望让你"学会一个新能力"、"做一个 xx 工具/脚本"、"自动 xx 的 skill" 时使用。能生成纯 Markdown 指令型 skill，也能生成带 Python/Shell 脚本的工具型 skill，并自动安装所需 pip 依赖。
+description: 当用户希望你"学会一项新能力"、"生成一个 XX 工具/脚本"、"把 XX 流程做成 skill"，或需要查看/更新/删除已创建的动态技能时使用。能生成纯指令型 skill，也能生成带 Python/Shell 脚本（自动安装 pip 依赖）的工具型 skill
 metadata:
   domain: local
   priority: 2
+  tools: [createSkill, updateSkill, deleteSkill, listDynamicSkills]
 ---
 
 # 技能生成器

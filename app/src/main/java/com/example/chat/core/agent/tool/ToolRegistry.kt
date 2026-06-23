@@ -14,25 +14,18 @@ class ToolRegistry @Inject constructor(
 ) {
     companion object {
         /**
-         * Tier-1 always-inject 工具名集合。
-         * 每次 LLM 调用都带这些工具——任何场景的基础能力。
-         * 不在此列表中的工具为 skill-only：仅当对应 SKILL.md 被 lazy 加载后才注入。
+         * Tier-1 always-inject 工具名集合（仅保留"运行时基础设施"）。
+         *
+         * 设计原则：
+         * - 只保留 skill 自身依赖的执行底座（脚本运行 + 文件读写），其他业务能力一律走 [BuiltinToolNames.LOAD_SKILL] 动态注入
+         * - 14+ 个旧的 LocalTool 工具不再每轮注入，分散到 assets/skills/ 下各业务 skill 的 metadata.tools 中
+         *
+         * 不在此列表中的工具均为 skill-only：仅当对应 SKILL.md 通过 load_skill 激活后才进入工具白名单。
          */
         val ALWAYS_INJECT_TOOLS: Set<String> = setOf(
-            // AppTool
-            "searchApp", "launchApp",
-            // ScreenshotTool
-            "captureScreen",
-            // VisionTool
-            "analyzeImage",
-            // FileTool
-            "createFile", "readFile",
-            // TermuxTool
-            "execute", "executeScript", "checkEnvironment",
-            // SystemTool
-            "getSystemInfo", "getSystemProperty",
-            // SkillGeneratorTool
-            "createSkill", "updateSkill", "deleteSkill", "listDynamicSkills"
+            "executeScript",
+            "createFile",
+            "readFile"
         )
     }
 

@@ -1,9 +1,10 @@
 ---
 name: 网页获取
-description: 获取指定 URL 页面内容，提取并返回有用的文本信息（标题、描述、正文）
+description: 当用户给出明确的 URL 并希望获取/摘要网页正文内容时使用。常见场景："帮我看看 https://xxx"、"抓一下这个网页"、"这个链接讲的什么"。不用于搜索（没有 URL 时不适用）
 metadata:
   domain: local
   priority: 5
+  tools: [executeScript]
 ---
 
 # 网页获取

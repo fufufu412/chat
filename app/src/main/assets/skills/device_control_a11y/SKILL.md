@@ -1,10 +1,10 @@
 ---
 name: 设备操控
-description: 设备操控专家（无障碍模式）：打开应用并且在应用内执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用
+description: 当用户需要在某个具体应用内执行多步 UI 交互（点击按钮、填表、搜索、导航、滑动浏览）时使用（无障碍模式）。常见场景："帮我在微信发条消息"、"在淘宝搜索 XX 并加购物车"、"打开支付宝扫一扫"。仅"打开应用"不在此 skill 范围
 metadata:
   domain: local
   priority: 10
-  tools: [getUITree, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, getCurrentPageInfo]
+  tools: [searchApp, launchApp, captureScreen, analyzeImage, getUITree, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, getCurrentPageInfo]
 ---
 # 设备操控 Agent（无障碍模式）
 

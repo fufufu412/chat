@@ -1,10 +1,10 @@
 ---
 name: 设备操控
-description: 设备操控专家（视觉模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage
+description: 当用户需要在某个具体应用内执行多步 UI 交互（点击按钮、填表、搜索、导航、滑动浏览）时使用（视觉模式，依赖截图+视觉分析）。常见场景："帮我在微信发条消息"、"在淘宝搜索 XX 并加购物车"。仅"打开应用"请用 app_manage
 metadata:
   domain: local
   priority: 10
-  tools: [tap, longPress, swipe, inputText, keyEvent, startActivity]
+  tools: [searchApp, launchApp, captureScreen, analyzeImage, tap, longPress, swipe, inputText, keyEvent, startActivity]
 ---
 # 设备操控 Agent 工作指南（视觉模式）
 
