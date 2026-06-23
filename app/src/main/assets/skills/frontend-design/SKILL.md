@@ -4,18 +4,6 @@ description: Create distinctive, production-grade frontend interfaces with high 
 metadata:
   domain: local
   priority: 5
-  appendable: true
-  triggerKeywords:
-    - 创建优美界面
-    - 设计漂亮UI
-    - 构建美观页面
-    - 制作惊艳前端
-    - 精美界面
-    - beautiful interface
-    - stunning UI
-    - elegant design
-    - 美化页面
-    - 视觉优化
 ---
 
 This skill guides creation of distinctive, production-grade frontend interfaces that avoid generic "AI slop" aesthetics. Implement real working code with exceptional attention to aesthetic details and creative choices.

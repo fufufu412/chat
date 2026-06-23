@@ -48,7 +48,7 @@ class SkillAdapter(
             binding.textSkillName.text = meta.name.ifBlank { entry.skillDir }
 
             // 能力摘要
-            val summary = meta.description.ifBlank { meta.triggerKeywords.take(5).joinToString("、") }
+            val summary = meta.description.ifBlank { entry.content.take(60).replace("\n", " ") }
             if (summary.isNotBlank()) {
                 binding.textSkillSummary.text = summary
                 binding.textSkillSummary.visibility = android.view.View.VISIBLE

@@ -4,8 +4,6 @@ description: 分析用户发送的图片内容，识别图片中的物体、文�
 metadata:
   domain: local
   priority: 9
-  appendable: false
-  triggerKeywords: [看看这张图, 这是什么, 图片里有什么, 分析图片, 识别图片, 图片内容, 帮我看看, 这张照片, 图中, 看图]
 ---
 
 # 图片理解 Agent

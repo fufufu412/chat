@@ -4,8 +4,6 @@ description: 设备操控专家（无障碍模式）：打开应用并且在应�
 metadata:
   domain: local
   priority: 10
-  appendable: true
-  triggerKeywords: [屏幕, 搜索框, 点击, tap, swipe, 滑动, 输入, 播放, 导航, 填写, 表单, 按钮, 分析当前, UI, 界面, 操作]
 ---
 # 设备操控 Agent（无障碍模式）
 

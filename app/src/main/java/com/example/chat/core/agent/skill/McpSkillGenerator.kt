@@ -73,9 +73,7 @@ class McpSkillGenerator @Inject constructor(
             name = server.name,
             description = "MCP服务 ${server.name}（${toolNames.size}个工具）：$toolSummaries",
             domain = "mcp",
-            priority = 0,
-            appendable = false,
-            triggerKeywords = toolNames
+            priority = 0
         )
 
         Log.d(TAG, "metadata: $metadata")

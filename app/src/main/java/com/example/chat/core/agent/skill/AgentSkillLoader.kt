@@ -373,8 +373,6 @@ class AgentSkillLoader @Inject constructor(
             version = str("version"),
             domain = str("metadata.domain"),
             priority = int("metadata.priority"),
-            appendable = bool("metadata.appendable"),
-            triggerKeywords = strList("metadata.triggerKeywords"),
             requirements = strList("metadata.requirements")
         )
     }

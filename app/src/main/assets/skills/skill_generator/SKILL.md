@@ -4,8 +4,6 @@ description: 创建/更新/删除动态技能（skill）。当用户希望让你
 metadata:
   domain: local
   priority: 2
-  appendable: false
-  triggerKeywords: [生成skill, 新增skill, 学个新技能, 帮我做个skill, 创建技能, 写一个工具, 自定义命令, 教你, 新技能, 加个技能, 删除技能, 删除skill, 列出技能]
 ---
 
 # 技能生成器
@@ -72,8 +70,6 @@ description: <一句话能力描述。必须包含场景关键词，编排器靠
 metadata:
   domain: local
   priority: 5
-  appendable: true
-  triggerKeywords: [关键词1, 关键词2, ...]
   requirements: [pkg1, pkg2>=1.0]   # 可选，仅脚本型用到第三方包时
 ---
 

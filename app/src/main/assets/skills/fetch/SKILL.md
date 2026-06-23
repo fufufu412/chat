@@ -4,8 +4,6 @@ description: 获取指定 URL 页面内容，提取并返回有用的文本信�
 metadata:
   domain: local
   priority: 5
-  appendable: true
-  triggerKeywords: [获取网页, 抓取, fetch, 网页内容, 打开链接, 查看网页, 看看这个链接, 网页, 链接内容, URL, 网址, 看看这个网址, 帮我看看, 帮我获取, 获取内容, 读取网页]
 ---
 
 # 网页获取

@@ -12,9 +12,7 @@ import com.example.chat.infra.cli.core.registry.LocalToolRegistry
 import com.example.chat.infra.cli.security.AuthOutcome
 import com.example.chat.infra.cli.security.AuthorizationGrantStore
 import com.example.chat.infra.cli.security.SecurityValidator
-import com.example.chat.infra.cli.tools.DeviceTool
 import com.example.chat.infra.cli.tools.SystemTool
-import com.example.chat.infra.cli.tools.NetworkTool
 import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
@@ -328,24 +326,10 @@ class LocalToolCenter private constructor(
     }
 
     /**
-     * 获取设备信息
-     */
-    fun getDeviceInfo(): DeviceTool {
-        return registry.getTool<DeviceTool>("DeviceTool")!!
-    }
-
-    /**
      * 获取系统工具
      */
     fun getSystemInfo(): SystemTool {
         return registry.getTool<SystemTool>("SystemTool")!!
-    }
-
-    /**
-     * 获取网络工具
-     */
-    fun getNetworkInfo(): NetworkTool {
-        return registry.getTool<NetworkTool>("NetworkTool")!!
     }
 
     /**

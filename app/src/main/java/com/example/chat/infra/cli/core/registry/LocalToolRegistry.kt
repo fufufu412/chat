@@ -3,9 +3,7 @@ package com.example.chat.infra.cli.core.registry
 import android.annotation.SuppressLint
 import android.content.Context
 import com.example.chat.infra.cli.tools.AccessibilityTool
-import com.example.chat.infra.cli.tools.DeviceTool
 import com.example.chat.infra.cli.tools.SystemTool
-import com.example.chat.infra.cli.tools.NetworkTool
 import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
@@ -54,9 +52,7 @@ class LocalToolRegistry private constructor(
      * 注册默认的工具类
      */
     private fun registerDefaultTools() {
-        register("DeviceTool", DeviceTool(context))
         register("SystemTool", SystemTool(context))
-        register("NetworkTool", NetworkTool(context))
         register("AppTool", AppTool(context))
         register("ScheduleTool", ScheduleTool(context))
         register("ScreenshotTool", ScreenshotTool(context))

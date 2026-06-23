@@ -4,8 +4,6 @@ description: 音乐搜索：根据用户给出的歌曲名搜索并返回播放�
 metadata:
   domain: local
   priority: 5
-  appendable: true
-  triggerKeywords: [搜歌, 找歌, 搜一下, 找一下, 搜索歌曲, 听歌, 听一下, 想听, 歌曲, 歌名, 音乐, 歌, 搜一首, 找一首, music, song]
 ---
 
 # 音乐搜索

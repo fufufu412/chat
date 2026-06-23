@@ -4,8 +4,6 @@ description: 查询指定城市或查询用户当前位置的天气信息。已�
 metadata:
   domain: local
   priority: 5
-  appendable: true
-  triggerKeywords: [天气, 气温, 温度, 湿度, 风力, 天气预报, 下雨, 刮风, 冷不冷, 热不热, 穿什么, 带伞, 会下雨吗, 多少度, 体感温度, 降水, 风速, 风向]
 ---
 
 # 天气查询
