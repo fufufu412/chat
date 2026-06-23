@@ -14,6 +14,10 @@ object ToolDisplayInfo {
      * 由外部注入的 AgentSkillLoader 引用，用于从 skill 元数据动态获取名称
      */
     var skillLoader: AgentSkillLoader? = null
+        set(value) {
+            field = value
+            ToolCardRenderer.get().skillLoader = value
+        }
 
     /**
      * 由外部注入的 MCPManager 引用，用于将 MCP 工具名映射到服务器名称
@@ -26,7 +30,7 @@ object ToolDisplayInfo {
     )
 
     private val toolMap = mapOf(
-        // 编排器动作（非 KSP 管理，保留硬编码）
+        // 遗留/非 KSP 管理工具兜底（保留最小硬编码，新增工具优先用 KSP 注册）
         "spawn_agent" to DisplayInfo("分派子任务", "任务编排"),
         "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排"),
         "planning" to DisplayInfo("正在规划任务", "任务规划")
@@ -53,8 +57,10 @@ object ToolDisplayInfo {
     }
 
     /**
-     * 构建灵动岛标题行（带参数感知）
-     * 对子智能体任务，从 arguments 中提取任务摘要作为标题
+     * 构建灵动岛标题行（带参数感知）。
+     *
+     * 注意：特殊工具的参数感知标题已迁移到 [ToolCardRenderer]，
+     * 此处保留简单兜底。
      */
     fun getTitle(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return getTitle(toolName)
@@ -80,6 +86,8 @@ object ToolDisplayInfo {
      * 构建灵动岛上下文行（子智能体持续显示）
      * 显示子智能体名称 + 任务描述
      * 例如: "▸ 设备操控智能体 — 打开QQ音乐播放列表"
+     *
+     * 注意：特殊工具的上下文标签已迁移到 [ToolCardRenderer]。
      */
     fun getContextLabel(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return ""
@@ -124,8 +132,10 @@ object ToolDisplayInfo {
     }
 
     /**
-     * 构建灵动岛副标题行（带参数感知）
-     * 对子智能体任务，显示任务详情
+     * 构建灵动岛副标题行（带参数感知）。
+     *
+     * 注意：特殊工具的参数感知副标题已迁移到 [ToolCardRenderer]，
+     * 此处保留简单兜底。
      */
     fun getSubtitle(toolName: String, arguments: String?): String {
         if (arguments.isNullOrBlank()) return getSubtitle(toolName)

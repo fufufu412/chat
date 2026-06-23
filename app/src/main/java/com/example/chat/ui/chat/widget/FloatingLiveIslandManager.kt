@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,7 +29,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class FloatingLiveIslandManager @Inject constructor(
-    @ApplicationContext private val appContext: Context
+    @ApplicationContext private val appContext: Context,
+    private val skillLoader: AgentSkillLoader? = null
 ) {
     companion object {
         private const val TAG = "FloatingLiveIsland"
@@ -36,6 +38,11 @@ class FloatingLiveIslandManager @Inject constructor(
         private const val MIN_DISPLAY_TIME_MS = 1200L
         /** 状态队列最大长度 */
         private const val MAX_QUEUE_SIZE = 6
+    }
+
+    init {
+        // 同步 skillLoader 到 ToolCardRenderer，保证 spawn_agent 等渲染器能拿到 skill 中文名
+        ToolCardRenderer.get().skillLoader = skillLoader
     }
 
     /**
@@ -299,7 +306,7 @@ class FloatingLiveIslandManager @Inject constructor(
         if (sessionId.isEmpty()) return
 
         val data = parseArgumentsToJson(arguments)
-        // Planner-First 架构：所有工具调用均由 PlannerRunner 统一发出，
+        // ReAct 架构：所有工具调用均由 ReactRunner 统一发出，
         // 不再区分"编排层"与"子 Agent 层"。直接使用传入的 sessionId 参数。
         // 旧架构的 session_id 字段过滤已移除。
 
@@ -318,12 +325,19 @@ class FloatingLiveIslandManager @Inject constructor(
                         val skillId = agent.optString("skillId").takeIf { it.isNotEmpty() }
                         val preview = agent.optString("promptPreview").takeIf { it.isNotEmpty() }
                             ?: "子任务"
+                        val paramLines = mutableListOf<ToolCardRenderer.ParamLine>()
+                        agent.optString("skillId").takeIf { it.isNotEmpty() }
+                            ?.let { paramLines.add(ToolCardRenderer.ParamLine("技能", it)) }
+                        agent.optString("prompt").takeIf { it.isNotEmpty() }
+                            ?.let { paramLines.add(ToolCardRenderer.ParamLine("任务", truncate(it, 30))) }
+
                         Log.d(TAG, "[DIAG] create Loading card key=${sessionId.take(8)}/$agentId preview=$preview")
                         taskStateManager.updateTask(
                             TaskStateManager.TaskState.Loading(
                                 taskId = TaskStateManager.TaskId(sessionId, agentId),
                                 skillId = skillId,
-                                promptPreview = preview
+                                promptPreview = preview,
+                                paramLines = paramLines
                             )
                         )
                     }
@@ -352,27 +366,30 @@ class FloatingLiveIslandManager @Inject constructor(
                     }
                 }
             }
-            // 单任务：spawn_agent / ask_user / 普通工具
+            // 单任务：普通工具 / spawn_agent / ask_user 等
             else -> {
-                // spawn_parallel 不应走此分支（应由前两个分支处理）；
+                // spawn_parallel 不应走此分支（应由 agents 批量协议处理）；
                 // 若仍落到这里（如旧版数据），跳过以免创建多余的 "并行执行任务" 卡片
                 if (toolName == "spawn_parallel") {
                     Log.w(TAG, "spawn_parallel fell through to else branch, skipping (isResult=$isResult)")
                     updateTaskContainer()
                     return
                 }
+
                 val agentId = data.optString("agent_id").takeIf { it.isNotEmpty() } ?: toolName
                 val taskId = TaskStateManager.TaskId(sessionId, agentId)
                 val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
                     ?: findTask(taskId)?.skillId
-                // 规划完成时标题改为"规划完成"，其他场景保持原逻辑
-                val preview = when {
-                    toolName == "planning" && isResult -> "规划完成"
-                    data.optString("prompt_preview").takeIf { it.isNotEmpty() } != null ->
-                        data.optString("prompt_preview")
-                    findTask(taskId)?.promptPreview != null -> findTask(taskId)!!.promptPreview
-                    else -> ToolDisplayInfo.getTitle(toolName, arguments)
-                }
+
+                // 使用 ToolCardRenderer 统一渲染标题和参数
+                val renderer = ToolCardRenderer.get()
+                val rendered = renderer.render(toolName, arguments)
+
+                // 标题优先级：外部传入的 prompt_preview > 渲染器结果
+                val preview = data.optString("prompt_preview").takeIf { it.isNotEmpty() }
+                    ?: findTask(taskId)?.promptPreview
+                    ?: rendered.title
+
                 val state = when {
                     isResult && isError -> TaskStateManager.TaskState.Error(
                         taskId, skillId, preview, data.optString("summary", "执行失败")
@@ -380,7 +397,14 @@ class FloatingLiveIslandManager @Inject constructor(
                     isResult -> TaskStateManager.TaskState.Success(
                         taskId, skillId, preview, data.optString("summary", "完成")
                     )
-                    else -> TaskStateManager.TaskState.Loading(taskId, skillId, preview)
+                    else -> TaskStateManager.TaskState.Loading(
+                        taskId = taskId,
+                        skillId = skillId,
+                        promptPreview = preview,
+                        toolName = toolName,
+                        toolContext = arguments,
+                        paramLines = rendered.paramLines
+                    )
                 }
                 taskStateManager.updateTask(state)
             }
@@ -459,6 +483,13 @@ class FloatingLiveIslandManager @Inject constructor(
         } catch (e: Exception) {
             JSONObject()
         }
+    }
+
+    /**
+     * 截断文本
+     */
+    private fun truncate(text: String, maxLen: Int): String {
+        return if (text.length > maxLen) text.take(maxLen) + "…" else text
     }
 
     private fun updateTaskContainer() {

@@ -24,6 +24,7 @@ import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.widget.TaskStateManager
+import com.example.chat.ui.chat.widget.ToolCardRenderer
 import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
@@ -257,7 +258,11 @@ class TypingMessageViewHolder(
 
             // 副标题（右侧，同一样式）
             val subtitleText = when (task) {
-                is TaskStateManager.TaskState.Loading -> task.toolName?.let { ToolDisplayInfo.getToolDisplayName(it) }
+                is TaskStateManager.TaskState.Loading -> {
+                    // 使用 ToolCardRenderer 渲染副标题，并收集参数行
+                    task.toolName?.let { ToolCardRenderer.get().render(it, task.toolContext).subtitle }
+                        ?: ""
+                }
                 is TaskStateManager.TaskState.Success -> if (task.summary.isNotEmpty() && task.summary != "完成") task.summary else null
                 is TaskStateManager.TaskState.Error -> task.error
             }
@@ -281,6 +286,55 @@ class TypingMessageViewHolder(
 
             row.addView(textWrap)
             container.addView(row)
+
+            // 参数行（Loading 状态且为特殊/本地工具时展示）
+            if (task is TaskStateManager.TaskState.Loading) {
+                val toolName = task.toolName
+                if (!toolName.isNullOrEmpty()) {
+                    val content = ToolCardRenderer.get().render(toolName, task.toolContext)
+                    for (line in content.paramLines) {
+                        val paramRow = LinearLayout(binding.root.context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(padH, smallPadV, padH, smallPadV)
+                        }
+
+                        // 左侧占位，与图标对齐
+                        val spacer = View(binding.root.context).apply {
+                            layoutParams = LinearLayout.LayoutParams((22 * dp).toInt(), 1)
+                        }
+                        paramRow.addView(spacer)
+
+                        val paramLabel = TextView(binding.root.context).apply {
+                            text = "${line.label}："
+                            setTextColor(0xFFB0B0B0.toInt())
+                            textSize = 11f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+                            marqueeRepeatLimit = -1
+                            setHorizontallyScrolling(true)
+                            isSingleLine = true
+                            isSelected = true
+                        }
+                        paramRow.addView(paramLabel)
+
+                        val paramValue = TextView(binding.root.context).apply {
+                            text = line.value
+                            setTextColor(0xFFB0B0B0.toInt())
+                            textSize = 11f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+                            marqueeRepeatLimit = -1
+                            setHorizontallyScrolling(true)
+                            isSingleLine = true
+                            isSelected = true
+                        }
+                        paramRow.addView(paramValue)
+
+                        container.addView(paramRow)
+                    }
+                }
+            }
         }
 
         container.visibility = View.VISIBLE

@@ -67,7 +67,7 @@ class SkillRegistry @Inject constructor(
      */
     fun mapToolsToSkills(toolNames: Collection<String>): Map<String, String> {
         if (toolNames.isEmpty()) return emptyMap()
-        val all = listActive() // 此处 knownToolNames 已在 PlannerRunner 调用 listActive 时传入
+        val all = listActive() // 此处 knownToolNames 已在 ReactRunner 调用 listActive 时传入
         val result = HashMap<String, String>(toolNames.size)
         for (tool in toolNames) {
             val owner = all.firstOrNull { def -> tool in def.tools }

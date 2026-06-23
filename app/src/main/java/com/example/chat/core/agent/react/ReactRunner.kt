@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.planner
+package com.example.chat.core.agent.react
 
 import android.util.Log
 import com.example.chat.core.agent.context.ToolCallRecord
@@ -34,10 +34,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Planner-First 单循环引擎（Hermes 风格 ReAct）。
+ * ReAct 单循环引擎（Hermes 风格 ReAct）。
  *
  * - **没有 plan-then-execute 两阶段**：每轮 LLM 自己决定下一步（finish / 工具 / delegate / ask_user）
- * - **没有 SubAgent 包装**：所有工具直接由 PlannerRunner 持有的 ToolDispatcher 执行
+ * - **没有 SubAgent 包装**：所有工具直接由 ReactRunner 持有的 ToolDispatcher 执行
  * - **没有 submit_execution_plan 截断重试**：单工具调用截断 LLM 自然会重试
  *
  * 阶段 B.1（骨架版）：
@@ -49,10 +49,10 @@ import javax.inject.Singleton
  * - C: lazy SKILL.md body + delegate_tasks
  * - D: FailureDetector + ContinuationManager + replan
  * - E: AgentChatCoordinator 接入（替换 OrchestratorAgent.run）
- * - G-I: ContextSnapshot + SystemPromptAssembler 取代 PlannerPromptBuilder
+ * - G-I: ContextSnapshot + SystemPromptAssembler 取代 ReactPromptBuilder
  */
 @Singleton
-class PlannerRunner @Inject constructor(
+class ReactRunner @Inject constructor(
     private val llmCaller: LLMCaller,
     private val toolRegistry: ToolRegistry,
     private val skillRegistry: SkillRegistry,
@@ -63,14 +63,14 @@ class PlannerRunner @Inject constructor(
     private val gson: Gson
 ) {
     companion object {
-        private const val TAG = "PlannerRunner"
+        private const val TAG = "ReactRunner"
         private const val FLOW_TAG = "AgentFlow"
 
         /** 同一 finish call_id 的 placeholder（finish 不需要 tool_response 配对）*/
         private const val FINISH_FAKE_CALL_ID_PREFIX = "finish_"
     }
 
-    private val promptBuilder = PlannerPromptBuilder()
+    private val promptBuilder = ReactPromptBuilder()
     private val skillInjector = SkillInjector()
     private val delegateScheduler = DelegateTasksScheduler()
 
@@ -82,7 +82,7 @@ class PlannerRunner @Inject constructor(
      * @param messageId 当前 LLM 调用关联的消息 ID（供 tracer / 日志）
      * @param skillScope 会话级 skill 可见范围，默认全开
      * @param snapshot 完整上下文快照；当非 null 时启用 Hermes 10 层 prompt assembly +
-     *                ephemeral 层注入；为 null 时走最小骨架路径（PlannerPromptBuilder）
+     *                ephemeral 层注入；为 null 时走最小骨架路径（ReactPromptBuilder）
      * @return [AgentOutput] 含最终回复、工具调用记录、token 统计
      */
     suspend fun run(
@@ -94,7 +94,7 @@ class PlannerRunner @Inject constructor(
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
-        val state = PlannerLoopState()
+        val state = ReactLoopState()
         val maxIterations = config.terminationPolicy.maxSteps
 
         // 1. 获取全量工具名（用于 skill body 扫描）
@@ -127,7 +127,7 @@ class PlannerRunner @Inject constructor(
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
         state.messages.add(APIMessage(role = "user", content = userContent))
 
-        Log.i(FLOW_TAG, "══════ PLANNER START ══════ session=${input.sessionId} maxIter=$maxIterations tools=${tools.size} skills=${skills.size}")
+        Log.i(FLOW_TAG, "══════ REACT START ══════ session=${input.sessionId} maxIter=$maxIterations tools=${tools.size} skills=${skills.size}")
 
         // 3. 主循环
         while (state.iterationCount < maxIterations) {
@@ -138,12 +138,12 @@ class PlannerRunner @Inject constructor(
                 messages = state.messages,
                 tools = tools,
                 maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
-                callerTag = "planner",
+                callerTag = "react",
                 messageId = messageId
             )
 
             if (llmResult == null) {
-                Log.w(FLOW_TAG, "planner.llm_null iter=${state.iterationCount}")
+                Log.w(FLOW_TAG, "react.llm_null iter=${state.iterationCount}")
                 return@withContext buildFallbackOutput(
                     state,
                     agentStartedAt,
@@ -159,7 +159,7 @@ class PlannerRunner @Inject constructor(
             // 情况 A：LLM 直接返回文本（无工具调用）→ 当作 finish 处理
             if (toolCalls.isNullOrEmpty()) {
                 val answer = llmResult.content.trim().ifEmpty { "（无回复内容）" }
-                Log.i(FLOW_TAG, "planner.text_finish iter=${state.iterationCount} len=${answer.length}")
+                Log.i(FLOW_TAG, "react.text_finish iter=${state.iterationCount} len=${answer.length}")
                 return@withContext buildOutput(state, agentStartedAt, answer, input, isFastPath = true)
             }
 
@@ -289,13 +289,13 @@ class PlannerRunner @Inject constructor(
             }
 
             if (finishedAnswer != null) {
-                Log.i(FLOW_TAG, "planner.finish iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
+                Log.i(FLOW_TAG, "react.finish iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
                 return@withContext buildOutput(state, agentStartedAt, finishedAnswer, input)
             }
         }
 
         // 达到最大迭代数 → fallback
-        Log.w(FLOW_TAG, "planner.max_iter iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
+        Log.w(FLOW_TAG, "react.max_iter iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
         buildFallbackOutput(
             state,
             agentStartedAt,
@@ -319,7 +319,7 @@ class PlannerRunner @Inject constructor(
         config: AgentConfig,
         messageId: String?,
         parentSkillScope: SkillScope,
-        state: PlannerLoopState
+        state: ReactLoopState
     ): String {
         val tasks = parseDelegateTasks(argsJson)
         if (tasks.isEmpty()) return "[delegate_tasks 调用为空，跳过执行]"
@@ -425,7 +425,7 @@ class PlannerRunner @Inject constructor(
      */
     private fun buildToolDefinitions(
         skills: List<SkillDefinition>,
-        state: PlannerLoopState
+        state: ReactLoopState
     ): List<ToolDefinition> {
         val base = toolRegistry.getBaseToolDefinitions()
         // 仅通过 load_skill 显式激活的 skill 才注入其 tools
@@ -433,7 +433,7 @@ class PlannerRunner @Inject constructor(
         return (base + skillTools).distinctBy { it.function.name } + BuiltinToolDefinitions.all
     }
 
-    private fun appendToolResponse(state: PlannerLoopState, toolCall: ToolCall, text: String) {
+    private fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {
         state.messages.add(APIMessage(
             role = "tool",
             content = text,
@@ -480,7 +480,7 @@ class PlannerRunner @Inject constructor(
     }
 
     private fun buildOutput(
-        state: PlannerLoopState,
+        state: ReactLoopState,
         agentStartedAt: Long,
         answer: String,
         input: AgentInput,
@@ -509,7 +509,7 @@ class PlannerRunner @Inject constructor(
     }
 
     private fun buildFallbackOutput(
-        state: PlannerLoopState,
+        state: ReactLoopState,
         agentStartedAt: Long,
         answer: String,
         input: AgentInput

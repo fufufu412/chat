@@ -14,6 +14,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.example.chat.R
@@ -40,6 +41,7 @@ class TaskCardView @JvmOverloads constructor(
     private val cardProgress: ProgressBar
     private val cardTitle: TextView
     private val cardSubtitle: TextView
+    private val paramContainer: LinearLayout
 
     // 动画
     private var rippleAnimator: Animator? = null
@@ -64,6 +66,7 @@ class TaskCardView @JvmOverloads constructor(
         cardProgress = view.findViewById(R.id.cardProgress)
         cardTitle = view.findViewById(R.id.cardTitle)
         cardSubtitle = view.findViewById(R.id.cardSubtitle)
+        paramContainer = view.findViewById(R.id.paramContainer)
 
         // 初始状态
         cardProgress.isVisible = false
@@ -74,11 +77,6 @@ class TaskCardView @JvmOverloads constructor(
      */
     fun setState(state: TaskStateManager.TaskState) {
         cancelAllAnimations()
-
-        // 设置标题
-        cardTitle.text = state.promptPreview
-        // 触发跑马灯（见 kickMarquee 说明）
-        cardTitle.kickMarquee()
 
         when (state) {
             is TaskStateManager.TaskState.Loading -> showLoading(state)
@@ -92,15 +90,33 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = false
         cardProgress.isVisible = true
 
-        // 副标题显示当前内部工具的友好名称
+        // 使用 ToolCardRenderer 统一渲染标题、副标题、参数
         val toolName = state.toolName
-        if (!toolName.isNullOrEmpty()) {
-            cardSubtitle.text = ToolDisplayInfo.getToolDisplayName(toolName)
+        val renderer = ToolCardRenderer.get()
+        val content = if (!toolName.isNullOrEmpty()) {
+            renderer.render(toolName, state.toolContext)
+        } else {
+            ToolCardRenderer.CardContent(
+                title = state.promptPreview,
+                subtitle = ""
+            )
+        }
+
+        // 标题：优先使用 promptPreview，自定义渲染器有覆盖时采用
+        cardTitle.text = state.promptPreview.takeIf { it.isNotEmpty() } ?: content.title
+        cardTitle.kickMarquee()
+
+        // 副标题
+        if (content.subtitle.isNotEmpty()) {
+            cardSubtitle.text = content.subtitle
             cardSubtitle.isVisible = true
             cardSubtitle.kickMarquee()
         } else {
             cardSubtitle.isVisible = false
         }
+
+        // 参数行
+        renderParamLines(content.paramLines)
 
         // 启动波纹动画
         startRippleAnimation()
@@ -113,6 +129,10 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.setImageResource(R.drawable.ic_check)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
 
+        // 设置标题
+        cardTitle.text = state.promptPreview
+        cardTitle.kickMarquee()
+
         // 有 summary 时显示为副标题，让用户看到结果详情（如规划的具体步骤）
         if (state.summary.isNotEmpty() && state.summary != "完成") {
             cardSubtitle.text = state.summary
@@ -121,6 +141,9 @@ class TaskCardView @JvmOverloads constructor(
         } else {
             cardSubtitle.isVisible = false
         }
+
+        // 成功状态不显示参数
+        renderParamLines(emptyList())
 
         // 成功动画
         startSuccessAnimation()
@@ -132,10 +155,66 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = true
         cardIcon.setImageResource(R.drawable.ic_close_simple)
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
+
+        // 设置标题
+        cardTitle.text = state.promptPreview
+        cardTitle.kickMarquee()
+
         cardSubtitle.isVisible = false
+        renderParamLines(emptyList())
 
         // 错误动画
         startErrorAnimation()
+    }
+
+    /**
+     * 渲染参数行。
+     *
+     * 每行一个参数，左侧参数描述（灰色小字），右侧参数值。
+     */
+    private fun renderParamLines(paramLines: List<ToolCardRenderer.ParamLine>) {
+        paramContainer.removeAllViews()
+        if (paramLines.isEmpty()) {
+            paramContainer.isVisible = false
+            return
+        }
+
+        val dp = resources.displayMetrics.density
+        val textSizeSp = 11f
+        val labelColor = 0xB0FFFFFF.toInt()
+        val valueColor = 0xFFFFFFFF.toInt()
+
+        for ((index, line) in paramLines.withIndex()) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+
+            val labelView = TextView(context).apply {
+                text = "${line.label}："
+                setTextColor(labelColor)
+                textSize = textSizeSp
+                includeFontPadding = false
+            }
+            row.addView(labelView)
+
+            val valueView = TextView(context).apply {
+                text = line.value
+                setTextColor(valueColor)
+                textSize = textSizeSp
+                includeFontPadding = false
+                ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+                marqueeRepeatLimit = -1
+                setHorizontallyScrolling(true)
+                isSingleLine = true
+                isSelected = true
+            }
+            row.addView(valueView)
+
+            paramContainer.addView(row)
+        }
+
+        paramContainer.isVisible = true
     }
 
     // ==================== 动画效果 ====================

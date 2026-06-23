@@ -20,7 +20,7 @@ import javax.inject.Singleton
  * - [McpAppInterceptor] — MCP ui:// 资源 → McpAppArtifact
  * - [ImageGenInterceptor] — generateImage → ImageArtifact
  *
- * 线程模型：用内部 SupervisorJob scope 异步发布，拦截器链整体不阻塞 PlannerRunner 主循环
+ * 线程模型：用内部 SupervisorJob scope 异步发布，拦截器链整体不阻塞 ReactRunner 主循环
  * （单个 intercept 调用只是几个 map 查找 + tryEmit，开销 < 1ms）。
  */
 @Singleton
@@ -44,7 +44,7 @@ class ToolInterceptorChain @Inject constructor(
     )
 
     /**
-     * 拦截器入口（供 PlannerRunner 调用）。
+     * 拦截器入口（供 ReactRunner 调用）。
      *
      * 失败容错：单个拦截器抛出异常不影响其他拦截器，也不影响主循环。
      */

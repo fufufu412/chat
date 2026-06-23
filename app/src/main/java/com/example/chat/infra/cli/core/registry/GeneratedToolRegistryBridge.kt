@@ -15,8 +15,17 @@ object GeneratedToolRegistryBridge {
 
     data class DisplayEntry(val title: String, val category: String)
 
+    /**
+     * 参数展示信息
+     * @param name 参数名（JSON 字段名）
+     * @param description 参数中文描述
+     * @param jsonType JSON Schema 类型
+     */
+    data class ParamDisplayEntry(val name: String, val description: String, val jsonType: String)
+
     val methodToClass: Map<String, String> by lazy { loadMethodToClass() }
     val displayInfo: Map<String, DisplayEntry> by lazy { loadDisplayInfo() }
+    val paramDisplayInfo: Map<String, List<ParamDisplayEntry>> by lazy { loadParamDisplayInfo() }
 
     fun getToolDefinitionsJson(): String {
         return try {
@@ -59,6 +68,30 @@ object GeneratedToolRegistryBridge {
             }
         } catch (e: Exception) {
             Log.w(TAG, "GeneratedToolRegistry not available for displayInfo")
+            emptyMap()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun loadParamDisplayInfo(): Map<String, List<ParamDisplayEntry>> {
+        return try {
+            val clazz = Class.forName(GENERATED_CLASS)
+            val instance = clazz.getDeclaredField("INSTANCE").get(null)
+            val method = clazz.getDeclaredMethod("getParamDisplayInfo")
+            val rawMap = method.invoke(instance) as Map<String, Any>
+
+            rawMap.mapValues { (_, value) ->
+                val entryList = value as List<Any>
+                entryList.map { entry ->
+                    val entryClass = entry.javaClass
+                    val name = entryClass.getDeclaredMethod("getName").invoke(entry) as String
+                    val description = entryClass.getDeclaredMethod("getDescription").invoke(entry) as String
+                    val jsonType = entryClass.getDeclaredMethod("getJsonType").invoke(entry) as String
+                    ParamDisplayEntry(name, description, jsonType)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "GeneratedToolRegistry not available for paramDisplayInfo")
             emptyMap()
         }
     }

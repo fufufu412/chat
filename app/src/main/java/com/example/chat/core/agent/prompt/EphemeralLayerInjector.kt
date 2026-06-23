@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.prompt
 
-import com.example.chat.core.agent.planner.ContextSnapshot
+import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.infra.file.FileParser
 import javax.inject.Inject
 import javax.inject.Singleton

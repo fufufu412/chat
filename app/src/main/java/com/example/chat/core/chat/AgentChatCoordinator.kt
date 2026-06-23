@@ -8,9 +8,9 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
-import com.example.chat.core.agent.planner.ContextSnapshot
-import com.example.chat.core.agent.planner.ConversationFocus
-import com.example.chat.core.agent.planner.PlannerRunner
+import com.example.chat.core.agent.react.ContextSnapshot
+import com.example.chat.core.agent.react.ConversationFocus
+import com.example.chat.core.agent.react.ReactRunner
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
@@ -59,7 +59,7 @@ class AgentChatCoordinator @Inject constructor(
     private val locationCache: LocationCache,
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
-    private val plannerRunner: PlannerRunner,
+    private val reactRunner: ReactRunner,
     private val personalityProfileBuilder: PersonalityProfileBuilder,
     private val agentMemoryRepository: AgentMemoryRepository,
     private val toolResultSummarizer: ToolResultSummarizer,
@@ -178,7 +178,7 @@ class AgentChatCoordinator @Inject constructor(
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
 
-            // 6. 预处理（情感 + KG + 危机检测）必须先完成，结果聚合进 ContextSnapshot 后启动 PlannerRunner
+            // 6. 预处理（情感 + KG + 危机检测）必须先完成，结果聚合进 ContextSnapshot 后启动 ReactRunner
             //    Hermes 风格：稳定层（emotion/behavior/memory）冻结到 system prompt，命中 prompt caching
             //    Ephemeral 层（user emotion / crisis / 多模态）注入到 user message
             val conversationContext = ConversationContext(
@@ -207,7 +207,7 @@ class AgentChatCoordinator @Inject constructor(
                 preprocessResult
             )
 
-            // 7. PlannerRunner 已在 generateViaAgent 内部完成"做对+人格化"一次到位，不再润色
+            // 7. ReactRunner 已在 generateViaAgent 内部完成"做对+人格化"一次到位，不再润色
             //    取消旧 rolePersonalizerResponse.summarize() 调用，避免多一次 LLM 调用
             val agentResponse = rawResponse
 
@@ -221,7 +221,7 @@ class AgentChatCoordinator @Inject constructor(
     /**
      * 通过 Planner-First 引擎生成回复（Hermes 单循环）。
      *
-     * PlannerRunner 一次性完成"做对 + 人格化"——不再有润色第二轮。
+     * ReactRunner 一次性完成"做对 + 人格化"——不再有润色第二轮。
      * preprocessResult 通过 [ContextSnapshot] 注入到 system prompt 和 ephemeral 层。
      */
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
@@ -423,9 +423,9 @@ class AgentChatCoordinator @Inject constructor(
     ): Response {
 
         // P0-3: 编排器层整体超时（默认 10 分钟）。超时走 fallback 兜底，避免 UI 无限转。
-        // Planner-First：通过 PlannerRunner 单循环执行，ContextSnapshot 承载情感/记忆/人格
+        // Planner-First：通过 ReactRunner 单循环执行，ContextSnapshot 承载情感/记忆/人格
         val agentOutput = kotlinx.coroutines.withTimeoutOrNull(orchestratorTimeoutMs) {
-            plannerRunner.run(
+            reactRunner.run(
                 input = agentInput,
                 config = config,
                 messageId = botMessageId,

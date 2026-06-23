@@ -19,7 +19,7 @@ import com.example.chat.core.role.SpeakingStyle
  *
  * 与 PersonalityPromptBuilder 的关系：
  * - PersonalityPromptBuilder 服务于旧润色层（输入 GenerationRequest）
- * - PersonaProseRenderer 服务于新 PlannerRunner（输入紧凑的 SnapshotData）
+ * - PersonaProseRenderer 服务于新 ReactRunner（输入紧凑的 SnapshotData）
  * - 二者并存，待润色层删除后逐步收敛
  */
 class PersonaProseRenderer {

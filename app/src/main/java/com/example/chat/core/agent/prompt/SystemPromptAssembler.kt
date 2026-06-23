@@ -1,6 +1,6 @@
 package com.example.chat.core.agent.prompt
 
-import com.example.chat.core.agent.planner.ContextSnapshot
+import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService

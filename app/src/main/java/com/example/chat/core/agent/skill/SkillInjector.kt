@@ -7,11 +7,11 @@ import com.example.chat.core.protocol.APIMessage
  *
  * 设计动机：
  * - system prompt 中只放 skill 摘要（name + description），避免每次 LLM 调用都背着 8000+ token 的 SKILL.md
- * - 当 LLM 第一次调用某 skill 内的工具时，由 [com.example.chat.core.agent.planner.PlannerRunner]
+ * - 当 LLM 第一次调用某 skill 内的工具时，由 [com.example.chat.core.agent.react.ReactRunner]
  *   把该 skill 的完整 body 作为 user message 追加到 message history
- * - 同一 skill 在本次会话内只注入一次（由 [com.example.chat.core.agent.planner.PlannerLoopState.shouldLoadSkillBody] 控制）
+ * - 同一 skill 在本次会话内只注入一次（由 [com.example.chat.core.agent.react.ReactLoopState.shouldLoadSkillBody] 控制）
  *
- * 该类本身无状态，只负责生成注入消息。"已加载集合"由 PlannerLoopState 维护。
+ * 该类本身无状态，只负责生成注入消息。"已加载集合"由 ReactLoopState 维护。
  */
 class SkillInjector {
 

@@ -1,9 +1,9 @@
-package com.example.chat.core.agent.planner
+package com.example.chat.core.agent.react
 
 import com.example.chat.core.agent.skill.SkillDefinition
 
 /**
- * Planner-First 的最小 system prompt 构建器（阶段 B 骨架版）。
+ * ReAct 循环的最小 system prompt 构建器（阶段 B 骨架版）。
  *
  * 仅渲染：
  * - 角色身份（来自 BotRole.promptTemplate 或默认）
@@ -17,7 +17,7 @@ import com.example.chat.core.agent.skill.SkillDefinition
  * 此处保留 BotRole 直接渲染的简化路径，目的是让阶段 B 可以独立编译/单测，
  * 不强依赖 PersonalityPromptBuilder 的多个 @Singleton 依赖。
  */
-class PlannerPromptBuilder {
+class ReactPromptBuilder {
 
     /**
      * 构建最小 system prompt。

@@ -16,11 +16,11 @@ import kotlinx.coroutines.supervisorScope
  * - 跨层依赖按拓扑序串行，下游任务可拿到上游 summary 作为 prompt 补充
  *
  * 实施要点：
- * - **task 执行委托给 [com.example.chat.core.agent.planner.PlannerRunner]**：
- *   每个子任务 = 同一 PlannerRunner 实例的一次嵌套 run()，共享同一 ToolRegistry / SkillRegistry
+ * - **task 执行委托给 [com.example.chat.core.agent.react.ReactRunner]**：
+ *   每个子任务 = 同一 ReactRunner 实例的一次嵌套 run()，共享同一 ToolRegistry / SkillRegistry
  * - 子任务 message history 与父任务隔离（隔离 ContextSnapshot 的 conversationHistory）
  *
- * 阶段 C：定义结构 + 拓扑排序 + 并行调度框架；任务执行函数通过参数注入（避免循环依赖 PlannerRunner）
+ * 阶段 C：定义结构 + 拓扑排序 + 并行调度框架；任务执行函数通过参数注入（避免循环依赖 ReactRunner）
  */
 class DelegateTasksScheduler {
 

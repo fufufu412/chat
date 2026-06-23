@@ -24,7 +24,8 @@ class TaskStateManager {
             override val skillId: String?,
             override val promptPreview: String,
             val toolName: String? = null,
-            val toolContext: String? = null
+            val toolContext: String? = null,
+            val paramLines: List<ToolCardRenderer.ParamLine> = emptyList()
         ) : TaskState()
 
         data class Success(

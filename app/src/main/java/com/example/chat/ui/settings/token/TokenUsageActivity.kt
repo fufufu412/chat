@@ -273,7 +273,7 @@ class TokenUsageActivity : AppCompatActivity() {
 
         // Planner-First 架构：callerTag 即类别，按新架构标签映射显示名
         val categoryNames = mapOf(
-            "planner" to "Planner 引擎（单循环）",
+            "react" to "ReAct 引擎（单循环）",
             "memory_agent" to "记忆抽取",
             "image_prompt_enhancer" to "图片提示词增强",
             "emotion_analyzer" to "用户情绪分析",

@@ -25,7 +25,7 @@ class ToolDispatcher @Inject constructor(
 
     sealed class DispatchResult {
         /**
-         * 命中内建元工具，PlannerRunner 应自行处理。
+         * 命中内建元工具，ReactRunner 应自行处理。
          * - finish → 终止循环，返回 finalAnswer
          * - ask_user → 调用 HumanAssistManager
          * - delegate_tasks → 启动 DelegateTasksScheduler

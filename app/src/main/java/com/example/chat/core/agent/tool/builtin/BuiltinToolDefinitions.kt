@@ -7,13 +7,13 @@ import com.example.chat.core.protocol.ToolDefinition
  * 提供 Planner-First 内建工具的 ToolDefinition（JSON Schema）。
  *
  * 这些定义会被注入到每次 LLM 调用的 `tools` 参数中，作为 LLM 可见的能力声明。
- * 实际执行由 [com.example.chat.core.agent.planner.PlannerRunner] 在
+ * 实际执行由 [com.example.chat.core.agent.react.ReactRunner] 在
  * [com.example.chat.core.agent.tool.ToolDispatcher.DispatchResult.BuiltinIntercepted]
  * 命中后自行处理。
  *
  * 与现有 [com.example.chat.core.agent.protocol.toolcall.executor.FinishTool]/AskUserTool 的关系：
  * - 旧版基于 Markdown V1 / ToolCallV2Protocol 的 ProtocolRegistry 机制
- * - 新版仅暴露 ToolDefinition，由 PlannerRunner 直接消费，绕过 ProtocolRegistry
+ * - 新版仅暴露 ToolDefinition，由 ReactRunner 直接消费，绕过 ProtocolRegistry
  * - 阶段 F 清理时旧版可整体删除
  */
 object BuiltinToolDefinitions {
@@ -48,7 +48,7 @@ object BuiltinToolDefinitions {
 
     val delegateTasks: ToolDefinition = ToolSchema.tool(
         name = BuiltinToolNames.DELEGATE_TASKS,
-        description = "并行/有序执行多个独立子任务。每个子任务在隔离的 PlannerRunner 上下文中执行，仅返回最终摘要。" +
+        description = "并行/有序执行多个独立子任务。每个子任务在隔离的 ReactRunner 上下文中执行，仅返回最终摘要。" +
             "无依赖的子任务自动并行调度；声明 depends_on 时按拓扑顺序串行。"
     ) {
         array(

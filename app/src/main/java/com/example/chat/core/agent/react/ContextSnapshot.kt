@@ -1,4 +1,4 @@
-package com.example.chat.core.agent.planner
+package com.example.chat.core.agent.react
 
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.emotion.behavior.BehaviorParams
@@ -19,7 +19,7 @@ import com.example.chat.core.role.BotRole
  * 把"本轮 user message 才有的临时信号"作为 ephemeral 层注入到 user message。
  * 该数据类把这两层都聚合进单一不可变对象，由 [com.example.chat.core.chat.AgentChatCoordinator]
  * 在 [com.example.chat.core.chat.MessagePreprocessor.preprocess] 跑完后构造，作为
- * [PlannerRunner.run] 的唯一上下文入口。
+ * [ReactRunner.run] 的唯一上下文入口。
  *
  * 冻结快照层（system prompt 缓存稳定段）：
  * - role / personalityConfig / dynamicProfile：角色身份 + 学习画像

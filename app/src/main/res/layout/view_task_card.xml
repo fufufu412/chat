@@ -88,6 +88,14 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
+        <!-- 参数展示行容器：动态添加键值对参数 -->
+        <LinearLayout
+            android:id="@+id/paramContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
     </LinearLayout>
 
 </FrameLayout>

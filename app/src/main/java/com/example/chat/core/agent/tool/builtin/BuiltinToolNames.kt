@@ -5,7 +5,7 @@ package com.example.chat.core.agent.tool.builtin
  *
  * 这些工具不走 [com.example.chat.core.agent.tool.ToolExecutor]，
  * 而是被 [com.example.chat.core.agent.tool.ToolDispatcher] 拦截后由
- * [com.example.chat.core.agent.planner.PlannerRunner] 自行处理。
+ * [com.example.chat.core.agent.react.ReactRunner] 自行处理。
  *
  * 与 Hermes 对齐：
  * - `finish` 是 ReAct 循环的终止信号
