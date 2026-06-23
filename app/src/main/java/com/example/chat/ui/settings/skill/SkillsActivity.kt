@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.DynamicSkillStore
-import com.example.chat.core.agent.skill.McpSkillGenerator
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.databinding.ActivitySkillsBinding
 import com.example.chat.infra.storage.PreferencesStorage
@@ -36,9 +35,6 @@ class SkillsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
-
-    @Inject
-    lateinit var mcpSkillGenerator: McpSkillGenerator
 
     @Inject
     lateinit var dynamicSkillStore: DynamicSkillStore
@@ -130,9 +126,7 @@ class SkillsActivity : AppCompatActivity() {
     }
 
     private fun loadSkills() {
-        // 进入页面时主动刷新 MCP 动态 skill，确保动态技能立即可见
-        mcpSkillGenerator.refreshMcpSkills()
-
+        // MCP 工具已通过 MCPManager 自动注入到 ToolRegistry，无需生成 mcp_* skill entry
         val dynamicIds = agentSkillLoader.getDynamicIds()
         val disabledIds = agentSkillLoader.getDisabledIds()
         val entries = agentSkillLoader.loadAllSkillEntries()

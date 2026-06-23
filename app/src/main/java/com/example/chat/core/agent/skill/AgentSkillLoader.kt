@@ -114,17 +114,6 @@ class AgentSkillLoader @Inject constructor(
     }
 
     /**
-     * 仅清除符合 [predicate] 的动态 skill。
-     *
-     * 设计目的：McpSkillGenerator.refreshMcpSkills 每次编排前刷新 MCP 服务，
-     * 但不应误伤其它来源的动态 skill（如 SkillGeneratorTool 生成的用户技能）。
-     * MCP skill 的 id 统一以 `mcp_` 为前缀，传 `it.startsWith("mcp_")` 即可。
-     */
-    fun clearDynamicWhere(predicate: (String) -> Boolean) {
-        dynamicSkills.keys.toList().filter(predicate).forEach { unregisterDynamic(it) }
-    }
-
-    /**
      * 获取所有动态 skill 的 id 集合（用于 UI 区分静态/动态）
      */
     fun getDynamicIds(): Set<String> = dynamicSkills.keys.toSet()
