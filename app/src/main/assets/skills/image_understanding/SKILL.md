@@ -1,7 +1,6 @@
 ---
 name: 图片理解
 description: 分析用户发送的图片内容，识别图片中的物体、文字、场景等信息，回答用户关于图片的问题
-allowed-tools: analyzeImage
 metadata:
   domain: local
   priority: 9

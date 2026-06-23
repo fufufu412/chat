@@ -1,7 +1,6 @@
 ---
 name: 天气查询
 description: 查询指定城市或查询用户当前位置的天气信息。已内置定位功能，当用户未说明城市（如“明天天气怎么样”“外面冷不冷”）时，会自动获取当前位置并返回天气，无需再问用户所在城市。
-allowed-tools: executeScript, getLocation
 metadata:
   domain: local
   priority: 5

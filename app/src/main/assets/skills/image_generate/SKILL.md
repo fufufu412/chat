@@ -1,7 +1,6 @@
 ---
 name: 图片生成
 description: 根据用户描述生成图片，支持人物参考图和风格控制，同时生成配套文字回复
-allowed-tools: enhanceImagePrompt, generateImage
 metadata:
   domain: local
   priority: 8

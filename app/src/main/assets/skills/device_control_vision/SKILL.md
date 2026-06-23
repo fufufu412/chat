@@ -1,7 +1,6 @@
 ---
 name: 设备操控
 description: 设备操控专家（视觉模式）：在应用内部执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用，简单打开应用请用 app_manage
-allowed-tools: launchApp, searchApp, captureScreen, analyzeImage, tap, longPress, swipe, inputText, keyEvent, startActivity
 metadata:
   domain: local
   priority: 10

@@ -1,7 +1,6 @@
 ---
 name: 文件管理
 description: 文件管理：创建文本文件（txt/md/json/csv/xml/html/代码文件等）保存到设备本地；按需读取用户附带的文件内容（支持 txt/md/json/csv/xml/html/代码/pdf/docx/xlsx/pptx）。
-allowed-tools: createFile, readFile
 metadata:
   domain: local
   priority: 5

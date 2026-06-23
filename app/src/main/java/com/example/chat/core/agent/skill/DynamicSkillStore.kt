@@ -270,7 +270,6 @@ class DynamicSkillStore @Inject constructor(
         return SkillMetadata(
             name = str("name"),
             description = str("description"),
-            allowedTools = strList("allowed-tools"),
             argumentHint = str("argument-hint"),
             version = str("version"),
             domain = str("metadata.domain"),

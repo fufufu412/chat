@@ -1,7 +1,6 @@
 ---
 name: 技能生成器
 description: 创建/更新/删除动态技能（skill）。当用户希望让你"学会一个新能力"、"做一个 xx 工具/脚本"、"自动 xx 的 skill" 时使用。能生成纯 Markdown 指令型 skill，也能生成带 Python/Shell 脚本的工具型 skill，并自动安装所需 pip 依赖。
-allowed-tools: createSkill, updateSkill, deleteSkill, listDynamicSkills
 metadata:
   domain: local
   priority: 2
@@ -42,7 +41,6 @@ metadata:
   "name": "GitHub 仓库查询",
   "description": "查询 GitHub 仓库 star 数和基本信息",
   "kind": "script",
-  "allowedTools": ["executeScript"],
   "triggerKeywords": ["github star", "仓库星星", "stars"],
   "requirements": ["requests"],
   "scripts": [
@@ -71,7 +69,6 @@ createSkill(
 ---
 name: <显示名>
 description: <一句话能力描述。必须包含场景关键词，编排器靠这个匹配任务>
-allowed-tools: executeScript
 metadata:
   domain: local
   priority: 5
@@ -181,7 +178,7 @@ metadata:
 ```
 createSkill(
   id="github_stars",
-  skillMd="---\nname: GitHub 星标查询\ndescription: 查询 GitHub 公开仓库的 star 数、fork 数、最近更新时间\nallowed-tools: executeScript\nmetadata:\n  domain: local\n  priority: 5\n  appendable: true\n  triggerKeywords: [github, star, 仓库, stars]\n---\n\n# GitHub 星标查询\n\n## 调用规范\n- 仓库格式：owner/repo，必须加引号\n\n## 执行示例\n用户：\"看看 anthropics/claude-code 多少 star\"\n→ executeScript(skillId=\"github_stars\", script=\"stars.py\", args=\"\\\"anthropics/claude-code\\\"\")\n\n## 参数\n| 参数 | 类型 | 说明 |\n|---|---|---|\n| repo | string（必填） | owner/repo 格式 |\n",
+  skillMd="---\nname: GitHub 星标查询\ndescription: 查询 GitHub 公开仓库的 star 数、fork 数、最近更新时间\nmetadata:\n  domain: local\n  priority: 5\n  appendable: true\n  triggerKeywords: [github, star, 仓库, stars]\n---\n\n# GitHub 星标查询\n\n## 调用规范\n- 仓库格式：owner/repo，必须加引号\n\n## 执行示例\n用户：\"看看 anthropics/claude-code 多少 star\"\n→ executeScript(skillId=\"github_stars\", script=\"stars.py\", args=\"\\\"anthropics/claude-code\\\"\")\n\n## 参数\n| 参数 | 类型 | 说明 |\n|---|---|---|\n| repo | string（必填） | owner/repo 格式 |\n",
   scripts="[{\"filename\":\"stars.py\",\"content\":\"#!/usr/bin/env python3\\nimport sys, json, urllib.request\\nrepo = sys.argv[1] if len(sys.argv) > 1 else None\\nif not repo:\\n    print('用法: stars.py owner/repo', file=sys.stderr); sys.exit(1)\\ntry:\\n    req = urllib.request.Request(f'https://api.github.com/repos/{repo}', headers={'User-Agent': 'chatapp'})\\n    with urllib.request.urlopen(req, timeout=15) as r:\\n        d = json.loads(r.read())\\n    print(json.dumps({'repo': repo, 'stars': d.get('stargazers_count'), 'forks': d.get('forks_count'), 'updated': d.get('updated_at')}, ensure_ascii=False))\\nexcept Exception as e:\\n    print(f'查询失败: {e}', file=sys.stderr); sys.exit(2)\\n\"}]"
 )
 ```

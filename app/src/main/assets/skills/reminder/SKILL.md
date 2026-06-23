@@ -1,7 +1,6 @@
 ---
 name: 提醒定时
 description: 提醒与定时任务：创建一次性/每日/间隔提醒，查看已有提醒，取消已有提醒
-allowed-tools: createOneTimeReminder, createDailyReminder, createIntervalReminder, getAllReminders, cancelReminder
 metadata:
   domain: local
   priority: 5

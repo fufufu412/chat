@@ -126,7 +126,7 @@ class SkillGeneratorTool(private val context: Context) {
      * 创建/更新动态 skill
      *
      * @param id skill 目录名（仅小写字母+数字+下划线，2-40字符），如 `github_stars`
-     * @param skillMd 完整 SKILL.md 内容（必须含 frontmatter: name, description, allowed-tools, metadata{domain,priority,triggerKeywords,requirements}）
+     * @param skillMd 完整 SKILL.md 内容（必须含 frontmatter: name, description, metadata{domain,priority,triggerKeywords,requirements}）
      * @param scripts JSON 数组，每项 `{filename, content}`，如 `[{"filename":"stars.py","content":"#!/usr/bin/env python3\n..."}]`
      * @param overwrite 同 id 已存在时是否覆盖；内置 skill 永远拒绝覆盖
      */
@@ -137,7 +137,7 @@ class SkillGeneratorTool(private val context: Context) {
     suspend fun createSkill(
         @ToolParam("id", description = "skill 目录名/ID，小写字母数字下划线，2-40字符，如 github_stars")
         id: String,
-        @ToolParam("skillMd", description = "完整 SKILL.md 内容，含 YAML frontmatter（name,description,allowed-tools,metadata{domain,priority,triggerKeywords,requirements}）和正文")
+        @ToolParam("skillMd", description = "完整 SKILL.md 内容，含 YAML frontmatter（name,description,metadata{domain,priority,triggerKeywords,requirements}）和正文")
         skillMd: String,
         @ToolParam("scripts", description = "脚本列表 JSON：[{filename,content}]，如 [{\"filename\":\"stars.py\",\"content\":\"...\"}]", defaultValue = "[]")
         scripts: String = "[]",

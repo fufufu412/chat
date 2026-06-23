@@ -94,8 +94,14 @@ class PlannerRunner @Inject constructor(
         val state = PlannerLoopState()
         val maxIterations = config.terminationPolicy.maxSteps
 
-        // 1. 构建 system prompt：优先用 SystemPromptAssembler；fallback 用最小 PlannerPromptBuilder
-        val skills = skillRegistry.listActive(skillScope)
+        // 1. 构建工具白名单（先于 skill 扫描，skill body 中的工具名引用需要 knownToolNames）
+        val tools = buildToolDefinitions()
+        val knownToolNames = tools.map { it.function.name }.toSet()
+
+        // 2. 列出可见 skill（传入 knownToolNames 以扫描 body 中的工具引用）
+        val skills = skillRegistry.listActive(skillScope, knownToolNames)
+
+        // 3. 构建 system prompt
         val systemPrompt = if (snapshot != null) {
             systemPromptAssembler.assemble(snapshot, skills)
         } else {
@@ -116,10 +122,7 @@ class PlannerRunner @Inject constructor(
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
         state.messages.add(APIMessage(role = "user", content = userContent))
 
-        // 2. 构建工具白名单：全量工具 + 内建元工具
-        val tools = buildToolDefinitions()
-
-        Log.i(FLOW_TAG, "══════ PLANNER START ══════ session=${input.sessionId} maxIter=$maxIterations tools=${tools.size}")
+        Log.i(FLOW_TAG, "══════ PLANNER START ══════ session=${input.sessionId} maxIter=$maxIterations tools=${tools.size} skills=${skills.size}")
 
         // 3. 主循环
         while (state.iterationCount < maxIterations) {

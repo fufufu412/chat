@@ -369,8 +369,6 @@ class AgentSkillLoader @Inject constructor(
         return SkillMetadata(
             name = str("name"),
             description = str("description"),
-            // 基类默认工具（如 askUser）由 SkillEntry.BASE_TOOLS + effectiveAllowedTools 统一注入
-            allowedTools = strList("allowed-tools"),
             argumentHint = str("argument-hint"),
             version = str("version"),
             domain = str("metadata.domain"),

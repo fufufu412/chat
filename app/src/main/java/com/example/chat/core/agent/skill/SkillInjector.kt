@@ -28,8 +28,8 @@ class SkillInjector {
         if (skill.body.isBlank()) return null
         val content = buildString(capacity = skill.body.length + 256) {
             appendLine("## Skill 加载：${skill.name} (id: ${skill.id})")
-            if (skill.allowedTools.isNotEmpty()) {
-                appendLine("可用工具：${skill.allowedTools.joinToString(", ")}")
+            if (skill.tools.isNotEmpty()) {
+                appendLine("相关工具：${skill.tools.joinToString(", ")}")
             }
             if (skill.scripts.isNotEmpty()) {
                 appendLine("脚本资源：${skill.scripts.joinToString(", ")}")

@@ -1,7 +1,6 @@
 ---
 name: 网页获取
 description: 获取指定 URL 页面内容，提取并返回有用的文本信息（标题、描述、正文）
-allowed-tools: executeScript
 metadata:
   domain: local
   priority: 5

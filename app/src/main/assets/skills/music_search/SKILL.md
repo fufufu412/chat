@@ -1,7 +1,6 @@
 ---
 name: 音乐搜索
 description: 音乐搜索：根据用户给出的歌曲名搜索并返回播放链接，支持快速打开播放链接
-allowed-tools: executeScript, executeCommand
 metadata:
   domain: local
   priority: 5

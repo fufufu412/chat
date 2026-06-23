@@ -1,7 +1,6 @@
 ---
 name: 设备操控
 description: 设备操控专家（无障碍模式）：打开应用并且在应用内执行多步UI交互操作（点击按钮、填写表单、搜索内容、导航页面、滑动浏览）。仅当需要在应用内操作界面时使用
-allowed-tools: launchApp, searchApp, getUITree, getCurrentPageInfo, captureScreen, a11yTap, a11yLongPress, a11ySwipe, a11yInputText, globalAction, scrollToFind, keyEvent, analyzeImage
 metadata:
   domain: local
   priority: 10

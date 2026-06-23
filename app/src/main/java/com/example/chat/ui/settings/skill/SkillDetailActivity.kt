@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.core.agent.skill.SkillMetadata
 import com.example.chat.core.agent.tool.ToolRegistry
@@ -131,11 +132,13 @@ class SkillDetailActivity : AppCompatActivity() {
     /**
      * 构造追加在 SKILL.md 末尾的工具详情 Markdown 片段。
      *
-     * 使用 [SkillEntry.effectiveAllowedTools] 而非 [SkillMetadata.allowedTools]，
-     * 以保证展示的工具列表与 LLM 实际可见的工具池一致（包含基类默认工具如 askUser）。
+     * Planner-First 架构：所有工具全局可用，此方法扫描 SKILL.md body 中引用的工具名
+     * 并展示其 schema，方便用户了解该 skill 通常使用哪些工具。
      */
     private fun buildToolsAppendix(): String {
-        val names = entry.effectiveAllowedTools
+        // 从 body 扫描已知工具名
+        val allToolNames = toolRegistry.getAllToolDefinitions().map { it.function.name }.toSet()
+        val names = SkillDefinition.scanToolsFromBody(entry.content, allToolNames)
         if (names.isEmpty()) return ""
 
         val defsByName = toolRegistry.getAllToolDefinitions().associateBy { it.function.name }
