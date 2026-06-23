@@ -4,13 +4,14 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.example.chat.core.agent.infra.trace.AgentTracer
-import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
-import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.orchestrator.OrchestratorAgent
+import com.example.chat.core.agent.planner.ContextSnapshot
+import com.example.chat.core.agent.planner.ConversationFocus
+import com.example.chat.core.agent.planner.PlannerRunner
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.memory.Message
@@ -18,7 +19,10 @@ import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.memory.ToolContextManager
+import com.example.chat.core.memory.file.AgentMemoryRepository
 import com.example.chat.core.memory.model.ToolExecutionRecord
+import com.example.chat.core.personality.PersonalityProfileBuilder
+import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.Response
@@ -35,8 +39,6 @@ import com.example.chat.ui.chat.QuotedMessage
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import androidx.core.net.toUri
 import com.example.chat.core.message.MessageContextBuilder
 import com.google.gson.Gson
@@ -60,6 +62,9 @@ class AgentChatCoordinator @Inject constructor(
     private val toolContextManager: ToolContextManager,
     private val promptRuntime: PromptRuntime,
     private val orchestratorAgent: OrchestratorAgent,
+    private val plannerRunner: PlannerRunner,
+    private val personalityProfileBuilder: PersonalityProfileBuilder,
+    private val agentMemoryRepository: AgentMemoryRepository,
     private val rolePersonalizerResponse: RolePersonalizerResponse,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val botResponseProcessor: BotResponseProcessor,
@@ -177,9 +182,9 @@ class AgentChatCoordinator @Inject constructor(
             val role = roleManager.getActiveRole()
                 ?: return Result.failure(IllegalStateException("No active role"))
 
-            // 6. 并行执行：预处理（情感分析 + KG）与 Agent 调用
-            //    Agent 只负责"把事做对"，不涉及情感/KG/长期记忆。
-            //    预处理结果仅用于角色润色，Agent 无需等待即可开始生成回复。
+            // 6. 预处理（情感 + KG + 危机检测）必须先完成，结果聚合进 ContextSnapshot 后启动 PlannerRunner
+            //    Hermes 风格：稳定层（emotion/behavior/memory）冻结到 system prompt，命中 prompt caching
+            //    Ephemeral 层（user emotion / crisis / 多模态）注入到 user message
             val conversationContext = ConversationContext(
                 sessionId = sessionId,
                 messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
@@ -187,72 +192,28 @@ class AgentChatCoordinator @Inject constructor(
                 metadata = ContextMetadata()
             )
 
-            val (preprocessResult, rawResponse) = if (skipExtraProcessing) {
+            val preprocessResult: MessagePreprocessor.PreprocessResult = if (skipExtraProcessing) {
                 Log.d(TAG, "Skipping extra processing (emotion analysis, KG retrieval)")
-                val emptyPreprocess = MessagePreprocessor.PreprocessResult()
-                val response = generateViaAgent(
-                    text, conversationContext, role, imageFilePaths,
-                    attachedFiles, quotedImageBase64, sessionId,
-                    toolExecutionCallback
-                )
-                Pair(emptyPreprocess, response)
+                MessagePreprocessor.PreprocessResult()
             } else {
-                coroutineScope {
-                    val preprocessDeferred = async {
-                        try {
-                            preprocessor.preprocess(sessionId, userMessage)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Preprocessing failed, using empty result", e)
-                            MessagePreprocessor.PreprocessResult()
-                        }
-                    }
-
-                    // Agent 不等待预处理结果，立即开始
-                    val agentDeferred = async {
-                        generateViaAgent(
-                            text, conversationContext, role, imageFilePaths,
-                            attachedFiles, quotedImageBase64, sessionId,
-                            toolExecutionCallback
-                        )
-                    }
-
-                    // 等待两者都完成（Agent 通常先完成，预处理后补结果给角色润色）
-                    Pair(preprocessDeferred.await(), agentDeferred.await())
+                try {
+                    preprocessor.preprocess(sessionId, userMessage)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Preprocessing failed, using empty result", e)
+                    MessagePreprocessor.PreprocessResult()
                 }
             }
 
-            // 7. 角色润色：用预处理结果增强润色（Agent 已完成，原始回复在 rawResponse 中）
-            val agentResponse = if (rawResponse is Response.TextResponse && rawResponse.text.isNotBlank()) {
-                val locationInfo = locationCache.getCachedLocation()
+            val rawResponse = generateViaAgent(
+                text, conversationContext, role, imageFilePaths,
+                attachedFiles, quotedImageBase64, sessionId,
+                toolExecutionCallback,
+                preprocessResult
+            )
 
-                val kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary
-
-                val summaryResult = rolePersonalizerResponse.summarize(
-                    RolePersonalizerResponse.SummaryContext(
-                        rawAnswer = rawResponse.text,
-                        role = role,
-                        conversationContext = ConversationContext(
-                            sessionId = sessionId,
-                            messages = slidingWindowMemory.getRecentMessages(sessionId, 10),
-                            longTermSummary = preprocessResult.enhancedContext?.longTermSummary ?: "",
-                            metadata = ContextMetadata()
-                        ),
-                        locationInfo = locationInfo,
-                        userEmotionState = preprocessResult.userEmotionState,
-                        botEmotionState = preprocessResult.botEmotionState,
-                        emotionHistory = preprocessResult.emotionHistory,
-                        botEmotionHistory = preprocessResult.botEmotionHistory,
-                        behaviorParams = preprocessResult.behaviorParams,
-                        crisisDetected = preprocessResult.crisisDetected,
-                        kgEnhancedContext = kgEnhancedContext,
-                        messageId = rawResponse.metadata.logMessageId,
-                        question = text
-                    )
-                )
-                rawResponse.copy(text = summaryResult.text)
-            } else {
-                rawResponse
-            }
+            // 7. PlannerRunner 已在 generateViaAgent 内部完成"做对+人格化"一次到位，不再润色
+            //    取消旧 rolePersonalizerResponse.summarize() 调用，避免多一次 LLM 调用
+            val agentResponse = rawResponse
 
             Result.success(agentResponse)
         } catch (e: Exception) {
@@ -262,12 +223,12 @@ class AgentChatCoordinator @Inject constructor(
     }
 
     /**
-     * 统一 Agent 路径
-     * 所有消息通过 OrchestratorAgent 处理。
+     * 通过 Planner-First 引擎生成回复（Hermes 单循环）。
      *
-     * Agent 只负责"把事做对"（生成原始回复），不涉及情感/行为/KG/长期记忆。
-     * 情感注入和角色润色由调用方在 processUserMessage() 中通过 RolePersonalizerResponse 处理。
+     * PlannerRunner 一次性完成"做对 + 人格化"——不再有润色第二轮。
+     * preprocessResult 通过 [ContextSnapshot] 注入到 system prompt 和 ephemeral 层。
      */
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private suspend fun generateViaAgent(
         userText: String,
         conversationContext: ConversationContext,
@@ -276,7 +237,8 @@ class AgentChatCoordinator @Inject constructor(
         attachedFiles: List<AttachedFileInfo>,
         quotedImageBase64: String?,
         sessionId: String,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
+        preprocessResult: MessagePreprocessor.PreprocessResult
     ): Response {
         val locationInfo = locationCache.getCachedLocation()
 
@@ -392,13 +354,96 @@ class AgentChatCoordinator @Inject constructor(
             "userText" to userText.take(100),
             "sessionId" to sessionId
         )) {
+            val snapshot = buildContextSnapshot(
+                userText = userText,
+                role = role,
+                conversationContext = conversationContext,
+                imageFilePaths = imageFilePaths,
+                attachedFiles = attachedFiles,
+                quotedImageBase64 = quotedImageBase64,
+                sessionId = sessionId,
+                preprocessResult = preprocessResult
+            )
             _generateViaAgentInternal(
                 userText, conversationContext, role, imageFilePaths,
                 attachedFiles, quotedImageBase64, sessionId,
                 toolExecutionCallback, agentInput, config, wrappedCallback,
-                startTime, botMessageId, orchestratorTimeoutMs
+                startTime, botMessageId, orchestratorTimeoutMs, snapshot
             )
         }
+    }
+
+    /**
+     * 把 [MessagePreprocessor.PreprocessResult] 与运行时上下文聚合为 [ContextSnapshot]。
+     *
+     * 聚合规则（参考 Hermes prompt assembly）：
+     * - 稳定层：role + personalityConfig + dynamicProfile + behavior + emotion + memory + location
+     * - Ephemeral 层：userEmotion + userEmotionHistory + crisis + KG + conversationFocus + 多模态
+     */
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private suspend fun buildContextSnapshot(
+        userText: String,
+        role: BotRole,
+        conversationContext: ConversationContext,
+        imageFilePaths: List<String>,
+        attachedFiles: List<AttachedFileInfo>,
+        quotedImageBase64: String?,
+        sessionId: String,
+        preprocessResult: MessagePreprocessor.PreprocessResult
+    ): ContextSnapshot {
+        // 解析角色的人格配置
+        val personalityConfig = try {
+            role.personalityConfigJson?.let { gson.fromJson(it, RolePersonalityConfig::class.java) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse personalityConfig: ${e.message}")
+            null
+        }
+
+        // 动态画像（关系 + 用户偏好 + 学习到的特质）
+        val dynamicProfile = try {
+            val derivedPersonality = personalityConfig?.toPersonality() ?: role.personality
+            val recentMsgs = slidingWindowMemory.getRecentMessages(sessionId, 30)
+            if (recentMsgs.size >= 10) {
+                personalityProfileBuilder.buildProfile(derivedPersonality, role.id, sessionId, recentMsgs)
+            } else null
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to build dynamic profile: ${e.message}")
+            null
+        }
+
+        // 长期记忆 memory.md
+        val agentMemoryContent = try {
+            agentMemoryRepository.loadForPrompt(role.id)
+        } catch (e: Exception) {
+            ""
+        }
+
+        // 对话焦点：从历史中提取上一轮 bot 和当前 user
+        val history = conversationContext.messages
+        val previousBotMessage = history.lastOrNull { it.sender == Sender.BOT }?.content
+        val focus = previousBotMessage?.let {
+            ConversationFocus(previousBotMessage = it, currentUserReply = userText)
+        }
+
+        return ContextSnapshot(
+            role = role,
+            personalityConfig = personalityConfig,
+            dynamicProfile = dynamicProfile,
+            botEmotionState = preprocessResult.botEmotionState,
+            botEmotionHistory = preprocessResult.botEmotionHistory,
+            behaviorParams = preprocessResult.behaviorParams,
+            memoryFragments = conversationContext.memoryFragments,
+            agentMemoryContent = agentMemoryContent,
+            locationInfo = locationCache.getCachedLocation(),
+            userEmotionState = preprocessResult.userEmotionState,
+            userEmotionHistory = preprocessResult.emotionHistory,
+            crisisDetected = preprocessResult.crisisDetected,
+            kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
+            conversationFocus = focus,
+            imageFilePaths = imageFilePaths,
+            attachedFiles = attachedFiles,
+            quotedImageBase64 = quotedImageBase64
+        )
     }
 
     /**
@@ -418,46 +463,21 @@ class AgentChatCoordinator @Inject constructor(
         wrappedCallback: ResponseGenerator.ToolExecutionCallback?,
         startTime: Long,
         botMessageId: String,
-        orchestratorTimeoutMs: Long
+        orchestratorTimeoutMs: Long,
+        snapshot: ContextSnapshot
     ): Response {
 
         // P0-3: 编排器层整体超时（默认 10 分钟）。超时走 fallback 兜底，避免 UI 无限转。
-        // 注意：必须在 coroutineScope 内以确保 cancellation 传播给 OrchestratorAgent 启动的所有子协程。
+        // Planner-First：通过 PlannerRunner 单循环执行，ContextSnapshot 承载情感/记忆/人格
         val agentOutput = kotlinx.coroutines.withTimeoutOrNull(orchestratorTimeoutMs) {
-            orchestratorAgent.run(
+            plannerRunner.run(
                 input = agentInput,
                 config = config,
-                toolExecutionCallback = wrappedCallback,
                 messageId = botMessageId,
-                agentCallback = object : com.example.chat.core.agent.model.AgentCallback {
-                    override fun onThought(stepIndex: Int, thought: String) = Unit
-                    override fun onActionStart(stepIndex: Int, action: com.example.chat.core.agent.model.action.AgentAction) = Unit
-                    override fun onObservation(stepIndex: Int, observation: String) = Unit
-                    override fun onFinish(output: com.example.chat.core.agent.model.AgentOutput) = Unit
-                    override fun onPlannerFinish(tokensUsed: Int, cumulativePlannerTokens: Int) {
-                        _tokenTickFlow.tryEmit(
-                            OrchestratorTokenTick(
-                                plannerCumulative = cumulativePlannerTokens,
-                                executorCumulative = 0
-                            )
-                        )
-                    }
-                    override fun onExecutorStepFinish(stepIndex: Int, tokensUsed: Int, cumulativeExecutorTokens: Int) {
-                        _tokenTickFlow.tryEmit(
-                            OrchestratorTokenTick(
-                                plannerCumulative = 0,
-                                executorCumulative = cumulativeExecutorTokens
-                            )
-                        )
-                    }
-                }
+                snapshot = snapshot
             )
         } ?: run {
-            // v4 修复：超时兜底 — withTimeoutOrNull 返回 null 时 orchestrator 内部状态不可达
-            // 只能构建通用超时提示，让用户知道任务被终止并建议缩小范围
-            // 注：部分成果的保留由 SubAgentStatefulExecutor 的 snapshotPartialResult() 机制处理，
-            // 不在此 fallback 层面做（此层面无法拿到子 agent 内部数据）
-            Log.w("AgentChatCoordinator", "orchestrator timeout after ${orchestratorTimeoutMs}ms")
+            Log.w("AgentChatCoordinator", "planner timeout after ${orchestratorTimeoutMs}ms")
             val fallbackAnswer = "任务执行时间过长（超过 ${orchestratorTimeoutMs / 1000} 秒），已自动终止。请尝试缩小任务范围或分步执行。"
             com.example.chat.core.agent.model.AgentOutput(
                 finalAnswer = fallbackAnswer,
@@ -535,6 +555,7 @@ class AgentChatCoordinator @Inject constructor(
     // processProactiveMessage: 与 DefaultChatCoordinator 完全相同
     // ============================================================
 
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     override suspend fun processProactiveMessage(
         role: BotRole,
         promptKey: String,
@@ -571,7 +592,8 @@ class AgentChatCoordinator @Inject constructor(
                 attachedFiles = emptyList(),
                 quotedImageBase64 = null,
                 sessionId = sessionId,
-                toolExecutionCallback = toolExecutionCallback
+                toolExecutionCallback = toolExecutionCallback,
+                preprocessResult = MessagePreprocessor.PreprocessResult()
             )
 
             Result.success(response)

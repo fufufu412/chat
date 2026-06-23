@@ -5,6 +5,8 @@ import com.example.chat.core.agent.context.ToolCallRecord
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.prompt.EphemeralLayerInjector
+import com.example.chat.core.agent.prompt.SystemPromptAssembler
 import com.example.chat.core.agent.skill.SkillInjector
 import com.example.chat.core.agent.skill.SkillRegistry
 import com.example.chat.core.agent.skill.SkillScope
@@ -53,6 +55,8 @@ class PlannerRunner @Inject constructor(
     private val toolRegistry: ToolRegistry,
     private val skillRegistry: SkillRegistry,
     private val toolDispatcher: ToolDispatcher,
+    private val systemPromptAssembler: SystemPromptAssembler,
+    private val ephemeralLayerInjector: EphemeralLayerInjector,
     private val gson: Gson
 ) {
     companion object {
@@ -73,27 +77,43 @@ class PlannerRunner @Inject constructor(
      * @param input 用户消息 + 角色 + 会话上下文（multimodal 等）
      * @param config 终止策略 / token 预算等
      * @param messageId 当前 LLM 调用关联的消息 ID（供 tracer / 日志）
+     * @param skillScope 会话级 skill 可见范围，默认全开
+     * @param snapshot 完整上下文快照；当非 null 时启用 Hermes 10 层 prompt assembly +
+     *                ephemeral 层注入；为 null 时走最小骨架路径（PlannerPromptBuilder）
      * @return [AgentOutput] 含最终回复、工具调用记录、token 统计
      */
     suspend fun run(
         input: AgentInput,
         config: AgentConfig,
         messageId: String? = null,
-        skillScope: SkillScope = SkillScope.ALL
+        skillScope: SkillScope = SkillScope.ALL,
+        snapshot: ContextSnapshot? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
         val state = PlannerLoopState()
         val maxIterations = config.terminationPolicy.maxSteps
 
-        // 1. 构建初始 messages：[system, user]
+        // 1. 构建 system prompt：优先用 SystemPromptAssembler；fallback 用最小 PlannerPromptBuilder
         val skills = skillRegistry.listActive(skillScope)
-        val systemPrompt = promptBuilder.build(
-            roleName = input.role.name,
-            rolePromptTemplate = input.role.promptTemplate,
-            skills = skills
-        )
+        val systemPrompt = if (snapshot != null) {
+            systemPromptAssembler.assemble(snapshot, skills)
+        } else {
+            promptBuilder.build(
+                roleName = input.role.name,
+                rolePromptTemplate = input.role.promptTemplate,
+                skills = skills
+            )
+        }
+
+        // 2. 构建 user message：ephemeral 层注入（如果有 snapshot）
+        val userContent = if (snapshot != null) {
+            ephemeralLayerInjector.inject(input.userMessage, snapshot)
+        } else {
+            input.userMessage
+        }
+
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
-        state.messages.add(APIMessage(role = "user", content = input.userMessage))
+        state.messages.add(APIMessage(role = "user", content = userContent))
 
         // 2. 构建工具白名单：全量工具 + 内建元工具
         val tools = buildToolDefinitions()
@@ -300,7 +320,7 @@ class PlannerRunner @Inject constructor(
             SkillScope.only(task.skillId)
         } else parentSkillScope
 
-        val output = run(subInput, config, messageId, subScope)
+        val output = run(subInput, config, messageId, subScope, snapshot = null)
         return DelegateTasksScheduler.TaskOutcome(
             id = task.id,
             summary = output.finalAnswer,
