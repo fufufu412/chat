@@ -2,6 +2,7 @@ package com.example.chat.core.response.strategy
 
 import com.example.chat.core.personality.ResponseLengthType
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.RolePersonalizerResponse.SummaryContext
 import com.example.chat.core.role.BotRole
 
@@ -18,6 +19,8 @@ import com.example.chat.core.role.BotRole
  * - 长期记忆：AgentMemoryRepository + 知识图谱 + 记忆片段
  */
 object EmojiStickerStrategy : PersonalizerStrategy {
+
+    override val taskTemplateId: String = PromptRuntime.EMOJI_STICKER_TASK
 
     private const val PREFIX = "【question】："
     private const val EMOJI_PREFIX = "[用户发送了表情包:"

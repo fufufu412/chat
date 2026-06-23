@@ -12,6 +12,12 @@ import com.example.chat.core.personality.RolePersonalityConfig
  */
 interface PersonalizerStrategy {
 
+    /** 策略对应的任务指令模板 ID；为空则走 appendTaskInstructions 兜底 */
+    val taskTemplateId: String get() = ""
+
+    /** 构建模板渲染所需的变量 Map */
+    fun buildTemplateVariables(context: SummaryContext): Map<String, Any> = emptyMap()
+
     /** 构建任务说明部分（## 任务 + ## 规则） */
     fun StringBuilder.appendTaskInstructions(context: SummaryContext)
 

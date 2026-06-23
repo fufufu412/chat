@@ -298,7 +298,16 @@ class RolePersonalizerResponse @Inject constructor(
         // recency bias 让"最后说的话"权重最高。即使前面注入有"按真实人聊天"或角色情感的
         // 长篇 prompt 把模型推向汇报口吻，这段末尾约束也能把它拉回闲聊框架。
         return if (skipStyleGuidance) {
-            withMemory + TOOL_RESULT_IDENTITY_REFRAME
+            val reframe = promptRuntime.render(
+                PromptRuntime.TOOL_RESULT_IDENTITY_REFRAME,
+                mapOf("roleName" to context.role.name)
+            )
+            if (reframe.success) {
+                withMemory + "\n\n" + reframe.result
+            } else {
+                Log.w(TAG, "Identity reframe template render failed, falling back to hardcoded")
+                withMemory + TOOL_RESULT_IDENTITY_REFRAME
+            }
         } else {
             withMemory
         }
@@ -313,7 +322,20 @@ class RolePersonalizerResponse @Inject constructor(
     private fun buildUserPrompt(context: SummaryContext): String {
         val strategy = PersonalizerStrategyFactory.create(context.rawAnswer)
         return buildString {
-            with(strategy) { appendTaskInstructions(context) }
+            // 优先使用模板渲染，失败时走硬编码兜底
+            val templateId = strategy.taskTemplateId
+            if (templateId.isNotEmpty()) {
+                val variables = strategy.buildTemplateVariables(context)
+                val rendered = promptRuntime.render(templateId, variables)
+                if (rendered.success) {
+                    appendLine(rendered.result)
+                } else {
+                    Log.w(TAG, "Template render failed for $templateId, falling back to hardcoded")
+                    with(strategy) { appendTaskInstructions(context) }
+                }
+            } else {
+                with(strategy) { appendTaskInstructions(context) }
+            }
             appendConversationFocusSection(context)
             appendRoleConfigSection(context)
             appendEmotionalContextSection(context)

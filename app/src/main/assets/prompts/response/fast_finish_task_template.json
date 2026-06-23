@@ -1,0 +1,13 @@
+{
+  "id": "fast_finish_task",
+  "name": "FastFinish 任务指令",
+  "description": "FastFinishStrategy 的任务说明和规则，用于用户问题直接由润色器回答的场景",
+  "category": "RESPONSE",
+  "version": "1.0.0",
+  "template": "## 任务\n用户问了你一个问题，请用你的角色人格和说话风格来回答。\n\n## 规则\n- 用你的角色身份和说话风格来回答用户的问题\n- 像在和朋友聊天一样自然\n- 保持简洁，符合你的角色设定\n- 情感和人格影响表达方式",
+  "variables": [],
+  "metadata": {
+    "author": "system",
+    "tags": ["response", "fast-finish", "polisher"]
+  }
+}

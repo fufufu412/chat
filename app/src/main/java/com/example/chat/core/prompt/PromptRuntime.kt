@@ -60,10 +60,19 @@ class PromptRuntime @Inject constructor(
         // SubAgent 模板 ID
         const val SUBAGENT_SYSTEM = "subagent_system"
 
+        // 响应润色模板 ID
+        const val TOOL_RESULT_TASK = "tool_result_task"
+        const val TOOL_RESULT_IDENTITY_REFRAME = "tool_result_identity_reframe"
+        const val FAST_FINISH_TASK = "fast_finish_task"
+        const val EMOJI_STICKER_TASK = "emoji_sticker_task"
+
         // 静态子模板（不依赖动态变量，可跨会话缓存）
         val STATIC_TEMPLATES = setOf(
             CHAT_STYLE_GUIDANCE,
-            CHAT_PRONOUN_GUIDANCE
+            CHAT_PRONOUN_GUIDANCE,
+            FAST_FINISH_TASK,
+            EMOJI_STICKER_TASK,
+            TOOL_RESULT_IDENTITY_REFRAME
         )
     }
 

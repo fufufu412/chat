@@ -138,7 +138,12 @@ object StructuredContentExtractor {
         working = replaceMatches(working, TABLE_BLOCK_REGEX, blocks, "table")
         working = replaceMatches(working, LIST_BLOCK_REGEX, blocks, "list")
 
-        return ExtractResult(working, blocks)
+        // 无抽取时返回原始输入，避免尾部追加的 \n 透传给调用方
+        return if (blocks.isEmpty()) {
+            ExtractResult(rawAnswer, blocks)
+        } else {
+            ExtractResult(working, blocks)
+        }
     }
 
     /**

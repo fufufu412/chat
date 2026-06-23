@@ -2,6 +2,7 @@ package com.example.chat.core.response.strategy
 
 import com.example.chat.core.personality.ResponseLengthType
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.RolePersonalizerResponse.SummaryContext
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.ResponseLength
@@ -13,6 +14,8 @@ import com.example.chat.core.role.ResponseLength
  * 不经过工具执行。回复需要简洁，符合角色设定。
  */
 object FastFinishStrategy : PersonalizerStrategy {
+
+    override val taskTemplateId: String = PromptRuntime.FAST_FINISH_TASK
 
     private const val PREFIX = "【question】："
 

@@ -1,6 +1,7 @@
 package com.example.chat.core.response.strategy
 
 import com.example.chat.core.personality.RolePersonalityConfig
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.response.RolePersonalizerResponse.SummaryContext
 import com.example.chat.core.role.BotRole
 
@@ -16,6 +17,14 @@ import com.example.chat.core.role.BotRole
  * 说一句"。配合「正向开头硬约束 + 内容段尾最终提醒」三处冗余锚定。
  */
 object ToolResultStrategy : PersonalizerStrategy {
+
+    override val taskTemplateId: String = PromptRuntime.TOOL_RESULT_TASK
+
+    override fun buildTemplateVariables(context: SummaryContext): Map<String, Any> = mapOf(
+        "hasCrisis" to (context.crisisDetected || context.behaviorParams?.isProtectiveMode == true),
+        "hasQuestion" to (context.question?.isNotBlank() == true),
+        "question" to (context.question ?: "")
+    )
 
     override fun StringBuilder.appendTaskInstructions(context: SummaryContext) {
         appendLine("## 你的处境")
@@ -80,8 +89,7 @@ object ToolResultStrategy : PersonalizerStrategy {
     }
 
     override fun StringBuilder.appendStyleRules(role: BotRole, config: RolePersonalityConfig?) {
-        // 工具结果场景下，长度 / 风格规则全部让位给「骨架冻结 + 去 helper 腔」。
-        appendLine("- 信息完整性优先于角色风格：结构化块的内容不能因角色语气而被删减或概括。")
-        appendLine("- 当前是聊天场景，不是助手交付场景：你说的每句话都该像和朋友闲聊，不是在汇报工作。")
+        // 风格规则已合并进 tool_result_task_template.json。
+        // 模板渲染失败时走 appendTaskInstructions 兜底（内含完整风格规则）。
     }
 }
