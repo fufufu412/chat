@@ -47,10 +47,20 @@ object SubAgentExecutionUtils {
      * 当子 Agent 步数用尽但仍在推进时，允许自动扩展步数。
      * - EXTENSION_STEPS: 每次扩展的步数
      * - MAX_EXTENSIONS: 最大扩展次数
+     *
+     * v4 新增：时间弹性扩展
+     * - TIME_EXTENSION_MS: 每次扩展的超时时间（60秒）
+     * - MAX_TIME_EXTENSIONS: 最大时间扩展次数
+     * 每完成一轮有效迭代（有成功工具调用），自动延长超时上限，
+     * 避免长任务因固定超时被截断
      */
     object BudgetExtension {
         const val EXTENSION_STEPS = 3
         const val MAX_EXTENSIONS = 2
+        /** v4: 每次时间扩展增加的毫秒数（60秒） */
+        const val TIME_EXTENSION_MS = 60_000L
+        /** v4: 最大时间扩展次数 */
+        const val MAX_TIME_EXTENSIONS = 3
     }
 
     /**

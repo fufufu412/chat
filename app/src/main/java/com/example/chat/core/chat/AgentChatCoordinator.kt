@@ -1,6 +1,8 @@
 package com.example.chat.core.chat
 
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.config.AgentConfig
@@ -84,6 +86,7 @@ class AgentChatCoordinator @Inject constructor(
     /** 暴露给上游订阅的实时 token 增量事件 */
     override val tokenTicks: kotlinx.coroutines.flow.SharedFlow<OrchestratorTokenTick> = _tokenTickFlow
 
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     override suspend fun processUserMessage(
         text: String,
         imageUris: List<String>,
@@ -426,34 +429,38 @@ class AgentChatCoordinator @Inject constructor(
                 config = config,
                 toolExecutionCallback = wrappedCallback,
                 messageId = botMessageId,
-            agentCallback = object : com.example.chat.core.agent.model.AgentCallback {
-                override fun onThought(stepIndex: Int, thought: String) = Unit
-                override fun onActionStart(stepIndex: Int, action: com.example.chat.core.agent.model.action.AgentAction) = Unit
-                override fun onObservation(stepIndex: Int, observation: String) = Unit
-                override fun onFinish(output: com.example.chat.core.agent.model.AgentOutput) = Unit
-                override fun onPlannerFinish(tokensUsed: Int, cumulativePlannerTokens: Int) {
-                    _tokenTickFlow.tryEmit(
-                        OrchestratorTokenTick(
-                            plannerCumulative = cumulativePlannerTokens,
-                            executorCumulative = 0
+                agentCallback = object : com.example.chat.core.agent.model.AgentCallback {
+                    override fun onThought(stepIndex: Int, thought: String) = Unit
+                    override fun onActionStart(stepIndex: Int, action: com.example.chat.core.agent.model.action.AgentAction) = Unit
+                    override fun onObservation(stepIndex: Int, observation: String) = Unit
+                    override fun onFinish(output: com.example.chat.core.agent.model.AgentOutput) = Unit
+                    override fun onPlannerFinish(tokensUsed: Int, cumulativePlannerTokens: Int) {
+                        _tokenTickFlow.tryEmit(
+                            OrchestratorTokenTick(
+                                plannerCumulative = cumulativePlannerTokens,
+                                executorCumulative = 0
+                            )
                         )
-                    )
-                }
-                override fun onExecutorStepFinish(stepIndex: Int, tokensUsed: Int, cumulativeExecutorTokens: Int) {
-                    _tokenTickFlow.tryEmit(
-                        OrchestratorTokenTick(
-                            plannerCumulative = 0,
-                            executorCumulative = cumulativeExecutorTokens
+                    }
+                    override fun onExecutorStepFinish(stepIndex: Int, tokensUsed: Int, cumulativeExecutorTokens: Int) {
+                        _tokenTickFlow.tryEmit(
+                            OrchestratorTokenTick(
+                                plannerCumulative = 0,
+                                executorCumulative = cumulativeExecutorTokens
+                            )
                         )
-                    )
+                    }
                 }
-            }
-        )
+            )
         } ?: run {
-            // P0-3: 超时兜底——构造一个明确标记 TIMEOUT 的 AgentOutput，让下游润色器走得体文案
-            Log.w("AgentChatCoordinator", "orchestrator timeout after ${orchestratorTimeoutMs}ms, falling back")
+            // v4 修复：超时兜底 — withTimeoutOrNull 返回 null 时 orchestrator 内部状态不可达
+            // 只能构建通用超时提示，让用户知道任务被终止并建议缩小范围
+            // 注：部分成果的保留由 SubAgentStatefulExecutor 的 snapshotPartialResult() 机制处理，
+            // 不在此 fallback 层面做（此层面无法拿到子 agent 内部数据）
+            Log.w("AgentChatCoordinator", "orchestrator timeout after ${orchestratorTimeoutMs}ms")
+            val fallbackAnswer = "任务执行时间过长（超过 ${orchestratorTimeoutMs / 1000} 秒），已自动终止。请尝试缩小任务范围或分步执行。"
             com.example.chat.core.agent.model.AgentOutput(
-                finalAnswer = "任务执行时间过长（超过 ${orchestratorTimeoutMs / 1000} 秒），已自动终止。请尝试缩小任务范围或分步执行。",
+                finalAnswer = fallbackAnswer,
                 toolCalls = emptyList(),
                 steps = emptyList(),
                 totalTokensUsed = 0,
@@ -487,7 +494,7 @@ class AgentChatCoordinator @Inject constructor(
         // 清理 finalAnswer 中可能残留的图片路径（图片消息已通过 onImageGenerated 即时推送）
         val imageToolCall = agentOutput.toolCalls.firstOrNull { tc ->
             tc.name == "generateImage" && tc.isSuccess && !tc.result.isNullOrBlank()
-                && tc.result != "图片生成失败"
+                    && tc.result != "图片生成失败"
         }
         val rawAnswer = if (imageToolCall != null) {
             agentOutput.finalAnswer.replace(imageToolCall.result!!, "").trim()
@@ -504,8 +511,8 @@ class AgentChatCoordinator @Inject constructor(
             logMessageId = botMessageId
         )
         Log.d(TAG, "AgentOutput→Response: contextPromptTokens=${agentOutput.contextPromptTokens}, " +
-            "plannerTokens=${agentOutput.plannerTokensUsed}, executorTokens=${agentOutput.executorTokensUsed}, " +
-            "totalTokens=${agentOutput.totalTokensUsed}")
+                "plannerTokens=${agentOutput.plannerTokensUsed}, executorTokens=${agentOutput.executorTokensUsed}, " +
+                "totalTokens=${agentOutput.totalTokensUsed}")
 
         if (rawAnswer.isBlank()) {
             // 纯图片场景，文字部分为空，图片已通过回调发送
@@ -668,7 +675,7 @@ private fun dispatchSkillFiles(
     // 2) 再按 scripts 顺序逐个推脚本文件
     @Suppress("UNCHECKED_CAST")
     val scripts = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SCRIPT_PATHS]
-        as? List<com.example.chat.infra.cli.tools.SkillOperationResult.ScriptFileInfo>) ?: return
+            as? List<com.example.chat.infra.cli.tools.SkillOperationResult.ScriptFileInfo>) ?: return
     scripts.forEach { sf ->
         if (sf.filePath.isNotBlank() && sf.fileName.isNotBlank()) {
             callback.onFileCreated(sf.filePath, sf.fileName, sf.fileType, sf.fileSize, skillId.ifBlank { null })

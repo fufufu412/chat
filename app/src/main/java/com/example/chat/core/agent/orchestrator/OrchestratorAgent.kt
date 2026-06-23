@@ -554,11 +554,18 @@ class OrchestratorAgent @Inject constructor(
             if (!execution.success && !tierHasFailure) {
                 val isRealFailure = execution.gatewayResult?.let { gr ->
                     (gr as? GatewayResult.Success)?.rawSubAgentResults?.any {
+                        // v4: WAITING_USER 不是真失败，是等待用户输入
                         it.termination == SubAgentTermination.STUCK ||
                             it.termination == SubAgentTermination.FAILED
                     } ?: true
                 } ?: true
-                if (isRealFailure) {
+                // v4: 如果子代理是因为 WAITING_USER 终止，不视为失败
+                val isWaitingUser = execution.gatewayResult?.let { gr ->
+                    (gr as? GatewayResult.Success)?.rawSubAgentResults?.any {
+                        it.termination == SubAgentTermination.WAITING_USER
+                    } ?: false
+                } ?: false
+                if (isRealFailure && !isWaitingUser) {
                     tierHasFailure = true
                     failedStepIndex = plan.steps.indexOf(plannedStep)
                     failureObservation = execution.observation
@@ -585,11 +592,15 @@ class OrchestratorAgent @Inject constructor(
             )
 
             if (userResponse != null) {
-                ctx.replanCount++
-                if (ctx.replanCount <= config.maxReplanCount) {
+                // v4: 用户干预触发的 replan 不消耗 maxReplanCount 配额
+                // 用户主动提供指导是外部输入，不应被策略性错误的配额限制
+                val isUserIntervention = true  // FailureDetector 检测 + 用户回复 = 用户干预
+                if (isUserIntervention || ctx.replanCount < config.maxReplanCount) {
+                    if (!isUserIntervention) ctx.replanCount++
                     // P1-数据-1: replan 前递增 epoch，避免新计划 stepId 覆盖前轮 stepResultCache
                     continuationManager.replanReset()
-                    Log.w(FLOW_TAG, "══════ USER FEEDBACK REPLAN #${ctx.replanCount}/${config.maxReplanCount} ══════")
+                    val replanType = if (isUserIntervention) "USER_INTERVENTION" else "STRATEGIC"
+                    Log.w(FLOW_TAG, "══════ REPLAN ($replanType) strategicCount=${ctx.replanCount}/${config.maxReplanCount} ══════")
                     val userFeedbackContext = buildString {
                         appendLine("## 用户干预")
                         appendLine("**检测到的问题**：${detectionResult.message}")

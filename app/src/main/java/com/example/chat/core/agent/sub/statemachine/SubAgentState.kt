@@ -274,7 +274,10 @@ enum class TerminationReason {
     ERROR,
 
     /** 上报终止 */
-    ESCALATED
+    ESCALATED,
+
+    /** 等待用户输入（AskUser 超时或配额耗尽，需要外部恢复） */
+    WAITING_USER
 }
 
 /**
@@ -292,7 +295,9 @@ enum class SubAgentTermination {
     /** 陷入循环或连续失败，继续无意义 */
     STUCK,
     /** 发生不可恢复错误 */
-    FAILED
+    FAILED,
+    /** 等待用户输入（AskUser 超时或配额耗尽），需要外部恢复后继续 */
+    WAITING_USER
 }
 
 /**
@@ -396,7 +401,22 @@ data class SubAgentContext(
     val checkpoints: List<SubAgentCheckpoint> = emptyList(),
 
     /** 错误列表 */
-    val errors: List<ExecutionError> = emptyList()
+    val errors: List<ExecutionError> = emptyList(),
+
+    /**
+     * 暂停开始时间（毫秒），null 表示未暂停
+     *
+     * v4 新增：AskUser 等待用户输入时暂停超时计时，
+     * 避免用户思考时间被算入执行超时
+     */
+    val pausedAtMs: Long? = null,
+
+    /**
+     * 累计暂停时长（毫秒）
+     *
+     * 每次从暂停恢复时累加 (当前时间 - pausedAtMs)
+     */
+    val totalPausedMs: Long = 0L
 ) {
     /**
      * 检查是否超出 Token 预算
@@ -404,10 +424,20 @@ data class SubAgentContext(
     fun isBudgetExhausted(): Boolean = tokensUsed >= maxTokens
 
     /**
-     * 检查是否超时
+     * 计算有效执行耗时（扣除暂停时长）
+     * 这是超时判断的唯一依据
+     */
+    fun effectiveElapsedMs(currentTime: Long = System.currentTimeMillis()): Long {
+        val rawElapsed = currentTime - startTime
+        val currentPause = if (pausedAtMs != null) currentTime - pausedAtMs else 0L
+        return rawElapsed - totalPausedMs - currentPause
+    }
+
+    /**
+     * 检查是否超时（基于有效执行时间，扣除暂停时长）
      */
     fun isTimedOut(currentTime: Long = System.currentTimeMillis()): Boolean {
-        return (currentTime - startTime) > timeoutMs
+        return effectiveElapsedMs(currentTime) > timeoutMs
     }
 
     /**
@@ -436,7 +466,7 @@ data class SubAgentContext(
     }
 
     /**
-     * 计算已用时间（毫秒）
+     * 计算已用时间（毫秒，含暂停，用于日志展示）
      */
     fun elapsedMs(currentTime: Long = System.currentTimeMillis()): Long {
         return currentTime - startTime
@@ -447,6 +477,26 @@ data class SubAgentContext(
      */
     fun tokenUsagePercent(): Float {
         return if (maxTokens > 0) tokensUsed.toFloat() / maxTokens * 100 else 0f
+    }
+
+    /** 是否已暂停 */
+    val isPaused: Boolean get() = pausedAtMs != null
+
+    /**
+     * 进入暂停状态（AskUser 等待用户输入时调用）
+     */
+    fun enterPause(): SubAgentContext = copy(pausedAtMs = System.currentTimeMillis())
+
+    /**
+     * 退出暂停状态（AskUser 收到用户回复或超时时调用）
+     */
+    fun exitPause(): SubAgentContext {
+        if (pausedAtMs == null) return this
+        val pauseDuration = System.currentTimeMillis() - pausedAtMs
+        return copy(
+            pausedAtMs = null,
+            totalPausedMs = totalPausedMs + pauseDuration
+        )
     }
 }
 

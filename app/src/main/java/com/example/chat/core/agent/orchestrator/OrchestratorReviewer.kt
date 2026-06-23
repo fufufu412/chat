@@ -15,7 +15,7 @@ class OrchestratorReviewer @Inject constructor() {
         private const val TAG = "OrchestratorReviewer"
         const val MAX_FAILED_FINISH_INTERCEPTS = 1
         /** 单个 observation 截断上限字符数，防止 token 过量消耗 */
-        private const val MAX_OBSERVATION_CHARS = 2000
+        private const val MAX_OBSERVATION_CHARS = 10000
     }
 
     sealed class Decision {
@@ -66,16 +66,50 @@ class OrchestratorReviewer @Inject constructor() {
     }
 
     fun fallbackOnMaxSteps(steps: List<ReActStep>): String {
-        // 合并所有有 observation 的步骤结果，并对每个 observation 截断
-        // 避免多步骤执行时前面的结果丢失，同时防止单个 observation 过长导致 token 过量
+        // v4 增强：区分成功步骤和失败步骤，优先展示成功的结果
+        val successSteps = steps.filter { step ->
+            val obs = step.observation ?: ""
+            obs.isNotBlank() && !ObservationUtils.hasFailureSignal(obs)
+        }
+        val failedSteps = steps.filter { step ->
+            val obs = step.observation ?: ""
+            obs.isNotBlank() && ObservationUtils.hasFailureSignal(obs)
+        }
+
+        // 优先展示成功的步骤结果
+        val successObservations = successSteps.mapNotNull { step ->
+            step.observation?.takeIf { it.isNotBlank() }
+                ?.let { ObservationUtils.stripInternalLabels(it) }
+                ?.take(MAX_OBSERVATION_CHARS)
+        }
+
+        if (successObservations.isNotEmpty() && failedSteps.isEmpty()) {
+            return successObservations.joinToString("\n\n")
+        }
+
+        // 有成功也有失败：展示成功结果 + 提示部分失败
+        if (successObservations.isNotEmpty()) {
+            return buildString {
+                appendLine("以下是已获取的信息：")
+                appendLine()
+                appendLine(successObservations.joinToString("\n\n"))
+                if (failedSteps.isNotEmpty()) {
+                    appendLine()
+                    appendLine("（部分步骤执行失败，上述为成功获取的结果）")
+                }
+            }
+        }
+
+        // 全部失败：展示最后一条失败的 observation（给用户一些线索）
         val allObservations = steps.mapNotNull { step ->
             step.observation?.takeIf { it.isNotBlank() }
                 ?.let { ObservationUtils.stripInternalLabels(it) }
                 ?.take(MAX_OBSERVATION_CHARS)
         }
         if (allObservations.isNotEmpty()) {
-            return allObservations.joinToString("\n\n")
+            return allObservations.last()
         }
+
         // 兜底：返回最后步骤的 thought
         return steps.lastOrNull()?.thought ?: "抱歉，处理时间过长"
     }

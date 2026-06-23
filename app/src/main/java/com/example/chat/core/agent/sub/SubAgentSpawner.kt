@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.sub
 
 import android.util.Log
+import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.subagent.SubAgentResult
 import com.example.chat.core.agent.model.subagent.SubAgentTask
@@ -158,7 +159,11 @@ class SubAgentSpawner @Inject constructor(
                     tracer = tracer
                 )
 
-                val runResult = withTimeoutOrNull(task.timeoutMs) {
+                // v4: 外层超时增加 AskUser 等待余量（用户思考时间不应导致外层超时）
+                // 内部的 BudgetController 已使用 effectiveElapsedMs（扣除暂停时长），
+                // 外层只需兜底防止异常挂起。AskUser 默认 2 分钟 + 额外余量 30s
+                val outerTimeoutMs = task.timeoutMs + HumanAssistManager.userResponseTimeoutMs + 30_000L
+                val runResult = withTimeoutOrNull(outerTimeoutMs) {
                     executor.run(parentStepIndex, callback)
                 }
 
@@ -250,7 +255,9 @@ class SubAgentSpawner @Inject constructor(
                                     retryExecutor = retryExecutor
                                 )
 
-                                val runResult = withTimeoutOrNull(task.timeoutMs) {
+                                // v4: 外层超时增加 AskUser 等待余量
+                                val outerTimeoutMs = task.timeoutMs + HumanAssistManager.userResponseTimeoutMs + 30_000L
+                                val runResult = withTimeoutOrNull(outerTimeoutMs) {
                                     executor.run(parentStepIndex, callback)
                                 }
 

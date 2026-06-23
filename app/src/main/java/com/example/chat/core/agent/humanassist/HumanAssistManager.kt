@@ -24,10 +24,10 @@ object HumanAssistManager {
 
     private const val TAG = "HumanAssistManager"
 
-    // 单任务最多请求次数
-    private const val MAX_ASKS_PER_SESSION = 3
-    // 两次请求最小间隔（毫秒）
-    private const val MIN_INTERVAL_MS = 30_000L
+    // v4: 单任务最多请求次数从 3 提升到 5，长任务（多轮搜索+确认）需要更多交互
+    private const val MAX_ASKS_PER_SESSION = 5
+    // v4: 两次请求最小间隔从 30s 降到 15s，适应快节奏交互场景
+    private const val MIN_INTERVAL_MS = 15_000L
     // 用户响应超时（毫秒），可通过设置页面动态调整
     var userResponseTimeoutMs: Long = 120_000L
     // 用户输入最大长度（防止超长输入攻击）

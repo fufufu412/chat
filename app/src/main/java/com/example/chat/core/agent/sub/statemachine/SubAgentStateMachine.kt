@@ -311,6 +311,15 @@ class SubAgentStateMachine(
         context = context.copy(maxIterations = newMax)
         Log.i(TAG, "最大迭代数更新: $newMax")
     }
+
+    /**
+     * v4: 从暂停/恢复操作更新上下文（不触发状态转换）
+     *
+     * 用于 AskUser 等待用户输入时暂停/恢复超时计时
+     */
+    fun updateContextFromPause(newContext: SubAgentContext) {
+        context = newContext
+    }
 }
 
 /**

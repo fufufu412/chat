@@ -9,6 +9,8 @@ import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.agent.model.AgentCallback
 import com.example.chat.core.agent.model.action.AgentAction
 import com.example.chat.core.agent.model.action.ReActStep
+import com.example.chat.core.agent.model.config.ToolErrorClass
+import com.example.chat.core.agent.model.config.ToolRetryPolicy
 import com.example.chat.core.agent.model.subagent.PartialOutput
 import com.example.chat.core.agent.model.subagent.SubAgentFailure
 import com.example.chat.core.agent.model.subagent.SubAgentResult
@@ -36,6 +38,7 @@ import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.HumanAssistManager
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -101,6 +104,8 @@ class SubAgentStatefulExecutor(
         maxIterations = task.maxSteps
     )
     private var extensionCount = 0
+    /** v4: 时间弹性扩展次数 */
+    private var timeExtensionCount = 0
 
     // MCP 工具结果压缩器（阈值跟模型上下文窗口动态计算）
     private val resultCompressor = McpToolResultCompressor(task.resolveContextBudget())
@@ -134,6 +139,13 @@ class SubAgentStatefulExecutor(
     private var terminationReason: TerminationReason? = null
     private var realToolNames: Set<String> = emptySet()
     private var finishAnswer: String? = null
+
+    /**
+     * v4: 工具重试策略
+     */
+    private val toolRetryPolicy = com.example.chat.core.agent.model.config.ToolRetryPolicy.DEFAULT
+    /** 工具连续失败计数（按工具名统计） */
+    private val toolConsecutiveFailures = mutableMapOf<String, Int>()
 
     /**
      * 执行任务
@@ -251,6 +263,7 @@ class SubAgentStatefulExecutor(
         terminationReason = null
         finishAnswer = null
         extensionCount = 0
+        timeExtensionCount = 0
     }
 
     private suspend fun executePlanningPhase(
@@ -391,16 +404,9 @@ class SubAgentStatefulExecutor(
             cachedResult.copy(
                 text = "${cachedResult.text}\n（重复调用：本工具+参数已在本任务内调用过，结果未变。请基于此结果立即调用 finish。）"
             )
-        } else if (tracer != null) {
-            // 用 tracer.trace 包裹工具执行，发出 TOOL_CALL span
-            tracer.trace("tool:${action.tool}", kind = com.example.chat.core.agent.infra.trace.SpanKind.TOOL_CALL, attributes = mapOf(
-                "toolName" to action.tool,
-                "sessionId" to task.sessionId
-            )) {
-                toolExecutor.execute(action.tool, action.args, task.sessionId)
-            }
         } else {
-            toolExecutor.execute(action.tool, action.args, task.sessionId)
+            // v4: 带重试的工具执行 — 仅对 TRANSIENT 错误重试，PERMANENT 错误直接返回
+            executeToolWithRetry(action.tool, action.args)
         }
         // 仅成功且非去重命中的真实结果进入缓存（失败结果不缓存，让 LLM 下轮可重试）
         if (cachedResult == null && toolResult != null && !toolResult.isError) {
@@ -466,6 +472,150 @@ class SubAgentStatefulExecutor(
         stateMachine.transition(SubAgentEvent.ReviewComplete(
             ReviewDecision.Continue(if (isError) "工具执行失败: $resultText" else "")
         ))
+    }
+
+    /**
+     * v4: 带重试的工具执行
+     *
+     * 对 TRANSIENT 错误（网络超时、5xx、RateLimit）按 ToolRetryPolicy 指数退避重试，
+     * PERMANENT 错误（Auth、参数错误、工具不存在）直接返回。
+     * 连续失败超限时停止重试，让 LLM 换策略。
+     */
+    private suspend fun executeToolWithRetry(
+        toolName: String,
+        args: Map<String, Any?>
+    ): ToolExecuteResult {
+        var lastResult: ToolExecuteResult? = null
+        var lastException: Exception? = null
+
+        for (attempt in 0..toolRetryPolicy.maxRetries) {
+            try {
+                val result = if (tracer != null) {
+                    tracer.trace("tool:$toolName", kind = com.example.chat.core.agent.infra.trace.SpanKind.TOOL_CALL, attributes = mapOf(
+                        "toolName" to toolName,
+                        "sessionId" to task.sessionId,
+                        "retryAttempt" to attempt
+                    )) {
+                        toolExecutor.execute(toolName, args, task.sessionId)
+                    }
+                } else {
+                    toolExecutor.execute(toolName, args, task.sessionId)
+                }
+
+                // 成功 → 重置连续失败计数，返回结果
+                if (!result.isError) {
+                    toolConsecutiveFailures.remove(toolName)
+                    return result
+                }
+
+                lastResult = result
+                // 错误分类：PERMANENT → 不重试，TRANSIENT → 继续重试
+                val errorClass = classifyToolError(result.text)
+                if (errorClass == ToolErrorClass.PERMANENT) {
+                    Log.w(TAG, "工具 $toolName 返回 PERMANENT 错误，不重试: ${result.text.take(100)}")
+                    toolConsecutiveFailures[toolName] = (toolConsecutiveFailures[toolName] ?: 0) + 1
+                    return result
+                }
+
+                // 连续失败超限 → 停止重试，让 LLM 换策略
+                val consecutiveCount = (toolConsecutiveFailures[toolName] ?: 0) + 1
+                if (consecutiveCount >= toolRetryPolicy.consecutiveFailureLimit) {
+                    Log.w(TAG, "工具 $toolName 连续失败 $consecutiveCount 次达上限，停止重试让 LLM 换策略")
+                    toolConsecutiveFailures[toolName] = consecutiveCount
+                    return result
+                }
+
+                // TRANSIENT 错误且还有重试次数 → 退避等待后重试
+                if (attempt < toolRetryPolicy.maxRetries) {
+                    val backoffMs = toolRetryPolicy.backoffMs(attempt)
+                    Log.i(TAG, "工具 $toolName TRANSIENT 错误 (attempt ${attempt + 1}/${toolRetryPolicy.maxRetries})，${backoffMs}ms 后重试")
+                    delay(backoffMs)
+                } else {
+                    // 重试用尽，记录连续失败
+                    toolConsecutiveFailures[toolName] = consecutiveCount
+                    Log.w(TAG, "工具 $toolName 重试 ${toolRetryPolicy.maxRetries} 次后仍失败")
+                }
+            } catch (e: Exception) {
+                lastException = e
+                // 异常分类
+                if (!isRetriableException(e)) {
+                    Log.w(TAG, "工具 $toolName 抛出 PERMANENT 异常，不重试: ${e.message?.take(100)}")
+                    toolConsecutiveFailures[toolName] = (toolConsecutiveFailures[toolName] ?: 0) + 1
+                    return ToolExecuteResult(
+                        text = "错误: ${e.message ?: e.javaClass.simpleName}",
+                        isError = true
+                    )
+                }
+
+                // 可重试异常
+                val consecutiveCount = (toolConsecutiveFailures[toolName] ?: 0) + 1
+                if (consecutiveCount >= toolRetryPolicy.consecutiveFailureLimit) {
+                    Log.w(TAG, "工具 $toolName 连续异常 $consecutiveCount 次达上限，停止重试")
+                    toolConsecutiveFailures[toolName] = consecutiveCount
+                    return ToolExecuteResult(
+                        text = "错误: ${e.message ?: e.javaClass.simpleName}",
+                        isError = true
+                    )
+                }
+
+                if (attempt < toolRetryPolicy.maxRetries) {
+                    val backoffMs = toolRetryPolicy.backoffMs(attempt)
+                    Log.i(TAG, "工具 $toolName 可重试异常 (attempt ${attempt + 1}/${toolRetryPolicy.maxRetries})，${backoffMs}ms 后重试: ${e.message?.take(80)}")
+                    delay(backoffMs)
+                } else {
+                    toolConsecutiveFailures[toolName] = consecutiveCount
+                    Log.w(TAG, "工具 $toolName 重试 ${toolRetryPolicy.maxRetries} 次后仍异常: ${e.message?.take(100)}")
+                }
+            }
+        }
+
+        // 所有重试耗尽，返回最后一次结果或异常
+        if (lastResult != null) return lastResult
+        return ToolExecuteResult(
+            text = "错误: ${lastException?.message ?: "工具执行失败（重试耗尽）"}",
+            isError = true
+        )
+    }
+
+    /**
+     * v4: 工具错误分类
+     *
+     * TRANSIENT: 可重试的临时错误（网络、超时、服务端临时故障）
+     * PERMANENT: 不可重试的永久错误（认证、参数、逻辑错误）
+     */
+    private fun classifyToolError(errorText: String): ToolErrorClass {
+        val lower = errorText.lowercase()
+        // PERMANENT 错误特征
+        val permanentPatterns = listOf(
+            "auth", "unauthorized", "forbidden", "401", "403",
+            "invalid", "参数错误", "参数无效", "not found", "404",
+            "contextlengthexceeded", "context_length_exceeded",
+            "工具不存在", "unknown tool", "tool not found",
+            "permission denied", "权限"
+        )
+        for (pattern in permanentPatterns) {
+            if (lower.contains(pattern)) return ToolErrorClass.PERMANENT
+        }
+        // 默认为 TRANSIENT（网络超时、5xx、RateLimit 等临时错误）
+        return ToolErrorClass.TRANSIENT
+    }
+
+    /**
+     * v4: 判断异常是否可重试
+     *
+     * 可重试：网络异常、超时、IOException
+     * 不可重试：Auth、参数错误、CancellationException
+     */
+    private fun isRetriableException(e: Exception): Boolean {
+        // 协程取消不重试
+        if (e is kotlinx.coroutines.CancellationException) return false
+        // 常见可重试异常
+        return e is java.io.IOException ||
+            e is java.net.SocketTimeoutException ||
+            e is java.net.ConnectException ||
+            e is java.util.concurrent.TimeoutException ||
+            e::class.simpleName?.contains("Timeout") == true ||
+            e::class.simpleName?.contains("IOException") == true
     }
 
     private suspend fun executeDAGTools(
@@ -610,9 +760,16 @@ class SubAgentStatefulExecutor(
      *
      * 流程：
      * 1. 记录 assistant 的 ask_user 工具调用到消息历史
-     * 2. 调用 HumanAssistManager 挂起等待用户回复
-     * 3. 记录用户回复到消息历史
-     * 4. 状态机通过 ReviewComplete.Continue 从 EXECUTING 转回 PLANNING
+     * 2. 暂停超时计时（用户思考时间不算执行超时）
+     * 3. 调用 HumanAssistManager 挂起等待用户回复
+     * 4. 恢复超时计时
+     * 5. 记录用户回复到消息历史
+     * 6. 状态机通过 ReviewComplete.Continue 从 EXECUTING 转回 PLANNING
+     *
+     * v4 修复：
+     * - AskUser 等待期间暂停超时计时，避免用户思考时间被算入执行超时
+     * - AskUser 超时后优雅退出（标记 WAITING_USER + 返回部分成果），
+     *   而非静默继续让 LLM 瞎猜
      *
      * 注意：跳过 REVIEWING 阶段（AskUser 不需要审阅），
      * ReviewComplete.Continue 会从 EXECUTING 直接转到 PLANNING（状态机已支持）。
@@ -644,6 +801,13 @@ class SubAgentStatefulExecutor(
             ))
         ))
 
+        // v4: 暂停超时计时 — 用户思考时间不算执行超时
+        val ctxBefore = stateMachine.getContext()
+        if (!ctxBefore.isPaused) {
+            stateMachine.updateContextFromPause(ctxBefore.enterPause())
+            Log.d(TAG, "AskUser: 超时计时已暂停 (已暂停 ${ctxBefore.totalPausedMs}ms)")
+        }
+
         // 调用 HumanAssistManager 挂起等待用户回复
         val userResponse = HumanAssistManager.askUser(
             sessionId = task.sessionId,
@@ -653,11 +817,35 @@ class SubAgentStatefulExecutor(
             context = context
         )
 
-        // 记录用户回复（或超时）到消息历史
-        val responseText = userResponse ?: "用户未回复（超时或跳过）"
+        // v4: 恢复超时计时
+        val ctxAfter = stateMachine.getContext()
+        if (ctxAfter.isPaused) {
+            stateMachine.updateContextFromPause(ctxAfter.exitPause())
+            Log.d(TAG, "AskUser: 超时计时已恢复 (累计暂停 ${ctxAfter.totalPausedMs}ms)")
+        }
+
+        // v4: AskUser 超时/被拒后优雅退出，而非静默继续
+        if (userResponse == null) {
+            Log.w(TAG, "AskUser: 用户未回复（超时、跳过或配额耗尽），标记 WAITING_USER 优雅退出")
+            // 记录到消息历史，让 LLM 知道等待失败
+            messageHistory.addMessage(APIMessage(
+                role = "tool",
+                content = "用户未回复。任务暂停等待用户输入。",
+                toolCallId = callId
+            ))
+            // 标记终止原因为 WAITING_USER，保留部分成果
+            terminationReason = TerminationReason.WAITING_USER
+            // 不走 ReviewComplete.Continue（不浪费步数），直接终止
+            stateMachine.tryTransition(SubAgentEvent.Fail(
+                RuntimeException("等待用户输入超时或配额耗尽")
+            ))
+            return
+        }
+
+        // 记录用户回复到消息历史
         messageHistory.addMessage(APIMessage(
             role = "tool",
-            content = responseText,
+            content = userResponse,
             toolCallId = callId
         ))
 
@@ -666,48 +854,64 @@ class SubAgentStatefulExecutor(
         history.add(DAGIterationRecord(
             iteration = iteration,
             nodes = listOf(ToolCallNode("ask_user", "ask_user", mapOf("question" to question))),
-            results = mapOf("ask_user" to ToolNodeOutput("ask_user", responseText, userResponse == null))
+            results = mapOf("ask_user" to ToolNodeOutput("ask_user", userResponse, false))
         ))
 
         reActSteps.add(ReActStep(
             index = iteration,
             thought = "向用户提问: $question",
             action = AgentAction.AskUser(question, options, context),
-            observation = responseText,
+            observation = userResponse,
             durationMs = 0
         ))
 
         allToolCalls.add(ResponseToolCall(
             id = callId, name = "ask_user",
             arguments = gson.toJson(mapOf("question" to question, "options" to options)),
-            result = responseText, isSuccess = userResponse != null
+            result = userResponse, isSuccess = true
         ))
 
         // 状态机：EXECUTING → PLANNING（通过 ReviewComplete.Continue，跳过 REVIEWING）
         stateMachine.transition(SubAgentEvent.ReviewComplete(
-            ReviewDecision.Continue(if (userResponse != null) "" else "用户未回复")
+            ReviewDecision.Continue("")
         ))
     }
 
     private fun checkTerminationConditions(): TerminationReason? {
         val reason = stateMachine.checkShouldTerminate()
 
-        // 只对 MAX_ITERATIONS 做弹性扩展，TIMEOUT 直接终止
+        // v4: 对 MAX_ITERATIONS 做步数弹性扩展
+        // 对 TIMEOUT 做时间弹性扩展（如果近期有进展，延长超时）
         // 注意：BUDGET_EXHAUSTED 不再由 shouldTerminate() 返回（上下文由 MessageHistoryManager 压缩管理）
-        if (reason != TerminationReason.MAX_ITERATIONS) return reason
+        when (reason) {
+            TerminationReason.MAX_ITERATIONS -> {
+                // 检查是否还能扩展步数
+                if (extensionCount >= BudgetExtension.MAX_EXTENSIONS) return reason
 
-        // 检查是否还能扩展
-        if (extensionCount >= BudgetExtension.MAX_EXTENSIONS) return reason
-
-        // 检查最近步骤是否有进展
-        if (hasRecentProgress()) {
-            extensionCount++
-            extendBudget(BudgetExtension.EXTENSION_STEPS)
-            Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 (检测到进展)")
-            return null  // 不终止，继续执行
+                // 检查最近步骤是否有进展
+                if (hasRecentProgress()) {
+                    extensionCount++
+                    extendBudget(BudgetExtension.EXTENSION_STEPS)
+                    // v4: 步数扩展同时扩展超时时间
+                    extendTimeout(BudgetExtension.TIME_EXTENSION_MS)
+                    Log.i(TAG, "预算扩展 #$extensionCount: +${BudgetExtension.EXTENSION_STEPS} 步 +${BudgetExtension.TIME_EXTENSION_MS / 1000}s (检测到进展)")
+                    return null  // 不终止，继续执行
+                }
+                return reason  // 无进展，正常终止
+            }
+            TerminationReason.TIMEOUT -> {
+                // v4: 超时弹性扩展 — 如果近期有进展，延长超时时间
+                if (timeExtensionCount >= BudgetExtension.MAX_TIME_EXTENSIONS) return reason
+                if (hasRecentProgress()) {
+                    timeExtensionCount++
+                    extendTimeout(BudgetExtension.TIME_EXTENSION_MS)
+                    Log.i(TAG, "超时扩展 #$timeExtensionCount: +${BudgetExtension.TIME_EXTENSION_MS / 1000}s (检测到进展)")
+                    return null  // 不终止，继续执行
+                }
+                return reason  // 无进展，正常终止
+            }
+            else -> return reason
         }
-
-        return reason  // 无进展，正常终止
     }
 
     /**
@@ -719,12 +923,22 @@ class SubAgentStatefulExecutor(
         SubAgentExecutionUtils.hasRecentProgress(reActSteps)
 
     /**
-     * 扩展预算
+     * 扩展步数预算
      */
     private fun extendBudget(additionalSteps: Int) {
         val ctx = stateMachine.getContext()
         val newMax = ctx.maxIterations + additionalSteps
         stateMachine.updateMaxIterations(newMax)
+    }
+
+    /**
+     * v4: 扩展超时时间
+     */
+    private fun extendTimeout(additionalMs: Long) {
+        val ctx = stateMachine.getContext()
+        val newTimeout = ctx.timeoutMs + additionalMs
+        stateMachine.updateContextFromPause(ctx.copy(timeoutMs = newTimeout))
+        Log.i(TAG, "超时更新: ${ctx.timeoutMs / 1000}s → ${newTimeout / 1000}s")
     }
 
     private fun checkBudgetAndWarn() {
@@ -985,6 +1199,7 @@ class SubAgentStatefulExecutor(
                 if (hasRecentProgress()) SubAgentTermination.NEEDS_MORE_STEPS
                 else SubAgentTermination.STUCK
             }
+            TerminationReason.WAITING_USER -> SubAgentTermination.WAITING_USER
             TerminationReason.ERROR, TerminationReason.CANCELLED -> SubAgentTermination.FAILED
             TerminationReason.ESCALATED -> SubAgentTermination.NEEDS_MORE_STEPS
             null -> {

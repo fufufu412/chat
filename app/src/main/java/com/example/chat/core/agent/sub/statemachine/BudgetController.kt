@@ -103,14 +103,14 @@ class BudgetController(
     }
 
     /**
-     * 检查是否超时
+     * 检查是否超时（基于有效执行时间，扣除暂停时长）
      *
      * @param context 执行上下文
      * @param currentTime 当前时间（毫秒），默认使用系统时间
      * @return 是否超时
      */
     fun checkTimeout(context: SubAgentContext, currentTime: Long = System.currentTimeMillis()): Boolean {
-        return context.isTimedOut(currentTime)
+        return context.isTimedOut()
     }
 
     /**
