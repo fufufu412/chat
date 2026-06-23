@@ -146,7 +146,9 @@
       "WebFetch(domain:help.janitorai.com)",
       "Bash(./gradlew :app:compileDebugKotlin --offline -q)",
       "Bash(./gradlew :app:compileDebugKotlin --offline)",
-      "Bash(./gradlew :app:compileDebugKotlin --offline --rerun-tasks)"
+      "Bash(./gradlew :app:compileDebugKotlin --offline --rerun-tasks)",
+      "Bash(git reset *)",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.response.*\" --offline -q)"
     ]
   },
   "enabledMcpjsonServers": [
