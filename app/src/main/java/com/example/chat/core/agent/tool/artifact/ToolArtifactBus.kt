@@ -23,8 +23,21 @@ class ToolArtifactBus @Inject constructor() {
     )
     val events: SharedFlow<ToolArtifact> = _events.asSharedFlow()
 
+    /**
+     * 已通过拦截器链实时发布的 MCP App 工具名集合。
+     *
+     * 用于 [McpAppInterceptor] 写入、[BotResponseProcessor.handleMCPAppToolCalls] 读取去重，
+     * 避免同一次工具调用产生两个 MCP_APP 卡片（一条来自拦截器链实时推送，
+     * 一条来自后处理扫描 toolCalls 列表）。
+     */
+    val emittedMcpAppTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** 由拦截器调用：发布 artifact。订阅方在 coroutine scope 内收集。 */
     suspend fun publish(artifact: ToolArtifact) {
+        // MCP App 拦截器发布时同步记录工具名，供后处理去重
+        if (artifact is ToolArtifact.McpAppArtifact) {
+            emittedMcpAppTools.add(artifact.toolName)
+        }
         _events.emit(artifact)
     }
 
@@ -32,6 +45,9 @@ class ToolArtifactBus @Inject constructor() {
      * 同步非阻塞发布（用于非协程上下文，事件进入缓冲区等待订阅方消费）。
      */
     fun tryPublish(artifact: ToolArtifact): Boolean {
+        if (artifact is ToolArtifact.McpAppArtifact) {
+            emittedMcpAppTools.add(artifact.toolName)
+        }
         return _events.tryEmit(artifact)
     }
 }

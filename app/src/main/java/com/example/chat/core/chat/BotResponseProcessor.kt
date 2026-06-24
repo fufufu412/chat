@@ -1,6 +1,7 @@
 package com.example.chat.core.chat
 
 import android.util.Log
+import com.example.chat.core.agent.tool.artifact.ToolArtifactBus
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
@@ -21,7 +22,7 @@ import javax.inject.Singleton
  *
  * 职责：
  * - 将 Response 转换为 ChatUiMessage 列表
- * - 处理 MCP App 工具调用
+ * - 处理 MCP App 工具调用（去重：跳过已由拦截器链实时推送的 MCP App）
  * - 记录工具执行到 ToolContextManager
  * - 存储消息到短期记忆
  */
@@ -32,13 +33,11 @@ class BotResponseProcessor @Inject constructor(
     private val preprocessor: MessagePreprocessor,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val toolContextManager: ToolContextManager,
+    private val toolArtifactBus: ToolArtifactBus,
 ) {
     companion object {
         private const val TAG = "BotResponseProcessor"
     }
-
-    /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
-    val emittedMcpAppTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
      * 处理 Bot 响应，转换为 ChatUiMessage 列表
@@ -233,6 +232,9 @@ class BotResponseProcessor @Inject constructor(
 
     /**
      * 处理 MCP App 工具调用，生成 MCP_APP 类型的 ChatUiMessage
+     *
+     * 去重逻辑：跳过已由 [McpAppInterceptor] 通过 [ToolArtifactBus] 实时推送的 MCP App，
+     * 避免同一次工具调用产生两个 MCP_APP 卡片。
      */
     fun handleMCPAppToolCalls(
         toolCalls: List<ResponseToolCall>?,
@@ -241,9 +243,12 @@ class BotResponseProcessor @Inject constructor(
     ): List<ChatUiMessage> {
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
+        // 从 ToolArtifactBus 读取已实时发布的 MCP App 工具名，这些不需要再创建卡片
+        val alreadyEmitted = toolArtifactBus.emittedMcpAppTools
+
         val successfulCalls = toolCalls.filter { tc ->
             tc.result != null && !tc.result.contains("错误") &&
-            tc.name !in emittedMcpAppTools
+            tc.name !in alreadyEmitted
         }
 
         if (successfulCalls.isEmpty()) {
@@ -272,7 +277,8 @@ class BotResponseProcessor @Inject constructor(
             }
         }
 
-        emittedMcpAppTools.clear()
+        // 清除已消费的去重标记，避免影响下次对话
+        toolArtifactBus.emittedMcpAppTools.clear()
         return mcpAppMessages
     }
 
