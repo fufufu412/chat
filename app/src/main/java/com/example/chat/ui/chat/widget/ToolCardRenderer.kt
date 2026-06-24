@@ -1,6 +1,5 @@
 package com.example.chat.ui.chat.widget
 
-import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 
 /**
@@ -9,7 +8,7 @@ import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
  * 设计目标：
  * - 新增工具类型无需修改已有卡片渲染代码，符合开闭原则
  * - 默认从 KSP 生成的注册表自动获取参数展示规则
- * - 特殊工具（如 spawn_agent / spawn_parallel / planning）可注册自定义渲染器覆盖默认行为
+ * - 特殊工具可注册自定义渲染器覆盖默认行为
  * - 统一产出 [CardContent]，供 TaskCardView / TypingMessageViewHolder 消费
  *
  * 使用方式：
@@ -55,9 +54,6 @@ class ToolCardRenderer private constructor() {
      * 返回 null 时回退到默认渲染。
      */
     private val customRenderers = mutableMapOf<String, (String?) -> CardContent?>()
-
-    /** 技能加载器引用，用于从 skill 元数据获取中文名 */
-    var skillLoader: AgentSkillLoader? = null
 
     /**
      * 注册自定义渲染器。
@@ -130,93 +126,10 @@ class ToolCardRenderer private constructor() {
         }
     }
 
-    // ===================== 特殊工具渲染器 =====================
-
-    private fun registerBuiltInRenderers() {
-        // planning
-        register("planning") { arguments ->
-            CardContent(
-                title = "正在规划任务",
-                subtitle = "任务规划 · 分析需求中",
-                paramLines = emptyList(),
-                contextLabel = "▸ 编排器 — 规划执行步骤"
-            )
-        }
-
-        // spawn_agent
-        register("spawn_agent") { arguments ->
-            val prompt = extractJsonField(arguments, "prompt")
-            val skillId = extractJsonField(arguments, "skill_id")
-            val agentName = skillIdToAgentName(skillId)
-            val skillLabel = formatSkillId(skillId)
-
-            CardContent(
-                title = if (prompt != null) "子任务: ${truncate(prompt, 15)}" else "分派子任务",
-                subtitle = if (prompt != null) "$skillLabel · ${truncate(prompt, 20)}" else "任务编排 · 分派子任务",
-                paramLines = emptyList(),
-                contextLabel = if (prompt != null) "▸ $agentName — ${truncate(prompt, 20)}" else "▸ 子智能体 — 执行任务"
-            )
-        }
-
-        // spawn_parallel
-        register("spawn_parallel") { arguments ->
-            val count = extractJsonField(arguments, "count")
-            val hasDAG = extractJsonField(arguments, "has_dag") == "true"
-            val prompts = extractJsonArrayField(arguments, "prompts")
-
-            val title = when {
-                count != null -> if (hasDAG) "依赖编排 $count 个子任务" else "并行 $count 个子任务"
-                else -> "并行执行任务"
-            }
-            val subtitle = if (prompts.isNotEmpty()) {
-                "任务编排 · ${prompts.joinToString("、") { truncate(it, 10) }}"
-            } else {
-                "任务编排 · 批量执行"
-            }
-            val contextLabel = when {
-                count != null -> if (hasDAG) "▸ 依赖编排 ${count} 个子任务" else "▸ 并行执行 ${count} 个子任务"
-                else -> "▸ 并行执行多个子任务"
-            }
-
-            CardContent(
-                title = title,
-                subtitle = subtitle,
-                paramLines = emptyList(),
-                contextLabel = contextLabel
-            )
-        }
-    }
-
     // ===================== 工具函数 =====================
 
     /**
-     * skillId → 中文技能名
-     */
-    private fun formatSkillId(skillId: String?): String {
-        if (skillId.isNullOrEmpty()) return "任务编排"
-        val entry = skillLoader?.loadSkillEntry(skillId)
-        return entry?.metadata?.name?.takeIf { it.isNotEmpty() } ?: "任务编排"
-    }
-
-    /**
-     * skillId → 子智能体名称
-     */
-    private fun skillIdToAgentName(skillId: String?): String {
-        if (skillId.isNullOrEmpty()) return "子智能体"
-        val entry = skillLoader?.loadSkillEntry(skillId)
-        val name = entry?.metadata?.name?.takeIf { it.isNotEmpty() }
-        return if (name != null) "${name}智能体" else "子智能体"
-    }
-
-    /**
-     * 截断文本
-     */
-    private fun truncate(text: String, maxLen: Int): String {
-        return if (text.length > maxLen) text.take(maxLen) + "…" else text
-    }
-
-    /**
-     * 轻量解析 JSON 参数为 Map（复用现有逻辑）。
+     * 轻量解析 JSON 参数为 Map。
      */
     private fun parseArgsLight(json: String): Map<String, Any?> {
         return try {
@@ -241,40 +154,6 @@ class ToolCardRenderer private constructor() {
         }
     }
 
-    /**
-     * 从 JSON 字符串中提取字段值。
-     */
-    private fun extractJsonField(json: String?, field: String): String? {
-        if (json.isNullOrBlank()) return null
-        return try {
-            val pattern = Regex(""""$field"\s*:\s*"([^"]*?)"""")
-            val match = pattern.find(json)
-            if (match != null) {
-                match.groupValues[1]
-            } else {
-                val literalPattern = Regex(""""$field"\s*:\s*(\w+)""")
-                literalPattern.find(json)?.groupValues?.get(1)
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /**
-     * 从 JSON 字符串中提取数组字段。
-     */
-    private fun extractJsonArrayField(json: String?, field: String): List<String> {
-        if (json.isNullOrBlank()) return emptyList()
-        return try {
-            val pattern = Regex(""""$field"\s*:\s*\[([^]]*)]""")
-            val match = pattern.find(json) ?: return emptyList()
-            val arrayContent = match.groupValues[1]
-            Regex(""""([^"]*?)"""").findAll(arrayContent).map { it.groupValues[1] }.toList()
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
     companion object {
         /**
          * 全局单例实例。
@@ -287,7 +166,6 @@ class ToolCardRenderer private constructor() {
         fun get(): ToolCardRenderer {
             return instance ?: synchronized(this) {
                 instance ?: ToolCardRenderer().also {
-                    it.registerBuiltInRenderers()
                     instance = it
                 }
             }

@@ -17,13 +17,6 @@ object ToolDisplayInfo {
         val category: String    // 分类标签，如 "应用管理"
     )
 
-    private val toolMap = mapOf(
-        // 遗留/非 KSP 管理工具兜底（保留最小硬编码，新增工具优先用 KSP 注册）
-        "spawn_agent" to DisplayInfo("分派子任务", "任务编排"),
-        "spawn_parallel" to DisplayInfo("并行执行任务", "任务编排"),
-        "planning" to DisplayInfo("正在规划任务", "任务规划")
-    )
-
     /**
      * 根据工具名获取友好显示信息（优先使用 KSP 生成数据）
      */
@@ -31,7 +24,7 @@ object ToolDisplayInfo {
         GeneratedToolRegistryBridge.displayInfo[toolName]?.let {
             return DisplayInfo(it.title, it.category)
         }
-        return toolMap[toolName] ?: DisplayInfo(
+        return DisplayInfo(
             title = formatUnknownTool(toolName),
             category = "工具调用"
         )

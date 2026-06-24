@@ -8,7 +8,6 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import com.example.chat.core.agent.skill.AgentSkillLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,16 +23,10 @@ import javax.inject.Singleton
  */
 @Singleton
 class FloatingLiveIslandManager @Inject constructor(
-    @ApplicationContext private val appContext: Context,
-    private val skillLoader: AgentSkillLoader? = null
+    @ApplicationContext private val appContext: Context
 ) {
     companion object {
         private const val TAG = "FloatingLiveIsland"
-    }
-
-    init {
-        // 同步 skillLoader 到 ToolCardRenderer，保证 spawn_agent 等渲染器能拿到 skill 中文名
-        ToolCardRenderer.get().skillLoader = skillLoader
     }
 
     /**
@@ -239,16 +232,8 @@ class FloatingLiveIslandManager @Inject constructor(
                     }
                 }
             }
-            // 单任务：普通工具 / spawn_agent / ask_user 等
+            // 单任务：普通工具 / ask_user 等
             else -> {
-                // spawn_parallel 不应走此分支（应由 agents 批量协议处理）；
-                // 若仍落到这里（如旧版数据），跳过以免创建多余的 "并行执行任务" 卡片
-                if (toolName == "spawn_parallel") {
-                    Log.w(TAG, "spawn_parallel fell through to else branch, skipping (isResult=$isResult)")
-                    updateTaskContainer()
-                    return
-                }
-
                 val agentId = data.optString("agent_id").takeIf { it.isNotEmpty() } ?: toolName
                 val taskId = TaskStateManager.TaskId(sessionId, agentId)
                 val skillId = data.optString("skill_id").takeIf { it.isNotEmpty() }
