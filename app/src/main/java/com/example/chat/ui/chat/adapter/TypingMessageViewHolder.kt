@@ -22,17 +22,24 @@ import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.widget.TaskStateManager
 import com.example.chat.ui.chat.widget.ThinkingStreamLog
 import com.example.chat.ui.chat.widget.ToolCardRenderer
+import com.example.chat.ui.chat.widget.TypingStreamStore
 import java.io.File
 import java.util.concurrent.Executors
 import androidx.core.net.toUri
 
 class TypingMessageViewHolder(
-    private val binding: ItemMessageTypingBinding
+    private val binding: ItemMessageTypingBinding,
+    private val streamStore: TypingStreamStore,
 ) : RecyclerView.ViewHolder(binding.root) {
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.avatar)
         applyVideoRoundedClip()
+        // 终端与左侧 loading 视频生命周期一致：typing 期间一直保持可见。
+        // 覆盖 XML 默认的 gone，避免"暂无流式输入"（如授权弹窗阻塞 + 工具执行间隙）
+        // 时把 terminalCard 置 GONE 引发"消失再出现"的视觉跳变。
+        // 真正退场（typing 结束）由 clearTerminal() 负责，回收由 unbind() 负责。
+        binding.terminalCard.visibility = View.VISIBLE
         // View 重新 attach 到窗口时自动恢复视频（含 Activity 前后台切换），
         // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
         itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -68,8 +75,15 @@ class TypingMessageViewHolder(
     /** 退场时视频的静态快照替身，淡出用，避免 TextureView 参与动画掉帧 */
     private var fadeSnapshot: ImageView? = null
 
-    /** 终端日志数据（行缓冲）— 跨 onViewRecycled 不丢，滑回时复用 */
-    private val streamLog = ThinkingStreamLog()
+    /**
+     * 终端日志数据（行缓冲）。
+     *
+     * 状态提升到 [TypingStreamStore]（进程级 Hilt 单例）——
+     * 跨 Activity 重建（用户退出界面再进入 / 授权弹窗阻塞 + 工具执行间隙）时仍能保留，
+     * 避免"显示空或陈旧数据"的跳变。
+     * typing 真正结束时由 [clearTerminal] 调用 [TypingStreamStore.clear] 释放。
+     */
+    private val streamLog: ThinkingStreamLog = streamStore.acquire(TYPING_MESSAGE_ID)
     /** 上轮渲染的行数签名，避免无变化时无效 setText */
     private var lastRenderedSize = -1
     /** 节流渲染：高频 chunk 合并为 ≥ FRAME_THROTTLE_MS 一帧 */
@@ -88,6 +102,12 @@ class TypingMessageViewHolder(
         private const val FRAME_THROTTLE_MS = 32L
         /** thinkingVideo / fadeSnapshot 的圆角半径，与右侧终端卡片 12dp 保持视觉协调 */
         private const val VIDEO_CORNER_DP = 14f
+        /**
+         * 与 [ChatActivity] 中 [ChatActivity.Companion.TYPING_INDICATOR].id 保持一致。
+         * 作为 [TypingStreamStore] 的 key，保证"跨 Activity 重建"和"新 typing 会话开始"
+         * 都能命中正确的 streamLog。
+         */
+        private const val TYPING_MESSAGE_ID = "typing_indicator"
     }
 
     private fun scheduleFadeOutCheck() {
@@ -120,10 +140,18 @@ class TypingMessageViewHolder(
     fun bind(message: ChatUiMessage, botAvatarPath: String?) {
         loadAvatar(botAvatarPath)
         setupVideo()
-        // 复用 ViewHolder 时把已积累的终端日志重新渲染出来；
-        // 包括 Activity 重建后回到前台、onResume 触发 notifyItemChanged 等场景。
-        // 注意：forceRender 内部 snap 为空时会主动把 terminalCard 设回 GONE，因此这里无条件调用是安全的。
-        forceRender()
+        // 重新绑定时（来自 unbind 回收复用）显式恢复 terminalCard 可见性。
+        // 与 init 保持同一策略：typing 期间一直可见，由 clearTerminal() / unbind() 退场。
+        binding.terminalCard.visibility = View.VISIBLE
+        // 仅在首次绑定（或刚 unbind 后 lastRenderedSize=-1）时重渲染终端。
+        // 避免 onResume 触发 notifyItemChanged 时重新跑 render()，导致 TerminalLogView
+        // 内部 `text = sb` 重置 scrollY 到 0 再 post scrollToBottom，产生肉眼可见的
+        // "滚动跳变"（用户感知为终端消失再重新出现）。
+        // 已渲染过的 ViewHolder 上 streamLog 的新增内容由 scheduleRender() 正常推进，无需此处介入。
+        // 整体重渲染（rebind）路径走 preserveScroll=true，保留 scrollY 即便 forceRender 真的被调用。
+        if (lastRenderedSize < 0) {
+            forceRender(preserveScroll = true)
+        }
         // 兼容旧 API：滑出再滑回时恢复任务列表（已经被 appendToolEvent 翻译进 streamLog 了，
         // 但 cachedTasks 仍保留供外部查询语义）
     }
@@ -135,7 +163,7 @@ class TypingMessageViewHolder(
      */
     fun restoreState(islandTasks: List<TaskStateManager.TaskState>) {
         setupVideo()
-        forceRender()
+        forceRender(preserveScroll = true)
         updateIsland(islandTasks)
     }
 
@@ -241,9 +269,15 @@ class TypingMessageViewHolder(
         scheduleRender()
     }
 
-    /** 清空终端 */
+    /**
+     * 清空终端 + 释放 [TypingStreamStore] 缓存。
+     *
+     * 由 fadeOut() 在 typing→done 过渡结束后调用；ChatViewModel 也会在 isTyping=false 时
+     * 调 [TypingStreamStore.clear] 双重保险，避免 store 残留上一次 typing 的内容。
+     */
     fun clearTerminal() {
         streamLog.clear()
+        streamStore.clear(TYPING_MESSAGE_ID)
         toolLastSummaryByKey.clear()
         lastRenderedSize = -1
         binding.terminalCard.visibility = View.GONE
@@ -259,19 +293,26 @@ class TypingMessageViewHolder(
         }, FRAME_THROTTLE_MS)
     }
 
-    private fun forceRender() {
+    /**
+     * @param preserveScroll 是否保留当前 scrollY。
+     * - false（默认）：流式追加，render 内部强制滚到底
+     * - true：整体重渲染（bind / restoreState），保留 scrollY 避免滚动跳变
+     */
+    private fun forceRender(preserveScroll: Boolean = false) {
         val snap = streamLog.snapshot()
         if (snap.size == lastRenderedSize) {
             // 即使行数没变也可能内容变了（mergeOrPush 合并到最后一行），重绘开销可控
         }
         lastRenderedSize = snap.size
         if (snap.isEmpty()) {
-            binding.terminalCard.visibility = View.GONE
+            // 不再 setVisibility(GONE)：终端与 loading 视频生命周期一致，
+            // typing 期间即便暂无流式输入（如授权弹窗阻塞 / 工具执行间隙）
+            // 也保持 terminalCard 可见，TextView 内容清空即可。
+            // 真正退场由 clearTerminal() 负责（typing 结束 = 最终回复生成）。
             binding.terminalLog.text = ""
             return
         }
-        binding.terminalCard.visibility = View.VISIBLE
-        binding.terminalLog.render(snap)
+        binding.terminalLog.render(snap, preserveScroll)
     }
 
     // ═════════════════════════ 兼容旧 API：updateIsland(tasks) ═════════════════════════

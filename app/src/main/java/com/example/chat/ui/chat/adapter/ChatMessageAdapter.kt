@@ -30,7 +30,12 @@ class ChatMessageAdapter(
     private var botAvatarPath: String? = null,
     private val audioPlayerController: AudioPlayerController? = null,
     private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,
-    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null
+    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,
+    /**
+     * TypingMessageViewHolder 的 streamLog 已提升为进程级 Hilt 单例。
+     * Adapter 不直接消费，仅作为构造参数透传给 TypingMessageViewHolder。
+     */
+    private val typingStreamStore: com.example.chat.ui.chat.widget.TypingStreamStore,
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -154,7 +159,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                TypingMessageViewHolder(binding)
+                TypingMessageViewHolder(binding, typingStreamStore)
             }
             VIEW_TYPE_IMAGE_GEN_LOADING -> {
                 val binding = ItemMessageImageGenLoadingBinding.inflate(

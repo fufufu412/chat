@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,13 +78,18 @@ class ChatViewModel @Inject constructor(
     private val errorClassifier: ErrorClassifier,
     private val errorPresenter: ErrorPresenter,
     // 上下文使用率事件总线（ReactRunner 在 LLM 调用前后 emit 当前估算）
-    private val contextUsageBus: ContextUsageBus
+    private val contextUsageBus: ContextUsageBus,
+    // 终端日志缓存（进程级 Hilt 单例）；typing 结束时清空，避免下次 typing 残留旧内容
+    private val typingStreamStore: com.example.chat.ui.chat.widget.TypingStreamStore
 ) : ViewModel() {
 
     companion object {
         private const val TAG = "ChatViewModel"
         // 复用 Gson 实例，避免 onToolStart 中每次创建新实例
         private val ARGS_GSON = com.google.gson.Gson()
+        // 与 ChatActivity.TYPING_INDICATOR.id / TypingMessageViewHolder.TYPING_MESSAGE_ID
+        // 保持一致，作为 TypingStreamStore 的 key
+        private const val TYPING_INDICATOR_ID = "typing_indicator"
     }
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -195,6 +201,24 @@ class ChatViewModel @Inject constructor(
                 Log.d(TAG, "Received stop signal from AgentStopSignal, calling stopGeneration()")
                 stopGeneration()
             }
+        }
+
+        // 监听 isTyping 由 true → false 的边沿：清空进程级终端缓存（TypingStreamStore），
+        // 避免下次 typing 重新打开时残留上一次的内容。
+        // 集中在此处订阅，覆盖所有 isTyping=false 的路径（handleMessagesReady / stopGeneration /
+        // onAgentBackgroundComplete / 各种 onFailure 分支），避免散落写多份代码。
+        // 与 TypingMessageViewHolder.clearTerminal() 形成双重保险：
+        // - ViewHolder 路径：fadeOut 退场动画结束后调用
+        // - ViewModel 路径：State 切换瞬间清空，保证后续重建/重进时 store 已为空
+        viewModelScope.launch {
+            _uiState
+                .map { it.isTyping }
+                .distinctUntilChanged()
+                .collect { isTyping ->
+                    if (!isTyping) {
+                        typingStreamStore.clear(TYPING_INDICATOR_ID)
+                    }
+                }
         }
     }
 

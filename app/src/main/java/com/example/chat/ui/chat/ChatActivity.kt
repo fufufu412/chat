@@ -99,6 +99,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
 
     /**
+     * 终端日志缓存（进程级 Hilt 单例），跨 Activity 重建保留 streamLog，
+     * 避免"退出再进入 / 授权弹窗阻塞 + 工具执行间隙"时终端内容跳变。
+     * 透传给 [ChatMessageAdapter] → [com.example.chat.ui.chat.adapter.TypingMessageViewHolder]。
+     */
+    @Inject
+    lateinit var typingStreamStore: com.example.chat.ui.chat.widget.TypingStreamStore
+
+    /**
      * onStart 注册 listener 后，setEmbeddedMode(true) 会同步触发一次 notifyListeners，
      * 在 Activity 重建后这第一次回调的 tasks 可能为空（普通流式生成期间无工具任务），
      * 会误把刚恢复出来的 isTyping 立即清掉。
@@ -372,7 +380,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             listener = this,
             audioPlayerController = viewModel.getAudioPlayerController(),
             mcpAppsRenderer = viewModel.mcpAppsRenderer,
-            mcpManager = viewModel.mcpManager
+            mcpManager = viewModel.mcpManager,
+            typingStreamStore = typingStreamStore,
         )
 
         // 初始化消息二级弹窗与动作处理委托

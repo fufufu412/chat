@@ -78,8 +78,18 @@ class TerminalLogView @JvmOverloads constructor(
         includeFontPadding = false
     }
 
-    /** 整体重绘所有行。空列表时清空显示。 */
-    fun render(lines: List<ThinkingStreamLog.Line>) {
+    /**
+     * 整体重绘所有行。空列表时清空显示。
+     *
+     * @param preserveScroll 是否保留当前 scrollY。
+     * - false（默认）：强制滚到底，用于**流式追加**场景（scheduleRender）。
+     *   TextView 设置 text 后会立刻把 scrollY 重置为 0，必须 post 一帧再
+     *   用"内边距修正"后的高度算 target，避免最后一行被 paddingBottom 遮住。
+     * - true：保留当前 scrollY，用于**整体重渲染**场景（bind / restoreState）。
+     *   设置 text 前先抓 scrollY，layout 完成后回写，避免重渲染造成的滚动跳变
+     *   （用户感知为终端组件"消失一段时间之后再出现"）。
+     */
+    fun render(lines: List<ThinkingStreamLog.Line>, preserveScroll: Boolean = false) {
         if (lines.isEmpty()) {
             text = ""
             return
@@ -90,10 +100,33 @@ class TerminalLogView @JvmOverloads constructor(
             renderBody(sb, line)
             if (i != lines.lastIndex) sb.append('\n')
         }
-        text = sb
-        // 滚到底：等待 layout 完成后用"内边距修正"后的高度计算 scrollY，
-        // 否则最后一行会被 paddingBottom 遮住
-        post { scrollToBottom() }
+        if (preserveScroll) {
+            // 设置 text 会把 scrollY 重置为 0，先抓当前值，layout 完成后回写
+            val savedScrollY = scrollY
+            text = sb
+            post { restoreScrollY(savedScrollY) }
+        } else {
+            text = sb
+            // 滚到底：等待 layout 完成后用"内边距修正"后的高度计算 scrollY，
+            // 否则最后一行会被 paddingBottom 遮住
+            post { scrollToBottom() }
+        }
+    }
+
+    /**
+     * 把保存的 scrollY 恢复到当前 layout 上限之内。
+     *
+     * 新内容可能比旧内容短，原 savedScrollY 可能超过新最大滚动距离，
+     * 所以必须 clamp 到 [0, maxScroll]。
+     */
+    private fun restoreScrollY(savedScrollY: Int) {
+        val layout = layout ?: return
+        val lineCount = layout.lineCount
+        if (lineCount <= 0) return
+        val textBottom = layout.getLineBottom(lineCount - 1)
+        val innerHeight = height - paddingTop - paddingBottom
+        val maxScroll = (textBottom - innerHeight).coerceAtLeast(0)
+        scrollTo(0, savedScrollY.coerceIn(0, maxScroll))
     }
 
     /**
