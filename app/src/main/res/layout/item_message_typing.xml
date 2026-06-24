@@ -17,29 +17,97 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Thinking Video -->
+    <!-- Thinking Video：115×205 dp（同比 0.561），圆角由 ViewHolder 注入；无阴影 -->
     <TextureView
         android:id="@+id/thinkingVideo"
-        android:layout_width="169dp"
-        android:layout_height="300dp"
-        android:layout_marginStart="8dp"
+        android:layout_width="115dp"
+        android:layout_height="205dp"
+        android:layout_marginStart="10dp"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
 
-    <!-- 内嵌任务信息区域 - 纯白背景 + 文字直显
-         约束 start/top/end 三边，宽度受限于聊天可视区，
-         避免参数行内容过长时水平溢出屏幕 -->
+    <!-- 终端卡片：宽度自适应右侧剩余空间，最大 200dp；高度 = 宽度（1:1 正方形）
+         所有屏宽下终端 ≤ 200 < 视频 205，底边永不超过视频底部
+         无阴影 -->
     <LinearLayout
-        android:id="@+id/islandContainer"
+        android:id="@+id/terminalCard"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="10dp"
         android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_terminal"
         android:orientation="vertical"
         android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/thinkingVideo"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/thinkingVideo"
-        app:layout_constraintWidth_default="spread" />
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintWidth_default="spread"
+        app:layout_constraintWidth_max="200dp">
+
+        <!-- 标题栏：macOS 三色灯 + 居中标题 -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <!-- 左侧三色灯 -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|start"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:background="@drawable/dot_macos_red" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/dot_macos_yellow" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/dot_macos_green" />
+            </LinearLayout>
+
+            <!-- 居中标题 -->
+            <TextView
+                android:id="@+id/terminalTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:fontFamily="sans-serif-medium"
+                android:text="Thinking…"
+                android:textColor="#8E8E93"
+                android:textSize="11sp"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.02" />
+        </FrameLayout>
+
+        <!-- 标题栏与内容区之间的细分隔线 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:background="#EDEAE2" />
+
+        <!-- 内容区：流式日志，撑满剩余空间（weight=1）；不再自带 maxHeight，由父容器锁死 175 -->
+        <com.example.chat.ui.chat.widget.TerminalLogView
+            android:id="@+id/terminalLog"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:scrollbars="none" />
+
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

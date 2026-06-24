@@ -7,6 +7,10 @@ import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.error.Retryable
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.protocol.ChatCompletionResponse
+import com.example.chat.infra.llm.stream.StreamAggregator
+import com.example.chat.infra.llm.stream.StreamCallback
+import com.example.chat.infra.llm.stream.StreamChunkParser
+import com.example.chat.infra.llm.stream.StreamDelta
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -34,6 +38,7 @@ class DefaultLLMConnector @Inject constructor(
     }
 
     private val client = SharedHttpClient.client
+    private val streamParser = StreamChunkParser(gson)
 
     override suspend fun complete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
         val provider = request.model.split("/").firstOrNull() ?: "unknown"
@@ -141,78 +146,107 @@ class DefaultLLMConnector @Inject constructor(
 
     override suspend fun streamComplete(
         request: ChatCompletionRequest,
-        callback: (String) -> Unit
-    ): Result<Unit> {
+        callback: StreamCallback
+    ): Result<ChatCompletionResponse> {
         return withContext(Dispatchers.IO) {
             try {
                 android.util.Log.d(TAG, "========== streamComplete START ==========")
                 android.util.Log.d(TAG, "URL: ${request.url}")
                 android.util.Log.d(TAG, "Model: ${request.model}, messages: ${request.messages.size}")
 
-                val streamRequest = mutableMapOf(
-                    "model" to request.model,
-                    "messages" to request.messages,
-                    "stream" to true,
-                    "temperature" to request.temperature,
-                    "max_tokens" to request.maxTokens
-                )
-
-                // Add tools if present
-                request.tools?.let { tools ->
-                    if (tools.isNotEmpty()) {
-                        streamRequest["tools"] = tools
-                        android.util.Log.d(TAG, "Tools: ${tools.size}")
-                    }
-                }
-
-                val json = gson.toJson(streamRequest)
+                // 复用 complete 的请求体构建（含 extraParams），并强制 stream=true
+                val streamRequest = request.copy(stream = true)
+                val json = buildRequestBody(streamRequest)
                 val body = json.toRequestBody("application/json".toMediaTypeOrNull())
 
                 val httpRequest = Request.Builder()
-                    .url(request.url)
+                    .url(streamRequest.url)
                     .post(body)
-                    .addHeader("Authorization", "Bearer ${request.apiKey}")
+                    .addHeader("Authorization", "Bearer ${streamRequest.apiKey}")
                     .addHeader("Content-Type", "application/json")
+                    .addHeader("Accept", "text/event-stream")
                     .build()
 
                 val startTime = System.currentTimeMillis()
-                client.newCall(httpRequest).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val errorBody = response.body?.string() ?: "Empty error body"
-                        android.util.Log.e(TAG, "Stream HTTP ${response.code}: $errorBody")
+                val call = client.newCall(httpRequest)
+                val aggregator = StreamAggregator()
+                var chunkCount = 0
+                var deltaCount = 0
+
+                // 用 suspendCancellableCoroutine 包一层，协程取消时 cancel HTTP call
+                val response = suspendCancellableCoroutine<okhttp3.Response> { continuation ->
+                    continuation.invokeOnCancellation {
+                        call.cancel()
+                        android.util.Log.d(TAG, "Stream HTTP call cancelled by coroutine")
+                    }
+                    try {
+                        val resp = call.execute()
+                        continuation.resumeWith(Result.success(resp))
+                    } catch (e: Exception) {
+                        continuation.resumeWith(Result.failure(e))
+                    }
+                }
+
+                response.use { resp ->
+                    if (!resp.isSuccessful) {
+                        val errorBody = resp.body?.string() ?: "Empty error body"
+                        android.util.Log.e(TAG, "Stream HTTP ${resp.code}: $errorBody")
+                        if (isContextLengthExceeded(resp.code, errorBody)) {
+                            return@withContext Result.failure(
+                                ContextLengthExceededException(streamRequest.model, errorBody)
+                            )
+                        }
                         return@withContext Result.failure(
-                            Exception("HTTP ${response.code}: $errorBody")
+                            Exception("HTTP ${resp.code}: $errorBody")
                         )
                     }
 
-                    android.util.Log.d(TAG, "Stream connected (${System.currentTimeMillis() - startTime}ms)")
-                    var chunkCount = 0
+                    val source = resp.body?.source()
+                        ?: return@withContext Result.failure(Exception("Empty stream body"))
 
-                    response.body?.let { responseBody ->
-                        val source = responseBody.source()
-                        val buffer = okio.Buffer()
+                    // SSE 行循环：okio.readUtf8Line 读到 EOF（null）即结束
+                    while (true) {
+                        val line = try {
+                            source.readUtf8Line() ?: break
+                        } catch (e: java.io.IOException) {
+                            // 中途断流，把已聚合内容作为部分结果返回（与非流式抛错语义不同：
+                            // 流式中允许"部分到达"，避免上层重试期间丢失已生成内容）
+                            android.util.Log.w(TAG, "Stream read interrupted: ${e.message}; emitting partial result")
+                            break
+                        }
+                        if (line.isEmpty()) continue
+                        if (!line.startsWith("data:")) continue
 
-                        while (!Thread.currentThread().isInterrupted) {
-                            val bytesRead = source.read(buffer, 1024)
-                            if (bytesRead == -1L) break
-
-                            val line = buffer.readUtf8Line()
-                            if (line != null && line.startsWith("data: ")) {
-                                val data = line.removePrefix("data: ")
-                                if (data != "[DONE]") {
-                                    chunkCount++
-                                    callback(data)
-                                }
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload == "[DONE]") break
+                        chunkCount++
+                        val deltas = try {
+                            streamParser.parse(payload)
+                        } catch (e: Exception) {
+                            callback.onError(e)
+                            emptyList()
+                        }
+                        for (d in deltas) {
+                            deltaCount++
+                            aggregator.apply(d)
+                            try {
+                                callback.onDelta(d)
+                            } catch (cbErr: Exception) {
+                                // UI 回调失败不影响主流，记录后继续
+                                android.util.Log.w(TAG, "Stream callback failure: ${cbErr.message}")
                             }
                         }
                     }
-
-                    val elapsed = System.currentTimeMillis() - startTime
-                    android.util.Log.d(TAG, "Stream finished: $chunkCount chunks, ${elapsed}ms")
                 }
 
+                val elapsed = System.currentTimeMillis() - startTime
+                val finalResp = aggregator.finalize(streamRequest.model)
+                val finalContentLen = finalResp.choices.firstOrNull()?.message?.content?.length ?: 0
+                val finalToolCount = finalResp.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }?.size ?: 0
+                android.util.Log.d(TAG, "Stream finished: chunks=$chunkCount deltas=$deltaCount " +
+                    "contentLen=$finalContentLen toolCalls=$finalToolCount ${elapsed}ms")
                 android.util.Log.d(TAG, "========== streamComplete END ==========")
-                Result.success(Unit)
+                Result.success(finalResp)
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "streamComplete failed: ${e.message}", e)
                 Result.failure(e)

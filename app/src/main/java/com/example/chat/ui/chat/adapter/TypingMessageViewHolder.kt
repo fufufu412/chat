@@ -7,29 +7,24 @@ import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.widget.TaskStateManager
+import com.example.chat.ui.chat.widget.ThinkingStreamLog
 import com.example.chat.ui.chat.widget.ToolCardRenderer
-import com.example.chat.ui.chat.widget.ToolDisplayInfo
-import androidx.recyclerview.widget.RecyclerView
 import java.io.File
-import androidx.core.net.toUri
 import java.util.concurrent.Executors
+import androidx.core.net.toUri
 
 class TypingMessageViewHolder(
     private val binding: ItemMessageTypingBinding
@@ -37,6 +32,23 @@ class TypingMessageViewHolder(
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.avatar)
+        applyVideoRoundedClip()
+    }
+
+    /**
+     * 给 thinkingVideo TextureView 注入 14dp 圆角 outline
+     *
+     * 与右侧 macOS 风格终端卡片（bg_terminal 圆角 12dp）形成统一视觉语言；
+     * TextureView 不像 ImageView 自带 outline clip，必须显式打开 [View.clipToOutline]。
+     */
+    private fun applyVideoRoundedClip() {
+        val radius = binding.root.resources.displayMetrics.density * VIDEO_CORNER_DP
+        binding.thinkingVideo.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radius)
+            }
+        }
+        binding.thinkingVideo.clipToOutline = true
     }
 
     private var mediaPlayer: MediaPlayer? = null
@@ -46,16 +58,26 @@ class TypingMessageViewHolder(
     /** 退场时视频的静态快照替身，淡出用，避免 TextureView 参与动画掉帧 */
     private var fadeSnapshot: ImageView? = null
 
-    /** 缓存的任务状态 — 滑出屏幕再滑回时恢复 */
+    /** 终端日志数据（行缓冲）— 跨 onViewRecycled 不丢，滑回时复用 */
+    private val streamLog = ThinkingStreamLog()
+    /** 上轮渲染的行数签名，避免无变化时无效 setText */
+    private var lastRenderedSize = -1
+    /** 节流渲染：高频 chunk 合并为 ≥ FRAME_THROTTLE_MS 一帧 */
+    private var pendingRender = false
+    /** 缓存的任务状态 — 滑出屏幕再滑回时恢复（兼容旧 updateIsland API） */
     private var cachedTasks: List<TaskStateManager.TaskState> = emptyList()
-    /** 上次渲染的任务签名，用于脏检查避免重复渲染 */
-    private var lastRenderSignature: String = ""
+    /** 工具任务最近一次摘要 → 用于翻转 Loading/Success/Error 同一行 */
+    private val toolLastSummaryByKey = mutableMapOf<String, String>()
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
         private const val FADE_OUT_MS = 600L
         private const val FADE_IN_MS = 500L
         private const val FADE_OUT_START_OFFSET_MS = 800L
+        /** 终端渲染节流：约 30fps，避免高频 chunk 撑爆主线程 */
+        private const val FRAME_THROTTLE_MS = 32L
+        /** thinkingVideo / fadeSnapshot 的圆角半径，与右侧终端卡片 12dp 保持视觉协调 */
+        private const val VIDEO_CORNER_DP = 14f
     }
 
     private fun scheduleFadeOutCheck() {
@@ -88,10 +110,12 @@ class TypingMessageViewHolder(
     fun bind(message: ChatUiMessage, botAvatarPath: String?) {
         loadAvatar(botAvatarPath)
         setupVideo()
-        // 恢复缓存的任务状态（滑出再滑回时）
-        if (cachedTasks.isNotEmpty()) {
-            renderIsland(cachedTasks)
+        // 复用 ViewHolder 时把已积累的终端日志重新渲染出来
+        if (streamLog.snapshot().isNotEmpty()) {
+            forceRender()
         }
+        // 兼容旧 API：滑出再滑回时恢复任务列表（已经被 appendToolEvent 翻译进 streamLog 了，
+        // 但 cachedTasks 仍保留供外部查询语义）
     }
 
     private fun loadAvatar(botAvatarPath: String?) {
@@ -156,196 +180,129 @@ class TypingMessageViewHolder(
         }
     }
 
+    // ═════════════════════════ 终端流式 API ═════════════════════════
+
+    /** 推理流增量（reasoning_content） */
+    fun appendReasoning(text: String) {
+        streamLog.appendChunk(ThinkingStreamLog.Level.THOUGHT, text)
+        scheduleRender()
+    }
+
+    /** 最终回复内容流增量（仅在终端展示，不进消息列表） */
+    fun appendContent(text: String) {
+        streamLog.appendChunk(ThinkingStreamLog.Level.CONTENT, text)
+        scheduleRender()
+    }
+
+    /** 工具事件单行（外部把 Loading/Success/Error 翻译好后追加） */
+    fun appendToolLine(text: String, isError: Boolean = false) {
+        val level = if (isError) ThinkingStreamLog.Level.ERROR else ThinkingStreamLog.Level.TOOL
+        streamLog.appendLine(level, text)
+        scheduleRender()
+    }
+
+    /** 错误行（流式异常） */
+    fun appendError(text: String) {
+        streamLog.appendLine(ThinkingStreamLog.Level.ERROR, text)
+        scheduleRender()
+    }
+
+    /** 清空终端 */
+    fun clearTerminal() {
+        streamLog.clear()
+        toolLastSummaryByKey.clear()
+        lastRenderedSize = -1
+        binding.terminalCard.visibility = View.GONE
+        binding.terminalLog.text = ""
+    }
+
+    private fun scheduleRender() {
+        if (pendingRender) return
+        pendingRender = true
+        handler.postDelayed({
+            pendingRender = false
+            forceRender()
+        }, FRAME_THROTTLE_MS)
+    }
+
+    private fun forceRender() {
+        val snap = streamLog.snapshot()
+        if (snap.size == lastRenderedSize) {
+            // 即使行数没变也可能内容变了（mergeOrPush 合并到最后一行），重绘开销可控
+        }
+        lastRenderedSize = snap.size
+        if (snap.isEmpty()) {
+            binding.terminalCard.visibility = View.GONE
+            binding.terminalLog.text = ""
+            return
+        }
+        binding.terminalCard.visibility = View.VISIBLE
+        binding.terminalLog.render(snap)
+    }
+
+    // ═════════════════════════ 兼容旧 API：updateIsland(tasks) ═════════════════════════
+
     /**
-     * 更新内嵌任务信息
+     * 旧入口：把任务状态翻译为终端日志行。
      *
-     * 缓存状态，滑出屏幕再滑回时自动恢复。
+     * 同 taskId 状态翻转：Loading → Success/Error 时替换最后一条 TOOL 行；
+     * 新 taskId 入场：追加一条新行。
      */
     fun updateIsland(tasks: List<TaskStateManager.TaskState>) {
         cachedTasks = tasks
-        if (tasks.isEmpty()) {
-            clearIsland()
-            return
+        if (tasks.isEmpty()) return
+        for (task in tasks) {
+            val key = task.taskId.agentId
+            val line = formatTaskLine(task)
+            val prev = toolLastSummaryByKey[key]
+            if (prev == line) continue
+            val level = when (task) {
+                is TaskStateManager.TaskState.Error -> ThinkingStreamLog.Level.ERROR
+                else -> ThinkingStreamLog.Level.TOOL
+            }
+            if (prev == null) {
+                streamLog.appendLine(level, line)
+            } else {
+                // 同任务状态翻转 → 替换最近一条 TOOL/ERROR 行（取 level 优先 TOOL，error 也尝试一次）
+                streamLog.replaceLastOfLevel(ThinkingStreamLog.Level.TOOL, line)
+                streamLog.replaceLastOfLevel(ThinkingStreamLog.Level.ERROR, line)
+            }
+            toolLastSummaryByKey[key] = line
         }
-        // 脏检查：内容未变化时跳过重渲染
-        val sig = tasks.joinToString("|") { "${it.javaClass.simpleName}:${it.promptPreview}:${when(it) { is TaskStateManager.TaskState.Loading -> it.toolName ?: ""; is TaskStateManager.TaskState.Success -> it.summary; is TaskStateManager.TaskState.Error -> it.error } }" }
-        if (sig == lastRenderSignature && binding.islandContainer.visibility == View.VISIBLE) return
-        lastRenderSignature = sig
-        renderIsland(tasks)
+        scheduleRender()
     }
 
-    /**
-     * 渲染任务信息到 islandContainer
-     *
-     * 纯白背景 + 文字直显，不用胶囊卡片：
-     * - 标题 13sp 加粗
-     * - 副标题 11sp
-     * - Loading 时显示小进度圈
-     * - Success 时显示 ✓
-     * - Error 时显示 ✗
-     */
-    private fun renderIsland(tasks: List<TaskStateManager.TaskState>) {
-        val container = binding.islandContainer
-        container.removeAllViews()
-
-        val dp = binding.root.context.resources.displayMetrics.density
-        val padH = (10 * dp).toInt()
-        val padV = (6 * dp).toInt()
-        val smallPadV = (3 * dp).toInt()
-
-        for ((index, task) in tasks.withIndex()) {
-            val row = LinearLayout(binding.root.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(padH, if (index == 0) padV else smallPadV, padH, if (index == tasks.lastIndex) padV else smallPadV)
-                setBackgroundResource(R.drawable.bg_island_embedded)
-            }
-
-            // 状态图标
-            when (task) {
-                is TaskStateManager.TaskState.Loading -> {
-                    val progress = ProgressBar(binding.root.context).apply {
-                        isIndeterminate = true
-                        indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFF8B9A82.toInt())
-                        layoutParams = LinearLayout.LayoutParams((16 * dp).toInt(), (16 * dp).toInt())
-                    }
-                    row.addView(progress)
+    private fun formatTaskLine(task: TaskStateManager.TaskState): String {
+        // 行首图标已由 TerminalLogView 的 prefix 渲染，这里只输出语义文案
+        val title = task.promptPreview
+        return when (task) {
+            is TaskStateManager.TaskState.Loading -> {
+                val tool = task.toolName ?: "thinking"
+                val sub = task.toolName?.let {
+                    ToolCardRenderer.get().render(it, task.toolContext).subtitle
                 }
-                is TaskStateManager.TaskState.Success -> {
-                    val icon = TextView(binding.root.context).apply {
-                        text = "✓"
-                        setTextColor(0xFF8B9A82.toInt())
-                        textSize = 14f
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    }
-                    row.addView(icon)
-                }
-                is TaskStateManager.TaskState.Error -> {
-                    val icon = TextView(binding.root.context).apply {
-                        text = "✗"
-                        setTextColor(0xFFC79B9B.toInt())
-                        textSize = 14f
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    }
-                    row.addView(icon)
-                }
+                if (sub.isNullOrBlank()) "$tool · $title"
+                else "$tool · $title — $sub"
             }
-
-            // 文字区域：标题和副标题左右排列
-            val textWrap = LinearLayout(binding.root.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                lp.marginStart = (8 * dp).toInt()
-                layoutParams = lp
+            is TaskStateManager.TaskState.Success -> {
+                val sum = task.summary.takeIf { it.isNotBlank() && it != "完成" }
+                if (sum == null) "完成 · $title"
+                else "完成 · $title — $sum"
             }
-
-            // 标题：允许换行完整显示，权重 1
-            val title = TextView(binding.root.context).apply {
-                text = task.promptPreview
-                setTextColor(0xFFB0B0B0.toInt())
-                textSize = 11f
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                layoutParams = lp
-            }
-            textWrap.addView(title)
-
-            // 副标题（右侧，同一样式）
-            val subtitleText = when (task) {
-                is TaskStateManager.TaskState.Loading -> {
-                    // 使用 ToolCardRenderer 渲染副标题，并收集参数行
-                    task.toolName?.let { ToolCardRenderer.get().render(it, task.toolContext).subtitle }
-                        ?: ""
-                }
-                is TaskStateManager.TaskState.Success -> if (task.summary.isNotEmpty() && task.summary != "完成") task.summary else null
-                is TaskStateManager.TaskState.Error -> task.error
-            }
-            if (!subtitleText.isNullOrEmpty()) {
-                val subtitle = TextView(binding.root.context).apply {
-                    text = subtitleText
-                    setTextColor(0xFFB0B0B0.toInt())
-                    textSize = 11f
-                    // 副标题允许多行换行，权重 2 给值更多空间，避免参数值被截断
-                    val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f)
-                    lp.marginStart = (6 * dp).toInt()
-                    layoutParams = lp
-                }
-                textWrap.addView(subtitle)
-            }
-
-            row.addView(textWrap)
-            container.addView(row)
-
-            // 参数行（Loading 状态且为特殊/本地工具时展示）
-            if (task is TaskStateManager.TaskState.Loading) {
-                val toolName = task.toolName
-                if (!toolName.isNullOrEmpty()) {
-                    val content = ToolCardRenderer.get().render(toolName, task.toolContext)
-                    for (line in content.paramLines) {
-                        val paramRow = LinearLayout(binding.root.context).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.TOP
-                            setPadding(padH, smallPadV, padH, smallPadV)
-                        }
-
-                        // 左侧占位，与图标对齐
-                        val spacer = View(binding.root.context).apply {
-                            layoutParams = LinearLayout.LayoutParams((22 * dp).toInt(), 1)
-                        }
-                        paramRow.addView(spacer)
-
-                        // label：wrap_content 不参与权重；value 占满剩余宽度并允许换行
-                        val paramLabel = TextView(binding.root.context).apply {
-                            text = "${line.label}："
-                            setTextColor(0xFFB0B0B0.toInt())
-                            textSize = 11f
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT
-                            )
-                        }
-                        paramRow.addView(paramLabel)
-
-                        val paramValue = TextView(binding.root.context).apply {
-                            text = line.value
-                            setTextColor(0xFFB0B0B0.toInt())
-                            textSize = 11f
-                            // 占满剩余宽度，允许多行换行完整显示参数值
-                            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                            layoutParams = lp
-                        }
-                        paramRow.addView(paramValue)
-
-                        container.addView(paramRow)
-                    }
-                }
-            }
+            is TaskStateManager.TaskState.Error -> "失败 · $title — ${task.error}"
         }
-
-        container.visibility = View.VISIBLE
     }
 
-    private fun clearIsland() {
-        binding.islandContainer.removeAllViews()
-        binding.islandContainer.visibility = View.GONE
-        lastRenderSignature = ""
-    }
+    // ═════════════════════════ 退场 / 复用 ═════════════════════════
 
     fun fadeOut(onEnd: () -> Unit) {
         handler.removeCallbacksAndMessages(null)
         alphaAnimator?.cancel()
         alphaAnimator = null
-        // 用静态快照替身代替 TextureView 参与退场动画：
-        // TextureView 一旦参与 alpha/scale，render thread 每帧都要重采样 Surface 纹理而掉帧
-        // （暂停推帧也消不掉这个合成成本）。抓取当前帧为静态 Bitmap 顶替，淡出几乎零成本。
         setupFadeSnapshot()
-        // 暂停并隐藏真实视频，让它彻底退出动画
         try { mediaPlayer?.takeIf { it.isPlaying }?.pause() } catch (_: Exception) {}
         binding.thinkingVideo.visibility = View.INVISIBLE
-        // 开启硬件加速层，让缩放动画在 GPU 上执行（此时子树只剩静态内容，可干净快照）
         binding.root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        // 原地弹出消失效果：缩放 + 淡出，不产生位移。
-        // 快照替身作为 root 子 View，自动随 root 一起缩放淡出，得到平滑的视频淡出效果
         binding.root.animate()
             .alpha(0f)
             .scaleX(0.85f)
@@ -353,19 +310,16 @@ class TypingMessageViewHolder(
             .setDuration(250)
             .setInterpolator(AccelerateDecelerateInterpolator())
             .withEndAction {
-                // 动画结束后复位并释放硬件层
                 binding.root.scaleX = 1f
                 binding.root.scaleY = 1f
                 binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
             }
             .start()
         handler.postDelayed({
-            // 头像透明度复位（item 可能被复用）
             binding.avatar.alpha = 1f
-            // 恢复视频可见性、移除快照，避免 item 复用时显示异常
             binding.thinkingVideo.visibility = View.VISIBLE
             removeFadeSnapshot()
-            clearIsland()
+            clearTerminal()
             releasePlayer()
             onEnd()
         }, 260L)
@@ -381,10 +335,17 @@ class TypingMessageViewHolder(
             setImageBitmap(bmp)
             scaleType = ImageView.ScaleType.FIT_XY
             layoutParams = ConstraintLayout.LayoutParams(tv.width, tv.height)
-            // 与 TextureView 完全重叠（无约束的子 View 默认布局在 (0,0)，用平移对齐）
             x = tv.x
             y = tv.y
             alpha = tv.alpha
+            // 替身也用同样的圆角，避免快照淡出时的"方角→圆角"突变
+            val radius = resources.displayMetrics.density * VIDEO_CORNER_DP
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+            clipToOutline = true
         }
         (binding.root as ViewGroup).addView(iv)
         fadeSnapshot = iv
@@ -401,6 +362,7 @@ class TypingMessageViewHolder(
 
     fun unbind() {
         handler.removeCallbacksAndMessages(null)
+        pendingRender = false
         alphaAnimator?.cancel()
         alphaAnimator = null
         binding.root.animate().cancel()
@@ -411,13 +373,12 @@ class TypingMessageViewHolder(
         binding.root.setLayerType(View.LAYER_TYPE_NONE, null)
         binding.avatar.alpha = 1f
         binding.thinkingVideo.alpha = 1f
-        // 复位视频可见性：fadeOut 期间可能被设为 INVISIBLE，复用前必须恢复
         binding.thinkingVideo.visibility = View.VISIBLE
-        // 移除退场快照替身，避免复用时残留
         removeFadeSnapshot()
-        // 不清理 cachedTasks — 滑出再滑回时需要恢复
-        // 但清理视图
-        clearIsland()
+        // 终端 view 复位（数据保留，复用时 bind 会重渲染）
+        binding.terminalCard.visibility = View.GONE
+        binding.terminalLog.text = ""
+        lastRenderedSize = -1
         releasePlayer()
     }
 

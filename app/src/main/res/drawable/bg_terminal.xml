@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  类终端日志背景：苹果 / Chrome 风格
+  - 白底：奶白 #FAFAF8（贴合 miku 主题）
+  - 极细灰描边 + 12dp 大圆角，类似 macOS 控制台 / Chrome devtools panel
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FAFAF8" />
+    <corners android:radius="12dp" />
+    <stroke
+        android:width="0.5dp"
+        android:color="#E8E6E0" />
+</shape>

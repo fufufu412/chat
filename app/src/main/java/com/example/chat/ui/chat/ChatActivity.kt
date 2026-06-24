@@ -128,6 +128,12 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     @Inject
     lateinit var llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 
+    @Inject
+    lateinit var thinkingStreamBus: com.example.chat.core.llm.ThinkingStreamBus
+
+    /** 思考流订阅 Job：onStart 创建、onStop 取消，避免后台仍占用 SharedFlow */
+    private var thinkingStreamJob: kotlinx.coroutines.Job? = null
+
     private lateinit var adapter: ChatMessageAdapter
 
     // 消息列表控制器：负责滚动行为、typing 过渡、列表提交、头像更新
@@ -589,6 +595,10 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 覆盖时只触发 onPause 不触发 onStop，避免悬浮窗在弹窗时被错误唤起
         floatingLiveIslandManager.addListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(true)
+        // 订阅思考流事件 → 路由到当前 TypingMessageViewHolder
+        thinkingStreamJob = lifecycleScope.launch {
+            thinkingStreamBus.events.collect { event -> dispatchThinkingEvent(event) }
+        }
         // 延迟一帧后主动同步灵动岛状态到嵌入式卡片，
         // 解决 Activity 重建后 RecyclerView 尚未完成布局导致 findViewHolderForAdapterPosition 返回 null 的问题
         binding.recyclerMessages.post {
@@ -610,6 +620,42 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 灵动岛切换回悬浮窗模式：真正进入后台时才恢复顶部悬浮窗显示
         floatingLiveIslandManager.removeListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(false)
+        thinkingStreamJob?.cancel()
+        thinkingStreamJob = null
+    }
+
+    /**
+     * 把 ThinkingStreamBus 事件路由到当前 TypingMessageViewHolder
+     *
+     * 同一时刻只有一个 typing 气泡（在列表末尾），按位置查找 ViewHolder。
+     * 找不到（列表未布局完成 / 已退场）时直接丢弃事件——下一帧 chunk 会补上。
+     */
+    private fun dispatchThinkingEvent(event: com.example.chat.core.llm.ThinkingStreamBus.Event) {
+        if (!viewModel.uiState.value.isTyping) return
+        val count = adapter.itemCount
+        if (count == 0) return
+        val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(count - 1)
+                as? TypingMessageViewHolder ?: return
+        when (event) {
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ReasoningChunk ->
+                holder.appendReasoning(event.text)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ContentChunk ->
+                holder.appendContent(event.text)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ToolCallProgress -> {
+                // 工具调用流式片段：首帧带 name 时打印一行；参数片段不显示
+                // （参数 JSON 未结束前不合法，且 ReAct 拿到完整 args 后会有独立的 Loading task 进入终端）
+                if (!event.name.isNullOrBlank()) {
+                    holder.appendToolLine("准备 ${event.name}")
+                }
+            }
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.Done -> {
+                // 一轮 LLM 调用结束：不清空终端（后续可能还有工具回合）
+            }
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.Error ->
+                holder.appendError(event.message)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ToolEvent ->
+                holder.appendToolLine(event.text, event.isError)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

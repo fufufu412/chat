@@ -5,6 +5,7 @@ import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.llm.DefaultLLMConnector
 import com.example.chat.infra.llm.LLMConnector
+import com.example.chat.infra.llm.stream.StreamCallback
 
 /**
  * OpenAI 兼容 API 的抽象基类
@@ -50,8 +51,8 @@ abstract class OpenAICompatibleProvider(
 
     override suspend fun streamComplete(
         request: ChatCompletionRequest,
-        callback: (String) -> Unit
-    ): Result<Unit> {
+        callback: StreamCallback
+    ): Result<ChatCompletionResponse> {
         android.util.Log.d(tag, "streamComplete: provider=${config.provider}, model=${config.modelId}, url=$baseUrl")
         val extRequest = request.copy(
             apiKey = config.apiKey ?: "",

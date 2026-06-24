@@ -21,13 +21,13 @@ metadata:
 ## 执行示例
 
 用户："搜一下晴天"
-→ `executeScript(skillId="music_search", script="search_music.py", args="\"晴天\"")`
+→ `executeScript(skillId="music_search", script="music_search.py", args="\"晴天\"")`
 
 用户："找 3 周杰伦的歌"
-→ `executeScript(skillId="music_search", script="search_music.py", args="\"周杰伦\" --limit 3")`
+→ `executeScript(skillId="music_search", script="music_search.py", args="\"周杰伦\" --limit 3")`
 
 用户："搜一下七里香，打开播放链接"
-→ 先搜索：`executeScript(skillId="music_search", script="search_music.py", args="\"七里香\"")`
+→ 先搜索：`executeScript(skillId="music_search", script="music_search.py", args="\"七里香\"")`
 → 必须先询问用户打开哪一条。
 → 得到用户的回复之后，`executeCommand(command="am start -W -a android.intent.action.VIEW -d <url>")`
 

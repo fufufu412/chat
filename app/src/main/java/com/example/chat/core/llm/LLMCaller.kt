@@ -15,6 +15,8 @@ import com.example.chat.infra.llm.ContextLengthExceededException
 import com.example.chat.infra.llm.LLMConnector
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.SharedHttpClient
+import com.example.chat.infra.llm.stream.StreamCallback
+import com.example.chat.infra.llm.stream.StreamDelta
 import com.example.chat.core.llm.interceptor.LLMCallRequest
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
 import com.example.chat.infra.storage.PreferencesStorage
@@ -35,7 +37,8 @@ class LLMCaller @Inject constructor(
     private val secureStorage: SecureStorage,
     private val interceptorChain: LLMCallInterceptorChain,
     private val gson: Gson,
-    private val llmProviderFactory: LLMProviderFactory
+    private val llmProviderFactory: LLMProviderFactory,
+    private val thinkingStreamBus: ThinkingStreamBus
 ) {
     companion object {
         private const val TAG = "LLMCaller"
@@ -226,7 +229,7 @@ class LLMCaller @Inject constructor(
             logRoundIndex = logRoundIndex
         )
         return interceptorChain.execute(request) {
-            doCallWithMessages(messages, tools, maxTokens, toolChoice)
+            doCallWithMessages(messages, tools, maxTokens, toolChoice, callerTag, messageId)
         }
     }
 
@@ -237,7 +240,9 @@ class LLMCaller @Inject constructor(
         messages: List<Any>,
         tools: List<ToolDefinition>?,
         maxTokens: Int,
-        toolChoice: String? = null
+        toolChoice: String? = null,
+        callerTag: String = "unknown",
+        messageId: String? = null
     ): LLMCallResult? {
         var attempt = 0
         var currentMessages = messages
@@ -304,7 +309,19 @@ class LLMCaller @Inject constructor(
                     extraParams = toolChoiceParams
                 )
 
-                val result = connector.complete(httpRequest)
+                val result = if (shouldStream(callerTag, currentProvider)) {
+                    val streamCb = object : StreamCallback {
+                        override fun onDelta(delta: StreamDelta) {
+                            thinkingStreamBus.emitDelta(messageId, delta)
+                        }
+                        override fun onError(e: Throwable) {
+                            thinkingStreamBus.emitError(messageId, e.message ?: "stream parse error")
+                        }
+                    }
+                    connector.streamComplete(httpRequest.copy(stream = true), streamCb)
+                } else {
+                    connector.complete(httpRequest)
+                }
                 return result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
@@ -390,6 +407,19 @@ class LLMCaller @Inject constructor(
             }
         }
         return null
+    }
+
+    /**
+     * 是否启用流式调用
+     *
+     * 仅 ReAct 主循环走流式（thinking / content / tool_calls 都需要实时 push 给 UI 终端）；
+     * 其它调用（摘要、规划、辅助）维持非流式，避免推爆 UI、避免拦截器在流式语义下的差异。
+     *
+     * Anthropic provider 的 SSE 协议未适配，无论 callerTag 一律走非流式。
+     */
+    private fun shouldStream(callerTag: String, provider: String): Boolean {
+        if (provider.equals("anthropic", ignoreCase = true)) return false
+        return callerTag == "react"
     }
 
     /**
