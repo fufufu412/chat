@@ -13,14 +13,14 @@ import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.ProgressBar
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.example.chat.R
 
 /**
- * 单个任务卡片视图
+ * 单个工具状态卡片视图
  *
  * 风格与 TaskStackContainer 一致：
  * - 磨砂玻璃背景
@@ -51,7 +51,7 @@ class TaskCardView @JvmOverloads constructor(
      * 设置内嵌模式下的卡片宽度
      *
      * 悬浮窗模式使用 XML 定义的 280dp，
-     * 内嵌到 typing 视频右侧时需要缩小以适配屏幕
+     * 内嵌到 typing 区域右侧时需要缩小以适配屏幕
      */
     fun setEmbeddedWidth(widthPx: Int) {
         container.layoutParams = container.layoutParams?.apply { width = widthPx }
@@ -90,23 +90,15 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.isVisible = false
         cardProgress.isVisible = true
 
-        // 使用 ToolCardRenderer 统一渲染标题、副标题、参数
-        val toolName = state.toolName
-        val renderer = ToolCardRenderer.get()
-        val content = if (!toolName.isNullOrEmpty()) {
-            renderer.render(toolName, state.toolContext)
-        } else {
-            ToolCardRenderer.CardContent(
-                title = state.promptPreview,
-                subtitle = ""
-            )
-        }
-
-        // 标题：优先使用 promptPreview，自定义渲染器有覆盖时采用
-        cardTitle.text = state.promptPreview.takeIf { it.isNotEmpty() } ?: content.title
+        // 标题
+        cardTitle.text = state.title
         cardTitle.kickMarquee()
 
-        // 副标题
+        // 使用 ToolCardRenderer 渲染副标题
+        val renderer = ToolCardRenderer.get()
+        val toolName = state.taskId.toolName
+        val content = renderer.render(toolName, state.toolContext)
+
         if (content.subtitle.isNotEmpty()) {
             cardSubtitle.text = content.subtitle
             cardSubtitle.isVisible = true
@@ -130,10 +122,10 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
 
         // 设置标题
-        cardTitle.text = state.promptPreview
+        cardTitle.text = state.title
         cardTitle.kickMarquee()
 
-        // 有 summary 时显示为副标题，让用户看到结果详情（如规划的具体步骤）
+        // 有 summary 时显示为副标题
         if (state.summary.isNotEmpty() && state.summary != "完成") {
             cardSubtitle.text = state.summary
             cardSubtitle.isVisible = true
@@ -157,7 +149,7 @@ class TaskCardView @JvmOverloads constructor(
         cardIcon.setColorFilter(0xFFFFFFFF.toInt())
 
         // 设置标题
-        cardTitle.text = state.promptPreview
+        cardTitle.text = state.title
         cardTitle.kickMarquee()
 
         cardSubtitle.isVisible = false
@@ -179,12 +171,11 @@ class TaskCardView @JvmOverloads constructor(
             return
         }
 
-        val dp = resources.displayMetrics.density
         val textSizeSp = 11f
         val labelColor = 0xB0FFFFFF.toInt()
         val valueColor = 0xFFFFFFFF.toInt()
 
-        for ((index, line) in paramLines.withIndex()) {
+        for (line in paramLines) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -222,7 +213,6 @@ class TaskCardView @JvmOverloads constructor(
     private fun startRippleAnimation() {
         rippleAnimator?.cancel()
 
-        // 仅保留波纹扩散动画（移除图标旋转，Loading 状态已隐藏图标）
         val rippleScale = ValueAnimator.ofFloat(0.6f, 1.2f).apply {
             duration = 1000
             repeatMode = ValueAnimator.RESTART
@@ -247,7 +237,6 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startSuccessAnimation() {
-        // 启用硬件加速层
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val iconBounceX = ObjectAnimator.ofFloat(cardIcon, "scaleX", 0f, 1.3f, 1f).apply {
@@ -271,7 +260,6 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startErrorAnimation() {
-        // 启用硬件加速层
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val shake = ValueAnimator.ofFloat(0f, 8f, -8f, 6f, -6f, 4f, -4f, 2f, -2f, 0f).apply {
@@ -297,7 +285,6 @@ class TaskCardView @JvmOverloads constructor(
         currentAnimator?.cancel()
         currentAnimator = null
         translationX = 0f
-        // 安全释放硬件层
         setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
@@ -305,12 +292,9 @@ class TaskCardView @JvmOverloads constructor(
      * 启动跑马灯滚动。
      *
      * 悬浮窗为 TYPE_APPLICATION_OVERLAY + FLAG_NOT_FOCUSABLE，永远不会获得窗口/控件焦点，
-     * 而 TextView 的 marquee 只能由焦点/窗口焦点/选中状态变化事件启动。若在 setState 中同步
-     * 置 isSelected=true，此刻控件常常尚未完成 layout（mLayout 为 null 或可用宽度为 0），
-     * startMarquee 前置条件不满足而静默放弃，之后再无事件重试，导致滚动不可用。
+     * 而 TextView 的 marquee 只能由焦点/窗口焦点/选中状态变化事件启动。
      *
-     * 解决：先复位 isSelected=false（保证文本变化后能重新触发），再 post 到下一帧——
-     * 此时 layout 已完成、文本宽度已知，置 isSelected=true 即可真正启动滚动。
+     * 解决：先复位 isSelected=false，再 post 到下一帧——此时 layout 已完成，置 isSelected=true 即可启动滚动。
      */
     private fun TextView.kickMarquee() {
         isSelected = false

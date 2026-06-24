@@ -287,14 +287,6 @@ class AgentChatCoordinator @Inject constructor(
                 override fun onFileCreated(filePath: String, fileName: String, fileType: String, fileSize: Long, skillId: String?) {
                     original.onFileCreated(filePath, fileName, fileType, fileSize, skillId)
                 }
-
-                override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
-                    original.onSubAgentToolEvent(sessionId, agentId, toolName, isResult, isError)
-                }
-
-                override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
-                    original.onSubAgentComplete(sessionId, agentId, success, summary)
-                }
             }
         }
 

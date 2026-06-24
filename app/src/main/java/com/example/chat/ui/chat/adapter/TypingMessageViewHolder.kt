@@ -252,7 +252,7 @@ class TypingMessageViewHolder(
         cachedTasks = tasks
         if (tasks.isEmpty()) return
         for (task in tasks) {
-            val key = task.taskId.agentId
+            val key = task.taskId.sessionId + "/" + task.taskId.toolName
             val line = formatTaskLine(task)
             val prev = toolLastSummaryByKey[key]
             if (prev == line) continue
@@ -274,13 +274,11 @@ class TypingMessageViewHolder(
 
     private fun formatTaskLine(task: TaskStateManager.TaskState): String {
         // 行首图标已由 TerminalLogView 的 prefix 渲染，这里只输出语义文案
-        val title = task.promptPreview
+        val title = task.title
         return when (task) {
             is TaskStateManager.TaskState.Loading -> {
-                val tool = task.toolName ?: "thinking"
-                val sub = task.toolName?.let {
-                    ToolCardRenderer.get().render(it, task.toolContext).subtitle
-                }
+                val tool = task.taskId.toolName
+                val sub = ToolCardRenderer.get().render(tool, task.toolContext).subtitle
                 if (sub.isNullOrBlank()) "$tool · $title"
                 else "$tool · $title — $sub"
             }

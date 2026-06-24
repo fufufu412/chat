@@ -153,7 +153,7 @@ class ChatViewModel @Inject constructor(
                         currentToolCalls = currentTasks.mapIndexed { index, task ->
                             ToolCallInfo(
                                 id = "restored_tool_$index",
-                                name = (task as? TaskStateManager.TaskState.Loading)?.toolName ?: task.promptPreview,
+                                name = task.taskId.toolName,
                                 arguments = "",
                                 isLoading = task is TaskStateManager.TaskState.Loading,
                                 result = if (task is TaskStateManager.TaskState.Success) task.summary else null,
@@ -391,18 +391,18 @@ class ChatViewModel @Inject constructor(
                             old.zip(new).all { (oldMsg, newMsg) ->
                                 // 比较除 TTL 外的所有字段（TTL 变化有独立处理路径）
                                 oldMsg.id == newMsg.id &&
-                                oldMsg.sender == newMsg.sender &&
-                                oldMsg.type == newMsg.type &&
-                                oldMsg.content == newMsg.content &&
-                                oldMsg.timestamp == newMsg.timestamp &&
-                                oldMsg.imageUrl == newMsg.imageUrl &&
-                                oldMsg.audioFilePath == newMsg.audioFilePath &&
-                                oldMsg.audioDuration == newMsg.audioDuration &&
-                                oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                                oldMsg.quotedMessage == newMsg.quotedMessage &&
-                                oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                                oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                                oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                                        oldMsg.sender == newMsg.sender &&
+                                        oldMsg.type == newMsg.type &&
+                                        oldMsg.content == newMsg.content &&
+                                        oldMsg.timestamp == newMsg.timestamp &&
+                                        oldMsg.imageUrl == newMsg.imageUrl &&
+                                        oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                        oldMsg.audioDuration == newMsg.audioDuration &&
+                                        oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                        oldMsg.quotedMessage == newMsg.quotedMessage &&
+                                        oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                                        oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                                        oldMsg.mcpAppToolName == newMsg.mcpAppToolName
                                 // 故意不比较 mcpAppTtlExpiresAt
                             }
                         }
@@ -585,8 +585,8 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
-                // 通知灵动岛多任务状态
-                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false, sessionId = sessionId, isResult = false)
+                // 通知灵动岛工具开始执行
+                floatingLiveIslandManager.onToolStart(toolName, arguments, sessionId)
 
                 // 通知 MCP Apps WebView 工具开始执行
                 serverId?.let { sid ->
@@ -618,8 +618,8 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
-                // 通知灵动岛多任务状态
-                floatingLiveIslandManager.setStateMulti(toolName, result, isError, sessionId = sessionId, isResult = true)
+                // 通知灵动岛工具执行结果
+                floatingLiveIslandManager.onToolResult(toolName, result, isError, sessionId)
 
                 // 通知 MCP Apps WebView 工具执行结果
                 serverId?.let { sid ->
@@ -696,16 +696,6 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
-                // 仅在工具开始时更新对应 agent 卡片的当前工具（结果阶段由编排层统一收尾）
-                if (!isResult) {
-                    floatingLiveIslandManager.updateSubAgentTool(sessionId, agentId, toolName)
-                }
-            }
-
-            override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
-                floatingLiveIslandManager.completeSubAgent(sessionId, agentId, success, summary)
-            }
         }
 
         // 获取当前状态用于后台处理
@@ -734,7 +724,7 @@ class ChatViewModel @Inject constructor(
                 // 上下文窗口占用率：使用真实 promptTokens（Planner 峰值），而非累计消耗量
                 response.metadata?.let { meta ->
                     Log.d(TAG, "contextWindowUsage: contextPromptTokens=${meta.contextPromptTokens}, " +
-                        "plannerTokens=${meta.plannerTokensUsed}, executorTokens=${meta.executorTokensUsed}")
+                            "plannerTokens=${meta.plannerTokensUsed}, executorTokens=${meta.executorTokensUsed}")
                     if (meta.contextPromptTokens > 0) {
                         _uiState.update { it.copy(orchestratorTokensUsed = meta.contextPromptTokens) }
                         preferencesStorage.orchestratorTokensUsed = meta.contextPromptTokens
@@ -1196,7 +1186,7 @@ class ChatViewModel @Inject constructor(
                         isWaitingForToolResults = true
                     )
                 }
-                floatingLiveIslandManager.setStateMulti(toolName, arguments, isError = false, sessionId = sessionId, isResult = false)
+                floatingLiveIslandManager.onToolStart(toolName, arguments, sessionId)
                 serverId?.let { sid ->
                     try {
                         val argsMap = ARGS_GSON.fromJson(arguments, Map::class.java) as Map<String, Any?>
@@ -1216,7 +1206,7 @@ class ChatViewModel @Inject constructor(
                     }
                     state.copy(currentToolCalls = updatedCalls, isWaitingForToolResults = updatedCalls.any { it.isLoading })
                 }
-                floatingLiveIslandManager.setStateMulti(toolName, result, isError, sessionId = sessionId, isResult = true)
+                floatingLiveIslandManager.onToolResult(toolName, result, isError, sessionId)
                 serverId?.let { sid -> invokeResult?.let { ir -> mcpAppsRenderer?.notifyToolResult(sid, ir) } }
             }
 
@@ -1267,14 +1257,6 @@ class ChatViewModel @Inject constructor(
                         else state.copy(messages = state.messages + fileMessage)
                     }
                 }
-            }
-
-            override fun onSubAgentToolEvent(sessionId: String, agentId: String, toolName: String, isResult: Boolean, isError: Boolean) {
-                if (!isResult) floatingLiveIslandManager.updateSubAgentTool(sessionId, agentId, toolName)
-            }
-
-            override fun onSubAgentComplete(sessionId: String, agentId: String, success: Boolean, summary: String) {
-                floatingLiveIslandManager.completeSubAgent(sessionId, agentId, success, summary)
             }
         }
 
@@ -1373,18 +1355,18 @@ class ChatViewModel @Inject constructor(
                             if (old.size != new.size) return@distinctUntilChanged false
                             old.zip(new).all { (oldMsg, newMsg) ->
                                 oldMsg.id == newMsg.id &&
-                                oldMsg.sender == newMsg.sender &&
-                                oldMsg.type == newMsg.type &&
-                                oldMsg.content == newMsg.content &&
-                                oldMsg.timestamp == newMsg.timestamp &&
-                                oldMsg.imageUrl == newMsg.imageUrl &&
-                                oldMsg.audioFilePath == newMsg.audioFilePath &&
-                                oldMsg.audioDuration == newMsg.audioDuration &&
-                                oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                                oldMsg.quotedMessage == newMsg.quotedMessage &&
-                                oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                                oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                                oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                                        oldMsg.sender == newMsg.sender &&
+                                        oldMsg.type == newMsg.type &&
+                                        oldMsg.content == newMsg.content &&
+                                        oldMsg.timestamp == newMsg.timestamp &&
+                                        oldMsg.imageUrl == newMsg.imageUrl &&
+                                        oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                        oldMsg.audioDuration == newMsg.audioDuration &&
+                                        oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                        oldMsg.quotedMessage == newMsg.quotedMessage &&
+                                        oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                                        oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                                        oldMsg.mcpAppToolName == newMsg.mcpAppToolName
                             }
                         }
                         .collect { messages ->
@@ -1641,18 +1623,18 @@ class ChatViewModel @Inject constructor(
                         if (old.size != new.size) return@distinctUntilChanged false
                         old.zip(new).all { (oldMsg, newMsg) ->
                             oldMsg.id == newMsg.id &&
-                            oldMsg.sender == newMsg.sender &&
-                            oldMsg.type == newMsg.type &&
-                            oldMsg.content == newMsg.content &&
-                            oldMsg.timestamp == newMsg.timestamp &&
-                            oldMsg.imageUrl == newMsg.imageUrl &&
-                            oldMsg.audioFilePath == newMsg.audioFilePath &&
-                            oldMsg.audioDuration == newMsg.audioDuration &&
-                            oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                            oldMsg.quotedMessage == newMsg.quotedMessage &&
-                            oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                            oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                            oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                                    oldMsg.sender == newMsg.sender &&
+                                    oldMsg.type == newMsg.type &&
+                                    oldMsg.content == newMsg.content &&
+                                    oldMsg.timestamp == newMsg.timestamp &&
+                                    oldMsg.imageUrl == newMsg.imageUrl &&
+                                    oldMsg.audioFilePath == newMsg.audioFilePath &&
+                                    oldMsg.audioDuration == newMsg.audioDuration &&
+                                    oldMsg.isAudioLoading == newMsg.isAudioLoading &&
+                                    oldMsg.quotedMessage == newMsg.quotedMessage &&
+                                    oldMsg.mcpAppUri == newMsg.mcpAppUri &&
+                                    oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
+                                    oldMsg.mcpAppToolName == newMsg.mcpAppToolName
                         }
                     }
                     .collect { messages ->
