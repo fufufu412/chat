@@ -48,9 +48,13 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
 
+    @Inject
+    lateinit var agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
+    private lateinit var agentBehaviorHelper: com.example.chat.ui.settings.helpers.AgentBehaviorHelper
     private lateinit var settingsHelper: SettingsHelper
 
     // Image picker for avatar
@@ -76,6 +80,13 @@ class SettingsActivity : AppCompatActivity() {
         modelConfigHelper = ModelConfigHelper(this, preferencesStorage, secureStorage, binding)
         voiceConfigHelper = VoiceConfigHelper(this, preferencesStorage, secureStorage, wakeWordFloatingManager, binding)
         settingsHelper = SettingsHelper(this, preferencesStorage, secureStorage, binding)
+        agentBehaviorHelper = com.example.chat.ui.settings.helpers.AgentBehaviorHelper(
+            activity = this,
+            behaviorBinding = com.example.chat.databinding.SectionAgentBehaviorBinding.bind(binding.sectionAgentBehaviorInclude.root),
+            advancedBinding = com.example.chat.databinding.SectionAgentAdvancedBinding.bind(binding.sectionAgentAdvancedInclude.root),
+            preferencesStorage = preferencesStorage,
+            agentConfigLoader = agentConfigLoader
+        )
     }
 
     private fun setupToolbar() {
@@ -91,6 +102,7 @@ class SettingsActivity : AppCompatActivity() {
         modelConfigHelper.loadSettings()
         voiceConfigHelper.loadSettings()
         settingsHelper.loadSettings()
+        agentBehaviorHelper.loadSettings()
 
         // Load switch states and update status text
         binding.apply {
@@ -108,6 +120,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        agentBehaviorHelper.setupListeners()
         binding.apply {
             // ==================== 模型配置 ====================
             btnConfigParams.setOnClickListener {
@@ -251,22 +264,8 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showAskUserTimeoutDialog()
             }
 
-            // ── 读取文件工具截断配置 ──
-            btnFileReadContentMax?.setOnClickListener {
-                settingsHelper.showFileReadContentMaxDialog()
-            }
-            btnFileReadChunkLines?.setOnClickListener {
-                settingsHelper.showFileReadChunkLinesDialog()
-            }
-            btnFileReadChunkChars?.setOnClickListener {
-                settingsHelper.showFileReadChunkCharsDialog()
-            }
-            btnObservationDefaultMax?.setOnClickListener {
-                settingsHelper.showObservationDefaultMaxDialog()
-            }
-            btnObservationHeavyMax?.setOnClickListener {
-                settingsHelper.showObservationHeavyMaxDialog()
-            }
+            // ── Agent 行为 section（已迁到 AgentBehaviorHelper + section_agent_behavior.xml）──
+            // 见 sectionAgentBehavior / sectionAgentAdvanced include bindings
 
 
             btnConfigArkApiKey.setOnClickListener {

@@ -31,11 +31,7 @@ class SettingsHelper(
         updateParamsSummary()
         updateTermuxTimeoutDisplay()
         updateAskUserTimeoutDisplay()
-        updateFileReadContentMaxDisplay()
-        updateFileReadChunkLinesDisplay()
-        updateFileReadChunkCharsDisplay()
-        updateObservationDefaultMaxDisplay()
-        updateObservationHeavyMaxDisplay()
+        // 文件读取 / Observation 截断配置已迁移到 Agent 行为 section
         loadMemoryApiUrlSettings()
         loadArkApiKeySettings()
         loadUserAvatar()
@@ -281,133 +277,6 @@ class SettingsHelper(
     fun updateAskUserTimeoutDisplay() {
         val timeoutSeconds = preferencesStorage.askUserTimeoutSeconds
         binding.textAskUserTimeout.text = "${timeoutSeconds}秒"
-    }
-
-    // ────────────────────── 读取文件工具截断配置 ──────────────────────
-
-    /** readFile 全文解析字符上限（默认 500_000） */
-    fun showFileReadContentMaxDialog() {
-        val current = preferencesStorage.fileReadContentMaxChars
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "readFile 全文截断",
-            hint = "字符数",
-            value = current.toString(),
-            showHint = true,
-            hintText = "范围 50_000~5_000_000。超过此字符数的文件内容会被硬截断（防止一次吃光上下文）。",
-            isPassword = false
-        ) { valueStr ->
-            val v = valueStr.toIntOrNull()
-            if (v == null) { showToast("请输入数字"); return@showSingleInputDialog }
-            if (v !in 50_000..5_000_000) { showToast("需在 50_000~5_000_000 范围"); return@showSingleInputDialog }
-            preferencesStorage.fileReadContentMaxChars = v
-            updateFileReadContentMaxDisplay()
-            showToast("已保存：${v} 字符")
-        }
-    }
-
-    fun updateFileReadContentMaxDisplay() {
-        binding.textFileReadContentMax.text = "${preferencesStorage.fileReadContentMaxChars} 字符"
-    }
-
-    /** readFile 分块读取每块最大行数（默认 500） */
-    fun showFileReadChunkLinesDialog() {
-        val current = preferencesStorage.fileReadChunkMaxLines
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "readFile 分块行数",
-            hint = "每块行数",
-            value = current.toString(),
-            showHint = true,
-            hintText = "范围 50~5000。LLM 误传巨大 startLine/endLine 时，单块最多返回这么多行。",
-            isPassword = false
-        ) { valueStr ->
-            val v = valueStr.toIntOrNull()
-            if (v == null) { showToast("请输入数字"); return@showSingleInputDialog }
-            if (v !in 50..5_000) { showToast("需在 50~5000 范围"); return@showSingleInputDialog }
-            preferencesStorage.fileReadChunkMaxLines = v
-            updateFileReadChunkLinesDisplay()
-            showToast("已保存：每块最多 ${v} 行")
-        }
-    }
-
-    fun updateFileReadChunkLinesDisplay() {
-        binding.textFileReadChunkLines.text = "${preferencesStorage.fileReadChunkMaxLines} 行/块"
-    }
-
-    /** readFile 分块读取单块字符上限（默认 200_000） */
-    fun showFileReadChunkCharsDialog() {
-        val current = preferencesStorage.fileReadChunkMaxChars
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "readFile 分块字符上限",
-            hint = "字符数",
-            value = current.toString(),
-            showHint = true,
-            hintText = "范围 10_000~1_000_000。分块结果的字符硬上限。",
-            isPassword = false
-        ) { valueStr ->
-            val v = valueStr.toIntOrNull()
-            if (v == null) { showToast("请输入数字"); return@showSingleInputDialog }
-            if (v !in 10_000..1_000_000) { showToast("需在 10_000~1_000_000 范围"); return@showSingleInputDialog }
-            preferencesStorage.fileReadChunkMaxChars = v
-            updateFileReadChunkCharsDisplay()
-            showToast("已保存：${v} 字符/块")
-        }
-    }
-
-    fun updateFileReadChunkCharsDisplay() {
-        binding.textFileReadChunkChars.text = "${preferencesStorage.fileReadChunkMaxChars} 字符/块"
-    }
-
-    /** 工具 observation 默认字符上限（默认 6000） */
-    fun showObservationDefaultMaxDialog() {
-        val current = preferencesStorage.observationDefaultMaxChars
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "Observation 默认截断",
-            hint = "字符数",
-            value = current.toString(),
-            showHint = true,
-            hintText = "范围 1_000~50_000。普通工具 observation 字符硬上限。",
-            isPassword = false
-        ) { valueStr ->
-            val v = valueStr.toIntOrNull()
-            if (v == null) { showToast("请输入数字"); return@showSingleInputDialog }
-            if (v !in 1_000..50_000) { showToast("需在 1_000~50_000 范围"); return@showSingleInputDialog }
-            preferencesStorage.observationDefaultMaxChars = v
-            updateObservationDefaultMaxDisplay()
-            showToast("已保存：${v} 字符")
-        }
-    }
-
-    fun updateObservationDefaultMaxDisplay() {
-        binding.textObservationDefaultMax.text = "${preferencesStorage.observationDefaultMaxChars} 字符"
-    }
-
-    /** 重工具 observation 字符上限（默认 2000） */
-    fun showObservationHeavyMaxDialog() {
-        val current = preferencesStorage.observationHeavyMaxChars
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "Observation 重工具截断",
-            hint = "字符数",
-            value = current.toString(),
-            showHint = true,
-            hintText = "范围 1_000~50_000。getUITree / readFile / 截图分析 等重工具的字符上限。",
-            isPassword = false
-        ) { valueStr ->
-            val v = valueStr.toIntOrNull()
-            if (v == null) { showToast("请输入数字"); return@showSingleInputDialog }
-            if (v !in 1_000..50_000) { showToast("需在 1_000~50_000 范围"); return@showSingleInputDialog }
-            preferencesStorage.observationHeavyMaxChars = v
-            updateObservationHeavyMaxDisplay()
-            showToast("已保存：${v} 字符")
-        }
-    }
-
-    fun updateObservationHeavyMaxDisplay() {
-        binding.textObservationHeavyMax.text = "${preferencesStorage.observationHeavyMaxChars} 字符"
     }
 
     private fun loadMemoryApiUrlSettings() {
