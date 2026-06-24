@@ -60,11 +60,30 @@ class ContextCompressor @Inject constructor(
         /** 占位文本 */
         private const val PLACEHOLDER_OBSERVATION = "[旧工具输出已清除以节省上下文空间]"
 
+        /** 摘要输入阶段 observation 截断长度（chars）；含 URL 时建议更大 */
+        private const val SUMMARY_OBSERVATION_TRUNCATE_CHARS = 800
+
         /** 触发 LLM 摘要的最小中间记录数（小于此数用低成本兜底） */
         private const val MIN_RECORDS_FOR_LLM_SUMMARY = 4
 
         /** 压缩后附在系统提示后的说明（首次压缩时插入） */
         const val COMPACTION_NOTICE = "提示：之前的历史工具调用已被压缩为摘要，详见后续 system 消息。"
+
+        /**
+         * URL/可点击链接检测正则：覆盖裸 http(s) 与 markdown `[text](url)` 形式。
+         * 用于判断 observation 是否包含"用户后续操作入口"——这类内容压缩时优先保护，
+         * 不被占位文本替换、不被截断到看不见链接。
+         */
+        private val URL_PATTERN = Regex(
+            """(?:https?://[^\s)\]"'<>]+|\[[^\]]+\]\(https?://[^)]+\))""",
+            RegexOption.IGNORE_CASE
+        )
+
+        /**
+         * 判断 observation 是否包含 URL/可点击链接。
+         * 命中时压缩阶段应优先保护，避免链接被占位文本替换或截断丢失。
+         */
+        fun containsLink(text: String): Boolean = URL_PATTERN.containsMatchIn(text)
 
         /**
          * 结构化摘要提示词（中文）。
@@ -77,7 +96,8 @@ class ContextCompressor @Inject constructor(
 要求：
 1. 不要编造未出现的内容。
 2. 保留具体文件路径、命令、错误信息、关键决策。
-3. 如果提供了「previous_summary」，请基于它进行更新，而不是重新从头总结。
+3. **保留所有 URL/可点击链接**（http/https 开头的完整路径，以及 `[text](url)` 形式）——链接是用户后续操作入口（播放、打开网页等），不能省略、缩写或改写。
+4. 如果提供了「previous_summary」，请基于它进行更新，而不是重新从头总结。
 
 输出格式（严格按以下标题）：
 ## 目标
@@ -123,9 +143,15 @@ class ContextCompressor @Inject constructor(
         }
 
         // 阶段 1：清除旧工具结果（中间 record 的长 observation 替换为占位）
+        // 重要：含 URL/链接的 observation 不替换为占位 —— 链接是后续步骤（播放/打开网页）的输入，
+        // 一旦抹掉 LLM 无法继续推进。允许略微多吃一点上下文，换取链接不丢。
         val clearedRecords = records.mapIndexed { idx, record ->
             val isProtected = idx >= records.size - protectLastN || idx < protectFirstN
-            if (!isProtected && record.observation.length > OLD_OBSERVATION_TRUNCATE_CHARS) {
+            val shouldPlaceholder =
+                !isProtected &&
+                    record.observation.length > OLD_OBSERVATION_TRUNCATE_CHARS &&
+                    !containsLink(record.observation)
+            if (shouldPlaceholder) {
                 record.copy(observation = PLACEHOLDER_OBSERVATION)
             } else record
         }
@@ -223,7 +249,11 @@ class ContextCompressor @Inject constructor(
             middleRecords.forEach { r ->
                 appendLine("[${r.sequence}] ${r.toolName} toolCallId=${r.toolCallId}")
                 if (r.thought.isNotBlank()) appendLine("  thought: ${r.thought.take(200)}")
-                appendLine("  observation: ${r.observation.take(400)}")
+                // 含链接的 observation 给更大窗口，避免 URL 列表被截掉
+                val obsBudget = if (containsLink(r.observation)) {
+                    SUMMARY_OBSERVATION_TRUNCATE_CHARS
+                } else 400
+                appendLine("  observation: ${r.observation.take(obsBudget)}")
             }
         }
         val previousSection = if (previousSummary != null) {
