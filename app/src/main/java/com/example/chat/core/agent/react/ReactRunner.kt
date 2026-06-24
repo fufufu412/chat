@@ -263,9 +263,11 @@ class ReactRunner @Inject constructor(
                                 if (skillDef != null) {
                                     val isNew = state.activateSkill(skillId)
                                     // 注入 SKILL.md body（新 skill 或切换 skill 时才注入）
+                                    // body 是 user-role 消息，不破坏 assistant(tool_calls) → tool 连续性
+                                    // 立即入栈而非放进 pendingSkillInjections，让本轮剩余 tool 调用也能用上 body
                                     if (isNew) {
                                         skillInjector.buildInjectionMessage(skillDef)
-                                            ?.let { pendingSkillInjections.add(it) }
+                                            ?.let { state.messages.add(it) }
                                     }
                                     // FIFO 驱逐旧 + 注入新 tools
                                     state.activeSkillTools.addAll(skillDef.tools)
@@ -565,6 +567,9 @@ class ReactRunner @Inject constructor(
 
     /**
      * 按工具类型截断/净化 observation，防止原始 UI 树、文件内容等污染上下文。
+     *
+     * 截断时必须在顶部插入 `<observation truncated />` 标记，让 LLM 知道信息不完整，
+     * 而不是看到尾部 "...[内容过长，已截断]" 后误以为"完整但很短"的内容。
      */
     private fun sanitizeObservation(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
@@ -573,7 +578,12 @@ class ReactRunner @Inject constructor(
             else -> 6000
         }
         return if (stripped.length > maxChars) {
-            stripped.take(maxChars) + "\n...[内容过长，已截断]"
+            // 截断后保留尾部更有价值（错误信息、最终状态通常在末尾）
+            val headChars = maxChars * 2 / 3
+            val tailChars = maxChars - headChars - 200  // 200 留给两个标记
+            "${com.example.chat.core.agent.skill.SkillInjector.TRUNCATED_MARKER}\n" +
+                "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
+                "---HEAD---\n${stripped.take(headChars)}\n---TAIL---\n${stripped.takeLast(tailChars)}"
         } else stripped
     }
 

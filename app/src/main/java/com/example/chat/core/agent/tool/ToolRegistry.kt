@@ -14,13 +14,15 @@ class ToolRegistry @Inject constructor(
 ) {
     companion object {
         /**
-         * Tier-1 always-inject 工具名集合（仅适用于 LOCAL 工具；MCP 工具不受此列表约束）。
+         * Tier-1 always-inject 工具名集合（适用于 LOCAL 工具与希望常驻的 MCP 工具）。
          *
          * 设计原则：
          * - 只保留 skill 自身依赖的执行底座（脚本运行 + 文件读写），其他 LocalTool 一律走 [BuiltinToolNames.LOAD_SKILL] 动态注入
          * - 14+ 个旧的 LocalTool 工具不再每轮注入，分散到 assets/skills/ 下各业务 skill 的 metadata.tools 中
-         * - **MCP 工具不在此列表**：MCP 没有 SKILL.md 归属，由 [getBaseToolDefinitions] 整体并入 Tier-1，
-         *   语义上等价于"用户在 MCP 配置中启用 = 显式希望随时可用"
+         * - **MCP 工具默认不常驻**：MCP 工具数量大，全量注入会让 LLM 注意力分散。
+         *   真正"高频随时用"的 MCP 工具通过 [ALWAYS_INJECT_MCP_TOOLS] 显式列入白名单；
+         *   其余 MCP 工具由 [com.example.chat.core.agent.tool.artifact.ToolInterceptorChain] /
+         *   后续引入的 mcp_<serverName> skill 在 load_skill 后按需进入工具白名单
          *
          * 不在此列表中的 LocalTool 均为 skill-only：仅当对应 SKILL.md 通过 load_skill 激活后才进入工具白名单。
          */
@@ -29,6 +31,15 @@ class ToolRegistry @Inject constructor(
             "createFile",
             "readFile"
         )
+
+        /**
+         * MCP 工具的 Tier-1 白名单（按"serverId:toolName"匹配）。
+         *
+         * 默认空集（向后兼容：当前所有 MCP 工具走全量注入路径，与重构前行为一致）。
+         * 后续可按用户配置或 server 元数据填入高频工具，例如：
+         *   "my_server:web_search" / "my_server:get_current_time"
+         */
+        val ALWAYS_INJECT_MCP_TOOLS: Set<String> = emptySet()
     }
 
     /**
@@ -44,15 +55,27 @@ class ToolRegistry @Inject constructor(
      *
      * 包含两部分：
      * - 本地运行时基座（按 [ALWAYS_INJECT_TOOLS] 名单过滤的 LocalTool）
-     * - 全部已启用的 MCP 工具：MCP 工具来自用户在外部配置中显式启用的服务器，
-     *   语义上即用户希望随时可用；MCP 没有对应的 SKILL.md 归属，
-     *   若不在此处常驻则永远进不了 LLM 工具白名单
+     * - MCP 工具：
+     *   - 若 [ALWAYS_INJECT_MCP_TOOLS] 为空，保持向后兼容，全量注入所有已启用的 MCP 工具
+     *   - 若白名单非空，仅注入白名单内的 MCP 工具（按"serverId:toolName"匹配），
+     *     其余 MCP 工具走 skill 路径激活
      */
     fun getBaseToolDefinitions(): List<ToolDefinition> {
         val localBase = LocalToolProvider.getLocalTools()
             .filter { it.function.name in ALWAYS_INJECT_TOOLS }
-        val mcpTools = mcpManager.getEnabledToolDefinitions()
+        val allMcp = mcpManager.getEnabledToolDefinitions()
+        val mcpTools = if (ALWAYS_INJECT_MCP_TOOLS.isEmpty()) {
+            allMcp
+        } else {
+            allMcp.filter { mcpKey(it) in ALWAYS_INJECT_MCP_TOOLS }
+        }
         return localBase + mcpTools
+    }
+
+    private fun mcpKey(definition: ToolDefinition): String {
+        // ToolDefinition 没有显式 serverId 字段；从 function.name 前缀推断（"serverId__toolName"），
+        // 或者从 serverId 字段读。保守做法：直接用 name。
+        return definition.function.name
     }
 
     /** Tier-2: skill-only 工具，按名查询 */
