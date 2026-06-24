@@ -14,7 +14,15 @@
     "maxTracePerKey": 8,
     "maxSkillBodyChars": 4000
   },
-  "context": {
+  "contextBudget": {
+    "contextTokenBudget": 3000,
+    "compressionEnabled": true,
+    "compressionThresholdRatio": 0.50,
+    "compressionTargetRatio": 0.20,
+    "protectLastN": 20,
+    "protectFirstN": 3,
+    "outputReserveTokens": 8000,
+    "systemPromptReserveTokens": 2000,
     "observation": {
       "defaultMaxChars": 6000,
       "heavyMaxChars": 2000,

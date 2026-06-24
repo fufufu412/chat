@@ -38,7 +38,7 @@ class AgentBehaviorHelper(
         behaviorBinding.textToolDefaultTimeout.text = "${agentConfigLoader.tool.defaultTimeoutMs / 1000} 秒"
         behaviorBinding.textToolLongTimeout.text = "${agentConfigLoader.tool.longTimeoutMs / 1000} 秒"
         behaviorBinding.textDeviceActionDelay.text = "${agentConfigLoader.tool.deviceActionDelayMs} 毫秒"
-        behaviorBinding.textContextTokenBudget.text = "${agentConfigLoader.contextBudget.contextTokenBudget} tokens"
+        behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
         behaviorBinding.textObservationDefaultMax.text = "${agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage)} 字符"
         behaviorBinding.textObservationHeavyMax.text = "${agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage)} 字符"
         behaviorBinding.textFileReadContentMax.text = "${agentConfigLoader.effectiveFileReadContentMaxChars(preferencesStorage)} 字符"
@@ -87,9 +87,7 @@ class AgentBehaviorHelper(
         behaviorBinding.btnDeviceActionDelay.setOnClickListener { showIntDialog("设备写操作延迟（毫秒）", agentConfigLoader.tool.deviceActionDelayMs.toInt(), 0..2000, "tap/swipe 等写操作后等待 UI 稳定的时间") { v ->
             showToast("已保存：$v 毫秒（需重启生效）")
         } }
-        behaviorBinding.btnContextTokenBudget.setOnClickListener { showIntDialog("上下文 token 预算", agentConfigLoader.contextBudget.contextTokenBudget, 500..20000, "超过此 token 数时触发上下文压缩") { v ->
-            showToast("已保存：$v tokens（需重启生效）")
-        } }
+        behaviorBinding.btnContextTokenBudget.setOnClickListener { showCompressionSettingsDialog() }
         behaviorBinding.btnObservationDefaultMax.setOnClickListener { showIntDialog("Observation 默认截断（字符）", agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage), 1000..50000, "普通工具 observation 字符硬上限") { v ->
             preferencesStorage.observationDefaultMaxChars = v
             behaviorBinding.textObservationDefaultMax.text = "$v 字符"
@@ -173,5 +171,53 @@ class AgentBehaviorHelper(
 
     private fun showToast(msg: String) {
         ToastTop.show(activity.findViewById(android.R.id.content), msg)
+    }
+
+    /**
+     * 上下文压缩摘要文案：阈值比例 + 保留比例 + 开关。
+     * 显示给用户的是 user-level 值（经 effective 方法回退到 config-level）。
+     */
+    private fun formatCompressionSummary(): String {
+        val enabled = agentConfigLoader.effectiveCompressionEnabled(preferencesStorage)
+        val threshold = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage)
+        val target = agentConfigLoader.effectiveCompressionTargetRatio(preferencesStorage)
+        val status = if (enabled) "开" else "关"
+        return "$status · 阈值 ${(threshold * 100).toInt()}% · 保留 ${(target * 100).toInt()}%"
+    }
+
+    /**
+     * 上下文压缩设置弹窗（双输入：阈值比例 + 保留比例）。
+     *
+     * 字段：
+     * - 阈值比例（5~95，文本输入百分比）
+     * - 保留比例（10~80，文本输入百分比）
+     * - 启用开关：当前仅显示状态，不在弹窗内切换
+     */
+    private fun showCompressionSettingsDialog() {
+        val currentEnabled = agentConfigLoader.effectiveCompressionEnabled(preferencesStorage)
+        val currentThreshold = (agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage) * 100).toInt()
+        val currentTarget = (agentConfigLoader.effectiveCompressionTargetRatio(preferencesStorage) * 100).toInt()
+
+        com.example.chat.ui.components.ModernDialogHelper.showDualInputDialog(
+            context = activity,
+            title = "上下文压缩设置",
+            hint1 = "阈值比例 (%)",
+            hint2 = "保留比例 (%)",
+            value1 = currentThreshold.toString(),
+            value2 = currentTarget.toString(),
+            showHint = true,
+            hintText = "阈值 5~95，保留 10~80。比例为占当前模型窗口的百分比。\n当前开关：${if (currentEnabled) "已启用" else "已关闭"}",
+            onSave = { v1, v2 ->
+                val t = v1.toIntOrNull()
+                val r = v2.toIntOrNull()
+                if (t == null || r == null) { showToast("请输入数字"); return@showDualInputDialog }
+                if (t !in 5..95) { showToast("阈值需在 5~95 范围"); return@showDualInputDialog }
+                if (r !in 10..80) { showToast("保留需在 10~80 范围"); return@showDualInputDialog }
+                preferencesStorage.contextCompressionThresholdRatio = t / 100f
+                preferencesStorage.contextCompressionTargetRatio = r / 100f
+                behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
+                showToast("已保存：阈值 $t%，保留 $r%")
+            }
+        )
     }
 }

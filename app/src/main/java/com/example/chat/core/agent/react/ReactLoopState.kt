@@ -31,6 +31,11 @@ internal class ReactLoopState(
     /** 是否已经发出过预算警告（70% / 90% 阈值仅注入一次） */
     var warningInjectedAt70Percent: Boolean = false,
     var warningInjectedAt90Percent: Boolean = false,
+    /**
+     * 最近一次上下文压缩产生的结构化摘要（用于迭代更新，避免重复压缩时丢失关键上下文）。
+     * null 表示尚未发生过 LLM 摘要。
+     */
+    var lastContextSummary: String? = null,
     /** 工具 observation 提取出的 UI 状态签名序列，供 FailureDetector 检测循环 */
     val stateSignatures: MutableList<FailureDetector.StateSignature> = mutableListOf()
 ) {

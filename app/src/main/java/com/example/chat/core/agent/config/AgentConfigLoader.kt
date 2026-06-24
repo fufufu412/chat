@@ -73,6 +73,26 @@ class AgentConfigLoader @Inject constructor(
     fun effectiveFileReadChunkMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
         preferencesStorage.fileReadChunkMaxChars.takeIf { it > 0 } ?: snapshot.fileRead.maxChunkChars
 
+    // ─── 压缩配置 effective 方法（user-level > config-level） ───
+
+    fun effectiveCompressionEnabled(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Boolean =
+        preferencesStorage.contextCompressionEnabled
+
+    fun effectiveCompressionThresholdRatio(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Double {
+        val userValue = preferencesStorage.contextCompressionThresholdRatio.toDouble()
+        return if (userValue in 0.05..0.95) userValue else snapshot.contextBudget.compressionThresholdRatio
+    }
+
+    fun effectiveCompressionTargetRatio(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Double {
+        val userValue = preferencesStorage.contextCompressionTargetRatio.toDouble()
+        return if (userValue in 0.10..0.80) userValue else snapshot.contextBudget.compressionTargetRatio
+    }
+
+    fun effectiveProtectLastN(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int {
+        val userValue = preferencesStorage.contextCompressionProtectLastN
+        return if (userValue in 1..100) userValue else snapshot.contextBudget.protectLastN
+    }
+
     // ─── DTO ───
 
     data class Snapshot(
@@ -102,10 +122,40 @@ class AgentConfigLoader @Inject constructor(
     )
 
     data class ContextBudgetConfig(
-        /** 上下文压缩的 token 预算（与 ContextWindowGuard 对齐） */
+        /**
+         * 旧版硬编码 token 预算（与 ContextWindowGuard 对齐）。
+         * 仅作为未升级到比例阈值前的兜底。新版逻辑见 [compressionThresholdRatio]。
+         */
         val contextTokenBudget: Int = 3000,
+        /** 是否启用上下文压缩 */
+        val compressionEnabled: Boolean = true,
+        /**
+         * 压缩阈值：占模型可用上下文窗口（窗口 - 输出预留 - 系统预留）的比例。
+         * 例如 0.5 表示 prompt token 达到可用窗口的 50% 时触发压缩。
+         */
+        val compressionThresholdRatio: Double = 0.50,
+        /**
+         * 压缩目标：占阈值的比例。
+         * 例如 0.2 表示压缩后 prompt 降到阈值的 20% 以内。
+         */
+        val compressionTargetRatio: Double = 0.20,
+        /** 最小保留最近消息条数（保护尾部完整性） */
+        val protectLastN: Int = 20,
+        /** 始终保留前 N 条（system + 首次交互） */
+        val protectFirstN: Int = 3,
+        /** 输出 token 预留（防止压完后无法输出） */
+        val outputReserveTokens: Int = 8_000,
+        /** 系统提示 token 预留 */
+        val systemPromptReserveTokens: Int = 2_000,
         /** 单轮工具 observation 长度上限（chars），按工具类型分档 */
         val observation: ObservationConfig = ObservationConfig()
+    )
+
+    data class SummaryModelConfig(
+        val provider: String,
+        val modelId: String,
+        val apiKey: String? = null,
+        val baseUrl: String? = null
     )
 
     data class ObservationConfig(

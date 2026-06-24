@@ -2,9 +2,11 @@ package com.example.chat.core.agent.react
 
 import android.util.Log
 import com.example.chat.core.agent.context.ToolCallRecord
+import com.example.chat.core.agent.context.ContextBudgetCalculator
 import com.example.chat.core.agent.humanassist.AskUserReason
 import com.example.chat.core.agent.humanassist.FailureDetector
 import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.infra.CompressedContext
 import com.example.chat.core.agent.infra.ContextCompressor
 import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.AgentInput
@@ -26,6 +28,8 @@ import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
 import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.llm.LLMCaller
+import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
@@ -47,12 +51,6 @@ import javax.inject.Singleton
  * - **没有 plan-then-execute 两阶段**：每轮 LLM 自己决定下一步（finish / 工具 / delegate / ask_user）
  * - **没有 SubAgent 包装**：所有工具直接由 ReactRunner 持有的 ToolDispatcher 执行
  * - **没有 submit_execution_plan 截断重试**：单工具调用截断 LLM 自然会重试
- *
- * 阶段 B.1（骨架版）：
- * - LLM ↔ tools 循环跑通，能完成「闲聊 / 单工具调用 / finish」三种基本场景
- * - 工具白名单 = 全量 LocalTool + MCP + 内建 (finish/ask_user/delegate_tasks)
- * - 暂不接入：lazy skill body 注入 / delegate_tasks / FailureDetector / HumanAssist / ContextSnapshot
- *
  * 后续阶段：
  * - C: lazy SKILL.md body + delegate_tasks
  * - D: FailureDetector + ContinuationManager + replan
@@ -71,7 +69,8 @@ class ReactRunner @Inject constructor(
     private val contextCompressor: ContextCompressor,
     private val gson: Gson,
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
-    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
+    private val slidingWindowMemory: SlidingWindowMemory
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -79,11 +78,54 @@ class ReactRunner @Inject constructor(
 
         /** 同一 finish call_id 的 placeholder（finish 不需要 tool_response 配对）*/
         private const val FINISH_FAKE_CALL_ID_PREFIX = "finish_"
+
+        /** 注入到 LLM 的历史对话条数（约 10 轮完整 user/assistant） */
+        private const val HISTORY_INJECT_LIMIT = 20
     }
 
     private val promptBuilder = ReactPromptBuilder()
     private val skillInjector = SkillInjector()
     private val delegateScheduler = DelegateTasksScheduler()
+
+    /**
+     * 从滑动窗口记忆构建最近 N 轮 user/assistant 对话，转换为 LLM 消息格式注入。
+     *
+     * 协议约束（必须遵守，避免破坏 LLM 协议）：
+     * 1. user/assistant 必须严格交替 → 用 expectedRole 强制以 user 开头
+     * 2. 不混入 tool 消息 → 过滤 sender 为 TYPING 的消息
+     * 3. 已撤回消息排除 → 过滤 metadata["isRevoked"] == true
+     * 4. 空内容消息排除（避免破坏 assistant 结尾）
+     * 5. 永远以 user 开头（system 已在前面）→ 若首条是 assistant，跳过该条
+     *
+     * 不注入 assistant(tool_calls) 和 tool(tool_call_id) 配对组——本轮 ReAct 循环
+     * 产生的 tool 调用由 state.messages 后续追加，历史对话只承担"多轮文本对话"职责。
+     */
+    private fun buildHistoryMessages(
+        sessionId: String,
+        limit: Int
+    ): List<APIMessage> {
+        if (limit <= 0) return emptyList()
+
+        val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, limit)
+            .filter { it.sender != com.example.chat.core.memory.Sender.TYPING }
+            .filter { it.metadata["isRevoked"] != true }
+            .filter { it.content.isNotBlank() }
+
+        // 规整为 user → assistant 严格交替，且以 user 开头
+        val result = mutableListOf<APIMessage>()
+        var expectedRole = "user"  // 第一条必须是 user
+        for (msg in recentMessages) {
+            val role = if (msg.sender == com.example.chat.core.memory.Sender.USER) "user" else "assistant"
+            if (role != expectedRole) {
+                // 跳过不配对的消息（连续两个 user / 连续两个 assistant）
+                continue
+            }
+            result.add(APIMessage(role = role, content = msg.content))
+            expectedRole = if (expectedRole == "user") "assistant" else "user"
+        }
+
+        return result
+    }
 
     /**
      * 单轮对话主入口。
@@ -137,6 +179,16 @@ class ReactRunner @Inject constructor(
         }
 
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
+
+        // ─── Hermes 风格分层：注入多轮对话历史（修复"失忆"） ───
+        // system 之后、本轮 user 之前，插入最近 N 轮 user/assistant 完整消息，
+        // 让 LLM 看到真正的多轮交替历史，而不是只靠 system prompt 内的零散片段
+        val historyMessages = buildHistoryMessages(input.sessionId, HISTORY_INJECT_LIMIT)
+        if (historyMessages.isNotEmpty()) {
+            state.messages.addAll(historyMessages)
+            Log.i(FLOW_TAG, "history.injected session=${input.sessionId} count=${historyMessages.size}")
+        }
+
         state.messages.add(APIMessage(role = "user", content = userContent))
 
         Log.i(FLOW_TAG, "══════ REACT START ══════ session=${input.sessionId} maxIter=$maxIterations tools=${tools.size} skills=${skills.size}")
@@ -344,7 +396,7 @@ class ReactRunner @Inject constructor(
                             invokeResult = result.invokeResult
                         )
                         // === 灵动岛 / UI 进度通知：文件创建等 extra 数据 ===
-                        if (!result.extra.isNullOrEmpty()) {
+                        if (result.extra.isNotEmpty()) {
                             toolExecutionCallback?.onToolExtra(dispatchResult.toolName, result.extra)
                         }
 
@@ -606,61 +658,178 @@ class ReactRunner @Inject constructor(
     }
 
     /**
-     * 上下文窗口保护：超预算时压缩历史工具记录，必要时删除最旧的工具对。
+     * 上下文窗口保护：基于当前模型窗口的比例阈值触发压缩，重建 messages 保护工具对完整性。
+     *
+     * 与旧版差异（参考 docs/design/context-compression-redesign.md）：
+     * - 旧：固定 3000 token 绝对预算，与模型窗口无关
+     * - 新：thresholdTokens = (contextWindow - outputReserve - systemReserve) × thresholdRatio
+     *       并调用 ContextCompressor.compressByBudget 实现四阶段算法
      */
-    private fun maybeCompressMessages(state: ReactLoopState, config: AgentConfig) {
+    private suspend fun maybeCompressMessages(state: ReactLoopState, config: AgentConfig) {
+        if (!agentConfigLoader.effectiveCompressionEnabled(preferencesStorage)) return
         if (state.messages.size <= 2) return
-        val budget = agentConfigLoader.contextBudget.contextTokenBudget
+
+        val contextWindow = currentContextWindow()
+        val thresholdRatio = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage)
+        val targetRatio = agentConfigLoader.effectiveCompressionTargetRatio(preferencesStorage)
+        val protectLastN = agentConfigLoader.effectiveProtectLastN(preferencesStorage)
+        val cfg = agentConfigLoader.contextBudget
+
+        val thresholdTokens = ContextBudgetCalculator.thresholdTokens(
+            contextWindow = contextWindow,
+            thresholdRatio = thresholdRatio,
+            outputReserve = cfg.outputReserveTokens,
+            systemPromptReserve = cfg.systemPromptReserveTokens
+        )
+
         val currentTokens = estimateMessagesTokens(state.messages)
-        if (currentTokens <= budget) return
+        if (currentTokens <= thresholdTokens) return
 
-        Log.i(FLOW_TAG, "context.budget_exceeded tokens=$currentTokens budget=$budget")
-        val compressed = contextCompressor.compressByToken(state.toolCallHistory, budget)
+        val tailBudgetTokens = ContextBudgetCalculator.tailBudgetTokens(thresholdTokens, targetRatio)
 
-        val observationById = mutableMapOf<String, String>()
-        compressed.condensedRecords.forEach { observationById[it.toolCallId] = it.observation }
-        compressed.recentRecords.forEach { observationById[it.toolCallId] = it.observation }
+        Log.i(
+            FLOW_TAG,
+            "context.budget_exceeded tokens=$currentTokens threshold=$thresholdTokens " +
+                "window=$contextWindow ratio=$thresholdRatio"
+        )
 
-        state.messages.replaceAll { msg ->
-            if (msg.role == "tool" && msg.toolCallId != null && msg.toolCallId in observationById) {
-                msg.copy(content = observationById[msg.toolCallId]!!)
+        val compressed = contextCompressor.compressByBudget(
+            records = state.toolCallHistory,
+            contextWindow = contextWindow,
+            thresholdTokens = thresholdTokens,
+            tailBudgetTokens = tailBudgetTokens,
+            protectLastN = protectLastN,
+            protectFirstN = cfg.protectFirstN,
+            previousSummary = state.lastContextSummary
+        )
+
+        // 保存本次摘要，供下次压缩迭代更新
+        state.lastContextSummary = compressed.summary ?: state.lastContextSummary
+
+        // 用压缩结果重建 messages
+        rebuildMessages(state, compressed)
+
+        val remainingTokens = estimateMessagesTokens(state.messages)
+        Log.i(
+            FLOW_TAG,
+            "context.compressed tokens=$remainingTokens threshold=$thresholdTokens " +
+                "didSummarize=${compressed.didSummarize}"
+        )
+    }
+
+    /**
+     * 获取当前调用方模型的上下文窗口 token 数。
+     * 模型未知时由 ModelContextWindowMap 兜底为 8192。
+     */
+    private fun currentContextWindow(): Int {
+        val modelId = preferencesStorage.currentModelId ?: ""
+        val provider = preferencesStorage.currentProvider
+        return ModelContextWindowMap.getContextWindow(modelId, provider)
+    }
+
+    /**
+     * 用压缩结果重建 messages：
+     * 1. 头部保留 system + 首次 user
+     * 2. 插入 compactionNotice（首次压缩）
+     * 3. 插入摘要消息（避免连续同角色）
+     * 4. 尾部只保留与 recentRecords 对应的 tool 结果 + 生成它们的 assistant(tool_calls)
+     * 5. 用压缩后的 observation 替换 tail 中 tool 消息内容
+     * 6. 调用 sanitizeToolPairs 清理 dangling
+     */
+    private fun rebuildMessages(state: ReactLoopState, compressed: CompressedContext) {
+        // 1. 头部保留（system + 首次 user）
+        val head = mutableListOf<APIMessage>()
+        state.messages.firstOrNull { it.role == "system" }?.let { head += it }
+        state.messages.firstOrNull { it.role == "user" }?.let { head += it }
+
+        // 2. 首次压缩通知
+        compressed.compactionNotice?.let {
+            head += APIMessage(role = "system", content = it)
+        }
+
+        // 3. 摘要消息（避免连续同角色）
+        compressed.effectiveSummary?.let { summaryText ->
+            val lastHeadRole = head.lastOrNull()?.role
+            val summaryRole = if (lastHeadRole == "system") "assistant" else "system"
+            head += APIMessage(role = summaryRole, content = "【历史摘要】\n$summaryText")
+        }
+
+        // 4. 尾部消息：只保留与 recentRecords 对应的 tool 结果 + 生成它们的 assistant(tool_calls)
+        val keepToolCallIds = compressed.recentRecords.map { it.toolCallId }.toSet()
+        val tailMessages = state.messages.filter { msg ->
+            when (msg.role) {
+                "tool" -> msg.toolCallId != null && msg.toolCallId in keepToolCallIds
+                "assistant" -> msg.toolCalls?.any { it.id in keepToolCallIds } == true
+                else -> false
+            }
+        }
+
+        // 5. 用压缩后的 observation 替换 tail 中 tool 消息内容
+        val observationById = compressed.recentRecords.associate { it.toolCallId to it.observation }
+        val replacedTail = tailMessages.map { msg ->
+            if (msg.role == "tool" && msg.toolCallId != null) {
+                observationById[msg.toolCallId]?.let { newObs -> msg.copy(content = newObs) } ?: msg
             } else msg
         }
 
-        compressed.summaryLine?.let { summary ->
-            val systemIndex = state.messages.indexOfFirst { it.role == "system" }
-            val insertIndex = if (systemIndex >= 0) systemIndex + 1 else 0
-            state.messages.add(insertIndex, APIMessage(role = "system", content = "【历史摘要】$summary"))
-        }
+        // 6. 清理 dangling tool pairs
+        val sanitizedTail = sanitizeToolPairs(replacedTail)
 
-        // 若仍超预算，按“最旧工具对优先”删除，但保留最近 3 对
-        val minKeepPairs = 3
-        var remainingTokens = estimateMessagesTokens(state.messages)
-        while (remainingTokens > budget && state.messages.size > 4) {
-            val assistantIdx = state.messages.indexOfFirst { it.role == "assistant" && !it.toolCalls.isNullOrEmpty() }
-            if (assistantIdx < 0) break
-            val idsToRemove = state.messages[assistantIdx].toolCalls!!.map { it.id }.toMutableSet()
-            val removeIndices = mutableSetOf(assistantIdx)
-            var i = assistantIdx + 1
-            while (i < state.messages.size && idsToRemove.isNotEmpty()) {
-                val msg = state.messages[i]
-                if (msg.role == "tool" && msg.toolCallId in idsToRemove) {
-                    removeIndices.add(i)
-                    idsToRemove.remove(msg.toolCallId)
-                    i++
-                } else {
-                    break
-                }
+        state.messages.clear()
+        state.messages.addAll(head)
+        state.messages.addAll(sanitizedTail)
+    }
+
+    /**
+     * 清理 dangling tool_call / tool_result：
+     * - assistant 的 toolCalls 中某 id 没有对应 tool 消息 → 注入占位 tool 结果
+     * - tool 消息的 toolCallId 没有对应 assistant toolCalls → 删除该 tool 消息
+     */
+    private fun sanitizeToolPairs(messages: List<APIMessage>): List<APIMessage> {
+        // 第一遍：收集所有 assistant tool_call id
+        val assistantToolCallIds = mutableSetOf<String>()
+        messages.forEach { msg ->
+            if (msg.role == "assistant" && !msg.toolCalls.isNullOrEmpty()) {
+                msg.toolCalls!!.forEach { assistantToolCallIds += it.id }
             }
-            if (removeIndices.size <= 1) break
-            removeIndices.sortedDescending().forEach { state.messages.removeAt(it) }
-
-            val keptPairs = state.messages.count { it.role == "assistant" && !it.toolCalls.isNullOrEmpty() }
-            if (keptPairs <= minKeepPairs) break
-            remainingTokens = estimateMessagesTokens(state.messages)
         }
 
-        Log.i(FLOW_TAG, "context.compressed tokens=$remainingTokens budget=$budget")
+        // 第二遍：过滤 + 注入占位
+        val result = mutableListOf<APIMessage>()
+        val seenToolCallIds = mutableSetOf<String>()
+        for (msg in messages) {
+            when (msg.role) {
+                "tool" -> {
+                    val id = msg.toolCallId
+                    if (id != null && id in assistantToolCallIds && id !in seenToolCallIds) {
+                        seenToolCallIds += id
+                        result += msg
+                    }
+                    // dangling tool 消息（id 不在 assistant 中或重复）→ 丢弃
+                }
+                "assistant" -> {
+                    if (msg.toolCalls.isNullOrEmpty()) {
+                        result += msg
+                    } else {
+                        // 为每个缺少 tool 响应的 tool_call 注入占位
+                        val missing = msg.toolCalls!!.filter { it.id !in seenToolCallIds }
+                        if (missing.isNotEmpty()) {
+                            for (tc in missing) {
+                                seenToolCallIds += tc.id
+                                result += APIMessage(
+                                    role = "tool",
+                                    content = "[工具结果已移除]",
+                                    toolCallId = tc.id
+                                )
+                            }
+                        }
+                        result += msg
+                    }
+                }
+                else -> result += msg
+            }
+        }
+        return result
     }
 
     /**

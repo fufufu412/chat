@@ -685,6 +685,11 @@ class PreferencesStorage @Inject constructor(
         // observation 截断配置（user-level，可调）
         private const val KEY_OBSERVATION_DEFAULT_MAX = "observation_default_max_chars"
         private const val KEY_OBSERVATION_HEAVY_MAX = "observation_heavy_max_chars"
+        // 上下文压缩配置（user-level，可调）
+        private const val KEY_CONTEXT_COMPRESSION_ENABLED = "context_compression_enabled"
+        private const val KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO = "context_compression_threshold_ratio"
+        private const val KEY_CONTEXT_COMPRESSION_TARGET_RATIO = "context_compression_target_ratio"
+        private const val KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N = "context_compression_protect_last_n"
     }
 
     var userAvatarPath: String?
@@ -770,6 +775,28 @@ class PreferencesStorage @Inject constructor(
     var observationHeavyMaxChars: Int
         get() = prefs.getInt(KEY_OBSERVATION_HEAVY_MAX, 2000)
         set(value) = prefs.edit().putInt(KEY_OBSERVATION_HEAVY_MAX, value).apply()
+
+    // ── 上下文压缩配置（user-level，可调） ──
+
+    /** 上下文压缩开关（默认 true） */
+    var contextCompressionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CONTEXT_COMPRESSION_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONTEXT_COMPRESSION_ENABLED, value).apply()
+
+    /** 压缩阈值比例（占可用上下文窗口的比例，默认 0.50） */
+    var contextCompressionThresholdRatio: Float
+        get() = prefs.getFloat(KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO, 0.50f)
+        set(value) = prefs.edit().putFloat(KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO, value).apply()
+
+    /** 压缩目标比例（占阈值的比例，默认 0.20） */
+    var contextCompressionTargetRatio: Float
+        get() = prefs.getFloat(KEY_CONTEXT_COMPRESSION_TARGET_RATIO, 0.20f)
+        set(value) = prefs.edit().putFloat(KEY_CONTEXT_COMPRESSION_TARGET_RATIO, value).apply()
+
+    /** 最小保留最近消息条数（默认 20） */
+    var contextCompressionProtectLastN: Int
+        get() = prefs.getInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, 20)
+        set(value) = prefs.edit().putInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)
