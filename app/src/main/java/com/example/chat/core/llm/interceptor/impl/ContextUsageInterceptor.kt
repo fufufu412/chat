@@ -3,14 +3,14 @@ package com.example.chat.core.llm.interceptor.impl
 import android.util.Log
 import com.example.chat.core.agent.context.ContextBudgetCalculator
 import com.example.chat.core.agent.config.AgentConfigLoader
-import com.example.chat.core.llm.ContextWindowGuard
-import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.llm.interceptor.LLMCallInterceptor
 import com.example.chat.core.llm.interceptor.LLMCallRequest
 import com.example.chat.core.llm.interceptor.LLMCallResponse
 import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.infra.storage.PreferencesStorage
+
+import javax.inject.Inject
 
 /**
  * 上下文使用率拦截器
@@ -26,7 +26,7 @@ import com.example.chat.infra.storage.PreferencesStorage
  * order=90：在 TokenTrackingInterceptor(100) 之前执行 postHandle（逆序时先于它执行），
  * 确保 UI 尽快收到更新。
  */
-class ContextUsageInterceptor(
+class ContextUsageInterceptor @Inject constructor(
     private val contextUsageBus: ContextUsageBus,
     private val preferencesStorage: PreferencesStorage,
     private val agentConfigLoader: AgentConfigLoader
