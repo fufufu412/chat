@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Agent 行为 section (主循环 / 工具 / 反思 / 上下文 / readFile 分块)
-  放在主设置页靠前位置，普通用户最关心的"会怎么样"参数都集中在这
+  默认折叠 — 用户点 header 展开；普通用户最关心的"会怎么样"参数都集中在这
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -12,23 +12,58 @@
     android:orientation="vertical"
     android:padding="12dp">
 
-    <TextView
-        android:layout_width="wrap_content"
+    <!-- 折叠 header（默认折叠） -->
+    <LinearLayout
+        android:id="@+id/btnAgentBehaviorToggle"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Agent 行为"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="🤖 Agent 行为"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/textAgentBehaviorArrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="▶"
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp" />
+    </LinearLayout>
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="ReAct 主循环 / 工具调度 / 反思层 / 上下文压缩 / readFile 分块"
+        android:text="主循环 / 工具调度 / 上下文压缩 / readFile 分块（运行时立即生效）"
         android:textColor="@color/text_secondary"
         android:textSize="11sp" />
 
-    <!-- 主循环 -->
+    <!-- 默认折叠的展开区 -->
+    <LinearLayout
+        android:id="@+id/layoutAgentBehavior"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:layout_marginTop="10dp"
+            android:background="@color/divider" />
+
+        <!-- 主循环 -->
     <LinearLayout
         android:id="@+id/btnMaxSteps"
         android:layout_width="match_parent"
@@ -116,7 +151,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Stalled 检测阈值"
+            android:text="Agent 卡住判定（步）"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
@@ -537,5 +572,6 @@
             android:text="200000 字符/块"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
+    </LinearLayout>
     </LinearLayout>
 </LinearLayout>

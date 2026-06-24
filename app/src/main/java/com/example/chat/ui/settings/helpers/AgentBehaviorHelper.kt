@@ -28,7 +28,21 @@ class AgentBehaviorHelper(
     private val agentConfigLoader: AgentConfigLoader
 ) {
 
+    private var behaviorExpanded = false
     private var advancedExpanded = false
+
+    @SuppressLint("SetTextI18n", "DefaultLocale")
+    fun setupToggles() {
+        behaviorBinding.btnAgentBehaviorToggle.setOnClickListener { toggleBehavior() }
+        advancedBinding.btnAgentAdvancedToggle.setOnClickListener { toggleAdvanced() }
+    }
+
+    private fun toggleBehavior() {
+        behaviorExpanded = !behaviorExpanded
+        behaviorBinding.layoutAgentBehavior.visibility =
+            if (behaviorExpanded) android.view.View.VISIBLE else android.view.View.GONE
+        behaviorBinding.textAgentBehaviorArrow.text = if (behaviorExpanded) "▼" else "▶"
+    }
 
     @SuppressLint("SetTextI18n", "DefaultLocale")
     fun loadSettings() {
@@ -64,8 +78,7 @@ class AgentBehaviorHelper(
 
     @SuppressLint("SetTextI18n")
     fun setupListeners() {
-        // 高级折叠 toggle
-        advancedBinding.btnAgentAdvancedToggle.setOnClickListener { toggleAdvanced() }
+        // 折叠 toggle 已在 setupToggles 中注册（行为 + 高级各一个）
 
         // 顶层 15 项：所有 setter 走 PreferencesStorage，运行时立即生效（user-level > JSON snapshot > Defaults）
         val reactCfg = agentConfigLoader.effectiveReactConfig(preferencesStorage)
@@ -83,7 +96,7 @@ class AgentBehaviorHelper(
             behaviorBinding.textFinishConfidence.text = String.format("%.2f", v)
             showToast("已保存：$v（立即生效）")
         } }
-        behaviorBinding.btnStalledStepLimit.setOnClickListener { showIntDialog("Stalled 检测阈值", reactCfg.stalledStepLimit, 1..10, "连续 N 步相同动作（且失败）视为卡住") { v ->
+        behaviorBinding.btnStalledStepLimit.setOnClickListener { showIntDialog("Agent 卡住判定（步）", reactCfg.stalledStepLimit, 1..10, "Agent 连续多少次尝试后仍无进展，就视为卡住并触发反思或询问用户。值越小越敏感（容易打断），越大越宽松（容易重复）") { v ->
             preferencesStorage.reactStalledStepLimit = v
             behaviorBinding.textStalledStepLimit.text = "$v 步"
             showToast("已保存：$v 步（立即生效）")

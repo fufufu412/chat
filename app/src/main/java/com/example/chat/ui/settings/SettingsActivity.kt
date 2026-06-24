@@ -132,6 +132,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
+        agentBehaviorHelper.setupToggles()
         agentBehaviorHelper.setupListeners()
         binding.apply {
             // ==================== 模型配置 ====================

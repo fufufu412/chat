@@ -28,17 +28,7 @@
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
-            <!-- ==================== Agent 行为 ==================== -->
-            <include
-                android:id="@+id/sectionAgentBehaviorInclude"
-                layout="@layout/section_agent_behavior" />
-
-            <!-- ==================== Agent 高级（默认折叠） ==================== -->
-            <include
-                android:id="@+id/sectionAgentAdvancedInclude"
-                layout="@layout/section_agent_advanced" />
-
-            <!-- ==================== 用户卡片 ==================== -->
+            <!-- ==================== 用户卡片（当前模型） ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -94,6 +84,16 @@
                     android:textColor="@color/button_text"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <!-- ==================== Agent 行为（默认折叠） ==================== -->
+            <include
+                android:id="@+id/sectionAgentBehaviorInclude"
+                layout="@layout/section_agent_behavior" />
+
+            <!-- ==================== Agent 高级 / 开发者选项（默认折叠） ==================== -->
+            <include
+                android:id="@+id/sectionAgentAdvancedInclude"
+                layout="@layout/section_agent_advanced" />
 
             <!-- ==================== 生成参数 ==================== -->
             <TextView

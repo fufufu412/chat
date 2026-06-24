@@ -38,7 +38,7 @@ class SettingsHelper(
     }
 
     /**
-     * 显示模型参数配置弹窗（精简：只剩温度 + 最大输出 token + 流式）
+     * 显示模型参数配置弹窗（精简：只剩温度，其他 maxTokens/stream 已下线）
      */
     @SuppressLint("DefaultLocale")
     fun showModelParamsDialog() {
@@ -57,18 +57,11 @@ class SettingsHelper(
 
             val composeTemperature = view.findViewById<androidx.compose.ui.platform.ComposeView>(R.id.temperatureSliderCompose)
             val textTempValue = view.findViewById<android.widget.TextView>(R.id.textTemperatureValue)
-            val editMaxTokens = view.findViewById<android.widget.EditText>(R.id.editOrchestratorMaxTokens)
-            val chipGroupMaxTokens = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupOrchestratorMaxTokens)
-            val switchStream = view.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchStream)
             val btnClose = view.findViewById<android.widget.ImageView>(R.id.btnClose)
             val btnCancel = view.findViewById<android.widget.TextView>(R.id.btnCancel)
             val btnSave = view.findViewById<android.widget.TextView>(R.id.btnSave)
 
-            val presets = listOf(2000, 4000, 8000, 16000)
-            val chipIds = listOf(R.id.chipOrchToken2000, R.id.chipOrchToken4000, R.id.chipOrchToken8000, R.id.chipOrchToken16000)
-
             val currentTemp = preferencesStorage.temperature
-            val currentMax = preferencesStorage.plannerMaxOutputTokens
 
             val initialPercent = (currentTemp / 2.0f * 100f).toInt().coerceIn(0, 100)
             val tempState = androidx.compose.runtime.mutableIntStateOf(initialPercent)
@@ -93,35 +86,11 @@ class SettingsHelper(
                 }
             }
 
-            editMaxTokens.setText(currentMax.toString())
-            presets.indexOf(currentMax).takeIf { it >= 0 }?.let { chipGroupMaxTokens.check(chipIds[it]) }
-
-            chipGroupMaxTokens.setOnCheckedStateChangeListener { _, checkedIds ->
-                if (checkedIds.isNotEmpty()) {
-                    val i = chipIds.indexOf(checkedIds[0])
-                    if (i >= 0) editMaxTokens.setText(presets[i].toString())
-                }
-            }
-            editMaxTokens.addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    val v = s?.toString()?.toIntOrNull()
-                    val i = presets.indexOf(v)
-                    if (i >= 0) chipGroupMaxTokens.check(chipIds[i]) else chipGroupMaxTokens.clearCheck()
-                }
-            })
-
-            switchStream.isChecked = preferencesStorage.streamEnabled
-
             btnClose.setOnClickListener { dismiss() }
             btnCancel.setOnClickListener { dismiss() }
 
             btnSave.setOnClickListener {
                 preferencesStorage.temperature = (tempState.intValue / 100.0f * 2.0f).coerceIn(0.0f, 2.0f)
-                val max = editMaxTokens.text.toString().toIntOrNull() ?: 8000
-                preferencesStorage.plannerMaxOutputTokens = max.coerceIn(1000, 32000)
-                preferencesStorage.streamEnabled = switchStream.isChecked
                 updateParamsSummary()
                 ToastTop.show(activity.findViewById(android.R.id.content), "参数配置已保存")
                 dismiss()
@@ -206,9 +175,7 @@ class SettingsHelper(
 
     private fun updateParamsSummary() {
         val temp = preferencesStorage.temperature
-        val max = preferencesStorage.plannerMaxOutputTokens
-        val stream = if (preferencesStorage.streamEnabled) "开" else "关"
-        binding.textParamsSummary.text = "温度 ${String.format("%.1f", temp)} / 输出$max / 流式$stream"
+        binding.textParamsSummary.text = "温度 ${String.format("%.1f", temp)}"
     }
 
     /**
