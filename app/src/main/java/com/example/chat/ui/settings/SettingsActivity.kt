@@ -98,6 +98,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun loadAllSettings() {
         modelConfigHelper.loadSettings()
         voiceConfigHelper.loadSettings()

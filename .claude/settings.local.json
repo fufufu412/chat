@@ -152,7 +152,11 @@
       "Bash(dir \"D:\\\\APP\\\\chat\\\\app\\\\src\\\\main\\\\assets\\\\\")",
       "Bash(xargs -I {} bash -c 'wc -c \"{}\"')",
       "Bash(./gradlew :app:compileDebugKotlin --console=plain)",
-      "Bash(./gradlew :app:tasks --console=plain --no-daemon)"
+      "Bash(./gradlew :app:tasks --console=plain --no-daemon)",
+      "Bash(cat /tmp/setting_ids.txt | sed 's/^btn/binding.btn/' > /tmp/id_refs.txt && grep -F -f /tmp/id_refs.txt app/src/main/java/com/example/chat/ui/settings/SettingsActivity.kt | head -50)",
+      "Skill(deep-research)",
+      "Skill(deep-research:*)",
+      "Bash(./gradlew :app:lintDebug)"
     ]
   },
   "enabledMcpjsonServers": [
