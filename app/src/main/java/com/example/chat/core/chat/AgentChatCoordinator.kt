@@ -261,12 +261,12 @@ class AgentChatCoordinator @Inject constructor(
         // 这里只保留透传给 ChatViewModel（用于灵动岛等"流式进度通知"）。
         val wrappedCallback = toolExecutionCallback?.let { original ->
             object : ResponseGenerator.ToolExecutionCallback {
-                override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
-                    original.onToolStart(toolName, arguments, serverId)
+                override fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String?) {
+                    original.onToolStart(toolCallId, toolName, arguments, serverId)
                 }
 
-                override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
-                    original.onToolResult(toolName, result, isError, serverId, invokeResult)
+                override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                    original.onToolResult(toolCallId, toolName, result, isError, serverId, invokeResult)
                 }
 
                 override fun onToolExtra(toolName: String, extra: Map<String, Any?>) {

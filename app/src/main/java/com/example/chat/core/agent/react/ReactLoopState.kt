@@ -1,6 +1,7 @@
 package com.example.chat.core.agent.react
 
 import com.example.chat.core.agent.context.ToolCallRecord
+import com.example.chat.core.agent.humanassist.FailureDetector
 import com.example.chat.core.protocol.APIMessage
 
 /**
@@ -25,9 +26,13 @@ internal class ReactLoopState(
     var iterationCount: Int = 0,
     /** 连续失败的工具调用数（用于 FailureDetector 渐进式干预） */
     var consecutiveFailureCount: Int = 0,
+    /** 失败检测触发的人工协助次数（受 AgentConfig.maxReplanCount 限制） */
+    var replanCount: Int = 0,
     /** 是否已经发出过预算警告（70% / 90% 阈值仅注入一次） */
     var warningInjectedAt70Percent: Boolean = false,
-    var warningInjectedAt90Percent: Boolean = false
+    var warningInjectedAt90Percent: Boolean = false,
+    /** 工具 observation 提取出的 UI 状态签名序列，供 FailureDetector 检测循环 */
+    val stateSignatures: MutableList<FailureDetector.StateSignature> = mutableListOf()
 ) {
     /**
      * FIFO 加载 skill：如果切换为新 skill，驱逐旧 skill 的工具。

@@ -369,13 +369,14 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun createToolCallback(): ResponseGenerator.ToolExecutionCallback {
         return object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
-                Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
+            override fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Tool started: $toolName, toolCallId=$toolCallId, serverId=$serverId")
 
                 val toolCallItem = TimelineItem.ToolCallLog(
-                    id = "tool_${System.currentTimeMillis()}_$toolName",
+                    id = toolCallId.ifBlank { "tool_${System.currentTimeMillis()}_$toolName" },
                     timestamp = System.currentTimeMillis(),
                     toolName = toolName,
+                    toolCallId = toolCallId,
                     arguments = parseArgumentsToMap(arguments),
                     status = ToolCallStatus.RUNNING
                 )
@@ -390,12 +391,12 @@ class FloatingAIPanelManager @Inject constructor(
                 updateTimelineUI()
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
-                Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
+            override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                Log.d(TAG, "Tool result: $toolName, toolCallId=$toolCallId, error=$isError, serverId=$serverId")
 
                 _uiState.update { state ->
                     val updatedItems = state.timelineItems.map { item ->
-                        if (item is TimelineItem.ToolCallLog && item.toolName == toolName && item.status == ToolCallStatus.RUNNING) {
+                        if (item is TimelineItem.ToolCallLog && item.toolCallId == toolCallId && item.status == ToolCallStatus.RUNNING) {
                             item.copy(
                                 status = if (isError) ToolCallStatus.ERROR else ToolCallStatus.SUCCESS,
                                 result = result,

@@ -2,9 +2,16 @@ package com.example.chat.core.agent.react
 
 import android.util.Log
 import com.example.chat.core.agent.context.ToolCallRecord
+import com.example.chat.core.agent.humanassist.AskUserReason
+import com.example.chat.core.agent.humanassist.FailureDetector
+import com.example.chat.core.agent.humanassist.HumanAssistManager
+import com.example.chat.core.agent.infra.ContextCompressor
+import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.config.AgentConfig
+import com.example.chat.core.agent.model.config.TerminateReason
+import com.example.chat.core.agent.model.config.TerminationDetector
 import com.example.chat.core.agent.prompt.EphemeralLayerInjector
 import com.example.chat.core.agent.prompt.SystemPromptAssembler
 import com.example.chat.core.agent.skill.SkillDefinition
@@ -17,6 +24,7 @@ import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
+import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
@@ -60,6 +68,7 @@ class ReactRunner @Inject constructor(
     private val toolInterceptorChain: ToolInterceptorChain,
     private val systemPromptAssembler: SystemPromptAssembler,
     private val ephemeralLayerInjector: EphemeralLayerInjector,
+    private val contextCompressor: ContextCompressor,
     private val gson: Gson
 ) {
     companion object {
@@ -96,6 +105,7 @@ class ReactRunner @Inject constructor(
         val agentStartedAt = System.currentTimeMillis()
         val state = ReactLoopState()
         val maxIterations = config.terminationPolicy.maxSteps
+        val terminationDetector = TerminationDetector(config.terminationPolicy)
 
         // 1. 获取全量工具名（用于 skill body 扫描）
         val allToolNames = toolRegistry.getAllToolDefinitions().map { it.function.name }.toSet()
@@ -133,6 +143,9 @@ class ReactRunner @Inject constructor(
         while (state.iterationCount < maxIterations) {
             currentCoroutineContext().ensureActive()
             state.iterationCount++
+
+            // 上下文窗口保护：超预算时触发压缩
+            maybeCompressMessages(state, config)
 
             val llmResult = llmCaller.callWithMessages(
                 messages = state.messages,
@@ -175,9 +188,10 @@ class ReactRunner @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 val toolName = toolCall.function.name
                 val toolArgsJson = toolCall.function.arguments
+                val toolCallId = toolCall.id
 
                 // === 灵动岛 / UI 进度通知：工具开始执行 ===
-                toolExecutionCallback?.onToolStart(toolName, toolArgsJson, serverId = null)
+                toolExecutionCallback?.onToolStart(toolCallId, toolName, toolArgsJson, serverId = null)
 
                 val dispatchStartMs = System.currentTimeMillis()
                 val dispatchResult = toolDispatcher.dispatch(toolCall, input.sessionId)
@@ -191,9 +205,30 @@ class ReactRunner @Inject constructor(
                             }
                             BuiltinToolNames.ASK_USER -> {
                                 val question = parseAskUserQuestion(dispatchResult.argumentsJson)
-                                finishedAnswer = question
-                                appendToolResponse(state, toolCall, "（已向用户提问，等待回复）")
-                                toolExecutionCallback?.onToolResult(BuiltinToolNames.ASK_USER, question, isError = false, serverId = null, invokeResult = null)
+                                if (question.isNotBlank()) {
+                                    val userReply = HumanAssistManager.askUser(
+                                        sessionId = input.sessionId,
+                                        reason = AskUserReason.AGENT_ASK,
+                                        question = question
+                                    )
+                                    if (userReply != null) {
+                                        appendToolResponse(state, toolCall, "用户回复：$userReply")
+                                        toolExecutionCallback?.onToolResult(
+                                            toolCallId,
+                                            BuiltinToolNames.ASK_USER,
+                                            userReply,
+                                            isError = false,
+                                            serverId = null,
+                                            invokeResult = null
+                                        )
+                                    } else {
+                                        appendToolResponse(state, toolCall, "（等待用户回复超时）")
+                                        finishedAnswer = "等待用户回复超时，任务已暂停。"
+                                    }
+                                } else {
+                                    appendToolResponse(state, toolCall, "（问题为空）")
+                                    finishedAnswer = "（问题为空）"
+                                }
                             }
                             BuiltinToolNames.DELEGATE_TASKS -> {
                                 val summary = executeDelegateTasks(
@@ -202,11 +237,20 @@ class ReactRunner @Inject constructor(
                                     config = config,
                                     messageId = messageId,
                                     parentSkillScope = skillScope,
+                                    parentSnapshot = snapshot,
                                     state = state
                                 )
-                                appendToolResponse(state, toolCall, summary)
-                                val hasError = summary.contains("失败")
-                                toolExecutionCallback?.onToolResult(BuiltinToolNames.DELEGATE_TASKS, summary, isError = hasError, serverId = null, invokeResult = null)
+                                val sanitizedSummary = sanitizeObservation(BuiltinToolNames.DELEGATE_TASKS, summary)
+                                appendToolResponse(state, toolCall, sanitizedSummary)
+                                val hasError = summary.contains("失败") || summary.contains("✗")
+                                toolExecutionCallback?.onToolResult(
+                                    toolCallId,
+                                    BuiltinToolNames.DELEGATE_TASKS,
+                                    summary,
+                                    isError = hasError,
+                                    serverId = null,
+                                    invokeResult = null
+                                )
                             }
                             BuiltinToolNames.LOAD_SKILL -> {
                                 // Hermes skill_view 风格：LLM 显式调用 load_skill 激活一个 skill
@@ -225,17 +269,32 @@ class ReactRunner @Inject constructor(
                                     tools = buildToolDefinitions(skills, state)
                                     val msg = if (isNew) "已加载技能「${skillDef.name}」" else "已激活技能「${skillDef.name}」"
                                     appendToolResponse(state, toolCall, msg)
-                                    toolExecutionCallback?.onToolResult(BuiltinToolNames.LOAD_SKILL, msg, isError = false, serverId = null, invokeResult = null)
+                                    toolExecutionCallback?.onToolResult(
+                                        toolCallId,
+                                        BuiltinToolNames.LOAD_SKILL,
+                                        msg,
+                                        isError = false,
+                                        serverId = null,
+                                        invokeResult = null
+                                    )
                                 } else {
                                     val err = "技能「$skillId」不存在或已被禁用"
                                     appendToolResponse(state, toolCall, err)
-                                    toolExecutionCallback?.onToolResult(BuiltinToolNames.LOAD_SKILL, err, isError = true, serverId = null, invokeResult = null)
+                                    toolExecutionCallback?.onToolResult(
+                                        toolCallId,
+                                        BuiltinToolNames.LOAD_SKILL,
+                                        err,
+                                        isError = true,
+                                        serverId = null,
+                                        invokeResult = null
+                                    )
                                 }
                             }
                         }
                     }
                     is ToolDispatcher.DispatchResult.ToolResult -> {
                         val result = dispatchResult.result
+                        val sanitizedObservation = sanitizeObservation(dispatchResult.toolName, result.text)
 
                         val record = ToolCallRecord(
                             sequence = state.toolCallHistory.size + 1,
@@ -244,17 +303,18 @@ class ReactRunner @Inject constructor(
                             toolArgs = parseArgsForRecord(toolCall.function.arguments),
                             skillId = null,
                             thought = llmResult.content,
-                            observation = result.text,
+                            observation = sanitizedObservation,
                             success = !result.isError,
                             durationMs = System.currentTimeMillis() - dispatchStartMs,
                             startedAt = dispatchStartMs,
                             partialOutputs = result.structured
                         )
                         state.toolCallHistory.add(record)
+                        state.stateSignatures.add(FailureDetector.extractSignature(sanitizedObservation))
                         if (!result.isError) state.consecutiveFailureCount = 0
                         else state.consecutiveFailureCount++
 
-                        appendToolResponse(state, toolCall, result.text)
+                        appendToolResponse(state, toolCall, sanitizedObservation)
 
                         // === 拦截器链：把 tool 结果转为 UI artifact（文件卡片 / MCP App / 图片）===
                         // 解耦自旧 AgentChatCoordinator 内嵌的 if-else 逻辑，新增 artifact 类型只需加一个拦截器
@@ -267,6 +327,7 @@ class ReactRunner @Inject constructor(
                         // === 灵动岛 / UI 进度通知：工具执行结果 ===
                         val serverId = result.serverId
                         toolExecutionCallback?.onToolResult(
+                            toolCallId = toolCallId,
                             toolName = dispatchResult.toolName,
                             result = result.text,
                             isError = result.isError,
@@ -277,6 +338,13 @@ class ReactRunner @Inject constructor(
                         if (!result.extra.isNullOrEmpty()) {
                             toolExecutionCallback?.onToolExtra(dispatchResult.toolName, result.extra)
                         }
+
+                        // === 失败检测：循环 / UI 卡死 ===
+                        val failureStopMessage = handleFailureDetection(state, input, config)
+                        if (failureStopMessage != null) {
+                            finishedAnswer = failureStopMessage
+                            break
+                        }
                     }
                 }
 
@@ -286,6 +354,27 @@ class ReactRunner @Inject constructor(
             // 本轮加载了 skill body 后，把对应 extra tools 注入到下一轮的 tools 参数
             if (state.activeSkillTools.isNotEmpty()) {
                 tools = buildToolDefinitions(skills, state)
+            }
+
+            // 终止检测
+            val actionSummary = toolCalls.joinToString(",") { it.function.name }
+            terminationDetector.recordAction(actionSummary)
+            val lastRecord = state.toolCallHistory.lastOrNull()
+            terminationDetector.recordOutcome(
+                TerminationDetector.StepOutcome(
+                    hasObservation = lastRecord != null,
+                    isSuccess = lastRecord?.success ?: false
+                )
+            )
+            val terminateReason = terminationDetector.shouldTerminate(state.iterationCount, llmConfidence = null)
+            if (terminateReason != null) {
+                Log.i(FLOW_TAG, "react.terminate reason=$terminateReason iter=${state.iterationCount}")
+                return@withContext buildFallbackOutput(
+                    state,
+                    agentStartedAt,
+                    buildTerminationMessage(terminateReason),
+                    input
+                )
             }
 
             if (finishedAnswer != null) {
@@ -319,6 +408,7 @@ class ReactRunner @Inject constructor(
         config: AgentConfig,
         messageId: String?,
         parentSkillScope: SkillScope,
+        parentSnapshot: ContextSnapshot?,
         state: ReactLoopState
     ): String {
         val tasks = parseDelegateTasks(argsJson)
@@ -333,7 +423,8 @@ class ReactRunner @Inject constructor(
                     input = input,
                     config = config,
                     messageId = messageId,
-                    parentSkillScope = parentSkillScope
+                    parentSkillScope = parentSkillScope,
+                    parentSnapshot = parentSnapshot
                 )
             }
         } catch (e: IllegalArgumentException) {
@@ -361,7 +452,8 @@ class ReactRunner @Inject constructor(
         input: AgentInput,
         config: AgentConfig,
         messageId: String?,
-        parentSkillScope: SkillScope
+        parentSkillScope: SkillScope,
+        parentSnapshot: ContextSnapshot?
     ): DelegateTasksScheduler.TaskOutcome {
         // 拼接 prompt：原始 prompt + 上游产出
         val effectivePrompt = if (upstreams.isEmpty()) {
@@ -379,11 +471,17 @@ class ReactRunner @Inject constructor(
             SkillScope.only(task.skillId)
         } else parentSkillScope
 
-        val output = run(subInput, config, messageId, subScope, snapshot = null)
+        val subSnapshot = buildFilteredSnapshot(parentSnapshot)
+        val output = run(subInput, config, messageId, subScope, snapshot = subSnapshot)
+
+        val hasFailedTool = output.toolCalls.any { !it.isSuccess }
+        val hasFailureInAnswer = ObservationUtils.hasFailureSignal(output.finalAnswer)
+        val success = !hasFailedTool && !hasFailureInAnswer && output.finalAnswer.isNotBlank()
+
         return DelegateTasksScheduler.TaskOutcome(
             id = task.id,
             summary = output.finalAnswer,
-            success = true,
+            success = success,
             tokensUsed = output.totalTokensUsed
         )
     }
@@ -431,6 +529,141 @@ class ReactRunner @Inject constructor(
         // 仅通过 load_skill 显式激活的 skill 才注入其 tools
         val skillTools = toolRegistry.getToolDefinitionsByNames(state.activeSkillTools)
         return (base + skillTools).distinctBy { it.function.name } + BuiltinToolDefinitions.all
+    }
+
+    /**
+     * 子任务继承父快照的稳定层，清除属于父轮次的 ephemeral 层，避免子任务被无关上下文干扰。
+     */
+    private fun buildFilteredSnapshot(parentSnapshot: ContextSnapshot?): ContextSnapshot? {
+        if (parentSnapshot == null) return null
+        return parentSnapshot.copy(
+            userEmotionState = null,
+            userEmotionHistory = null,
+            crisisDetected = false,
+            kgEnhancedContext = null,
+            conversationFocus = null,
+            imageFilePaths = emptyList(),
+            attachedFiles = emptyList(),
+            quotedImageBase64 = null
+        )
+    }
+
+    /**
+     * 按工具类型截断/净化 observation，防止原始 UI 树、文件内容等污染上下文。
+     */
+    private fun sanitizeObservation(toolName: String, text: String): String {
+        val stripped = ObservationUtils.stripInternalLabels(text)
+        val maxChars = when (toolName) {
+            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> 2000
+            else -> 6000
+        }
+        return if (stripped.length > maxChars) {
+            stripped.take(maxChars) + "\n...[内容过长，已截断]"
+        } else stripped
+    }
+
+    /**
+     * 估算当前 messages 的 token 数（仅用于上下文预算判断）。
+     */
+    private fun estimateMessagesTokens(messages: List<APIMessage>): Int {
+        return messages.sumOf { msg ->
+            ContextWindowGuard.estimateMessageTokens(msg.content) +
+                (msg.toolCalls?.sumOf { tc -> ContextWindowGuard.estimateTextTokens(tc.function.arguments) } ?: 0)
+        }
+    }
+
+    /**
+     * 上下文窗口保护：超预算时压缩历史工具记录，必要时删除最旧的工具对。
+     */
+    private fun maybeCompressMessages(state: ReactLoopState, config: AgentConfig) {
+        if (state.messages.size <= 2) return
+        val currentTokens = estimateMessagesTokens(state.messages)
+        if (currentTokens <= config.contextTokenBudget) return
+
+        Log.i(FLOW_TAG, "context.budget_exceeded tokens=$currentTokens budget=${config.contextTokenBudget}")
+        val compressed = contextCompressor.compressByToken(state.toolCallHistory, config.contextTokenBudget)
+
+        val observationById = mutableMapOf<String, String>()
+        compressed.condensedRecords.forEach { observationById[it.toolCallId] = it.observation }
+        compressed.recentRecords.forEach { observationById[it.toolCallId] = it.observation }
+
+        state.messages.replaceAll { msg ->
+            if (msg.role == "tool" && msg.toolCallId != null && msg.toolCallId in observationById) {
+                msg.copy(content = observationById[msg.toolCallId]!!)
+            } else msg
+        }
+
+        compressed.summaryLine?.let { summary ->
+            val systemIndex = state.messages.indexOfFirst { it.role == "system" }
+            val insertIndex = if (systemIndex >= 0) systemIndex + 1 else 0
+            state.messages.add(insertIndex, APIMessage(role = "system", content = "【历史摘要】$summary"))
+        }
+
+        // 若仍超预算，按“最旧工具对优先”删除，但保留最近 3 对
+        val minKeepPairs = 3
+        var remainingTokens = estimateMessagesTokens(state.messages)
+        while (remainingTokens > config.contextTokenBudget && state.messages.size > 4) {
+            val assistantIdx = state.messages.indexOfFirst { it.role == "assistant" && !it.toolCalls.isNullOrEmpty() }
+            if (assistantIdx < 0) break
+            val idsToRemove = state.messages[assistantIdx].toolCalls!!.map { it.id }.toMutableSet()
+            val removeIndices = mutableSetOf(assistantIdx)
+            var i = assistantIdx + 1
+            while (i < state.messages.size && idsToRemove.isNotEmpty()) {
+                val msg = state.messages[i]
+                if (msg.role == "tool" && msg.toolCallId in idsToRemove) {
+                    removeIndices.add(i)
+                    idsToRemove.remove(msg.toolCallId)
+                    i++
+                } else {
+                    break
+                }
+            }
+            if (removeIndices.size <= 1) break
+            removeIndices.sortedDescending().forEach { state.messages.removeAt(it) }
+
+            val keptPairs = state.messages.count { it.role == "assistant" && !it.toolCalls.isNullOrEmpty() }
+            if (keptPairs <= minKeepPairs) break
+            remainingTokens = estimateMessagesTokens(state.messages)
+        }
+
+        Log.i(FLOW_TAG, "context.compressed tokens=$remainingTokens budget=${config.contextTokenBudget}")
+    }
+
+    /**
+     * 失败检测：若发现工具循环或 UI 无变化，请人协助或 fallback。
+     *
+     * @return 非 null 时表示需要停止循环并返回该消息；null 表示继续执行。
+     */
+    private suspend fun handleFailureDetection(
+        state: ReactLoopState,
+        input: AgentInput,
+        config: AgentConfig
+    ): String? {
+        val detection = FailureDetector.detect(state.toolCallHistory, state.stateSignatures)
+        if (!detection.detected) return null
+
+        if (state.replanCount >= config.maxReplanCount) {
+            return "${detection.message}（已达最大协助次数）"
+        }
+
+        val reply = HumanAssistManager.askUser(
+            sessionId = input.sessionId,
+            reason = detection.reason ?: AskUserReason.LOOP_DETECTED,
+            question = detection.message
+        )
+        return if (reply != null) {
+            state.messages.add(APIMessage(role = "user", content = "【系统提示】检测到循环，用户指导：$reply"))
+            state.replanCount++
+            null
+        } else {
+            detection.message
+        }
+    }
+
+    private fun buildTerminationMessage(reason: TerminateReason): String = when (reason) {
+        is TerminateReason.ConfidenceReached -> "任务置信度已达标（${(reason.confidence * 100).toInt()}%），提前完成。"
+        is TerminateReason.Stalled -> "检测到重复动作「${reason.repeatedAction}」，停止执行。"
+        TerminateReason.MaxStepsReached -> "任务执行步数超出限制，请缩小范围或分步进行。"
     }
 
     private fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {

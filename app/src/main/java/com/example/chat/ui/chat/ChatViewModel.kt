@@ -552,10 +552,10 @@ class ChatViewModel @Inject constructor(
         }
 
         val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
-                Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
+            override fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Tool started: $toolName, toolCallId=$toolCallId, serverId=$serverId")
                 val toolCallInfo = ToolCallInfo(
-                    id = java.util.UUID.randomUUID().toString(),
+                    id = toolCallId.ifBlank { java.util.UUID.randomUUID().toString() },
                     name = toolName,
                     arguments = arguments,
                     isLoading = true
@@ -581,11 +581,11 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
-                Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
+            override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                Log.d(TAG, "Tool result: $toolName, toolCallId=$toolCallId, error=$isError, serverId=$serverId")
                 _uiState.update { state ->
                     val updatedCalls = state.currentToolCalls.map { call ->
-                        if (call.name == toolName && call.isLoading) {
+                        if (call.id == toolCallId || (toolCallId.isBlank() && call.name == toolName && call.isLoading)) {
                             call.copy(
                                 isLoading = false,
                                 result = result,
@@ -1164,10 +1164,10 @@ class ChatViewModel @Inject constructor(
         }
 
         val toolCallback = object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
-                Log.d(TAG, "Emoji message - Tool started: $toolName")
+            override fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Emoji message - Tool started: $toolName, toolCallId=$toolCallId")
                 val toolCallInfo = ToolCallInfo(
-                    id = java.util.UUID.randomUUID().toString(),
+                    id = toolCallId.ifBlank { java.util.UUID.randomUUID().toString() },
                     name = toolName,
                     arguments = arguments,
                     isLoading = true
@@ -1189,10 +1189,10 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+            override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
                 _uiState.update { state ->
                     val updatedCalls = state.currentToolCalls.map { call ->
-                        if (call.name == toolName && call.isLoading) {
+                        if (call.id == toolCallId || (toolCallId.isBlank() && call.name == toolName && call.isLoading)) {
                             call.copy(isLoading = false, result = result, error = if (isError) result else null, resultTimestamp = System.currentTimeMillis())
                         } else call
                     }

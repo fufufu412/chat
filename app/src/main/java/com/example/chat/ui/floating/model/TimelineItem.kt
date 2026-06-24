@@ -39,6 +39,7 @@ sealed class TimelineItem {
         override val id: String,
         override val timestamp: Long,
         val toolName: String,
+        val toolCallId: String? = null,
         val arguments: Map<String, String> = emptyMap(),
         val status: ToolCallStatus = ToolCallStatus.RUNNING,
         val result: String? = null,

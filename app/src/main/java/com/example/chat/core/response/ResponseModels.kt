@@ -185,8 +185,8 @@ data class ProcessingMetadata(
 interface ResponseGenerator {
 
     interface ToolExecutionCallback {
-        fun onToolStart(toolName: String, arguments: String, serverId: String? = null)
-        fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
+        fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String? = null)
+        fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String? = null, invokeResult: com.example.chat.core.protocol.InvokeResult? = null)
 
         /**
          * 工具结构化元数据（系统内部使用，LLM 不可见）
