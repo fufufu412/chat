@@ -203,15 +203,6 @@ class ReactRunner @Inject constructor(
             // 上下文窗口保护：超预算时触发压缩
             maybeCompressMessages(state, config)
 
-            // 上报使用率（即使未触发压缩也上报当前 token 估算）
-            if (state.iterationCount == 1 || state.iterationCount % 1 == 0) {
-                emitContextUsage(
-                    currentTokens = estimateMessagesTokens(state.messages),
-                    contextWindow = currentContextWindow(),
-                    didCompress = false
-                )
-            }
-
             val llmResult = llmCaller.callWithMessages(
                 messages = state.messages,
                 tools = tools,
@@ -778,8 +769,9 @@ class ReactRunner @Inject constructor(
     }
 
     /**
-     * 上报当前上下文使用率到 [ContextUsageBus]。
-     * 由 [maybeCompressMessages] 和主循环调用。
+     * 上报压缩后的上下文使用率到 [ContextUsageBus]。
+     * 仅在 maybeCompressMessages 触发压缩后调用，标记 didCompress=true。
+     * 常规 LLM 调用的上下文使用率由 [ContextUsageInterceptor] 自动上报。
      */
     private fun emitContextUsage(currentTokens: Int, contextWindow: Int, didCompress: Boolean) {
         val thresholdRatio = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage)

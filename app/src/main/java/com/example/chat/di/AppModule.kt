@@ -48,10 +48,11 @@ import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.error.RetryPolicy
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
-import com.example.chat.core.llm.interceptor.impl.ErrorCapturingInterceptor
-import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
-import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
 import com.example.chat.core.llm.interceptor.impl.AgentTraceInterceptor
+import com.example.chat.core.llm.interceptor.impl.ContextUsageInterceptor
+import com.example.chat.core.llm.interceptor.impl.ErrorCapturingInterceptor
+import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
+import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
 import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.infra.logging.TraceLogConsumer
 import com.example.chat.infra.storage.CalendarEventDao
@@ -257,6 +258,7 @@ object AppModule {
     @Singleton
     fun provideLLMCallInterceptorChain(
         traceInterceptor: AgentTraceInterceptor,
+        contextUsageInterceptor: ContextUsageInterceptor,
         tokenTrackingInterceptor: TokenTrackingInterceptor,
         loggingInterceptor: LLMCallLoggingInterceptor,
         errorCapturingInterceptor: ErrorCapturingInterceptor,
@@ -265,8 +267,9 @@ object AppModule {
         val chain = LLMCallInterceptorChain()
         chain.addInterceptor(traceInterceptor)                    // order=10
         chain.addInterceptor(loggingInterceptor)                  // order=50
-        chain.addInterceptor(tokenTrackingInterceptor)           // order=100
-        chain.addInterceptor(errorCapturingInterceptor)          // order=200
+        chain.addInterceptor(contextUsageInterceptor)             // order=90
+        chain.addInterceptor(tokenTrackingInterceptor)            // order=100
+        chain.addInterceptor(errorCapturingInterceptor)           // order=200
         return chain
     }
 
