@@ -22,7 +22,7 @@ import com.example.chat.R
 /**
  * 单个任务卡片视图
  *
- * 风格与 LiveIslandView 一致：
+ * 风格与 TaskStackContainer 一致：
  * - 磨砂玻璃背景
  * - 圆角胶囊形状
  * - 触摸穿透（父容器处理）
@@ -247,7 +247,7 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startSuccessAnimation() {
-        // 启用硬件加速层，与 LiveIslandView 保持一致
+        // 启用硬件加速层
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val iconBounceX = ObjectAnimator.ofFloat(cardIcon, "scaleX", 0f, 1.3f, 1f).apply {
@@ -271,7 +271,7 @@ class TaskCardView @JvmOverloads constructor(
     }
 
     private fun startErrorAnimation() {
-        // 启用硬件加速层，与 LiveIslandView 保持一致
+        // 启用硬件加速层
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         val shake = ValueAnimator.ofFloat(0f, 8f, -8f, 6f, -6f, 4f, -4f, 2f, -2f, 0f).apply {
@@ -297,7 +297,7 @@ class TaskCardView @JvmOverloads constructor(
         currentAnimator?.cancel()
         currentAnimator = null
         translationX = 0f
-        // 安全释放硬件层（与 LiveIslandView 保持一致）
+        // 安全释放硬件层
         setLayerType(View.LAYER_TYPE_NONE, null)
     }
 

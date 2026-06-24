@@ -61,7 +61,6 @@ import com.example.chat.ui.chat.manager.FilePreviewManager
 import com.example.chat.ui.chat.emoji.EmojiSticker
 import com.example.chat.ui.chat.skill.SkillManagerActivity
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
-import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import com.example.chat.ui.chat.widget.TaskStateManager
 import com.example.chat.ui.settings.SettingsActivity
@@ -320,11 +319,6 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 启动骨架框加载动画
         startSkeletonAnimation()
-
-        // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
-        ToolDisplayInfo.skillLoader = agentSkillLoader
-        // 注入 MCPManager 到 ToolDisplayInfo，使 MCP 工具名能关联服务器名
-        ToolDisplayInfo.mcpManager = viewModel.mcpManager
 
         // 初始化悬浮窗管理器
         MCPAppFloatingManager.getInstance().attachToRoot(this)

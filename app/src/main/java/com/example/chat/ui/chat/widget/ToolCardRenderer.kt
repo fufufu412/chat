@@ -10,7 +10,7 @@ import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
  * - 新增工具类型无需修改已有卡片渲染代码，符合开闭原则
  * - 默认从 KSP 生成的注册表自动获取参数展示规则
  * - 特殊工具（如 spawn_agent / spawn_parallel / planning）可注册自定义渲染器覆盖默认行为
- * - 统一产出 [CardContent]，供 TaskCardView / TypingMessageViewHolder / LiveIslandView 消费
+ * - 统一产出 [CardContent]，供 TaskCardView / TypingMessageViewHolder 消费
  *
  * 使用方式：
  * ```

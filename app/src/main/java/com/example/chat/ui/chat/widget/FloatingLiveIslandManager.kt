@@ -18,14 +18,9 @@ import javax.inject.Singleton
 /**
  * 灵动岛悬浮窗管理器
  *
- * 将 LiveIslandView 以 TYPE_APPLICATION_OVERLAY 悬浮窗方式显示，
+ * 以 TYPE_APPLICATION_OVERLAY 悬浮窗方式显示多任务堆叠卡片，
  * 保证在设备控制等操作时始终可见。
  * 提供 setVisible 控制截屏时临时隐藏。
- *
- * 状态队列策略（替代原直接覆盖）：
- * - 每个状态保证最小展示时间，避免 DAG 并行工具快速完成时 UI 被吞掉
- * - Hidden 状态立即执行并清空队列
- * - 相邻同类型 Loading 状态合并，队列满时压缩中间 Success 状态
  */
 @Singleton
 class FloatingLiveIslandManager @Inject constructor(
@@ -34,10 +29,6 @@ class FloatingLiveIslandManager @Inject constructor(
 ) {
     companion object {
         private const val TAG = "FloatingLiveIsland"
-        /** 每个状态最小展示时间 */
-        private const val MIN_DISPLAY_TIME_MS = 1200L
-        /** 状态队列最大长度 */
-        private const val MAX_QUEUE_SIZE = 6
     }
 
     init {
@@ -55,10 +46,7 @@ class FloatingLiveIslandManager @Inject constructor(
     }
 
     private var windowManager: WindowManager? = null
-    private var liveIslandView: LiveIslandView? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var currentState: LiveIslandView.State = LiveIslandView.State.Hidden
 
     // === 内嵌模式 ===
     private var isEmbeddedMode = false
@@ -66,120 +54,10 @@ class FloatingLiveIslandManager @Inject constructor(
     /** 模态层计数：>0 时强制内嵌模式，避免弹窗/对话框遮挡时悬浮窗闪现 */
     private var modalCount = 0
 
-    // === 状态队列 ===
-    private val stateQueue = mutableListOf<QueuedState>()
-    private var isProcessingQueue = false
-
-    // === 新架构：多任务堆叠显示 ===
+    // === 多任务堆叠显示 ===
     private val taskStateManager = TaskStateManager()
     private var taskStackContainer: TaskStackContainer? = null
     private var taskLayoutParams: WindowManager.LayoutParams? = null
-
-    /** 队列中的状态项 */
-    private data class QueuedState(
-        val state: LiveIslandView.State,
-        val enqueueTime: Long
-    )
-
-    /**
-     * 设置灵动岛状态（队列模式）
-     * - Hidden 状态立即执行并清空队列
-     * - 其他状态入队，保证最小展示时间
-     */
-    fun setState(state: LiveIslandView.State) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { setState(state) }
-            return
-        }
-
-        // Hidden 状态立即执行，清空队列
-        if (state is LiveIslandView.State.Hidden) {
-            stateQueue.clear()
-            isProcessingQueue = false
-            mainHandler.removeCallbacks(processQueueRunnable)
-            applyState(state)
-            Log.d(TAG, "Hidden 状态立即执行，队列已清空")
-            return
-        }
-
-        // 入队前尝试压缩或合并
-        synchronized(stateQueue) {
-            // 队列满时压缩：移除中间的 Success 状态
-            if (stateQueue.size >= MAX_QUEUE_SIZE) {
-                val toRemove = stateQueue.mapIndexedNotNull { index, queued ->
-                    if (index > 0 && index < stateQueue.lastIndex &&
-                        queued.state is LiveIslandView.State.Success) index else null
-                }
-                toRemove.reversed().forEach { stateQueue.removeAt(it) }
-                Log.d(TAG, "队列压缩: 移除 ${toRemove.size} 个中间 Success 状态")
-            }
-
-            // 尝试与队尾合并（同类型 Loading）
-            val last = stateQueue.lastOrNull()
-            if (last?.state is LiveIslandView.State.Loading &&
-                state is LiveIslandView.State.Loading &&
-                last.state.title == state.title) {
-                stateQueue[stateQueue.lastIndex] = QueuedState(state, System.currentTimeMillis())
-                Log.d(TAG, "合并 Loading 状态: ${state.title}")
-            } else {
-                stateQueue.add(QueuedState(state, System.currentTimeMillis()))
-                Log.d(TAG, "状态入队: ${state.javaClass.simpleName}, 队列长度=${stateQueue.size}")
-            }
-        }
-
-        // 启动队列处理
-        if (!isProcessingQueue) {
-            processQueue()
-        }
-    }
-
-    /** 队列处理 Runnable */
-    private val processQueueRunnable = object : Runnable {
-        override fun run() {
-            val next: QueuedState?
-            synchronized(stateQueue) {
-                next = stateQueue.firstOrNull()
-            }
-
-            if (next == null) {
-                isProcessingQueue = false
-                Log.d(TAG, "队列处理完成")
-                return
-            }
-
-            // 应用状态
-            applyState(next.state)
-
-            // 从队列移除
-            synchronized(stateQueue) {
-                if (stateQueue.isNotEmpty()) stateQueue.removeAt(0)
-            }
-
-            // 等待最小展示时间后处理下一个
-            mainHandler.postDelayed(this, MIN_DISPLAY_TIME_MS)
-        }
-    }
-
-    /**
-     * 启动队列处理
-     */
-    private fun processQueue() {
-        if (isProcessingQueue) return
-        isProcessingQueue = true
-        Log.d(TAG, "开始处理状态队列")
-        mainHandler.post(processQueueRunnable)
-    }
-
-    /**
-     * 应用状态到视图
-     */
-    private fun applyState(state: LiveIslandView.State) {
-        currentState = state
-        if (state !is LiveIslandView.State.Hidden && liveIslandView == null) {
-            createWindow()
-        }
-        liveIslandView?.setState(state)
-    }
 
     /**
      * 设置内嵌模式
@@ -236,17 +114,14 @@ class FloatingLiveIslandManager @Inject constructor(
         val effective = isEffectiveEmbedded()
         if (effective) {
             // 强制内嵌：隐藏悬浮窗
-            liveIslandView?.visibility = View.INVISIBLE
             taskStackContainer?.visibility = View.INVISIBLE
             notifyListeners()
         } else {
             // 后台悬浮窗模式
             val tasks = taskStateManager.getDisplayTasks()
             if (tasks.isEmpty()) {
-                liveIslandView?.visibility = View.INVISIBLE
                 taskStackContainer?.visibility = View.INVISIBLE
             } else {
-                liveIslandView?.visibility = View.VISIBLE
                 taskStackContainer?.visibility = View.VISIBLE
             }
             updateTaskContainer()
@@ -279,12 +154,10 @@ class FloatingLiveIslandManager @Inject constructor(
         return taskStateManager.getDisplayTasks()
     }
 
-    // === 新架构：多任务堆叠显示 ===
+    // === 多任务堆叠显示 ===
 
     /**
-     * 设置任务状态（新架构：多任务堆叠显示）
-     *
-     * 这是唯一的灵动岛显示入口，取代旧的 setState 单卡片驱动。
+     * 设置任务状态（多任务堆叠显示）
      *
      * @param toolName 工具名称
      * @param arguments JSON 参数（start 为入参，result 为结果）
@@ -560,40 +433,6 @@ class FloatingLiveIslandManager @Inject constructor(
         taskLayoutParams = null
     }
 
-    private fun createWindow() {
-        if (liveIslandView != null) return
-
-        windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
-        liveIslandView = LiveIslandView(appContext)
-
-        val density = appContext.resources.displayMetrics.density
-        val marginTop = (56 * density).toInt()  // 距顶部 56dp
-
-        layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = marginTop
-        }
-
-        try {
-            windowManager?.addView(liveIslandView, layoutParams)
-            Log.i(TAG, "悬浮窗已创建")
-        } catch (e: Exception) {
-            Log.e(TAG, "创建悬浮窗失败", e)
-            liveIslandView = null
-        }
-    }
-
     /**
      * 销毁悬浮窗，释放资源
      */
@@ -604,20 +443,8 @@ class FloatingLiveIslandManager @Inject constructor(
         }
 
         mainHandler.removeCallbacksAndMessages(null)
-        stateQueue.clear()
-        isProcessingQueue = false
-        liveIslandView?.let { view ->
-            try {
-                windowManager?.removeViewImmediate(view)
-                Log.i(TAG, "悬浮窗已销毁")
-            } catch (e: Exception) {
-                Log.e(TAG, "销毁悬浮窗失败", e)
-            }
-        }
-        liveIslandView = null
-        currentState = LiveIslandView.State.Hidden
 
-        // 同时清空多任务堆叠容器
+        // 清空多任务堆叠容器
         taskStateManager.clear()
         removeTaskContainer()
     }
@@ -632,11 +459,9 @@ class FloatingLiveIslandManager @Inject constructor(
             return
         }
         val v = if (visible) View.VISIBLE else View.INVISIBLE
-        liveIslandView?.visibility = v
         taskStackContainer?.visibility = v
     }
 
     fun isShowing(): Boolean =
-        (liveIslandView != null && liveIslandView?.visibility == View.VISIBLE) ||
-            (taskStackContainer != null && taskStackContainer?.visibility == View.VISIBLE)
+        taskStackContainer != null && taskStackContainer?.visibility == View.VISIBLE
 }
