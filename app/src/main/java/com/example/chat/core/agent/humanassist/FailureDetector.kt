@@ -83,12 +83,15 @@ object FailureDetector {
                     message = "工具「$toolName」连续执行 $REPEATED_TOOL_THRESHOLD 次都失败了。请检查当前屏幕状态并告诉我应该怎么操作？"
                 )
             }
+            // 同参数重复：只有"同参数 + 所有调用都没拿到有效进展"才算病态
+            // 否则幂等查询（如 getLocation 多次确认）和空参数工具会被误判
             val allSameArgs = recent.map { it.toolArgs.toString() }.distinct().size == 1
-            if (allSameArgs) {
-                Log.w(TAG, "Repeated action: $toolName same args $REPEATED_TOOL_THRESHOLD times")
+            val noneSucceeded = recent.none { it.success }
+            if (allSameArgs && noneSucceeded) {
+                Log.w(TAG, "Repeated action: $toolName same args $REPEATED_TOOL_THRESHOLD times without progress")
                 return DetectionResult(
                     detected = true, reason = AskUserReason.LOOP_DETECTED,
-                    message = "我在重复执行同一个操作（$toolName），似乎没有效果。请告诉我应该怎么做？"
+                    message = "我在重复执行同一个操作($toolName)，似乎没有效果。请告诉我应该怎么做？"
                 )
             }
         }

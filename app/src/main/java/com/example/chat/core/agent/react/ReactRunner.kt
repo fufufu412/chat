@@ -363,9 +363,17 @@ class ReactRunner @Inject constructor(
                 tools = buildToolDefinitions(skills, state)
             }
 
-            // 终止检测
-            val actionSummary = toolCalls.joinToString(",") { it.function.name }
-            terminationDetector.recordAction(actionSummary)
+            // 终止检测：actionSummary 带上参数指纹，让"同名不同参"的合理调用不被算重复
+            // success 取本轮所有工具的整体状态；只要有一次失败就视为本步失败，
+            // stalled 检测只对连续失败的相同动作触发
+            val actionSummary = toolCalls.joinToString(",") { tc ->
+                val args = parseArgsForRecord(tc.function.arguments)
+                "${tc.function.name}:${com.example.chat.core.agent.tool.ToolArgsFingerprint.compute(args)}"
+            }
+            val stepSuccess = state.toolCallHistory
+                .takeLast(toolCalls.size)
+                .all { it.success }
+            terminationDetector.recordAction(actionSummary, success = stepSuccess)
             val lastRecord = state.toolCallHistory.lastOrNull()
             terminationDetector.recordOutcome(
                 TerminationDetector.StepOutcome(
