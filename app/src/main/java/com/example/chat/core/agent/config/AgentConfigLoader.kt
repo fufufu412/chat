@@ -40,6 +40,7 @@ class AgentConfigLoader @Inject constructor(
     val tool: ToolConfig get() = snapshot.tool
     val reflector: ReflectorConfig get() = snapshot.reflector
     val contextBudget: ContextBudgetConfig get() = snapshot.contextBudget
+    val fileRead: FileReadConfigDto get() = snapshot.fileRead
 
     private fun load(): Snapshot {
         return try {
@@ -53,13 +54,33 @@ class AgentConfigLoader @Inject constructor(
         }
     }
 
+    // ─────── 用户偏好覆盖（user-level > config-level） ───────
+    // 这些方法每次调用实时读 SecureStorage，让设置页改动立即生效
+    // 而不需要重新打包 agent_config.json
+
+    fun effectiveObservationDefaultMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.observationDefaultMaxChars.takeIf { it > 0 } ?: snapshot.contextBudget.observation.defaultMaxChars
+
+    fun effectiveObservationHeavyMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.observationHeavyMaxChars.takeIf { it > 0 } ?: snapshot.contextBudget.observation.heavyMaxChars
+
+    fun effectiveFileReadContentMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.fileReadContentMaxChars.takeIf { it > 0 } ?: snapshot.fileRead.contentTruncateChars
+
+    fun effectiveFileReadChunkMaxLines(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.fileReadChunkMaxLines.takeIf { it > 0 } ?: snapshot.fileRead.maxLinesPerChunk
+
+    fun effectiveFileReadChunkMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.fileReadChunkMaxChars.takeIf { it > 0 } ?: snapshot.fileRead.maxChunkChars
+
     // ─── DTO ───
 
     data class Snapshot(
         val react: ReactConfig = Defaults.react,
         val tool: ToolConfig = Defaults.tool,
         val reflector: ReflectorConfig = Defaults.reflector,
-        val contextBudget: ContextBudgetConfig = Defaults.contextBudget
+        val contextBudget: ContextBudgetConfig = Defaults.contextBudget,
+        val fileRead: FileReadConfigDto = Defaults.fileRead
     )
 
     data class ReactConfig(
@@ -94,6 +115,19 @@ class AgentConfigLoader @Inject constructor(
     )
 
     /**
+     * readFile 工具配置。
+     *
+     * - [contentTruncateChars]：全文解析后硬截断阈值（防止超大文件一次吃光上下文）
+     * - [maxLinesPerChunk]：分块读取时单块行数上限
+     * - [maxChunkChars]：分块读取时单块字符上限
+     */
+    data class FileReadConfigDto(
+        val contentTruncateChars: Int = 500_000,
+        val maxLinesPerChunk: Int = 500,
+        val maxChunkChars: Int = 200_000
+    )
+
+    /**
      * 默认值兜底（与 assets/config/agent_config.json 同步）。
      * 修改默认值时**两边都要改**。
      */
@@ -102,6 +136,7 @@ class AgentConfigLoader @Inject constructor(
         val tool = ToolConfig()
         val reflector = ReflectorConfig()
         val contextBudget = ContextBudgetConfig()
-        val snapshot = Snapshot(react, tool, reflector, contextBudget)
+        val fileRead = FileReadConfigDto()
+        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead)
     }
 }

@@ -20,5 +20,10 @@
       "heavyMaxChars": 2000,
       "headRatio": 0.66
     }
+  },
+  "fileRead": {
+    "contentTruncateChars": 500000,
+    "maxLinesPerChunk": 500,
+    "maxChunkChars": 200000
   }
 }

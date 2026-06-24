@@ -678,6 +678,13 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
         private const val KEY_PLANNER_TIMEOUT_MS = "planner_timeout_ms"
+        // readFile 截断配置（user-level，可调）
+        private const val KEY_FILE_READ_CONTENT_MAX = "file_read_content_max_chars"
+        private const val KEY_FILE_READ_CHUNK_LINES = "file_read_chunk_max_lines"
+        private const val KEY_FILE_READ_CHUNK_CHARS = "file_read_chunk_max_chars"
+        // observation 截断配置（user-level，可调）
+        private const val KEY_OBSERVATION_DEFAULT_MAX = "observation_default_max_chars"
+        private const val KEY_OBSERVATION_HEAVY_MAX = "observation_heavy_max_chars"
     }
 
     var userAvatarPath: String?
@@ -736,6 +743,33 @@ class PreferencesStorage @Inject constructor(
     var plannerTimeoutMs: Long
         get() = prefs.getLong(KEY_PLANNER_TIMEOUT_MS, 600_000L)
         set(value) = prefs.edit().putLong(KEY_PLANNER_TIMEOUT_MS, value).apply()
+
+    // ── readFile 截断配置（覆盖 agent_config.json 默认值） ──
+
+    /** readFile 全文解析字符上限（默认 500_000） */
+    var fileReadContentMaxChars: Int
+        get() = prefs.getInt(KEY_FILE_READ_CONTENT_MAX, 500_000)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CONTENT_MAX, value).apply()
+
+    /** readFile 分块读取每块最大行数（默认 500） */
+    var fileReadChunkMaxLines: Int
+        get() = prefs.getInt(KEY_FILE_READ_CHUNK_LINES, 500)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CHUNK_LINES, value).apply()
+
+    /** readFile 分块读取单块字符上限（默认 200_000） */
+    var fileReadChunkMaxChars: Int
+        get() = prefs.getInt(KEY_FILE_READ_CHUNK_CHARS, 200_000)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CHUNK_CHARS, value).apply()
+
+    /** 工具 observation 默认字符上限（默认 6000） */
+    var observationDefaultMaxChars: Int
+        get() = prefs.getInt(KEY_OBSERVATION_DEFAULT_MAX, 6000)
+        set(value) = prefs.edit().putInt(KEY_OBSERVATION_DEFAULT_MAX, value).apply()
+
+    /** 重工具（getUITree/readFile/...）observation 字符上限（默认 2000） */
+    var observationHeavyMaxChars: Int
+        get() = prefs.getInt(KEY_OBSERVATION_HEAVY_MAX, 2000)
+        set(value) = prefs.edit().putInt(KEY_OBSERVATION_HEAVY_MAX, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

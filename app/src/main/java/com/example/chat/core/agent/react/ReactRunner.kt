@@ -70,7 +70,8 @@ class ReactRunner @Inject constructor(
     private val ephemeralLayerInjector: EphemeralLayerInjector,
     private val contextCompressor: ContextCompressor,
     private val gson: Gson,
-    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -577,9 +578,12 @@ class ReactRunner @Inject constructor(
     private fun sanitizeObservation(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
         val obsCfg = agentConfigLoader.contextBudget.observation
+        // user-level 偏好 > agent_config.json 默认值
+        val heavyMax = agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage)
+        val defaultMax = agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage)
         val maxChars = when (toolName) {
-            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> obsCfg.heavyMaxChars
-            else -> obsCfg.defaultMaxChars
+            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> heavyMax
+            else -> defaultMax
         }
         return if (stripped.length > maxChars) {
             // 截断后保留头部 + 尾部更有价值（错误信息、最终状态通常在末尾）

@@ -83,6 +83,7 @@ class FileTool(private val context: Context) {
     @InstallIn(SingletonComponent::class)
     interface FileToolEntryPoint {
         fun roleManager(): RoleManager
+        fun fileReadConfig(): com.example.chat.infra.file.FileReadConfig
     }
 
     private val roleManager: RoleManager by lazy {
@@ -90,6 +91,13 @@ class FileTool(private val context: Context) {
             context.applicationContext,
             FileToolEntryPoint::class.java
         ).roleManager()
+    }
+
+    private val fileReadConfig: com.example.chat.infra.file.FileReadConfig by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            FileToolEntryPoint::class.java
+        ).fileReadConfig()
     }
 
     @ToolMethod(
@@ -217,10 +225,19 @@ class FileTool(private val context: Context) {
     @ToolMethod(
         name = "readFile",
         title = "读取文件",
-        description = "读取并解析本地文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。传入本地文件路径，返回解析后的文本内容。仅支持本地文件路径，不支持 http/https/ftp 等网络路径。"
+        description = """读取并解析本地文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。
+
+大文件读取建议：使用 startLine / endLine / maxLines 参数分块读取，避免单次返回吃光上下文窗口。
+例如 10000 行的日志文件：readFile(path, startLine=1, maxLines=500) 先读头 500 行，
+观察内容后再 readFile(path, startLine=501, maxLines=500) 读下一段。
+
+仅支持本地文件路径，不支持 http/https/ftp 等网络路径。"""
     )
     suspend fun readFile(
-        @ToolParam("filePath", description = "文件的完整路径") filePath: String
+        @ToolParam("filePath", description = "文件的完整路径") filePath: String,
+        @ToolParam("startLine", description = "起始行号（1-based，含），默认 1", defaultValue = "1") startLine: Int = 1,
+        @ToolParam("endLine", description = "结束行号（1-based，含），默认到文件末尾", defaultValue = "-1") endLine: Int = -1,
+        @ToolParam("maxLines", description = "本块最多返回多少行（防止 LLM 误传巨大范围），默认 500", defaultValue = "500") maxLines: Int = 500
     ): String = withContext(Dispatchers.IO) {
         // 校验：仅支持本地文件路径，不支持 URL/网络路径
         if (filePath.startsWith("http://", ignoreCase = true) ||
@@ -255,7 +272,32 @@ class FileTool(private val context: Context) {
 
         try {
             val uri = Uri.fromFile(file)
-            val result = FileParser.parse(context, uri, ext)
+            val parsed = FileParser.parse(context, uri, ext)
+            val cfg = fileReadConfig
+
+            // 文本类：按行窗口切分（startLine / endLine / maxLines）
+            // PDF / Office：保留整段解析（按页/段落有结构，强行按行切会破坏）
+            val isTextType = ext in setOf(
+                "txt", "text", "md", "markdown", "json", "csv", "xml", "html", "htm",
+                "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
+                "c", "cpp", "h", "hpp", "go", "rs", "swift"
+            )
+            val result = if (isTextType) {
+                val effectiveMaxLines = if (maxLines <= 0) cfg.maxLinesPerChunk else maxLines.coerceAtMost(cfg.maxLinesPerChunk)
+                val s = if (startLine < 1) 1 else startLine
+                val e = if (endLine < 0) Int.MAX_VALUE else endLine
+                FileParser.truncateByLines(
+                    content = parsed.content,
+                    startLine = s,
+                    endLine = e,
+                    maxLines = effectiveMaxLines,
+                    truncateChars = cfg.maxChunkChars
+                )
+            } else {
+                // PDF / Office 仍走单次全文截断（contentTruncateChars）
+                FileParser.truncate(parsed.content, cfg.contentTruncateChars)
+            }
+
             FileParser.formatFileForLLM(
                 fileName = file.name,
                 fileType = ext,

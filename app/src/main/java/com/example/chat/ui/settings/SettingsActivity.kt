@@ -251,6 +251,23 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showAskUserTimeoutDialog()
             }
 
+            // ── 读取文件工具截断配置 ──
+            btnFileReadContentMax?.setOnClickListener {
+                settingsHelper.showFileReadContentMaxDialog()
+            }
+            btnFileReadChunkLines?.setOnClickListener {
+                settingsHelper.showFileReadChunkLinesDialog()
+            }
+            btnFileReadChunkChars?.setOnClickListener {
+                settingsHelper.showFileReadChunkCharsDialog()
+            }
+            btnObservationDefaultMax?.setOnClickListener {
+                settingsHelper.showObservationDefaultMaxDialog()
+            }
+            btnObservationHeavyMax?.setOnClickListener {
+                settingsHelper.showObservationHeavyMaxDialog()
+            }
+
 
             btnConfigArkApiKey.setOnClickListener {
                 settingsHelper.showArkApiKeyConfigDialog()
