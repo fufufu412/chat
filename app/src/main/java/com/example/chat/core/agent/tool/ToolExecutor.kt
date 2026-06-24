@@ -197,7 +197,9 @@ class ToolExecutor @Inject constructor(
 
         // 设备写操作执行后等待 UI 稳定，避免连续操作导致误触
         if (toolName in deviceWriteTools && !result.isError) {
-            kotlinx.coroutines.delay(agentConfigLoader.tool.deviceActionDelayMs)
+            kotlinx.coroutines.delay(
+                agentConfigLoader.effectiveToolConfig(preferencesStorage).deviceActionDelayMs
+            )
         }
 
         // 失败判定：result.isError 是主信号，文本前缀为兜底
@@ -232,8 +234,9 @@ class ToolExecutor @Inject constructor(
     }
 
     fun getTimeoutMs(toolName: String): Long {
-        return if (toolName in LONG_TIMEOUT_TOOLS) agentConfigLoader.tool.longTimeoutMs
-        else agentConfigLoader.tool.defaultTimeoutMs
+        // user-level 偏好 > agent_config.json 默认值（运行时生效）
+        val toolCfg = agentConfigLoader.effectiveToolConfig(preferencesStorage)
+        return if (toolName in LONG_TIMEOUT_TOOLS) toolCfg.longTimeoutMs else toolCfg.defaultTimeoutMs
     }
 
     private suspend fun safeExecute(

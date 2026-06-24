@@ -333,7 +333,7 @@ class ReactRunner @Inject constructor(
                                     if (isNew) {
                                         skillInjector.buildInjectionMessage(
                                             skillDef,
-                                            maxSkillBodyChars = agentConfigLoader.reflector.maxSkillBodyChars
+                                            maxSkillBodyChars = agentConfigLoader.effectiveReflectorConfig(preferencesStorage).maxSkillBodyChars
                                         )?.let { state.messages.add(it) }
                                     }
                                     // FIFO 驱逐旧 + 注入新 tools
@@ -686,10 +686,10 @@ class ReactRunner @Inject constructor(
      */
     private fun sanitizeObservation(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
-        val obsCfg = agentConfigLoader.contextBudget.observation
-        // user-level 偏好 > agent_config.json 默认值
-        val heavyMax = agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage)
-        val defaultMax = agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage)
+        // user-level 偏好 > agent_config.json 默认值（运行时生效）
+        val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
+        val heavyMax = obsCfg.heavyMaxChars
+        val defaultMax = obsCfg.defaultMaxChars
         val maxChars = when (toolName) {
             "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> heavyMax
             else -> defaultMax

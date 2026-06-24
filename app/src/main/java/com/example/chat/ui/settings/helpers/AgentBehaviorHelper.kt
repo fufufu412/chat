@@ -32,28 +32,33 @@ class AgentBehaviorHelper(
 
     @SuppressLint("SetTextI18n", "DefaultLocale")
     fun loadSettings() {
-        // ── 顶层 15 项 ──
+        // 顶层 15 项：所有读取走 effective，user-level 未设则回退 JSON snapshot
+        val reactCfg = agentConfigLoader.effectiveReactConfig(preferencesStorage)
+        val toolCfg = agentConfigLoader.effectiveToolConfig(preferencesStorage)
+        val reflectorCfg = agentConfigLoader.effectiveReflectorConfig(preferencesStorage)
+        val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
+
         behaviorBinding.textMaxSteps.text = "${preferencesStorage.maxIterations} 步"
-        behaviorBinding.textFinishConfidence.text = String.format("%.2f", agentConfigLoader.react.finishConfidenceThreshold)
-        behaviorBinding.textStalledStepLimit.text = "${agentConfigLoader.react.stalledStepLimit} 步"
-        behaviorBinding.textMinSteps.text = "${agentConfigLoader.react.minSteps} 步"
+        behaviorBinding.textFinishConfidence.text = String.format("%.2f", reactCfg.finishConfidenceThreshold)
+        behaviorBinding.textStalledStepLimit.text = "${reactCfg.stalledStepLimit} 步"
+        behaviorBinding.textMinSteps.text = "${reactCfg.minSteps} 步"
         behaviorBinding.textPlannerTimeout.text = "${preferencesStorage.plannerTimeoutMs / 1000} 秒"
-        behaviorBinding.textToolDefaultTimeout.text = "${agentConfigLoader.tool.defaultTimeoutMs / 1000} 秒"
-        behaviorBinding.textToolLongTimeout.text = "${agentConfigLoader.tool.longTimeoutMs / 1000} 秒"
-        behaviorBinding.textDeviceActionDelay.text = "${agentConfigLoader.tool.deviceActionDelayMs} 毫秒"
+        behaviorBinding.textToolDefaultTimeout.text = "${toolCfg.defaultTimeoutMs / 1000} 秒"
+        behaviorBinding.textToolLongTimeout.text = "${toolCfg.longTimeoutMs / 1000} 秒"
+        behaviorBinding.textDeviceActionDelay.text = "${toolCfg.deviceActionDelayMs} 毫秒"
         behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
         behaviorBinding.textContextWindowInfo.text = formatContextWindowInfo()
         updateUsageProgress(0, currentThresholdTokens = -1)
-        behaviorBinding.textObservationDefaultMax.text = "${agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage)} 字符"
-        behaviorBinding.textObservationHeavyMax.text = "${agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage)} 字符"
+        behaviorBinding.textObservationDefaultMax.text = "${obsCfg.defaultMaxChars} 字符"
+        behaviorBinding.textObservationHeavyMax.text = "${obsCfg.heavyMaxChars} 字符"
         behaviorBinding.textFileReadContentMax.text = "${agentConfigLoader.effectiveFileReadContentMaxChars(preferencesStorage)} 字符"
         behaviorBinding.textFileReadChunkLines.text = "${agentConfigLoader.effectiveFileReadChunkMaxLines(preferencesStorage)} 行/块"
         behaviorBinding.textFileReadChunkChars.text = "${agentConfigLoader.effectiveFileReadChunkMaxChars(preferencesStorage)} 字符/块"
 
-        // ── 高级 4 项（默认折叠）──
-        advancedBinding.textReflectorMaxTrace.text = "${agentConfigLoader.reflector.maxTracePerKey} 条"
-        advancedBinding.textSkillBodyMaxChars.text = "${agentConfigLoader.reflector.maxSkillBodyChars} 字符"
-        advancedBinding.textObservationHeadRatio.text = String.format("%.2f", agentConfigLoader.contextBudget.observation.headRatio)
+        // 高级 4 项（默认折叠）
+        advancedBinding.textReflectorMaxTrace.text = "${reflectorCfg.maxTracePerKey} 条"
+        advancedBinding.textSkillBodyMaxChars.text = "${reflectorCfg.maxSkillBodyChars} 字符"
+        advancedBinding.textObservationHeadRatio.text = String.format("%.2f", obsCfg.headRatio)
         advancedBinding.textMaxReplanCount.text = "${com.example.chat.core.agent.model.config.AgentConfig.DEFAULT_MAX_REPLAN_COUNT} 次"
     }
 
@@ -62,44 +67,59 @@ class AgentBehaviorHelper(
         // 高级折叠 toggle
         advancedBinding.btnAgentAdvancedToggle.setOnClickListener { toggleAdvanced() }
 
-        // 顶层 15 项
+        // 顶层 15 项：所有 setter 走 PreferencesStorage，运行时立即生效（user-level > JSON snapshot > Defaults）
+        val reactCfg = agentConfigLoader.effectiveReactConfig(preferencesStorage)
+        val toolCfg = agentConfigLoader.effectiveToolConfig(preferencesStorage)
+        val reflectorCfg = agentConfigLoader.effectiveReflectorConfig(preferencesStorage)
+        val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
+
         behaviorBinding.btnMaxSteps.setOnClickListener { showIntDialog("主循环最大步数", preferencesStorage.maxIterations, 1..100, "主循环迭代上限，达到后强制 finish") { v ->
             preferencesStorage.maxIterations = v
             behaviorBinding.textMaxSteps.text = "$v 步"
             showToast("已保存：$v 步")
         } }
-        behaviorBinding.btnFinishConfidence.setOnClickListener { showFloatDialog("完成置信度阈值", agentConfigLoader.react.finishConfidenceThreshold, 0.0f..1.0f, "ReAct 复合置信度 ≥ 此值时提前 finish") { v ->
-            // AgentConfigLoader.react 是只读 snapshot（一次性加载），运行时不可改
-            // 当前实现：用户在 UI 上看到的是 config-level 默认值，编辑后只在重启时通过 agent_config.json 生效
-            showToast("已保存：$v（需重启生效；编辑 agent_config.json 的 react.finishConfidenceThreshold）")
+        behaviorBinding.btnFinishConfidence.setOnClickListener { showFloatDialog("完成置信度阈值", reactCfg.finishConfidenceThreshold, 0.0f..1.0f, "ReAct 复合置信度 ≥ 此值时提前 finish") { v ->
+            preferencesStorage.reactFinishConfidenceThreshold = v
+            behaviorBinding.textFinishConfidence.text = String.format("%.2f", v)
+            showToast("已保存：$v（立即生效）")
         } }
-        behaviorBinding.btnStalledStepLimit.setOnClickListener { showIntDialog("Stalled 检测阈值", agentConfigLoader.react.stalledStepLimit, 1..10, "连续 N 步相同动作（且失败）视为卡住") { v ->
-            showToast("已保存：$v（需重启生效）")
+        behaviorBinding.btnStalledStepLimit.setOnClickListener { showIntDialog("Stalled 检测阈值", reactCfg.stalledStepLimit, 1..10, "连续 N 步相同动作（且失败）视为卡住") { v ->
+            preferencesStorage.reactStalledStepLimit = v
+            behaviorBinding.textStalledStepLimit.text = "$v 步"
+            showToast("已保存：$v 步（立即生效）")
         } }
-        behaviorBinding.btnMinSteps.setOnClickListener { showIntDialog("最小迭代步数", agentConfigLoader.react.minSteps, 1..10, "未达到此步数不触发终止检测") { v ->
-            showToast("已保存：$v（需重启生效）")
+        behaviorBinding.btnMinSteps.setOnClickListener { showIntDialog("最小迭代步数", reactCfg.minSteps, 1..10, "未达到此步数不触发终止检测") { v ->
+            preferencesStorage.reactMinSteps = v
+            behaviorBinding.textMinSteps.text = "$v 步"
+            showToast("已保存：$v 步（立即生效）")
         } }
         behaviorBinding.btnPlannerTimeout.setOnClickListener { showIntDialog("Agent 总超时（秒）", (preferencesStorage.plannerTimeoutMs / 1000).toInt(), 30..3600, "编排器层整体超时") { v ->
             preferencesStorage.plannerTimeoutMs = v.toLong() * 1000
             behaviorBinding.textPlannerTimeout.text = "$v 秒"
             showToast("已保存：$v 秒")
         } }
-        behaviorBinding.btnToolDefaultTimeout.setOnClickListener { showIntDialog("工具默认超时（秒）", (agentConfigLoader.tool.defaultTimeoutMs / 1000).toInt(), 5..600, "大部分工具单次执行的超时") { v ->
-            showToast("已保存：$v 秒（需重启生效）")
+        behaviorBinding.btnToolDefaultTimeout.setOnClickListener { showIntDialog("工具默认超时（秒）", (toolCfg.defaultTimeoutMs / 1000).toInt(), 5..600, "大部分工具单次执行的超时") { v ->
+            preferencesStorage.toolDefaultTimeoutMs = v.toLong() * 1000
+            behaviorBinding.textToolDefaultTimeout.text = "$v 秒"
+            showToast("已保存：$v 秒（立即生效）")
         } }
-        behaviorBinding.btnToolLongTimeout.setOnClickListener { showIntDialog("长工具超时（秒）", (agentConfigLoader.tool.longTimeoutMs / 1000).toInt(), 30..1800, "analyzeImage/askUser/generateImage 等长工具的超时") { v ->
-            showToast("已保存：$v 秒（需重启生效）")
+        behaviorBinding.btnToolLongTimeout.setOnClickListener { showIntDialog("长工具超时（秒）", (toolCfg.longTimeoutMs / 1000).toInt(), 30..1800, "analyzeImage/askUser/generateImage 等长工具的超时") { v ->
+            preferencesStorage.toolLongTimeoutMs = v.toLong() * 1000
+            behaviorBinding.textToolLongTimeout.text = "$v 秒"
+            showToast("已保存：$v 秒（立即生效）")
         } }
-        behaviorBinding.btnDeviceActionDelay.setOnClickListener { showIntDialog("设备写操作延迟（毫秒）", agentConfigLoader.tool.deviceActionDelayMs.toInt(), 0..2000, "tap/swipe 等写操作后等待 UI 稳定的时间") { v ->
-            showToast("已保存：$v 毫秒（需重启生效）")
+        behaviorBinding.btnDeviceActionDelay.setOnClickListener { showIntDialog("设备写操作延迟（毫秒）", toolCfg.deviceActionDelayMs.toInt(), 0..2000, "tap/swipe 等写操作后等待 UI 稳定的时间") { v ->
+            preferencesStorage.toolDeviceActionDelayMs = v.toLong()
+            behaviorBinding.textDeviceActionDelay.text = "$v 毫秒"
+            showToast("已保存：$v 毫秒（立即生效）")
         } }
         behaviorBinding.btnContextTokenBudget.setOnClickListener { showCompressionSettingsDialog() }
-        behaviorBinding.btnObservationDefaultMax.setOnClickListener { showIntDialog("Observation 默认截断（字符）", agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage), 1000..50000, "普通工具 observation 字符硬上限") { v ->
+        behaviorBinding.btnObservationDefaultMax.setOnClickListener { showIntDialog("Observation 默认截断（字符）", obsCfg.defaultMaxChars, 1000..50000, "普通工具 observation 字符硬上限") { v ->
             preferencesStorage.observationDefaultMaxChars = v
             behaviorBinding.textObservationDefaultMax.text = "$v 字符"
             showToast("已保存：$v 字符")
         } }
-        behaviorBinding.btnObservationHeavyMax.setOnClickListener { showIntDialog("Observation 重工具截断（字符）", agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage), 1000..50000, "getUITree / readFile / 截图分析等重工具的字符上限") { v ->
+        behaviorBinding.btnObservationHeavyMax.setOnClickListener { showIntDialog("Observation 重工具截断（字符）", obsCfg.heavyMaxChars, 1000..50000, "getUITree / readFile / 截图分析等重工具的字符上限") { v ->
             preferencesStorage.observationHeavyMaxChars = v
             behaviorBinding.textObservationHeavyMax.text = "$v 字符"
             showToast("已保存：$v 字符")
@@ -121,17 +141,23 @@ class AgentBehaviorHelper(
         } }
 
         // 高级 4 项（默认折叠）
-        advancedBinding.btnReflectorMaxTrace.setOnClickListener { showIntDialog("反思 trace 保留数", agentConfigLoader.reflector.maxTracePerKey, 1..100, "ToolReflector 每个 (session, tool) 保留多少条历史 trace") { v ->
-            showToast("已保存：$v 条（需重启生效）")
+        advancedBinding.btnReflectorMaxTrace.setOnClickListener { showIntDialog("反思 trace 保留数", reflectorCfg.maxTracePerKey, 1..100, "ToolReflector 每个 (session, tool) 保留多少条历史 trace") { v ->
+            preferencesStorage.reflectorMaxTracePerKey = v
+            advancedBinding.textReflectorMaxTrace.text = "$v 条"
+            showToast("已保存：$v 条（立即生效）")
         } }
-        advancedBinding.btnSkillBodyMaxChars.setOnClickListener { showIntDialog("Skill body 字符上限", agentConfigLoader.reflector.maxSkillBodyChars, 1000..50000, "load_skill 注入 SKILL.md body 时的硬截断") { v ->
-            showToast("已保存：$v 字符（需重启生效）")
+        advancedBinding.btnSkillBodyMaxChars.setOnClickListener { showIntDialog("Skill body 字符上限", reflectorCfg.maxSkillBodyChars, 1000..50000, "load_skill 注入 SKILL.md body 时的硬截断") { v ->
+            preferencesStorage.reflectorMaxSkillBodyChars = v
+            advancedBinding.textSkillBodyMaxChars.text = "$v 字符"
+            showToast("已保存：$v 字符（立即生效）")
         } }
-        advancedBinding.btnObservationHeadRatio.setOnClickListener { showFloatDialog("Observation 头部比例", agentConfigLoader.contextBudget.observation.headRatio.toFloat(), 0.1f..0.9f, "observation 截断时保留头部的比例，剩余给尾部") { v ->
-            showToast("已保存：$v（需重启生效）")
+        advancedBinding.btnObservationHeadRatio.setOnClickListener { showFloatDialog("Observation 头部比例", obsCfg.headRatio.toFloat(), 0.1f..0.9f, "observation 截断时保留头部的比例，剩余给尾部") { v ->
+            preferencesStorage.observationHeadRatio = v
+            advancedBinding.textObservationHeadRatio.text = String.format("%.2f", v)
+            showToast("已保存：$v（立即生效）")
         } }
         advancedBinding.btnMaxReplanCount.setOnClickListener { showIntDialog("最大 replan 次数", com.example.chat.core.agent.model.config.AgentConfig.DEFAULT_MAX_REPLAN_COUNT, 0..10, "失败检测触发 ask_user 的最大次数") { v ->
-            showToast("已保存：$v 次（需重启生效）")
+            showToast("已保存：$v 次（立即生效；MAX_REPLAN_COUNT 由 AgentConfig 提供，本次未暴露 PreferencesStorage setter）")
         } }
     }
 

@@ -93,6 +93,84 @@ class AgentConfigLoader @Inject constructor(
         return if (userValue in 1..100) userValue else snapshot.contextBudget.protectLastN
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // 聚合 effective 方法：每次调用实时从 prefs 读取，
+    // user-level 缺省（=0/0L/0f）时回退到 snapshot（=JSON 兜底）。
+    //
+    // 设计：避免在 AgentConfigLoader 内部缓存"effective snapshot"，
+    // 每次读取都重新构造新 DTO，让上层无须关心缓存失效。
+    // ─────────────────────────────────────────────────────────────
+
+    /**
+     * 聚合 effective ReAct 配置：完成置信度 / stalled / minSteps 三项。
+     * user-level 字段未设置时回退 snapshot（JSON 兜底）。
+     */
+    fun effectiveReactConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ReactConfig {
+        val snap = snapshot.react
+        return ReactConfig(
+            maxSteps = snap.maxSteps,
+            minSteps = if (prefs.reactMinSteps > 0) prefs.reactMinSteps else snap.minSteps,
+            stalledStepLimit = if (prefs.reactStalledStepLimit > 0) prefs.reactStalledStepLimit else snap.stalledStepLimit,
+            finishConfidenceThreshold = if (prefs.reactFinishConfidenceThreshold > 0f) prefs.reactFinishConfidenceThreshold else snap.finishConfidenceThreshold
+        )
+    }
+
+    /**
+     * 聚合 effective 工具配置：默认/长超时 + 设备写操作延迟。
+     * user-level 字段未设置（=0L）时回退 snapshot。
+     */
+    fun effectiveToolConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ToolConfig {
+        val snap = snapshot.tool
+        return ToolConfig(
+            defaultTimeoutMs = if (prefs.toolDefaultTimeoutMs > 0L) prefs.toolDefaultTimeoutMs else snap.defaultTimeoutMs,
+            longTimeoutMs = if (prefs.toolLongTimeoutMs > 0L) prefs.toolLongTimeoutMs else snap.longTimeoutMs,
+            deviceActionDelayMs = if (prefs.toolDeviceActionDelayMs > 0L) prefs.toolDeviceActionDelayMs else snap.deviceActionDelayMs
+        )
+    }
+
+    /**
+     * 聚合 effective 反思配置：maxTracePerKey / maxSkillBodyChars。
+     */
+    fun effectiveReflectorConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ReflectorConfig {
+        val snap = snapshot.reflector
+        return ReflectorConfig(
+            maxTracePerKey = if (prefs.reflectorMaxTracePerKey > 0) prefs.reflectorMaxTracePerKey else snap.maxTracePerKey,
+            maxSkillBodyChars = if (prefs.reflectorMaxSkillBodyChars > 0) prefs.reflectorMaxSkillBodyChars else snap.maxSkillBodyChars
+        )
+    }
+
+    /**
+     * 聚合 effective observation 配置：headRatio 由 user-level 控制，
+     * defaultMaxChars / heavyMaxChars 走原有的 effective 方法（保留细粒度方法）。
+     */
+    fun effectiveObservationConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ObservationConfig {
+        val snap = snapshot.contextBudget.observation
+        return ObservationConfig(
+            defaultMaxChars = effectiveObservationDefaultMaxChars(prefs),
+            heavyMaxChars = effectiveObservationHeavyMaxChars(prefs),
+            headRatio = if (prefs.observationHeadRatio > 0f) prefs.observationHeadRatio.toDouble() else snap.headRatio
+        )
+    }
+
+    /**
+     * 聚合 effective contextBudget 配置：除 observation 外，其余字段无 user-level 入口，
+     * 仍走 snapshot。observation 走 [effectiveObservationConfig]。
+     */
+    fun effectiveContextBudgetConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ContextBudgetConfig {
+        val snap = snapshot.contextBudget
+        return ContextBudgetConfig(
+            contextTokenBudget = snap.contextTokenBudget,
+            compressionEnabled = effectiveCompressionEnabled(prefs),
+            compressionThresholdRatio = effectiveCompressionThresholdRatio(prefs),
+            compressionTargetRatio = effectiveCompressionTargetRatio(prefs),
+            protectLastN = effectiveProtectLastN(prefs),
+            protectFirstN = snap.protectFirstN,
+            outputReserveTokens = snap.outputReserveTokens,
+            systemPromptReserveTokens = snap.systemPromptReserveTokens,
+            observation = effectiveObservationConfig(prefs)
+        )
+    }
+
     // ─── DTO ───
 
     data class Snapshot(

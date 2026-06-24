@@ -690,6 +690,19 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO = "context_compression_threshold_ratio"
         private const val KEY_CONTEXT_COMPRESSION_TARGET_RATIO = "context_compression_target_ratio"
         private const val KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N = "context_compression_protect_last_n"
+        // ReAct 主循环配置（user-level，可调）
+        private const val KEY_REACT_FINISH_CONFIDENCE = "react_finish_confidence_threshold"
+        private const val KEY_REACT_STALLED_STEP_LIMIT = "react_stalled_step_limit"
+        private const val KEY_REACT_MIN_STEPS = "react_min_steps"
+        // 工具配置（user-level，可调）
+        private const val KEY_TOOL_DEFAULT_TIMEOUT_MS = "tool_default_timeout_ms"
+        private const val KEY_TOOL_LONG_TIMEOUT_MS = "tool_long_timeout_ms"
+        private const val KEY_TOOL_DEVICE_ACTION_DELAY_MS = "tool_device_action_delay_ms"
+        // 反思配置（user-level，可调）
+        private const val KEY_REFLECTOR_MAX_TRACE_PER_KEY = "reflector_max_trace_per_key"
+        private const val KEY_REFLECTOR_MAX_SKILL_BODY_CHARS = "reflector_max_skill_body_chars"
+        // observation 头部比例（user-level，可调）
+        private const val KEY_OBSERVATION_HEAD_RATIO = "observation_head_ratio"
     }
 
     var userAvatarPath: String?
@@ -776,6 +789,11 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getInt(KEY_OBSERVATION_HEAVY_MAX, 2000)
         set(value) = prefs.edit().putInt(KEY_OBSERVATION_HEAVY_MAX, value).apply()
 
+    /** observation 截断时头部占比（默认 0.66；0 表示未设置走 config 兜底） */
+    var observationHeadRatio: Float
+        get() = prefs.getFloat(KEY_OBSERVATION_HEAD_RATIO, 0f)
+        set(value) = prefs.edit().putFloat(KEY_OBSERVATION_HEAD_RATIO, value).apply()
+
     // ── 上下文压缩配置（user-level，可调） ──
 
     /** 上下文压缩开关（默认 true） */
@@ -797,6 +815,52 @@ class PreferencesStorage @Inject constructor(
     var contextCompressionProtectLastN: Int
         get() = prefs.getInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, 20)
         set(value) = prefs.edit().putInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, value).apply()
+
+    // ── ReAct 主循环配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 完成置信度阈值（0~1；0 表示未设置走 config 兜底） */
+    var reactFinishConfidenceThreshold: Float
+        get() = prefs.getFloat(KEY_REACT_FINISH_CONFIDENCE, 0f)
+        set(value) = prefs.edit().putFloat(KEY_REACT_FINISH_CONFIDENCE, value).apply()
+
+    /** Stalled 检测阈值（连续 N 步相同动作视为卡住；0 表示未设置走 config 兜底） */
+    var reactStalledStepLimit: Int
+        get() = prefs.getInt(KEY_REACT_STALLED_STEP_LIMIT, 0)
+        set(value) = prefs.edit().putInt(KEY_REACT_STALLED_STEP_LIMIT, value).apply()
+
+    /** 最小迭代步数（0 表示未设置走 config 兜底） */
+    var reactMinSteps: Int
+        get() = prefs.getInt(KEY_REACT_MIN_STEPS, 0)
+        set(value) = prefs.edit().putInt(KEY_REACT_MIN_STEPS, value).apply()
+
+    // ── 工具配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 工具默认超时（毫秒；0 表示未设置走 config 兜底） */
+    var toolDefaultTimeoutMs: Long
+        get() = prefs.getLong(KEY_TOOL_DEFAULT_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_DEFAULT_TIMEOUT_MS, value).apply()
+
+    /** 长工具超时（毫秒；0 表示未设置走 config 兜底） */
+    var toolLongTimeoutMs: Long
+        get() = prefs.getLong(KEY_TOOL_LONG_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_LONG_TIMEOUT_MS, value).apply()
+
+    /** 设备写操作延迟（毫秒；0 表示未设置走 config 兜底） */
+    var toolDeviceActionDelayMs: Long
+        get() = prefs.getLong(KEY_TOOL_DEVICE_ACTION_DELAY_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_DEVICE_ACTION_DELAY_MS, value).apply()
+
+    // ── 反思配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 反思 trace 保留数（0 表示未设置走 config 兜底） */
+    var reflectorMaxTracePerKey: Int
+        get() = prefs.getInt(KEY_REFLECTOR_MAX_TRACE_PER_KEY, 0)
+        set(value) = prefs.edit().putInt(KEY_REFLECTOR_MAX_TRACE_PER_KEY, value).apply()
+
+    /** Skill body 字符上限（0 表示未设置走 config 兜底） */
+    var reflectorMaxSkillBodyChars: Int
+        get() = prefs.getInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, 0)
+        set(value) = prefs.edit().putInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

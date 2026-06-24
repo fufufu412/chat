@@ -18,7 +18,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class ToolReflector @Inject constructor(
-    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage
 ) {
 
     companion object {
@@ -27,8 +28,13 @@ class ToolReflector @Inject constructor(
         private const val DEFAULT_MAX_TRACE_PER_KEY = 8
     }
 
+    /**
+     * user-level 偏好 > agent_config.json 默认值（运行时生效）。
+     * 每次读取实时从 prefs 取，无 user 值则回退 snapshot → 兜底常量。
+     */
     private val maxTracePerKey: Int
-        get() = agentConfigLoader.reflector.maxTracePerKey.takeIf { it > 0 } ?: DEFAULT_MAX_TRACE_PER_KEY
+        get() = agentConfigLoader.effectiveReflectorConfig(preferencesStorage).maxTracePerKey
+            .takeIf { it > 0 } ?: DEFAULT_MAX_TRACE_PER_KEY
 
     /** 触发反思的熔断层级 */
     enum class Layer {
