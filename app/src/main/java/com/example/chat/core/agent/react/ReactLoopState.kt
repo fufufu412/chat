@@ -18,6 +18,8 @@ internal class ReactLoopState(
     var currentSkillId: String? = null,
     /** 当前激活 skill 声明的 extra 工具名（load_skill 新 skill 时清空重建，实现 FIFO 驱逐） */
     val activeSkillTools: MutableSet<String> = mutableSetOf(),
+    /** 已激活 skill 的脚本名映射（skillId → scripts 列表），用于 executeScript 的 enum 约束 */
+    val skillScripts: MutableMap<String, List<String>> = mutableMapOf(),
     /** 累计 LLM token 消耗（prompt + completion 之和，跨多轮累加） */
     var totalTokensUsed: Int = 0,
     /** 累计 prompt token 峰值（用于上下文窗口占用率） */
@@ -28,9 +30,6 @@ internal class ReactLoopState(
     var consecutiveFailureCount: Int = 0,
     /** 失败检测触发的人工协助次数（受 AgentConfig.maxReplanCount 限制） */
     var replanCount: Int = 0,
-    /** 是否已经发出过预算警告（70% / 90% 阈值仅注入一次） */
-    var warningInjectedAt70Percent: Boolean = false,
-    var warningInjectedAt90Percent: Boolean = false,
     /**
      * 最近一次上下文压缩产生的结构化摘要（用于迭代更新，避免重复压缩时丢失关键上下文）。
      * null 表示尚未发生过 LLM 摘要。
@@ -42,15 +41,21 @@ internal class ReactLoopState(
     /**
      * FIFO 加载 skill：如果切换为新 skill，驱逐旧 skill 的工具。
      * 返回 true 表示需要注入 body（新 skill 或切换 skill）。
+     *
+     * @param scripts 该 skill 的脚本文件名列表，用于 executeScript 的 enum 约束
      */
-    fun activateSkill(skillId: String): Boolean {
+    fun activateSkill(skillId: String, scripts: List<String> = emptyList()): Boolean {
         if (skillId.isBlank()) return false
         if (skillId == currentSkillId) return false // 同一 skill 不重复注入 body
-        // FIFO 驱逐：清空旧 skill 的工具，为新 skill 腾空间
+        // FIFO 驱逐：清空旧 skill 的工具和脚本映射，为新 skill 腾空间
         if (currentSkillId != null) {
             activeSkillTools.clear()
+            skillScripts.remove(currentSkillId)
         }
         currentSkillId = skillId
+        if (scripts.isNotEmpty()) {
+            skillScripts[skillId] = scripts
+        }
         return true
     }
 }

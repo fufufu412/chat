@@ -26,6 +26,7 @@ import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
+import com.example.chat.core.agent.tool.dsl.ToolSchema
 import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.SlidingWindowMemory
@@ -77,9 +78,6 @@ class ReactRunner @Inject constructor(
     companion object {
         private const val TAG = "ReactRunner"
         private const val FLOW_TAG = "AgentFlow"
-
-        /** 同一 finish call_id 的 placeholder（finish 不需要 tool_response 配对）*/
-        private const val FINISH_FAKE_CALL_ID_PREFIX = "finish_"
 
         /** 注入到 LLM 的历史对话条数（约 10 轮完整 user/assistant） */
         private const val HISTORY_INJECT_LIMIT = 20
@@ -326,7 +324,7 @@ class ReactRunner @Inject constructor(
                                 val skillId = parseLoadSkillId(dispatchResult.argumentsJson)
                                 val skillDef = skillRegistry.findById(skillId, allToolNames)
                                 if (skillDef != null) {
-                                    val isNew = state.activateSkill(skillId)
+                                    val isNew = state.activateSkill(skillId, skillDef.scripts)
                                     // 注入 SKILL.md body（新 skill 或切换 skill 时才注入）
                                     // body 是 user-role 消息，不破坏 assistant(tool_calls) → tool 连续性
                                     // 立即入栈而非放进 pendingSkillInjections，让本轮剩余 tool 调用也能用上 body
@@ -597,13 +595,14 @@ class ReactRunner @Inject constructor(
     }
 
     /**
-     * 分层构建工具列表（two-tier injection）。
+     * 分层构建工具列表（two-tier injection + 动态 enum 增强）。
      *
      * Tier 1: always-inject 基础工具（[ToolRegistry.ALWAYS_INJECT_TOOLS]）。
      * Tier 2: skill-scoped 工具（从已激活 skill 的 [SkillDefinition.tools] 聚合）。
      * Tier 3: 内建元工具（finish / ask_user / delegate_tasks）。
      *
-     * 在每轮 LLM 调用前调用，以保证新加载的 skill 的工具能被追加。
+     * 动态增强：当有 skill 被激活时，替换 executeScript 的 ToolDefinition，
+     * 在 skillId/script 参数中注入 enum 约束，防止 LLM 幻觉出不存在脚本名。
      */
     private fun buildToolDefinitions(
         skills: List<SkillDefinition>,
@@ -612,7 +611,25 @@ class ReactRunner @Inject constructor(
         val base = toolRegistry.getBaseToolDefinitions()
         // 仅通过 load_skill 显式激活的 skill 才注入其 tools
         val skillTools = toolRegistry.getToolDefinitionsByNames(state.activeSkillTools)
-        return (base + skillTools).distinctBy { it.function.name } + BuiltinToolDefinitions.all
+        val combined = (base + skillTools).distinctBy { it.function.name }.toMutableList()
+
+        // 动态替换 executeScript：注入当前可用 skillId 和脚本名的 enum 约束
+        if (state.currentSkillId != null) {
+            val allSkillIds = skills.map { it.id }
+            val currentScripts = state.skillScripts[state.currentSkillId] ?: emptyList()
+            val enhancedDef = ToolSchema.tool(
+                name = "executeScript",
+                description = "执行 skill 捆绑的脚本文件（.py/.sh），通过 Termux RunCommandService 运行。" +
+                    "skillId 和 script 必须从 enum 列表中选择，严禁自行编造。"
+            ) {
+                string("skillId", "skill 目录名", required = true, enumValues = allSkillIds)
+                string("script", "脚本文件名", required = true, enumValues = currentScripts.ifEmpty { null })
+                string("args", "命令行参数", required = true)
+            }
+            combined.replaceAll { if (it.function.name == "executeScript") enhancedDef else it }
+        }
+
+        return combined + BuiltinToolDefinitions.all
     }
 
     /**

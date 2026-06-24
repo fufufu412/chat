@@ -25,8 +25,12 @@ object ToolSchema {
         private val properties = linkedMapOf<String, Map<String, Any>>()
         private val required = mutableListOf<String>()
 
-        fun string(name: String, description: String, required: Boolean = false) {
-            properties[name] = mapOf<String, Any>("type" to "string", "description" to description)
+        fun string(name: String, description: String, required: Boolean = false, enumValues: List<String>? = null) {
+            val props = mutableMapOf<String, Any>("type" to "string", "description" to description)
+            if (!enumValues.isNullOrEmpty()) {
+                props["enum"] = enumValues
+            }
+            properties[name] = props
             if (required) this.required.add(name)
         }
 

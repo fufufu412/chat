@@ -6,6 +6,7 @@ import android.util.Log
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.termux.EnvLoader
@@ -18,6 +19,10 @@ import com.example.chat.infra.cli.termux.TermuxConstants.SKILLS_DIR_NAME
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
 import com.example.chat.infra.cli.termux.TermuxExecutor
 import com.example.chat.infra.storage.PreferencesStorage
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -36,6 +41,19 @@ class TermuxTool(
 
         /** Termux 内的 .env 共享路径，在每次命令前 source */
         private const val TERMUX_ENV_FILE = "$TERMUX_HOME/.chatapp.env"
+    }
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface TermuxToolEntryPoint {
+        fun skillLoader(): AgentSkillLoader
+    }
+
+    private val skillLoader: AgentSkillLoader by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TermuxToolEntryPoint::class.java
+        ).skillLoader()
     }
 
     /**
@@ -84,12 +102,29 @@ class TermuxTool(
     ): String = withContext(Dispatchers.IO) {
         Log.d(TAG, "executeScript: skillId=$skillId, script=$script")
 
+        val cleanScript = script.removePrefix("scripts/").removePrefix("./")
+
+        // ── 运行时校验：防止 LLM 幻觉传递不存在的 skillId / script ──
+        // 校验 skillId
+        val validSkillIds = skillLoader.loadAvailableSkillEntries().map { it.skillDir }
+        if (skillId !in validSkillIds) {
+            return@withContext "错误: skillId '$skillId' 不存在。可用的 skillId: ${validSkillIds.joinToString(", ")}"
+        }
+
+        // 校验 script：必须在 skill 的 scripts 列表中
+        val skillEntry = skillLoader.loadSkillEntry(skillId)
+        val validScripts = skillEntry?.scripts ?: emptyList()
+        if (validScripts.isNotEmpty() && cleanScript !in validScripts) {
+            val closest = findClosestMatch(cleanScript, validScripts)
+            val hint = if (closest != null) "（你是否想调用 '$closest'?）" else ""
+            return@withContext "错误: 脚本 '$script' 不属于 skill '$skillId'。可用的脚本: ${validScripts.joinToString(", ")} $hint"
+        }
+
         // 1. 定位源脚本
         val srcDir = File(context.filesDir, "$SKILLS_DIR_NAME/$skillId/scripts")
         if (!srcDir.exists()) {
             return@withContext "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}"
         }
-        val cleanScript = script.removePrefix("scripts/").removePrefix("./")
         val srcFile = File(srcDir, cleanScript)
         if (!srcFile.canonicalPath.startsWith(srcDir.canonicalPath)) {
             return@withContext "错误: 脚本路径不合法（路径遍历检测）"
@@ -313,6 +348,41 @@ class TermuxTool(
             }
         }
         return ValidationResult(true)
+    }
+
+    // ========== 脚本名校验辅助 ==========
+
+    /**
+     * 在候选列表中找到与输入最接近的匹配（Levenshtein 距离最小）。
+     * 仅当距离不超过输入长度一半时才返回，避免推荐差异过大的结果。
+     */
+    private fun findClosestMatch(input: String, candidates: List<String>): String? {
+        if (candidates.isEmpty()) return null
+        val lower = input.lowercase()
+        return candidates.minByOrNull { editDistance(lower, it.lowercase()) }
+            ?.takeIf { editDistance(lower, it.lowercase()) <= input.length / 2 }
+    }
+
+    /** Levenshtein 编辑距离 */
+    private fun editDistance(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (m == 0) return n
+        if (n == 0) return m
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) {
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[i][j] = minOf(
+                    dp[i - 1][j] + 1,      // 删除
+                    dp[i][j - 1] + 1,      // 插入
+                    dp[i - 1][j - 1] + cost // 替换
+                )
+            }
+        }
+        return dp[m][n]
     }
 
     // ========== 错误消息 ==========
