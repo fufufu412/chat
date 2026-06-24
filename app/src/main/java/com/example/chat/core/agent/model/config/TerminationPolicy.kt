@@ -4,6 +4,9 @@ package com.example.chat.core.agent.model.config
  * 动态终止策略
  *
  * 替代固定步数上限，通过置信度评估和原地踏步检测实现智能终止。
+ *
+ * 默认值来自 [com.example.chat.core.agent.config.AgentConfigLoader]（assets/config/agent_config.json）。
+ * 构造时仍可显式覆盖（用于单元测试 / 灰度配置）。
  */
 data class TerminationPolicy(
     val maxSteps: Int = 25,
@@ -18,7 +21,21 @@ data class TerminationPolicy(
     val diversityWeight: Float = 0.25f,
     /** 动作多样性评估的滑动窗口大小 */
     val diversityWindow: Int = 5
-)
+) {
+    companion object {
+        /**
+         * 从 [com.example.chat.core.agent.config.AgentConfigLoader] 构建默认 [TerminationPolicy]。
+         */
+        fun fromConfig(
+            loader: com.example.chat.core.agent.config.AgentConfigLoader
+        ): TerminationPolicy = TerminationPolicy(
+            maxSteps = loader.react.maxSteps,
+            minSteps = loader.react.minSteps,
+            stalledStepLimit = loader.react.stalledStepLimit,
+            finishConfidenceThreshold = loader.react.finishConfidenceThreshold
+        )
+    }
+}
 
 /**
  * 终止检测器

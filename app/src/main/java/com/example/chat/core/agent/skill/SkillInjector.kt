@@ -22,16 +22,19 @@ class SkillInjector {
      * 1. 不破坏 system prompt 缓存
      * 2. 让 LLM 把 body 当作"刚拿到的工具文档"理解，而非"修改身份"
      *
-     * body 内容做硬截断（[MAX_BODY_CHARS]），超出部分用 [TRUNCATED_MARKER] 标记，
+     * body 内容做硬截断（[maxSkillBodyChars]），超出部分用 [TRUNCATED_MARKER] 标记，
      * 避免单 skill 把上下文吃光，留出空间给真正的工具 observation。
      *
      * @return 可直接 `messages.add(...)` 的 APIMessage；如果 body 为空则返回 null
      */
-    fun buildInjectionMessage(skill: SkillDefinition): APIMessage? {
+    fun buildInjectionMessage(
+        skill: SkillDefinition,
+        maxSkillBodyChars: Int = 4000
+    ): APIMessage? {
         if (skill.body.isBlank()) return null
         val trimmedBody = skill.body.trim()
-        val (body, truncated) = if (trimmedBody.length > MAX_BODY_CHARS) {
-            trimmedBody.take(MAX_BODY_CHARS) to true
+        val (body, truncated) = if (trimmedBody.length > maxSkillBodyChars) {
+            trimmedBody.take(maxSkillBodyChars) to true
         } else {
             trimmedBody to false
         }
@@ -51,7 +54,7 @@ class SkillInjector {
             appendLine("  </instruction>")
             if (truncated) {
                 appendLine()
-                appendLine("  <!-- body 已截断（原长 ${trimmedBody.length} 字符，仅保留前 $MAX_BODY_CHARS 字符）。如需完整文档，请直接调用脚本查看。 -->")
+                appendLine("  <!-- body 已截断（原长 ${trimmedBody.length} 字符，仅保留前 $maxSkillBodyChars 字符）。如需完整文档，请直接调用脚本查看。 -->")
             }
             append("</skill>")
         }
@@ -67,15 +70,17 @@ class SkillInjector {
         const val INJECTION_MESSAGE_NAME = "skill_body"
 
         /**
-         * 单个 SKILL.md body 在上下文中的最大字符数。
+         * body 截断时在 observation 顶部插入的标记，让 LLM 知道信息不完整。
          *
-         * 设计依据：Hermes 实际做法是单 skill body ≤ 2KB，
-         * 配合每次对话 1-2 个 skill 活跃，上限控制在 4KB 之内，
-         * 给工具 observation 留出充足空间。
+         * 默认值仅作兼容保留；运行时由调用方通过 [AgentConfigLoader.reflector.maxSkillBodyChars]
+         * 注入截断阈值。
          */
-        const val MAX_BODY_CHARS = 4000
-
-        /** body 截断时在 observation 顶部插入的标记，让 LLM 知道信息不完整 */
         const val TRUNCATED_MARKER = "<observation truncated />"
+
+        /**
+         * 默认单 skill body 字符数上限（仅在调用方未传参时兜底）。
+         * 真实阈值走 AgentConfigLoader。
+         */
+        const val DEFAULT_MAX_BODY_CHARS = 4000
     }
 }

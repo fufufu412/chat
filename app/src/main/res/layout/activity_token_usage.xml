@@ -302,60 +302,6 @@
                 android:orientation="vertical"
                 android:padding="12dp" />
 
-            <!-- ==================== 编排器阶段明细 ==================== -->
-            <LinearLayout
-                android:id="@+id/layoutOrchestratorSection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/settings_card_bg"
-                android:orientation="vertical"
-                android:padding="12dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="编排器阶段明细"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <LinearLayout
-                    android:id="@+id/layoutOrchestratorDetails"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-
-            <!-- ==================== 子Agent 明细 ==================== -->
-            <LinearLayout
-                android:id="@+id/layoutSubAgentSection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="12dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/settings_card_bg"
-                android:orientation="vertical"
-                android:padding="12dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="子Agent 明细"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <LinearLayout
-                    android:id="@+id/layoutSubAgentDetails"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-
             <!-- ==================== 清除按钮 ==================== -->
             <LinearLayout
                 android:id="@+id/btnClearTokenUsage"

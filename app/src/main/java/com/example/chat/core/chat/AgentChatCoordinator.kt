@@ -64,7 +64,8 @@ class AgentChatCoordinator @Inject constructor(
     private val agentMemoryRepository: AgentMemoryRepository,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val botResponseProcessor: BotResponseProcessor,
-    private val tracer: AgentTracer
+    private val tracer: AgentTracer,
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
 ) : ChatCoordinator {
 
     companion object {
@@ -251,11 +252,13 @@ class AgentChatCoordinator @Inject constructor(
 
         // 每次调用时实时构建 config，确保读到最新设置值
         // maxIterations 是 Planner 单循环硬性上限（Hermes 风格 ReAct）
+        // 其他 TerminationPolicy 字段（stalledStepLimit / confidenceThreshold）从
+        // agent_config.json 加载（AgentConfigLoader），单点修改全 Agent 生效
         val maxSteps = preferencesStorage.maxIterations
-        val config = AgentConfig(
-            terminationPolicy = TerminationPolicy(maxSteps = maxSteps),
-            enableFastPath = true
-        )
+        val policy = com.example.chat.core.agent.model.config.TerminationPolicy
+            .fromConfig(agentConfigLoader)
+            .copy(maxSteps = maxSteps)
+        val config = AgentConfig(terminationPolicy = policy)
 
         // 包装回调：MCP App / Image / File 路径产物已改由 ToolArtifactBus 拦截器链分发。
         // 这里只保留透传给 ChatViewModel（用于灵动岛等"流式进度通知"）。
@@ -622,40 +625,4 @@ class AgentChatCoordinator @Inject constructor(
         return botResponseProcessor.processResponse(response, sessionId, messageId)
     }
 
-}
-
-/**
- * 技能生成器工具的 extra 派发器
- *
- * 把 SkillOperationResult.extra 中的 SKILL.md 路径与脚本路径列表转成一系列 onFileCreated
- * 回调，复用现有 FileMessageViewHolder 在聊天界面渲染文件卡片。
- *
- * 失败场景（isError=true）跳过派发，避免指向已删除/未创建的路径。
- */
-private fun dispatchSkillFiles(
-    toolName: String,
-    extra: Map<String, Any?>,
-    callback: com.example.chat.core.response.ResponseGenerator.ToolExecutionCallback,
-) {
-    val isError = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_IS_ERROR] as? Boolean) ?: false
-    if (isError) return
-
-    val skillId = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_ID] as? String).orEmpty()
-    val skillMdPath = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_MD_PATH] as? String).orEmpty()
-    val skillMdSize = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SKILL_MD_SIZE] as? Long) ?: 0L
-
-    // 1) 先推 SKILL.md 主产物，附带 skillId 供 UI 区分长按行为
-    if (skillMdPath.isNotBlank()) {
-        callback.onFileCreated(skillMdPath, "SKILL.md", "md", skillMdSize, skillId.ifBlank { null })
-    }
-
-    // 2) 再按 scripts 顺序逐个推脚本文件
-    @Suppress("UNCHECKED_CAST")
-    val scripts = (extra[com.example.chat.infra.cli.tools.SkillOperationResult.KEY_SCRIPT_PATHS]
-            as? List<com.example.chat.infra.cli.tools.SkillOperationResult.ScriptFileInfo>) ?: return
-    scripts.forEach { sf ->
-        if (sf.filePath.isNotBlank() && sf.fileName.isNotBlank()) {
-            callback.onFileCreated(sf.filePath, sf.fileName, sf.fileType, sf.fileSize, skillId.ifBlank { null })
-        }
-    }
 }

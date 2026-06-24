@@ -17,13 +17,18 @@ import javax.inject.Singleton
  * 维护一份"会话级 × 工具级"的历史调用记录（最近 N 条），用于反思文本组装。
  */
 @Singleton
-class ToolReflector @Inject constructor() {
+class ToolReflector @Inject constructor(
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
+) {
 
     companion object {
         private const val TAG = "ToolReflector"
-        /** 每个 (session, tool) 保留的历史调用条数 */
-        private const val MAX_TRACE_PER_KEY = 8
+        /** 每 (session, tool) 保留的历史调用条数兜底（实际值来自 agent_config.json） */
+        private const val DEFAULT_MAX_TRACE_PER_KEY = 8
     }
+
+    private val maxTracePerKey: Int
+        get() = agentConfigLoader.reflector.maxTracePerKey.takeIf { it > 0 } ?: DEFAULT_MAX_TRACE_PER_KEY
 
     /** 触发反思的熔断层级 */
     enum class Layer {
@@ -67,7 +72,7 @@ class ToolReflector @Inject constructor() {
         val deque = history.computeIfAbsent(key) { ArrayDeque() }
         synchronized(deque) {
             deque.addLast(trace)
-            while (deque.size > MAX_TRACE_PER_KEY) deque.removeFirst()
+            while (deque.size > maxTracePerKey) deque.removeFirst()
         }
     }
 

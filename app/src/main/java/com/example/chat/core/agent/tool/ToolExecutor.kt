@@ -30,14 +30,12 @@ class ToolExecutor @Inject constructor(
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
     private val chatDatabase: com.example.chat.infra.storage.ChatDatabase,
     private val toolReflector: ToolReflector,
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
-        const val DEFAULT_TIMEOUT_MS = 60_000L
+        /** 长耗时工具名单（getTimeoutMs 取长超时） */
         private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "askUser", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
-        private const val LONG_TIMEOUT_MS = 120_000L
-        /** 设备写操作后等待 UI 稳定的延迟时间（保险延迟，AccessibilityTool 内部已有验证） */
-        private const val DEVICE_ACTION_DELAY_MS = 200L
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
         private val EMOJI_REGEX = Regex(
@@ -199,7 +197,7 @@ class ToolExecutor @Inject constructor(
 
         // 设备写操作执行后等待 UI 稳定，避免连续操作导致误触
         if (toolName in deviceWriteTools && !result.isError) {
-            kotlinx.coroutines.delay(DEVICE_ACTION_DELAY_MS)
+            kotlinx.coroutines.delay(agentConfigLoader.tool.deviceActionDelayMs)
         }
 
         // 失败判定：result.isError 是主信号，文本前缀为兜底
@@ -234,7 +232,8 @@ class ToolExecutor @Inject constructor(
     }
 
     fun getTimeoutMs(toolName: String): Long {
-        return if (toolName in LONG_TIMEOUT_TOOLS) LONG_TIMEOUT_MS else DEFAULT_TIMEOUT_MS
+        return if (toolName in LONG_TIMEOUT_TOOLS) agentConfigLoader.tool.longTimeoutMs
+        else agentConfigLoader.tool.defaultTimeoutMs
     }
 
     private suspend fun safeExecute(

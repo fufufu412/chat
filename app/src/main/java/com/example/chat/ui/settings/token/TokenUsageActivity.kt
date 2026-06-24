@@ -222,9 +222,6 @@ class TokenUsageActivity : AppCompatActivity() {
             binding.layoutChartCard.visibility = View.GONE
             binding.btnClearTokenUsage.visibility = View.GONE
             binding.textCategoryTitle.visibility = View.GONE
-            // Planner-First 架构：无 orchestrator/subAgent 双层之分，隐藏旧区块
-            binding.layoutOrchestratorSection.visibility = View.GONE
-            binding.layoutSubAgentSection.visibility = View.GONE
             return
         }
 
@@ -232,9 +229,6 @@ class TokenUsageActivity : AppCompatActivity() {
         binding.layoutCategories.visibility = View.VISIBLE
         binding.btnClearTokenUsage.visibility = View.VISIBLE
         binding.textCategoryTitle.visibility = View.VISIBLE
-        // Planner-First 架构：单循环，无需展示 orchestrator / subAgent 拆分
-        binding.layoutOrchestratorSection.visibility = View.GONE
-        binding.layoutSubAgentSection.visibility = View.GONE
 
         // 更新折线图
         val isHourly = currentTimeRange == TimeRange.TODAY

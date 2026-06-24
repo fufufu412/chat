@@ -69,7 +69,8 @@ class ReactRunner @Inject constructor(
     private val systemPromptAssembler: SystemPromptAssembler,
     private val ephemeralLayerInjector: EphemeralLayerInjector,
     private val contextCompressor: ContextCompressor,
-    private val gson: Gson
+    private val gson: Gson,
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -266,8 +267,10 @@ class ReactRunner @Inject constructor(
                                     // body 是 user-role 消息，不破坏 assistant(tool_calls) → tool 连续性
                                     // 立即入栈而非放进 pendingSkillInjections，让本轮剩余 tool 调用也能用上 body
                                     if (isNew) {
-                                        skillInjector.buildInjectionMessage(skillDef)
-                                            ?.let { state.messages.add(it) }
+                                        skillInjector.buildInjectionMessage(
+                                            skillDef,
+                                            maxSkillBodyChars = agentConfigLoader.reflector.maxSkillBodyChars
+                                        )?.let { state.messages.add(it) }
                                     }
                                     // FIFO 驱逐旧 + 注入新 tools
                                     state.activeSkillTools.addAll(skillDef.tools)
@@ -573,13 +576,14 @@ class ReactRunner @Inject constructor(
      */
     private fun sanitizeObservation(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
+        val obsCfg = agentConfigLoader.contextBudget.observation
         val maxChars = when (toolName) {
-            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> 2000
-            else -> 6000
+            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> obsCfg.heavyMaxChars
+            else -> obsCfg.defaultMaxChars
         }
         return if (stripped.length > maxChars) {
-            // 截断后保留尾部更有价值（错误信息、最终状态通常在末尾）
-            val headChars = maxChars * 2 / 3
+            // 截断后保留头部 + 尾部更有价值（错误信息、最终状态通常在末尾）
+            val headChars = (maxChars * obsCfg.headRatio).toInt()
             val tailChars = maxChars - headChars - 200  // 200 留给两个标记
             "${com.example.chat.core.agent.skill.SkillInjector.TRUNCATED_MARKER}\n" +
                 "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
@@ -602,11 +606,12 @@ class ReactRunner @Inject constructor(
      */
     private fun maybeCompressMessages(state: ReactLoopState, config: AgentConfig) {
         if (state.messages.size <= 2) return
+        val budget = agentConfigLoader.contextBudget.contextTokenBudget
         val currentTokens = estimateMessagesTokens(state.messages)
-        if (currentTokens <= config.contextTokenBudget) return
+        if (currentTokens <= budget) return
 
-        Log.i(FLOW_TAG, "context.budget_exceeded tokens=$currentTokens budget=${config.contextTokenBudget}")
-        val compressed = contextCompressor.compressByToken(state.toolCallHistory, config.contextTokenBudget)
+        Log.i(FLOW_TAG, "context.budget_exceeded tokens=$currentTokens budget=$budget")
+        val compressed = contextCompressor.compressByToken(state.toolCallHistory, budget)
 
         val observationById = mutableMapOf<String, String>()
         compressed.condensedRecords.forEach { observationById[it.toolCallId] = it.observation }
@@ -627,7 +632,7 @@ class ReactRunner @Inject constructor(
         // 若仍超预算，按“最旧工具对优先”删除，但保留最近 3 对
         val minKeepPairs = 3
         var remainingTokens = estimateMessagesTokens(state.messages)
-        while (remainingTokens > config.contextTokenBudget && state.messages.size > 4) {
+        while (remainingTokens > budget && state.messages.size > 4) {
             val assistantIdx = state.messages.indexOfFirst { it.role == "assistant" && !it.toolCalls.isNullOrEmpty() }
             if (assistantIdx < 0) break
             val idsToRemove = state.messages[assistantIdx].toolCalls!!.map { it.id }.toMutableSet()
@@ -651,7 +656,7 @@ class ReactRunner @Inject constructor(
             remainingTokens = estimateMessagesTokens(state.messages)
         }
 
-        Log.i(FLOW_TAG, "context.compressed tokens=$remainingTokens budget=${config.contextTokenBudget}")
+        Log.i(FLOW_TAG, "context.compressed tokens=$remainingTokens budget=$budget")
     }
 
     /**

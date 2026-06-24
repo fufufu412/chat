@@ -611,14 +611,16 @@ object AppModule {
         agentMemoryRepository: com.example.chat.core.memory.file.AgentMemoryRepository,
         toolResultSummarizer: com.example.chat.core.chat.ToolResultSummarizer,
         botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor,
-        tracer: AgentTracer
+        tracer: AgentTracer,
+        agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
     ): ChatCoordinator = com.example.chat.core.chat.AgentChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
         reactRunner, personalityProfileBuilder,
         agentMemoryRepository,
-        toolResultSummarizer, botResponseProcessor, tracer
+        toolResultSummarizer, botResponseProcessor, tracer,
+        agentConfigLoader
     )
 
     // ==================== 新架构组件 ====================
