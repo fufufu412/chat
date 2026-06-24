@@ -108,9 +108,12 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     /**
      * onStart 注册 listener 后，setEmbeddedMode(true) 会同步触发一次 notifyListeners，
-     * 在 Activity 重建后这第一次回调的 tasks 可能为空（普通流式生成期间无工具任务），
-     * 会误把刚恢复出来的 isTyping 立即清掉。
-     * 通过本标记跳过 onStart 之后的"首次空回调"，仅消耗一次。
+     * 在 Activity 重建后这第一次回调的 tasks 可能为空。
+     *
+     * **仅当 Agent 确实还在运行时**才跳过此次空回调，防止普通流式生成期间
+     * （无工具任务 → tasks 为空）误把刚恢复的 isTyping 清掉。
+     * 若 Agent 已不在运行（isAgentRunning=false），说明 isTyping 是残留状态，
+     * 必须立即修正，不能跳过。
      */
     private var skipNextEmptyTaskClear = false
 
@@ -124,14 +127,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             // 注意：普通流式生成（无工具调用）期间 tasks 也可能为空，
             // 必须结合 AgentStopSignal 判断，避免误把正在运行的 typing 清掉。
             if (tasks.isEmpty() && viewModel.uiState.value.isTyping && !AgentStopSignal.isAgentRunning) {
-                if (skipNextEmptyTaskClear) {
-                    // onStart 注册后 setEmbeddedMode(true) 的同步入场快照回调：
-                    // ViewModel.init 中恢复的 isTyping 可能还没和 Room Flow 首帧绑定，
-                    // 此处不能误清空 typing；消耗标记交给后续真实的状态切换处理。
+                if (skipNextEmptyTaskClear && AgentStopSignal.isAgentRunning) {
+                    // Agent 还在运行 + onStart 入场快照 → 跳过，防止误清
                     skipNextEmptyTaskClear = false
-                    Log.d("ChatActivity", "islandStateListener: 跳过 onStart 入场首次空回调")
+                    Log.d("ChatActivity", "islandStateListener: 跳过 onStart 入场首次空回调（Agent 仍在运行）")
                     return
                 }
+                // Agent 已不在运行但 isTyping 仍为 true → 残留状态，立即修正
+                skipNextEmptyTaskClear = false
                 viewModel.onAgentBackgroundComplete()
             } else if (tasks.isNotEmpty()) {
                 // 一旦出现真实任务，宽限期标记自然失效（之后的空回调是真正的"任务清空"）

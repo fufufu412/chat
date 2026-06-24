@@ -868,8 +868,13 @@ class ChatViewModel @Inject constructor(
      * Room Flow 最终也会发射同样的消息，distinctUntilChanged 会去重，不会重复。
      */
     private fun handleMessagesReady(messages: List<ChatUiMessage>, response: Response, sessionId: String, botMessageId: String) {
-        // 最终回复就绪：隐藏并清空灵动岛多任务堆叠
-        // （正常成功路径不会触发 onComplete，故在此收尾）
+        // 最终回复就绪：重置全局 Agent 运行标志 + 隐藏灵动岛
+        // 正常成功路径不会触发 onComplete，故在此收尾；
+        // 若遗漏此行，AgentStopSignal.isAgentRunning 会残留为 true，
+        // 导致用户退出再进入时 ViewModel init 错误恢复 isTyping=true，
+        // loading 视频和终端意外可见。
+        AgentStopSignal.isAgentRunning = false
+        currentGenerationJob = null
         floatingLiveIslandManager.hideAll()
 
         if (messages.isEmpty()) {
