@@ -184,6 +184,9 @@ class ReactRunner @Inject constructor(
             ))
 
             var finishedAnswer: String? = null
+            // 收集本轮需要注入的 skill body system 消息，延迟到所有 tool result 之后追加，
+            // 避免破坏 assistant(tool_calls) → tool(tool_call_id) 的连续性
+            val pendingSkillInjections = mutableListOf<APIMessage>()
             for (toolCall in toolCalls) {
                 currentCoroutineContext().ensureActive()
                 val toolName = toolCall.function.name
@@ -262,7 +265,7 @@ class ReactRunner @Inject constructor(
                                     // 注入 SKILL.md body（新 skill 或切换 skill 时才注入）
                                     if (isNew) {
                                         skillInjector.buildInjectionMessage(skillDef)
-                                            ?.let { state.messages.add(it) }
+                                            ?.let { pendingSkillInjections.add(it) }
                                     }
                                     // FIFO 驱逐旧 + 注入新 tools
                                     state.activeSkillTools.addAll(skillDef.tools)
@@ -350,6 +353,10 @@ class ReactRunner @Inject constructor(
 
                 if (finishedAnswer != null) break
             }
+
+            // 本轮所有 tool result 追加完毕后，再统一注入 skill body system 消息，
+            // 确保 MiniMax / OpenAI 协议要求的 assistant(tool_calls) → tool 连续性不被打断
+            pendingSkillInjections.forEach { state.messages.add(it) }
 
             // 本轮加载了 skill body 后，把对应 extra tools 注入到下一轮的 tools 参数
             if (state.activeSkillTools.isNotEmpty()) {
