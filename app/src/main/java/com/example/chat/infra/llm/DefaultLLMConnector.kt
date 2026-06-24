@@ -243,8 +243,10 @@ class DefaultLLMConnector @Inject constructor(
                 val finalResp = aggregator.finalize(streamRequest.model)
                 val finalContentLen = finalResp.choices.firstOrNull()?.message?.content?.length ?: 0
                 val finalToolCount = finalResp.choices.firstOrNull()?.let { it.message.toolCalls ?: it.toolCalls }?.size ?: 0
+                val usageInfo = finalResp.usage
                 android.util.Log.d(TAG, "Stream finished: chunks=$chunkCount deltas=$deltaCount " +
-                    "contentLen=$finalContentLen toolCalls=$finalToolCount ${elapsed}ms")
+                    "contentLen=$finalContentLen toolCalls=$finalToolCount ${elapsed}ms " +
+                    "usage(p=${usageInfo.promptTokens},c=${usageInfo.completionTokens},t=${usageInfo.totalTokens})")
                 android.util.Log.d(TAG, "========== streamComplete END ==========")
                 Result.success(finalResp)
             } catch (e: Exception) {
@@ -259,6 +261,11 @@ class DefaultLLMConnector @Inject constructor(
      *
      * 只包含 API 需要的字段，排除 apiKey/url 等内部字段。
      * extraParams 中的键值对会直接合并到顶层（如 thinking={"type":"disabled"}）。
+     *
+     * 流式调用时注入 `stream_options.include_usage=true`，要求服务端在最后一帧
+     * 返回 usage 字段（OpenAI 兼容标准）。否则 `StreamAggregator` 收不到 usage，
+     * 上层 `LLMCallResult.tokensUsed=0`，`TokenTrackingInterceptor` 会写入全 0 记录，
+     * 导致 `TokenUsageActivity` 看不到 reactRunner 等流式调用方的 token 消耗。
      */
     private fun buildRequestBody(request: ChatCompletionRequest): String {
         val body = mutableMapOf<String, Any>(
@@ -274,6 +281,10 @@ class DefaultLLMConnector @Inject constructor(
         // 合并额外参数（如 thinking）
         request.extraParams?.forEach { (key, value) ->
             body[key] = value
+        }
+        // 流式：要求服务端在最后一帧返回 usage（OpenAI/DeepSeek/Qwen/Doubao 等兼容）
+        if (request.stream) {
+            body["stream_options"] = mapOf("include_usage" to true)
         }
         return gson.toJson(body)
     }
