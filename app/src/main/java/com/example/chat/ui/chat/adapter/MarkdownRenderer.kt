@@ -2,7 +2,6 @@ package com.example.chat.ui.chat.adapter
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.text.Layout
 import android.text.Spanned
@@ -192,11 +191,11 @@ object MarkdownRenderer {
             first: Boolean, layout: Layout?
         ) {
             if (!first || c == null || p == null) return
-            val bulletRadius = (2 * density).toFloat()
+            val bulletRadius = (2 * density)
             val cx = (x + 4 * density).toInt() * dir.toFloat()
             val cy = (top + bottom) / 2f
             val paint = Paint(p).apply {
-                color = Color.parseColor("#C0B8AE")
+                color = "#C0B8AE".toColorInt()
                 style = Paint.Style.FILL
                 isAntiAlias = true
             }

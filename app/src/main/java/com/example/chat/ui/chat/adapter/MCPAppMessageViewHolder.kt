@@ -971,7 +971,7 @@ class MCPAppMessageViewHolder(
         // 暂停 Renderer 的高度调整，防止稳定检测期间 layoutParams 变化导致 Y 坐标抖动
         // 稳定检测完成后会 resumeHeightAdjust 恢复
         currentRenderer?.pauseHeightAdjust(restoredWebView)
-        // 立即隐藏悬浮化蒙版（骨架屏会接管过渡）
+        // 立即隐藏悬浮化蒙版（骨架屏会接管过度）
         binding.floatingOverlay.animate().cancel()
         binding.floatingOverlay.visibility = View.GONE
         // 显示骨架屏过渡动画（盖住 WebView）

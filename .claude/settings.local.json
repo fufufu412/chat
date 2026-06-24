@@ -156,7 +156,8 @@
       "Bash(cat /tmp/setting_ids.txt | sed 's/^btn/binding.btn/' > /tmp/id_refs.txt && grep -F -f /tmp/id_refs.txt app/src/main/java/com/example/chat/ui/settings/SettingsActivity.kt | head -50)",
       "Skill(deep-research)",
       "Skill(deep-research:*)",
-      "Bash(./gradlew :app:lintDebug)"
+      "Bash(./gradlew :app:lintDebug)",
+      "Bash(./gradlew :app:compileDevDebugKotlin)"
     ]
   },
   "enabledMcpjsonServers": [

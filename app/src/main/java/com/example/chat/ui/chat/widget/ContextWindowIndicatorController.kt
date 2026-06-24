@@ -1,5 +1,6 @@
 package com.example.chat.ui.chat.widget
 
+import android.annotation.SuppressLint
 import android.view.View
 import android.widget.TextView
 
@@ -28,6 +29,7 @@ class ContextWindowIndicatorController(
     /**
      * 刷新上下文窗口信息条
      */
+    @SuppressLint("SetTextI18n")
     fun update(contextWindow: Int, modelId: String?, tokensUsed: Int) {
         if (contextWindow > 0) {
             infoBar.visibility = View.VISIBLE
@@ -61,6 +63,7 @@ class ContextWindowIndicatorController(
      * - 上下文窗口: 128K
      * - 上下文窗口: 23K/128K（18%）
      */
+    @SuppressLint("DefaultLocale")
     private fun formatWindowInfo(contextWindow: Int, tokensUsed: Int): String {
         val totalSize = formatTokenCount(contextWindow)
 

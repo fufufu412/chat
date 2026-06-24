@@ -159,7 +159,23 @@ sealed class ChatUiEvent {
         val files: List<AttachedFile>,
         val imageUris: List<String> = emptyList()
     ) : ChatUiEvent()
-    data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
+    data class SendVoice(val audioData: ByteArray) : ChatUiEvent() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as SendVoice
+
+            if (!audioData.contentEquals(other.audioData)) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int {
+            return audioData.contentHashCode()
+        }
+    }
+
     data class SendImage(val imageUri: String) : ChatUiEvent()
     data class SendEmoji(
         val stickerName: String,
