@@ -1600,24 +1600,48 @@ class ChatViewModel @Inject constructor(
      * 更新的是旧 _uiState，新 ViewModel 无法感知。
      * 此方法由 ChatActivity 的 islandStateListener 在检测到灵动岛任务清空时调用，
      * 用于将恢复的 isTyping 状态设为 false，让 Room Flow 重新加载最新消息。
+     *
+     * 关键：先从 Room Flow 拉取一帧最新消息（含 bot 回复）原子写入 _uiState，
+     * 再关闭 typing。否则 typing 消失瞬间 messages 列表里还没有 bot 回复，
+     * 用户会看到"typing 一闪而过、bot 回复迟到"的空白期。
      */
     fun onAgentBackgroundComplete() {
         Log.d(TAG, "onAgentBackgroundComplete: Agent completed while ViewModel was recreated")
-        _uiState.update {
-            it.copy(
-                isLoading = false,
-                isTyping = false,
-                isGeneratingImage = false,
-                currentToolCalls = emptyList(),
-                isWaitingForToolResults = false
-            )
-        }
-        // 重新启动消息观察，确保 Room Flow 被解除屏蔽后能重新发射最新消息
-        // （在 isTyping=true 期间 Room Flow 的更新被屏蔽，需要重新订阅来获取最新数据）
         val sessionId = _uiState.value.sessionId
-        if (sessionId.isNotEmpty()) {
+        if (sessionId.isEmpty()) {
+            // 无会话上下文，直接关 typing 兜底
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isTyping = false,
+                    isGeneratingImage = false,
+                    currentToolCalls = emptyList(),
+                    isWaitingForToolResults = false
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            // 1) 先拉最新一帧消息（最多 1s），与 isTyping=false 原子写入
+            val latestMessages = withTimeoutOrNull(1000L) {
+                orchestrator.observeMessages(sessionId).first()
+            } ?: emptyList()
+            _uiState.update {
+                it.copy(
+                    messages = if (latestMessages.isNotEmpty()) latestMessages else it.messages,
+                    isLoading = false,
+                    isTyping = false,
+                    isGeneratingImage = false,
+                    currentToolCalls = emptyList(),
+                    isWaitingForToolResults = false,
+                    isInitialLoading = false
+                )
+            }
+
+            // 2) 重新订阅 Room Flow，确保后续更新继续推进
             messagesObserverJob?.cancel()
-            messagesObserverJob = viewModelScope.launch {
+            messagesObserverJob = launch {
                 orchestrator.observeMessages(sessionId)
                     .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
                         if (old.size != new.size) return@distinctUntilChanged false

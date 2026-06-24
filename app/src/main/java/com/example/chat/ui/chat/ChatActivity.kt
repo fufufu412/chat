@@ -41,6 +41,7 @@ import com.example.chat.ui.chat.tools.ToolPanelController
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
@@ -98,6 +99,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     @Inject
     lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
 
+    /**
+     * onStart 注册 listener 后，setEmbeddedMode(true) 会同步触发一次 notifyListeners，
+     * 在 Activity 重建后这第一次回调的 tasks 可能为空（普通流式生成期间无工具任务），
+     * 会误把刚恢复出来的 isTyping 立即清掉。
+     * 通过本标记跳过 onStart 之后的"首次空回调"，仅消耗一次。
+     */
+    private var skipNextEmptyTaskClear = false
+
     /** 灵动岛状态监听器：前台时将状态同步到 typing ViewHolder 中的内嵌卡片 */
     private val islandStateListener = object : FloatingLiveIslandManager.OnIslandStateListener {
         override fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>) {
@@ -108,7 +117,18 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             // 注意：普通流式生成（无工具调用）期间 tasks 也可能为空，
             // 必须结合 AgentStopSignal 判断，避免误把正在运行的 typing 清掉。
             if (tasks.isEmpty() && viewModel.uiState.value.isTyping && !AgentStopSignal.isAgentRunning) {
+                if (skipNextEmptyTaskClear) {
+                    // onStart 注册后 setEmbeddedMode(true) 的同步入场快照回调：
+                    // ViewModel.init 中恢复的 isTyping 可能还没和 Room Flow 首帧绑定，
+                    // 此处不能误清空 typing；消耗标记交给后续真实的状态切换处理。
+                    skipNextEmptyTaskClear = false
+                    Log.d("ChatActivity", "islandStateListener: 跳过 onStart 入场首次空回调")
+                    return
+                }
                 viewModel.onAgentBackgroundComplete()
+            } else if (tasks.isNotEmpty()) {
+                // 一旦出现真实任务，宽限期标记自然失效（之后的空回调是真正的"任务清空"）
+                skipNextEmptyTaskClear = false
             }
             // 在 RecyclerView 中查找 TypingMessageViewHolder
             val count = adapter.itemCount
@@ -353,7 +373,10 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             listener = this,
             audioPlayerController = viewModel.getAudioPlayerController(),
             mcpAppsRenderer = viewModel.mcpAppsRenderer,
-            mcpManager = viewModel.mcpManager
+            mcpManager = viewModel.mcpManager,
+            // 注入灵动岛任务实时快照：TypingMessageViewHolder.bind 后会同步到 cachedTasks，
+            // 解决 Activity 重建场景下新 ViewHolder 收不到工具状态的问题
+            islandTasksSupplier = { floatingLiveIslandManager.getCurrentTasks() }
         )
 
         // 初始化消息二级弹窗与动作处理委托
@@ -591,6 +614,12 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 灵动岛切换到内嵌模式：隐藏悬浮窗，状态通过 listener 同步到 typing 视频右侧
         // 用 onStart/onStop 而非 onResume/onPause：透明授权弹窗（PermissionDialogActivity）
         // 覆盖时只触发 onPause 不触发 onStop，避免悬浮窗在弹窗时被错误唤起
+        // 注：setEmbeddedMode(true) 内部会同步触发一次 listener 回调（入场快照）；
+        // 如果 ViewModel 刚从 AgentStopSignal 恢复 isTyping=true 但还没拿到 Room Flow 首帧，
+        // 此时 tasks=空 会误清空 typing，置位宽限期跳过这一次。
+        if (viewModel.uiState.value.isTyping) {
+            skipNextEmptyTaskClear = true
+        }
         floatingLiveIslandManager.addListener(islandStateListener)
         floatingLiveIslandManager.setEmbeddedMode(true)
         // 订阅思考流事件 → 路由到当前 TypingMessageViewHolder
@@ -686,9 +715,22 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 从后台切回前台：强制重新绑定 typing indicator，
         // 避免 ListAdapter 因列表内容未变而不刷新，导致 Surface 失效后视频黑屏。
-        binding.recyclerMessages.post {
-            if (viewModel.uiState.value.isTyping && adapter.itemCount > 0) {
-                adapter.notifyItemChanged(adapter.itemCount - 1)
+        // 重建竞态下 displayMessages 提交分两步（state.messages 来自 Room Flow 首帧异步，
+        // TYPING_INDICATOR 立即追加），首次进入时 itemCount 可能为 0 或末尾尚未变为 typing，
+        // 故用协程做最多 5 次重试，每帧延迟 16ms。
+        lifecycleScope.launch {
+            repeat(5) {
+                if (!viewModel.uiState.value.isTyping) return@launch
+                val count = adapter.itemCount
+                if (count > 0) {
+                    val lastPos = count - 1
+                    val lastItem = adapter.currentList.getOrNull(lastPos)
+                    if (lastItem?.sender == Sender.TYPING) {
+                        adapter.notifyItemChanged(lastPos)
+                        return@launch
+                    }
+                }
+                delay(16L)
             }
         }
     }
