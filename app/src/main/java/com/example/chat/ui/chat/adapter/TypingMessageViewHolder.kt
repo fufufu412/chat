@@ -33,6 +33,16 @@ class TypingMessageViewHolder(
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.avatar)
         applyVideoRoundedClip()
+        // View 重新 attach 到窗口时自动恢复视频（含 Activity 前后台切换），
+        // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
+        itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                setupVideo()
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                releasePlayer()
+            }
+        })
     }
 
     /**
@@ -118,6 +128,17 @@ class TypingMessageViewHolder(
         // 但 cachedTasks 仍保留供外部查询语义）
     }
 
+    /**
+     * 从后台切回前台时恢复显示状态：
+     * SurfaceTexture 可能在后台被销毁，终端 View 也可能被清空，
+     * 因此需要显式重启视频、重渲染已缓存的终端日志，并同步灵动岛任务。
+     */
+    fun restoreState(islandTasks: List<TaskStateManager.TaskState>) {
+        setupVideo()
+        forceRender()
+        updateIsland(islandTasks)
+    }
+
     private fun loadAvatar(botAvatarPath: String?) {
         if (botAvatarPath != null) {
             val avatarFile = File(botAvatarPath)
@@ -135,8 +156,12 @@ class TypingMessageViewHolder(
 
     private fun setupVideo() {
         binding.thinkingVideo.surfaceTextureListener = surfaceTextureListener
-        if (binding.thinkingVideo.isAvailable) {
-            startPlayback(Surface(binding.thinkingVideo.surfaceTexture))
+        // 延迟到下一帧检查 Surface 是否可用，避免 Activity/View 尚未完成布局时
+        // isAvailable 为 false 或 surface 无效导致播放失败。
+        binding.thinkingVideo.post {
+            if (binding.thinkingVideo.isAvailable) {
+                startPlayback(Surface(binding.thinkingVideo.surfaceTexture))
+            }
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
+import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.error.UiErrorAction
 import com.example.chat.core.error.UiErrorActionKind
 import com.example.chat.core.error.SettingsRoute
@@ -102,8 +103,11 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         override fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>) {
             // 后台任务完成后 hideAll() 会导致 tasks 为空，
             // 此时如果 isTyping 仍为 true（ViewModel 重建后恢复的状态），
-            // 需要通知 ViewModel 结束 typing 状态，让 Room Flow 重新加载消息
-            if (tasks.isEmpty() && viewModel.uiState.value.isTyping) {
+            // 且 AgentStopSignal 已标记 Agent 不再运行，才需要通知 ViewModel
+            // 结束 typing 状态，让 Room Flow 重新加载消息。
+            // 注意：普通流式生成（无工具调用）期间 tasks 也可能为空，
+            // 必须结合 AgentStopSignal 判断，避免误把正在运行的 typing 清掉。
+            if (tasks.isEmpty() && viewModel.uiState.value.isTyping && !AgentStopSignal.isAgentRunning) {
                 viewModel.onAgentBackgroundComplete()
             }
             // 在 RecyclerView 中查找 TypingMessageViewHolder
@@ -595,6 +599,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         }
         // 延迟一帧后主动同步灵动岛状态到嵌入式卡片，
         // 解决 Activity 重建后 RecyclerView 尚未完成布局导致 findViewHolderForAdapterPosition 返回 null 的问题
+        // 同时恢复 TypingMessageViewHolder 的视频/终端状态（后台可能触发重绘或 Surface 销毁）
         binding.recyclerMessages.post {
             if (viewModel.uiState.value.isTyping) {
                 val count = adapter.itemCount
@@ -602,7 +607,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
                     val lastPos = count - 1
                     val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
                     if (holder is TypingMessageViewHolder) {
-                        holder.updateIsland(floatingLiveIslandManager.getCurrentTasks())
+                        holder.restoreState(floatingLiveIslandManager.getCurrentTasks())
                     }
                 }
             }
@@ -678,6 +683,14 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         val roleId = viewModel.uiState.value.currentRole?.id
             ?: intent.getStringExtra(EXTRA_ROLE_ID)
         permissionAndNotificationDelegate.resumeAsForeground(roleId)
+
+        // 从后台切回前台：强制重新绑定 typing indicator，
+        // 避免 ListAdapter 因列表内容未变而不刷新，导致 Surface 失效后视频黑屏。
+        binding.recyclerMessages.post {
+            if (viewModel.uiState.value.isTyping && adapter.itemCount > 0) {
+                adapter.notifyItemChanged(adapter.itemCount - 1)
+            }
+        }
     }
 
     override fun onPause() {
