@@ -41,7 +41,6 @@ import com.example.chat.ui.chat.tools.ToolPanelController
 import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
@@ -373,10 +372,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             listener = this,
             audioPlayerController = viewModel.getAudioPlayerController(),
             mcpAppsRenderer = viewModel.mcpAppsRenderer,
-            mcpManager = viewModel.mcpManager,
-            // 注入灵动岛任务实时快照：TypingMessageViewHolder.bind 后会同步到 cachedTasks，
-            // 解决 Activity 重建场景下新 ViewHolder 收不到工具状态的问题
-            islandTasksSupplier = { floatingLiveIslandManager.getCurrentTasks() }
+            mcpManager = viewModel.mcpManager
         )
 
         // 初始化消息二级弹窗与动作处理委托
@@ -715,22 +711,9 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 从后台切回前台：强制重新绑定 typing indicator，
         // 避免 ListAdapter 因列表内容未变而不刷新，导致 Surface 失效后视频黑屏。
-        // 重建竞态下 displayMessages 提交分两步（state.messages 来自 Room Flow 首帧异步，
-        // TYPING_INDICATOR 立即追加），首次进入时 itemCount 可能为 0 或末尾尚未变为 typing，
-        // 故用协程做最多 5 次重试，每帧延迟 16ms。
-        lifecycleScope.launch {
-            repeat(5) {
-                if (!viewModel.uiState.value.isTyping) return@launch
-                val count = adapter.itemCount
-                if (count > 0) {
-                    val lastPos = count - 1
-                    val lastItem = adapter.currentList.getOrNull(lastPos)
-                    if (lastItem?.sender == Sender.TYPING) {
-                        adapter.notifyItemChanged(lastPos)
-                        return@launch
-                    }
-                }
-                delay(16L)
+        binding.recyclerMessages.post {
+            if (viewModel.uiState.value.isTyping && adapter.itemCount > 0) {
+                adapter.notifyItemChanged(adapter.itemCount - 1)
             }
         }
     }

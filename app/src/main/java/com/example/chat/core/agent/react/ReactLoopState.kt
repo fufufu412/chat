@@ -31,6 +31,13 @@ internal class ReactLoopState(
     /** 失败检测触发的人工协助次数（受 AgentConfig.maxReplanCount 限制） */
     var replanCount: Int = 0,
     /**
+     * Stalled 反思次数：TerminationDetector 检出连续重复动作时，
+     * 不直接终止，而是通过 [com.example.chat.core.agent.tool.ToolReflector]
+     * 注入一条反思消息让 LLM 自己换方向；此计数受 AgentConfig.maxReplanCount 限制，
+     * 超限后才进入真终止。
+     */
+    var stalledReflectCount: Int = 0,
+    /**
      * 最近一次上下文压缩产生的结构化摘要（用于迭代更新，避免重复压缩时丢失关键上下文）。
      * null 表示尚未发生过 LLM 摘要。
      */

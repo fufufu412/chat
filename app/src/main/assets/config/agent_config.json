@@ -2,7 +2,7 @@
   "react": {
     "maxSteps": 25,
     "minSteps": 2,
-    "stalledStepLimit": 2,
+    "stalledStepLimit": 5,
     "finishConfidenceThreshold": 0.92
   },
   "tool": {

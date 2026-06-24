@@ -22,6 +22,7 @@ import com.example.chat.core.agent.skill.SkillRegistry
 import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.tool.DelegateTasksScheduler
 import com.example.chat.core.agent.tool.ToolDispatcher
+import com.example.chat.core.agent.tool.ToolReflector
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.agent.tool.builtin.BuiltinToolDefinitions
@@ -73,7 +74,8 @@ class ReactRunner @Inject constructor(
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
     private val slidingWindowMemory: SlidingWindowMemory,
-    private val contextUsageBus: ContextUsageBus
+    private val contextUsageBus: ContextUsageBus,
+    private val toolReflector: ToolReflector
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -450,6 +452,33 @@ class ReactRunner @Inject constructor(
             )
             val terminateReason = terminationDetector.shouldTerminate(state.iterationCount, llmConfidence = null)
             if (terminateReason != null) {
+                // Stalled 不直接终止：先送入反思层，让 LLM 在下一轮自主换方向
+                // 超过 maxReplanCount 后再走真终止（与 FailureDetector → askUser 同口径）
+                if (terminateReason is TerminateReason.Stalled &&
+                    state.stalledReflectCount < config.maxReplanCount
+                ) {
+                    val injected = injectStalledReflection(
+                        state = state,
+                        toolCalls = toolCalls,
+                        repeatedAction = terminateReason.repeatedAction,
+                        input = input
+                    )
+                    if (injected) {
+                        state.stalledReflectCount++
+                        // 清空动作窗口，避免同一序列下一轮立即再次触发 Stalled
+                        terminationDetector.reset()
+                        Log.i(
+                            FLOW_TAG,
+                            "react.stalled_reflect count=${state.stalledReflectCount}/${config.maxReplanCount} " +
+                                "action=${terminateReason.repeatedAction}"
+                        )
+                        if (finishedAnswer != null) {
+                            Log.i(FLOW_TAG, "react.finish iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
+                            return@withContext buildOutput(state, agentStartedAt, finishedAnswer, input)
+                        }
+                        continue
+                    }
+                }
                 Log.i(FLOW_TAG, "react.terminate reason=$terminateReason iter=${state.iterationCount}")
                 return@withContext buildFallbackOutput(
                     state,
@@ -919,8 +948,52 @@ class ReactRunner @Inject constructor(
 
     private fun buildTerminationMessage(reason: TerminateReason): String = when (reason) {
         is TerminateReason.ConfidenceReached -> "任务置信度已达标（${(reason.confidence * 100).toInt()}%），提前完成。"
-        is TerminateReason.Stalled -> "检测到重复动作「${reason.repeatedAction}」，停止执行。"
+        is TerminateReason.Stalled -> "检测到重复动作「${reason.repeatedAction}」，多次反思后仍无法绕过，停止执行。"
         TerminateReason.MaxStepsReached -> "任务执行步数超出限制，请缩小范围或分步进行。"
+    }
+
+    /**
+     * Stalled 触发时把 [ToolReflector] 生成的反思文本以 user 消息注入回上下文，
+     * 让 LLM 在下一轮自己换工具 / 换参数 / 走 finish。
+     *
+     * 反思层选择：取最近一次失败工具记录的 [com.example.chat.core.agent.tool.ToolErrorCategory] 推断；
+     * 没有失败记录或反思器无素材时，注入一条最小化的"换方向"提示作为兜底。
+     *
+     * @param toolCalls 本轮 LLM 产出的工具调用列表，用于提取被反复调用的工具名
+     * @return true 表示已注入反思消息；false 表示无任何素材可注入（外层应继续走真终止）
+     */
+    private fun injectStalledReflection(
+        state: ReactLoopState,
+        toolCalls: List<ToolCall>,
+        repeatedAction: String,
+        input: AgentInput
+    ): Boolean {
+        // 优先用本轮第一个工具名；fallback 解析 actionSummary 前缀
+        val primaryTool = toolCalls.firstOrNull()?.function?.name
+            ?: repeatedAction.substringBefore(":").substringBefore(",").takeIf { it.isNotBlank() }
+            ?: return false
+
+        // 推断反思层：最近一次失败有 category 时按 SAME_ERROR，否则按 SAME_ARGS
+        val lastFailed = state.toolCallHistory.lastOrNull { !it.success }
+        val layer = if (lastFailed != null) ToolReflector.Layer.SAME_ERROR
+        else ToolReflector.Layer.SAME_ARGS
+
+        val reflection = toolReflector.buildReflection(
+            sessionId = input.sessionId,
+            toolName = primaryTool,
+            triggeredLayer = layer
+        )
+
+        val content = if (reflection != null) {
+            "【系统反思】检测到连续重复动作「$repeatedAction」。$reflection\n" +
+                "请在下一轮换工具 / 换参数 / 调用 finish 汇报当前进展，不要再重复同一动作。"
+        } else {
+            // 反思器无素材（例如工具反复 EMPTY 返回成功但语义不匹配）→ 注入最小化提示
+            "【系统反思】检测到连续重复动作「$repeatedAction」。" +
+                "请停下来分析：这个动作没有推进任务，应当换工具 / 换参数 / 调用 finish 汇报进展，避免继续重复。"
+        }
+        state.messages.add(APIMessage(role = "user", content = content))
+        return true
     }
 
     private fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {

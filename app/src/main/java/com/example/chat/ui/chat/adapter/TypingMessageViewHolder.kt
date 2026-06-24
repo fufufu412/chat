@@ -120,10 +120,10 @@ class TypingMessageViewHolder(
     fun bind(message: ChatUiMessage, botAvatarPath: String?) {
         loadAvatar(botAvatarPath)
         setupVideo()
-        // 复用 ViewHolder 时把已积累的终端日志重新渲染出来
-        if (streamLog.snapshot().isNotEmpty()) {
-            forceRender()
-        }
+        // 复用 ViewHolder 时把已积累的终端日志重新渲染出来；
+        // 包括 Activity 重建后回到前台、onResume 触发 notifyItemChanged 等场景。
+        // 注意：forceRender 内部 snap 为空时会主动把 terminalCard 设回 GONE，因此这里无条件调用是安全的。
+        forceRender()
         // 兼容旧 API：滑出再滑回时恢复任务列表（已经被 appendToolEvent 翻译进 streamLog 了，
         // 但 cachedTasks 仍保留供外部查询语义）
     }
@@ -159,9 +159,18 @@ class TypingMessageViewHolder(
         // 延迟到下一帧检查 Surface 是否可用，避免 Activity/View 尚未完成布局时
         // isAvailable 为 false 或 surface 无效导致播放失败。
         binding.thinkingVideo.post {
-            if (binding.thinkingVideo.isAvailable) {
-                startPlayback(Surface(binding.thinkingVideo.surfaceTexture))
-            }
+            tryStartPlayback()
+        }
+    }
+
+    /**
+     * 主动尝试启动播放：Surface 已就绪则启动，未就绪则交由 surfaceTextureListener.onSurfaceTextureAvailable 接管。
+     * 用于 bind/attach 时主动探测，避免仅依赖 listener 单次回调导致"先于 listener 注册的回调"被吞。
+     */
+    private fun tryStartPlayback() {
+        val tv = binding.thinkingVideo
+        if (tv.isAvailable && tv.surfaceTexture != null && mediaPlayer == null) {
+            startPlayback(Surface(tv.surfaceTexture))
         }
     }
 

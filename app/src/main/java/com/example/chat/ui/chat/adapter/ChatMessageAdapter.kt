@@ -19,7 +19,6 @@ import com.example.chat.databinding.ItemMessageRevokedBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
-import com.example.chat.ui.chat.widget.TaskStateManager
 import java.util.concurrent.TimeUnit
 
 /**
@@ -31,13 +30,7 @@ class ChatMessageAdapter(
     private var botAvatarPath: String? = null,
     private val audioPlayerController: AudioPlayerController? = null,
     private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,
-    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,
-    /**
-     * 灵动岛任务实时拉取器：bind TypingMessageViewHolder 时取一次，
-     * 用于 Activity 重建后让新 ViewHolder 立即同步到当前真实的工具状态。
-     * 默认空列表，保持旧调用方零改动。
-     */
-    private val islandTasksSupplier: () -> List<TaskStateManager.TaskState> = { emptyList() }
+    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -261,15 +254,7 @@ class ChatMessageAdapter(
         when (holder) {
             is UserMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
             is BotMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
-            is TypingMessageViewHolder -> {
-                holder.bind(message, botAvatarPath)
-                // bind 后立即同步当前真实的灵动岛任务，避免 Activity 重建后
-                // 新 ViewHolder 的 cachedTasks 为空导致终端日志/视频区缺失工具状态。
-                val tasks = islandTasksSupplier()
-                if (tasks.isNotEmpty()) {
-                    holder.updateIsland(tasks)
-                }
-            }
+            is TypingMessageViewHolder -> holder.bind(message, botAvatarPath)
             is ImageGenLoadingViewHolder -> holder.bind(message)
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
