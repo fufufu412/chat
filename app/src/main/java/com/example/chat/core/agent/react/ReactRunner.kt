@@ -30,6 +30,7 @@ import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.protocol.ToolDefinition
@@ -70,7 +71,8 @@ class ReactRunner @Inject constructor(
     private val gson: Gson,
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
-    private val slidingWindowMemory: SlidingWindowMemory
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val contextUsageBus: ContextUsageBus
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -200,6 +202,15 @@ class ReactRunner @Inject constructor(
 
             // 上下文窗口保护：超预算时触发压缩
             maybeCompressMessages(state, config)
+
+            // 上报使用率（即使未触发压缩也上报当前 token 估算）
+            if (state.iterationCount == 1 || state.iterationCount % 1 == 0) {
+                emitContextUsage(
+                    currentTokens = estimateMessagesTokens(state.messages),
+                    contextWindow = currentContextWindow(),
+                    didCompress = false
+                )
+            }
 
             val llmResult = llmCaller.callWithMessages(
                 messages = state.messages,
@@ -714,6 +725,32 @@ class ReactRunner @Inject constructor(
             FLOW_TAG,
             "context.compressed tokens=$remainingTokens threshold=$thresholdTokens " +
                 "didSummarize=${compressed.didSummarize}"
+        )
+
+        // 上报使用率（触发压缩后）
+        emitContextUsage(currentTokens = remainingTokens, contextWindow = contextWindow, didCompress = true)
+    }
+
+    /**
+     * 上报当前上下文使用率到 [ContextUsageBus]。
+     * 由 [maybeCompressMessages] 和主循环调用。
+     */
+    private fun emitContextUsage(currentTokens: Int, contextWindow: Int, didCompress: Boolean) {
+        val thresholdRatio = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage)
+        val cfg = agentConfigLoader.contextBudget
+        val thresholdTokens = ContextBudgetCalculator.thresholdTokens(
+            contextWindow = contextWindow,
+            thresholdRatio = thresholdRatio,
+            outputReserve = cfg.outputReserveTokens,
+            systemPromptReserve = cfg.systemPromptReserveTokens
+        )
+        contextUsageBus.emit(
+            ContextUsageBus.Snapshot(
+                currentTokens = currentTokens,
+                contextWindow = contextWindow,
+                thresholdTokens = thresholdTokens,
+                didCompress = didCompress
+            )
         )
     }
 

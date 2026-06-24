@@ -19,6 +19,7 @@ import com.example.chat.core.memory.Sender
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.infra.service.BackgroundTaskExecutor
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
@@ -36,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -73,7 +75,9 @@ class ChatViewModel @Inject constructor(
     private val floatingLiveIslandManager: FloatingLiveIslandManager,
     // 错误分类与展示（统一路由失败到 UiError）
     private val errorClassifier: ErrorClassifier,
-    private val errorPresenter: ErrorPresenter
+    private val errorPresenter: ErrorPresenter,
+    // 上下文使用率事件总线（ReactRunner 在 LLM 调用前后 emit 当前估算）
+    private val contextUsageBus: ContextUsageBus
 ) : ViewModel() {
 
     companion object {
@@ -109,6 +113,20 @@ class ChatViewModel @Inject constructor(
         // 初始化媒体（传入 viewModelScope）
         mediaController.initialize()
         mediaController.observeMediaStates(viewModelScope)
+
+        // 订阅上下文使用率事件 → 推送到 ChatUiState.orchestratorTokensUsed
+        // ContextWindowIndicatorController 已基于 tokensUsed + contextWindow 显示百分比
+        viewModelScope.launch {
+            contextUsageBus.events.collectLatest { snapshot ->
+                _uiState.update {
+                    it.copy(
+                        orchestratorTokensUsed = snapshot.currentTokens,
+                        contextWindow = if (snapshot.contextWindow > 0) snapshot.contextWindow
+                        else it.contextWindow
+                    )
+                }
+            }
+        }
 
         // 设置 TTS 音频数据回调，累积音频数据
         ttsService.setAudioDataCallback { pcmData ->

@@ -1,7 +1,9 @@
 package com.example.chat.ui.settings.helpers
 
+import android.annotation.SuppressLint
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.core.agent.config.AgentConfigLoader
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.databinding.SectionAgentBehaviorBinding
 import com.example.chat.databinding.SectionAgentAdvancedBinding
 import com.example.chat.infra.storage.PreferencesStorage
@@ -28,6 +30,7 @@ class AgentBehaviorHelper(
 
     private var advancedExpanded = false
 
+    @SuppressLint("SetTextI18n", "DefaultLocale")
     fun loadSettings() {
         // ── 顶层 15 项 ──
         behaviorBinding.textMaxSteps.text = "${preferencesStorage.maxIterations} 步"
@@ -39,6 +42,8 @@ class AgentBehaviorHelper(
         behaviorBinding.textToolLongTimeout.text = "${agentConfigLoader.tool.longTimeoutMs / 1000} 秒"
         behaviorBinding.textDeviceActionDelay.text = "${agentConfigLoader.tool.deviceActionDelayMs} 毫秒"
         behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
+        behaviorBinding.textContextWindowInfo.text = formatContextWindowInfo()
+        updateUsageProgress(0, currentThresholdTokens = -1)
         behaviorBinding.textObservationDefaultMax.text = "${agentConfigLoader.effectiveObservationDefaultMaxChars(preferencesStorage)} 字符"
         behaviorBinding.textObservationHeavyMax.text = "${agentConfigLoader.effectiveObservationHeavyMaxChars(preferencesStorage)} 字符"
         behaviorBinding.textFileReadContentMax.text = "${agentConfigLoader.effectiveFileReadContentMaxChars(preferencesStorage)} 字符"
@@ -52,6 +57,7 @@ class AgentBehaviorHelper(
         advancedBinding.textMaxReplanCount.text = "${com.example.chat.core.agent.model.config.AgentConfig.DEFAULT_MAX_REPLAN_COUNT} 次"
     }
 
+    @SuppressLint("SetTextI18n")
     fun setupListeners() {
         // 高级折叠 toggle
         advancedBinding.btnAgentAdvancedToggle.setOnClickListener { toggleAdvanced() }
@@ -152,6 +158,7 @@ class AgentBehaviorHelper(
         }
     }
 
+    @SuppressLint("DefaultLocale")
     private fun showFloatDialog(title: String, current: Float, range: ClosedFloatingPointRange<Float>, hint: String, onSave: (Float) -> Unit) {
         com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
             context = activity,
@@ -186,38 +193,117 @@ class AgentBehaviorHelper(
     }
 
     /**
-     * 上下文压缩设置弹窗（双输入：阈值比例 + 保留比例）。
+     * 上下文压缩设置弹窗（三输入：阈值比例 + 保留比例 + 保留消息数）。
      *
      * 字段：
      * - 阈值比例（5~95，文本输入百分比）
      * - 保留比例（10~80，文本输入百分比）
-     * - 启用开关：当前仅显示状态，不在弹窗内切换
+     * - 保留消息数（1~100，文本输入整数）
+     *
+     * 启用开关：保存后弹出确认框询问是否切换
      */
     private fun showCompressionSettingsDialog() {
         val currentEnabled = agentConfigLoader.effectiveCompressionEnabled(preferencesStorage)
         val currentThreshold = (agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage) * 100).toInt()
         val currentTarget = (agentConfigLoader.effectiveCompressionTargetRatio(preferencesStorage) * 100).toInt()
+        val currentProtectLastN = agentConfigLoader.effectiveProtectLastN(preferencesStorage)
 
-        com.example.chat.ui.components.ModernDialogHelper.showDualInputDialog(
+        com.example.chat.ui.components.ModernDialogHelper.showTripleInputDialog(
             context = activity,
             title = "上下文压缩设置",
-            hint1 = "阈值比例 (%)",
-            hint2 = "保留比例 (%)",
+            label1 = "阈值比例",
+            label2 = "保留比例",
+            label3 = "保留消息数",
+            hint1 = "5~95 (%)",
+            hint2 = "10~80 (%)",
+            hint3 = "1~100 (条)",
             value1 = currentThreshold.toString(),
             value2 = currentTarget.toString(),
+            value3 = currentProtectLastN.toString(),
             showHint = true,
-            hintText = "阈值 5~95，保留 10~80。比例为占当前模型窗口的百分比。\n当前开关：${if (currentEnabled) "已启用" else "已关闭"}",
-            onSave = { v1, v2 ->
+            hintText = "阈值：prompt token 占模型可用窗口的比例，超过即触发压缩。\n保留：压缩后保留的尾部预算比例。\n保留消息数：始终保留的最近消息条数（保护尾部完整性）。\n当前开关：${if (currentEnabled) "已启用" else "已关闭"}（保存后可选择切换）",
+            onSave = { v1, v2, v3 ->
                 val t = v1.toIntOrNull()
                 val r = v2.toIntOrNull()
-                if (t == null || r == null) { showToast("请输入数字"); return@showDualInputDialog }
-                if (t !in 5..95) { showToast("阈值需在 5~95 范围"); return@showDualInputDialog }
-                if (r !in 10..80) { showToast("保留需在 10~80 范围"); return@showDualInputDialog }
+                val n = v3.toIntOrNull()
+                if (t == null || r == null || n == null) {
+                    showToast("请输入数字"); return@showTripleInputDialog
+                }
+                if (t !in 5..95) { showToast("阈值需在 5~95 范围"); return@showTripleInputDialog }
+                if (r !in 10..80) { showToast("保留需在 10~80 范围"); return@showTripleInputDialog }
+                if (n !in 1..100) { showToast("保留消息数需在 1~100 范围"); return@showTripleInputDialog }
+
                 preferencesStorage.contextCompressionThresholdRatio = t / 100f
                 preferencesStorage.contextCompressionTargetRatio = r / 100f
+                preferencesStorage.contextCompressionProtectLastN = n
                 behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
-                showToast("已保存：阈值 $t%，保留 $r%")
+                behaviorBinding.textContextWindowInfo.text = formatContextWindowInfo()
+                showToast("已保存：阈值 $t%，保留 $r%，保留 $n 条")
+
+                // 保存后询问是否切换开关
+                com.example.chat.ui.components.ModernDialogHelper.showConfirmDialog(
+                    context = activity,
+                    title = "压缩开关",
+                    message = "当前压缩已${if (currentEnabled) "启用" else "关闭"}，是否切换？",
+                    confirmText = if (currentEnabled) "关闭压缩" else "启用压缩",
+                    cancelText = "保持现状"
+                ) {
+                    preferencesStorage.contextCompressionEnabled = !currentEnabled
+                    behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
+                    showToast(
+                        if (preferencesStorage.contextCompressionEnabled) "已启用压缩"
+                        else "已关闭压缩"
+                    )
+                }
             }
         )
+    }
+
+    /**
+     * 模型窗口信息文案：显示当前 modelId + contextWindow 大小（token）。
+     * 模型未知时显示"未匹配，使用兜底 8192"。
+     */
+    private fun formatContextWindowInfo(): String {
+        val modelId = preferencesStorage.currentModelId
+        val provider = preferencesStorage.currentProvider
+        val window = ModelContextWindowMap.getContextWindow(modelId ?: "", provider)
+        val modelLabel = if (modelId.isNullOrBlank()) "(未选择模型)" else modelId
+        val threshold = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage)
+        val thresholdTokens = com.example.chat.core.agent.context.ContextBudgetCalculator.thresholdTokens(
+            contextWindow = window,
+            thresholdRatio = threshold,
+            outputReserve = agentConfigLoader.contextBudget.outputReserveTokens,
+            systemPromptReserve = agentConfigLoader.contextBudget.systemPromptReserveTokens
+        )
+        return "模型：$modelLabel · 窗口 $window · 阈值 ≈ $thresholdTokens tokens"
+    }
+
+    /**
+     * 更新使用率进度条。
+     *
+     * @param currentTokens 当前 prompt token 估算（0 = 无数据，进度条置 0）
+     * @param currentThresholdTokens 当前阈值 token（<0 = 不更新）
+     */
+    fun updateUsageProgress(currentTokens: Int, currentThresholdTokens: Int) {
+        val threshold = if (currentThresholdTokens >= 0) {
+            currentThresholdTokens
+        } else {
+            val window = ModelContextWindowMap.getContextWindow(
+                preferencesStorage.currentModelId ?: "",
+                preferencesStorage.currentProvider
+            )
+            com.example.chat.core.agent.context.ContextBudgetCalculator.thresholdTokens(
+                contextWindow = window,
+                thresholdRatio = agentConfigLoader.effectiveCompressionThresholdRatio(preferencesStorage),
+                outputReserve = agentConfigLoader.contextBudget.outputReserveTokens,
+                systemPromptReserve = agentConfigLoader.contextBudget.systemPromptReserveTokens
+            )
+        }
+        if (threshold <= 0 || currentTokens <= 0) {
+            behaviorBinding.progressContextUsage.progress = 0
+            return
+        }
+        val percent = ((currentTokens.toFloat() / threshold) * 100).toInt().coerceIn(0, 100)
+        behaviorBinding.progressContextUsage.progress = percent
     }
 }

@@ -25,10 +25,15 @@ import com.example.chat.ui.settings.skill.SkillsActivity
 import com.example.chat.ui.settings.env.EnvConfigActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.settings.token.TokenUsageActivity
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -51,11 +56,17 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
 
+    @Inject
+    lateinit var contextUsageBus: ContextUsageBus
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
     private lateinit var agentBehaviorHelper: com.example.chat.ui.settings.helpers.AgentBehaviorHelper
     private lateinit var settingsHelper: SettingsHelper
+
+    /** 上下文使用率订阅任务（onStart 启动，onStop 取消） */
+    private var usageJob: Job? = null
 
     // Image picker for avatar
     private val avatarPickerLauncher = registerForActivityResult(
@@ -319,6 +330,26 @@ class SettingsActivity : AppCompatActivity() {
         updateUITreeBlacklistCount()
         // 刷新技能数量（动态 skill 可能变化）
         binding.textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 订阅上下文使用率事件，更新 Agent 行为 section 中的进度条
+        usageJob?.cancel()
+        usageJob = lifecycleScope.launch {
+            contextUsageBus.events.collectLatest { snapshot ->
+                agentBehaviorHelper.updateUsageProgress(
+                    currentTokens = snapshot.currentTokens,
+                    currentThresholdTokens = snapshot.thresholdTokens
+                )
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        usageJob?.cancel()
+        usageJob = null
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

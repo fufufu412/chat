@@ -309,7 +309,7 @@
         android:layout_height="0.5dp"
         android:background="@color/divider" />
 
-    <!-- 上下文 token 预算 -->
+    <!-- 上下文压缩：标题 + 副标题(模型窗口) + 状态行(比例) + 使用率进度条 -->
     <LinearLayout
         android:id="@+id/btnContextTokenBudget"
         android:layout_width="match_parent"
@@ -317,26 +317,51 @@
         android:background="?attr/selectableItemBackground"
         android:clickable="true"
         android:focusable="true"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingHorizontal="6dp"
         android:paddingVertical="10dp">
 
-        <TextView
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="上下文 token 预算"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="上下文压缩"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/textContextTokenBudget"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="开 · 阈值 50% · 保留 20%"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/textContextTokenBudget"
-            android:layout_width="wrap_content"
+            android:id="@+id/textContextWindowInfo"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="3000"
+            android:layout_marginTop="2dp"
+            android:text="模型窗口：--"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
+
+        <ProgressBar
+            android:id="@+id/progressContextUsage"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="6dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="@color/primary" />
     </LinearLayout>
 
     <View
