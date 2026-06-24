@@ -29,6 +29,7 @@ class ToolExecutor @Inject constructor(
     private val errorClassifier: ErrorClassifier,
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
     private val chatDatabase: com.example.chat.infra.storage.ChatDatabase,
+    private val toolReflector: ToolReflector,
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
@@ -159,10 +160,21 @@ class ToolExecutor @Inject constructor(
         args: Map<String, Any?>,
         sessionId: String
     ): ToolExecuteResult {
-        // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
-        if (!circuitBreaker.canCall(sessionId, toolName)) {
-            Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
-            return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式", isError = true)
+        // 三层粒度熔断检查：传入 argsHash 让 Layer 1 参与判断
+        val argsHash = ToolArgsFingerprint.compute(args)
+        if (!circuitBreaker.canCallCategorized(sessionId, toolName, argsHash)) {
+            Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId, argsHash=$argsHash），跳过调用")
+            // 已熔断也尝试拼接反思文本，让 LLM 知道为什么
+            val reflection = toolReflector.buildReflection(
+                sessionId = sessionId,
+                toolName = toolName,
+                triggeredLayer = ToolReflector.Layer.TOOL_LEVEL
+            )
+            val baseMsg = "错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式"
+            return ToolExecuteResult(
+                if (reflection != null) baseMsg + "\n" + reflection else baseMsg,
+                isError = true
+            )
         }
 
         // 风险评估：设备写操作前检查页面上下文
@@ -190,19 +202,35 @@ class ToolExecutor @Inject constructor(
             kotlinx.coroutines.delay(DEVICE_ACTION_DELAY_MS)
         }
 
-        // 记录成功/失败到熔断器
-        // 优先用 result.isError 布尔（工具自身标记，最稳），
-        // 文本前缀仅作兜底（兼容 isError 漏标的旧路径）
-        val isFailure = result.isError || ObservationUtils.isErrorObservation(result.text)
-        if (isFailure) {
-            circuitBreaker.recordFailure(sessionId, toolName)
+        // 失败判定：result.isError 是主信号，文本前缀为兜底
+        val isFailure = ToolErrorClassifier.isFailure(result) || ObservationUtils.isErrorObservation(result.text)
+
+        val finalResult = if (isFailure) {
+            // 分类错误 → 同时记录三层计数 → 拿到本次触发的熔断层 → 让反思器记录素材 → 拼接反思文本
+            val category = ToolErrorClassifier.classifyResult(result)
+            toolReflector.recordAttempt(sessionId, toolName, args, category, result.text)
+            val trip = circuitBreaker.recordFailureCategorized(sessionId, toolName, argsHash, category)
+            if (trip != null) {
+                Log.w(TAG, "熔断触发: tool=$toolName layer=${trip.layer} count=${trip.count}")
+                val reflection = toolReflector.buildReflection(
+                    sessionId = sessionId,
+                    toolName = toolName,
+                    triggeredLayer = trip.layer
+                )
+                if (reflection != null) result.copy(text = result.text + reflection) else result
+            } else {
+                result
+            }
         } else {
-            circuitBreaker.recordSuccess(sessionId, toolName)
+            // 成功 → 清理三层计数 + 反思素材
+            circuitBreaker.recordSuccessCategorized(sessionId, toolName, argsHash)
+            toolReflector.recordSuccess(sessionId, toolName)
+            result
         }
 
         // 过滤工具结果中的 emoji，避免 emoji 污染 agent 上下文和最终回复
-        val cleanText = stripEmojis(result.text)
-        return if (cleanText != result.text) result.copy(text = cleanText) else result
+        val cleanText = stripEmojis(finalResult.text)
+        return if (cleanText != finalResult.text) finalResult.copy(text = cleanText) else finalResult
     }
 
     fun getTimeoutMs(toolName: String): Long {
