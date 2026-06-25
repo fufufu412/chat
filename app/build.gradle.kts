@@ -124,6 +124,7 @@ dependencies {
 
     // Glide (for GIF support from assets)
     implementation(libs.glide)
+    implementation(libs.photoview)
 
     // DataStore
     implementation(libs.androidx.datastore.preferences)

@@ -13,15 +13,15 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.TextView
-import androidx.core.net.toUri
 import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.viewpager2.widget.ViewPager2
 import coil.load
-import com.bumptech.glide.Glide
 import com.example.chat.R
 import com.example.chat.core.memory.Sender
 import com.example.chat.ui.chat.ChatUiEvent
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import com.example.chat.ui.chat.adapter.ImagePreviewPagerAdapter
 import com.example.chat.ui.log.MessageLogActivity
 import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.ui.common.HtmlPreviewHelper
@@ -332,48 +332,45 @@ class MessageActionHandler(
         dialog.setContentView(R.layout.dialog_image_preview)
         dialog.setCancelable(true)
 
-        val imageView = dialog.findViewById<ImageView>(R.id.imagePreviewFull)
+        val viewPager = dialog.findViewById<ViewPager2>(R.id.viewPagerImages)
         val dialogRootView = dialog.findViewById<View>(R.id.imagePreviewRoot)
         val textCounter = dialog.findViewById<android.widget.TextView>(R.id.textImageCounter)
         val btnPrev = dialog.findViewById<android.widget.TextView>(R.id.btnPrevImage)
         val btnNext = dialog.findViewById<android.widget.TextView>(R.id.btnNextImage)
-        var currentIndex = initialIndex.coerceIn(0, validUris.lastIndex)
+        val startIndex = initialIndex.coerceIn(0, validUris.lastIndex)
+        val hasMultipleImages = validUris.size > 1
 
-        fun loadCurrentImage() {
-            Glide.with(activity)
-                .load(validUris[currentIndex].toUri())
-                .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(300))
-                .into(imageView)
-
-            val hasMultipleImages = validUris.size > 1
+        fun updateCounter(index: Int) {
             textCounter.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
             btnPrev.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
             btnNext.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
-            textCounter.text = "${currentIndex + 1} / ${validUris.size}"
+            textCounter.text = "${index + 1} / ${validUris.size}"
         }
 
-        fun showPrevious() {
-            currentIndex = if (currentIndex == 0) validUris.lastIndex else currentIndex - 1
-            loadCurrentImage()
+        viewPager.adapter = ImagePreviewPagerAdapter(validUris) {
+            if (!hasMultipleImages) dialog.dismiss()
         }
-
-        fun showNext() {
-            currentIndex = if (currentIndex == validUris.lastIndex) 0 else currentIndex + 1
-            loadCurrentImage()
-        }
-
-        loadCurrentImage()
+        viewPager.setCurrentItem(startIndex, false)
+        updateCounter(startIndex)
+        viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                updateCounter(position)
+            }
+        })
 
         // 蒙版模糊背景
         dialog.window?.setDimAmount(0.85f)
 
-        // 单图点击关闭；多图点击图片切下一张，点击背景关闭
+        // 点击背景关闭；图片页内点击由 PhotoView 页面处理
         dialogRootView?.setOnClickListener { dialog.dismiss() }
-        imageView.setOnClickListener {
-            if (validUris.size > 1) showNext() else dialog.dismiss()
+        btnPrev.setOnClickListener {
+            val previous = if (viewPager.currentItem == 0) validUris.lastIndex else viewPager.currentItem - 1
+            viewPager.setCurrentItem(previous, true)
         }
-        btnPrev.setOnClickListener { showPrevious() }
-        btnNext.setOnClickListener { showNext() }
+        btnNext.setOnClickListener {
+            val next = if (viewPager.currentItem == validUris.lastIndex) 0 else viewPager.currentItem + 1
+            viewPager.setCurrentItem(next, true)
+        }
 
         dialog.show()
 

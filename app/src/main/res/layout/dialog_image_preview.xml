@@ -5,13 +5,10 @@
     android:layout_height="match_parent"
     android:background="#00000000">
 
-    <ImageView
-        android:id="@+id/imagePreviewFull"
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/viewPagerImages"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:adjustViewBounds="true"
-        android:contentDescription="图片预览"
-        android:scaleType="fitCenter" />
+        android:layout_height="match_parent" />
 
     <TextView
         android:id="@+id/textImageCounter"

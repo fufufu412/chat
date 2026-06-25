@@ -16,6 +16,7 @@ dependencyResolutionManagement {
         maven { url = uri("https://maven.aliyun.com/repository/public") }
         google()
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }
         // 高德地图 Maven 仓库
         maven { url = uri("https://maven.aliyun.com/repository/public") }
         // 荣耀 SDK Maven 仓库
