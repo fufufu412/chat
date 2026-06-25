@@ -243,7 +243,10 @@ class TermuxTool(
         val result = runOnTermux(
             command = command,
             workDir = termuxScriptDir,
-            extraEnvVars = mapOf("SCRIPTS_OUTPUT_DIR" to TERMUX_OUTPUT_DIR),
+            extraEnvVars = mapOf(
+                "SCRIPTS_OUTPUT_DIR" to TERMUX_OUTPUT_DIR,
+                "SKILL_ID" to skillId,
+            ),
         )
 
         // 6. 命令成功才更新缓存（失败重试时强制重传）
