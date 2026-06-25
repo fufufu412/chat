@@ -5,6 +5,9 @@ import com.example.chat.core.emotion.model.EmotionResult
 import com.example.chat.core.emotion.model.EmotionTrend
 import com.example.chat.core.emotion.model.EmotionType
 import com.example.chat.core.emotion.model.EmotionVector
+import com.example.chat.core.error.AgentCircuitBreaker
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
@@ -12,6 +15,8 @@ import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -28,52 +33,77 @@ class LLMEmotionAnalyzer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val preferencesStorage: PreferencesStorage,
     private val promptRuntime: PromptRuntime,
-    private val llmCaller: LLMCaller
+    private val llmCaller: LLMCaller,
+    private val retryExecutor: RetryExecutor,
+    private val circuitBreaker: AgentCircuitBreaker
 ) {
     companion object {
         private const val TAG = "LLMEmotionAnalyzer"
+
+        /** 用户情感分析单次 LLM 调用超时（毫秒），由 EmotionAnalyzer 二次保护 */
+        private const val LLM_TIMEOUT_MS = 12_000L
     }
 
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun analyze(text: String, context: String? = null): EmotionResult? {
-        return try {
-            val config = getEmotionModelConfig()
-            if (config == null) {
-                Log.d(TAG, "skip: no emotion model config available")
-                return null
-            }
-
-            Log.d(TAG, "start provider=${config.provider}, model=${config.modelId}")
-
-            val request = ChatCompletionRequest(
-                model = config.modelId,
-                messages = listOf(
-                    APIMessage(role = "system", content = buildSystemPrompt()),
-                    APIMessage(role = "user", content = buildUserPrompt(text, context))
-                ),
-                stream = false,
-                temperature = 0.1f,
-                maxTokens = 800,
-                apiKey = config.apiKey.orEmpty(),
-                url = config.baseUrl,
-                // 关闭推理模型的深度思考，情感分析不需要 reasoning，可从 40s 降到 2-3s
-                extraParams = mapOf("thinking" to mapOf("type" to "disabled"))
-            )
-
-            val result = llmCaller.callWithCustomRequest(request, callerTag = "emotion_analyzer")
-            val content = result?.content
-            if (content.isNullOrBlank()) {
-                Log.w(TAG, "empty LLM response")
-                null
-            } else {
-                Log.d(TAG, "success content=${content.take(120)}")
-                parseResponse(content)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "failed: ${e.message}", e)
-            null
+        val config = getEmotionModelConfig()
+        if (config == null) {
+            Log.d(TAG, "skip: no emotion model config available")
+            return null
         }
+
+        // 熔断检查：模型连续失败时不发请求，直接降级
+        if (!circuitBreaker.canCallLLM(config.provider, config.modelId)) {
+            Log.w(TAG, "circuit open for ${config.provider}/${config.modelId}, skip analyze")
+            return null
+        }
+
+        Log.d(TAG, "start provider=${config.provider}, model=${config.modelId}")
+
+        // 复用 RetryExecutor，自动指数退避；单次 LLM 调用加 withTimeout 防止卡死
+        val ctx = ErrorContext.LLM
+        return retryExecutor.execute(ctx) { _ ->
+            try {
+                withTimeout(LLM_TIMEOUT_MS) {
+                    val request = ChatCompletionRequest(
+                        model = config.modelId,
+                        messages = listOf(
+                            APIMessage(role = "system", content = buildSystemPrompt()),
+                            APIMessage(role = "user", content = buildUserPrompt(text, context))
+                        ),
+                        stream = false,
+                        temperature = 0.1f,
+                        maxTokens = 800,
+                        apiKey = config.apiKey.orEmpty(),
+                        url = config.baseUrl,
+                        // 关闭推理模型的深度思考，情感分析不需要 reasoning，可从 40s 降到 2-3s
+                        extraParams = mapOf("thinking" to mapOf("type" to "disabled"))
+                    )
+
+                    val result = llmCaller.callWithCustomRequest(request, callerTag = "emotion_analyzer")
+                    val content = result?.content
+                    if (content.isNullOrBlank()) {
+                        Log.w(TAG, "empty LLM response")
+                        circuitBreaker.recordLLMSuccess(config.provider, config.modelId)
+                        null
+                    } else {
+                        Log.d(TAG, "success content=${content.take(120)}")
+                        circuitBreaker.recordLLMSuccess(config.provider, config.modelId)
+                        parseResponse(content)
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                circuitBreaker.recordLLMFailure(config.provider, config.modelId)
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "analyze failed: ${e.message}")
+                circuitBreaker.recordLLMFailure(config.provider, config.modelId)
+                throw e
+            }
+        }.getOrNull()
     }
 
     private suspend fun buildSystemPrompt(): String {

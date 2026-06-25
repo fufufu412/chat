@@ -194,9 +194,14 @@ class AgentChatCoordinator @Inject constructor(
                 MessagePreprocessor.PreprocessResult()
             } else {
                 try {
-                    preprocessor.preprocess(sessionId, userMessage)
+                    // 异步化：preprocess 在后台并行执行，不再阻塞主 Agent 启动。
+                    // 主 Agent 立即进入 reactRunner.run()；preprocess 结果在 buildContextSnapshot
+                    // 阶段通过 preprocessor.awaitOrEmpty(deferred, 3s) 短超时获取，
+                    // 拿不到就用空 PreprocessResult，保证主链路不被情感分析拖累。
+                    val deferred = preprocessor.preprocessAsync(sessionId, userMessage)
+                    preprocessor.awaitOrEmpty(deferred, timeoutMs = 3_000L)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Preprocessing failed, using empty result", e)
+                    Log.e(TAG, "Preprocessing dispatch failed, using empty result", e)
                     MessagePreprocessor.PreprocessResult()
                 }
             }

@@ -15,7 +15,10 @@ import com.example.chat.core.session.SessionManager
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,7 +51,21 @@ class ChatOrchestrator @Inject constructor(
          * 进程内自增，重启后从 0 开始（节流仅在同一会话连续操作时生效）。
          */
         private val turnCounter = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+        /**
+         * MemoryAgent 抽取的 await 窗口（毫秒）。
+         * 给"本轮回复能体现刚抽取的记忆"留出机会，但不阻塞主 Agent。
+         */
+        private const val MEMORY_AWAIT_TIMEOUT_MS = 2_000L
     }
+
+    /**
+     * 正在运行的 MemoryAgent 抽取 future（按 sessionId）。
+     *
+     * 下游（如 BotResponseProcessor 的人格润色阶段）可调用 [awaitMemoryExtraction]
+     * 短超时等待，让抽取结果有机会被纳入当前轮回复。
+     */
+    private val inFlightExtractions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
     /**
      * 处理用户消息（支持多图）
@@ -80,17 +97,46 @@ class ChatOrchestrator @Inject constructor(
      *
      * 此时用户消息尚未写入 SlidingWindowMemory（在 AgentChatCoordinator 第 4 步才写入），
      * 因此从短期记忆获取的是「历史消息」，再单独把当前 text 作为 currentUserInput 传入。
+     *
+     * 抽取 future 被保存到 [inFlightExtractions]，下游可通过 [awaitMemoryExtraction] 短超时等待。
      */
     private fun triggerMemoryExtraction(sessionId: String, currentUserInput: String) {
         val role = roleManager.getActiveRole() ?: return
         val turnIndex = turnCounter.compute(sessionId) { _, v -> (v ?: 0) + 1 } ?: 0
         val history = slidingWindowMemory.getRecentMessages(sessionId, limit = 12)
-        memoryAgent.extractAsync(
+        val deferred = memoryAgent.extractAsync(
             roleId = role.id,
             turnIndex = turnIndex,
             historyMessages = history,
             currentUserInput = currentUserInput
-        )
+        ) ?: return
+
+        // 保存 future，完成时自动从 map 移除（避免泄漏）
+        inFlightExtractions[sessionId] = deferred
+        deferred.invokeOnCompletion { inFlightExtractions.remove(sessionId, deferred) }
+    }
+
+    /**
+     * 短超时等待当前会话的 MemoryAgent 抽取。
+     *
+     * 给"本轮回复能体现刚抽取的记忆"留下机会窗口；拿不到也不阻塞主流程。
+     *
+     * @return true 表示在超时内抽取完成（含失败完成）；false 表示仍在执行或会话无抽取任务
+     */
+    suspend fun awaitMemoryExtraction(
+        sessionId: String,
+        timeoutMs: Long = MEMORY_AWAIT_TIMEOUT_MS
+    ): Boolean {
+        val deferred = inFlightExtractions[sessionId] ?: return false
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                deferred.await()
+                true
+            } ?: false
+        } catch (e: Exception) {
+            // 抽取本身已经过 try-catch 处理，这里只防御性兜底
+            true
+        }
     }
 
     /**

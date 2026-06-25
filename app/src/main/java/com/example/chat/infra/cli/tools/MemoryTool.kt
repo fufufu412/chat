@@ -15,6 +15,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 长期记忆工具
@@ -31,6 +32,9 @@ class MemoryTool(private val context: Context) {
 
     companion object {
         private const val TAG = "MemoryTool"
+
+        /** 文件 IO 超时（纯文件操作，5s 充足） */
+        private const val FILE_IO_TIMEOUT_MS = 5_000L
     }
 
     @EntryPoint
@@ -78,59 +82,68 @@ class MemoryTool(private val context: Context) {
         @ToolParam("body", defaultValue = "", description = "upsert 时段落的完整 body") body: String? = null,
         @ToolParam("bullet", defaultValue = "", description = "append 时要追加的一条记忆内容") bullet: String? = null
     ): Map<String, Any> = withContext(Dispatchers.IO) {
-        val roleId = roleManager.getActiveRole()?.id ?: RoleFileStore.DEFAULT_ROLE_ID
+        // 文件 IO 加超时保护，防止 ToolDispatcher 因磁盘 IO 卡死拖死主 Agent
+        withTimeoutOrNull(FILE_IO_TIMEOUT_MS) {
+            val roleId = roleManager.getActiveRole()?.id ?: RoleFileStore.DEFAULT_ROLE_ID
 
-        val parsedAction = MemoryAction.from(action) ?: return@withContext mapOf(
-            "success" to false,
-            "error" to "未知 action: $action。允许的值：upsert / append / delete"
-        )
-
-        if (section.isBlank()) {
-            return@withContext mapOf(
+            val parsedAction = MemoryAction.from(action) ?: return@withTimeoutOrNull mapOf(
                 "success" to false,
-                "error" to "section 不能为空"
+                "error" to "未知 action: $action。允许的值：upsert / append / delete"
+            )
+
+            if (section.isBlank()) {
+                return@withTimeoutOrNull mapOf(
+                    "success" to false,
+                    "error" to "section 不能为空"
+                )
+            }
+
+            val result = when (parsedAction) {
+                MemoryAction.UPSERT -> {
+                    if (body.isNullOrBlank()) {
+                        return@withTimeoutOrNull mapOf(
+                            "success" to false,
+                            "error" to "upsert 操作必须提供 body"
+                        )
+                    }
+                    repository.upsertSection(roleId, section, body)
+                }
+                MemoryAction.APPEND -> {
+                    if (bullet.isNullOrBlank()) {
+                        return@withTimeoutOrNull mapOf(
+                            "success" to false,
+                            "error" to "append 操作必须提供 bullet"
+                        )
+                    }
+                    repository.appendBullet(roleId, section, bullet)
+                }
+                MemoryAction.DELETE -> {
+                    repository.deleteSection(roleId, section)
+                }
+            }
+
+            result.fold(
+                onSuccess = {
+                    Log.d(TAG, "memory updated: action=$parsedAction section=$section roleId=$roleId")
+                    mapOf(
+                        "success" to true,
+                        "message" to "记忆已更新（$parsedAction: $section）"
+                    )
+                },
+                onFailure = { e ->
+                    Log.w(TAG, "memory update failed: ${e.message}")
+                    mapOf(
+                        "success" to false,
+                        "error" to (e.message ?: "写入失败")
+                    )
+                }
+            )
+        } ?: run {
+            Log.w(TAG, "memory file io timeout after ${FILE_IO_TIMEOUT_MS}ms")
+            mapOf(
+                "success" to false,
+                "error" to "memory file io timeout"
             )
         }
-
-        val result = when (parsedAction) {
-            MemoryAction.UPSERT -> {
-                if (body.isNullOrBlank()) {
-                    return@withContext mapOf(
-                        "success" to false,
-                        "error" to "upsert 操作必须提供 body"
-                    )
-                }
-                repository.upsertSection(roleId, section, body)
-            }
-            MemoryAction.APPEND -> {
-                if (bullet.isNullOrBlank()) {
-                    return@withContext mapOf(
-                        "success" to false,
-                        "error" to "append 操作必须提供 bullet"
-                    )
-                }
-                repository.appendBullet(roleId, section, bullet)
-            }
-            MemoryAction.DELETE -> {
-                repository.deleteSection(roleId, section)
-            }
-        }
-
-        result.fold(
-            onSuccess = {
-                Log.d(TAG, "memory updated: action=$parsedAction section=$section roleId=$roleId")
-                mapOf(
-                    "success" to true,
-                    "message" to "记忆已更新（$parsedAction: $section）"
-                )
-            },
-            onFailure = { e ->
-                Log.w(TAG, "memory update failed: ${e.message}")
-                mapOf(
-                    "success" to false,
-                    "error" to (e.message ?: "写入失败")
-                )
-            }
-        )
     }
 }

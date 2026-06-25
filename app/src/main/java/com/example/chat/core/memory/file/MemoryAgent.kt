@@ -2,6 +2,9 @@ package com.example.chat.core.memory.file
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.error.AgentCircuitBreaker
+import com.example.chat.core.error.ErrorContext
+import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.Sender
@@ -37,13 +40,21 @@ import javax.inject.Singleton
 class MemoryAgent @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: AgentMemoryRepository,
-    private val llmCaller: LLMCaller
+    private val llmCaller: LLMCaller,
+    private val retryExecutor: RetryExecutor,
+    private val circuitBreaker: AgentCircuitBreaker
 ) {
     companion object {
         private const val TAG = "MemoryAgent"
 
-        /** 每 N 轮触发一次（防止短轮密集对话浪费 token） */
-        private const val THROTTLE_INTERVAL = 1
+        /**
+         * 时间节流：每个 roleId 两次抽取之间的最小间隔（毫秒）。
+         *
+         * 替代原本"每轮触发"的策略，参考 OpenAI ChatGPT "dreaming" 模式：
+         * 短轮密集对话里抽取的内容高度重复，浪费 token；60s 窗口既能让新记忆及时落盘，
+         * 又能显著减少 LLM 调用次数。
+         */
+        private const val THROTTLE_INTERVAL_MS = 60_000L
 
         /** 抽取时回看的对话轮数（一轮 = 用户+助手两条消息） */
         private const val MAX_CONTEXT_TURNS = 6
@@ -55,10 +66,14 @@ class MemoryAgent @Inject constructor(
         private const val MESSAGE_CONTENT_LIMIT = 400
 
         /** LLM 调用超时（防止卡死） */
-        private const val LLM_TIMEOUT_MS = 25_000L
+        private const val LLM_TIMEOUT_MS = 15_000L
 
         /** 整个抽取流程总超时（含 LLM + 写入） */
-        private const val EXTRACTION_TOTAL_TIMEOUT_MS = 30_000L
+        private const val EXTRACTION_TOTAL_TIMEOUT_MS = 25_000L
+
+        /** MemoryAgent 在熔断器中的虚拟 provider/modelId（独立维度，不与主对话冲突） */
+        private const val VIRTUAL_PROVIDER = "memory_agent"
+        private const val VIRTUAL_MODEL = "memory_extraction"
 
         /** Prompt 模板路径（assets 根目录下的相对路径） */
         private const val PROMPT_SYSTEM_PATH = "prompts/memory/memory_agent_system.md"
@@ -83,8 +98,8 @@ class MemoryAgent @Inject constructor(
     /** 独立的 supervisor scope，主流程崩溃不影响这个，反之亦然 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 每个 roleId 上次触发的轮次，用于节流 */
-    private val lastExtractionTurn = ConcurrentHashMap<String, Int>()
+    /** 每个 roleId 上次完成的抽取时间戳（毫秒），用于时间节流 */
+    private val lastExtractionAt = ConcurrentHashMap<String, Long>()
 
     /** 每个 roleId 当前正在运行的 future，供润色器 await */
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -112,10 +127,17 @@ class MemoryAgent @Inject constructor(
             return null
         }
 
-        // 节流：距离上次抽取不到 THROTTLE_INTERVAL 轮则跳过
-        val lastTurn = lastExtractionTurn[roleId] ?: -1
-        if (turnIndex - lastTurn < THROTTLE_INTERVAL) {
-            Log.d(TAG, "throttled: roleId=$roleId turnIndex=$turnIndex lastTurn=$lastTurn")
+        // 时间节流：60s 窗口内不重复抽取（替代原"每轮触发"，对齐 ChatGPT dreaming 模式）
+        val now = System.currentTimeMillis()
+        val lastAt = lastExtractionAt[roleId] ?: 0L
+        if (now - lastAt < THROTTLE_INTERVAL_MS) {
+            Log.d(TAG, "throttled by time: roleId=$roleId lastAt=$lastAt intervalMs=${now - lastAt}")
+            return null
+        }
+
+        // 熔断检查：模型连续失败时不发请求
+        if (!circuitBreaker.canCallLLM(VIRTUAL_PROVIDER, VIRTUAL_MODEL)) {
+            Log.w(TAG, "circuit open for memory_extraction, skip")
             return null
         }
 
@@ -127,7 +149,7 @@ class MemoryAgent @Inject constructor(
             return existing
         }
 
-        lastExtractionTurn[roleId] = turnIndex
+        lastExtractionAt[roleId] = now
         val deferred = CompletableDeferred<Unit>()
         inFlight[roleId] = deferred
 
@@ -136,10 +158,13 @@ class MemoryAgent @Inject constructor(
                 withTimeout(EXTRACTION_TOTAL_TIMEOUT_MS) {
                     runExtraction(roleId, historyMessages, currentUserInput)
                 }
+                circuitBreaker.recordLLMSuccess(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } catch (e: TimeoutCancellationException) {
                 Log.w(TAG, "extraction total timeout for $roleId")
+                circuitBreaker.recordLLMFailure(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } catch (e: Exception) {
                 Log.w(TAG, "memory extraction failed for $roleId: ${e.message}", e)
+                circuitBreaker.recordLLMFailure(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } finally {
                 inFlight.remove(roleId)
                 deferred.complete(Unit)
@@ -163,36 +188,40 @@ class MemoryAgent @Inject constructor(
 
         Log.d(TAG, "memory extraction starting for $roleId, history=${historyMessages.size}, input=${currentUserInput.take(50)}")
 
-        // LLM 调用加超时保护
-        val llmResult = try {
-            withTimeout(LLM_TIMEOUT_MS) {
-                llmCaller.callWithMessages(
-                    messages = listOf(
-                        APIMessage(role = "system", content = systemPrompt),
-                        APIMessage(role = "user", content = userPrompt)
-                    ),
-                    tools = null,
-                    maxTokens = EXTRACTION_MAX_TOKENS,
-                    callerTag = "memory_agent"
-                )
+        // LLM 调用加超时保护 + 重试（复用项目 RetryExecutor，自动指数退避）
+        val ctx = ErrorContext.LLM
+        val llmResult = retryExecutor.execute(ctx) { _ ->
+            try {
+                withTimeout(LLM_TIMEOUT_MS) {
+                    llmCaller.callWithMessages(
+                        messages = listOf(
+                            APIMessage(role = "system", content = systemPrompt),
+                            APIMessage(role = "user", content = userPrompt)
+                        ),
+                        tools = null,
+                        maxTokens = EXTRACTION_MAX_TOKENS,
+                        callerTag = "memory_agent"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "llm call timeout for $roleId after ${LLM_TIMEOUT_MS}ms")
+                throw e  // 抛出由 RetryPolicy 决定是否重试（默认 Timeout 不重试）
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "llm call failed for $roleId: ${e.message}", e)
+                throw e  // 抛出由 RetryPolicy 决定是否重试（transient 类会重试）
             }
-        } catch (e: TimeoutCancellationException) {
-            Log.w(TAG, "llm call timeout for $roleId after ${LLM_TIMEOUT_MS}ms")
-            return
-        } catch (e: Exception) {
-            Log.w(TAG, "llm call failed for $roleId: ${e.message}", e)
+        }.getOrNull() ?: run {
+            Log.w(TAG, "llm call exhausted retries for $roleId")
             return
         }
 
-        Log.d(TAG, "llm response received for $roleId, content length=${llmResult?.content?.length ?: 0}")
+        Log.d(TAG, "llm response received for $roleId, content length=${llmResult.content.length}")
 
-        if (llmResult == null) {
-            Log.w(TAG, "llmResult is null for $roleId")
-            return
-        }
         if (llmResult.content.isBlank()) {
             // 调试：把原始返回（包括 tool_calls、finish_reason）打出来，便于定位
-            Log.w(TAG, "llm returned blank content for $roleId. raw=${llmResult}")
+            Log.w(TAG, "llm returned blank content for $roleId. raw=$llmResult")
             return
         }
 
