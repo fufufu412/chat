@@ -156,6 +156,45 @@ class TypingMessageViewHolder(
         binding.terminalCard.visibility = View.VISIBLE
         // 注册到悬浮窗管理器：ViewHolder 复用时 Manager 能找到最新引用
         TerminalFloatingManager.getInstance().updateViewHolder(TYPING_MESSAGE_ID, this)
+
+        // ───── 状态一致性检查：让 ViewHolder 显示状态与 streamLog 实际内容保持一致 ─────
+        // 防止两类状态不一致：
+        // 1) "标题 Thinking + 内容上次"：上一次 typing 的 fadeOut（260ms）期间 store 已被
+        //    ChatViewModel collector 清空，但本 ViewHolder 还持有 hasReceivedContent=true；
+        //    新一轮 bind 时 streamLog 已空 → 必须重置到 Connecting。
+        // 2) "标题 Connecting + 内容上次"：Activity 重建接续正在进行的 typing 时，新 ViewHolder
+        //    拿到 store 残留的非空 streamLog，但当前流程会把标题设回 Connecting → 必须切到 Thinking。
+        val snapshotSize = streamLog.snapshot().size
+        when {
+            // 场景 1：复用 ViewHolder + 残留 hasReceivedContent=true + streamLog 已空
+            // → 上一轮 typing 真正结束、ViewHolder 未及时 unbind → 强制重置
+            lastRenderedSize >= 0 && hasReceivedContent && snapshotSize == 0 -> {
+                Log.w(
+                    "TypingMessageViewHolder",
+                    "State inconsistency on bind: lastRenderedSize=$lastRenderedSize, hasReceivedContent=true, streamLog empty. Resetting."
+                )
+                lastRenderedSize = -1
+                hasReceivedContent = false
+                toolLastSummaryByKey.clear()
+            }
+            // 场景 2：新 ViewHolder（lastRenderedSize=-1）+ streamLog 有内容 + 未开始流式
+            // → Activity 重建接续正在进行的 typing → 保持 Thinking 状态，跳过 Connecting 分支
+            lastRenderedSize < 0 && snapshotSize > 0 && !hasReceivedContent -> {
+                stopTerminalSkeleton()  // 设置 hasReceivedContent=true + 标题 "Thinking…"
+                forceRender(preserveScroll = true)
+                // 同步悬浮窗标题（避免悬浮态与 terminalCard 标题不一致）
+                if (TerminalFloatingManager.getInstance().isFloating(TYPING_MESSAGE_ID)) {
+                    isFloating = true
+                    binding.terminalCard.visibility = View.GONE
+                    TerminalFloatingManager.getInstance().updateFloatingTitle(
+                        TYPING_MESSAGE_ID,
+                        binding.terminalTitle.text.toString()
+                    )
+                }
+                return
+            }
+        }
+
         // 同步悬浮状态：ViewHolder 复用时若 Manager 处于悬浮，保持 isFloating 标志并隐藏 terminalCard
         if (TerminalFloatingManager.getInstance().isFloating(TYPING_MESSAGE_ID)) {
             isFloating = true

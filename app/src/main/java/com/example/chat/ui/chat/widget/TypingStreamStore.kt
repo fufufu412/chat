@@ -48,9 +48,14 @@ class TypingStreamStore @Inject constructor() {
      *
      * 由 [TypingMessageViewHolder.clearTerminal] 与 [ChatViewModel] 在 typing 真正结束时调用，
      * 防止下次进入 chat 时还残留上一次 typing 的内容。
+     *
+     * 关键：先 `currentStreamLog?.clear()` 再置 null，让所有持有 streamLog 引用的
+     * [TypingMessageViewHolder] 也能在下一次访问时看到空内容，避免"isTyping=false 触发
+     * store.clear 后，ViewHolder 还指向旧 streamLog 对象"导致下一轮 bind 显示陈旧内容。
      */
     fun clear(messageId: String) {
         if (currentMessageId == messageId) {
+            currentStreamLog?.clear()
             currentStreamLog = null
             currentMessageId = null
         }
