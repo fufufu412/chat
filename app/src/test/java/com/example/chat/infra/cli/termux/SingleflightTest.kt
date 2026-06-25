@@ -167,4 +167,75 @@ class SingleflightTest {
             // 预期：结构化并发下 owner 取消会传播给 awaiter
         }
     }
+
+    @Test
+    fun `ABA race - awaiter does not throw NPE when owner finishes before awaiter reads slot`() = runBlocking {
+        // 回归测试:之前实现用 Mutex + 快速路径无锁读,A-B-A 窗口中 awaiter
+        // 读到 inFlight[key] = null 抛 NPE。新实现(putIfAbsent)必须不抛异常。
+        //
+        // 注意:singleflight 语义是"有 in-flight 才共享结果,否则新执行",
+        // 所以 awaiter 在 owner 完成**后**才进入 doWork 时,会作为新 owner 跑自己的 block。
+        // 旧实现可能因为 A-B-A 抛 NPE,新实现必须跑出非空结果。
+        val sf = Singleflight<String>()
+        val invocations = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+
+        val (ownerResult, awaiterResult) = coroutineScope {
+            val owner = async(Dispatchers.IO) {
+                sf.doWork("k") {
+                    invocations.incrementAndGet()
+                    gate.await()
+                    "owner-result"
+                }
+            }
+            // 让 owner 先抢到 key,awaiter 延迟进入(模拟 IO 调度)
+            val awaiter = async(Dispatchers.IO) {
+                delay(50)
+                sf.doWork("k") {
+                    invocations.incrementAndGet()
+                    "new-result"
+                }
+            }
+            // 释放 owner 让其立即完成,产生 A-B-A 时序
+            delay(10)
+            gate.complete(Unit)
+            owner.await() to awaiter.await()
+        }
+
+        // 关键断言:都不抛 NPE
+        assertEquals("owner-result", ownerResult)
+        // awaiter 可能:
+        //  (a) 拿到 owner 结果(owner 还没完成时进入,共享)— "owner-result"
+        //  (b) 作为新 owner 跑("new-result")
+        // 50ms 延迟大于 owner 的 block 时间(< 10ms),所以 awaiter 几乎一定走 (b)
+        assertTrue(
+            "awaiter should get either shared or fresh result, got: $awaiterResult",
+            awaiterResult == "owner-result" || awaiterResult == "new-result"
+        )
+        assertTrue("at least one block must have run", invocations.get() >= 1)
+    }
+
+    @Test
+    fun `concurrent same-key calls do not throw NPE under load`() = runBlocking {
+        // 负载回归:50 个 IO worker 并发同 key,旧实现会有一批抛 NPE,
+        // 新实现必须全部拿到非空结果(可能是共享 owner,可能是新 owner)。
+        val sf = Singleflight<String>()
+        val invocations = AtomicInteger(0)
+
+        val results = (1..50).map {
+            async(Dispatchers.IO) {
+                sf.doWork("k") {
+                    invocations.incrementAndGet()
+                    delay(20)
+                    "shared"
+                }
+            }
+        }.awaitAll()
+
+        // 50 个结果都非空(无 NPE)
+        assertEquals(50, results.size)
+        results.forEach { assertEquals("shared", it) }
+        // 至少执行一次
+        assertTrue(invocations.get() >= 1)
+    }
 }
