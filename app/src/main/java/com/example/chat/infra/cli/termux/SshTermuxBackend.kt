@@ -137,13 +137,13 @@ class SshTermuxBackend(
             val keyFile = resolveKeyFile(appContext, cfg.keyFile)
             Log.d(TAG, "[ssh] connect: keyFile=${keyFile.absolutePath} exists=${keyFile.exists()} size=${if (keyFile.exists()) keyFile.length() else 0}")
             if (keyFile.exists()) {
-                // 规范化密钥(去掉行尾空白等,修复 sshj 解码 "Illegal base64 character 20" 错误)
+                // 激进清洗:sshj 的 base64 解码器对任何非 base64 字符(含空格)都抛异常。
+                // 正则提取 header+body+footer,过滤 body 中所有非 base64 字符后重建。
                 val raw = keyFile.readText()
-                val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
-                    .lineSequence().joinToString("\n") { it.trimEnd() }.trimEnd().plus("\n")
-                if (normalized != raw) {
-                    keyFile.writeText(normalized)
-                    Log.d(TAG, "[ssh] keyFile normalized (${raw.length}→${normalized.length}B)")
+                val cleaned = cleanSshKey(raw)
+                if (cleaned != raw) {
+                    keyFile.writeText(cleaned)
+                    Log.d(TAG, "[ssh] keyFile cleaned (${raw.length}→${cleaned.length}B)")
                 }
                 val kp: KeyProvider = client.loadKeys(keyFile.absolutePath)
                 client.authPublickey(cfg.user.ifBlank { DEFAULT_USER }, kp)
@@ -219,5 +219,27 @@ class SshTermuxBackend(
 
     private fun SSHClient.closeQuietly() {
         try { close() } catch (_: Exception) {}
+    }
+
+    /**
+     * 清洗 SSH 私钥文本:保留 header/footer,body 部分只保留合法 base64 字符。
+     * 修复 Android EditText 粘贴时引入的空格/软换行/不可见字符导致的 sshj 解码失败。
+     */
+    private fun cleanSshKey(raw: String): String {
+        val lines = raw.replace("\r\n", "\n").replace("\r", "\n").lines()
+        val headerIdx = lines.indexOfFirst { it.trimStart().startsWith("-----BEGIN ") }
+        val footerIdx = lines.indexOfFirst { it.trimStart().startsWith("-----END ") }
+        if (headerIdx < 0 || footerIdx < 0 || footerIdx <= headerIdx) {
+            Log.w(TAG, "[ssh] cleanSshKey: invalid key format, returning raw")
+            return raw
+        }
+        val header = lines[headerIdx].trim()
+        val footer = lines[footerIdx].trim()
+        // body:header 和 footer 之间的所有行,只取 [A-Za-z0-9+/=]
+        val base64Chars = lines.subList(headerIdx + 1, footerIdx)
+            .joinToString("") { it.filter { c -> c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '=' } }
+        // 每 70 字符折行(标准 PEM 格式)
+        val wrappedBody = base64Chars.chunked(70).joinToString("\n")
+        return "$header\n$wrappedBody\n$footer\n"
     }
 }
