@@ -58,12 +58,39 @@ object ObservationUtils {
         return noZeroWidth.trim()
     }
 
-    /** 判断 observation 文本是否表示错误（以错误前缀开头） */
+    /**
+     * 判断 observation 文本是否表示错误。
+     *
+     * 收窄后的判定顺序(P1 协议化重构):
+     *  1. 协议化 `<output status="error">` → 判定为失败
+     *  2. 旧启发式 `错误:/error:/failed:` 前缀 → 仍判定为失败(自由文本路径保留)
+     *
+     * 收窄的动机:旧版本会把 JSON 透传里的 `"error": "rate limit"` 误判为失败,
+     * 进而触发熔断 / 反思 / 重试。新协议下脚本作者应通过 `status="error"` 显式声明。
+     */
     fun isErrorObservation(observation: String?): Boolean {
         if (observation.isNullOrBlank()) return false
         val normalized = normalize(observation)
+        // 协议化失败:优先级最高
+        if (ObservationParser.looksStructured(normalized)) {
+            val parsed = ObservationParser.parse(normalized)
+            if (parsed.isStructured && parsed.status == ParsedObservation.STATUS_ERROR) {
+                return true
+            }
+        }
+        // 旧启发式仅对 freeform 生效
         return ERROR_PREFIX_REGEX.containsMatchIn(normalized) ||
             TOOL_FAIL_TAG_REGEX.containsMatchIn(normalized)
+    }
+
+    /**
+     * 判断 observation 是否是结构化协议输出(`<output ...>...</output>`)。
+     *
+     * 用途:ContextCompressor 阶段 1 占位豁免、ReactRunner.sanitizeObservation 信任路径等。
+     */
+    fun isStructuredObservation(observation: String?): Boolean {
+        if (observation.isNullOrBlank()) return false
+        return ObservationParser.looksStructured(observation)
     }
 
     /** 判断 observation 文本是否包含失败信号（错误前缀或失败关键词） */

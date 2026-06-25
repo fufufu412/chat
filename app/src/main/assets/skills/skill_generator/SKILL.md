@@ -101,19 +101,19 @@ metadata:
 
 1. **shebang + 简短 docstring**：`#!/usr/bin/env python3` 开头
 2. **argparse 解析参数**：每个参数都要 `help=`，位置参数也要文档
-3. **输出 JSON**：除非纯文本明显更合适，否则统一 `print(json.dumps(...,ensure_ascii=False))`
-4. **错误走 stderr + 退出码**：`print("xxx", file=sys.stderr); sys.exit(1)`
+3. **使用统一输出 helper**：需要结构化结果时写 `from output import emit, emit_error`，脚本执行器会自动注入 `PYTHONPATH`，不要手写 `sys.path.insert`
+4. **双通道输出**：成功时 `emit(summary, payload)`；失败时 `emit_error(message); sys.exit(1)`。不要再直接 `print(json.dumps(...))`
 5. **网络超时**：所有 HTTP 请求设 15s 超时
-6. **不写文件**：脚本应是无状态的；需要持久化用 stdout 返回让上层处理
+6. **脚本自身不写业务文件**：需要完整数据持久化时交给 `emit()` 落盘，stdout 只输出摘要协议
 7. **不读取硬编码路径**：避免 `~`、`/sdcard` 等 Termux/Android 差异
 
 ## 调用本 skill 的执行纪律（重要）
 
 调用 createSkill / updateSkill / deleteSkill 时，**严格 1 个一组**，禁止下面的反模式：
 
-- ❌ 禁止 execute_tools 批量并行调用 createSkill（一次只能创建一个 skill）
-- ❌ 禁止"为保险起见"同时调用 listDynamicSkills + createSkill 验证
-- ❌ 禁止用一个 execute_tools 同时调多个 createSkill 试不同 id
+- 禁止 execute_tools 批量并行调用 createSkill（一次只能创建一个 skill）
+- 禁止"为保险起见"同时调用 listDynamicSkills + createSkill 验证
+- 禁止用一个 execute_tools 同时调多个 createSkill 试不同 id
 
 正确做法：
 1. **一次只 createSkill 一个 skill**：直接单 tool call，不要走 execute_tools 包一层
@@ -176,7 +176,7 @@ metadata:
 createSkill(
   id="github_stars",
   skillMd="---\nname: GitHub 星标查询\ndescription: 查询 GitHub 公开仓库的 star 数、fork 数、最近更新时间\nmetadata:\n  domain: local\n  priority: 5\n  appendable: true\n  triggerKeywords: [github, star, 仓库, stars]\n---\n\n# GitHub 星标查询\n\n## 调用规范\n- 仓库格式：owner/repo，必须加引号\n\n## 执行示例\n用户：\"看看 anthropics/claude-code 多少 star\"\n→ executeScript(skillId=\"github_stars\", script=\"stars.py\", args=\"\\\"anthropics/claude-code\\\"\")\n\n## 参数\n| 参数 | 类型 | 说明 |\n|---|---|---|\n| repo | string（必填） | owner/repo 格式 |\n",
-  scripts="[{\"filename\":\"stars.py\",\"content\":\"#!/usr/bin/env python3\\nimport sys, json, urllib.request\\nrepo = sys.argv[1] if len(sys.argv) > 1 else None\\nif not repo:\\n    print('用法: stars.py owner/repo', file=sys.stderr); sys.exit(1)\\ntry:\\n    req = urllib.request.Request(f'https://api.github.com/repos/{repo}', headers={'User-Agent': 'chatapp'})\\n    with urllib.request.urlopen(req, timeout=15) as r:\\n        d = json.loads(r.read())\\n    print(json.dumps({'repo': repo, 'stars': d.get('stargazers_count'), 'forks': d.get('forks_count'), 'updated': d.get('updated_at')}, ensure_ascii=False))\\nexcept Exception as e:\\n    print(f'查询失败: {e}', file=sys.stderr); sys.exit(2)\\n\"}]"
+  scripts="[{\"filename\":\"stars.py\",\"content\":\"#!/usr/bin/env python3\\nimport argparse, json, sys, urllib.request\\nfrom output import emit, emit_error\\n\\ndef main():\\n    parser = argparse.ArgumentParser(description='查询 GitHub 仓库 star 数')\\n    parser.add_argument('repo', help='owner/repo 格式，如 anthropics/claude-code')\\n    args = parser.parse_args()\\n    repo = args.repo.strip()\\n    if not repo or '/' not in repo:\\n        emit_error('用法: stars.py owner/repo'); sys.exit(1)\\n    try:\\n        req = urllib.request.Request(f'https://api.github.com/repos/{repo}', headers={'User-Agent': 'chatapp'})\\n        with urllib.request.urlopen(req, timeout=15) as r:\\n            d = json.loads(r.read())\\n        payload = {'repo': repo, 'stars': d.get('stargazers_count'), 'forks': d.get('forks_count'), 'updated': d.get('updated_at')}\\n        summary = f'{repo}: {payload[\\\"stars\\\"]} stars, {payload[\\\"forks\\\"]} forks, updated {payload[\\\"updated\\\"]}'\\n        emit(summary, payload)\\n    except Exception as e:\\n        emit_error(f'查询失败: {e}'); sys.exit(2)\\n\\nif __name__ == '__main__':\\n    main()\\n\"}]"
 )
 ```
 

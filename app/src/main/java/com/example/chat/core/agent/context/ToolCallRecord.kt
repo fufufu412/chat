@@ -1,5 +1,7 @@
 package com.example.chat.core.agent.context
 
+import com.example.chat.core.agent.tool.artifact.ToolArtifact
+
 /**
  * 一次工具调用的不可变记录（Planner-First 架构）
  *
@@ -19,6 +21,7 @@ package com.example.chat.core.agent.context
  * - `skillId`：该工具属于哪个 skill（由 [com.example.chat.core.agent.skill.SkillRegistry.mapToolsToSkills] 解析）
  * - `success`：是否成功（来自 ToolExecuteResult.isError 取反）
  * - `partialOutputs`：结构化输出片段，供后续步骤通过占位符引用
+ * - `artifact`（P1）：工具产物（如 executeScript 落盘的 JSON 文件），供 UI 渲染产物卡片
  *
  * 阶段 A 行为：
  * - 仅定义数据类，未接入任何调用方
@@ -36,6 +39,7 @@ package com.example.chat.core.agent.context
  * @property durationMs 工具执行耗时（毫秒）
  * @property startedAt 该轮开始执行的绝对时间戳（毫秒）
  * @property partialOutputs 结构化产出片段（key → value），供后续工具通过占位符引用
+ * @property artifact P1 协议化重构:工具产物(若为 null 表示无产物 / 走 freeform 路径)
  */
 data class ToolCallRecord(
     val sequence: Int,
@@ -49,7 +53,8 @@ data class ToolCallRecord(
     val tokensUsed: Int = 0,
     val durationMs: Long = 0L,
     val startedAt: Long = 0L,
-    val partialOutputs: Map<String, Any?> = emptyMap()
+    val partialOutputs: Map<String, Any?> = emptyMap(),
+    val artifact: ToolArtifact? = null
 ) {
     /**
      * 占位符 key：`tc_<short_id>`。

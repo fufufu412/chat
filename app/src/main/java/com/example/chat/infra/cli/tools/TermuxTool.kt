@@ -161,13 +161,23 @@ class TermuxTool(
             }
         }
 
+        // P1 协议化重构:同步共享 lib 库(只在 .py 脚本时需要,Termux 端路径 $TERMUX_SKILLS_ROOT/lib/)
+        if (interpreter == "python3") {
+            syncSharedLibsToTermux(parts)
+        }
+
         val envSyncCmd = buildEnvSyncCommandIfNeeded()
         if (envSyncCmd != null) parts += envSyncCmd
 
         // 5. 执行：source .env（若存在）后启动脚本
         val sourceEnv = "[ -f ${shellEscape(TERMUX_ENV_FILE)} ] && set -a && . ${shellEscape(TERMUX_ENV_FILE)} && set +a; true"
         val argsList = parseArgs(args).map { shellEscape(it) }.joinToString(" ")
-        val execCmd = if (interpreter.isNotEmpty()) {
+        val execCmd = if (interpreter == "python3") {
+            // P1 协议化重构:统一在运行器层注入共享库路径。
+            // 这样新脚本只需 `from output import emit, emit_error`,无需手写 sys.path.insert。
+            val pythonPath = "$TERMUX_SKILLS_ROOT/lib"
+            "PYTHONPATH=${shellEscape(pythonPath)}:\$PYTHONPATH python3 ${shellEscape(termuxScriptPath)}${if (argsList.isNotBlank()) " $argsList" else ""}"
+        } else if (interpreter.isNotEmpty()) {
             "$interpreter ${shellEscape(termuxScriptPath)}${if (argsList.isNotBlank()) " $argsList" else ""}"
         } else {
             "${shellEscape(termuxScriptPath)}${if (argsList.isNotBlank()) " $argsList" else ""}"
@@ -306,6 +316,59 @@ class TermuxTool(
         if (TermuxExecutor.isEnvUpToDate(content)) return null
         val b64 = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         return "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(TERMUX_ENV_FILE)}"
+    }
+
+    /**
+     * P1 协议化重构:把共享 lib 库推到 Termux 端
+     * `$TERMUX_SKILLS_ROOT/lib`,Python 脚本通过 ../../lib import。
+     *
+     * 数据源双重保障:
+     *  1. 优先用 Android 端 filesDir/skills/lib 副本(由 AgentSkillLoader.extractSharedLibs 提取)
+     *  2. fallback 直接从 assets/skills/lib 读取(assets 总是可用的,不依赖提取时机)
+     *
+     * 按哈希去重:Termux 端已最新则跳过。
+     *
+     * @param parts 累积的命令 part 列表(mkdir -p / echo base64 -d > ...),就地追加
+     */
+    private fun syncSharedLibsToTermux(parts: MutableList<String>) {
+        val termuxLibDir = "$TERMUX_SKILLS_ROOT/lib"
+        parts += "mkdir -p ${shellEscape(termuxLibDir)}"
+
+        // 尝试 1:Android 端 filesDir 副本
+        val androidLibDir = File(context.filesDir, "$SKILLS_DIR_NAME/lib")
+        val fromFiles = if (androidLibDir.isDirectory) {
+            androidLibDir.listFiles()?.filter { it.isFile } ?: emptyList()
+        } else emptyList()
+
+        // 尝试 2:从 assets 直接读取(确保 lib 始终可用,即便 Android 端提取未触发)
+        val libAssetNames = listOf("output.py")
+        val fromAssets: List<Pair<String, ByteArray>> = libAssetNames.mapNotNull { name ->
+            try {
+                context.assets.open("$SKILLS_DIR_NAME/lib/$name").use { name to it.readBytes() }
+            } catch (e: Exception) {
+                Log.w(TAG, "syncSharedLibs:assets 读 $name 失败: ${e.message}")
+                null
+            }
+        }
+
+        // 优先 files 副本;若 files 缺失或对应文件不在,fallback 到 assets
+        val toPush: List<Pair<String, ByteArray>> = if (fromFiles.isNotEmpty()) {
+            fromFiles.map { it.name to it.readBytes() }
+        } else {
+            fromAssets
+        }
+
+        toPush.forEach { (name, bytes) ->
+            val termuxPath = "$termuxLibDir/$name"
+            try {
+                if (TermuxExecutor.isScriptUpToDate(termuxPath, bytes)) return@forEach
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                parts += "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(termuxPath)}"
+                Log.d(TAG, "syncSharedLibs: 推到 $termuxPath (${bytes.size}B)")
+            } catch (e: Exception) {
+                Log.w(TAG, "syncSharedLibs 失败 ($name): ${e.message}")
+            }
+        }
     }
 
     /** 单引号 escape，所有插入命令的字符串都过这里 */

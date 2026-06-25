@@ -51,6 +51,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     @Inject
     lateinit var configManager: com.example.chat.infra.config.ConfigManager
 
+    // P1 协议化重构:产物清理工(启动时清理过期产物)
+    @Inject
+    lateinit var artifactJanitor: com.example.chat.core.agent.artifact.ArtifactJanitor
+
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
 
@@ -120,6 +124,9 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
 
         // Create notification channels
         NotificationHelper.createNotificationChannels(this)
+        // P1 协议化重构:启动时清理过期产物
+        runCatching { artifactJanitor.cleanup() }
+            .onFailure { android.util.Log.w("ChatApplication", "artifact janitor cleanup 失败: ${it.message}") }
         // Start background service for persistent operation
         _serviceManager.startService()
         // Start fitness notification service

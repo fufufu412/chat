@@ -3,6 +3,8 @@
 网页获取脚本 — 抓取 URL 页面内容，过滤噪声，提取有用文本
 
 依赖：Termux 自带 curl + Python3 标准库
+
+P1 协议化重构:--json 路径走 emit() 双通道输出
 """
 import argparse
 import html
@@ -11,6 +13,9 @@ import re
 import subprocess
 import sys
 import urllib.parse
+
+# output 由 TermuxTool 通过 PYTHONPATH 注入
+from output import emit, emit_error
 
 
 UA = (
@@ -290,7 +295,7 @@ def main():
     except ValueError as e:
         msg = f"错误: {e}"
         if args.json:
-            print(json.dumps({"error": msg}, ensure_ascii=False))
+            emit_error(msg)
         else:
             print(msg)
         sys.exit(1)
@@ -300,13 +305,15 @@ def main():
     except Exception as e:
         msg = f"获取失败: {e}"
         if args.json:
-            print(json.dumps({"error": msg, "url": url}, ensure_ascii=False))
+            emit_error(msg)
         else:
             print(msg)
         sys.exit(1)
 
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        # P1 协议化重构:双通道输出
+        summary = format_text(result)
+        emit(summary, result)
     else:
         print(format_text(result))
 

@@ -703,6 +703,10 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_REFLECTOR_MAX_SKILL_BODY_CHARS = "reflector_max_skill_body_chars"
         // observation 头部比例（user-level，可调）
         private const val KEY_OBSERVATION_HEAD_RATIO = "observation_head_ratio"
+        // P1 协议化重构：工具产物相关配置
+        private const val KEY_TOOL_OUTPUT_MODE = "tool_output_mode"
+        private const val KEY_ARTIFACT_RETENTION_DAYS = "artifact_retention_days"
+        private const val KEY_ARTIFACT_MAX_BYTES = "artifact_max_bytes"
     }
 
     var userAvatarPath: String?
@@ -793,6 +797,29 @@ class PreferencesStorage @Inject constructor(
     var observationHeadRatio: Float
         get() = prefs.getFloat(KEY_OBSERVATION_HEAD_RATIO, 0f)
         set(value) = prefs.edit().putFloat(KEY_OBSERVATION_HEAD_RATIO, value).apply()
+
+    // ── P1 协议化重构：工具产物配置（user-level，可调） ──
+
+    /**
+     * 工具输出模式(默认 "AUTO")。
+     * 取值: "AUTO" | "RAW" | "STRUCTURED"
+     *  - AUTO:智能(短文本透传,长数据自动落盘+摘要)
+     *  - RAW:原始(脚本 stdout 直接给 LLM,无摘要)
+     *  - STRUCTURED:协议化(强制落盘+<output>标签)
+     */
+    var toolOutputMode: String
+        get() = prefs.getString(KEY_TOOL_OUTPUT_MODE, "AUTO") ?: "AUTO"
+        set(value) = prefs.edit().putString(KEY_TOOL_OUTPUT_MODE, value).apply()
+
+    /** 产物保留天数(默认 7;0 表示不清理,永久保留) */
+    var artifactRetentionDays: Int
+        get() = prefs.getInt(KEY_ARTIFACT_RETENTION_DAYS, 7)
+        set(value) = prefs.edit().putInt(KEY_ARTIFACT_RETENTION_DAYS, value).apply()
+
+    /** 单产物大小上限字节数(默认 1MB;防止 LLM 异常大输出撑爆磁盘) */
+    var artifactMaxBytes: Long
+        get() = prefs.getLong(KEY_ARTIFACT_MAX_BYTES, 1024L * 1024L)
+        set(value) = prefs.edit().putLong(KEY_ARTIFACT_MAX_BYTES, value).apply()
 
     // ── 上下文压缩配置（user-level，可调） ──
 

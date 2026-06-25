@@ -145,12 +145,15 @@ class ContextCompressor @Inject constructor(
         // 阶段 1：清除旧工具结果（中间 record 的长 observation 替换为占位）
         // 重要：含 URL/链接的 observation 不替换为占位 —— 链接是后续步骤（播放/打开网页）的输入，
         // 一旦抹掉 LLM 无法继续推进。允许略微多吃一点上下文，换取链接不丢。
+        // P1 协议化重构：结构化 `<output ...>...</output>` 同样豁免 —— 协议化标签是工具结果契约，
+        // 整段抹掉会破坏 LLM 后续按 path 读产物的能力。
         val clearedRecords = records.mapIndexed { idx, record ->
             val isProtected = idx >= records.size - protectLastN || idx < protectFirstN
             val shouldPlaceholder =
                 !isProtected &&
                     record.observation.length > OLD_OBSERVATION_TRUNCATE_CHARS &&
-                    !containsLink(record.observation)
+                    !containsLink(record.observation) &&
+                    !ObservationUtils.isStructuredObservation(record.observation)
             if (shouldPlaceholder) {
                 record.copy(observation = PLACEHOLDER_OBSERVATION)
             } else record

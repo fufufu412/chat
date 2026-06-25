@@ -4,12 +4,17 @@
 
 依赖：Termux 自带 curl + Python3 标准库
 API：https://open-meteo.com/（免费，无需 API Key）
+
+P1 协议化重构:通过 emit() 双通道输出(摘要 + 产物落盘)
 """
 
 import argparse
 import json
 import subprocess
 import sys
+
+# output 由 TermuxTool 通过 PYTHONPATH 注入
+from output import emit, emit_error
 
 TIMEOUT = 15
 
@@ -161,6 +166,35 @@ def validate_coord(lat, lng):
         raise ValueError(f"经度超出范围：{lng}（应为 -180 ~ 180）")
 
 
+def build_human_summary(data: dict) -> str:
+    """根据 API 数据生成 LLM 友好的中文摘要(1500 字符内)。"""
+    lines = []
+    current = data.get("current", {})
+    if current:
+        city_guess = ""  # 城市名由调用方通过 SKILL_LOCATION 注入
+        temp = current.get("temperature")
+        weather = current.get("weather_description") or "未知"
+        humidity = current.get("humidity")
+        wind_speed = current.get("wind_speed")
+        lines.append(
+            f"当前天气:{weather},温度 {temp}°C,"
+            f"湿度 {humidity}%,风速 {wind_speed} km/h"
+        )
+    hourly = data.get("hourly", [])
+    if hourly:
+        lines.append(f"\n未来 {len(hourly)} 小时预报:")
+        for h in hourly[:24]:  # 摘要只列前 24 条
+            t = h.get("time", "?")
+            desc = h.get("weather_description", "?")
+            temp = h.get("temperature", "?")
+            lines.append(f"  {t} {desc} {temp}°C")
+        if len(hourly) > 24:
+            lines.append(f"  (后续 {len(hourly) - 24} 条见产物 JSON)")
+    if not lines:
+        return "未获取到天气数据"
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="天气查询")
     parser.add_argument("lat", type=float, help="纬度")
@@ -174,7 +208,7 @@ def main():
     try:
         validate_coord(args.lat, args.lng)
     except ValueError as e:
-        print(json.dumps({"error": f"错误: {e}"}, ensure_ascii=False))
+        emit_error(f"错误: {e}")
         sys.exit(1)
 
     hours = min(max(1, args.hours), 168)
@@ -182,11 +216,13 @@ def main():
     try:
         result = fetch_weather(args.lat, args.lng, hours)
     except Exception as e:
-        print(json.dumps({"error": f"获取失败: {e}"}, ensure_ascii=False))
+        emit_error(f"获取失败: {e}")
         sys.exit(1)
 
     output = build_output(result)
-    print(json.dumps(output, ensure_ascii=False, indent=2))
+    summary = build_human_summary(output)
+    # P1 协议化重构:双通道输出(摘要给 LLM,完整 payload 落盘)
+    emit(summary, output)
 
 
 if __name__ == "__main__":

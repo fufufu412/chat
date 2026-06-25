@@ -313,8 +313,33 @@ class ChatViewModel @Inject constructor(
                     is ToolArtifact.FileArtifact -> handleFileArtifact(artifact)
                     is ToolArtifact.McpAppArtifact -> handleMcpAppArtifact(artifact)
                     is ToolArtifact.ImageArtifact -> handleImageArtifact(artifact)
+                    // P1 协议化重构:脚本产物(走 ScriptOutputInterceptor)
+                    is ToolArtifact.ScriptOutputArtifact -> handleScriptOutputArtifact(artifact)
                 }
             }
+        }
+    }
+
+    /**
+     * 处理脚本产物 artifact (P1 协议化重构)。
+     *
+     * 复用 FileArtifact 的渲染路径(ScriptOutputArtifact 已实现 filePath/fileName/fileType/fileSize),
+     * 在消息流上挂一个产物卡片,供用户点击查看完整内容。
+     */
+    private fun handleScriptOutputArtifact(artifact: ToolArtifact.ScriptOutputArtifact) {
+        // 复用 FileArtifact 的处理路径 — 字段语义一致
+        // handleFileArtifact 是 suspend,通过 viewModelScope.launch 启动协程
+        viewModelScope.launch {
+            handleFileArtifact(
+                ToolArtifact.FileArtifact(
+                    toolName = artifact.toolName,
+                    filePath = artifact.artifactPath,
+                    fileName = artifact.fileName,
+                    fileType = artifact.format,
+                    fileSize = artifact.sizeBytes,
+                    skillId = artifact.skillId
+                )
+            )
         }
     }
 

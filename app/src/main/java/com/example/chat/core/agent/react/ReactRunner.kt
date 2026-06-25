@@ -71,7 +71,9 @@ class ReactRunner @Inject constructor(
     private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val contextUsageBus: ContextUsageBus,
-    private val toolReflector: ToolReflector
+    private val toolReflector: ToolReflector,
+    /** P1 协议化重构:长输出落盘 + 协议化,注入在 sanitize 之前 */
+    private val observationEnricher: com.example.chat.core.agent.infra.ObservationEnricher
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -301,13 +303,25 @@ class ReactRunner @Inject constructor(
                                 if (skillDef != null) {
                                     val isNew = state.activateSkill(skillId, skillDef.scripts)
                                     // 注入 SKILL.md body（新 skill 或切换 skill 时才注入）
-                                    // body 是 user-role 消息，不破坏 assistant(tool_calls) → tool 连续性
-                                    // 立即入栈而非放进 pendingSkillInjections，让本轮剩余 tool 调用也能用上 body
+                                    //
+                                    // P0 修复:必须走 [pendingSkillInjections],**不能**直接 state.messages.add。
+                                    //
+                                    // 错误背景:旧实现直接 add 会导致 messages 序列变成
+                                    //   [assistant(tool_calls=[load_skill])]
+                                    //   [user name=skill_body]               ← 旧实现插入到这里
+                                    //   [tool toolCallId=load_skill]
+                                    // MiniMax / OpenAI 协议要求 assistant(tool_calls=...) 之后必须
+                                    // **紧邻** 对应 toolCallId 的 tool 消息,中间不能有 user/system。
+                                    // 违反时会收到 HTTP 400: tool call result does not follow tool call (2013)。
+                                    //
+                                    // 副作用:SKILL.md body 会延迟一轮才被 LLM 看到 — 同一轮的下一轮
+                                    // tool 调用拿不到 body,但下一轮 assistant 决策时能看到。这是协议正确性
+                                    // 的合理代价,优于触发 400 错误。
                                     if (isNew) {
-                                        skillInjector.buildInjectionMessage(
-                                            skillDef,
-                                            maxSkillBodyChars = agentConfigLoader.effectiveReflectorConfig(preferencesStorage).maxSkillBodyChars
-                                        )?.let { state.messages.add(it) }
+                                        enqueueSkillBodyInjection(
+                                            skillDef = skillDef,
+                                            pendingSkillInjections = pendingSkillInjections
+                                        )
                                     }
                                     // FIFO 驱逐旧 + 注入新 tools
                                     state.activeSkillTools.addAll(skillDef.tools)
@@ -338,8 +352,14 @@ class ReactRunner @Inject constructor(
                         }
                     }
                     is ToolDispatcher.DispatchResult.ToolResult -> {
-                        val result = dispatchResult.result
-                        val sanitizedObservation = sanitizeObservation(dispatchResult.toolName, result.text)
+                        val rawResult = dispatchResult.result
+                        // P1 协议化重构:先 enricher 落盘 + 协议化(长输出 → <output> 标签)
+                        val enrichedResult = observationEnricher.enrich(
+                            toolName = dispatchResult.toolName,
+                            skillId = null,
+                            result = rawResult
+                        )
+                        val sanitizedObservation = sanitizeObservation(dispatchResult.toolName, enrichedResult.text)
 
                         val record = ToolCallRecord(
                             sequence = state.toolCallHistory.size + 1,
@@ -349,39 +369,42 @@ class ReactRunner @Inject constructor(
                             skillId = null,
                             thought = llmResult.content,
                             observation = sanitizedObservation,
-                            success = !result.isError,
+                            success = !rawResult.isError,
                             durationMs = System.currentTimeMillis() - dispatchStartMs,
                             startedAt = dispatchStartMs,
-                            partialOutputs = result.structured
+                            partialOutputs = rawResult.structured,
+                            artifact = enrichedResult.outputArtifact
                         )
                         state.toolCallHistory.add(record)
                         state.stateSignatures.add(FailureDetector.extractSignature(sanitizedObservation))
-                        if (!result.isError) state.consecutiveFailureCount = 0
+                        if (!rawResult.isError) state.consecutiveFailureCount = 0
                         else state.consecutiveFailureCount++
 
                         appendToolResponse(state, toolCall, sanitizedObservation)
 
-                        // === 拦截器链：把 tool 结果转为 UI artifact（文件卡片 / MCP App / 图片）===
+                        // === 拦截器链：把 tool 结果转为 UI artifact（文件卡片 / MCP App / 图片 / 脚本产物）===
+                        // P1:这里传 enrichedResult,让 ScriptOutputInterceptor 能看到 outputArtifact
                         // 解耦自旧 AgentChatCoordinator 内嵌的 if-else 逻辑，新增 artifact 类型只需加一个拦截器
                         toolInterceptorChain.interceptAll(
                             toolName = dispatchResult.toolName,
                             args = parseArgsForRecord(toolCall.function.arguments),
-                            result = result
+                            result = enrichedResult
                         )
 
                         // === 灵动岛 / UI 进度通知：工具执行结果 ===
-                        val serverId = result.serverId
+                        // P1:这里传 enrichedResult.text,UI 渲染的也是协议化后的产物标签
+                        val serverId = enrichedResult.serverId
                         toolExecutionCallback?.onToolResult(
                             toolCallId = toolCallId,
                             toolName = dispatchResult.toolName,
-                            result = result.text,
-                            isError = result.isError,
+                            result = enrichedResult.text,
+                            isError = enrichedResult.isError,
                             serverId = serverId,
-                            invokeResult = result.invokeResult
+                            invokeResult = enrichedResult.invokeResult
                         )
                         // === 灵动岛 / UI 进度通知：文件创建等 extra 数据 ===
-                        if (result.extra.isNotEmpty()) {
-                            toolExecutionCallback?.onToolExtra(dispatchResult.toolName, result.extra)
+                        if (enrichedResult.extra.isNotEmpty()) {
+                            toolExecutionCallback?.onToolExtra(dispatchResult.toolName, enrichedResult.extra)
                         }
 
                         // === 失败检测：循环 / UI 卡死 ===
@@ -658,6 +681,12 @@ class ReactRunner @Inject constructor(
      */
     private fun sanitizeObservation(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
+        // P1 协议化重构:若 text 已是 `<output ...>...</output>` 协议标签,信任不切。
+        // 协议化标签由 [ObservationEnricher] 在 sanitize 之前生成,标签内 summary 已经被截断到合理大小。
+        // 整段保留,避免破坏 `<output>` 标签的完整性 / 抹掉 `path=` 让 LLM 无法按需深读。
+        if (ObservationUtils.isStructuredObservation(stripped)) {
+            return stripped
+        }
         // user-level 偏好 > agent_config.json 默认值（运行时生效）
         val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
         val heavyMax = obsCfg.heavyMaxChars
@@ -967,6 +996,27 @@ class ReactRunner @Inject constructor(
         }
         state.messages.add(APIMessage(role = "user", content = content))
         return true
+    }
+
+    /**
+     * 把 SKILL.md body 注入请求加入待注入队列。
+     *
+     * P0 修复:必须通过此 helper 走 [pendingSkillInjections],**禁止**直接 state.messages.add。
+     *
+     * 为什么不能直接 add:见 [BuiltinToolNames.LOAD_SKILL] 分支内的 MiniMax 2013 错误说明。
+     *
+     * @param skillDef 要注入的 skill 定义
+     * @param pendingSkillInjections 当前轮的待注入队列(在所有 tool 处理完后由 line 412 统一入栈)
+     */
+    private fun enqueueSkillBodyInjection(
+        skillDef: SkillDefinition,
+        pendingSkillInjections: MutableList<APIMessage>,
+    ) {
+        val bodyMsg = skillInjector.buildInjectionMessage(
+            skill = skillDef,
+            maxSkillBodyChars = agentConfigLoader.effectiveReflectorConfig(preferencesStorage).maxSkillBodyChars,
+        ) ?: return
+        pendingSkillInjections.add(bodyMsg)
     }
 
     private fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {

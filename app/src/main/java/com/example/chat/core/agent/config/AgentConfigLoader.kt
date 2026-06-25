@@ -31,6 +31,9 @@ class AgentConfigLoader @Inject constructor(
     companion object {
         private const val TAG = "AgentConfigLoader"
         private const val CONFIG_PATH = "config/agent_config.json"
+
+        /** P1 协议化重构：合法的工具输出模式白名单 */
+        private val VALID_TOOL_OUTPUT_MODES = setOf("AUTO", "RAW", "STRUCTURED")
         private val gson = Gson()
     }
 
@@ -72,6 +75,23 @@ class AgentConfigLoader @Inject constructor(
 
     fun effectiveFileReadChunkMaxChars(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
         preferencesStorage.fileReadChunkMaxChars.takeIf { it > 0 } ?: snapshot.fileRead.maxChunkChars
+
+    // ─── P1 协议化重构：工具产物配置 effective 方法 ───
+
+    /**
+     * 工具输出模式,合法值:"AUTO" | "RAW" | "STRUCTURED"
+     * 非法值兜底 "AUTO"。
+     */
+    fun effectiveToolOutputMode(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): String =
+        preferencesStorage.toolOutputMode.takeIf { it in VALID_TOOL_OUTPUT_MODES } ?: "AUTO"
+
+    /** 产物保留天数(夹紧到 0..90;0 = 永久保留) */
+    fun effectiveArtifactRetentionDays(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
+        preferencesStorage.artifactRetentionDays.coerceIn(0, 90)
+
+    /** 单产物字节上限(夹紧到 1KB..100MB) */
+    fun effectiveArtifactMaxBytes(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Long =
+        preferencesStorage.artifactMaxBytes.coerceIn(1024L, 100L * 1024L * 1024L)
 
     // ─── 压缩配置 effective 方法（user-level > config-level） ───
 

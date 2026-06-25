@@ -63,6 +63,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
     private lateinit var agentBehaviorHelper: com.example.chat.ui.settings.helpers.AgentBehaviorHelper
+    private lateinit var agentArtifactHelper: com.example.chat.ui.settings.helpers.AgentArtifactHelper
     private lateinit var settingsHelper: SettingsHelper
 
     /** 上下文使用率订阅任务（onStart 启动，onStop 取消） */
@@ -98,6 +99,13 @@ class SettingsActivity : AppCompatActivity() {
             preferencesStorage = preferencesStorage,
             agentConfigLoader = agentConfigLoader
         )
+        // P1 协议化重构:工具产物设置 helper
+        agentArtifactHelper = com.example.chat.ui.settings.helpers.AgentArtifactHelper(
+            activity = this,
+            binding = com.example.chat.databinding.SectionAgentArtifactBinding.bind(binding.sectionAgentArtifactInclude.root),
+            preferencesStorage = preferencesStorage,
+            agentConfigLoader = agentConfigLoader
+        )
     }
 
     private fun setupToolbar() {
@@ -115,6 +123,7 @@ class SettingsActivity : AppCompatActivity() {
         voiceConfigHelper.loadSettings()
         settingsHelper.loadSettings()
         agentBehaviorHelper.loadSettings()
+        agentArtifactHelper.loadSettings()
 
         // Load switch states and update status text
         binding.apply {
@@ -134,6 +143,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupListeners() {
         agentBehaviorHelper.setupToggles()
         agentBehaviorHelper.setupListeners()
+        agentArtifactHelper.setupToggles()
+        agentArtifactHelper.setupListeners()
         binding.apply {
             // ==================== 模型配置 ====================
             btnConfigParams.setOnClickListener {

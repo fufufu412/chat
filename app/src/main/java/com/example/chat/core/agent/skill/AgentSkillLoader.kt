@@ -47,6 +47,12 @@ class AgentSkillLoader @Inject constructor(
         private const val TAG = "AgentSkillLoader"
         private const val SKILLS_DIR = "skills"
         private const val SKILL_FILE = "SKILL.md"
+
+        /** P1 协议化重构:共享 lib 目录下的资产名列表 */
+        private val SHARED_LIB_ASSETS = listOf("output.py")
+
+        /** 同步标记,避免每个 skill 触发 extractScripts 时重复同步 lib */
+        @Volatile private var sharedLibSynced = false
     }
 
     private val contentCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -258,8 +264,47 @@ class AgentSkillLoader @Inject constructor(
                     Log.w(TAG, "Failed to extract script: $assetPath - ${e.message}")
                 }
             }
+
+            // P1 协议化重构:同步共享 lib 库(每个 skill 触发一次,内部去重)
+            extractSharedLibs()
         } catch (e: Exception) {
             Log.w(TAG, "Failed to extract scripts for $skillId: ${e.message}")
+        }
+    }
+
+    /**
+     * P1 协议化重构:把 assets/skills/lib 目录下的共享库复制到 filesDir/skills/lib。
+     *
+     * 设计:全局只同步一次(`sharedLibSynced` 标记)。Python 脚本通过 ../../lib
+     * 路径 import,Termux 端对应 `$TERMUX_SKILLS_ROOT/lib`(由 TermuxTool.executeScript 同步)。
+     *
+     * 失败容错:单个文件复制失败不抛,只 log warn。
+     */
+    private fun extractSharedLibs() {
+        if (sharedLibSynced) return
+        synchronized(this) {
+            if (sharedLibSynced) return
+            try {
+                val targetDir = java.io.File(context.filesDir, "$SKILLS_DIR/lib")
+                if (!targetDir.exists()) targetDir.mkdirs()
+                for (fileName in SHARED_LIB_ASSETS) {
+                    val assetPath = "$SKILLS_DIR/lib/$fileName"
+                    val targetFile = java.io.File(targetDir, fileName)
+                    try {
+                        context.assets.open(assetPath).use { input ->
+                            targetFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        Log.d(TAG, "Extracted shared lib: lib/$fileName")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to extract shared lib: $assetPath - ${e.message}")
+                    }
+                }
+                sharedLibSynced = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to extract shared libs: ${e.message}")
+            }
         }
     }
 

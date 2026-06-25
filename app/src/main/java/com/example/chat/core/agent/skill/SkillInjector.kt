@@ -12,6 +12,23 @@ import com.example.chat.core.protocol.APIMessage
  * - 同一 skill 在本次会话内只注入一次（由 [com.example.chat.core.agent.react.ReactLoopState.shouldLoadSkillBody] 控制）
  *
  * 该类本身无状态，只负责生成注入消息。"已加载集合"由 ReactLoopState 维护。
+ *
+ * ## 调用契约（P0 必读）
+ *
+ * 注入消息的 role 是 `"user"` + `name="skill_body"`。
+ *
+ * **禁止**直接在 assistant(tool_calls=...) 与 tool(toolCallId=...) 之间
+ * 把注入消息塞进 message history — 这会触发 MiniMax / OpenAI 协议的
+ * `HTTP 400: tool call result does not follow tool call (2013)` 错误。
+ *
+ * 正确做法：由 [com.example.chat.core.agent.react.ReactRunner] 的
+ * `enqueueSkillBodyInjection` 把消息加入 `pendingSkillInjections`，
+ * 待当前轮所有 tool 调用处理完毕后，由统一入栈流程（ReactRunner line ~412）
+ * 把消息追加到 assistant 段之后、下一轮 assistant 之前。
+ *
+ * 副作用：body 会延后一轮才被 LLM 看到 — 同一轮 LLM 第一次调 skill 内
+ * 工具时拿不到 body 全文。但下一轮 assistant 决策时能看到。这是协议正确性
+ * 的合理代价，优于触发 400 错误。
  */
 class SkillInjector {
 

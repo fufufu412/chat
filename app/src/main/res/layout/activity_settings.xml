@@ -95,6 +95,11 @@
                 android:id="@+id/sectionAgentAdvancedInclude"
                 layout="@layout/section_agent_advanced" />
 
+            <!-- ==================== 工具产物（默认折叠，P1 协议化重构） ==================== -->
+            <include
+                android:id="@+id/sectionAgentArtifactInclude"
+                layout="@layout/section_agent_artifact" />
+
             <!-- ==================== 生成参数 ==================== -->
             <TextView
                 android:layout_width="wrap_content"

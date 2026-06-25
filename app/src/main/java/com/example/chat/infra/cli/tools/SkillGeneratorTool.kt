@@ -139,7 +139,11 @@ class SkillGeneratorTool(private val context: Context) {
         id: String,
         @ToolParam("skillMd", description = "完整 SKILL.md 内容，含 YAML frontmatter（name,description,metadata{domain,priority,requirements}）和正文")
         skillMd: String,
-        @ToolParam("scripts", description = "脚本列表 JSON：[{filename,content}]，如 [{\"filename\":\"stars.py\",\"content\":\"...\"}]", defaultValue = "[]")
+        @ToolParam(
+            "scripts",
+            description = "脚本列表 JSON：[{filename,content}]。Python 脚本必须使用 `from output import emit, emit_error` + `emit(summary,payload)` 双通道输出；执行器会自动注入 PYTHONPATH，禁止手写 sys.path.insert，禁止直接 print(json.dumps(...))",
+            defaultValue = "[]"
+        )
         scripts: String = "[]",
         @ToolParam("overwrite", description = "是否覆盖已存在的同名 skill。内置 skill 永远拒绝覆盖", defaultValue = "false")
         overwrite: Boolean = false,
@@ -169,7 +173,11 @@ class SkillGeneratorTool(private val context: Context) {
     suspend fun updateSkill(
         @ToolParam("id", description = "skill 目录名/ID") id: String,
         @ToolParam("skillMd", description = "完整 SKILL.md 内容") skillMd: String,
-        @ToolParam("scripts", description = "脚本列表 JSON：[{filename,content}]", defaultValue = "[]") scripts: String = "[]",
+        @ToolParam(
+            "scripts",
+            description = "脚本列表 JSON：[{filename,content}]。Python 脚本必须使用 `from output import emit, emit_error` + `emit(summary,payload)` 双通道输出；执行器会自动注入 PYTHONPATH，禁止手写 sys.path.insert，禁止直接 print(json.dumps(...))",
+            defaultValue = "[]"
+        ) scripts: String = "[]",
     ): SkillOperationResult = withContext(Dispatchers.IO) {
         Log.d(TAG, "updateSkill: id=$id")
 

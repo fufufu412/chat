@@ -345,11 +345,7 @@ object TermuxExecutor {
         }
         // Termux RunCommandService 在 Android 8+ 自身会立即 startForeground，
         // 我们用前台启动以兼容更严格的设备策略。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            appContext.startForegroundService(serviceIntent)
-        } else {
-            appContext.startService(serviceIntent)
-        }
+        appContext.startForegroundService(serviceIntent)
         Log.d(TAG, "已下发 Termux 命令, requestId=${requestId ?: "<fire-forget>"}, cmdLen=${command.length}")
     }
 

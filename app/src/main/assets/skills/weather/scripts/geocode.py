@@ -4,6 +4,8 @@
 
 依赖：Termux 自带 curl + Python3 标准库
 API：https://open-meteo.com/（免费，无需 API Key）
+
+P1 协议化重构:通过 emit() 双通道输出
 """
 
 import argparse
@@ -11,6 +13,9 @@ import json
 import subprocess
 import sys
 from urllib.parse import quote
+
+# output 由 TermuxTool 通过 PYTHONPATH 注入
+from output import emit, emit_error
 
 TIMEOUT = 15
 
@@ -64,6 +69,25 @@ def build_output(data):
     return {"results": output}
 
 
+def build_human_summary(data: dict) -> str:
+    """生成 LLM 友好的中文摘要(1500 字符内)。"""
+    results = data.get("results", [])
+    if not results:
+        return "未找到匹配的城市"
+    lines = [f"找到 {len(results)} 个匹配:"]
+    for r in results[:10]:
+        name = r.get("name", "?")
+        country = r.get("country", "")
+        admin1 = r.get("admin1", "")
+        lat = r.get("latitude", "?")
+        lng = r.get("longitude", "?")
+        loc = ", ".join(x for x in [admin1, country] if x)
+        lines.append(f"  {name} ({loc}) — 经度 {lng}, 纬度 {lat}")
+    if len(results) > 10:
+        lines.append(f"  (后续 {len(results) - 10} 条见产物 JSON)")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="城市地理编码查询")
     parser.add_argument("name", type=str, help="城市名称（中英文均可）")
@@ -74,7 +98,7 @@ def main():
     args = parser.parse_args()
 
     if not args.name.strip():
-        print(json.dumps({"error": "错误: 城市名称不能为空"}, ensure_ascii=False))
+        emit_error("错误: 城市名称不能为空")
         sys.exit(1)
 
     count = min(max(1, args.count), 100)
@@ -83,21 +107,23 @@ def main():
     try:
         raw = curl_get(url)
     except Exception as e:
-        print(json.dumps({"error": f"请求失败: {e}"}, ensure_ascii=False))
+        emit_error(f"请求失败: {e}")
         sys.exit(1)
 
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        print(json.dumps({"error": f"API 返回非 JSON 数据: {raw[:200]}"}, ensure_ascii=False))
+        emit_error(f"API 返回非 JSON 数据: {raw[:200]}")
         sys.exit(1)
 
     if data.get("error"):
-        print(json.dumps({"error": f"API 错误: {data.get('reason', data['error'])}"}, ensure_ascii=False))
+        emit_error(f"API 错误: {data.get('reason', data['error'])}")
         sys.exit(1)
 
     output = build_output(data)
-    print(json.dumps(output, ensure_ascii=False, indent=2))
+    summary = build_human_summary(output)
+    # P1 协议化重构:双通道输出
+    emit(summary, output)
 
 
 if __name__ == "__main__":

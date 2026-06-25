@@ -157,7 +157,13 @@
       "Skill(deep-research)",
       "Skill(deep-research:*)",
       "Bash(./gradlew :app:lintDebug)",
-      "Bash(./gradlew :app:compileDevDebugKotlin)"
+      "Bash(./gradlew :app:compileDevDebugKotlin)",
+      "Bash(python output.py)",
+      "Bash(grep -nE \"/\\\\\\\\*|\\\\\\\\*/|^\\\\s*}\" \"D:/APP/chat/app/src/main/java/com/example/chat/infra/cli/tools/TermuxTool.kt\")",
+      "Bash(grep -c \"/\\\\*\\\\*\" \"D:/APP/chat/app/src/main/java/com/example/chat/infra/cli/tools/TermuxTool.kt\")",
+      "Bash(grep -c \"/\\\\*\\\\*\" \"D:/APP/chat/app/src/main/java/com/example/chat/core/agent/skill/AgentSkillLoader.kt\")",
+      "Bash(grep -nE '/\\\\*|\\\\*/' \"D:/APP/chat/app/src/main/java/com/example/chat/core/agent/skill/AgentSkillLoader.kt\")",
+      "Bash(./gradlew :app:kspDebugKotlin --no-daemon --rerun-tasks)"
     ]
   },
   "enabledMcpjsonServers": [

@@ -3,6 +3,8 @@
 音乐搜索脚本（基于 gequbao.com）
 
 依赖：Termux 自带 curl + Python3 标准库
+
+P1 协议化重构:--json 路径走 emit() 双通道输出
 """
 import argparse
 import html
@@ -11,6 +13,9 @@ import re
 import subprocess
 import sys
 import urllib.parse
+
+# output 由 TermuxTool 通过 PYTHONPATH 注入
+from output import emit, emit_error
 
 
 BASE_URL = "http://www.gequbao.com"
@@ -262,16 +267,16 @@ def main():
     except Exception as e:
         msg = f"搜索失败: {e}"
         if args.json:
-            print(json.dumps({"error": msg, "query": query}, ensure_ascii=False))
+            emit_error(msg)
         else:
             print(msg)
         sys.exit(1)
 
     if args.json:
-        print(json.dumps(
-            {"query": query, "results": results},
-            ensure_ascii=False, indent=2,
-        ))
+        # P1 协议化重构:双通道输出(摘要 + 产物落盘)
+        payload = {"query": query, "results": results}
+        summary = format_text(query, results)
+        emit(summary, payload)
     else:
         print(format_text(query, results))
 

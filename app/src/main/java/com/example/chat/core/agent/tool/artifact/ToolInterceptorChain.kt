@@ -19,6 +19,7 @@ import javax.inject.Singleton
  * - [FilePathInterceptor] — createFile / createSkill / updateSkill → FileArtifact
  * - [McpAppInterceptor] — MCP ui:// 资源 → McpAppArtifact
  * - [ImageGenInterceptor] — generateImage → ImageArtifact
+ * - [ScriptOutputInterceptor] — executeScript 长输出 → ScriptOutputArtifact (P1 协议化重构)
  *
  * 线程模型：用内部 SupervisorJob scope 异步发布，拦截器链整体不阻塞 ReactRunner 主循环
  * （单个 intercept 调用只是几个 map 查找 + tryEmit，开销 < 1ms）。
@@ -28,6 +29,7 @@ class ToolInterceptorChain @Inject constructor(
     private val filePathInterceptor: FilePathInterceptor,
     private val mcpAppInterceptor: McpAppInterceptor,
     private val imageGenInterceptor: ImageGenInterceptor,
+    private val scriptOutputInterceptor: ScriptOutputInterceptor,
     private val bus: ToolArtifactBus
 ) {
     companion object {
@@ -40,7 +42,8 @@ class ToolInterceptorChain @Inject constructor(
     private val interceptors: List<ToolInterceptor> = listOf(
         filePathInterceptor,
         mcpAppInterceptor,
-        imageGenInterceptor
+        imageGenInterceptor,
+        scriptOutputInterceptor
     )
 
     /**
