@@ -87,14 +87,15 @@ class BuiltinToolHandler @Inject constructor(
         allToolNames: Set<String>,
         skills: List<SkillDefinition>,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot) -> com.example.chat.core.agent.model.AgentOutput
+        depth: Int = 0,
+        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
     ): BuiltinHandleResult {
         return when (builtinName) {
             BuiltinToolNames.FINISH -> handleFinish(argumentsJson, toolCall, state)
             BuiltinToolNames.ASK_USER -> handleAskUser(argumentsJson, toolCall, state, input, toolExecutionCallback)
             BuiltinToolNames.DELEGATE_TASKS -> handleDelegateTasks(
                 argumentsJson, toolCall, state, input, config, messageId,
-                skillScope, snapshot, toolExecutionCallback, runnerRun
+                skillScope, snapshot, toolExecutionCallback, depth, runnerRun
             )
             BuiltinToolNames.LOAD_SKILL -> handleLoadSkill(
                 argumentsJson, toolCall, state, allToolNames, skills, toolExecutionCallback
@@ -160,7 +161,8 @@ class BuiltinToolHandler @Inject constructor(
         skillScope: com.example.chat.core.agent.skill.SkillScope,
         snapshot: ContextSnapshot,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot) -> com.example.chat.core.agent.model.AgentOutput
+        depth: Int,
+        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
     ): BuiltinHandleResult {
         val summary = delegateTaskExecutor.execute(
             argsJson = argumentsJson,
@@ -170,6 +172,7 @@ class BuiltinToolHandler @Inject constructor(
             parentSkillScope = skillScope,
             parentSnapshot = snapshot,
             state = state,
+            parentDepth = depth,
             runnerRun = runnerRun
         )
         val sanitizedSummary = observationSanitizer.sanitize(BuiltinToolNames.DELEGATE_TASKS, summary)

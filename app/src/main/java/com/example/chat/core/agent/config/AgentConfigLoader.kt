@@ -44,6 +44,8 @@ class AgentConfigLoader @Inject constructor(
     val reflector: ReflectorConfig get() = snapshot.reflector
     val contextBudget: ContextBudgetConfig get() = snapshot.contextBudget
     val fileRead: FileReadConfigDto get() = snapshot.fileRead
+    val parallel: ParallelConfig get() = snapshot.parallel
+    val delegation: DelegationConfig get() = snapshot.delegation
 
     private fun load(): Snapshot {
         return try {
@@ -191,6 +193,33 @@ class AgentConfigLoader @Inject constructor(
         )
     }
 
+    /**
+     * 聚合 effective 并行工具执行配置。
+     * user-level 未设置时回退 snapshot（JSON 兜底）。
+     */
+    fun effectiveParallelConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ParallelConfig {
+        val snap = snapshot.parallel
+        return ParallelConfig(
+            enabled = prefs.parallelEnabled,
+            maxConcurrency = if (prefs.parallelMaxConcurrency > 0) prefs.parallelMaxConcurrency else snap.maxConcurrency,
+            writeConflictDetection = snap.writeConflictDetection
+        )
+    }
+
+    /**
+     * 聚合 effective 子代理委派配置。
+     * user-level 未设置时回退 snapshot（JSON 兜底）。
+     */
+    fun effectiveDelegationConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): DelegationConfig {
+        val snap = snapshot.delegation
+        return DelegationConfig(
+            maxDepth = if (prefs.delegateMaxDepth >= 0) prefs.delegateMaxDepth else snap.maxDepth,
+            defaultTimeoutMs = if (prefs.delegateTimeoutMs > 0L) prefs.delegateTimeoutMs else snap.defaultTimeoutMs,
+            maxChildren = snap.maxChildren,
+            blockedTools = snap.blockedTools
+        )
+    }
+
     // ─── DTO ───
 
     data class Snapshot(
@@ -198,7 +227,9 @@ class AgentConfigLoader @Inject constructor(
         val tool: ToolConfig = Defaults.tool,
         val reflector: ReflectorConfig = Defaults.reflector,
         val contextBudget: ContextBudgetConfig = Defaults.contextBudget,
-        val fileRead: FileReadConfigDto = Defaults.fileRead
+        val fileRead: FileReadConfigDto = Defaults.fileRead,
+        val parallel: ParallelConfig = Defaults.parallel,
+        val delegation: DelegationConfig = Defaults.delegation
     )
 
     data class ReactConfig(
@@ -276,6 +307,34 @@ class AgentConfigLoader @Inject constructor(
     )
 
     /**
+     * 单轮 tool_call 并行执行配置。
+     *
+     * - [enabled]：是否启用并行执行（默认 false，降低行为变更风险）
+     * - [maxConcurrency]：同轮最大并发数（默认 4）
+     * - [writeConflictDetection]：是否检测写工具资源冲突（默认 true）
+     */
+    data class ParallelConfig(
+        val enabled: Boolean = false,
+        val maxConcurrency: Int = 4,
+        val writeConflictDetection: Boolean = true
+    )
+
+    /**
+     * 子代理（delegate_tasks）委派配置。
+     *
+     * - [maxDepth]：最大委派深度（默认 1，与 hermes-agent 对齐）
+     * - [defaultTimeoutMs]：单个子代理整体超时（默认 600 秒）
+     * - [maxChildren]：同层最大并发子代理数（默认 4）
+     * - [blockedTools]：子代理中禁止使用的工具名集合（默认包含 delegate_tasks）
+     */
+    data class DelegationConfig(
+        val maxDepth: Int = 1,
+        val defaultTimeoutMs: Long = 600_000L,
+        val maxChildren: Int = 4,
+        val blockedTools: List<String> = listOf("delegate_tasks")
+    )
+
+    /**
      * 默认值兜底（与 assets/config/agent_config.json 同步）。
      * 修改默认值时**两边都要改**。
      */
@@ -285,6 +344,8 @@ class AgentConfigLoader @Inject constructor(
         val reflector = ReflectorConfig()
         val contextBudget = ContextBudgetConfig()
         val fileRead = FileReadConfigDto()
-        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead)
+        val parallel = ParallelConfig()
+        val delegation = DelegationConfig()
+        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation)
     }
 }

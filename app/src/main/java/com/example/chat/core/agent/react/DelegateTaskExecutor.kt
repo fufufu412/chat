@@ -5,6 +5,7 @@ import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.skill.SkillScope
+import com.example.chat.core.agent.subagent.SubAgentFactory
 import com.example.chat.core.agent.tool.DelegateTasksScheduler
 import com.example.chat.core.protocol.ToolCall
 import com.google.gson.Gson
@@ -25,7 +26,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class DelegateTaskExecutor @Inject constructor(
-    private val gson: Gson
+    private val gson: Gson,
+    private val subAgentFactory: SubAgentFactory
 ) {
     companion object {
         private const val FLOW_TAG = "AgentFlow"
@@ -37,9 +39,11 @@ class DelegateTaskExecutor @Inject constructor(
     /**
      * 解析并执行 delegate_tasks 元工具。
      *
-     * 每个子任务执行 = 嵌套一次 `runner.run(...)`，共享 LLMCaller / ToolRegistry / SkillRegistry / Dispatcher。
+     * 每个子任务执行 = 由 [SubAgentFactory] 创建 [com.example.chat.core.agent.subagent.SubAgent] 后执行，
+     * 共享 LLMCaller / ToolRegistry / SkillRegistry / Dispatcher。
      * 子任务的 ContextSnapshot 隔离（不复用父任务的 message history）。
      *
+     * @param parentDepth 父代理深度，用于计算子代理深度
      * @param runnerRun ReactRunner.run 方法引用（避免循环依赖）
      */
     suspend fun execute(
@@ -50,7 +54,8 @@ class DelegateTaskExecutor @Inject constructor(
         parentSkillScope: SkillScope,
         parentSnapshot: ContextSnapshot,
         state: ReactLoopState,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot) -> com.example.chat.core.agent.model.AgentOutput
+        parentDepth: Int,
+        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
     ): String {
         val tasks = parseDelegateTasks(argsJson)
         if (tasks.isEmpty()) return "[delegate_tasks 调用为空，跳过执行]"
@@ -66,6 +71,7 @@ class DelegateTaskExecutor @Inject constructor(
                     messageId = messageId,
                     parentSkillScope = parentSkillScope,
                     parentSnapshot = parentSnapshot,
+                    parentDepth = parentDepth,
                     runnerRun = runnerRun
                 )
             }
@@ -114,7 +120,8 @@ class DelegateTaskExecutor @Inject constructor(
         messageId: String?,
         parentSkillScope: SkillScope,
         parentSnapshot: ContextSnapshot,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot) -> com.example.chat.core.agent.model.AgentOutput
+        parentDepth: Int,
+        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
     ): DelegateTasksScheduler.TaskOutcome {
         // 拼接 prompt：原始 prompt + 上游产出
         val effectivePrompt = if (upstreams.isEmpty()) {
@@ -133,7 +140,10 @@ class DelegateTaskExecutor @Inject constructor(
         } else parentSkillScope
 
         val subSnapshot = buildFilteredSnapshot(parentSnapshot)
-        val output = runnerRun(subInput, config, messageId, subScope, subSnapshot)
+        val subAgent = subAgentFactory.create(parentDepth) { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth ->
+            runnerRun(subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth)
+        }
+        val output = subAgent.run(subInput, config, messageId, subScope, subSnapshot)
 
         val hasFailedTool = output.toolCalls.any { !it.isSuccess }
         val hasFailureInAnswer = ObservationUtils.hasFailureSignal(output.finalAnswer)

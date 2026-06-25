@@ -15,6 +15,7 @@ import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.tool.ToolArgsFingerprint
 import com.example.chat.core.agent.tool.ToolDispatcher
+import com.example.chat.core.agent.tool.ToolParallelExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.llm.LLMCaller
@@ -22,6 +23,7 @@ import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
 import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.response.ResponseToolCall
+import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -52,7 +54,7 @@ class ReactRunner @Inject constructor(
     private val llmCaller: LLMCaller,
     private val toolRegistry: ToolRegistry,
     private val skillRegistry: com.example.chat.core.agent.skill.SkillRegistry,
-    private val toolDispatcher: ToolDispatcher,
+    private val toolParallelExecutor: ToolParallelExecutor,
     private val toolInterceptorChain: ToolInterceptorChain,
     private val systemPromptAssembler: SystemPromptAssembler,
     private val ephemeralLayerInjector: EphemeralLayerInjector,
@@ -62,7 +64,9 @@ class ReactRunner @Inject constructor(
     private val observationEnricher: ObservationEnricher,
     private val observationSanitizer: ObservationSanitizer,
     private val toolDefinitionBuilder: ToolDefinitionBuilder,
-    private val loopGuardrail: LoopGuardrail
+    private val loopGuardrail: LoopGuardrail,
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
+    private val preferencesStorage: PreferencesStorage
 ) {
     companion object {
         private const val TAG = "ReactRunner"
@@ -123,7 +127,8 @@ class ReactRunner @Inject constructor(
         messageId: String? = null,
         skillScope: SkillScope = SkillScope.ALL,
         snapshot: ContextSnapshot,
-        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null,
+        depth: Int = 0
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
         val state = ReactLoopState()
@@ -206,19 +211,21 @@ class ReactRunner @Inject constructor(
             // 收集本轮需要延迟注入的 skill body system 消息
             val pendingSkillInjections = mutableListOf<APIMessage>()
 
-            for (toolCall in toolCalls) {
+            val parallelConfig = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
+            val executions = toolParallelExecutor.execute(
+                toolCalls = toolCalls,
+                config = parallelConfig,
+                sessionId = input.sessionId,
+                onToolStart = { tc ->
+                    toolExecutionCallback?.onToolStart(tc.id, tc.function.name, tc.function.arguments, serverId = null)
+                }
+            )
+            Log.i(FLOW_TAG, "react.tools_executed count=${executions.size} parallel=${parallelConfig.enabled}")
+
+            for (execution in executions) {
                 currentCoroutineContext().ensureActive()
-                val toolName = toolCall.function.name
-                val toolArgsJson = toolCall.function.arguments
-                val toolCallId = toolCall.id
-
-                // === 灵动岛 / UI 进度通知：工具开始执行 ===
-                toolExecutionCallback?.onToolStart(toolCallId, toolName, toolArgsJson, serverId = null)
-
-                val dispatchStartMs = System.currentTimeMillis()
-                val dispatchResult = toolDispatcher.dispatch(toolCall, input.sessionId)
-
-                when (dispatchResult) {
+                val toolCall = execution.toolCall
+                when (val dispatchResult = execution.result) {
                     is ToolDispatcher.DispatchResult.BuiltinIntercepted -> {
                         val handleResult = builtinToolHandler.handle(
                             builtinName = dispatchResult.name,
@@ -233,8 +240,9 @@ class ReactRunner @Inject constructor(
                             allToolNames = allToolNames,
                             skills = skills,
                             toolExecutionCallback = toolExecutionCallback,
-                            runnerRun = { subInput, subConfig, subMsgId, subScope, subSnapshot ->
-                                run(subInput, subConfig, subMsgId, subScope, subSnapshot)
+                            depth = depth,
+                            runnerRun = { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth ->
+                                run(subInput, subConfig, subMsgId, subScope, subSnapshot, depth = subDepth)
                             }
                         )
                         if (handleResult.finishedAnswer != null) {
@@ -249,62 +257,19 @@ class ReactRunner @Inject constructor(
                     }
 
                     is ToolDispatcher.DispatchResult.ToolResult -> {
-                        val rawResult = dispatchResult.result
-                        // P1 协议化重构:先 enricher 落盘 + 协议化
-                        val enrichedResult = observationEnricher.enrich(
-                            toolName = dispatchResult.toolName,
-                            skillId = null,
-                            result = rawResult
+                        val stopMessage = processToolResult(
+                            toolCall = toolCall,
+                            dispatchResult = dispatchResult,
+                            startedAt = execution.startedAt,
+                            durationMs = execution.durationMs,
+                            state = state,
+                            llmContent = llmResult.content,
+                            input = input,
+                            config = config,
+                            toolExecutionCallback = toolExecutionCallback
                         )
-                        val sanitizedObservation = observationSanitizer.sanitize(dispatchResult.toolName, enrichedResult.text)
-
-                        val record = ToolCallRecord(
-                            sequence = state.toolCallHistory.size + 1,
-                            toolCallId = toolCall.id,
-                            toolName = dispatchResult.toolName,
-                            toolArgs = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
-                            skillId = null,
-                            thought = llmResult.content,
-                            observation = sanitizedObservation,
-                            success = !rawResult.isError,
-                            durationMs = System.currentTimeMillis() - dispatchStartMs,
-                            startedAt = dispatchStartMs,
-                            partialOutputs = rawResult.structured,
-                            artifact = enrichedResult.outputArtifact
-                        )
-                        state.toolCallHistory.add(record)
-                        state.stateSignatures.add(FailureDetector.extractSignature(sanitizedObservation))
-                        if (!rawResult.isError) state.consecutiveFailureCount = 0
-                        else state.consecutiveFailureCount++
-
-                        appendToolResponse(state, toolCall, sanitizedObservation)
-
-                        // 拦截器链：把 tool 结果转为 UI artifact
-                        toolInterceptorChain.interceptAll(
-                            toolName = dispatchResult.toolName,
-                            args = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
-                            result = enrichedResult
-                        )
-
-                        // 灵动岛 / UI 进度通知
-                        val serverId = enrichedResult.serverId
-                        toolExecutionCallback?.onToolResult(
-                            toolCallId = toolCallId,
-                            toolName = dispatchResult.toolName,
-                            result = enrichedResult.text,
-                            isError = enrichedResult.isError,
-                            serverId = serverId,
-                            invokeResult = enrichedResult.invokeResult
-                        )
-                        if (enrichedResult.extra.isNotEmpty()) {
-                            toolExecutionCallback?.onToolExtra(dispatchResult.toolName, enrichedResult.extra)
-                        }
-
-                        // 失败检测
-                        val failureStopMessage = loopGuardrail.checkFailure(state, input, config)
-                        if (failureStopMessage != null) {
-                            finishedAnswer = failureStopMessage
-                            break
+                        if (stopMessage != null) {
+                            finishedAnswer = stopMessage
                         }
                     }
                 }
@@ -395,6 +360,76 @@ class ReactRunner @Inject constructor(
             content = text,
             toolCallId = toolCall.id
         ))
+    }
+
+    /**
+     * 处理单个裸工具执行结果：富化、记录、追加消息、UI 回调、失败检测。
+     *
+     * @return 如果失败检测要求终止，返回终止消息；否则返回 null。
+     */
+    private suspend fun processToolResult(
+        toolCall: ToolCall,
+        dispatchResult: ToolDispatcher.DispatchResult.ToolResult,
+        startedAt: Long,
+        durationMs: Long,
+        state: ReactLoopState,
+        llmContent: String,
+        input: AgentInput,
+        config: AgentConfig,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?
+    ): String? {
+        val rawResult = dispatchResult.result
+        val enrichedResult = observationEnricher.enrich(
+            toolName = dispatchResult.toolName,
+            skillId = null,
+            result = rawResult
+        )
+        val sanitizedObservation = observationSanitizer.sanitize(dispatchResult.toolName, enrichedResult.text)
+
+        val record = ToolCallRecord(
+            sequence = state.toolCallHistory.size + 1,
+            toolCallId = toolCall.id,
+            toolName = dispatchResult.toolName,
+            toolArgs = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
+            skillId = null,
+            thought = llmContent,
+            observation = sanitizedObservation,
+            success = !rawResult.isError,
+            durationMs = durationMs,
+            startedAt = startedAt,
+            partialOutputs = rawResult.structured,
+            artifact = enrichedResult.outputArtifact
+        )
+        state.toolCallHistory.add(record)
+        state.stateSignatures.add(FailureDetector.extractSignature(sanitizedObservation))
+        if (!rawResult.isError) state.consecutiveFailureCount = 0
+        else state.consecutiveFailureCount++
+
+        appendToolResponse(state, toolCall, sanitizedObservation)
+
+        // 拦截器链：把 tool 结果转为 UI artifact
+        toolInterceptorChain.interceptAll(
+            toolName = dispatchResult.toolName,
+            args = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
+            result = enrichedResult
+        )
+
+        // 灵动岛 / UI 进度通知
+        val serverId = enrichedResult.serverId
+        toolExecutionCallback?.onToolResult(
+            toolCallId = toolCall.id,
+            toolName = dispatchResult.toolName,
+            result = enrichedResult.text,
+            isError = enrichedResult.isError,
+            serverId = serverId,
+            invokeResult = enrichedResult.invokeResult
+        )
+        if (enrichedResult.extra.isNotEmpty()) {
+            toolExecutionCallback?.onToolExtra(dispatchResult.toolName, enrichedResult.extra)
+        }
+
+        // 失败检测
+        return loopGuardrail.checkFailure(state, input, config)
     }
 
     private fun buildOutput(

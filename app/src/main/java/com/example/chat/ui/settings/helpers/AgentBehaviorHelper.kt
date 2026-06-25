@@ -60,6 +60,14 @@ class AgentBehaviorHelper(
         behaviorBinding.textToolDefaultTimeout.text = "${toolCfg.defaultTimeoutMs / 1000} 秒"
         behaviorBinding.textToolLongTimeout.text = "${toolCfg.longTimeoutMs / 1000} 秒"
         behaviorBinding.textDeviceActionDelay.text = "${toolCfg.deviceActionDelayMs} 毫秒"
+
+        val parallelCfg = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
+        val delegationCfg = agentConfigLoader.effectiveDelegationConfig(preferencesStorage)
+        behaviorBinding.textParallelEnabled.text = if (parallelCfg.enabled) "开" else "关"
+        behaviorBinding.textParallelMaxConcurrency.text = "${parallelCfg.maxConcurrency}"
+        behaviorBinding.textDelegateMaxDepth.text = "${delegationCfg.maxDepth}"
+        behaviorBinding.textDelegateTimeout.text = "${delegationCfg.defaultTimeoutMs / 1000} 秒"
+
         behaviorBinding.textContextTokenBudget.text = formatCompressionSummary()
         behaviorBinding.textContextWindowInfo.text = formatContextWindowInfo()
         updateUsageProgress(0, currentThresholdTokens = -1)
@@ -126,6 +134,32 @@ class AgentBehaviorHelper(
             behaviorBinding.textDeviceActionDelay.text = "$v 毫秒"
             showToast("已保存：$v 毫秒（立即生效）")
         } }
+
+        val parallelCfg = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
+        val delegationCfg = agentConfigLoader.effectiveDelegationConfig(preferencesStorage)
+
+        behaviorBinding.btnParallelEnabled.setOnClickListener {
+            val newValue = !preferencesStorage.parallelEnabled
+            preferencesStorage.parallelEnabled = newValue
+            behaviorBinding.textParallelEnabled.text = if (newValue) "开" else "关"
+            showToast("并行工具执行已${if (newValue) "开启" else "关闭"}（立即生效）")
+        }
+        behaviorBinding.btnParallelMaxConcurrency.setOnClickListener { showIntDialog("最大并发数", parallelCfg.maxConcurrency, 1..8, "单轮 tool_call 并行执行时的最大并发数") { v ->
+            preferencesStorage.parallelMaxConcurrency = v
+            behaviorBinding.textParallelMaxConcurrency.text = "$v"
+            showToast("已保存：$v（立即生效）")
+        } }
+        behaviorBinding.btnDelegateMaxDepth.setOnClickListener { showIntDialog("子代理深度限制", delegationCfg.maxDepth, 0..3, "子代理可继续委派的最大深度，0 表示禁止委派") { v ->
+            preferencesStorage.delegateMaxDepth = v
+            behaviorBinding.textDelegateMaxDepth.text = "$v"
+            showToast("已保存：$v（立即生效）")
+        } }
+        behaviorBinding.btnDelegateTimeout.setOnClickListener { showIntDialog("子代理超时（秒）", (delegationCfg.defaultTimeoutMs / 1000).toInt(), 60..3600, "单个子代理整体执行超时") { v ->
+            preferencesStorage.delegateTimeoutMs = v.toLong() * 1000
+            behaviorBinding.textDelegateTimeout.text = "$v 秒"
+            showToast("已保存：$v 秒（立即生效）")
+        } }
+
         behaviorBinding.btnContextTokenBudget.setOnClickListener { showCompressionSettingsDialog() }
         behaviorBinding.btnObservationDefaultMax.setOnClickListener { showIntDialog("Observation 默认截断（字符）", obsCfg.defaultMaxChars, 1000..50000, "普通工具 observation 字符硬上限") { v ->
             preferencesStorage.observationDefaultMaxChars = v

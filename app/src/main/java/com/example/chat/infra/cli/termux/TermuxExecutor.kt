@@ -30,6 +30,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import androidx.core.content.edit
 
 /**
  * Termux 命令执行器（单例）。
@@ -415,10 +416,10 @@ object TermuxExecutor {
         if (appContext != null) {
             try {
                 appContext.getSharedPreferences(PREFS_READY_STATE, Context.MODE_PRIVATE)
-                    .edit()
-                    .remove(KEY_READY_STATE)
-                    .remove(KEY_READY_STATE_AT)
-                    .apply()
+                    .edit {
+                        remove(KEY_READY_STATE)
+                            .remove(KEY_READY_STATE_AT)
+                    }
             } catch (e: Exception) {
                 Log.w(TAG, "清 ReadyState 持久化失败（忽略）: ${e.message}")
             }

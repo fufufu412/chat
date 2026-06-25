@@ -10,6 +10,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
 import com.example.chat.infra.cli.termux.EnvLoader
+import com.example.chat.infra.cli.termux.Singleflight
 import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
 import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
 import com.example.chat.infra.cli.termux.TermuxConstants.DEFAULT_TIMEOUT_MS
@@ -26,6 +27,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 
 @Tool(name = "TermuxTool", category = "脚本执行")
 class TermuxTool(
@@ -41,6 +43,27 @@ class TermuxTool(
 
         /** Termux 内的 .env 共享路径，在每次命令前 source */
         private const val TERMUX_ENV_FILE = "$TERMUX_HOME/.chatapp.env"
+
+        // P1 并发安全：脚本/lib/.env 三类同步各自 singleflight 去重。
+        // 同一 key（脚本路径 / lib 终态路径 / .env 内容哈希）只让首个 caller 真正构建同步命令，
+        // 并发 caller 共享其结果。底层 base64 写盘改为 .tmp + mv -f 原子写，杜绝并发截断。
+        private val scriptSync = Singleflight<List<String>>()
+        private val libSync = Singleflight<List<String>>()
+        private val envSync = Singleflight<List<String>>()
+
+        private suspend fun syncIfNeeded(
+            sf: Singleflight<List<String>>,
+            key: String,
+            isUpToDate: () -> Boolean,
+            build: () -> List<String>,
+        ): List<String> = sf.doWork(key) {
+            if (isUpToDate()) emptyList() else build()
+        }
+
+        private fun sha256Hex(bytes: ByteArray): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            return md.digest(bytes).joinToString("") { "%02x".format(it) }
+        }
     }
 
     @EntryPoint
@@ -152,22 +175,14 @@ class TermuxTool(
         // 4. 构造命令：脚本/​.env 按哈希命中跳过传输
         val parts = mutableListOf<String>()
         parts += "mkdir -p ${shellEscape(termuxScriptDir)}"
-
-        if (!TermuxExecutor.isScriptUpToDate(termuxScriptPath, scriptContent)) {
-            val b64 = Base64.encodeToString(scriptContent, Base64.NO_WRAP)
-            parts += "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(termuxScriptPath)}"
-            if (interpreter.isEmpty()) {
-                parts += "chmod +x ${shellEscape(termuxScriptPath)}"
-            }
-        }
+        parts += computeScriptSyncCommands(termuxScriptPath, scriptContent, interpreter)
 
         // P1 协议化重构:同步共享 lib 库(只在 .py 脚本时需要,Termux 端路径 $TERMUX_SKILLS_ROOT/lib/)
         if (interpreter == "python3") {
-            syncSharedLibsToTermux(parts)
+            parts += computeSharedLibSyncCommands()
         }
 
-        val envSyncCmd = buildEnvSyncCommandIfNeeded()
-        if (envSyncCmd != null) parts += envSyncCmd
+        parts += computeEnvSyncCommands()
 
         // 5. 执行：source .env（若存在）后启动脚本
         val sourceEnv = "[ -f ${shellEscape(TERMUX_ENV_FILE)} ] && set -a && . ${shellEscape(TERMUX_ENV_FILE)} && set +a; true"
@@ -310,12 +325,25 @@ class TermuxTool(
         return "$exports; $command"
     }
 
-    private fun buildEnvSyncCommandIfNeeded(): String? {
+    /**
+     * 计算 .env 同步命令（singleflight + 原子写）。
+     * key = sha256(content)：同内容 caller 共享 singleflight；不同内容互不污染。
+     */
+    private suspend fun computeEnvSyncCommands(): List<String> {
         val content = EnvLoader.readEnvContent(context)
-        if (content.isBlank()) return null
-        if (TermuxExecutor.isEnvUpToDate(content)) return null
-        val b64 = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        return "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(TERMUX_ENV_FILE)}"
+        if (content.isBlank()) return emptyList()
+        val key = sha256Hex(content.toByteArray(Charsets.UTF_8))
+        return syncIfNeeded(
+            envSync, key,
+            isUpToDate = { TermuxExecutor.isEnvUpToDate(content) },
+            build = {
+                val b64 = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                listOf(
+                    "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(TERMUX_ENV_FILE)}.tmp",
+                    "mv -f ${shellEscape(TERMUX_ENV_FILE)}.tmp ${shellEscape(TERMUX_ENV_FILE)}"
+                )
+            }
+        )
     }
 
     /**
@@ -326,14 +354,12 @@ class TermuxTool(
      *  1. 优先用 Android 端 filesDir/skills/lib 副本(由 AgentSkillLoader.extractSharedLibs 提取)
      *  2. fallback 直接从 assets/skills/lib 读取(assets 总是可用的,不依赖提取时机)
      *
-     * 按哈希去重:Termux 端已最新则跳过。
-     *
-     * @param parts 累积的命令 part 列表(mkdir -p / echo base64 -d > ...),就地追加
+     * 并发安全：每个 lib 文件以终态绝对路径为 key 走 [libSync] singleflight，
+     * 首个 caller 真正构建 .tmp + mv-f 原子写命令；并发 caller 共享其结果。
+     * 单文件失败保留原"log warn + 跳过"行为，不影响其它 lib 与脚本执行。
      */
-    private fun syncSharedLibsToTermux(parts: MutableList<String>) {
+    private suspend fun computeSharedLibSyncCommands(): List<String> {
         val termuxLibDir = "$TERMUX_SKILLS_ROOT/lib"
-        parts += "mkdir -p ${shellEscape(termuxLibDir)}"
-
         // 尝试 1:Android 端 filesDir 副本
         val androidLibDir = File(context.filesDir, "$SKILLS_DIR_NAME/lib")
         val fromFiles = if (androidLibDir.isDirectory) {
@@ -358,18 +384,53 @@ class TermuxTool(
             fromAssets
         }
 
+        val cmds = mutableListOf<String>()
+        cmds += "mkdir -p ${shellEscape(termuxLibDir)}"
         toPush.forEach { (name, bytes) ->
             val termuxPath = "$termuxLibDir/$name"
             try {
-                if (TermuxExecutor.isScriptUpToDate(termuxPath, bytes)) return@forEach
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                parts += "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(termuxPath)}"
-                Log.d(TAG, "syncSharedLibs: 推到 $termuxPath (${bytes.size}B)")
+                cmds += syncIfNeeded(
+                    libSync, termuxPath,
+                    isUpToDate = { TermuxExecutor.isScriptUpToDate(termuxPath, bytes) },
+                    build = {
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        Log.d(TAG, "syncSharedLibs: 推到 $termuxPath (${bytes.size}B)")
+                        listOf(
+                            "echo ${shellEscape(b64)} | base64 -d > ${shellEscape(termuxPath)}.tmp",
+                            "mv -f ${shellEscape(termuxPath)}.tmp ${shellEscape(termuxPath)}"
+                        )
+                    }
+                )
             } catch (e: Exception) {
+                // 单文件失败:与原 syncSharedLibsToTermux 行为一致,log warn + 跳过
                 Log.w(TAG, "syncSharedLibs 失败 ($name): ${e.message}")
             }
         }
+        return cmds
     }
+
+    /**
+     * 计算脚本自身的同步命令（singleflight + 原子写 + 可选 chmod）。
+     * 首个 caller 真正构建；并发同路径 caller 共享其结果。
+     */
+    private suspend fun computeScriptSyncCommands(
+        termuxPath: String,
+        contentBytes: ByteArray,
+        interpreter: String,
+    ): List<String> = syncIfNeeded(
+        scriptSync, termuxPath,
+        isUpToDate = { TermuxExecutor.isScriptUpToDate(termuxPath, contentBytes) },
+        build = {
+            val b64 = Base64.encodeToString(contentBytes, Base64.NO_WRAP)
+            buildList {
+                add("echo ${shellEscape(b64)} | base64 -d > ${shellEscape(termuxPath)}.tmp")
+                add("mv -f ${shellEscape(termuxPath)}.tmp ${shellEscape(termuxPath)}")
+                if (interpreter.isEmpty()) {
+                    add("chmod +x ${shellEscape(termuxPath)}")
+                }
+            }
+        }
+    )
 
     /** 单引号 escape，所有插入命令的字符串都过这里 */
     private fun shellEscape(s: String): String = "'" + s.replace("'", "'\\''") + "'"

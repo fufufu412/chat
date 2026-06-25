@@ -703,6 +703,12 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_REFLECTOR_MAX_SKILL_BODY_CHARS = "reflector_max_skill_body_chars"
         // observation 头部比例（user-level，可调）
         private const val KEY_OBSERVATION_HEAD_RATIO = "observation_head_ratio"
+        // 并行工具执行配置（user-level，可调）
+        private const val KEY_PARALLEL_ENABLED = "parallel_enabled"
+        private const val KEY_PARALLEL_MAX_CONCURRENCY = "parallel_max_concurrency"
+        // 子代理委派配置（user-level，可调）
+        private const val KEY_DELEGATE_MAX_DEPTH = "delegate_max_depth"
+        private const val KEY_DELEGATE_TIMEOUT_MS = "delegate_timeout_ms"
         // P1 协议化重构：工具产物相关配置
         private const val KEY_TOOL_OUTPUT_MODE = "tool_output_mode"
         private const val KEY_ARTIFACT_RETENTION_DAYS = "artifact_retention_days"
@@ -888,6 +894,30 @@ class PreferencesStorage @Inject constructor(
     var reflectorMaxSkillBodyChars: Int
         get() = prefs.getInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, 0)
         set(value) = prefs.edit().putInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, value).apply()
+
+    // ── 并行工具执行配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 单轮 tool_call 并行执行开关（默认 false） */
+    var parallelEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PARALLEL_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PARALLEL_ENABLED, value).apply()
+
+    /** 单轮 tool_call 最大并发数（0 表示未设置走 config 兜底） */
+    var parallelMaxConcurrency: Int
+        get() = prefs.getInt(KEY_PARALLEL_MAX_CONCURRENCY, 0)
+        set(value) = prefs.edit().putInt(KEY_PARALLEL_MAX_CONCURRENCY, value).apply()
+
+    // ── 子代理委派配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 子代理最大委派深度（-1 表示未设置走 config 兜底） */
+    var delegateMaxDepth: Int
+        get() = prefs.getInt(KEY_DELEGATE_MAX_DEPTH, -1)
+        set(value) = prefs.edit().putInt(KEY_DELEGATE_MAX_DEPTH, value).apply()
+
+    /** 子代理整体超时（毫秒；0 表示未设置走 config 兜底） */
+    var delegateTimeoutMs: Long
+        get() = prefs.getLong(KEY_DELEGATE_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_DELEGATE_TIMEOUT_MS, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

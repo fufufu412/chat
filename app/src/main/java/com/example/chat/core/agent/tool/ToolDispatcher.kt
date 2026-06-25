@@ -3,6 +3,7 @@ package com.example.chat.core.agent.tool
 import android.util.Log
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
 import com.example.chat.core.protocol.ToolCall
+import kotlinx.coroutines.currentCoroutineContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,6 +50,20 @@ class ToolDispatcher @Inject constructor(
      */
     suspend fun dispatch(toolCall: ToolCall, sessionId: String): DispatchResult {
         val name = toolCall.function.name
+
+        // 子代理 blockedTools 检查：若当前协程上下文携带禁止工具名单，直接返回错误
+        val blockedTools = currentCoroutineContext().blockedTools()
+        if (name in blockedTools) {
+            Log.w(TAG, "tool blocked by subagent policy: $name")
+            return DispatchResult.ToolResult(
+                toolName = name,
+                result = ToolExecuteResult(
+                    text = "错误: 当前子代理禁止调用工具 '$name'",
+                    isError = true
+                ),
+                skillId = null
+            )
+        }
 
         // 内建元工具拦截
         if (name in BuiltinToolNames.ALL) {

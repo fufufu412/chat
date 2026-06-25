@@ -33,5 +33,16 @@
     "contentTruncateChars": 500000,
     "maxLinesPerChunk": 500,
     "maxChunkChars": 200000
+  },
+  "parallel": {
+    "enabled": false,
+    "maxConcurrency": 4,
+    "writeConflictDetection": true
+  },
+  "delegation": {
+    "maxDepth": 1,
+    "defaultTimeoutMs": 600000,
+    "maxChildren": 4,
+    "blockedTools": ["delegate_tasks"]
   }
 }
