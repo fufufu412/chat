@@ -74,8 +74,9 @@ class EphemeralLayerInjector @Inject constructor() {
             // 6. 多模态附件
             if (snapshot.imageFilePaths.isNotEmpty()) {
                 appendLine("## 用户附带的图片（${snapshot.imageFilePaths.size} 张）")
+                appendLine("以下图片路径必须完整原样传入 analyzeImage 的 imagePath 参数，禁止截断、修改或自行编造路径：")
                 snapshot.imageFilePaths.forEachIndexed { i, p -> appendLine("${i + 1}. $p") }
-                appendLine("如需分析图片内容，加载对应技能进行处理。")
+                appendLine("如需分析图片内容，先调用 load_skill(skill_id=\"image_understanding\") 加载图片理解技能，再调用 analyzeImage 工具。")
                 appendLine()
             }
             if (snapshot.attachedFiles.isNotEmpty()) {
