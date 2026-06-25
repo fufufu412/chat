@@ -284,6 +284,14 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showTermuxTimeoutDialog()
             }
 
+            btnTermuxSsh.setOnClickListener {
+                settingsHelper.showSshToggleDialog()
+            }
+
+            btnTermuxSshKey.setOnClickListener {
+                settingsHelper.showSshKeyDialog()
+            }
+
             btnAskUserTimeout.setOnClickListener {
                 settingsHelper.showAskUserTimeoutDialog()
             }

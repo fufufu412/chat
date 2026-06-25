@@ -30,6 +30,8 @@ class SettingsHelper(
     fun loadSettings() {
         updateParamsSummary()
         updateTermuxTimeoutDisplay()
+        updateSshDisplay()
+        updateSshKeyDisplay()
         updateAskUserTimeoutDisplay()
         // 文件读取 / Observation 截断配置已迁移到 Agent 行为 section
         loadMemoryApiUrlSettings()
@@ -210,6 +212,79 @@ class SettingsHelper(
     private fun updateTermuxTimeoutDisplay() {
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs
         binding.textTermuxTimeout.text = "${timeoutMs / 1000}秒"
+    }
+
+    // ─────── SSH 后端 ───────
+
+    /** 密钥文件路径:filesDir/.ssh/id_ed25519(SshTermuxBackend 同步读取) */
+    private val sshKeyFile: File get() = File(activity.filesDir, ".ssh/id_ed25519")
+
+    private fun updateSshDisplay() {
+        val enabled = preferencesStorage.termuxSshEnabled
+        binding.textTermuxSsh.text = if (enabled) "启用" else "关闭"
+    }
+
+    fun showSshToggleDialog() {
+        com.example.chat.ui.components.ModernDialogHelper.showToggleDialog(
+            context = activity,
+            title = "SSH 后端(多脚本并发)",
+            currentEnabled = preferencesStorage.termuxSshEnabled,
+        ) { checked ->
+            preferencesStorage.termuxSshEnabled = checked
+            updateSshDisplay()
+            showToast(if (checked) "SSH 已启用" else "SSH 已关闭")
+        }
+    }
+
+    private fun updateSshKeyDisplay() {
+        binding.textTermuxSshKey.text = if (sshKeyFile.exists()) "已配置" else "未配置"
+    }
+
+    fun showSshKeyDialog() {
+        val editText = android.widget.EditText(activity).apply {
+            setHorizontallyScrolling(false)
+            minLines = 10
+            gravity = android.view.Gravity.TOP
+            setTextColor(activity.getColor(android.R.color.black))
+            hint = "把 Termux 端 ~/.ssh/id_ed25519 的内容粘贴到这里…"
+            if (sshKeyFile.exists()) {
+                try { setText(sshKeyFile.readText()) } catch (_: Exception) {}
+            }
+        }
+        val scroll = android.widget.ScrollView(activity).apply {
+            addView(editText)
+            setPadding(48, 16, 48, 0)
+        }
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("导入 SSH 密钥")
+            .setMessage("Termux 端执行 cat ~/.ssh/id_ed25519 然后复制输出，粘贴到下方")
+            .setView(scroll)
+            .setPositiveButton("保存") { _, _ ->
+                try {
+                    val content = editText.text.toString().trim()
+                    if (content.isEmpty()) {
+                        showToast("密钥内容为空")
+                        return@setPositiveButton
+                    }
+                    if (!content.startsWith("-----BEGIN")) {
+                        showToast("密钥格式不正确(应以 -----BEGIN 开头)")
+                        return@setPositiveButton
+                    }
+                    sshKeyFile.parentFile!!.mkdirs()
+                    sshKeyFile.writeText(content)
+                    updateSshKeyDisplay()
+                    showToast("密钥已保存:${sshKeyFile.name}")
+                } catch (e: Exception) {
+                    showToast("保存失败:${e.message}")
+                }
+            }
+            .setNegativeButton("取消", null)
+            .setNeutralButton("删除", if (sshKeyFile.exists()) { _, _ ->
+                sshKeyFile.delete()
+                updateSshKeyDisplay()
+                showToast("密钥已删除")
+            } else null)
+            .show()
     }
 
     /**
