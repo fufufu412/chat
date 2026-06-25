@@ -90,11 +90,11 @@ class SystemPromptAssembler @Inject constructor(
     ): String = buildString(capacity = MAX_PROMPT_CAPACITY) {
 
         // ─── Layer 1+2+3: 角色身份 + 性格散文 + 说话方式 ───
+        //   静态人设走 PersonaProseRenderer；动态心情 + 行为参数走 Layer 4 的
+        //   BehaviorExecutionEngine.buildBehaviorPrompt，不在 proseRenderer 作用域内
         append(proseRenderer.render(
             role = snapshot.role,
-            config = snapshot.personalityConfig,
-            emotion = snapshot.botEmotionState,
-            behavior = snapshot.behaviorParams
+            config = snapshot.personalityConfig
         ))
 
         // ─── Layer 4: 当前心情快照（冻结） ───

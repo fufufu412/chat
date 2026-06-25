@@ -1,7 +1,5 @@
 package com.example.chat.core.agent.prompt
 
-import com.example.chat.core.emotion.behavior.BehaviorParams
-import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.personality.TraitDescriptor
 import com.example.chat.core.personality.model.EmojiUsage
@@ -9,20 +7,22 @@ import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
 
 /**
- * 把角色 + 性格 + 情绪压缩为一段可注入 system prompt 的连贯散文。
+ * 把角色 + 性格压缩为一段可注入 system prompt 的连贯散文。
  *
  * 设计目标：
  * 1. 让 LLM 把角色"读成一个人"，而非"读成一份档案"
  * 2. 用连贯句式替代条目列表，避免被当成执行清单
- * 3. 与 [com.example.chat.core.emotion.behavior.BehaviorExecutionEngine.buildBehaviorPrompt]
- *    的散文化情绪段拼接，整体仍是叙事化语言
  *
- * 仅服务新 [ReactRunner] 路径：输入紧凑的 [com.example.chat.core.agent.react.ContextSnapshot]。
+ * 范围：只渲染**静态人设**（身份 / 背景 / 性格 / 说话方式 / 情绪边界）。
+ * 当轮 Bot 情绪 + 行为参数走 [com.example.chat.core.emotion.behavior.BehaviorExecutionEngine.buildBehaviorPrompt]，
+ * 由 [SystemPromptAssembler] 的 Layer 4 单独拼装，**不在本类作用域内**。
+ *
+ * 仅服务新 [com.example.chat.core.agent.react.ReactRunner] 路径。
  */
 class PersonaProseRenderer {
 
     /**
-     * 渲染角色身份 + 性格 + 当前情绪的完整段。
+     * 渲染角色身份 + 性格的完整段。
      *
      * 数据来源（按优先级）：
      * 1. 身份 / 描述：`role.name` + `role.description`（用户填的"基本信息"）
@@ -33,14 +33,10 @@ class PersonaProseRenderer {
      *
      * @param role 角色
      * @param config 用户配置的人格（可空，缺失时回退到 role.personality）
-     * @param emotion 当前心情快照（可空时跳过情绪段）
-     * @param behavior 行为参数（可空，与 emotion 共同存在时才渲染情绪散文段）
      */
     fun render(
         role: BotRole,
-        config: RolePersonalityConfig?,
-        emotion: BotEmotionState?,
-        behavior: BehaviorParams?
+        config: RolePersonalityConfig?
     ): String = buildString(capacity = 4096) {
         // 1. 身份
         appendLine("# 你是谁")
@@ -66,9 +62,7 @@ class PersonaProseRenderer {
         }
 
         // 3. 性格散文
-        val traits = role.personality.traits
-            .map { TraitDescriptor.describe(it) }
-            .joinToString("、")
+        val traits = role.personality.traits.joinToString("、") { TraitDescriptor.describe(it) }
         val proseParts = mutableListOf<String>()
 
         if (traits.isNotBlank()) proseParts.add("你是个${traits}的人")
