@@ -41,7 +41,7 @@ import kotlinx.parcelize.Parcelize
         // 朋友圈帖子
         MomentsPostEntity::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

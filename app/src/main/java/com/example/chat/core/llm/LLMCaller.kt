@@ -226,7 +226,8 @@ class LLMCaller @Inject constructor(
             requestUrl = requestUrl,
             requestMethod = "POST",
             messageId = messageId,
-            logRoundIndex = logRoundIndex
+            logRoundIndex = logRoundIndex,
+            provider = currentProvider
         )
         return interceptorChain.execute(request) {
             doCallWithMessages(messages, tools, maxTokens, toolChoice, callerTag, messageId)
@@ -530,6 +531,8 @@ class LLMCaller @Inject constructor(
         messageId: String? = null,
         logRoundIndex: Int = 0
     ): LLMCallResult? {
+        // 提前读 provider：拦截器上下文需要，传给 token 统计
+        val currentProvider = preferencesStorage.currentProvider
         // 构建拦截器请求上下文
         val interceptorRequest = LLMCallRequest(
             callerTag = callerTag,
@@ -541,12 +544,12 @@ class LLMCaller @Inject constructor(
             requestUrl = request.url,
             requestMethod = "POST",
             messageId = messageId,
-            logRoundIndex = logRoundIndex
+            logRoundIndex = logRoundIndex,
+            provider = currentProvider
         )
 
         return interceptorChain.execute(interceptorRequest) {
             try {
-                val currentProvider = preferencesStorage.currentProvider
                 val modelConfig = ModelConfig.create(
                     provider = currentProvider,
                     modelId = request.model,

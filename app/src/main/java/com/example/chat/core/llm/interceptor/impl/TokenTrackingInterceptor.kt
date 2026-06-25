@@ -32,11 +32,14 @@ class TokenTrackingInterceptor(
                     id = UUID.randomUUID().toString(),
                     callerTag = request.callerTag,
                     model = request.model,
+                    provider = request.provider,
                     promptTokens = response.promptTokens,
                     completionTokens = response.completionTokens,
                     totalTokens = response.totalTokens,
                     durationMs = response.durationMs,
-                    timestamp = System.currentTimeMillis()
+                    timestamp = System.currentTimeMillis(),
+                    cachedTokens = response.cachedTokens,
+                    cacheCreatedTokens = response.cacheCreatedTokens
                 )
             )
         } catch (e: Exception) {

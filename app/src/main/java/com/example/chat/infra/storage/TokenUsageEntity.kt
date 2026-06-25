@@ -5,17 +5,22 @@ import kotlinx.coroutines.flow.Flow
 
 @Entity(
     tableName = "token_usage_records",
-    indices = [Index("callerTag"), Index("timestamp")]
+    indices = [Index("callerTag"), Index("timestamp"), Index("provider")]
 )
 data class TokenUsageEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "callerTag") val callerTag: String,
     @ColumnInfo(name = "model") val model: String,
+    @ColumnInfo(name = "provider") val provider: String = "",
     @ColumnInfo(name = "promptTokens") val promptTokens: Int,
     @ColumnInfo(name = "completionTokens") val completionTokens: Int,
     @ColumnInfo(name = "totalTokens") val totalTokens: Int,
     @ColumnInfo(name = "durationMs") val durationMs: Long,
-    @ColumnInfo(name = "timestamp") val timestamp: Long
+    @ColumnInfo(name = "timestamp") val timestamp: Long,
+    /** 本次 prompt 中命中服务端缓存的 token 数（OpenAI / DeepSeek / Anthropic 三种字段已聚合） */
+    @ColumnInfo(name = "cachedTokens", defaultValue = "0") val cachedTokens: Int = 0,
+    /** 本次新写入缓存的 token 数（仅 Anthropic 风格 API 会上报） */
+    @ColumnInfo(name = "cacheCreatedTokens", defaultValue = "0") val cacheCreatedTokens: Int = 0
 )
 
 data class TokenCategorySummary(
@@ -25,6 +30,43 @@ data class TokenCategorySummary(
     val completion: Long,
     val callCount: Int
 )
+
+/**
+ * 服务端 prompt cache 聚合统计（一次 SELECT 算完，避免多次 round-trip）。
+ *
+ * @property cachedTokens 该时间范围内被服务端复用的 token 总数
+ * @property cacheCreatedTokens 该时间范围内新写入缓存的 token 总数
+ * @property promptTokens 分母（用于算 hit rate）
+ * @property callCount 调用次数
+ */
+data class CacheStats(
+    val cachedTokens: Long,
+    val cacheCreatedTokens: Long,
+    val promptTokens: Long,
+    val callCount: Int
+) {
+    /** 缓存命中率（0.0~1.0） */
+    val hitRate: Float
+        get() = if (promptTokens > 0) cachedTokens.toFloat() / promptTokens else 0f
+
+    /** 节省的 prompt token 比例（命中 + 新写入 都算"省"） */
+    val savedRate: Float
+        get() = if (promptTokens > 0) (cachedTokens + cacheCreatedTokens).toFloat() / promptTokens else 0f
+}
+
+/**
+ * 按 provider 拆分的 cache 统计（用于"换模型后命中率变化"面板）。
+ */
+data class ProviderCacheStats(
+    val provider: String,
+    val cachedTokens: Long,
+    val cacheCreatedTokens: Long,
+    val promptTokens: Long,
+    val callCount: Int
+) {
+    val hitRate: Float
+        get() = if (promptTokens > 0) cachedTokens.toFloat() / promptTokens else 0f
+}
 
 /**
  * 按日期分组的用量数据
@@ -170,6 +212,35 @@ interface TokenUsageDao {
 
     @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM token_usage_records WHERE timestamp >= :todayStart")
     fun observeTodayTokens(todayStart: Long): Flow<Long>
+
+    // ==================== Prompt cache 命中率统计 ====================
+
+    /** 时间范围内的 cache 聚合（一次 SELECT 算完） */
+    @Query("""
+        SELECT
+            COALESCE(SUM(cachedTokens), 0)        AS cachedTokens,
+            COALESCE(SUM(cacheCreatedTokens), 0)   AS cacheCreatedTokens,
+            COALESCE(SUM(promptTokens), 0)         AS promptTokens,
+            COUNT(*)                               AS callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+    """)
+    fun observeCacheStatsInRange(startTime: Long, endTime: Long): Flow<CacheStats>
+
+    /** 时间范围内按 provider 拆分的 cache 聚合 */
+    @Query("""
+        SELECT
+            COALESCE(NULLIF(provider, ''), 'unknown') AS provider,
+            COALESCE(SUM(cachedTokens), 0)        AS cachedTokens,
+            COALESCE(SUM(cacheCreatedTokens), 0)   AS cacheCreatedTokens,
+            COALESCE(SUM(promptTokens), 0)         AS promptTokens,
+            COUNT(*)                               AS callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY provider
+        ORDER BY cachedTokens DESC
+    """)
+    fun observeCacheStatsByProviderInRange(startTime: Long, endTime: Long): Flow<List<ProviderCacheStats>>
 
     @Query("""
         SELECT
