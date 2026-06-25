@@ -6,6 +6,7 @@ import android.util.Log
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
+import com.example.chat.core.agent.infra.ObservationEnricher
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.util.Base64 as JdkBase64
 
 @Tool(name = "TermuxTool", category = "脚本执行")
 class TermuxTool(
@@ -43,6 +45,24 @@ class TermuxTool(
 
         /** Termux 内的 .env 共享路径，在每次命令前 source */
         private const val TERMUX_ENV_FILE = "$TERMUX_HOME/.chatapp.env"
+
+        /**
+         * Termux 端可写目录:Python `output.py emit()` 把产物落盘到这里。
+         * 默认走 Termux 用户 home(可写),绝不直接写 /data/data/<android-app>/
+         * (SELinux 沙箱会拒绝)。Android 端在 stdout 中拦截 <ARTIFACT_B64> 块
+         * 把产物 base64 拉回 filesDir/scripts-output/。
+         */
+        private const val TERMUX_OUTPUT_DIR = "$TERMUX_HOME/.chatapp_output"
+
+        /**
+         * 匹配 output.py 输出的 `<ARTIFACT_B64 name="..." size="N">base64</ARTIFACT_B64>`。
+         * 整个块(包含标签)由 Android 端在 formatOutcome 拦截后:
+         *  1. 解码 base64 写到 filesDir/scripts-output/{name}
+         *  2. 从 result 文本中整段删除(不污染 LLM 看到的 text)
+         */
+        private val ARTIFACT_B64_REGEX = Regex(
+            """<ARTIFACT_B64\s+name="([^"]+)"\s+size="(\d+)">([A-Za-z0-9+/=]+)</ARTIFACT_B64>""",
+        )
 
         // P1 并发安全：脚本/lib/.env 三类同步各自 singleflight 去重。
         // 同一 key（脚本路径 / lib 终态路径 / .env 内容哈希）只让首个 caller 真正构建同步命令，
@@ -175,6 +195,8 @@ class TermuxTool(
         // 4. 构造命令：脚本/​.env 按哈希命中跳过传输
         val parts = mutableListOf<String>()
         parts += "mkdir -p ${shellEscape(termuxScriptDir)}"
+        // 确保 Termux 端产物目录存在(防止 output.py 因 env 未生效而 mkdir 失败)
+        parts += "mkdir -p ${shellEscape(TERMUX_OUTPUT_DIR)}"
         parts += computeScriptSyncCommands(termuxScriptPath, scriptContent, interpreter)
 
         // P1 协议化重构:同步共享 lib 库(只在 .py 脚本时需要,Termux 端路径 $TERMUX_SKILLS_ROOT/lib/)
@@ -202,7 +224,11 @@ class TermuxTool(
 
         val command = parts.joinToString(" && ")
 
-        val result = runOnTermux(command, termuxScriptDir)
+        val result = runOnTermux(
+            command = command,
+            workDir = termuxScriptDir,
+            extraEnvVars = mapOf("SCRIPTS_OUTPUT_DIR" to TERMUX_OUTPUT_DIR),
+        )
 
         // 6. 命令成功才更新缓存（失败重试时强制重传）
         if (!result.startsWith("错误:")) {
@@ -263,7 +289,11 @@ class TermuxTool(
 
     // ========== 核心调度 ==========
 
-    private suspend fun runOnTermux(command: String, workDir: String): String {
+    private suspend fun runOnTermux(
+        command: String,
+        workDir: String,
+        extraEnvVars: Map<String, String> = emptyMap(),
+    ): String {
         if (!TermuxExecutor.isTermuxInstalled(context)) return buildTermuxNotFoundMessage()
         if (!TermuxExecutor.hasRunCommandPermission(context)) return buildPermissionDeniedMessage()
 
@@ -275,7 +305,7 @@ class TermuxTool(
 
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs.toLong()
             .coerceIn(DEFAULT_TIMEOUT_MS, 300_000L)
-        val envVars = EnvLoader.load(context)
+        val envVars = EnvLoader.load(context) + extraEnvVars
         val fullCommand = buildCommandWithEnv(command, envVars)
 
         val outcome = TermuxExecutor.execute(
@@ -295,13 +325,16 @@ class TermuxTool(
             return "错误: ${outcome.errmsg}"
         }
 
-        val merged = buildString {
+        var merged = buildString {
             if (outcome.stdout.isNotEmpty()) append(outcome.stdout)
             if (outcome.stderr.isNotEmpty()) {
                 if (isNotEmpty()) appendLine()
                 append(outcome.stderr)
             }
         }
+        // 拦截 <ARTIFACT_B64> 块:产物 base64 → filesDir/scripts-output/ → 从 result 文本删除
+        merged = extractAndPersistArtifacts(merged)
+
         val truncated = if (merged.length > MAX_OUTPUT_LENGTH) {
             merged.take(MAX_OUTPUT_LENGTH) + "\n... (输出已截断，共 ${merged.length} 字符)"
         } else merged
@@ -310,6 +343,67 @@ class TermuxTool(
             truncated.ifEmpty { "命令执行成功" }
         } else {
             "错误: 退出码 ${outcome.exitCode}${if (truncated.isNotEmpty()) "\n$truncated" else ""}"
+        }
+    }
+
+    /**
+     * 从 Termux 输出中提取 `<ARTIFACT_B64 name="..." size="N">base64</ARTIFACT_B64>` 块,
+     * 解码后写入 `filesDir/scripts-output/{name}`,并从文本中整段删除(不污染 LLM)。
+     *
+     * 失败容错:单个块解码/写盘失败时 log warn,不影响其他块和主流程。
+     * 整个函数失败也不抛异常(已 catch),最坏情况是 result 里残留 ARTIFACT_B64 文本
+     * (LLM 看到的是 base64 乱码,可读性差但不影响主流程)。
+     *
+     * @param text     Termux 合并后的 stdout/stderr 文本
+     * @param outputDir 产物落盘目录,默认 filesDir/scripts-output/;测试时可注入临时目录
+     */
+    @androidx.annotation.VisibleForTesting
+    @JvmOverloads
+    internal fun extractAndPersistArtifacts(
+        text: String,
+        outputDir: File = File(context.filesDir, ObservationEnricher.ARTIFACT_DIR),
+    ): String {
+        if (text.isEmpty()) return text
+        return try {
+            val matches = ARTIFACT_B64_REGEX.findAll(text).toList()
+            if (matches.isEmpty()) return text
+            val out = StringBuilder()
+            var cursor = 0
+            for (m in matches) {
+                out.append(text, cursor, m.range.first)
+                val name = m.groupValues[1]
+                val declaredSize = m.groupValues[2].toLongOrNull() ?: 0L
+                val b64 = m.groupValues[3]
+                try {
+                    // 用 java.util.Base64 而非 android.util.Base64:
+                    //  - android.util.Base64 在 JVM 单元测试里是 stub,可能返回 null
+                    //  - java.util.Base64 行为一致(API 26+ 在 Android 上也可用)
+                    val bytes = JdkBase64.getDecoder().decode(b64)
+                    if (declaredSize > 0 && bytes.size.toLong() != declaredSize) {
+                        Log.w(TAG, "ARTIFACT_B64 size mismatch: name=$name declared=$declaredSize actual=${bytes.size}")
+                    }
+                    outputDir.mkdirs()
+                    val target = File(outputDir, name)
+                    // 防御性:确认路径仍在 outputDir 内,防 name 含 ../
+                    val canonical = target.canonicalPath
+                    val dirCanonical = outputDir.canonicalPath
+                    if (!canonical.startsWith(dirCanonical)) {
+                        Log.w(TAG, "ARTIFACT_B64 path escapes output dir, skip: $canonical")
+                    } else {
+                        target.writeBytes(bytes)
+                        Log.d(TAG, "ARTIFACT_B64 persisted: name=$name size=${bytes.size} path=${target.absolutePath}")
+                    }
+                } catch (e: Exception) {
+                    // 落盘失败:仍然删除块,避免 LLM 看到 base64 乱码
+                    Log.w(TAG, "ARTIFACT_B64 落盘失败 (name=$name): ${e.message}")
+                }
+                cursor = m.range.last + 1
+            }
+            if (cursor < text.length) out.append(text, cursor, text.length)
+            out.toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "ARTIFACT_B64 拦截失败(已跳过): ${e.message}")
+            text
         }
     }
 

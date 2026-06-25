@@ -10,9 +10,19 @@ P1 协议化重构:
   {summary}
   </output>
 
+产物传输机制(解决 Termux 沙箱无法写 /data/data 的问题):
+- Termux 进程不能写 Android app 私有目录,产物先写到 Termux 端 $HOME/.chatapp_output/
+- 落盘成功后,output.py 在 stdout 末尾额外打一行
+    <ARTIFACT_B64 name="script_xxx.json" size="N">base64_content</ARTIFACT_B64>
+- Android 端 TermuxTool.formatOutcome() 拦截该块,base64 解码后写到
+    filesDir/scripts-output/{name},然后从 result 文本中整段删除(不污染 LLM 上下文)
+- <output path="files://..."> 标签里的 path 仍然是 Android 端相对路径(LLM 看到的是
+    有效地址),UI 通过 File(absolutePath) 打开产物
+
 约定:
-- 调用 emit() 后 stdout 会有 1 个 <output> 标签(LLM 看到)
-- 产物文件在 $SCRIPTS_OUTPUT_DIR(默认 /data/data/com.example.chat/files/scripts-output)
+- 调用 emit() 后 stdout 会有 1 个 <output> 标签(LLM 看到) + 0~1 个 <ARTIFACT_B64> 块
+- 产物文件在 $SCRIPTS_OUTPUT_DIR(默认 Termux 端 $HOME/.chatapp_output/,
+  由 app 通过 EnvLoader 注入 SCRIPTS_OUTPUT_DIR 环境变量改写)
 - 文件名:{prefix}{skillId}_{ts}_{nano}.json(前缀 script_,便于 janitor 清理)
 
 使用示例:
@@ -21,16 +31,20 @@ P1 协议化重构:
        {"city": "上海", "temp": 18, "weather": "多云", "humidity": 65,
         "hourly": [...]})
 """
+import base64
 import json
 import os
 import sys
 import time
 from datetime import datetime
 
-# Android 端产物目录(由 app 注入环境变量 SCRIPTS_OUTPUT_DIR)
+# Termux 端可写目录(由 app 注入环境变量 SCRIPTS_OUTPUT_DIR 改写)。
+# 默认放 Termux 的 $HOME/.chatapp_output/(Termux 用户对自家 home 有写权限),
+# 避免直接落到 /data/data/<android-app>/(SELinux 沙箱会拒绝)。
+# Android 端 TermuxTool 会在跑后通过 stdout 中的 <ARTIFACT_B64> 块把产物拉回 filesDir。
 SCRIPTS_OUTPUT_DIR = os.environ.get(
     "SCRIPTS_OUTPUT_DIR",
-    "/data/data/com.example.chat/files/scripts-output",
+    os.path.expanduser("~/.chatapp_output/"),
 )
 
 # 文件名前缀(便于 janitor 按前缀清理)
@@ -51,14 +65,19 @@ def _now_filename(skill_id: str, ext: str = "json") -> str:
     return f"{ARTIFACT_PREFIX}{safe}_{ts}_{nano}.{ext}"
 
 
-def _write_artifact(skill_id: str, ext: str, content: str) -> str:
-    """落盘产物,返回相对路径(scripts-output/{fileName})。失败抛 IOError。"""
+def _write_artifact(skill_id: str, ext: str, content: str) -> tuple:
+    """落盘产物,返回 (相对路径, 文件名)。失败抛 IOError。
+
+    返回值:
+      - rel_path:   "scripts-output/{fileName}" 协议层用,无关实际目录
+      - file_name:  仅文件名,供 Android 端 <ARTIFACT_B64 name="..."> 使用
+    """
     file_name = _now_filename(skill_id, ext)
     file_path = os.path.join(SCRIPTS_OUTPUT_DIR, file_name)
     os.makedirs(SCRIPTS_OUTPUT_DIR, exist_ok=True)
     with open(file_path, "w", encoding="utf-8") as f:
         f.write(content)
-    return f"scripts-output/{file_name}"
+    return f"scripts-output/{file_name}", file_name
 
 
 def _truncate_summary(text: str, max_chars: int) -> tuple:
@@ -93,12 +112,24 @@ def emit(
     skill_id = _resolve_skill_id()
     full = ""
     rel_path = ""
+    artifact_name = ""
 
     # 1) 落盘(若 payload 非 None)
     if payload is not None:
         try:
             full = json.dumps(payload, ensure_ascii=False, indent=2)
-            rel_path = _write_artifact(skill_id, "json", full)
+            rel_path, artifact_name = _write_artifact(skill_id, "json", full)
+            # 通过 stdout 把产物 base64 传给 Android 端,
+            # TermuxTool.formatOutcome 会拦截并写到 filesDir/scripts-output/。
+            # 失败不致命:Android 端会回退到 ObservationEnricher 的兜底路径。
+            try:
+                b64 = base64.b64encode(full.encode("utf-8")).decode("ascii")
+                sys.stdout.flush()
+                # 写在 <output> 标签之后,Android 端会从 result 文本中删掉整个块
+                print(f'<ARTIFACT_B64 name="{artifact_name}" size="{len(full.encode("utf-8"))}">{b64}</ARTIFACT_B64>')
+            except Exception as b64_err:
+                # b64 输出失败不影响主流程,产物已在 Termux 端存在
+                print(f"<!-- ARTIFACT_B64 输出失败:{b64_err} -->", file=sys.stderr)
         except Exception as e:
             # 落盘失败:降级,把错误打到 stderr,后续走 freeform 路径
             print(f"<!-- 产物落盘失败:{e} -->", file=sys.stderr)
