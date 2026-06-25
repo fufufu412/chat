@@ -35,6 +35,7 @@ webkit = "1.10.0"
 minio = "8.5.12"
 kaml = "0.56.0"
 remoteCreationCore = "1.0.0-alpha13"
+sshj = "0.39.0"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -115,6 +116,9 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
+
+# SSH (sshj — pure Java SSH client, for Termux SSH backend)
+sshj = { group = "com.hierynomus", name = "sshj", version.ref = "sshj" }
 
 # Java-WebSocket (for realtime voice)
 java-websocket = { group = "org.java-websocket", name = "Java-WebSocket", version = "1.5.3" }

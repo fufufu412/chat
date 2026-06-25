@@ -45,6 +45,14 @@
     "maxChildren": 4,
     "blockedTools": ["delegate_tasks"]
   },
+  "termuxSsh": {
+    "enabled": false,
+    "host": "127.0.0.1",
+    "port": 8022,
+    "user": "root",
+    "keyFile": ".ssh/id_ed25519",
+    "password": ""
+  },
   "tools": {
     "turnBudgetRatio": 0.20,
     "readFilePinMaxChars": 2147483647,

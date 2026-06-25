@@ -676,6 +676,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
         private const val KEY_DISABLED_SKILLS = "disabled_skill_ids"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
+        private const val KEY_TERMUX_SSH_ENABLED = "termux_ssh_enabled"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
         private const val KEY_PLANNER_TIMEOUT_MS = "planner_timeout_ms"
         // readFile 截断配置（user-level，可调）
@@ -761,6 +762,11 @@ class PreferencesStorage @Inject constructor(
     var termuxMaxTimeoutMs: Int
         get() = prefs.getInt(KEY_TERMUX_MAX_TIMEOUT, 120_000)
         set(value) = prefs.edit().putInt(KEY_TERMUX_MAX_TIMEOUT, value).apply()
+
+    // Termux SSH 后端开关(默认 false,走 RUN_COMMAND;true 走 SSH 通道)
+    var termuxSshEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TERMUX_SSH_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_TERMUX_SSH_ENABLED, value).apply()
 
     // AskUser 弹窗用户回复超时（秒），默认 120s
     var askUserTimeoutSeconds: Int

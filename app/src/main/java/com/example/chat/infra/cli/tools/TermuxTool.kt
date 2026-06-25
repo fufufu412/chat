@@ -10,8 +10,11 @@ import com.example.chat.core.agent.infra.ObservationEnricher
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
+import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.infra.cli.termux.EnvLoader
 import com.example.chat.infra.cli.termux.Singleflight
+import com.example.chat.infra.cli.termux.SshTermuxBackend
+import com.example.chat.infra.cli.termux.TermuxBackend
 import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
 import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
 import com.example.chat.infra.cli.termux.TermuxConstants.DEFAULT_TIMEOUT_MS
@@ -90,6 +93,7 @@ class TermuxTool(
     @InstallIn(SingletonComponent::class)
     interface TermuxToolEntryPoint {
         fun skillLoader(): AgentSkillLoader
+        fun configLoader(): AgentConfigLoader
     }
 
     private val skillLoader: AgentSkillLoader by lazy {
@@ -97,6 +101,18 @@ class TermuxTool(
             context.applicationContext,
             TermuxToolEntryPoint::class.java
         ).skillLoader()
+    }
+
+    private val configLoader: AgentConfigLoader by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TermuxToolEntryPoint::class.java
+        ).configLoader()
+    }
+
+    /** SSH 后端(lazy,只在 ssh.enabled=true 时创建) */
+    private val sshBackend: TermuxBackend by lazy {
+        SshTermuxBackend(preferencesStorage, configLoader)
     }
 
     /**
@@ -295,19 +311,35 @@ class TermuxTool(
         extraEnvVars: Map<String, String> = emptyMap(),
     ): String {
         if (!TermuxExecutor.isTermuxInstalled(context)) return buildTermuxNotFoundMessage()
-        if (!TermuxExecutor.hasRunCommandPermission(context)) return buildPermissionDeniedMessage()
-
-        // 就绪检查：Termux 未启动时让用户命令被 60s 死等吞掉是糟糕体验。
-        // 3s 短超时探测一次，若未就绪直接返回可执行的修复提示。
-        if (TermuxExecutor.ensureReady(context) != TermuxExecutor.ReadyState.READY) {
-            return TermuxExecutor.buildTermuxNotReadyMessage()
-        }
 
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs.toLong()
             .coerceIn(DEFAULT_TIMEOUT_MS, 300_000L)
         val envVars = EnvLoader.load(context) + extraEnvVars
         val fullCommand = buildCommandWithEnv(command, envVars)
 
+        // SSH 后端:优先试用(不需要 RUN_COMMAND 权限/就绪检查)
+        val sshEnabled = configLoader.effectiveTermuxSshEnabled(preferencesStorage)
+        if (sshEnabled) {
+            try {
+                val outcome = sshBackend.execute(
+                    appContext = context.applicationContext,
+                    command = fullCommand,
+                    workDir = workDir,
+                    timeoutMs = timeoutMs,
+                    extraEnvVars = emptyMap(), // envVars already in fullCommand
+                )
+                return formatOutcome(outcome)
+            } catch (e: Exception) {
+                Log.w(TAG, "SSH 执行失败,降级到 RUN_COMMAND: ${e.message}")
+                // fall through to TermuxExecutor
+            }
+        }
+
+        // RUN_COMMAND 后端(默认,需要权限 + 就绪)
+        if (!TermuxExecutor.hasRunCommandPermission(context)) return buildPermissionDeniedMessage()
+        if (TermuxExecutor.ensureReady(context) != TermuxExecutor.ReadyState.READY) {
+            return TermuxExecutor.buildTermuxNotReadyMessage()
+        }
         val outcome = TermuxExecutor.execute(
             appContext = context.applicationContext,
             command = fullCommand,

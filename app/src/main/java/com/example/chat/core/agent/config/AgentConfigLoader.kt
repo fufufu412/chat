@@ -47,6 +47,7 @@ class AgentConfigLoader @Inject constructor(
     val parallel: ParallelConfig get() = snapshot.parallel
     val delegation: DelegationConfig get() = snapshot.delegation
     val tools: ToolsConfig get() = snapshot.tools
+    val termuxSsh: TermuxSshConfig get() = snapshot.termuxSsh
 
     private fun load(): Snapshot {
         return try {
@@ -231,7 +232,8 @@ class AgentConfigLoader @Inject constructor(
         val fileRead: FileReadConfigDto = Defaults.fileRead,
         val parallel: ParallelConfig = Defaults.parallel,
         val delegation: DelegationConfig = Defaults.delegation,
-        val tools: ToolsConfig = Defaults.tools
+        val tools: ToolsConfig = Defaults.tools,
+        val termuxSsh: TermuxSshConfig = Defaults.termuxSsh
     )
 
     data class ReactConfig(
@@ -387,6 +389,21 @@ class AgentConfigLoader @Inject constructor(
         return ((contextWindow * 4) * ratio).toInt()
     }
 
+    /** SSH 后端是否启用(user-level 偏好覆盖 config 默认) */
+    fun effectiveTermuxSshEnabled(prefs: com.example.chat.infra.storage.PreferencesStorage): Boolean =
+        prefs.termuxSshEnabled
+
+    // ─── DTO ───
+
+    data class TermuxSshConfig(
+        val enabled: Boolean = false,
+        val host: String = "127.0.0.1",
+        val port: Int = 8022,
+        val user: String = "root",
+        val keyFile: String = ".ssh/id_ed25519",
+        val password: String = "",
+    )
+
     /**
      * 默认值兜底（与 assets/config/agent_config.json 同步）。
      * 修改默认值时**两边都要改**。
@@ -400,6 +417,7 @@ class AgentConfigLoader @Inject constructor(
         val parallel = ParallelConfig()
         val delegation = DelegationConfig()
         val tools = ToolsConfig()
-        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation, tools)
+        val termuxSsh = TermuxSshConfig()
+        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation, tools, termuxSsh)
     }
 }

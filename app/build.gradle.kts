@@ -60,7 +60,8 @@ android {
                 "META-INF/LICENSE.txt",
                 "META-INF/NOTICE",
                 "META-INF/NOTICE.txt",
-                "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/versions/9/module-info.class",
             )
         }
     }
@@ -138,6 +139,9 @@ dependencies {
 
     // Java-WebSocket for realtime voice
     implementation(libs.java.websocket)
+
+    // SSH (sshj — pure Java, for Termux SSH backend)
+    implementation(libs.sshj)
 
     // Markwon (Markdown + LaTeX/tables rendering for chat bubbles)
     implementation(libs.bundles.markwon)
