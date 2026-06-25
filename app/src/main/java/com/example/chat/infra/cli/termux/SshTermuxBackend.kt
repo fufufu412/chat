@@ -42,12 +42,12 @@ class SshTermuxBackend(
     private val clientRef = AtomicReference<SSHClient?>(null)
 
     init {
-        // 注册新版 BouncyCastle(1.78+,支持 X25519)。
-        // Android 系统内置 BC 版本太旧,sshd KEX 协商 X25519 时抛 NoSuchAlgorithmException。
-        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
-            Security.insertProviderAt(BouncyCastleProvider(), 1)
-            Log.d(TAG, "[ssh] BC provider registered (v1.78+)")
-        }
+        // 强制替换 Android 系统内置的旧版 BC provider。
+        // Android 自带 BC 版本太旧(无 X25519/Ed25519),Termux sshd 协商时会抛
+        // NoSuchAlgorithmException。先移除旧的"BC",再插入新版 1.78+ 同名 provider。
+        Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)  // "BC"
+        Security.insertProviderAt(BouncyCastleProvider(), 1)
+        Log.d(TAG, "[ssh] BC provider replaced with v1.78+")
     }
 
     // ─── TermuxBackend ───
