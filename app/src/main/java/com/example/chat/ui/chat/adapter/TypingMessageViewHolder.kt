@@ -7,6 +7,7 @@ import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -16,10 +17,12 @@ import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import android.view.animation.AnimationUtils
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.widget.TaskStateManager
+import com.example.chat.ui.chat.widget.TerminalFloatingManager
 import com.example.chat.ui.chat.widget.ThinkingStreamLog
 import com.example.chat.ui.chat.widget.ToolCardRenderer
 import com.example.chat.ui.chat.widget.TypingStreamStore
@@ -40,6 +43,10 @@ class TypingMessageViewHolder(
         // 时把 terminalCard 置 GONE 引发"消失再出现"的视觉跳变。
         // 真正退场（typing 结束）由 clearTerminal() 负责，回收由 unbind() 负责。
         binding.terminalCard.visibility = View.VISIBLE
+        // Apple 图标点击 = 切换悬浮状态
+        binding.terminalAppleIcon.setOnClickListener { toggleFloating() }
+        // 初始状态：显示骨架加载动画，标题为 "Connecting…"
+        startTerminalSkeleton()
         // View 重新 attach 到窗口时自动恢复视频（含 Activity 前后台切换），
         // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
         itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -92,6 +99,10 @@ class TypingMessageViewHolder(
     private var cachedTasks: List<TaskStateManager.TaskState> = emptyList()
     /** 工具任务最近一次摘要 → 用于翻转 Loading/Success/Error 同一行 */
     private val toolLastSummaryByKey = mutableMapOf<String, String>()
+    /** 是否已收到流式内容（第一次收到后隐藏骨架、切换标题为 Thinking） */
+    private var hasReceivedContent = false
+    /** 当前是否处于悬浮状态（terminalCard 被隐藏，独立悬浮窗显示相同内容） */
+    private var isFloating = false
 
     companion object {
         private val releaseExecutor = Executors.newSingleThreadExecutor()
@@ -143,6 +154,21 @@ class TypingMessageViewHolder(
         // 重新绑定时（来自 unbind 回收复用）显式恢复 terminalCard 可见性。
         // 与 init 保持同一策略：typing 期间一直可见，由 clearTerminal() / unbind() 退场。
         binding.terminalCard.visibility = View.VISIBLE
+        // 注册到悬浮窗管理器：ViewHolder 复用时 Manager 能找到最新引用
+        TerminalFloatingManager.getInstance().updateViewHolder(TYPING_MESSAGE_ID, this)
+        // 同步悬浮状态：ViewHolder 复用时若 Manager 处于悬浮，保持 isFloating 标志并隐藏 terminalCard
+        if (TerminalFloatingManager.getInstance().isFloating(TYPING_MESSAGE_ID)) {
+            isFloating = true
+            binding.terminalCard.visibility = View.GONE
+            // 重新渲染悬浮窗内容（保留 scroll 位置避免跳变）
+            forceRender(preserveScroll = true)
+            // 同步当前标题（Connecting / Thinking），避免复用后标题错乱
+            TerminalFloatingManager.getInstance().updateFloatingTitle(
+                TYPING_MESSAGE_ID,
+                binding.terminalTitle.text.toString()
+            )
+            return
+        }
         // 仅在首次绑定（或刚 unbind 后 lastRenderedSize=-1）时重渲染终端。
         // 避免 onResume 触发 notifyItemChanged 时重新跑 render()，导致 TerminalLogView
         // 内部 `text = sb` 重置 scrollY 到 0 再 post scrollToBottom，产生肉眼可见的
@@ -150,7 +176,12 @@ class TypingMessageViewHolder(
         // 已渲染过的 ViewHolder 上 streamLog 的新增内容由 scheduleRender() 正常推进，无需此处介入。
         // 整体重渲染（rebind）路径走 preserveScroll=true，保留 scrollY 即便 forceRender 真的被调用。
         if (lastRenderedSize < 0) {
+            // 尚无流式内容：显示骨架动画
+            startTerminalSkeleton()
             forceRender(preserveScroll = true)
+        } else if (!hasReceivedContent) {
+            // 有缓存行数但尚未切换过（边界场景）
+            startTerminalSkeleton()
         }
         // 兼容旧 API：滑出再滑回时恢复任务列表（已经被 appendToolEvent 翻译进 streamLog 了，
         // 但 cachedTasks 仍保留供外部查询语义）
@@ -246,18 +277,21 @@ class TypingMessageViewHolder(
 
     /** 推理流增量（reasoning_content） */
     fun appendReasoning(text: String) {
+        onFirstContentArrived()
         streamLog.appendChunk(ThinkingStreamLog.Level.THOUGHT, text)
         scheduleRender()
     }
 
     /** 最终回复内容流增量（仅在终端展示，不进消息列表） */
     fun appendContent(text: String) {
+        onFirstContentArrived()
         streamLog.appendChunk(ThinkingStreamLog.Level.CONTENT, text)
         scheduleRender()
     }
 
     /** 工具事件单行（外部把 Loading/Success/Error 翻译好后追加） */
     fun appendToolLine(text: String, isError: Boolean = false) {
+        onFirstContentArrived()
         val level = if (isError) ThinkingStreamLog.Level.ERROR else ThinkingStreamLog.Level.TOOL
         streamLog.appendLine(level, text)
         scheduleRender()
@@ -265,6 +299,7 @@ class TypingMessageViewHolder(
 
     /** 错误行（流式异常） */
     fun appendError(text: String) {
+        onFirstContentArrived()
         streamLog.appendLine(ThinkingStreamLog.Level.ERROR, text)
         scheduleRender()
     }
@@ -280,6 +315,12 @@ class TypingMessageViewHolder(
         streamStore.clear(TYPING_MESSAGE_ID)
         toolLastSummaryByKey.clear()
         lastRenderedSize = -1
+        hasReceivedContent = false
+        stopTerminalSkeletonAnimation()
+        // 若处于悬浮状态：先还原再隐藏
+        if (isFloating) {
+            TerminalFloatingManager.getInstance().restoreFromFloat(TYPING_MESSAGE_ID)
+        }
         binding.terminalCard.visibility = View.GONE
         binding.terminalLog.text = ""
     }
@@ -292,6 +333,106 @@ class TypingMessageViewHolder(
             forceRender()
         }, FRAME_THROTTLE_MS)
     }
+
+    // ═════════════════════════ 骨架加载动画 ═════════════════════════
+
+    /**
+     * 启动终端骨架闪烁动画
+     */
+    private fun startTerminalSkeleton() {
+        binding.terminalSkeleton.visibility = View.VISIBLE
+        binding.terminalLog.visibility = View.GONE
+        binding.terminalTitle.text = "Connecting…"
+        // 同步悬浮窗标题（即使当前没悬浮，下次浮起时也会用到正确的初始标题）
+        if (isFloating) {
+            TerminalFloatingManager.getInstance().updateFloatingTitle(TYPING_MESSAGE_ID, "Connecting…")
+        }
+        val shimmerAnim = AnimationUtils.loadAnimation(binding.root.context, R.anim.skeleton_shimmer)
+        for (i in 0 until binding.terminalSkeleton.childCount) {
+            binding.terminalSkeleton.getChildAt(i)?.let { child ->
+                child.clearAnimation()
+                child.startAnimation(shimmerAnim)
+            }
+        }
+    }
+
+    /**
+     * 停止终端骨架闪烁动画，切换为流式日志显示
+     */
+    private fun stopTerminalSkeleton() {
+        for (i in 0 until binding.terminalSkeleton.childCount) {
+            binding.terminalSkeleton.getChildAt(i)?.clearAnimation()
+        }
+        binding.terminalSkeleton.visibility = View.GONE
+        binding.terminalLog.visibility = View.VISIBLE
+        binding.terminalTitle.text = "Thinking…"
+        // 同步悬浮窗标题
+        if (isFloating) {
+            TerminalFloatingManager.getInstance().updateFloatingTitle(TYPING_MESSAGE_ID, "Thinking…")
+        }
+        hasReceivedContent = true
+    }
+
+    /**
+     * 首次收到流式内容时：隐藏骨架、切换标题、显示 terminalLog
+     */
+    private fun onFirstContentArrived() {
+        if (hasReceivedContent) return
+        stopTerminalSkeleton()
+    }
+
+    /**
+     * 仅停止骨架动画（不清除 hasReceivedContent 标志），用于 clearTerminal / unbind
+     */
+    private fun stopTerminalSkeletonAnimation() {
+        for (i in 0 until binding.terminalSkeleton.childCount) {
+            binding.terminalSkeleton.getChildAt(i)?.clearAnimation()
+        }
+        binding.terminalSkeleton.visibility = View.GONE
+    }
+
+    // ═════════════════════════ 终端悬浮 API ═════════════════════════
+
+    /**
+     * 切换悬浮状态（点击 Apple 图标触发）
+     *
+     * 新方案（参考 MCPApp）：
+     * - 不移动 terminalCard（避免 ConstraintLayout.LayoutParams 类型转换问题）
+     * - 浮起：隐藏 terminalCard，Manager 创建独立悬浮窗，初始内容从 streamLog 渲染
+     * - 还原：Manager 销毁悬浮窗，ViewHolder 重新显示 terminalCard
+     */
+    private fun toggleFloating() {
+        val manager = TerminalFloatingManager.getInstance()
+        if (isFloating) {
+            // 已悬浮 → 还原
+            manager.restoreFromFloat(TYPING_MESSAGE_ID)
+        } else {
+            // 未悬浮 → 浮起
+            isFloating = true
+            binding.terminalCard.visibility = View.GONE
+            manager.makeFloating(
+                messageId = TYPING_MESSAGE_ID,
+                viewHolder = this,
+                initialLines = streamLog.snapshot(),
+                initialTitle = binding.terminalTitle.text.toString()  // 同步当前标题（Connecting / Thinking）
+            )
+        }
+    }
+
+    /**
+     * 外部（Manager）调用：还原完成的通知
+     * 仅重置状态 + 显示 terminalCard（terminalCard 一直在 binding.root 中，未被移动）
+     */
+    fun onTerminalCardRestored() {
+        binding.terminalCard.visibility = View.VISIBLE
+        isFloating = false
+        Log.d("TypingMessageViewHolder", "terminalCard restored, messageId=$TYPING_MESSAGE_ID")
+    }
+
+    /**
+     * 外部查询：是否处于悬浮状态
+     */
+    fun isFloating(): Boolean = isFloating
 
     /**
      * @param preserveScroll 是否保留当前 scrollY。
@@ -310,9 +451,21 @@ class TypingMessageViewHolder(
             // 也保持 terminalCard 可见，TextView 内容清空即可。
             // 真正退场由 clearTerminal() 负责（typing 结束 = 最终回复生成）。
             binding.terminalLog.text = ""
+            // 同步清空悬浮窗
+            if (isFloating) {
+                TerminalFloatingManager.getInstance().updateFloatingContent(TYPING_MESSAGE_ID, emptyList())
+            }
             return
         }
+        // 有内容时确保 terminalLog 可见、骨架隐藏
+        if (!hasReceivedContent) {
+            stopTerminalSkeleton()
+        }
         binding.terminalLog.render(snap, preserveScroll)
+        // 悬浮时同步渲染到悬浮窗（共享同一份 streamLog 数据）
+        if (isFloating) {
+            TerminalFloatingManager.getInstance().updateFloatingContent(TYPING_MESSAGE_ID, snap, preserveScroll)
+        }
     }
 
     // ═════════════════════════ 兼容旧 API：updateIsland(tasks) ═════════════════════════
@@ -326,6 +479,7 @@ class TypingMessageViewHolder(
     fun updateIsland(tasks: List<TaskStateManager.TaskState>) {
         cachedTasks = tasks
         if (tasks.isEmpty()) return
+        onFirstContentArrived()
         for (task in tasks) {
             val key = task.taskId.sessionId + "/" + task.taskId.toolName
             val line = formatTaskLine(task)
@@ -449,9 +603,14 @@ class TypingMessageViewHolder(
         binding.thinkingVideo.visibility = View.VISIBLE
         removeFadeSnapshot()
         // 终端 view 复位（数据保留，复用时 bind 会重渲染）
-        binding.terminalCard.visibility = View.GONE
-        binding.terminalLog.text = ""
+        stopTerminalSkeletonAnimation()
+        // 若处于悬浮状态：terminalCard 已被 Manager 移到根布局，不能清空
+        if (!isFloating) {
+            binding.terminalCard.visibility = View.GONE
+            binding.terminalLog.text = ""
+        }
         lastRenderedSize = -1
+        hasReceivedContent = false
         releasePlayer()
     }
 

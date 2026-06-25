@@ -73,8 +73,10 @@ class TerminalLogView @JvmOverloads constructor(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, SIZE_CONTENT_SP)  // fallback 默认
         movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
         isFocusable = false
-        isClickable = false
-        isLongClickable = false
+        // 启用可点击 + 长按：ScrollingMovementMethod 需要 View 接收 touch 事件
+        // 才能处理拖动滚动；悬浮放大时用户可触摸滑动查看内容
+        isClickable = true
+        isLongClickable = true
         includeFontPadding = false
     }
 

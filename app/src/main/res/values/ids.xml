@@ -4,4 +4,6 @@
     <item type="id" name="fullscreen_webview_container" />
     <!-- MCP App 悬浮窗 WebView 容器 ID -->
     <item type="id" name="floating_webview_container" />
+    <!-- 终端悬浮窗内容容器 ID -->
+    <item type="id" name="terminal_floating_content" />
 </resources>

@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.ui.components.MCPAppFloatingManager
+import com.example.chat.ui.chat.widget.TerminalFloatingManager
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
 import com.example.chat.ui.chat.adapter.MessageInteractionListener
@@ -356,6 +357,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
         // 初始化悬浮窗管理器
         MCPAppFloatingManager.getInstance().attachToRoot(this)
+        TerminalFloatingManager.getInstance().attachToRoot(this)
 
         // 设置 MCP Apps WebView 文件选择回调
         // 注意：必须在 Adapter 创建之前设置，因为 Adapter 会访问 mcpAppsRenderer
@@ -762,6 +764,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 它需要在后台继续显示工具执行状态
         // 还原所有悬浮窗
         MCPAppFloatingManager.getInstance().onActivityDestroy()
+        TerminalFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
         viewModel.mcpAppsRenderer.cleanup()
     }
