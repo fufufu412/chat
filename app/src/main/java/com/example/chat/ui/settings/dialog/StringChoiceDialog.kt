@@ -1,13 +1,16 @@
 package com.example.chat.ui.settings.dialog
 
 import android.content.Context
-import androidx.appcompat.app.AlertDialog
+import com.example.chat.ui.components.ModernDialogHelper
 
 /**
  * 单选对话框(纯字符串列表,无图标)。
  *
  * P1 协议化重构:AgentArtifactHelper 等设置面板用此弹"工具输出模式"三选一。
- * 替代 [ModernDialogHelper] 暂未提供的 setSingleChoiceItems 入口。
+ *
+ * 视觉一致性:与 AgentBehaviorHelper 一样,走 [ModernDialogHelper] 的底部弹窗样式
+ * (`Gravity.BOTTOM` + `ThemeOverlay_Chat_BottomSheet` + `DialogSlideAnimation`),
+ * 而不是旧的 `AlertDialog` 居中弹窗。
  *
  * 使用示例:
  * ```
@@ -25,7 +28,7 @@ import androidx.appcompat.app.AlertDialog
 object StringChoiceDialog {
 
     /**
-     * 弹出单选对话框。
+     * 弹出底部单选对话框。
      *
      * @param context Context
      * @param title 对话框标题
@@ -47,21 +50,20 @@ object StringChoiceDialog {
             "descriptions size must match options size"
         }
 
-        val labels: Array<CharSequence> = if (descriptions == null) {
-            options.map { it as CharSequence }.toTypedArray()
+        val labels: Array<String> = if (descriptions == null) {
+            options.toTypedArray()
         } else {
-            options.zip(descriptions).map { (opt, desc) -> "$opt — $desc" as CharSequence }
-                .toTypedArray()
+            options.zip(descriptions).map { (opt, desc) -> "$opt — $desc" }.toTypedArray()
         }
 
         val safeIndex = currentIndex.coerceIn(0, options.size - 1)
-        AlertDialog.Builder(context)
-            .setTitle(title)
-            .setSingleChoiceItems(labels, safeIndex) { dialog, which ->
-                onSelected(which)
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        ModernDialogHelper.showListDialog(
+            context = context,
+            title = title,
+            items = labels,
+            selectedIndex = safeIndex,
+        ) { which ->
+            onSelected(which)
+        }
     }
 }
