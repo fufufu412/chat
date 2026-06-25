@@ -24,7 +24,14 @@ class PersonaProseRenderer {
     /**
      * 渲染角色身份 + 性格 + 当前情绪的完整段。
      *
-     * @param role 角色（取 name + promptTemplate）
+     * 数据来源（按优先级）：
+     * 1. 身份 / 描述：`role.name` + `role.description`（用户填的"基本信息"）
+     * 2. 背景故事：`role.personality.background.history`（来自 `RolePersonalityConfig.toPersonality()`）
+     * 3. promptTemplate：仅当 personality.background 缺失时显示（兼容老数据：老 promptTemplate
+     *    是一整段含【你是谁】+背景+性格的完整模板，迁移期保留它避免老角色回退）
+     * 4. 性格 / 说话方式 / 情绪边界：从 `role.personality` 散文化渲染
+     *
+     * @param role 角色
      * @param config 用户配置的人格（可空，缺失时回退到 role.personality）
      * @param emotion 当前心情快照（可空时跳过情绪段）
      * @param behavior 行为参数（可空，与 emotion 共同存在时才渲染情绪散文段）
@@ -38,16 +45,23 @@ class PersonaProseRenderer {
         // 1. 身份
         appendLine("# 你是谁")
         appendLine("你叫 ${role.name}。")
-        if (role.promptTemplate.isNotBlank()) {
+        if (role.description.isNotBlank()) {
             appendLine()
-            appendLine(role.promptTemplate.trim())
+            appendLine(role.description.trim())
         }
         appendLine()
 
-        // 2. 背景故事
+        // 2. 背景故事：优先用 personality.background.history（新数据走这里），
+        //    promptTemplate 仅作为老数据回退（新数据下 promptTemplate 就是 background 自身，避免重复）
         val background = role.personality.background?.history.orEmpty()
         if (background.isNotBlank()) {
             appendLine(background.trim())
+            appendLine()
+        } else if (role.promptTemplate.isNotBlank()) {
+            // 老数据：promptTemplate 是完整模板（【你是谁】+名字+background+性格+...），
+            // 这里把整段透传，避免老角色信息丢失
+            appendLine()
+            appendLine(role.promptTemplate.trim())
             appendLine()
         }
 

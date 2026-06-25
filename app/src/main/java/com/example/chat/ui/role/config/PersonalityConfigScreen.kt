@@ -115,9 +115,13 @@ fun PersonalityConfigScreen(
     // 保存逻辑
     fun saveConfig() {
         activity.lifecycleScope.launch {
-            val promptTemplate = currentConfig.generatePromptTemplate()
+            // promptTemplate 只存"背景故事"（与 RolePersonalityConfig.generateStorageTemplate 注释一致），
+            // 性格/说话风格/行为准则/情绪风格由 SystemPromptAssembler + PersonaProseRenderer
+            // 动态从 personalityConfigJson / role.personality 渲染，避免 prompt 里重复 / 漂移。
+            val promptTemplate = currentConfig.generateStorageTemplate()
             val personalityConfigJson = gson.toJson(currentConfig)
             val referenceImagesJson = gson.toJson(referenceImagesConfig)
+            val personality = currentConfig.toPersonality()
 
             if (resolvedRoleId != null) {
                 val existingRole = withContext(Dispatchers.IO) { roleManager.getRole(resolvedRoleId!!) }
@@ -126,7 +130,7 @@ fun PersonalityConfigScreen(
                         id = existingRole.id,
                         name = currentConfig.name,
                         description = currentConfig.description,
-                        personality = existingRole.personality,
+                        personality = personality,
                         promptTemplate = promptTemplate,
                         defaultModel = existingRole.defaultModel,
                         avatar = avatarPath ?: existingRole.avatar,
@@ -146,6 +150,7 @@ fun PersonalityConfigScreen(
                         RoleConfig(
                             name = currentConfig.name.ifBlank { "新角色" },
                             description = currentConfig.description,
+                            personality = personality,
                             promptTemplate = promptTemplate,
                             avatar = avatarPath,
                             personalityConfigJson = personalityConfigJson,
