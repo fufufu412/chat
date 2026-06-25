@@ -137,6 +137,14 @@ class SshTermuxBackend(
             val keyFile = resolveKeyFile(appContext, cfg.keyFile)
             Log.d(TAG, "[ssh] connect: keyFile=${keyFile.absolutePath} exists=${keyFile.exists()} size=${if (keyFile.exists()) keyFile.length() else 0}")
             if (keyFile.exists()) {
+                // 规范化密钥(去掉行尾空白等,修复 sshj 解码 "Illegal base64 character 20" 错误)
+                val raw = keyFile.readText()
+                val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+                    .lineSequence().joinToString("\n") { it.trimEnd() }.trimEnd().plus("\n")
+                if (normalized != raw) {
+                    keyFile.writeText(normalized)
+                    Log.d(TAG, "[ssh] keyFile normalized (${raw.length}→${normalized.length}B)")
+                }
                 val kp: KeyProvider = client.loadKeys(keyFile.absolutePath)
                 client.authPublickey(cfg.user.ifBlank { DEFAULT_USER }, kp)
                 Log.d(TAG, "[ssh] connect: auth publickey OK")

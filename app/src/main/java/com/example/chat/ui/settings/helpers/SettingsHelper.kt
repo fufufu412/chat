@@ -261,19 +261,23 @@ class SettingsHelper(
             .setView(scroll)
             .setPositiveButton("保存") { _, _ ->
                 try {
-                    val content = editText.text.toString().trim()
-                    if (content.isEmpty()) {
-                        showToast("密钥内容为空")
-                        return@setPositiveButton
-                    }
-                    if (!content.startsWith("-----BEGIN")) {
-                        showToast("密钥格式不正确(应以 -----BEGIN 开头)")
+                    val raw = editText.text.toString()
+                    // 规范化:去掉行尾空白,\r\n→\n,去掉首尾空行,确保末尾换行
+                    val content = raw
+                        .replace("\r\n", "\n")
+                        .replace("\r", "\n")
+                        .lineSequence()
+                        .joinToString("\n") { it.trimEnd() }
+                        .trimEnd()
+                        .plus("\n")
+                    if (content.isBlank() || !content.contains("OPENSSH PRIVATE KEY")) {
+                        showToast("密钥格式不正确(需为 ed25519 OPENSSH 私钥)")
                         return@setPositiveButton
                     }
                     sshKeyFile.parentFile!!.mkdirs()
                     sshKeyFile.writeText(content)
                     updateSshKeyDisplay()
-                    showToast("密钥已保存:${sshKeyFile.name}")
+                    showToast("密钥已保存:${sshKeyFile.name} (${content.length}B)")
                 } catch (e: Exception) {
                     showToast("保存失败:${e.message}")
                 }
