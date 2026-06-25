@@ -11,16 +11,13 @@ import com.example.chat.core.role.SpeakingStyle
 /**
  * 把角色 + 性格 + 情绪压缩为一段可注入 system prompt 的连贯散文。
  *
- * 设计目标（参考 [com.example.chat.core.personality.PersonalityPromptBuilder.buildPersonalityProse]）：
+ * 设计目标：
  * 1. 让 LLM 把角色"读成一个人"，而非"读成一份档案"
  * 2. 用连贯句式替代条目列表，避免被当成执行清单
  * 3. 与 [com.example.chat.core.emotion.behavior.BehaviorExecutionEngine.buildBehaviorPrompt]
  *    的散文化情绪段拼接，整体仍是叙事化语言
  *
- * 与 PersonalityPromptBuilder 的关系：
- * - PersonalityPromptBuilder 服务于旧润色层（输入 GenerationRequest）
- * - PersonaProseRenderer 服务于新 ReactRunner（输入紧凑的 SnapshotData）
- * - 二者并存，待润色层删除后逐步收敛
+ * 仅服务新 [ReactRunner] 路径：输入紧凑的 [com.example.chat.core.agent.react.ContextSnapshot]。
  */
 class PersonaProseRenderer {
 

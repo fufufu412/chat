@@ -44,8 +44,8 @@ class LLMCaller @Inject constructor(
         private const val TAG = "LLMCaller"
         /** 默认最大输出 token 数 */
         const val DEFAULT_MAX_TOKENS = 5000
-        /** 编排器规划用：需要输出 thought + 完整 agent spec */
-        const val ORCHESTRATOR_MAX_TOKENS = 8000
+        /** ReAct 单循环用：每轮要输出 thought + 工具调用，需要充足 token 预算 */
+        const val REACT_MAX_TOKENS = 8000
         /** 摘要/压缩等辅助调用（含工具调用场景，需足够空间生成完整 tool_calls） */
         const val SUMMARIZER_MAX_TOKENS = 2000
         /** 上下文超限自动重试次数 */

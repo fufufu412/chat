@@ -1,8 +1,10 @@
 package com.example.chat.core.agent.prompt
 
+import android.util.Log
 import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
+import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -18,24 +20,60 @@ import javax.inject.Singleton
  * 3. 关系画像 + 用户偏好（来自 PersonalityProfile.currentRelationship，冻结）
  * 4. 长期记忆（memoryFragments + agentMemoryContent，冻结快照）
  * 5. Skill 索引（`<available_skills>` 段，仅含 name + description）
- * 6. 工具感知行为指导（统一身份重框，取代旧 ToolResultStrategy 的反 helper 腔）
- * 7. 时间 / 位置 / 设备状态（无障碍服务）
+ * 6. 工具感知行为指导（来自 [PromptRuntime] 加载的 `agent_work_method` 模板）
+ * 7. 时间 / 位置 / 设备状态（来自 [PromptRuntime] 加载的 `agent_current_environment` 模板）
  *
  * 工具白名单（layer 10）走 LLM API `tools` 参数，不进 system prompt 文本。
  *
  * 设计原则：
+ * - 动态层（1-5）在 Kotlin 中按上下文组装，静态约束（6-7）走 PromptRuntime
+ *   → 静态约束可通过 Nacos 热更，无需发版
  * - 整段 system prompt 在单次对话内**不变**，保证 prompt caching 命中
  * - BotEmotionState 用快照值；同轮内即使工具调用让心情更新也不重建 prompt
  * - 当轮即时信号（user emotion / crisis）走 [EphemeralLayerInjector] 注入到 user message
  */
 @Singleton
 class SystemPromptAssembler @Inject constructor(
-    private val behaviorExecutionEngine: BehaviorExecutionEngine
+    private val behaviorExecutionEngine: BehaviorExecutionEngine,
+    private val promptRuntime: PromptRuntime
 ) {
     companion object {
+        private const val TAG = "SystemPromptAssembler"
         private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm")
         private val WEEKDAY_FORMATTER = DateTimeFormatter.ofPattern("EEEE")
         private const val MAX_PROMPT_CAPACITY = 16_384
+
+        // 模板加载失败时的最小降级（保留硬编码版本，避免模板缺失导致 ReAct 循环无 system prompt）
+        private const val FALLBACK_WORK_METHOD = """# 工作方式
+你通过调用工具与世界互动。每一步思考后选择最合适的工具调用，无需事先列出完整计划。
+- 当所有工作完成、可以回复用户时，调用 `finish` 工具输出最终回答
+- 当确实需要用户澄清且没有任何工具可获取该信息时，调用 `ask_user`
+- 多个独立子任务可同时进行时，可调用 `delegate_tasks` 显式声明并行/依赖
+
+**身份提醒**：你不是助理，不是客服，不是 AI 助手。你就是上面定义的那个角色，在和朋友聊天。
+工具结果对你来说不是「任务完成」，是你刚知道的一件事。
+`finish.answer` 中按角色人格自然叙述，不要使用「已为你」「帮你查到」「任务完成」「结果如下」「请查收」一类助手汇报口吻。
+
+**【最高优先级】结构化内容必须原样保留**（高于「反助手汇报」）：
+- 工具结果包含 URL / 可点击链接（如搜索结果列表）→ 必须逐条原样列出完整链接，链接是用户的下一步操作入口（播放/打开网页），不能省略、缩写或改写。
+- 工具结果包含表格 / 代码块 / 列表等结构化内容 → 原样 1:1 保留，前后用空行分隔。
+- 优先级规则：保留 URL / 结构化内容 > 自然叙述。哪怕显得「像在汇报」，也要先把链接列全。"""
+
+        private fun buildFallbackEnvironment(
+            snapshot: ContextSnapshot
+        ): String = buildString {
+            val now = LocalDateTime.now()
+            appendLine("时间：${now.format(DATE_TIME_FORMATTER)} ${now.format(WEEKDAY_FORMATTER)}")
+            snapshot.locationInfo?.let {
+                val addr = it.address ?: it.city ?: ""
+                if (addr.isNotBlank()) appendLine("位置：$addr")
+            }
+            val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
+            appendLine(
+                if (a11yEnabled) "无障碍服务：已启用。设备操控优先使用 getUITree 获取 UI 元素与坐标。"
+                else "无障碍服务：未启用。设备操控请使用 captureScreen + analyzeImage 视觉路径。"
+            )
+        }
     }
 
     private val proseRenderer = PersonaProseRenderer()
@@ -123,36 +161,51 @@ class SystemPromptAssembler @Inject constructor(
             appendLine()
         }
 
-        // ─── Layer 8: 工具感知行为指导（统一身份重框） ───
-        appendLine("# 工作方式")
-        appendLine("你通过调用工具与世界互动。每一步思考后选择最合适的工具调用，无需事先列出完整计划。")
-        appendLine("- 当所有工作完成、可以回复用户时，调用 `finish` 工具输出最终回答")
-        appendLine("- 当确实需要用户澄清且没有任何工具可获取该信息时，调用 `ask_user`")
-        appendLine("- 多个独立子任务可同时进行时，可调用 `delegate_tasks` 显式声明并行/依赖")
-        appendLine()
-        appendLine("**身份提醒**：你不是助理，不是客服，不是 AI 助手。你就是上面定义的那个角色，在和朋友聊天。")
-        appendLine("工具结果对你来说不是「任务完成」，是你刚知道的一件事。")
-        appendLine("`finish.answer` 中按角色人格自然叙述，不要使用「已为你」「帮你查到」「任务完成」「结果如下」「请查收」")
-        appendLine("「根据 X 的数据」一类的助手汇报口吻。")
-        appendLine()
-        appendLine("**【最高优先级】结构化内容必须原样保留**（高于「反助手汇报」）：")
-        appendLine("- 工具结果包含 URL / 可点击链接（如搜索结果列表）→ 必须逐条原样列出完整链接，链接是用户的下一步操作入口（播放/打开网页），不能省略、缩写或改写。")
-        appendLine("- 工具结果包含表格 / 代码块 / 列表等结构化内容 → 原样 1:1 保留，前后用空行分隔。")
-        appendLine("- 优先级规则：保留 URL / 结构化内容 > 自然叙述。哪怕显得「像在汇报」，也要先把链接列全。")
-        appendLine()
+        // ─── Layer 8: 工具感知行为指导（PromptRuntime 静态模板，可热更） ───
+        renderLayer("# 工作方式", PromptRuntime.AGENT_WORK_METHOD, FALLBACK_WORK_METHOD)
 
-        // ─── Layer 9: 时间 / 位置 / 设备状态 ───
-        appendLine("# 当前环境")
-        val now = LocalDateTime.now()
-        appendLine("时间：${now.format(DATE_TIME_FORMATTER)} ${now.format(WEEKDAY_FORMATTER)}")
-        snapshot.locationInfo?.let {
-            val addr = it.address ?: it.city ?: ""
-            if (addr.isNotBlank()) appendLine("位置：$addr")
+        // ─── Layer 9: 时间 / 位置 / 设备状态（PromptRuntime 静态模板，可热更） ───
+        renderEnvironmentLayer(snapshot)
+    }
+
+    /**
+     * 渲染静态文本层：优先用模板，模板缺失或渲染失败时回退到硬编码常量。
+     */
+    private fun StringBuilder.renderLayer(header: String, templateId: String, fallback: String) {
+        val result = promptRuntime.render(templateId, emptyMap())
+        val body = if (result.success) {
+            result.result
+        } else {
+            Log.w(TAG, "$templateId 渲染失败，使用降级: ${result.errors}")
+            fallback
         }
-        val a11yEnabled = UITreeAccessibilityService.isServiceEnabled()
-        appendLine(
-            if (a11yEnabled) "无障碍服务：已启用。设备操控优先使用 getUITree 获取 UI 元素与坐标。"
-            else "无障碍服务：未启用。设备操控请使用 captureScreen + analyzeImage 视觉路径。"
+        appendLine(header)
+        appendLine(body.trim())
+        appendLine()
+    }
+
+    /**
+     * 渲染"当前环境"层：把动态数据（时间/位置/无障碍）注入到模板变量。
+     */
+    private fun StringBuilder.renderEnvironmentLayer(snapshot: ContextSnapshot) {
+        val now = LocalDateTime.now()
+        val context = mapOf(
+            "currentTime" to now.format(DATE_TIME_FORMATTER),
+            "currentWeekday" to now.format(WEEKDAY_FORMATTER),
+            "hasLocation" to (snapshot.locationInfo != null),
+            "locationAddress" to (snapshot.locationInfo?.address ?: snapshot.locationInfo?.city ?: ""),
+            "a11yEnabled" to UITreeAccessibilityService.isServiceEnabled()
         )
+        val result = promptRuntime.render(PromptRuntime.AGENT_CURRENT_ENVIRONMENT, context)
+        val body = if (result.success) {
+            result.result
+        } else {
+            Log.w(TAG, "${PromptRuntime.AGENT_CURRENT_ENVIRONMENT} 渲染失败，使用降级: ${result.errors}")
+            buildFallbackEnvironment(snapshot)
+        }
+        appendLine("# 当前环境")
+        appendLine(body.trim())
+        appendLine()
     }
 }
+

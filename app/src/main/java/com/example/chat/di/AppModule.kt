@@ -20,7 +20,6 @@ import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.PersonalityExamples
 import com.example.chat.core.personality.PersonalityParser
-import com.example.chat.core.personality.PersonalityPromptBuilder
 import com.example.chat.core.personality.PersonalityProfileBuilder
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.memory.ContextManager
@@ -308,21 +307,6 @@ object AppModule {
     @Provides
     @Singleton
     fun providePersonalityParser(): PersonalityParser = PersonalityParser()
-
-    @Provides
-    @Singleton
-    fun providePersonalityPromptBuilder(
-        personalityExamples: PersonalityExamples,
-        profileBuilder: PersonalityProfileBuilder,
-        gson: Gson,
-        promptRuntime: PromptRuntime,
-        toolContextManager: com.example.chat.core.memory.ToolContextManager,
-        slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory,
-        mcpManager: com.example.chat.core.protocol.MCPManager
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(
-        personalityExamples, profileBuilder, gson, promptRuntime,
-        toolContextManager, slidingWindowMemory, mcpManager
-    )
 
     @Provides
     @Singleton

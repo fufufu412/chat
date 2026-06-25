@@ -18,7 +18,7 @@ object ContextBudgetCalculator {
      *
      * @param contextWindow 模型最大上下文窗口 token 数
      * @param thresholdRatio 阈值比例（0~1），例如 0.5 表示 50%
-     * @param outputReserve 输出 token 预留（通常 = LLMCaller.ORCHESTRATOR_MAX_TOKENS）
+     * @param outputReserve 输出 token 预留（通常 = LLMCaller.REACT_MAX_TOKENS）
      * @param systemPromptReserve 系统提示预留（通常 = ContextWindowGuard.SYSTEM_PROMPT_RESERVE_TOKENS）
      * @return 触发压缩的 prompt token 上限
      */

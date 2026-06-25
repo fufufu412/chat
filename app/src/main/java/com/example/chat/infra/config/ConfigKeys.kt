@@ -29,13 +29,13 @@ object ConfigKeys {
     /**
      * Prompt 分类列表（与 assets/prompts/ 下含 _template.json 的子目录对应）
      *
-     * 注意：memory / orchestrator 子目录下的文件是 .md（由 AgentPromptRuntime 加载），
-     *       不在本列表中；本列表只覆盖 PromptTemplateLoader 处理的 _template.json。
+     * memory 子目录下的 .md 文件由 MemoryAgent 独立加载（不走 PromptTemplateLoader），
+     * 不在本列表中；本列表只覆盖 PromptTemplateLoader 处理的 _template.json。
      */
     val PROMPT_CATEGORIES: List<String> = listOf(
-        "agent",      // 子代理 / 编排器 / Agent 归纳
+        "agent",      // ReAct 引擎的 system prompt 拆层（工作方式 / 当前环境等）
         "analysis",   // 情感分析 / 图片增强
-        "chat",       // 聊天主系统 + 13 个子模块
+        "response",   // 响应润色 / 表情包 / fast_finish
         "scheduler",  // 行程调度
     )
 

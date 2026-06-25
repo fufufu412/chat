@@ -101,7 +101,7 @@ data class RolePersonalityConfig(
 
     /**
      * 生成用于存储的简洁 promptTemplate
-     * 只包含背景故事，性格参数由 PersonalityPromptBuilder 动态生成
+     * 只包含背景故事，性格参数由 SystemPromptAssembler + PersonaProseRenderer 动态渲染
      */
     fun generateStorageTemplate(): String {
         return buildString {

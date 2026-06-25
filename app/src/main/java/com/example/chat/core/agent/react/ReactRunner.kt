@@ -54,11 +54,7 @@ import javax.inject.Singleton
  * - **没有 plan-then-execute 两阶段**：每轮 LLM 自己决定下一步（finish / 工具 / delegate / ask_user）
  * - **没有 SubAgent 包装**：所有工具直接由 ReactRunner 持有的 ToolDispatcher 执行
  * - **没有 submit_execution_plan 截断重试**：单工具调用截断 LLM 自然会重试
- * 后续阶段：
- * - C: lazy SKILL.md body + delegate_tasks
- * - D: FailureDetector + ContinuationManager + replan
- * - E: AgentChatCoordinator 接入（替换 OrchestratorAgent.run）
- * - G-I: ContextSnapshot + SystemPromptAssembler 取代 ReactPromptBuilder
+ * - **没有 subagent orchestrator 层**：单层 ReAct 循环 + delegate_tasks 工具实现并行委派
  */
 @Singleton
 class ReactRunner @Inject constructor(
@@ -85,7 +81,6 @@ class ReactRunner @Inject constructor(
         private const val HISTORY_INJECT_LIMIT = 20
     }
 
-    private val promptBuilder = ReactPromptBuilder()
     private val skillInjector = SkillInjector()
     private val delegateScheduler = DelegateTasksScheduler()
 
@@ -136,8 +131,7 @@ class ReactRunner @Inject constructor(
      * @param config 终止策略 / token 预算等
      * @param messageId 当前 LLM 调用关联的消息 ID（供 tracer / 日志）
      * @param skillScope 会话级 skill 可见范围，默认全开
-     * @param snapshot 完整上下文快照；当非 null 时启用 Hermes 10 层 prompt assembly +
-     *                ephemeral 层注入；为 null 时走最小骨架路径（ReactPromptBuilder）
+     * @param snapshot 完整上下文快照；驱动 Hermes 10 层 prompt assembly + ephemeral 层注入
      * @return [AgentOutput] 含最终回复、工具调用记录、token 统计
      */
     suspend fun run(
@@ -145,7 +139,7 @@ class ReactRunner @Inject constructor(
         config: AgentConfig,
         messageId: String? = null,
         skillScope: SkillScope = SkillScope.ALL,
-        snapshot: ContextSnapshot? = null,
+        snapshot: ContextSnapshot,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
@@ -162,23 +156,11 @@ class ReactRunner @Inject constructor(
         // 3. 分层构建工具白名单（two-tier: always-inject + skill-scoped）
         var tools = buildToolDefinitions(skills, state)
 
-        // 3. 构建 system prompt
-        val systemPrompt = if (snapshot != null) {
-            systemPromptAssembler.assemble(snapshot, skills)
-        } else {
-            promptBuilder.build(
-                roleName = input.role.name,
-                rolePromptTemplate = input.role.promptTemplate,
-                skills = skills
-            )
-        }
+        // 3. 构建 system prompt（必须基于 snapshot，AgentChatCoordinator 始终提供）
+        val systemPrompt = systemPromptAssembler.assemble(snapshot, skills)
 
-        // 2. 构建 user message：ephemeral 层注入（如果有 snapshot）
-        val userContent = if (snapshot != null) {
-            ephemeralLayerInjector.inject(input.userMessage, snapshot)
-        } else {
-            input.userMessage
-        }
+        // 2. 构建 user message：ephemeral 层注入
+        val userContent = ephemeralLayerInjector.inject(input.userMessage, snapshot)
 
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
 
@@ -206,7 +188,7 @@ class ReactRunner @Inject constructor(
             val llmResult = llmCaller.callWithMessages(
                 messages = state.messages,
                 tools = tools,
-                maxTokens = LLMCaller.ORCHESTRATOR_MAX_TOKENS,
+                maxTokens = LLMCaller.REACT_MAX_TOKENS,
                 callerTag = "react",
                 messageId = messageId
             )
@@ -510,7 +492,7 @@ class ReactRunner @Inject constructor(
         config: AgentConfig,
         messageId: String?,
         parentSkillScope: SkillScope,
-        parentSnapshot: ContextSnapshot?,
+        parentSnapshot: ContextSnapshot,
         state: ReactLoopState
     ): String {
         val tasks = parseDelegateTasks(argsJson)
@@ -555,7 +537,7 @@ class ReactRunner @Inject constructor(
         config: AgentConfig,
         messageId: String?,
         parentSkillScope: SkillScope,
-        parentSnapshot: ContextSnapshot?
+        parentSnapshot: ContextSnapshot
     ): DelegateTasksScheduler.TaskOutcome {
         // 拼接 prompt：原始 prompt + 上游产出
         val effectivePrompt = if (upstreams.isEmpty()) {
@@ -655,8 +637,7 @@ class ReactRunner @Inject constructor(
     /**
      * 子任务继承父快照的稳定层，清除属于父轮次的 ephemeral 层，避免子任务被无关上下文干扰。
      */
-    private fun buildFilteredSnapshot(parentSnapshot: ContextSnapshot?): ContextSnapshot? {
-        if (parentSnapshot == null) return null
+    private fun buildFilteredSnapshot(parentSnapshot: ContextSnapshot): ContextSnapshot {
         return parentSnapshot.copy(
             userEmotionState = null,
             userEmotionHistory = null,
