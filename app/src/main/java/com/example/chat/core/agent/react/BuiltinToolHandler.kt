@@ -8,11 +8,8 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.agent.skill.SkillInjector
 import com.example.chat.core.agent.skill.SkillRegistry
-import com.example.chat.core.agent.tool.DelegateTasksScheduler
-import com.example.chat.core.agent.tool.ToolDispatcher
 import com.example.chat.core.agent.tool.builtin.BuiltinToolNames
 import com.example.chat.core.agent.config.AgentConfigLoader
-import com.example.chat.core.agent.prompt.EphemeralLayerInjector
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.protocol.ToolCall
@@ -35,7 +32,6 @@ import javax.inject.Singleton
 @Singleton
 class BuiltinToolHandler @Inject constructor(
     private val skillRegistry: SkillRegistry,
-    private val skillInjector: SkillInjector,
     private val delegateTaskExecutor: DelegateTaskExecutor,
     private val observationSanitizer: ObservationSanitizer,
     private val loopGuardrail: LoopGuardrail,
@@ -45,6 +41,9 @@ class BuiltinToolHandler @Inject constructor(
     companion object {
         private const val FLOW_TAG = "AgentFlow"
     }
+
+    /** SkillInjector 无状态，直接实例化（与旧 ReactRunner 一致） */
+    private val skillInjector = SkillInjector()
 
     /**
      * 内建工具处理结果。

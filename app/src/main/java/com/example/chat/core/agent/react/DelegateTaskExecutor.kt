@@ -25,12 +25,14 @@ import javax.inject.Singleton
  */
 @Singleton
 class DelegateTaskExecutor @Inject constructor(
-    private val gson: Gson,
-    private val delegateScheduler: DelegateTasksScheduler
+    private val gson: Gson
 ) {
     companion object {
         private const val FLOW_TAG = "AgentFlow"
     }
+
+    /** DelegateTasksScheduler 无状态，直接实例化（与旧 ReactRunner 一致） */
+    private val delegateScheduler = DelegateTasksScheduler()
 
     /**
      * 解析并执行 delegate_tasks 元工具。
