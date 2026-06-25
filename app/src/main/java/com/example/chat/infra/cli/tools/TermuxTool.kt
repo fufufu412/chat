@@ -319,19 +319,21 @@ class TermuxTool(
 
         // SSH 后端:优先试用(不需要 RUN_COMMAND 权限/就绪检查)
         val sshEnabled = configLoader.effectiveTermuxSshEnabled(preferencesStorage)
+        Log.d(TAG, "runOnTermux: sshEnabled=$sshEnabled")
         if (sshEnabled) {
             try {
+                Log.d(TAG, "runOnTermux: → SSH backend")
                 val outcome = sshBackend.execute(
                     appContext = context.applicationContext,
                     command = fullCommand,
                     workDir = workDir,
                     timeoutMs = timeoutMs,
-                    extraEnvVars = emptyMap(), // envVars already in fullCommand
+                    extraEnvVars = emptyMap(),
                 )
+                Log.d(TAG, "runOnTermux: SSH result exit=${outcome.exitCode} stdout=${outcome.stdout.length}B stderr=${outcome.stderr.length}B")
                 return formatOutcome(outcome)
             } catch (e: Exception) {
-                Log.w(TAG, "SSH 执行失败,降级到 RUN_COMMAND: ${e.message}")
-                // fall through to TermuxExecutor
+                Log.w(TAG, "runOnTermux: SSH 失败,降级 RUN_COMMAND — ${e.javaClass.simpleName}: ${e.message}")
             }
         }
 
