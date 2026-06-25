@@ -9,7 +9,8 @@ import com.github.chrisbanes.photoview.PhotoView
 
 class ImagePreviewPagerAdapter(
     private val imageUris: List<String>,
-    private val onImageClick: (() -> Unit)? = null
+    private val onImageClick: (() -> Unit)? = null,
+    private val onImageLongClick: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<ImagePreviewPagerAdapter.ImageViewHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImageViewHolder {
@@ -23,7 +24,7 @@ class ImagePreviewPagerAdapter(
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
-        return ImageViewHolder(photoView, onImageClick)
+        return ImageViewHolder(photoView, onImageClick, onImageLongClick)
     }
 
     override fun onBindViewHolder(holder: ImageViewHolder, position: Int) {
@@ -39,11 +40,16 @@ class ImagePreviewPagerAdapter(
 
     class ImageViewHolder(
         private val photoView: PhotoView,
-        private val onImageClick: (() -> Unit)?
+        private val onImageClick: (() -> Unit)?,
+        private val onImageLongClick: ((String) -> Unit)?
     ) : RecyclerView.ViewHolder(photoView) {
 
         fun bind(uri: String) {
             photoView.setOnClickListener { onImageClick?.invoke() }
+            photoView.setOnLongClickListener {
+                onImageLongClick?.invoke(uri)
+                true
+            }
             Glide.with(photoView.context)
                 .load(uri.toUri())
                 .placeholder(R.drawable.pixel_placeholder)
@@ -54,6 +60,7 @@ class ImagePreviewPagerAdapter(
         fun unbind() {
             Glide.with(photoView.context).clear(photoView)
             photoView.setOnClickListener(null)
+            photoView.setOnLongClickListener(null)
         }
     }
 }

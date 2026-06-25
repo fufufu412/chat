@@ -347,9 +347,15 @@ class MessageActionHandler(
             textCounter.text = "${index + 1} / ${validUris.size}"
         }
 
-        viewPager.adapter = ImagePreviewPagerAdapter(validUris) {
-            if (!hasMultipleImages) dialog.dismiss()
-        }
+        viewPager.adapter = ImagePreviewPagerAdapter(
+            imageUris = validUris,
+            onImageClick = {
+                if (!hasMultipleImages) dialog.dismiss()
+            },
+            onImageLongClick = { uri ->
+                downloadImage(uri)
+            }
+        )
         viewPager.setCurrentItem(startIndex, false)
         updateCounter(startIndex)
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -522,6 +528,13 @@ class MessageActionHandler(
                             throw Exception("文件不存在")
                         }
                         imageBytes = file.readBytes()
+                    }
+                } else if (imageUrl.startsWith("content://")) {
+                    // Content URI：通过 ContentResolver 读取
+                    withContext(Dispatchers.IO) {
+                        val stream = activity.contentResolver.openInputStream(android.net.Uri.parse(imageUrl))
+                            ?: throw Exception("无法读取图片")
+                        stream.use { imageBytes = it.readBytes() }
                     }
                 } else {
                     // 网络 URL：下载图片（复用共享 OkHttpClient）
