@@ -171,7 +171,8 @@ class ToolParallelExecutorTest {
     }
 
     @Test
-    fun `termux tools are forced serial to avoid RunCommandService contention`() = runTest {
+    fun `executeScript and execute now go to default concurrent group`() = runTest {
+        // 策略变更:execute / executeScript 不再被强制串行,走默认 read 工具分组(与 readFile 同组并发)
         val dispatcher = mockk<ToolDispatcher>()
         val executor = ToolParallelExecutor(dispatcher)
         val calls = listOf(
@@ -186,10 +187,33 @@ class ToolParallelExecutorTest {
         val config = AgentConfigLoader.ParallelConfig(enabled = true, maxConcurrency = 4)
         val results = executor.execute(calls, config, "session")
 
-        // 3 个 tool_call 都应执行，顺序与原始一致
+        // 3 个 tool_call 都应执行,顺序与原始一致
         assertEquals(3, results.size)
         assertEquals(listOf("1", "2", "3"), results.map { it.toolCall.id })
-        // executeScript 不应被并发触发：dispatch 全部 3 次都跑过
         coVerify(exactly = 3) { dispatcher.dispatch(any(), "session") }
+    }
+
+    @Test
+    fun `checkEnvironment is still forced serial to avoid duplicate Termux probes`() = runTest {
+        // checkEnvironment 仍必须串行(状态探测,N 次并发会浪费 Termux 端资源)
+        val dispatcher = mockk<ToolDispatcher>()
+        val executor = ToolParallelExecutor(dispatcher)
+        val calls = listOf(
+            fakeToolCall("1", "readFile"),
+            fakeToolCall("2", "checkEnvironment"),
+            fakeToolCall("3", "executeScript", "{\"skillId\":\"a\",\"script\":\"x.py\"}"),
+            fakeToolCall("4", "readFile")
+        )
+        coEvery { dispatcher.dispatch(any(), "session") } answers {
+            fakeToolResult(firstArg<ToolCall>().function.name)
+        }
+
+        val config = AgentConfigLoader.ParallelConfig(enabled = true, maxConcurrency = 4)
+        val results = executor.execute(calls, config, "session")
+
+        // 4 个 tool_call 都应执行,顺序与原始一致
+        assertEquals(4, results.size)
+        assertEquals(listOf("1", "2", "3", "4"), results.map { it.toolCall.id })
+        coVerify(exactly = 4) { dispatcher.dispatch(any(), "session") }
     }
 }

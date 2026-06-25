@@ -9,7 +9,11 @@ import com.example.chat.core.protocol.ToolCall
  * 规则：
  * 1. 内建元工具（finish / ask_user / delegate_tasks / load_skill）永远串行；
  * 2. 会修改设备状态或文件内容的写工具，按资源路径分组，同路径串行；
- * 3. 其余工具默认并发。
+ * 3. checkEnvironment 必须串行（Termux 端状态探测，并发会触发多次就绪检查浪费资源）；
+ * 4. execute / executeScript 允许并发（Termux 端 RUN_COMMAND service 内部会按到达顺序
+ *    排队执行，但 Android 端每个 execute 用独立 UUID requestId + hashCode 作
+ *    PendingIntent requestCode，不会覆盖；详见 [TermuxExecutor.sendIntent]）；
+ * 5. 其余工具默认并发。
  *
  * 注意：设备写操作在 [ToolExecutor] 内部还会被 [deviceMutex] 串行化，
  * 本层分组只是减少无意义的并发调度。
@@ -28,13 +32,16 @@ object ToolConcurrencyPolicy {
     )
 
     /**
-     * Termux 脚本/命令工具集合。
+     * Termux 工具中必须串行的子集。
      *
-     * Termux RunCommandService 底层对命令是串行调度（单服务进程 + 单工作队列），
-     * 同轮次多个 Termux 工具强行并发只会排队等待，且会增加 PendingIntent 回调被覆盖的风险。
-     * 因此把它们强制归为串行组。
+     * 只有 checkEnvironment（一次 Termux 端就绪状态探测）保留串行：
+     *  - 并发触发会产生 N 个探测 Intent，浪费 Termux 端资源；
+     *  - 探测结果会写 SharedPreferences 缓存，N 个并发写无意义但能正确收敛。
+     *
+     * execute / executeScript 不在此集合里 —— 它们的回调靠 UUID requestId 隔离，
+     * 并发是安全的（见 [TermuxExecutor.sendIntent] 的 requestId.hashCode() 用法）。
      */
-    private val TERMUX_TOOLS = setOf("execute", "executeScript", "checkEnvironment")
+    private val TERMUX_SERIAL_TOOLS = setOf("checkEnvironment")
 
     /**
      * 将 tool_call 列表分组。
@@ -81,8 +88,8 @@ object ToolConcurrencyPolicy {
                     flushNonBuiltin()
                     groups.add(ToolGroup.Serial(listOf(toolCall)))
                 }
-                name in TERMUX_TOOLS -> {
-                    // Termux 命令串行执行，避免底层 RunCommandService 排队 + PendingIntent 冲突
+                name in TERMUX_SERIAL_TOOLS -> {
+                    // checkEnvironment 等状态探测工具串行（避免 N 次重复探测）
                     flushNonBuiltin()
                     groups.add(ToolGroup.Serial(listOf(toolCall)))
                 }
