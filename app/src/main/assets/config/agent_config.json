@@ -44,5 +44,15 @@
     "defaultTimeoutMs": 600000,
     "maxChildren": 4,
     "blockedTools": ["delegate_tasks"]
+  },
+  "tools": {
+    "turnBudgetRatio": 0.20,
+    "readFilePinMaxChars": 2147483647,
+    "outputLimits": {
+      "getUITree": 2000,
+      "getScreenContent": 2000,
+      "screenshot_analyze": 2000,
+      "adb_shell": 2000
+    }
   }
 }

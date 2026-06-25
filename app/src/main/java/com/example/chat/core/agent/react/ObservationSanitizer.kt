@@ -26,6 +26,10 @@ class ObservationSanitizer @Inject constructor(
      * 协议化重构：若 text 已是 `<output ...>...</output>` 协议标签，信任不切。
      * 协议化标签由 [com.example.chat.core.agent.infra.ObservationEnricher] 在 sanitize 之前生成，
      * 标签内 summary 已经被截断到合理大小。整段保留，避免破坏 `<output>` 标签的完整性。
+     *
+     * 阈值来源：[com.example.chat.core.agent.config.AgentConfigLoader.effectiveToolOutputLimit]
+     *  - readFile 返回 Int.MAX_VALUE → 永不二次截断(防 read→truncate→read 死循环)
+     *  - per-tool outputLimits[toolName] > heavyMax > defaultMax
      */
     fun sanitize(toolName: String, text: String): String {
         val stripped = ObservationUtils.stripInternalLabels(text)
@@ -33,21 +37,16 @@ class ObservationSanitizer @Inject constructor(
         if (ObservationUtils.isStructuredObservation(stripped)) {
             return stripped
         }
-        // user-level 偏好 > agent_config.json 默认值（运行时生效）
+        // per-tool 字符上限(readFile pin = MAX_VALUE 时永不触发)
+        val maxChars = agentConfigLoader.effectiveToolOutputLimit(toolName)
+        if (maxChars == Int.MAX_VALUE) return stripped
+        if (stripped.length <= maxChars) return stripped
+        // 截断后保留头部 + 尾部更有价值(错误信息、最终状态通常在末尾)
         val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
-        val heavyMax = obsCfg.heavyMaxChars
-        val defaultMax = obsCfg.defaultMaxChars
-        val maxChars = when (toolName) {
-            "getUITree", "readFile", "getScreenContent", "adb_shell", "screenshot_analyze" -> heavyMax
-            else -> defaultMax
-        }
-        return if (stripped.length > maxChars) {
-            // 截断后保留头部 + 尾部更有价值（错误信息、最终状态通常在末尾）
-            val headChars = (maxChars * obsCfg.headRatio).toInt()
-            val tailChars = maxChars - headChars - 200  // 200 留给两个标记
-            "${SkillInjector.TRUNCATED_MARKER}\n" +
-                "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
-                "---HEAD---\n${stripped.take(headChars)}\n---TAIL---\n${stripped.takeLast(tailChars)}"
-        } else stripped
+        val headChars = (maxChars * obsCfg.headRatio).toInt()
+        val tailChars = maxChars - headChars - 200  // 200 留给两个标记
+        return "${SkillInjector.TRUNCATED_MARKER}\n" +
+            "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
+            "---HEAD---\n${stripped.take(headChars)}\n---TAIL---\n${stripped.takeLast(tailChars)}"
     }
 }

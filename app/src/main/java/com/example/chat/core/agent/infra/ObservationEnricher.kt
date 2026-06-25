@@ -72,10 +72,23 @@ class ObservationEnricher @Inject constructor(
         // 已协议化:信任,跳过
         if (ObservationParser.looksStructured(text)) return result
 
-        // 阈值检查:短文本免协议化(协议化收益 < 标签噪声)
-        val obsCfg = config.effectiveObservationConfig(prefs)
-        val threshold = obsCfg.heavyMaxChars  // 默认 2000
-        if (text.length < threshold) return result
+        // 多模态 bypass:图片/截图类结果不能被字符协议化破坏
+        if (result.outputArtifact is ToolArtifact.ImageArtifact) return result
+        if (isMultimodalText(text)) return result
+
+        // P1 接入:工具输出模式(用户偏好)
+        val mode = config.effectiveToolOutputMode(prefs)
+        if (mode == "RAW") {
+            Log.d(TAG, "toolOutputMode=RAW, skip enrich tool=$toolName len=${text.length}")
+            return result
+        }
+
+        // per-tool 阈值(readFile 返回 MAX_VALUE → 永不触发)
+        val limit = config.effectiveToolOutputLimit(toolName)
+        if (mode != "STRUCTURED" && text.length < limit) {
+            // AUTO 模式:短文本免协议化(协议化收益 < 标签噪声)
+            return result
+        }
 
         return try {
             val resolvedSkillId = skillId
@@ -84,7 +97,8 @@ class ObservationEnricher @Inject constructor(
 
             val ext = if (text.trimStart().startsWith("{")) "json" else "txt"
             val (absolutePath, relativePath) = writeArtifact(resolvedSkillId, ext, text)
-            val summaryMaxChars = obsCfg.defaultMaxChars.coerceAtMost(DEFAULT_SUMMARY_MAX_CHARS)
+            val summaryMaxChars = config.effectiveObservationConfig(prefs).defaultMaxChars
+                .coerceAtMost(DEFAULT_SUMMARY_MAX_CHARS)
             val (summary, truncated) = buildSummary(text, summaryMaxChars)
 
             val newText = buildString {
@@ -112,6 +126,18 @@ class ObservationEnricher @Inject constructor(
             Log.w(TAG, "enrich 失败(skillId=$skillId, toolName=$toolName, textLen=${text.length}): ${e.message}", e)
             result
         }
+    }
+
+    /**
+     * 识别多模态文本(base64 image / `<image ...>` 标签 / 已知多模态前缀)。
+     * 此类内容不能被字符协议化破坏，必须原样塞回 LLM。
+     */
+    private fun isMultimodalText(text: String): Boolean {
+        val head = text.take(256)
+        return head.startsWith("data:image/") ||
+            head.startsWith("<image ") ||
+            head.startsWith("<screenshot ") ||
+            head.startsWith("[multimodal]")
     }
 
     /**

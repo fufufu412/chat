@@ -17,6 +17,8 @@ import com.example.chat.core.agent.tool.ToolArgsFingerprint
 import com.example.chat.core.agent.tool.ToolDispatcher
 import com.example.chat.core.agent.tool.ToolParallelExecutor
 import com.example.chat.core.agent.tool.ToolRegistry
+import com.example.chat.core.agent.tool.TurnBudgetGuard
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.agent.tool.artifact.ToolInterceptorChain
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.protocol.APIMessage
@@ -63,6 +65,7 @@ class ReactRunner @Inject constructor(
     private val contextManager: ReactContextManager,
     private val observationEnricher: ObservationEnricher,
     private val observationSanitizer: ObservationSanitizer,
+    private val turnBudgetGuard: TurnBudgetGuard,
     private val toolDefinitionBuilder: ToolDefinitionBuilder,
     private val loopGuardrail: LoopGuardrail,
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
@@ -212,7 +215,7 @@ class ReactRunner @Inject constructor(
             val pendingSkillInjections = mutableListOf<APIMessage>()
 
             val parallelConfig = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
-            val executions = toolParallelExecutor.execute(
+            val rawExecutions = toolParallelExecutor.execute(
                 toolCalls = toolCalls,
                 config = parallelConfig,
                 sessionId = input.sessionId,
@@ -220,6 +223,12 @@ class ReactRunner @Inject constructor(
                     toolExecutionCallback?.onToolStart(tc.id, tc.function.name, tc.function.arguments, serverId = null)
                 }
             )
+            // P0 整轮字符预算兜底:按 contextWindow 动态阈值,把超额的最大项强制协议化
+            val contextWindow = ModelContextWindowMap.getContextWindow(
+                preferencesStorage.currentModelId ?: "",
+                preferencesStorage.currentProvider
+            )
+            val executions = turnBudgetGuard.enforceTurnBudget(rawExecutions, contextWindow)
             Log.i(FLOW_TAG, "react.tools_executed count=${executions.size} parallel=${parallelConfig.enabled}")
 
             for (execution in executions) {

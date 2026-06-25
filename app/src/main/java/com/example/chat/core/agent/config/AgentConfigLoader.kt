@@ -46,6 +46,7 @@ class AgentConfigLoader @Inject constructor(
     val fileRead: FileReadConfigDto get() = snapshot.fileRead
     val parallel: ParallelConfig get() = snapshot.parallel
     val delegation: DelegationConfig get() = snapshot.delegation
+    val tools: ToolsConfig get() = snapshot.tools
 
     private fun load(): Snapshot {
         return try {
@@ -229,7 +230,8 @@ class AgentConfigLoader @Inject constructor(
         val contextBudget: ContextBudgetConfig = Defaults.contextBudget,
         val fileRead: FileReadConfigDto = Defaults.fileRead,
         val parallel: ParallelConfig = Defaults.parallel,
-        val delegation: DelegationConfig = Defaults.delegation
+        val delegation: DelegationConfig = Defaults.delegation,
+        val tools: ToolsConfig = Defaults.tools
     )
 
     data class ReactConfig(
@@ -335,6 +337,57 @@ class AgentConfigLoader @Inject constructor(
     )
 
     /**
+     * 工具输出处理配置。
+     *
+     * - [turnBudgetRatio]：单轮所有 tool message 字符预算占 contextWindow 字符数的比例（默认 0.20，
+     *   与 ContextCompressor 的 compressionTargetRatio 对齐）
+     * - [readFilePinMaxChars]：readFile 工具的防环 pin（永不二次富化/截断）。默认 Int.MAX_VALUE
+     * - [outputLimits]：per-tool 字符上限覆盖 map（key = toolName, value = 字符上限）
+     *   优先级：outputLimits[toolName] > contextBudget.observation.heavyMaxChars
+     *           > contextBudget.observation.defaultMaxChars
+     */
+    data class ToolsConfig(
+        val turnBudgetRatio: Double = 0.20,
+        val readFilePinMaxChars: Int = Int.MAX_VALUE,
+        val outputLimits: Map<String, Int> = emptyMap()
+    )
+
+    /**
+     * 工具输出字符上限解析（per-tool）。
+     *
+     * 解析顺序：
+     *  1. toolName == "readFile" → [ToolsConfig.readFilePinMaxChars]（防 read→persist→read 死循环）
+     *  2. toolName in [outputLimits] → 对应值
+     *  3. toolName 是 heavy 工具白名单 → heavyMaxChars
+     *  4. 其余 → defaultMaxChars
+     *
+     * 重型工具白名单与 [com.example.chat.core.agent.react.ObservationSanitizer] 同步。
+     */
+    fun effectiveToolOutputLimit(toolName: String): Int {
+        val toolsCfg = snapshot.tools
+        if (toolName == "readFile") return toolsCfg.readFilePinMaxChars
+        toolsCfg.outputLimits[toolName]?.let { return it }
+        val obsCfg = snapshot.contextBudget.observation
+        val heavy = setOf("getUITree", "getScreenContent", "adb_shell", "screenshot_analyze")
+        return if (toolName in heavy) obsCfg.heavyMaxChars else obsCfg.defaultMaxChars
+    }
+
+    /**
+     * 单轮 tool message 字符预算（按当前模型 contextWindow 动态计算）。
+     *
+     * 参考 Hermes enforce_turn_budget（DEFAULT_TURN_BUDGET_CHARS = 200_000），
+     * 改为按 contextWindow * turnBudgetRatio 计算，随窗口自适应。
+     *
+     * @param contextWindow 当前模型的最大上下文窗口（tokens）
+     * @return 单轮 tool message 字符预算
+     */
+    fun effectiveTurnBudgetChars(contextWindow: Int): Int {
+        val ratio = snapshot.tools.turnBudgetRatio.coerceIn(0.01, 1.0)
+        // 粗略按 1 token = 4 chars 估算；本值只作兜底，不必精确
+        return ((contextWindow * 4) * ratio).toInt()
+    }
+
+    /**
      * 默认值兜底（与 assets/config/agent_config.json 同步）。
      * 修改默认值时**两边都要改**。
      */
@@ -346,6 +399,7 @@ class AgentConfigLoader @Inject constructor(
         val fileRead = FileReadConfigDto()
         val parallel = ParallelConfig()
         val delegation = DelegationConfig()
-        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation)
+        val tools = ToolsConfig()
+        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation, tools)
     }
 }
