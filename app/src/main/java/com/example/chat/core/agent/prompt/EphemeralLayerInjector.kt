@@ -75,7 +75,7 @@ class EphemeralLayerInjector @Inject constructor() {
             if (snapshot.imageFilePaths.isNotEmpty()) {
                 appendLine("## 用户附带的图片（${snapshot.imageFilePaths.size} 张）")
                 snapshot.imageFilePaths.forEachIndexed { i, p -> appendLine("${i + 1}. $p") }
-                appendLine("如需分析图片内容，使用 analyzeImage 工具。")
+                appendLine("如需分析图片内容，加载对应技能进行处理。")
                 appendLine()
             }
             if (snapshot.attachedFiles.isNotEmpty()) {

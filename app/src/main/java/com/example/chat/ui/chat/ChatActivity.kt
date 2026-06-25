@@ -328,11 +328,13 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
     /**
      * 将 URI 内容复制到应用内部存储，返回本地 file:/// URI
      * 解决 Photo Picker URI 临时权限问题（content://media/picker/ 离开回调后无法访问）
+     * 也用于相机拍照图片，统一存储到 cacheDir/images/ 目录
      */
     private fun copyUriToLocal(uri: Uri): Uri? {
         return try {
             val inputStream = contentResolver.openInputStream(uri) ?: return null
-            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${uri.lastPathSegment}")
+            // 使用时间戳+随机数作为文件名，避免 lastPathSegment 包含特殊字符（冒号、空格等）导致路径解析问题
+            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${(0..9999).random()}.jpg")
             file.parentFile?.mkdirs()
             inputStream.use { input ->
                 file.outputStream().use { out -> input.copyTo(out) }
@@ -368,11 +370,17 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         cameraManager = CameraManager(
             activity = this,
             onImageCaptured = { uri ->
-                if (pendingImageUris.size < 5) {
-                    pendingImageUris.add(uri)
-                    updateImagePreview()
-                } else {
+                if (pendingImageUris.size >= 5) {
                     ToastTop.show(binding.root, "最多只能选择5张图片")
+                } else {
+                    // 相机拍照结果也复制到内部存储，与 Photo Picker 统一处理
+                    val localUri = copyUriToLocal(uri)
+                    if (localUri != null) {
+                        pendingImageUris.add(localUri)
+                        updateImagePreview()
+                    } else {
+                        ToastTop.show(binding.root, "图片读取失败")
+                    }
                 }
             },
             onError = { error ->

@@ -111,13 +111,13 @@ class AgentChatCoordinator @Inject constructor(
 
             // 2. 提取图片文件路径（不再转换为 Base64，由 VisionTool 按需分析）
             val imageFilePaths = mutableListOf<String>()
-            imageUris.forEach { imageUri ->
-                val path = imageUri.toUri().path
-                if (!path.isNullOrBlank()) {
-                    imageFilePaths.add(path)
-                    Log.d(TAG, "Image file path extracted: $path")
+            imageUris.forEach { imageUriStr ->
+                val resolvedPath = resolveImagePath(imageUriStr)
+                if (resolvedPath != null) {
+                    imageFilePaths.add(resolvedPath)
+                    Log.d(TAG, "Image file path extracted: $resolvedPath")
                 } else {
-                    Log.w(TAG, "Failed to extract path from URI: $imageUri")
+                    Log.w(TAG, "Failed to resolve image path from URI: $imageUriStr")
                 }
             }
 
@@ -555,6 +555,45 @@ class AgentChatCoordinator @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process proactive message", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * 图片 URI → 文件路径解析
+     *
+     * - file:/// URI：提取 path 后用 canonicalPath 规范化（解决 /data/data vs /data/user/0 差异）
+     * - content:// URI：不应出现（copyUriToLocal 已转为 file:///），尝试从 path 段推断
+     */
+    private fun resolveImagePath(imageUriStr: String): String? {
+        val uri = imageUriStr.toUri()
+        return when (uri.scheme) {
+            "file" -> {
+                val path = uri.path ?: return null
+                val file = java.io.File(path)
+                if (file.exists()) {
+                    file.canonicalPath
+                } else {
+                    Log.w(TAG, "Image file not found at path: $path (from URI: $imageUriStr)")
+                    null
+                }
+            }
+            "content" -> {
+                // content:// URI 未经过 copyUriToLocal 转换，无法直接提取文件路径
+                // 尝试从 URI path 段推断文件路径（兼容相机等入口）
+                val path = uri.path
+                if (!path.isNullOrBlank()) {
+                    val file = java.io.File(path)
+                    if (file.exists()) {
+                        return file.canonicalPath
+                    }
+                }
+                Log.w(TAG, "content:// URI cannot be resolved without ContentResolver: $imageUriStr")
+                null
+            }
+            else -> {
+                Log.w(TAG, "Unsupported URI scheme '${uri.scheme}' for image: $imageUriStr")
+                null
+            }
         }
     }
 
