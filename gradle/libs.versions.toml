@@ -36,6 +36,7 @@ minio = "8.5.12"
 kaml = "0.56.0"
 remoteCreationCore = "1.0.0-alpha13"
 sshj = "0.39.0"
+bcprov = "1.78.1"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -119,6 +120,7 @@ retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", ver
 
 # SSH (sshj — pure Java SSH client, for Termux SSH backend)
 sshj = { group = "com.hierynomus", name = "sshj", version.ref = "sshj" }
+bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bcprov" }
 
 # Java-WebSocket (for realtime voice)
 java-websocket = { group = "org.java-websocket", name = "Java-WebSocket", version = "1.5.3" }

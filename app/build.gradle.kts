@@ -140,8 +140,12 @@ dependencies {
     // Java-WebSocket for realtime voice
     implementation(libs.java.websocket)
 
-    // SSH (sshj — pure Java, for Termux SSH backend)
-    implementation(libs.sshj)
+    // SSH (sshj + bcprov — for Termux SSH backend; bcprov 1.78+ supports X25519)
+    implementation(libs.sshj) {
+        // 排除 sshj 自带的旧版 bcprov,用下面的新版
+        exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
+    }
+    implementation(libs.bcprov)
 
     // Markwon (Markdown + LaTeX/tables rendering for chat bubbles)
     implementation(libs.bundles.markwon)

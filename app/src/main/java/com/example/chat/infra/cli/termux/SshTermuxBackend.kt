@@ -10,8 +10,10 @@ import kotlinx.coroutines.withTimeout
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.File
 import java.io.IOException
+import java.security.Security
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,6 +40,15 @@ class SshTermuxBackend(
         get() = config.termuxSsh
 
     private val clientRef = AtomicReference<SSHClient?>(null)
+
+    init {
+        // 注册新版 BouncyCastle(1.78+,支持 X25519)。
+        // Android 系统内置 BC 版本太旧,sshd KEX 协商 X25519 时抛 NoSuchAlgorithmException。
+        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+            Security.insertProviderAt(BouncyCastleProvider(), 1)
+            Log.d(TAG, "[ssh] BC provider registered (v1.78+)")
+        }
+    }
 
     // ─── TermuxBackend ───
 
