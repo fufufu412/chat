@@ -71,7 +71,9 @@ object BuiltinToolDefinitions {
             "当你需要对某个场景执行任务（天气查询、设备操控、图片生成、设置提醒等）" +
             "但不清楚具体有哪些可用工具和调用规范时，先调用此工具加载该技能的指南。" +
             "skill_id 来自 <available_skills> 列表中的 id 字段。" +
-            "加载后你将在下一轮对话中看到该技能的完整说明和专属工具列表。"
+            "加载后你将在下一轮对话中看到该技能的完整说明和专属工具列表。" +
+            "重要：当你看到 <available_skills> 中描述了与用户任务匹配的能力时，**必须**先调用本工具加载该能力的完整指南，再调用该能力下的具体工具。" +
+            "**禁止**直接调用 skill 专属工具（如 executeScript、getLocation、generateImage 等），否则会因为缺少该 skill 的 instruction 而错误传参。"
     ) {
         string(
             name = "skill_id",

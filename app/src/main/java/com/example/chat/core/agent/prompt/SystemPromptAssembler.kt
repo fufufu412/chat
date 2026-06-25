@@ -157,7 +157,13 @@ class SystemPromptAssembler @Inject constructor(
             skills.forEach { appendLine(it.summaryLine()) }
             appendLine("</available_skills>")
             appendLine()
-            appendLine("调用这些能力下的工具时，系统会自动把该能力的完整指南加载到上下文。")
+            appendLine("## 能力调用规则（必须遵守）")
+            appendLine()
+            appendLine("1. 当你需要使用 <available_skills> 中某个能力下的具体工具时，**必须**先调用 `load_skill(skill_id=<id>)` 加载该能力的完整指南。")
+            appendLine("   加载后系统会在下一轮把该能力的 instruction、scripts、references 注入上下文。")
+            appendLine("2. **禁止**在未先调用 `load_skill` 的情况下，直接调用 skill 专属工具（如 `executeScript`、`getLocation`、`generateImage` 等）。")
+            appendLine("3. 加载完成后，**严格按注入的 <instruction> 指引**调用工具，不要凭借 description 自行猜测参数。")
+            appendLine("4. 普通工具（不在任何 skill 下的工具）和 MCP 工具可直接调用，无需先 `load_skill`。")
             appendLine()
         }
 
