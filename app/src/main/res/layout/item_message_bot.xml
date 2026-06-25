@@ -138,7 +138,7 @@
             android:textColor="@color/miku_primary"
             android:textSize="13sp"
             android:visibility="gone"
-            tools:text="📷 有 3 条图片资源，点击查看"
+            tools:text="有 3 条图片资源，点击查看"
             tools:visibility="visible" />
 
     </LinearLayout>

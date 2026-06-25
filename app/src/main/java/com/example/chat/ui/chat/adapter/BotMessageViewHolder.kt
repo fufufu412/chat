@@ -246,7 +246,7 @@ class BotMessageViewHolder(
         }
 
         binding.textImageResources.visibility = View.VISIBLE
-        binding.textImageResources.text = "📷 有 ${imageUrls.size} 条图片资源，点击查看"
+        binding.textImageResources.text = "有 ${imageUrls.size} 条图片资源，点击查看"
         binding.textImageResources.setOnClickListener {
             onImageResourcesClick?.invoke(imageUrls, 0)
         }
