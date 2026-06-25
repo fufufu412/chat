@@ -320,25 +320,60 @@ class MessageActionHandler(
 
     @SuppressLint("ClickableViewAccessibility")
     fun showImagePreview(imageUri: String) {
+        showImagePreview(listOf(imageUri), 0)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun showImagePreview(imageUris: List<String>, initialIndex: Int) {
+        val validUris = imageUris.filter { it.isNotBlank() }
+        if (validUris.isEmpty()) return
+
         val dialog = Dialog(activity, R.style.ImagePreviewDialog)
         dialog.setContentView(R.layout.dialog_image_preview)
         dialog.setCancelable(true)
 
         val imageView = dialog.findViewById<ImageView>(R.id.imagePreviewFull)
         val dialogRootView = dialog.findViewById<View>(R.id.imagePreviewRoot)
+        val textCounter = dialog.findViewById<android.widget.TextView>(R.id.textImageCounter)
+        val btnPrev = dialog.findViewById<android.widget.TextView>(R.id.btnPrevImage)
+        val btnNext = dialog.findViewById<android.widget.TextView>(R.id.btnNextImage)
+        var currentIndex = initialIndex.coerceIn(0, validUris.lastIndex)
 
-        // 使用 Glide 加载图片（正确处理 picker URI 权限问题）
-        Glide.with(activity)
-            .load(imageUri.toUri())
-            .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(300))
-            .into(imageView)
+        fun loadCurrentImage() {
+            Glide.with(activity)
+                .load(validUris[currentIndex].toUri())
+                .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(300))
+                .into(imageView)
+
+            val hasMultipleImages = validUris.size > 1
+            textCounter.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
+            btnPrev.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
+            btnNext.visibility = if (hasMultipleImages) View.VISIBLE else View.GONE
+            textCounter.text = "${currentIndex + 1} / ${validUris.size}"
+        }
+
+        fun showPrevious() {
+            currentIndex = if (currentIndex == 0) validUris.lastIndex else currentIndex - 1
+            loadCurrentImage()
+        }
+
+        fun showNext() {
+            currentIndex = if (currentIndex == validUris.lastIndex) 0 else currentIndex + 1
+            loadCurrentImage()
+        }
+
+        loadCurrentImage()
 
         // 蒙版模糊背景
         dialog.window?.setDimAmount(0.85f)
 
-        // 点击任意位置关闭
+        // 单图点击关闭；多图点击图片切下一张，点击背景关闭
         dialogRootView?.setOnClickListener { dialog.dismiss() }
-        imageView.setOnClickListener { dialog.dismiss() }
+        imageView.setOnClickListener {
+            if (validUris.size > 1) showNext() else dialog.dismiss()
+        }
+        btnPrev.setOnClickListener { showPrevious() }
+        btnNext.setOnClickListener { showNext() }
 
         dialog.show()
 

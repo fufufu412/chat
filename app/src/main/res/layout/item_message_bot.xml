@@ -124,6 +124,23 @@
             tools:text="😀 🎉"
             tools:visibility="visible" />
 
+        <TextView
+            android:id="@+id/textImageResources"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_quote_preview"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:textColor="@color/miku_primary"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:text="📷 有 3 条图片资源，点击查看"
+            tools:visibility="visible" />
+
     </LinearLayout>
 
     <!-- Emoji Sticker Image -->
@@ -169,5 +186,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="0"
         app:layout_constraintTop_toBottomOf="@id/bubble" />
+
 
 </androidx.constraintlayout.widget.ConstraintLayout>

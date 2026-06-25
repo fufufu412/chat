@@ -247,7 +247,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, listener::onBotImageClick, listener::onBotMessageDoubleClick, listener::onMessageLongClick, listener::onQuoteClick)
+                BotMessageViewHolder(binding, listener::onBotImageClick, listener::onImageResourcesClick, listener::onBotMessageDoubleClick, listener::onMessageLongClick, listener::onQuoteClick)
             }
         }
     }

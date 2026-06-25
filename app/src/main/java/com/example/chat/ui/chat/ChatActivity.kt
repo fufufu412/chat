@@ -1457,6 +1457,10 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         messageActionHandler.showImagePreview(imageUri)
     }
 
+    override fun onImageResourcesClick(imageUris: List<String>, initialIndex: Int) {
+        messageActionHandler.showImagePreview(imageUris, initialIndex)
+    }
+
     override fun onBotImageClick(imageUrl: String) {
         messageActionHandler.downloadImage(imageUrl)
     }

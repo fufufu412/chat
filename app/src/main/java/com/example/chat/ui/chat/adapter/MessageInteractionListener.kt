@@ -20,6 +20,11 @@ interface MessageInteractionListener {
     /** 点击用户消息图片 */
     fun onImageClick(imageUri: String)
 
+    /** 点击消息中的图片资源列表 */
+    fun onImageResourcesClick(imageUris: List<String>, initialIndex: Int) {
+        imageUris.getOrNull(initialIndex)?.let(::onImageClick)
+    }
+
     /** 点击 Bot 消息图片（下载到相册） */
     fun onBotImageClick(imageUrl: String)
 

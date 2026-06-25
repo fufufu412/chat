@@ -23,6 +23,7 @@ import java.io.FileOutputStream
 class BotMessageViewHolder(
     private val binding: ItemMessageBotBinding,
     private val onBotImageClick: ((String) -> Unit)?,
+    private val onImageResourcesClick: ((List<String>, Int) -> Unit)?,
     private val onBotMessageDoubleClick: ((String) -> Unit)?,
     private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?,
     private val onQuoteClick: ((QuotedMessage) -> Unit)?
@@ -40,7 +41,7 @@ class BotMessageViewHolder(
      * 用于 PAYLOAD_CONTENT_CHANGED 场景，避免全量 rebind 时的头像重载、布局重算等开销。
      */
     fun updateContent(message: ChatUiMessage) {
-        MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
+        bindTextAndLinkImages(message)
     }
 
     /**
@@ -52,6 +53,7 @@ class BotMessageViewHolder(
         binding.avatar.setOnLongClickListener(null)
         binding.imageContent.setOnClickListener(null)
         binding.quotePreviewContainer.setOnClickListener(null)
+        binding.textImageResources.setOnClickListener(null)
         binding.root.setOnLongClickListener(null)
         // 取消头像/图片未完成的 Glide/Coil 加载，避免旧图片在回收 ViewHolder 上闪烁
         Glide.with(binding.imageEmojiSticker).clear(binding.imageEmojiSticker)
@@ -77,7 +79,7 @@ class BotMessageViewHolder(
         Log.d("ChatMessageAdapter", "bind called: type=${message.type}, isImageMessage=$isImageMessage, isEmojiMessage=$isEmojiMessage, imageUrl=${message.imageUrl}")
         binding.bubble.visibility = if (isImageMessage || isEmojiMessage) View.GONE else View.VISIBLE
         // 使用 Markwon 渲染 Markdown / LaTeX（标题、代码块、公式、表格等）
-        MarkdownRenderer.setMarkdown(binding.textMessage, message.content)
+        bindTextAndLinkImages(message)
         // 覆盖 Material3 运行时默认的蓝色选中效果
         binding.textMessage.highlightColor = android.graphics.Color.TRANSPARENT
         // Markwon 的 LinkifyPlugin 会处理 URL 链接，LinkMovementMethod 让链接可点击
@@ -225,12 +227,39 @@ class BotMessageViewHolder(
         }
     }
 
+    private fun bindTextAndLinkImages(message: ChatUiMessage) {
+        val imageUrls = ImageLinkExtractor.extract(message.content)
+        val text = if (imageUrls.isEmpty()) {
+            message.content
+        } else {
+            ImageLinkExtractor.removeStandaloneImageLinks(message.content)
+        }
+        MarkdownRenderer.setMarkdown(binding.textMessage, text)
+        bindLinkImages(imageUrls)
+    }
+
+    private fun bindLinkImages(imageUrls: List<String>) {
+        if (imageUrls.isEmpty()) {
+            binding.textImageResources.visibility = View.GONE
+            binding.textImageResources.setOnClickListener(null)
+            return
+        }
+
+        binding.textImageResources.visibility = View.VISIBLE
+        binding.textImageResources.text = "📷 有 ${imageUrls.size} 条图片资源，点击查看"
+        binding.textImageResources.setOnClickListener {
+            onImageResourcesClick?.invoke(imageUrls, 0)
+        }
+    }
+
     /**
      * 撤回状态渲染
      */
     private fun bindRevoked(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         binding.quotePreviewContainer.visibility = View.GONE
         binding.imageContent.visibility = View.GONE
+        binding.textImageResources.visibility = View.GONE
+        binding.textImageResources.setOnClickListener(null)
         binding.imageEmojiSticker.visibility = View.GONE
         binding.textEmojis.visibility = View.GONE
 
