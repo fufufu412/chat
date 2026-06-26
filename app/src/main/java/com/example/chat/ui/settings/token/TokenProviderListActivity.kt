@@ -1,11 +1,11 @@
 package com.example.chat.ui.settings.token
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -109,7 +109,6 @@ class TokenProviderListActivity : AppCompatActivity() {
 
     private fun getTimeRange(): Pair<Long, Long> {
         val now = System.currentTimeMillis()
-        val endTime = now
 
         val startTime = when (currentTimeRange) {
             TimeRange.TODAY -> {
@@ -126,7 +125,7 @@ class TokenProviderListActivity : AppCompatActivity() {
             TimeRange.ALL -> 0L
         }
 
-        return Pair(startTime, endTime)
+        return Pair(startTime, now)
     }
 
     private fun observeData() {
@@ -152,6 +151,7 @@ class TokenProviderListActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun updateUI(totalTokens: Long, totalCalls: Int, providers: List<ProviderTokenSummary>) {
         binding.textTotalTokens.text = numberFormat.format(totalTokens)
         binding.textTotalCalls.text = "${numberFormat.format(totalCalls)}次"
@@ -175,6 +175,7 @@ class TokenProviderListActivity : AppCompatActivity() {
      * 显示 provider 显示名、总 token、调用次数、占比进度条。
      * 点击跳转 TokenUsageActivity 并携带 provider 参数。
      */
+    @SuppressLint("SetTextI18n")
     private fun renderProviderList(providers: List<ProviderTokenSummary>) {
         val container = binding.layoutProviders
         container.removeAllViews()
