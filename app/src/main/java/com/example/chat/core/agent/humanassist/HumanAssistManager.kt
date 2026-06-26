@@ -9,6 +9,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.resume
 
 /**
@@ -19,6 +20,11 @@ import kotlin.coroutines.resume
  * 2. 通过 SharedFlow 通知 Overlay Service 显示弹窗
  * 3. 等待用户输入并返回结果给调用方
  * 4. 安全策略：频率限制、禁止敏感词
+ *
+ * 并行安全：
+ * - 内部维护请求队列 [pendingQueue]，同一时间只有一个请求处于"活跃"状态
+ * - 活跃请求完成后自动 dequeue 并 emit 下一个
+ * - 避免并行 ask_user 时 SharedFlow replay=1 覆盖导致请求丢失
  */
 object HumanAssistManager {
 
@@ -28,8 +34,6 @@ object HumanAssistManager {
     private const val MAX_ASKS_PER_SESSION = 5
     // v4: 两次请求最小间隔从 30s 降到 15s，适应快节奏交互场景
     private const val MIN_INTERVAL_MS = 15_000L
-    // 用户响应超时（毫秒），可通过设置页面动态调整
-    var userResponseTimeoutMs: Long = 120_000L
     // 用户输入最大长度（防止超长输入攻击）
     private const val MAX_INPUT_LENGTH = 2000
     // 控制字符正则（保留换行 \n 和制表符 \t，过滤其他控制字符）
@@ -44,6 +48,23 @@ object HumanAssistManager {
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val requestFlow: SharedFlow<HumanAssistRequest> = _requestFlow.asSharedFlow()
+
+    // ─── 请求排队机制 ───
+    // 同一时间只有一个请求处于"活跃"状态（已 emit 到 SharedFlow），
+    // 后续请求入队等待，活跃请求完成（响应/超时/取消）后自动 dequeue 下一个。
+
+    /** 排队中的请求 */
+    private val pendingQueue = ConcurrentLinkedQueue<QueuedRequest>()
+
+    /** 当前活跃请求的 requestId（用于判断是否可以 emit） */
+    @Volatile
+    private var activeRequestId: String? = null
+
+    /** 排队请求包装 */
+    private class QueuedRequest(
+        val request: HumanAssistRequest,
+        val timeoutMs: Long
+    )
 
     // 频率限制的复合 key：(sessionId, actorId)
     // 修复历史：之前 key 仅为 sessionId，多个 subagent 共享同一 sessionId 时
@@ -69,6 +90,13 @@ object HumanAssistManager {
     /**
      * 请求用户协助（挂起直到用户响应或超时）
      *
+     * @param sessionId 会话 ID
+     * @param reason 请求原因
+     * @param question 问题内容
+     * @param options 可选项
+     * @param context 上下文信息
+     * @param actorId 子代理 ID（用于配额隔离）
+     * @param timeoutMs 超时时间（毫秒），由调用方从 AgentConfigLoader.effectiveAskUserTimeoutMs 传入
      * @return 用户输入文本，超时或被拒绝返回 null
      */
     suspend fun askUser(
@@ -77,7 +105,8 @@ object HumanAssistManager {
         question: String,
         options: List<String> = emptyList(),
         context: String = "",
-        actorId: String? = null
+        actorId: String? = null,
+        timeoutMs: Long = 120_000L
     ): String? {
         // 安全检查：频率限制（按 sessionId × actorId 复合 key）
         val quotaKey = QuotaKey(sessionId, actorId)
@@ -109,30 +138,43 @@ object HumanAssistManager {
         sessionLastAskTime[quotaKey] = System.currentTimeMillis()
         sessionToRequestIds.computeIfAbsent(sessionId) { ConcurrentHashMap.newKeySet() }.add(requestId)
 
-        Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}")
+        Log.i(TAG, "发出人工协助请求: reason=$reason, question=${sanitizedQuestion.take(50)}, timeout=${timeoutMs}ms")
 
         // 挂起等待用户响应
-        val response = withTimeoutOrNull(userResponseTimeoutMs) {
+        val response = withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 pendingCallbacks[requestId] = { resp ->
                     continuation.resume(resp)
                 }
 
-                // 发送请求到 Overlay；replay=1 + DROP_OLDEST 通常不会失败，但 tryEmit 返回 false 时记录告警便于排查
-                if (!_requestFlow.tryEmit(request)) {
-                    Log.w(TAG, "requestFlow.tryEmit 失败，可能 Overlay 未订阅: $requestId")
-                }
+                // 入队：如果有活跃请求则排队，否则直接 emit
+                enqueueOrEmit(request, timeoutMs)
 
                 continuation.invokeOnCancellation {
                     pendingCallbacks.remove(requestId)
                     removeRequestIdFromSession(sessionId, requestId)
+                    // 如果此请求是活跃请求，需要 dequeue 下一个
+                    if (activeRequestId == requestId) {
+                        activeRequestId = null
+                        dequeueAndEmitNext()
+                    } else {
+                        // 如果在队列中，移除
+                        pendingQueue.removeAll { it.request.id == requestId }
+                    }
                     Log.d(TAG, "请求被取消: $requestId")
                 }
             }
         }
 
+        // 请求完成（响应/超时/取消），清理并 dequeue 下一个
         pendingCallbacks.remove(requestId)
         removeRequestIdFromSession(sessionId, requestId)
+
+        // 标记活跃请求已完成
+        if (activeRequestId == requestId) {
+            activeRequestId = null
+            dequeueAndEmitNext()
+        }
 
         if (response == null) {
             Log.w(TAG, "用户响应超时: $requestId")
@@ -146,6 +188,52 @@ object HumanAssistManager {
 
         Log.i(TAG, "收到用户响应: ${response.userInput.take(100)}")
         return response.userInput
+    }
+
+    /**
+     * 将请求入队或直接 emit。
+     * 如果当前没有活跃请求，直接 emit 到 SharedFlow；
+     * 否则加入排队队列等待。
+     */
+    private fun enqueueOrEmit(request: HumanAssistRequest, timeoutMs: Long) {
+        if (activeRequestId == null) {
+            // 无活跃请求，直接 emit
+            activeRequestId = request.id
+            if (!_requestFlow.tryEmit(request)) {
+                Log.w(TAG, "requestFlow.tryEmit 失败，可能 Overlay 未订阅: ${request.id}")
+            }
+        } else {
+            // 有活跃请求，入队等待
+            pendingQueue.add(QueuedRequest(request, timeoutMs))
+            Log.d(TAG, "请求排队等待: ${request.id}, 队列长度=${pendingQueue.size}")
+        }
+    }
+
+    /**
+     * 从队列取出下一个请求并 emit。
+     * 在活跃请求完成（响应/超时/取消）后调用。
+     */
+    private fun dequeueAndEmitNext() {
+        val next = pendingQueue.poll()
+        if (next != null) {
+            activeRequestId = next.request.id
+            Log.d(TAG, "dequeue 下一个请求: ${next.request.id}, 剩余队列=${pendingQueue.size}")
+            if (!_requestFlow.tryEmit(next.request)) {
+                Log.w(TAG, "requestFlow.tryEmit 失败，可能 Overlay 未订阅: ${next.request.id}")
+                // emit 失败时，让该请求也超时返回 null
+                val callback = pendingCallbacks.remove(next.request.id)
+                if (callback != null) {
+                    callback(HumanAssistResponse(
+                        requestId = next.request.id,
+                        userInput = "",
+                        dismissed = true
+                    ))
+                }
+                // 继续尝试下一个
+                activeRequestId = null
+                dequeueAndEmitNext()
+            }
+        }
     }
 
     /**
@@ -266,6 +354,13 @@ object HumanAssistManager {
                         dismissed = true
                     ))
                 }
+                // 如果是活跃请求，需要 dequeue 下一个
+                if (activeRequestId == requestId) {
+                    activeRequestId = null
+                    dequeueAndEmitNext()
+                }
+                // 从排队队列中移除该会话的请求
+                pendingQueue.removeAll { it.request.sessionId == sessionId }
             }
             if (requestIds.isNotEmpty()) {
                 Log.d(TAG, "清理会话 $sessionId 的 ${requestIds.size} 个待处理请求")

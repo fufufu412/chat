@@ -12,6 +12,7 @@ import com.example.chat.infra.cli.tools.LocationTool
 import com.example.chat.infra.cli.tools.DeviceControlTool
 import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.FileTool
+import com.example.chat.infra.cli.tools.HumanAssistTool
 import com.example.chat.infra.cli.tools.ImageGenerateTool
 import com.example.chat.infra.cli.tools.SkillGeneratorTool
 import com.example.chat.infra.cli.tools.TermuxTool
@@ -61,6 +62,7 @@ class LocalToolRegistry private constructor(
         register("AccessibilityTool", AccessibilityTool(context))
         register("ImageGenerateTool", ImageGenerateTool(context))
         register("FileTool", FileTool(context))
+        register("HumanAssistTool", HumanAssistTool(context))
         register("TermuxTool", TermuxTool(context, PreferencesStorage(context)))
         register("SkillGeneratorTool", SkillGeneratorTool(context))
     }

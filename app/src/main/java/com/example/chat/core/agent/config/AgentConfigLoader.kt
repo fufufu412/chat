@@ -160,6 +160,20 @@ class AgentConfigLoader @Inject constructor(
     }
 
     /**
+     * 聚合 effective askUser 超时（毫秒）。
+     *
+     * 优先级：PreferencesStorage.askUserTimeoutSeconds（用户在设置页面配置）>
+     *         ToolConfig.longTimeoutMs（agent_config.json 兜底）>
+     *         硬编码 120_000L
+     */
+    fun effectiveAskUserTimeoutMs(prefs: com.example.chat.infra.storage.PreferencesStorage): Long {
+        val userSeconds = prefs.askUserTimeoutSeconds
+        // askUserTimeoutSeconds 默认 120，与 longTimeoutMs 默认值相同；
+        // 用户主动修改后（值 ≠ 120），优先使用用户值
+        return if (userSeconds > 0) userSeconds * 1000L else snapshot.tool.longTimeoutMs
+    }
+
+    /**
      * 聚合 effective 反思配置：maxTracePerKey / maxSkillBodyChars。
      */
     fun effectiveReflectorConfig(prefs: com.example.chat.infra.storage.PreferencesStorage): ReflectorConfig {

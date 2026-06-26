@@ -127,10 +127,13 @@ class BuiltinToolHandler @Inject constructor(
     ): BuiltinHandleResult {
         val question = loopGuardrail.parseAskUserQuestion(argumentsJson)
         if (question.isNotBlank()) {
+            // 超时从 AgentConfigLoader.effectiveAskUserTimeoutMs 动态获取，用户设置页修改后立即生效
+            val timeoutMs = agentConfigLoader.effectiveAskUserTimeoutMs(preferencesStorage)
             val userReply = HumanAssistManager.askUser(
                 sessionId = input.sessionId,
                 reason = AskUserReason.AGENT_ASK,
-                question = question
+                question = question,
+                timeoutMs = timeoutMs
             )
             if (userReply != null) {
                 appendToolResponse(state, toolCall, "用户回复：$userReply")
