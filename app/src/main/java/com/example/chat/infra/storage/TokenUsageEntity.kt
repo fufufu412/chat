@@ -69,6 +69,17 @@ data class ProviderCacheStats(
 }
 
 /**
+ * 按 provider 拆分的 token 用量统计（用于 Token 消耗按 Provider 分组展示）。
+ */
+data class ProviderTokenSummary(
+    val provider: String,
+    val total: Long,
+    val prompt: Long,
+    val completion: Long,
+    val callCount: Int
+)
+
+/**
  * 按日期分组的用量数据
  */
 data class DailyTokenUsage(
@@ -367,6 +378,21 @@ interface TokenUsageDao {
         ORDER BY total DESC
     """)
     fun observeOrchestratorUsageByStageInRange(startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
+
+    /** 时间范围内按 provider 拆分的 token 用量统计 */
+    @Query("""
+        SELECT
+            COALESCE(NULLIF(provider, ''), 'unknown') AS provider,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY provider
+        ORDER BY total DESC
+    """)
+    fun observeTokenByProviderInRange(startTime: Long, endTime: Long): Flow<List<ProviderTokenSummary>>
 
     /** 获取时间范围内的子Agent用量（Flow 版本） */
     @Query("""

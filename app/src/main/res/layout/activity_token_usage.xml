@@ -476,6 +476,29 @@
                 android:orientation="vertical"
                 android:padding="12dp" />
 
+            <!-- ==================== 按 Provider 分组 ==================== -->
+            <TextView
+                android:id="@+id/textProviderTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="14dp"
+                android:text="按 Provider 拆分"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/layoutTokenByProvider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/settings_card_bg"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone" />
+
             <!-- ==================== 清除按钮 ==================== -->
             <LinearLayout
                 android:id="@+id/btnClearTokenUsage"

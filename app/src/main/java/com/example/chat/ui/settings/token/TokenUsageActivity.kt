@@ -19,6 +19,7 @@ import com.example.chat.infra.storage.CacheStats
 import com.example.chat.infra.storage.DailyTokenUsage
 import com.example.chat.infra.storage.HourlyTokenUsage
 import com.example.chat.infra.storage.ProviderCacheStats
+import com.example.chat.infra.storage.ProviderTokenSummary
 import com.example.chat.infra.storage.TokenCategorySummary
 import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.ui.components.ModernDialogHelper
@@ -165,7 +166,8 @@ class TokenUsageActivity : AppCompatActivity() {
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
                         tokenUsageDao.observeHourlyUsageInRange(startTime, endTime),
                         tokenUsageDao.observeCacheStatsInRange(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime)
+                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime),
+                        tokenUsageDao.observeTokenByProviderInRange(startTime, endTime)
                     ) { values ->
                         @Suppress("UNCHECKED_CAST")
                         val totalTokens = values[0] as Long
@@ -174,6 +176,7 @@ class TokenUsageActivity : AppCompatActivity() {
                         val hourlyUsage = values[3] as List<HourlyTokenUsage>
                         val cacheStats = values[4] as CacheStats
                         val cacheByProvider = values[5] as List<ProviderCacheStats>
+                        val tokenByProvider = values[6] as List<ProviderTokenSummary>
                         TokenUsageState(
                             totalTokens = totalTokens,
                             totalCalls = totalCalls,
@@ -181,7 +184,8 @@ class TokenUsageActivity : AppCompatActivity() {
                             dailyUsage = emptyList(),
                             hourlyUsage = hourlyUsage,
                             cacheStats = cacheStats,
-                            cacheByProvider = cacheByProvider
+                            cacheByProvider = cacheByProvider,
+                            tokenByProvider = tokenByProvider
                         )
                     }.collect { state -> updateUI(state) }
                 } else {
@@ -191,7 +195,8 @@ class TokenUsageActivity : AppCompatActivity() {
                         tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
                         getDailyUsageFlow(startTime, endTime),
                         tokenUsageDao.observeCacheStatsInRange(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime)
+                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime),
+                        tokenUsageDao.observeTokenByProviderInRange(startTime, endTime)
                     ) { values ->
                         @Suppress("UNCHECKED_CAST")
                         val totalTokens = values[0] as Long
@@ -200,6 +205,7 @@ class TokenUsageActivity : AppCompatActivity() {
                         val dailyUsage = values[3] as List<DailyTokenUsage>
                         val cacheStats = values[4] as CacheStats
                         val cacheByProvider = values[5] as List<ProviderCacheStats>
+                        val tokenByProvider = values[6] as List<ProviderTokenSummary>
                         TokenUsageState(
                             totalTokens = totalTokens,
                             totalCalls = totalCalls,
@@ -207,7 +213,8 @@ class TokenUsageActivity : AppCompatActivity() {
                             dailyUsage = dailyUsage,
                             hourlyUsage = emptyList(),
                             cacheStats = cacheStats,
-                            cacheByProvider = cacheByProvider
+                            cacheByProvider = cacheByProvider,
+                            tokenByProvider = tokenByProvider
                         )
                     }.collect { state -> updateUI(state) }
                 }
@@ -235,7 +242,8 @@ class TokenUsageActivity : AppCompatActivity() {
         val dailyUsage: List<DailyTokenUsage>,
         val hourlyUsage: List<HourlyTokenUsage>,
         val cacheStats: CacheStats,
-        val cacheByProvider: List<ProviderCacheStats>
+        val cacheByProvider: List<ProviderCacheStats>,
+        val tokenByProvider: List<ProviderTokenSummary>
     )
 
     private fun updateUI(state: TokenUsageState) {
@@ -253,6 +261,8 @@ class TokenUsageActivity : AppCompatActivity() {
             binding.layoutCacheCard.visibility = View.GONE
             binding.btnClearTokenUsage.visibility = View.GONE
             binding.textCategoryTitle.visibility = View.GONE
+            binding.textProviderTitle.visibility = View.GONE
+            binding.layoutTokenByProvider.visibility = View.GONE
             return
         }
 
@@ -282,6 +292,7 @@ class TokenUsageActivity : AppCompatActivity() {
         }
 
         renderCategories(state.categories)
+        renderTokenByProvider(state.tokenByProvider)
     }
 
     private fun getTimeRangeTitle(): String {
@@ -446,6 +457,32 @@ class TokenUsageActivity : AppCompatActivity() {
         }
 
         container.addView(row)
+    }
+
+    /**
+     * 渲染按 Provider 分组的 token 消耗明细。
+     * 复用 item_token_usage_row 布局，与"分类用量"风格一致。
+     */
+    private fun renderTokenByProvider(providers: List<ProviderTokenSummary>) {
+        val container = binding.layoutTokenByProvider
+        container.removeAllViews()
+
+        if (providers.isEmpty() || providers.size <= 1) {
+            // 只有一个 provider 或无数据时不显示分组
+            binding.textProviderTitle.visibility = View.GONE
+            container.visibility = View.GONE
+            return
+        }
+
+        binding.textProviderTitle.visibility = View.VISIBLE
+        container.visibility = View.VISIBLE
+
+        val providerTotal = providers.sumOf { it.total }
+
+        providers.forEach { p ->
+            val percentage = if (providerTotal > 0) (p.total * 100 / providerTotal).toInt() else 0
+            addCategoryRow(container, p.provider, p.total, p.prompt, p.completion, p.callCount, percentage)
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
