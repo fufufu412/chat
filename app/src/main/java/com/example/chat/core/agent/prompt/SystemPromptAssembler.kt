@@ -1,7 +1,7 @@
 package com.example.chat.core.agent.prompt
 
 import android.util.Log
-import com.example.chat.core.agent.react.ContextSnapshot
+import com.example.chat.core.agent.react.StableContext
 import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.prompt.PromptRuntime
@@ -20,6 +20,9 @@ import javax.inject.Singleton
  *   同一 session 内几乎不变，fingerprint 只基于此段 → prompt caching 命中率极高
  * - **动态后缀**（Layer 4-6）: Emotion + Relationship + Memory
  *   每轮可能变化，在 API 调用前拼接到静态前缀后面
+ *
+ * ✅ Phase 4: 签名从 ContextSnapshot 窄化为 StableContext，
+ *   只依赖稳定层数据，不依赖 ephemeral / multimodal 层。
  *
  * 两条在 API 层拼成单条 system 消息（对齐 Hermes 设计），保证所有 Provider 兼容。
  *
@@ -70,11 +73,11 @@ class SystemPromptAssembler @Inject constructor(
 - 优先级规则：保留 URL / 结构化内容 > 自然叙述。哪怕显得「像在汇报」，也要先把链接列全。"""
 
         private fun buildFallbackEnvironment(
-            snapshot: ContextSnapshot
+            stable: StableContext
         ): String = buildString {
             val now = LocalDateTime.now()
             appendLine("时间：${now.format(DATE_TIME_FORMATTER)} ${now.format(WEEKDAY_FORMATTER)}")
-            snapshot.locationInfo?.let {
+            stable.locationInfo?.let {
                 val addr = it.address ?: it.city ?: ""
                 if (addr.isNotBlank()) appendLine("位置：$addr")
             }
@@ -95,11 +98,11 @@ class SystemPromptAssembler @Inject constructor(
      * 以便 ReactRunner 单独缓存静态前缀。
      */
     fun assemble(
-        snapshot: ContextSnapshot,
+        stable: StableContext,
         skills: List<SkillDefinition>
     ): String = buildString(capacity = MAX_PROMPT_CAPACITY) {
-        append(assembleStaticPrefix(snapshot, skills))
-        append(assembleDynamicSuffix(snapshot))
+        append(assembleStaticPrefix(stable, skills))
+        append(assembleDynamicSuffix(stable))
     }
 
     /**
@@ -109,14 +112,14 @@ class SystemPromptAssembler @Inject constructor(
      * 同一 session 内几乎不变，fingerprint 仅依赖此段 → prompt caching 命中率极高。
      */
     fun assembleStaticPrefix(
-        snapshot: ContextSnapshot,
+        stable: StableContext,
         skills: List<SkillDefinition>
     ): String = buildString(capacity = MAX_PROMPT_CAPACITY) {
 
         // ─── Layer 1+2+3: 角色身份 + 性格散文 + 说话方式 ───
         append(proseRenderer.render(
-            role = snapshot.role,
-            config = snapshot.personalityConfig
+            role = stable.role,
+            config = stable.personalityConfig
         ))
 
         // ─── Layer 7: Skill 索引 ───
@@ -140,7 +143,7 @@ class SystemPromptAssembler @Inject constructor(
         renderLayer("# 工作方式", PromptRuntime.AGENT_WORK_METHOD, FALLBACK_WORK_METHOD)
 
         // ─── Layer 9: 时间 / 位置 / 设备状态（PromptRuntime 静态模板，可热更） ───
-        renderEnvironmentLayer(snapshot)
+        renderEnvironmentLayer(stable)
     }
 
     /**
@@ -152,19 +155,19 @@ class SystemPromptAssembler @Inject constructor(
      * Layer 6 的 memoryFragments 已移至 [EphemeralLayerInjector] 的任务相关检索路径。
      */
     fun assembleDynamicSuffix(
-        snapshot: ContextSnapshot
+        stable: StableContext
     ): String = buildString(capacity = MAX_PROMPT_CAPACITY / 2) {
 
         // ─── Layer 4: 当前心情快照（冻结） ───
-        if (snapshot.behaviorParams != null && snapshot.botEmotionState != null) {
+        if (stable.behaviorParams != null && stable.botEmotionState != null) {
             val behaviorPrompt = behaviorExecutionEngine.buildBehaviorPrompt(
-                params = snapshot.behaviorParams,
-                botEmotionState = snapshot.botEmotionState,
+                params = stable.behaviorParams,
+                botEmotionState = stable.botEmotionState,
                 userEmotionState = null,
-                emotionHistory = snapshot.botEmotionHistory,
+                emotionHistory = stable.botEmotionHistory,
                 userEmotionHistory = null,
                 isEmotionRecovered = false,
-                personalityConfig = snapshot.personalityConfig
+                personalityConfig = stable.personalityConfig
             )
             if (behaviorPrompt.isNotBlank()) {
                 appendLine(behaviorPrompt.trim())
@@ -173,7 +176,7 @@ class SystemPromptAssembler @Inject constructor(
         }
 
         // ─── Layer 5: 关系画像 + 用户偏好（冻结） ───
-        snapshot.dynamicProfile?.let { profile ->
+        stable.dynamicProfile?.let { profile ->
             if (profile.currentRelationship.hasSignificantState()) {
                 appendLine("# 你们的关系")
                 appendLine(profile.currentRelationship.toDescription())
@@ -193,9 +196,9 @@ class SystemPromptAssembler @Inject constructor(
 
         // ─── Layer 6: 长期记忆（仅 agentMemoryContent 全文） ───
         //   memoryFragments 的 Top5 静态注入已移除，改为 EphemeralLayerInjector 任务相关检索
-        if (snapshot.agentMemoryContent.isNotBlank()) {
+        if (stable.agentMemoryContent.isNotBlank()) {
             appendLine("# 你的长期记忆")
-            append(snapshot.agentMemoryContent.trim())
+            append(stable.agentMemoryContent.trim())
             appendLine()
             appendLine()
         }
@@ -208,14 +211,14 @@ class SystemPromptAssembler @Inject constructor(
      * 同一角色 + 同一 skill 集 + 同一 config → fingerprint 稳定 → 缓存命中。
      */
     fun staticFingerprint(
-        snapshot: ContextSnapshot,
+        stable: StableContext,
         skills: List<SkillDefinition>
     ): String {
         val sha = MessageDigest.getInstance("SHA-256")
         // 仅取静态层：role + personalityConfig + skill 集的全量 id 列表
         val parts = listOf(
-            snapshot.role.id,
-            snapshot.personalityConfig?.toString() ?: "0",
+            stable.role.id,
+            stable.personalityConfig?.toString() ?: "0",
             skills.joinToString(",") { it.id }
         )
         return parts.joinToString("/") { s ->
@@ -249,13 +252,13 @@ class SystemPromptAssembler @Inject constructor(
     /**
      * 渲染"当前环境"层：把动态数据（时间/位置/无障碍）注入到模板变量。
      */
-    private fun StringBuilder.renderEnvironmentLayer(snapshot: ContextSnapshot) {
+    private fun StringBuilder.renderEnvironmentLayer(stable: StableContext) {
         val now = LocalDateTime.now()
         val context = mapOf(
             "currentTime" to now.format(DATE_TIME_FORMATTER),
             "currentWeekday" to now.format(WEEKDAY_FORMATTER),
-            "hasLocation" to (snapshot.locationInfo != null),
-            "locationAddress" to (snapshot.locationInfo?.address ?: snapshot.locationInfo?.city ?: ""),
+            "hasLocation" to (stable.locationInfo != null),
+            "locationAddress" to (stable.locationInfo?.address ?: stable.locationInfo?.city ?: ""),
             "a11yEnabled" to UITreeAccessibilityService.isServiceEnabled()
         )
         val result = promptRuntime.render(PromptRuntime.AGENT_CURRENT_ENVIRONMENT, context)
@@ -263,11 +266,10 @@ class SystemPromptAssembler @Inject constructor(
             result.result
         } else {
             Log.w(TAG, "${PromptRuntime.AGENT_CURRENT_ENVIRONMENT} 渲染失败，使用降级: ${result.errors}")
-            buildFallbackEnvironment(snapshot)
+            buildFallbackEnvironment(stable)
         }
         appendLine("# 当前环境")
         appendLine(body.trim())
         appendLine()
     }
 }
-

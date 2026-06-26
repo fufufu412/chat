@@ -23,9 +23,15 @@ import com.example.chat.core.agent.tool.artifact.ToolArtifact
  * - `partialOutputs`：结构化输出片段，供后续步骤通过占位符引用
  * - `artifact`（P1）：工具产物（如 executeScript 落盘的 JSON 文件），供 UI 渲染产物卡片
  *
- * 阶段 A 行为：
- * - 仅定义数据类，未接入任何调用方
- * - 阶段 D 开始迁移 FailureDetector / ContinuationManager 输入类型
+ * ✅ Phase 3.1 智能过期机制新增字段（对齐 Claude Code 最佳实践）：
+ * - `reversibility`：操作可逆性，CONTEXT_COMPRESSOR 阶段 1 据此判断是否截断
+ *   - IRREVERSIBLE（如 write_file/edit/bash）：永不截断
+ *   - REVERSIBLE（如 ls/find/grep）：可截断，重跑很快
+ *   - READ_ONLY（如 read_file/cat）：永不截断（防 read→truncate→read 死循环）
+ * - `recomputable`：结果是否可重获。可重获的旧结果可安全压缩（重新调用即可恢复）
+ * - `expiresAtMs`：基于时间的过期时间戳。短中期工具（web_search/grep）过期后可丢弃。
+ *   0L 表示永不过期。
+ * - `priority`：压缩优先级（CRITICAL/HIGH/MEDIUM/LOW），低优先级优先压缩
  *
  * @property sequence 本会话内顺序号（从 1 开始）
  * @property toolCallId 唯一调用 ID（对应 LLM 协议层 tool_call.id）
@@ -40,6 +46,10 @@ import com.example.chat.core.agent.tool.artifact.ToolArtifact
  * @property startedAt 该轮开始执行的绝对时间戳（毫秒）
  * @property partialOutputs 结构化产出片段（key → value），供后续工具通过占位符引用
  * @property artifact P1 协议化重构:工具产物(若为 null 表示无产物 / 走 freeform 路径)
+ * @property reversibility 操作可逆性，IRREVERSIBLE 永不截断
+ * @property recomputable 结果是否可重获，true 时可安全压缩
+ * @property expiresAtMs 过期时间戳（毫秒），0L 表示永不过期
+ * @property priority 压缩优先级，LOW 优先压缩，CRITICAL 永不压缩
  */
 data class ToolCallRecord(
     val sequence: Int,
@@ -54,7 +64,11 @@ data class ToolCallRecord(
     val durationMs: Long = 0L,
     val startedAt: Long = 0L,
     val partialOutputs: Map<String, Any?> = emptyMap(),
-    val artifact: ToolArtifact? = null
+    val artifact: ToolArtifact? = null,
+    val reversibility: ToolReversibility = ToolReversibility.REVERSIBLE,
+    val recomputable: Boolean = true,
+    val expiresAtMs: Long = 0L,
+    val priority: ToolRetentionPriority = ToolRetentionPriority.MEDIUM
 ) {
     /**
      * 占位符 key：`tc_<short_id>`。
@@ -62,4 +76,41 @@ data class ToolCallRecord(
      */
     val placeholderKey: String
         get() = "tc_${toolCallId.take(16)}"
+
+    /**
+     * 是否已过期（基于 expiresAtMs）。
+     */
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMs > 0 && nowMs >= expiresAtMs
+}
+
+/**
+ * 操作可逆性分级（对齐 Claude Code 最佳实践）
+ *
+ * - [READ_ONLY]: 只读工具（read_file, cat, getUITree）
+ *   → 永不截断 observation（防 read→truncate→read 死循环）
+ * - [IRREVERSIBLE]: 不可逆副作用（write_file, edit, delete, bash mutation, adb_shell mutation）
+ *   → 永不截断（修复需要完整上下文）
+ * - [REVERSIBLE]: 可逆副作用（ls, find, grep, web_search, web_fetch）
+ *   → 旧结果可安全压缩（重跑很快）
+ */
+enum class ToolReversibility {
+    READ_ONLY,
+    IRREVERSIBLE,
+    REVERSIBLE
+}
+
+/**
+ * 工具保留优先级（压缩时优先级低的先压缩）。
+ *
+ * - [CRITICAL]: 永不压缩（不可逆操作的完整记录、错误堆栈、URL 列表）
+ * - [HIGH]: 最后压缩（关键决策、用户数据）
+ * - [MEDIUM]: 正常压缩（工具 observation）
+ * - [LOW]: 优先压缩（临时状态、可重获的查询结果）
+ */
+enum class ToolRetentionPriority {
+    CRITICAL,
+    HIGH,
+    MEDIUM,
+    LOW
 }

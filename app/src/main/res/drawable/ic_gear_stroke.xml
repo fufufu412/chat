@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 齿轮简笔画 - 高级/开发者选项 section -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,4a8,8 0 1,1 0,16a8,8 0 1,1 0,-16z" />
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M8,2h8M8,22h8M2,8v8M22,8v8" />
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,8a4,4 0 1,1 0,8a4,4 0 1,1 0,-8z" />
+</vector>

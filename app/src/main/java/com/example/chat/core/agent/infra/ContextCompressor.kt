@@ -2,6 +2,9 @@ package com.example.chat.core.agent.infra
 
 import com.example.chat.core.agent.context.ContextBudgetCalculator
 import com.example.chat.core.agent.context.ToolCallRecord
+import com.example.chat.core.agent.context.ToolRetentionClassifier
+import com.example.chat.core.agent.context.ToolRetentionPriority
+import com.example.chat.core.agent.context.ToolReversibility
 import com.example.chat.core.llm.ContextWindowGuard
 import com.example.chat.core.llm.LLMCaller
 import javax.inject.Inject
@@ -39,10 +42,17 @@ data class CompressedContext(
 }
 
 /**
- * 上下文压缩器（Hermes 四阶段压缩 + 结构化摘要）。
+ * 上下文压缩器（Hermes 四阶段压缩 + 结构化摘要 + 智能过期）。
  *
  * 四阶段算法：
  * 1. **清除旧工具结果**：将超出保护尾部的长工具结果（>200 字符）替换为占位文本。
+ *    ✅ Phase 3.1: 综合判断豁免规则（对齐 Claude Code 最佳实践）：
+ *    - 错误 observation → 永不截断（修复需要完整错误信息）
+ *    - 只读工具（READ_ONLY）→ 永不截断（防 read→truncate→read 死循环）
+ *    - 不可逆工具（IRREVERSIBLE）→ 永不截断（修复需要完整上下文）
+ *    - CRITICAL 优先级 → 永不截断
+ *    - URL 链接 / 结构化标签 → 豁免（用户后续操作入口）
+ *    - 已过期的可重获结果 → 优先压缩
  * 2. **确定边界**：保留前 [protectFirstN] 条；从末尾向前按 token 预算累计尾部，
  *    不足 [protectLastN] 时强制保留；边界对齐到完整 tool_call/tool_result 组。
  * 3. **结构化摘要**：中间轮次用辅助 LLM 生成结构化摘要（目标/约束/进度/决策/下一步），
@@ -51,7 +61,8 @@ data class CompressedContext(
  */
 @Singleton
 class ContextCompressor @Inject constructor(
-    private val llmCaller: LLMCaller
+    private val llmCaller: LLMCaller,
+    private val retentionClassifier: ToolRetentionClassifier
 ) {
 
     companion object {
@@ -143,19 +154,32 @@ class ContextCompressor @Inject constructor(
         }
 
         // 阶段 1：清除旧工具结果（中间 record 的长 observation 替换为占位）
-        // 重要：含 URL/链接的 observation 不替换为占位 —— 链接是后续步骤（播放/打开网页）的输入，
-        // 一旦抹掉 LLM 无法继续推进。允许略微多吃一点上下文，换取链接不丢。
-        // P1 协议化重构：结构化 `<output ...>...</output>` 同样豁免 —— 协议化标签是工具结果契约，
-        // 整段抹掉会破坏 LLM 后续按 path 读产物的能力。
+        //
+        // ✅ Phase 3.1: 综合判断豁免规则（对齐 Claude Code 最佳实践）
+        // 豁免优先级（任一命中即豁免）：
+        // 1. 错误 observation → 永不截断（修复需要完整错误信息）
+        // 2. 只读工具（READ_ONLY）→ 永不截断（防 read→truncate→read 死循环）
+        // 3. 不可逆工具（IRREVERSIBLE）→ 永不截断（修复需要完整上下文）
+        // 4. CRITICAL 优先级 → 永不压缩
+        // 5. URL 链接 → 豁免（用户后续操作入口）
+        // 6. 结构化 <output> 标签 → 豁免（协议化标签是工具结果契约）
+        // 7. 已过期且可重获 → 优先压缩
+        val nowMs = System.currentTimeMillis()
         val clearedRecords = records.mapIndexed { idx, record ->
             val isProtected = idx >= records.size - protectLastN || idx < protectFirstN
-            val shouldPlaceholder =
-                !isProtected &&
-                    record.observation.length > OLD_OBSERVATION_TRUNCATE_CHARS &&
-                    !containsLink(record.observation) &&
-                    !ObservationUtils.isStructuredObservation(record.observation)
+            val shouldPlaceholder = !isProtected &&
+                record.observation.length > OLD_OBSERVATION_TRUNCATE_CHARS &&
+                !retentionClassifier.isExempt(record.toolName, isError = !record.success) &&
+                record.priority != ToolRetentionPriority.CRITICAL &&
+                !containsLink(record.observation) &&
+                !ObservationUtils.isStructuredObservation(record.observation)
             if (shouldPlaceholder) {
-                record.copy(observation = PLACEHOLDER_OBSERVATION)
+                // 已过期且可重获的，标记 placeholder 并附加过期提示
+                if (record.isExpired(nowMs) && record.recomputable) {
+                    record.copy(observation = "[${record.toolName} 输出已过期（TTL=${(record.expiresAtMs - record.startedAt) / 1000}s），可重新调用获取最新结果]")
+                } else {
+                    record.copy(observation = PLACEHOLDER_OBSERVATION)
+                }
             } else record
         }
 

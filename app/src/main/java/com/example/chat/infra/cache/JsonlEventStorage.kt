@@ -273,4 +273,56 @@ class JsonlEventStorage @Inject constructor(
         }
         cleaned
     }
+
+    /**
+     * 加载指定会话的工具调用历史（按时间倒序）。
+     *
+     * 复用 [loadAll] 解析事件，提取 [EVENT_TOOL_CALL] + [EVENT_TOOL_RESULT] 事件，
+     * 按 [Event.ts] 倒序返回，供设置页"工具执行历史"展示。
+     *
+     * 反序列化失败或 ts 为 0 的事件会被静默跳过。
+     */
+    suspend fun loadToolCallHistory(sessionId: String, limit: Int = 200): List<Event> = withContext(Dispatchers.IO) {
+        loadAll(sessionId)
+            .filter { it.type == EVENT_TOOL_CALL || it.type == EVENT_TOOL_RESULT }
+            .sortedByDescending { it.ts }
+            .take(limit)
+    }
+
+    /**
+     * 统计指定会话的工具调用事件数量（tool_call + tool_result），含成功/失败计数。
+     *
+     * 用于设置页副标题的统计展示。失败事件通过解析 `data["isError"]` 字段判断。
+     */
+    suspend fun getToolCallStats(sessionId: String): ToolCallStats = withContext(Dispatchers.IO) {
+        val events = loadAll(sessionId).filter { it.type == EVENT_TOOL_CALL || it.type == EVENT_TOOL_RESULT }
+        var toolCallCount = 0
+        var toolResultCount = 0
+        var errorCount = 0
+        for (e in events) {
+            when (e.type) {
+                EVENT_TOOL_CALL -> toolCallCount++
+                EVENT_TOOL_RESULT -> {
+                    toolResultCount++
+                    if (e.data["isError"] == true) errorCount++
+                }
+            }
+        }
+        ToolCallStats(
+            toolCallCount = toolCallCount,
+            toolResultCount = toolResultCount,
+            errorCount = errorCount,
+            totalEvents = events.size
+        )
+    }
+
+    /**
+     * 工具调用统计信息。
+     */
+    data class ToolCallStats(
+        val toolCallCount: Int,
+        val toolResultCount: Int,
+        val errorCount: Int,
+        val totalEvents: Int
+    )
 }

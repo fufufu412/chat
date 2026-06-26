@@ -177,6 +177,18 @@
             android:exported="false"
             android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
 
+        <!-- Tool History Activity (工具执行历史查看) -->
+        <activity
+            android:name=".ui.chat.ToolHistoryActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
+
+        <!-- Tool Artifact Manager Activity (工具执行产物管理) -->
+        <activity
+            android:name=".ui.chat.ToolArtifactManagerActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.chat.ChatSessionSettingsActivity" />
+
         <!-- Role Config Activity -->
         <activity
             android:name=".ui.role.RoleConfigActivity"

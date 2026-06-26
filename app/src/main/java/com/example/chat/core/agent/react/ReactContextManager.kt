@@ -336,6 +336,50 @@ class ReactContextManager @Inject constructor(
     }
 
     /**
+     * TTL 过期驱逐：主动将已过期的 tool_call 结果从上下文移除。
+     *
+     * ✅ Phase 3.1 修复：之前仅设置了 expiresAtMs 但无代码做主动驱逐，
+     * 导致中午 12 点的工具调用到下午 4 点仍占用上下文。
+     *
+     * 驱逐条件：
+     * - 记录已过期（expiresAtMs > 0 且 >= 当前时间）
+     * - 可重获（recomputable = true，重新调用即可恢复）
+     * 不可逆操作（writeFile/edit）和错误记录即使过期也不驱逐。
+     *
+     * 对被驱逐的记录：
+     * 1. 从 toolCallHistory 中移除
+     * 2. 从 messages 中找到对应的 tool 消息，替换为 TTL 占位文本
+     * 3. tool 消息本身保留（保持消息结构完整），只是内容变短
+     *
+     * @return 驱逐的数量
+     */
+    fun evictExpiredToolRecords(state: ReactLoopState): Int {
+        val nowMs = System.currentTimeMillis()
+
+        // 第一遍：找出 toolCallHistory 中已过期的记录
+        val expiredRecords = state.toolCallHistory.filter { it.isExpired(nowMs) && it.recomputable }
+        if (expiredRecords.isEmpty()) return 0
+
+        // 从 toolCallHistory 移除
+        state.toolCallHistory.removeAll { it.isExpired(nowMs) && it.recomputable }
+        val expiredIdsSet = expiredRecords.map { it.toolCallId }.toSet()
+
+        // 从 messages 中替换对应 tool 消息内容为 TTL 占位文本
+        val ttlPlaceholder = "[工具结果已过期（TTL），可重新调用获取最新结果]"
+        for (i in state.messages.indices) {
+            val msg = state.messages[i]
+            if (msg.role == "tool" && msg.toolCallId in expiredIdsSet) {
+                state.messages[i] = msg.copy(content = ttlPlaceholder)
+            }
+        }
+
+        Log.i(FLOW_TAG, "context.ttl_eviction evicted=${expiredRecords.size} " +
+            "tools=${expiredRecords.map { it.toolName }.distinct()} " +
+            "remaining=${state.toolCallHistory.size}")
+        return expiredRecords.size
+    }
+
+    /**
      * 上报压缩后的上下文使用率到 [ContextUsageBus]。
      */
     private fun emitContextUsage(currentTokens: Int, contextWindow: Int, didCompress: Boolean) {

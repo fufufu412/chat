@@ -10,6 +10,9 @@ import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.react.ConversationFocus
+import com.example.chat.core.agent.react.EphemeralContext
+import com.example.chat.core.agent.react.MultimodalContext
+import com.example.chat.core.agent.react.StableContext
 import com.example.chat.core.agent.react.ReactRunner
 import com.example.chat.core.memory.ContextMetadata
 import com.example.chat.core.memory.ConversationContext
@@ -384,26 +387,32 @@ class AgentChatCoordinator @Inject constructor(
         }
 
         return ContextSnapshot(
-            role = role,
-            personalityConfig = personalityConfig,
-            dynamicProfile = dynamicProfile,
-            botEmotionState = preprocessResult.botEmotionState,
-            botEmotionHistory = preprocessResult.botEmotionHistory,
-            behaviorParams = preprocessResult.behaviorParams,
-            memoryFragments = conversationContext.memoryFragments,
-            agentMemoryContent = agentMemoryContent,
-            locationInfo = locationCache.getCachedLocation(),
-            userEmotionState = preprocessResult.userEmotionState,
-            userEmotionHistory = preprocessResult.emotionHistory,
-            crisisDetected = preprocessResult.crisisDetected,
-            kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
-            conversationFocus = focus,
-            // ✅ Phase 2.2: memoryFragments 作为任务相关记忆透传给 EphemeralLayerInjector
-            //   （替代原 SystemPromptAssembler Layer 6 的静态 Top5）
-            taskRelevantMemories = conversationContext.memoryFragments,
-            imageFilePaths = imageFilePaths,
-            attachedFiles = attachedFiles,
-            quotedImageBase64 = quotedImageBase64
+            stable = StableContext(
+                role = role,
+                personalityConfig = personalityConfig,
+                dynamicProfile = dynamicProfile,
+                botEmotionState = preprocessResult.botEmotionState,
+                botEmotionHistory = preprocessResult.botEmotionHistory,
+                behaviorParams = preprocessResult.behaviorParams,
+                memoryFragments = conversationContext.memoryFragments,
+                agentMemoryContent = agentMemoryContent,
+                locationInfo = locationCache.getCachedLocation()
+            ),
+            ephemeral = EphemeralContext(
+                userEmotionState = preprocessResult.userEmotionState,
+                userEmotionHistory = preprocessResult.emotionHistory,
+                crisisDetected = preprocessResult.crisisDetected,
+                kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
+                conversationFocus = focus,
+                // ✅ Phase 2.2: memoryFragments 作为任务相关记忆透传给 EphemeralLayerInjector
+                //   （替代原 SystemPromptAssembler Layer 6 的静态 Top5）
+                taskRelevantMemories = conversationContext.memoryFragments
+            ),
+            multimodal = MultimodalContext(
+                imageFilePaths = imageFilePaths,
+                attachedFiles = attachedFiles,
+                quotedImageBase64 = quotedImageBase64
+            )
         )
     }
 

@@ -25,11 +25,6 @@ class ModelConfigHelper(
     private var currentBaseUrl: String = ""
     private var currentModelId: String = ""
 
-    // 情感识别模型配置
-    private var emotionProvider: String = "openai"
-    private var emotionBaseUrl: String = ""
-    private var emotionModelId: String = ""
-
     // 行程解析模型配置
     private var itineraryProvider: String = "doubao"
     private var itineraryBaseUrl: String = ""
@@ -50,7 +45,6 @@ class ModelConfigHelper(
      */
     fun loadSettings() {
         loadMainModelSettings()
-        loadEmotionSettings()
         loadItinerarySettings()
         loadImageGenerationSettings()
         loadVisionSettings()
@@ -115,31 +109,6 @@ class ModelConfigHelper(
 
             binding.textCurrentModel.text = "$newModelId @ $newBaseUrl"
             showToast("模型配置已保存")
-        }
-    }
-
-    /**
-     * 显示情感识别模型配置弹窗
-     */
-    fun showEmotionLLMConfigDialog() {
-        val providers = LLMProviderFactory.supportedProviders()
-
-        ModernDialogHelper.showProviderDialog(
-            context = activity,
-            title = "选择情感识别提供商",
-            providers = providers
-        ) { selected ->
-            emotionProvider = selected.id
-            val savedConfig = secureStorage.getEmotionModelConfig()
-            if (savedConfig != null && savedConfig.provider == selected.id) {
-                emotionBaseUrl = savedConfig.baseUrl
-                emotionModelId = savedConfig.modelId
-            } else {
-                emotionBaseUrl = selected.defaultBaseUrl
-                emotionModelId = getDefaultModelId(selected.id)
-            }
-
-            showEmotionModelConfigDialog()
         }
     }
 
@@ -269,22 +238,6 @@ class ModelConfigHelper(
     }
 
     @SuppressLint("SetTextI18n")
-    private fun loadEmotionSettings() {
-        val config = secureStorage.getEmotionModelConfig()
-        if (config != null) {
-            emotionProvider = config.provider
-            emotionBaseUrl = config.baseUrl
-            emotionModelId = config.modelId
-            binding.textEmotionProvider.text = "${config.modelId} @ ${config.provider}"
-        } else {
-            emotionProvider = "openai"
-            emotionBaseUrl = getDefaultBaseUrl(emotionProvider)
-            emotionModelId = getDefaultModelId(emotionProvider)
-            binding.textEmotionProvider.text = emotionModelId
-        }
-    }
-
-    @SuppressLint("SetTextI18n")
     private fun loadItinerarySettings() {
         val config = secureStorage.getItineraryModelConfig()
         if (config != null) {
@@ -334,28 +287,6 @@ class ModelConfigHelper(
             imageGenBaseUrl = "https://ark.cn-beijing.volces.com/api/v3"
             imageGenModelId = "doubao-seedream-4-5-251128"
             binding.textImageGenProvider.text = "$imageGenModelId @ 豆包"
-        }
-    }
-
-    @SuppressLint("SetTextI18n")
-    private fun showEmotionModelConfigDialog() {
-        val existingApiKey = secureStorage.getModelApiKey(emotionProvider)
-            ?: secureStorage.getApiKey()
-
-        ModernDialogHelper.showModelConfigDialog(
-            context = activity,
-            title = "情感识别模型配置",
-            baseUrl = emotionBaseUrl,
-            modelId = emotionModelId,
-            apiKey = existingApiKey ?: ""
-        ) { newBaseUrl, newModelId, newApiKey ->
-            secureStorage.storeEmotionModelConfig(emotionProvider, newApiKey, newBaseUrl, newModelId)
-
-            emotionBaseUrl = newBaseUrl
-            emotionModelId = newModelId
-
-            binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
-            showToast("情感识别模型配置已保存")
         }
     }
 

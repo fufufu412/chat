@@ -71,6 +71,11 @@ class ReactRunner @Inject constructor(
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
     private val preferencesStorage: PreferencesStorage,
     /**
+     * ✅ Phase 3.1: 工具保留策略分类器,用于在创建 ToolCallRecord 时标注可逆性/TTL/优先级。
+     * 压缩阶段根据这些标签决定是否豁免截断（错误/只读/不可逆永不截断）。
+     */
+    private val toolRetentionClassifier: com.example.chat.core.agent.context.ToolRetentionClassifier,
+    /**
      * JSONL 事件存储,用于跨重启保留 tool_call 历史与压缩摘要。
      * P0 修复:重启后自动恢复 lastContextSummary,避免重复 LLM 摘要调用。
      */
@@ -122,7 +127,7 @@ class ReactRunner @Inject constructor(
         snapshot: ContextSnapshot,
         skills: List<SkillDefinition>
     ): String {
-        val fingerprint = systemPromptAssembler.staticFingerprint(snapshot, skills)
+        val fingerprint = systemPromptAssembler.staticFingerprint(snapshot.stable, skills)
         val now = System.currentTimeMillis()
         val staticPrefix: String
         synchronized(systemPromptCache) {
@@ -134,12 +139,12 @@ class ReactRunner @Inject constructor(
                 Log.d(FLOW_TAG, "system_prompt.static_cache_hit session=$sessionId")
                 staticPrefix = cached.second
             } else {
-                staticPrefix = systemPromptAssembler.assembleStaticPrefix(snapshot, skills)
+                staticPrefix = systemPromptAssembler.assembleStaticPrefix(snapshot.stable, skills)
                 systemPromptCache[sessionId] = Triple(fingerprint, staticPrefix, now)
                 Log.d(FLOW_TAG, "system_prompt.static_cache_miss session=$sessionId rebuilt=${staticPrefix.length}chars")
             }
         }
-        val dynamicSuffix = systemPromptAssembler.assembleDynamicSuffix(snapshot)
+        val dynamicSuffix = systemPromptAssembler.assembleDynamicSuffix(snapshot.stable)
         return if (dynamicSuffix.isNotBlank()) {
             staticPrefix + "\n\n" + dynamicSuffix
         } else {
@@ -210,13 +215,13 @@ class ReactRunner @Inject constructor(
         val systemPrompt = getOrAssembleSystemPrompt(input.sessionId, snapshot, skills)
 
         // 5. 构建 user message：ephemeral 层注入
-        val userContent = ephemeralLayerInjector.inject(input.userMessage, snapshot)
+        val userContent = ephemeralLayerInjector.inject(input.userMessage, snapshot.ephemeral, snapshot.multimodal)
 
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
 
         // ✅ Phase 2.3: 系统约束（危机/保护模式）独立为 system 消息注入，
         //    不再混入 user message，防止 LLM 将约束与用户输入混淆。
-        val systemConstraints = ephemeralLayerInjector.extractSystemConstraints(snapshot)
+        val systemConstraints = ephemeralLayerInjector.extractSystemConstraints(snapshot.ephemeral, snapshot.stable)
         if (!systemConstraints.isNullOrBlank()) {
             state.messages.add(APIMessage(role = "system", content = systemConstraints))
         }
@@ -247,6 +252,9 @@ class ReactRunner @Inject constructor(
 
             // 上下文窗口保护：超预算时触发压缩
             contextManager.maybeCompress(state, config)
+
+            // ✅ TTL 过期驱逐：过期的可重获工具结果从上下文中移除（独立于压缩，每轮都检查）
+            contextManager.evictExpiredToolRecords(state)
 
             val llmResult = llmCaller.callWithMessages(
                 messages = state.messages,
@@ -487,20 +495,32 @@ class ReactRunner @Inject constructor(
             isError = rawResult.isError
         )
 
-        val record = ToolCallRecord(
-            sequence = state.toolCallHistory.size + 1,
-            toolCallId = toolCall.id,
-            toolName = dispatchResult.toolName,
-            toolArgs = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
-            skillId = null,
-            thought = llmContent,
-            observation = sanitizedObservation,
-            success = !rawResult.isError,
-            durationMs = durationMs,
-            startedAt = startedAt,
-            partialOutputs = rawResult.structured,
-            artifact = enrichedResult.outputArtifact
-        )
+        val record = run {
+            // ✅ Phase 3.1: 单次分类,避免重复调用 classifier
+            val cls = toolRetentionClassifier.classify(
+                toolName = dispatchResult.toolName,
+                success = !rawResult.isError,
+                isError = rawResult.isError
+            )
+            ToolCallRecord(
+                sequence = state.toolCallHistory.size + 1,
+                toolCallId = toolCall.id,
+                toolName = dispatchResult.toolName,
+                toolArgs = loopGuardrail.parseArgsForRecord(toolCall.function.arguments),
+                skillId = null,
+                thought = llmContent,
+                observation = sanitizedObservation,
+                success = !rawResult.isError,
+                durationMs = durationMs,
+                startedAt = startedAt,
+                partialOutputs = rawResult.structured,
+                artifact = enrichedResult.outputArtifact,
+                reversibility = cls.reversibility,
+                recomputable = cls.recomputable,
+                priority = cls.priority,
+                expiresAtMs = if (cls.neverExpires) 0L else startedAt + cls.ttlMs
+            )
+        }
         state.toolCallHistory.add(record)
         state.stateSignatures.add(FailureDetector.extractSignature(sanitizedObservation))
         if (!rawResult.isError) state.consecutiveFailureCount = 0
@@ -515,12 +535,15 @@ class ReactRunner @Inject constructor(
                 event = com.example.chat.infra.cache.JsonlEventStorage.Event(
                     type = com.example.chat.infra.cache.JsonlEventStorage.EVENT_TOOL_RESULT,
                     ts = System.currentTimeMillis(),
+                    // ✅ 修复：完整存 observation（详情页需要），
+                    //    observationSummary 仅作列表摘要
                     data = mapOf(
                         "toolCallId" to toolCall.id,
                         "toolName" to dispatchResult.toolName,
                         "sequence" to record.sequence,
                         "isError" to rawResult.isError,
-                        "observationSummary" to sanitizedObservation.take(200)
+                        "observationSummary" to sanitizedObservation.take(200),
+                        "observation" to sanitizedObservation
                     )
                 )
             )

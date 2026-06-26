@@ -95,18 +95,17 @@ class DelegateTaskExecutor @Inject constructor(
     }
 
     /**
-     * 子任务继承父快照的稳定层，清除属于父轮次的 ephemeral 层，避免子任务被无关上下文干扰。
+     * 子任务继承父快照的稳定层，清除属于父轮次的 ephemeral / multimodal 层，
+     * 避免子任务被无关上下文干扰。
+     *
+     * ✅ Phase 4: 子 context 替换取代手动逐字段 null。
+     * 新增域只需确保该域在合适的子 context 中（EphemeralContext / MultimodalContext），
+     * 无需同步更新此方法。
      */
     fun buildFilteredSnapshot(parentSnapshot: ContextSnapshot): ContextSnapshot {
         return parentSnapshot.copy(
-            userEmotionState = null,
-            userEmotionHistory = null,
-            crisisDetected = false,
-            kgEnhancedContext = null,
-            conversationFocus = null,
-            imageFilePaths = emptyList(),
-            attachedFiles = emptyList(),
-            quotedImageBase64 = null
+            ephemeral = EphemeralContext(),
+            multimodal = MultimodalContext()
         )
     }
 

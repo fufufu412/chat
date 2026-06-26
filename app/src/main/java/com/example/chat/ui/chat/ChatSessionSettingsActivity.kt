@@ -69,6 +69,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     @Inject lateinit var secureStorage: SecureStorage
     @Inject lateinit var preferencesStorage: PreferencesStorage
     @Inject lateinit var agentMemoryRepository: AgentMemoryRepository
+    @Inject lateinit var jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage
 
     private var sessionId: String = ""
     private var roleId: String = ""
@@ -98,6 +99,7 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshMemoryDesc()
+        refreshToolStats()
     }
 
     private fun setupToolbar() {
@@ -124,6 +126,8 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         binding.rowAuthorizedTools.setOnClickListener { openAuthorizedTools() }
         binding.rowChatFiles.setOnClickListener { openChatFiles() }
         binding.rowMemory.setOnClickListener { openMemoryViewer() }
+        binding.rowToolHistory.setOnClickListener { openToolHistory() }
+        binding.rowToolArtifacts.setOnClickListener { openToolArtifacts() }
         binding.rowClearChat.setOnClickListener { confirmClearChat() }
         binding.rowClearTtsAudio.setOnClickListener { confirmClearTtsAudio() }
         binding.rowClearShortTermMemory.setOnClickListener { confirmClearShortTermMemory() }
@@ -165,6 +169,28 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 刷新「工具执行历史」副标题，展示当前会话的调用/结果/失败计数
+     */
+    private fun refreshToolStats() {
+        if (sessionId.isBlank()) return
+        lifecycleScope.launch {
+            val stats = jsonlEventStorage.getToolCallStats(sessionId)
+            binding.textToolHistoryDesc.text = if (stats.totalEvents == 0) {
+                "本会话暂无工具调用"
+            } else {
+                buildString {
+                    append("调用 ${stats.toolCallCount} 次")
+                    append(" · 结果 ${stats.toolResultCount} 次")
+                    if (stats.errorCount > 0) {
+                        append(" · 失败 ${stats.errorCount} 次")
+                    }
+                    append(" · 点击查看")
+                }
+            }
+        }
+    }
+
     // ==================== 聊天文件 ====================
 
     /**
@@ -202,6 +228,25 @@ class ChatSessionSettingsActivity : AppCompatActivity() {
             putExtra(com.example.chat.ui.chat.files.ChatFilesActivity.EXTRA_ROLE_ID, roleId)
             putExtra(com.example.chat.ui.chat.files.ChatFilesActivity.EXTRA_ROLE_NAME, roleName)
         }
+        startActivity(intent)
+    }
+
+    /**
+     * 跳转工具执行历史查看器（仅当前 session）
+     */
+    private fun openToolHistory() {
+        val intent = Intent(this, ToolHistoryActivity::class.java).apply {
+            putExtra(ToolHistoryActivity.EXTRA_SESSION_ID, sessionId)
+            putExtra(ToolHistoryActivity.EXTRA_ROLE_NAME, roleName)
+        }
+        startActivity(intent)
+    }
+
+    /**
+     * 跳转工具执行产物管理器（全局 scripts-output 目录）
+     */
+    private fun openToolArtifacts() {
+        val intent = Intent(this, ToolArtifactManagerActivity::class.java)
         startActivity(intent)
     }
 
