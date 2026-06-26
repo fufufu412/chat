@@ -32,8 +32,7 @@ class SettingsHelper(
         updateTermuxTimeoutDisplay()
         updateSshDisplay()
         updateSshKeyDisplay()
-        updateAskUserTimeoutDisplay()
-        // 文件读取 / Observation 截断配置已迁移到 Agent 行为 section
+        // 文件读取 / Observation 截断 / askUser 超时配置已迁移到 Agent 行为 section
         loadMemoryApiUrlSettings()
         loadArkApiKeySettings()
         loadUserAvatar()
@@ -289,40 +288,6 @@ class SettingsHelper(
                 showToast("密钥已删除")
             } else null)
             .show()
-    }
-
-    /**
-     * 显示 AskUser 弹窗超时配置
-     */
-    fun showAskUserTimeoutDialog() {
-        val currentTimeout = preferencesStorage.askUserTimeoutSeconds
-        com.example.chat.ui.components.ModernDialogHelper.showSingleInputDialog(
-            context = activity,
-            title = "用户回复超时时间",
-            hint = "超时时间（秒）",
-            value = currentTimeout.toString(),
-            showHint = true,
-            hintText = "范围 10~600秒。等待用户回复超过此时间将自动跳过。",
-            isPassword = false
-        ) { valueStr ->
-            val timeoutSec = valueStr.toIntOrNull()
-            if (timeoutSec == null) {
-                showToast("请输入数字")
-                return@showSingleInputDialog
-            }
-            if (timeoutSec !in 10..600) {
-                showToast("超时时间需在 10~600秒 范围内")
-                return@showSingleInputDialog
-            }
-            preferencesStorage.askUserTimeoutSeconds = timeoutSec
-            updateAskUserTimeoutDisplay()
-            showToast("超时时间已保存：${timeoutSec}秒")
-        }
-    }
-
-    fun updateAskUserTimeoutDisplay() {
-        val timeoutSeconds = preferencesStorage.askUserTimeoutSeconds
-        binding.textAskUserTimeout.text = "${timeoutSeconds}秒"
     }
 
     private fun loadMemoryApiUrlSettings() {

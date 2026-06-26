@@ -22,7 +22,6 @@ import com.example.chat.ui.settings.helpers.VoiceConfigHelper
 import com.example.chat.ui.settings.device.DeviceInfoActivity
 import com.example.chat.ui.settings.device.UITreeBlacklistActivity
 import com.example.chat.ui.settings.skill.SkillsActivity
-import com.example.chat.ui.settings.env.EnvConfigActivity
 import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.event.ContextUsageBus
@@ -72,6 +71,12 @@ class SettingsActivity : AppCompatActivity() {
 
     /** 上下文使用率订阅任务（onStart 启动，onStop 取消） */
     private var usageJob: Job? = null
+
+    // 可折叠区域状态
+    private var modelMemoryExpanded = false
+    private var voiceExpanded = false
+    private var visionExpanded = false
+    private var toolsExpanded = false
 
     // Image picker for avatar
     private val avatarPickerLauncher = registerForActivityResult(
@@ -140,7 +145,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // Load switch states and update status text
         binding.apply {
-            textEmotionLLMStatus.text = if (preferencesStorage.emotionRecognitionEnabled) "已开启" else "已关闭"
             textAutoSendEmojiStatus.text = if (preferencesStorage.autoSendEmojiEnabled) "已开启" else "已关闭"
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
@@ -162,6 +166,12 @@ class SettingsActivity : AppCompatActivity() {
         sshStatusHelper.setupToggles()
         sshStatusHelper.setupListeners()
         binding.apply {
+            // ==================== 可折叠区域 ====================
+            btnModelMemoryToggle.setOnClickListener { toggleSection(!modelMemoryExpanded, layoutModelMemory, textModelMemoryArrow).also { modelMemoryExpanded = !modelMemoryExpanded } }
+            btnVoiceToggle.setOnClickListener { toggleSection(!voiceExpanded, layoutVoice, textVoiceArrow).also { voiceExpanded = !voiceExpanded } }
+            btnVisionToggle.setOnClickListener { toggleSection(!visionExpanded, layoutVision, textVisionArrow).also { visionExpanded = !visionExpanded } }
+            btnToolsToggle.setOnClickListener { toggleSection(!toolsExpanded, layoutTools, textToolsArrow).also { toolsExpanded = !toolsExpanded } }
+
             // ==================== 模型配置 ====================
             btnConfigParams.setOnClickListener {
                 settingsHelper.showModelParamsDialog()
@@ -169,10 +179,6 @@ class SettingsActivity : AppCompatActivity() {
 
             btnSelectProvider.setOnClickListener {
                 modelConfigHelper.showProviderSelectionDialog()
-            }
-
-            btnConfigEmotionLLM.setOnClickListener {
-                modelConfigHelper.showEmotionLLMConfigDialog()
             }
 
             btnConfigItineraryLLM.setOnClickListener {
@@ -206,17 +212,6 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             // ==================== 开关设置（改为底部弹窗） ====================
-            btnEmotionLLM.setOnClickListener {
-                showToggleDialog(
-                    title = "情感识别",
-                    currentEnabled = preferencesStorage.emotionRecognitionEnabled,
-                    onToggle = { enabled ->
-                        preferencesStorage.emotionRecognitionEnabled = enabled
-                        textEmotionLLMStatus.text = if (enabled) "已开启" else "已关闭"
-                    }
-                )
-            }
-
             btnAutoSendEmoji.setOnClickListener {
                 showToggleDialog(
                     title = "自动发送表情包",
@@ -319,10 +314,6 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showSshKeyDialog()
             }
 
-            btnAskUserTimeout.setOnClickListener {
-                settingsHelper.showAskUserTimeoutDialog()
-            }
-
             // ── Agent 行为 section（已迁到 AgentBehaviorHelper + section_agent_behavior.xml）──
             // 见 sectionAgentBehavior / sectionAgentAdvanced include bindings
 
@@ -361,15 +352,19 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, SkillsActivity::class.java))
             }
 
-            btnEnvConfig.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, EnvConfigActivity::class.java))
-            }
-
             // ==================== 用户头像 ====================
             imageUserAvatar.setOnClickListener {
                 avatarPickerLauncher.launch("image/*")
             }
         }
+    }
+
+    /**
+     * 切换可折叠区域的展开/折叠状态
+     */
+    private fun toggleSection(expand: Boolean, layout: android.view.View, arrow: android.widget.TextView) {
+        layout.visibility = if (expand) android.view.View.VISIBLE else android.view.View.GONE
+        arrow.text = if (expand) "▼" else "▶"
     }
 
     @SuppressLint("SetTextI18n")
