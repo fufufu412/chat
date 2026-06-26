@@ -132,8 +132,10 @@
                 android:layout_marginTop="10dp"
                 android:background="@drawable/skeleton_rounded_rect_sage" />
 
+            <!-- 宽度 150dp：父布局 paddingHorizontal=16dp，可视宽 168dp，
+                 180dp 会被右侧裁剪导致圆角显示不全 -->
             <View
-                android:layout_width="180dp"
+                android:layout_width="150dp"
                 android:layout_height="12dp"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/skeleton_rounded_rect_dusk" />
