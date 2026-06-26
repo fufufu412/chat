@@ -17,7 +17,6 @@ import android.widget.ImageView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import android.view.animation.AnimationUtils
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageTypingBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -45,8 +44,8 @@ class TypingMessageViewHolder(
         binding.terminalCard.visibility = View.VISIBLE
         // Apple 图标点击 = 切换悬浮状态
         binding.terminalAppleIcon.setOnClickListener { toggleFloating() }
-        // 初始状态：显示骨架加载动画，标题为 "Connecting…"
-        startTerminalSkeleton()
+        // 初始状态：显示跳动胶囊加载动画，标题为 "Connecting…"
+        startPillJumping()
         // View 重新 attach 到窗口时自动恢复视频（含 Activity 前后台切换），
         // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
         itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -185,7 +184,7 @@ class TypingMessageViewHolder(
             // 场景 2：新 ViewHolder（lastRenderedSize=-1）+ streamLog 有内容 + 未开始流式
             // → Activity 重建接续正在进行的 typing → 保持 Thinking 状态，跳过 Connecting 分支
             lastRenderedSize < 0 && snapshotSize > 0 && !hasReceivedContent -> {
-                stopTerminalSkeleton()  // 设置 hasReceivedContent=true + 标题 "Thinking…"
+                stopPillJumping()  // 设置 hasReceivedContent=true + 标题 "Thinking…"
                 forceRender(preserveScroll = true)
                 // 同步悬浮窗标题（避免悬浮态与 terminalCard 标题不一致）
                 if (TerminalFloatingManager.getInstance().isFloating(TYPING_MESSAGE_ID)) {
@@ -220,12 +219,12 @@ class TypingMessageViewHolder(
         // 已渲染过的 ViewHolder 上 streamLog 的新增内容由 scheduleRender() 正常推进，无需此处介入。
         // 整体重渲染（rebind）路径走 preserveScroll=true，保留 scrollY 即便 forceRender 真的被调用。
         if (lastRenderedSize < 0) {
-            // 尚无流式内容：显示骨架动画
-            startTerminalSkeleton()
+            // 尚无流式内容：显示跳动胶囊动画
+            startPillJumping()
             forceRender(preserveScroll = true)
         } else if (!hasReceivedContent) {
             // 有缓存行数但尚未切换过（边界场景）
-            startTerminalSkeleton()
+            startPillJumping()
         }
         // 兼容旧 API：滑出再滑回时恢复任务列表（已经被 appendToolEvent 翻译进 streamLog 了，
         // 但 cachedTasks 仍保留供外部查询语义）
@@ -366,7 +365,7 @@ class TypingMessageViewHolder(
         lastRenderedSize = -1
         lastRenderedSignature = 0L
         hasReceivedContent = false
-        stopTerminalSkeletonAnimation()
+        stopPillJumpingOnly()
         // 若处于悬浮状态：先还原再隐藏
         if (isFloating) {
             TerminalFloatingManager.getInstance().restoreFromFloat(TYPING_MESSAGE_ID)
@@ -384,36 +383,32 @@ class TypingMessageViewHolder(
         }, FRAME_THROTTLE_MS)
     }
 
-    // ═════════════════════════ 骨架加载动画 ═════════════════════════
+    // ═════════════════════════ 加载动画：跳动胶囊 ═════════════════════════
 
     /**
-     * 启动终端骨架闪烁动画
+     * 启动终端跳动胶囊动画
+     *
+     * PillJumpingView 内置 ValueAnimator 自动循环，此处只需：
+     * 1) 切换可见性：胶囊显示 / 日志隐藏
+     * 2) 启动动画（兜底，确保 View.GONE → VISIBLE 时动画一定运行）
      */
-    private fun startTerminalSkeleton() {
-        binding.terminalSkeleton.visibility = View.VISIBLE
+    private fun startPillJumping() {
         binding.terminalLog.visibility = View.GONE
+        binding.pillJumpingView.visibility = View.VISIBLE
+        binding.pillJumpingView.startAnimating()
         binding.terminalTitle.text = "Connecting…"
         // 同步悬浮窗标题（即使当前没悬浮，下次浮起时也会用到正确的初始标题）
         if (isFloating) {
             TerminalFloatingManager.getInstance().updateFloatingTitle(TYPING_MESSAGE_ID, "Connecting…")
         }
-        val shimmerAnim = AnimationUtils.loadAnimation(binding.root.context, R.anim.skeleton_shimmer)
-        for (i in 0 until binding.terminalSkeleton.childCount) {
-            binding.terminalSkeleton.getChildAt(i)?.let { child ->
-                child.clearAnimation()
-                child.startAnimation(shimmerAnim)
-            }
-        }
     }
 
     /**
-     * 停止终端骨架闪烁动画，切换为流式日志显示
+     * 停止终端跳动胶囊动画，切换为流式日志显示
      */
-    private fun stopTerminalSkeleton() {
-        for (i in 0 until binding.terminalSkeleton.childCount) {
-            binding.terminalSkeleton.getChildAt(i)?.clearAnimation()
-        }
-        binding.terminalSkeleton.visibility = View.GONE
+    private fun stopPillJumping() {
+        binding.pillJumpingView.stopAnimating()
+        binding.pillJumpingView.visibility = View.GONE
         binding.terminalLog.visibility = View.VISIBLE
         binding.terminalTitle.text = "Thinking…"
         // 同步悬浮窗标题
@@ -424,21 +419,19 @@ class TypingMessageViewHolder(
     }
 
     /**
-     * 首次收到流式内容时：隐藏骨架、切换标题、显示 terminalLog
+     * 首次收到流式内容时：隐藏跳动胶囊、切换标题、显示 terminalLog
      */
     private fun onFirstContentArrived() {
         if (hasReceivedContent) return
-        stopTerminalSkeleton()
+        stopPillJumping()
     }
 
     /**
-     * 仅停止骨架动画（不清除 hasReceivedContent 标志），用于 clearTerminal / unbind
+     * 仅停止跳动胶囊动画（不清除 hasReceivedContent 标志），用于 clearTerminal / unbind
      */
-    private fun stopTerminalSkeletonAnimation() {
-        for (i in 0 until binding.terminalSkeleton.childCount) {
-            binding.terminalSkeleton.getChildAt(i)?.clearAnimation()
-        }
-        binding.terminalSkeleton.visibility = View.GONE
+    private fun stopPillJumpingOnly() {
+        binding.pillJumpingView.stopAnimating()
+        binding.pillJumpingView.visibility = View.GONE
     }
 
     // ═════════════════════════ 终端悬浮 API ═════════════════════════
@@ -538,7 +531,7 @@ class TypingMessageViewHolder(
         }
         // 有内容时确保 terminalLog 可见、骨架隐藏
         if (!hasReceivedContent) {
-            stopTerminalSkeleton()
+            stopPillJumping()
         }
         binding.terminalLog.render(snap, preserveScroll)
         // 悬浮时同步渲染到悬浮窗（共享同一份 streamLog 数据）
@@ -696,7 +689,7 @@ class TypingMessageViewHolder(
         binding.thinkingVideo.visibility = View.VISIBLE
         removeFadeSnapshot()
         // 终端 view 复位（数据保留，复用时 bind 会重渲染）
-        stopTerminalSkeletonAnimation()
+        stopPillJumpingOnly()
         // 若处于悬浮状态：terminalCard 已被 Manager 移到根布局，不能清空
         if (!isFloating) {
             binding.terminalCard.visibility = View.GONE
