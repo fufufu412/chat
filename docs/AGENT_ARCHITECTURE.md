@@ -3,6 +3,17 @@
 > 本文档描述 `com.example.chat.core.agent` 包的完整架构、模块职责、数据流与关键设计决策。
 >
 > 最后更新：2026-06-26 | 文件数：87 | 代码量：~45K 行
+>
+> ## 近期变更（2026-06-26）
+>
+> 1. **工具历史 TTL 重新设计（v3→v5）**：
+>    - `ToolRetentionClassifier` 取消短/中/长分级，统一为 `TTL_DEFAULT_MS = 30min`（对齐 Claude Code 工具结果缓存）
+>    - **所有工具都参与过期**（含 IRREVERSIBLE 与错误记录），过期后**整条删除** `assistant(tool_calls)` + `tool` 消息，**不留占位文本**
+>    - 跨重启：从 `JsonlEventStorage.EVENT_TOOL_RESULT` 事件重建 `state.toolCallHistory`，让 TTL 驱逐跨重启生效
+> 2. **finish 工具去重**：`assistant(tool_calls=[finish])` 不再持久化到 JSONL、`tool(content="ok")` 不再写入 messages；`cleanupFinishArtifacts` 在循环终止 + 启动兜底清理
+> 3. **移除 conversationFocus**：`EphemeralContext.conversationFocus` 与 `ConversationFocus` 数据类已彻底删除（"上一轮你说了"类术语污染 user message 语义、干扰记忆检索）
+> 4. **ToolHistoryActivity UI 升级**：单条删除 + 批量删除（多选 Toolbar 复用模式）+ 5 秒 SnackBar 撤销
+> 5. **弹窗统一**：清空确认改用 `ModernDialogHelper.showConfirmDialog` 底部弹窗
 
 ---
 
@@ -158,6 +169,7 @@ FIFO Skill 激活：`activateSkill()` 维护活跃 Skill ID 栈。
 负责上下文窗口保护和消息重建：
 
 - **`maybeCompress()`**：检查当前消息 Token 是否超预算 → 触发 4 阶段压缩
+- **`evictExpiredToolRecords()`**（v3→v5）：主循环每轮调用，从 `state.toolCallHistory` 中找出过期 record，整条删除 `state.messages` 中对应的 `assistant(tool_calls)` 消息与 `tool` 消息（不留占位文本）。所有工具（含 IRREVERSIBLE / 错误）都参与过期，无 `recomputable` 豁免
 - **`buildHistoryMessages()`**：从滑动窗口构建最近对话历史。Token 预算优先（15% 上下文窗口），严格 user/assistant 交替，排除 tool 消息、撤回消息、空消息
 - **`sanitizeToolPairs()`**：清理 dangling tool_call/tool_result。缺失 tool 响应 → 注入占位文案（明确告知 LLM 原 observation 被移除）；孤立 tool 消息 → 丢弃
 
@@ -167,12 +179,14 @@ FIFO Skill 激活：`activateSkill()` 维护活跃 Skill ID 栈。
 
 | 工具 | 功能 | 处理方式 |
 |------|------|----------|
-| `finish` | 结束循环，返回最终回答 | 设置 `finishedAnswer`，循环终止 |
+| `finish` | 结束循环，返回最终回答 | 设置 `finishedAnswer`，循环终止（**不**追加 `tool(content="ok")` 消息，避免与短期记忆 finalAnswer 重复） |
 | `ask_user` | 请求用户澄清 | 委托 HumanAssistManager 处理 |
 | `delegate_tasks` | 并行子任务 | 委托 DelegateTaskExecutor 拓扑调度 |
 | `load_skill` | 加载技能指令 | 构建 injection message，**延迟注入** |
 
-**P0 关键设计**：Skill body 注入必须延迟到**所有当前轮 tool result 之后**（不插入到 assistant(tool_calls) 和 tool(toolCallId) 之间），由 `pendingSkillInjections` 列表收集后在工具循环外统一追加。
+**P0 关键设计**：
+- Skill body 注入必须延迟到**所有当前轮 tool result 之后**（不插入到 assistant(tool_calls) 和 tool(toolCallId) 之间），由 `pendingSkillInjections` 列表收集后在工具循环外统一追加
+- **finish 去重**：finalAnswer 已经由 `BotResponseProcessor` 写入短期记忆；`ReactRunner` 在循环终止时统一调用 `cleanupFinishArtifacts(state)` 移除 finish 对应的 `assistant(tool_calls)` 消息、tool 消息与 `toolCallHistory` record
 
 #### LoopGuardrail（~6KB）— 循环护栏
 
@@ -209,9 +223,11 @@ FIFO Skill 激活：`activateSkill()` 维护活跃 Skill ID 栈。
 完整上下文快照，驱动 Hermes 10 层 prompt assembly：
 
 - **稳定层**：role, personalityConfig, dynamicProfile, botEmotion, memory, location
-- **瞬时层**：userEmotion, crisis, KG, conversationFocus, taskRelevantMemories
+- **瞬时层**：userEmotion, crisis, KG, taskRelevantMemories
 - SHA-256 fingerprint（ThreadLocal 缓存 MessageDigest 实例）
 - 多模态附件（imageFilePaths, attachedFilePaths, quotedImageBase64）
+
+> ✅ 历史对话由 `ReactContextManager.buildHistoryMessages` 从 `slidingWindowMemory` 加载并以 user/assistant 消息注入到 `state.messages`，LLM 能自然理解上下文。早期版本的"对话焦点"（上一轮 bot 说了 xxx）已移除，避免污染 user message 语义与干扰记忆检索。
 
 ---
 
@@ -265,9 +281,10 @@ Hermes 10 层提示词组装的核心，实现**静态/动态分离**策略：
 2. 用户情感（intense 级别）
 3. 情感趋势异常
 4. KG 增强上下文（Knowledge Graph）
-5. 对话焦点（前一条 bot + user 回复）
-6. 多模态附件（图片路径、引用图片等）
-7. 原始用户消息
+5. 多模态附件（图片路径、引用图片等）
+6. 原始用户消息
+
+> ✅ 已移除"对话焦点"注入（"上一轮你说了 xxx"、"对方回你 xxx"）。这类二阶术语污染 user message 语义边界，可能被短期/长期记忆系统误读为用户输入。历史对话由 `ReactContextManager.buildHistoryMessages` 正确注入。
 
 同时提取系统级约束：`extractSystemConstraints()` → 危机模式 / 保护模式等，以独立 system 消息注入（Phase 2.3 设计，不混入 user message）。
 
@@ -524,23 +541,30 @@ Skill 系统使 Agent 具备**动态扩展能力**：新能力可以运行时生
 | 保留策略 | reversibility, recomputable, priority, expiresAtMs |
 
 **过期语义**：
-- `expiresAtMs = 0L` → 永不过期（错误/只读/不可逆）
-- `expiresAtMs > 0` → 超过后可从上下文中清除
+- `expiresAtMs = 0L` → 永不过期（保留为未来扩展）
+- `expiresAtMs > 0` → 超过后可从上下文中清除（v5 整条删除 `assistant(tool_calls)` + `tool` 消息）
 
 **枚举类型**：
-- `ToolReversibility`：REVERSIBLE / IRREVERSIBLE
-- `ToolRetentionPriority`：CRITICAL / HIGH / NORMAL / LOW
+- `ToolReversibility`：REVERSIBLE / IRREVERSIBLE（保留字段用于其他模块）
+- `ToolRetentionPriority`：CRITICAL / HIGH / MEDIUM / LOW
 
 #### ToolRetentionClassifier（~6.3KB）— 工具保留分类器
 
-决定每个工具调用的保留策略：
+✅ **v5 重构：统一 TTL 策略**
+
+`TTL_DEFAULT_MS = 30 * 60 * 1000L`（30 分钟），对齐 Claude Code 工具结果缓存策略。**所有工具**（含 IRREVERSIBLE / 错误）都参与 TTL 过期。
 
 **分类规则**：
-- 只读工具（readFile 等）→ 豁免截断
-- 不可逆工具（writeFile 等）→ CRITICAL 优先级
-- Web 搜索 → 5 分钟 TTL
-- 错误 → 始终 CRITICAL
-- 其他 → NORMAL + 可逆 + 可重算
+- 不可逆工具（writeFile 等）→ `recomputable = true` + `ttlMs = TTL_DEFAULT_MS`，priority=CRITICAL（压缩阶段豁免，但 TTL 仍生效）
+- 其他（含只读 / 默认 / web / UI / 错误）→ `ttlMs = TTL_DEFAULT_MS`，priority=MEDIUM
+
+**驱逐行为**（`ReactContextManager.evictExpiredToolRecords`）：
+- 找出所有过期 record（`isExpired(nowMs)`，无 `recomputable` 限制）
+- 从 `toolCallHistory` 移除
+- 从 `state.messages` 中**整条删除**对应的 `tool` 消息 + 包含该 `toolCallId` 的 `assistant(tool_calls)` 消息
+- **不留占位文本**，过期视为从未发生过
+
+**v4 跨重启支持**：`JsonlEventStorage.loadToolCallResultsForReplay` 从 `EVENT_TOOL_RESULT` 事件重建 `state.toolCallHistory`（用 `event.ts` 作为 `startedAt`，调 `classify` 算 `expiresAtMs`），让 TTL 驱逐跨重启生效。
 
 #### ContextBudgetCalculator（~2.6KB）— 预算计算器
 
@@ -910,6 +934,7 @@ ReactRunner.run(input, config, messageId, skillScope, snapshot)
   └─ 6. 进入 ReAct 循环（最多 maxSteps 轮）
        │
        ├─ 上下文窗口检查 (maybeCompress)
+       ├─ TTL 主动驱逐 (evictExpiredToolRecords) ← v5 独立路径
        ├─ LLM 调用 (llmCaller.callWithMessages)
        ├─ LLM 返回文本 ──→ finish
        ├─ LLM 返回工具调用
@@ -921,7 +946,7 @@ ReactRunner.run(input, config, messageId, skillScope, snapshot)
        │    ├─ ToolDispatcher.dispatch()
        │    │    ├─ BlockedToolsContext 检查
        │    │    ├─ Builtin 工具 → BuiltinIntercepted
-       │    │    │    ├─ finish → 设置结束标志
+       │    │    │    ├─ finish → 设置结束标志(不追加 tool 消息)
        │    │    │    ├─ ask_user → HumanAssistManager
        │    │    │    ├─ delegate_tasks → DelegateTaskExecutor + SubAgent
        │    │    │    └─ load_skill → pendingSkillInjections
@@ -939,13 +964,15 @@ ReactRunner.run(input, config, messageId, skillScope, snapshot)
        │    ├─ ObservationSanitizer.sanitize() → 净化
        │    ├─ ToolInterceptorChain → UI Artifact
        │    ├─ ToolCallRecord 创建 + RetentionClassifier
-       │    └─ 消息持久化到 JSONL
+       │    └─ 消息持久化到 JSONL (finish 的 assistant 消息跳过)
        │
        ├─ Skill body 延迟注入 (pendingSkillInjections)
        ├─ 终止检测 (TerminationDetector)
        │    ├─ ConfidenceReached → finish
        │    ├─ Stalled → injectStalledReflection (≤ maxReplanCount)
        │    └─ MaxStepsReached → fallback
+       │
+       ├─ finishedAnswer != null → cleanupFinishArtifacts(整条删除 finish 残留) → 返回
        │
        └─ 继续循环...
 ```
@@ -1000,7 +1027,8 @@ ToolParallelExecutor.execute()
 ### 4.3 上下文压缩数据流
 
 ```
-ReactContextManager.maybeCompress(state, config)
+ReactContextManager.maybeCompress(state, config)        ── 触发条件:Token 超阈值
+  │   与 evictExpiredToolRecords(state)               ── 每轮调用,基于 TTL(独立路径)
   │
   ├─ 配置检查 (effectiveCompressionEnabled)
   ├─ 消息数量检查 (> 2)
@@ -1012,9 +1040,9 @@ ReactContextManager.maybeCompress(state, config)
      ContextCompressor.compressByBudget()
        │
        ├─ Phase 1: 清理过期记录
-       │    ├─ 保留: 错误/只读/不可逆/CRITICAL
-       │    ├─ 修剪: 从最旧开始删除到低于预算
-       │    └─ 第一阶段截断 (headTruncationLevel + tailTruncationLevel)
+       │    ├─ 保留: 错误/只读/不可逆/CRITICAL(豁免规则)
+       │    ├─ 修剪: 长 observation(>200 chars)替换为占位
+       │    └─ 过期+可重获: 占位文本标注过期时间戳
        │
        ├─ Phase 2: 确定边界
        │    ├─ protectFirstN (头部保护)
@@ -1023,8 +1051,8 @@ ReactContextManager.maybeCompress(state, config)
        │
        ├─ Phase 3: LLM 摘要
        │    ├─ 已有摘要 → 差异摘要
-       │    ├─ 新摘要 → LLM 调用 + CHINESE_STRUCTURED_SUMMARY 模板
-       │    └─ LLM 无响应 → 空摘要
+       │    ├─ 新摘要 → LLM 调用 + 结构化中文模板
+       │    └─ LLM 无响应 → 兜底空摘要
        │
        └─ Phase 4: 组装
             ├─ head (system + 首次 user)
@@ -1038,6 +1066,16 @@ ReactContextManager.maybeCompress(state, config)
        ├─ 占位 tool 结果注入 (dangling)
        ├─ 孤立 tool 消息清理
        └─ toolCallHistory 裁剪 (仅保留 recentRecords)
+
+
+ReactContextManager.evictExpiredToolRecords(state)     ── v5: 整条删除,不留占位
+  │
+  ├─ 找出过期 record(state.toolCallHistory 中 isExpired() == true 的)
+  ├─ 从 state.toolCallHistory removeAll
+  ├─ 从 state.messages 中 removeAll:
+  │    - tool 消息(其 toolCallId 命中过期集合)
+  │    - assistant(tool_calls) 消息(含任一过期 toolCallId)
+  └─ 日志: evicted=N messages_removed=M
 ```
 
 ### 4.4 Skill 加载数据流
@@ -1116,7 +1154,14 @@ BuiltinToolHandler.handle(LOAD_SKILL)
 **持久化内容**：
 - 每次工具调用的 assistant 消息和 tool 响应消息
 - 压缩摘要（避免重启后重复 LLM 摘要）
-- tool_result 事件（toolCallId, toolName, sequence, isError）
+- tool_result 事件（toolCallId, toolName, sequence, isError, observationSummary, observation）
+- ✅ **finish 工具的 assistant 消息不持久化**（避免与短期记忆 finalAnswer 重复注入；`appendAPIMessage` 中 `hasFinish` 判断跳过）
+
+**v4 跨重启 toolCallHistory 重建**：
+- `JsonlEventStorage.loadToolCallResultsForReplay(sessionId)` 按 ts 升序返回所有 `EVENT_TOOL_RESULT` 事件
+- `ReactRunner.run()` 启动时调用，从事件重建 `ToolCallRecord` 列表填入 `state.toolCallHistory`（用 `event.ts` 作为 `startedAt`，调 `ToolRetentionClassifier.classify` 计算 `expiresAtMs`）
+- 启动时立即调用 `cleanupFinishArtifacts` 兜底清理旧版本 finish 残留
+- 启动时立即调用 `evictExpiredToolRecords` 让已过期的旧 record 不占用上下文
 
 **恢复时机**：ReactRunner.run() 启动时自动恢复。
 
@@ -1133,13 +1178,28 @@ BuiltinToolHandler.handle(LOAD_SKILL)
 
 ### 5.6 Context 压缩策略
 
-**决策**：4 阶段压缩 + 工具保留分类。
+**决策**：4 阶段压缩 + TTL 主动驱逐。
 
-**关键豁免规则**：
+✅ **v5 重构**：统一 TTL 策略 + 整条删除。
+
+**两层独立的清理路径**：
+
+1. **`maybeCompress()`** — 4 阶段压缩，Token 超阈值（默认 70%）触发
+   - Phase 1 截断：长 observation 替换为占位文本
+   - Phase 2 边界：保护前 N + 尾部按 token 预算
+   - Phase 3 LLM 摘要（已有摘要则迭代更新）
+   - Phase 4 组装：head + summary + tail
+
+2. **`evictExpiredToolRecords()`** — TTL 主动驱逐，**主循环每轮调用**
+   - 所有可重获工具统一 30 分钟 TTL
+   - 过期 record **整条删除** `assistant(tool_calls)` + `tool` 消息，**不留占位文本**
+   - 跨重启：从 JSONL 重建 `toolCallHistory`，让 TTL 跨重启生效
+
+**豁免规则**（仅 `maybeCompress` 适用，TTL 驱逐无豁免）：
 - 错误结果：永不截断（关键调试信息）
-- 只读工具（readFile 等）：永不截断（可安全保留）
+- 只读工具（readFile 等）：永不截断（防 read→truncate→read 死循环）
 - 不可逆工具（writeFile 等）：CRITICAL 优先级
-- Web 搜索：5 分钟 TTL（信息具有时效性）
+- URL 链接 / `<output>` 标签：豁免（用户后续操作入口 / 协议契约）
 
 ### 5.7 并发策略
 
