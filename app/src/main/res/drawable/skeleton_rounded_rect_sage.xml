@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  骨架框变体：莫兰迪灰绿（sage）
+  - #CCD2C0 → #B8C0AA → #9CA898：低饱和度的灰绿色调
+  - 与主骨架（暖米色）形成色相节奏变化，避免单调
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:startColor="#CCD2C0"
+        android:centerColor="#B8C0AA"
+        android:endColor="#9CA898"
+        android:type="linear" />
+    <corners android:radius="12dp" />
+</shape>

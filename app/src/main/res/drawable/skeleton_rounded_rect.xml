@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  骨架框：胶囊形（高 = 圆角直径），配水平渐变模拟柔和加载
-  - 暖灰白渐变（#F5F2EA → #E8E4D8）融入时尚薯背景
-  - 完全圆角 (radius=12dp ≈ 高度一半)，与药丸设计语言一致
+  骨架框：莫兰迪色系（高级灰调）
+  - 暖灰米色渐变 #D8CFC0 → #C8BCAE → #B5A898
+  - 莫兰迪色特征：低饱和度、含灰调、温润不刺眼，营造沉思气质
+  - 完全圆角（radius=12dp）保持胶囊形态，与时尚薯设计语言一致
 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:angle="0"
-        android:startColor="#F5F2EA"
-        android:centerColor="#EDE9DC"
-        android:endColor="#E8E4D8"
+        android:startColor="#D8CFC0"
+        android:centerColor="#C8BCAE"
+        android:endColor="#B5A898"
         android:type="linear" />
     <corners android:radius="12dp" />
 </shape>
