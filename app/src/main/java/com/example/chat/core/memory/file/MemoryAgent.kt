@@ -59,11 +59,11 @@ class MemoryAgent @Inject constructor(
         /** 单条消息内容截断长度，避免 prompt 爆炸 */
         private const val MESSAGE_CONTENT_LIMIT = 400
 
-        /** LLM 调用超时（防止卡死） */
-        private const val LLM_TIMEOUT_MS = 15_000L
+        /** 单次 LLM 调用超时（防止卡死）；同模型 emotion_analyzer 实测 4-5s，放宽到 30s 抗抖动 */
+        private const val LLM_TIMEOUT_MS = 30_000L
 
-        /** 整个抽取流程总超时（含 LLM + 写入） */
-        private const val EXTRACTION_TOTAL_TIMEOUT_MS = 25_000L
+        /** 整个抽取流程总超时（含 LLM 多次重试 + 写入） */
+        private const val EXTRACTION_TOTAL_TIMEOUT_MS = 45_000L
 
         /** MemoryAgent 在熔断器中的虚拟 provider/modelId（独立维度，不与主对话冲突） */
         private const val VIRTUAL_PROVIDER = "memory_agent"
@@ -205,8 +205,10 @@ class MemoryAgent @Inject constructor(
                     )
                 }
             } catch (e: TimeoutCancellationException) {
+                // 内层超时：包装成普通 Exception 抛出，避免被外层 catch 误识别为
+                // 「extraction total timeout (25000ms)」。日志已在这里记录真实耗时。
                 Log.w(TAG, "llm call timeout for $roleId after ${LLM_TIMEOUT_MS}ms")
-                throw e  // 抛出由 RetryPolicy 决定是否重试（默认 Timeout 不重试）
+                throw MemoryExtractionTimeoutException()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -244,7 +246,7 @@ class MemoryAgent @Inject constructor(
      * 构造 system prompt：从 assets 模板渲染，注入 currentMemory 占位符
      */
     private fun buildSystemPrompt(currentMemory: String): String {
-        val memorySection = if (currentMemory.isBlank()) "（空）" else currentMemory
+        val memorySection = currentMemory.ifBlank { "（空）" }
         return systemPromptTemplate.replace(PLACEHOLDER_CURRENT_MEMORY, memorySection)
     }
 
@@ -357,4 +359,16 @@ class MemoryAgent @Inject constructor(
         val body: String?,
         val bullet: String?
     )
+
+    /**
+     * 内层 LLM 调用超时包装异常。
+     *
+     * 之所以不直接抛出 [kotlinx.coroutines.TimeoutCancellationException]，是因为
+     * 外层 [scope.launch] 的 catch 是 `catch (e: TimeoutCancellationException)`，
+     * 任何子层抛出的该异常都会被外层捕获并错误地打印成「extraction total timeout (25000ms)」，
+     * 实际只跑了内层 LLM_TIMEOUT_MS。
+     *
+     * 用一个普通 Exception 包装后，外层 catch (Exception) 兜底，日志能反映真实情况。
+     */
+    private class MemoryExtractionTimeoutException : RuntimeException("memory extraction llm call timeout")
 }
