@@ -57,9 +57,15 @@ class ChatOrchestrator @Inject constructor(
 
         /**
          * MemoryAgent 抽取的 await 窗口（毫秒）。
-         * 给"本轮回复能体现刚抽取的记忆"留出机会，但不阻塞主 Agent。
+         *
+         * 自适应策略：总预算 6s，先看抽取已跑多久，剩多少就等多久，**不设硬超时**；
+         * 但如果抽取已超过 6s 还没完，说明 API 整体慢，本次直接放弃等。
+         *
+         * 历史背景：早期固定 1.5s 超时，实测 LLM 一次往返普遍 4-5s，导致 99% 情况下
+         * `ready=false`、本轮回复读不到新记忆。改为自适应后能在不显著增加首字延迟的
+         * 前提下尽量赶上。
          */
-        private const val MEMORY_AWAIT_TIMEOUT_MS = 2_000L
+        private const val MEMORY_AWAIT_TOTAL_BUDGET_MS = 6_000L
     }
 
     /**
@@ -85,11 +91,11 @@ class ChatOrchestrator @Inject constructor(
         // 即使 LLM 调用失败也不会影响用户响应
         triggerMemoryExtraction(sessionId, text)
 
-        // P2-1 修复：短超时 await 抽取，让本次回复有机会体现本轮刚抽到的记忆。
+        // P2-1 修复：自适应 await 抽取，让本次回复有机会体现本轮刚抽到的记忆。
         // 必须放在 chatCoordinator.processUserMessage 之前——后者会通过
         // buildContextSnapshot 读取 agentMemoryRepository.loadForPrompt()，迟了就来不及。
-        // 1.5s 窗口对 fire-and-forget 不阻塞；来不及也不影响正确性，只是本轮记忆"迟到"一轮。
-        val memoryReady = awaitMemoryExtraction(sessionId, timeoutMs = 1_500L)
+        // awaitMemoryExtraction 默认按总预算 6s - 已耗时 自适应算窗口。
+        val memoryReady = awaitMemoryExtraction(sessionId)
         Log.d(TAG, "memory extraction await result: sessionId=$sessionId ready=$memoryReady")
 
         return chatCoordinator.processUserMessage(
@@ -121,25 +127,47 @@ class ChatOrchestrator @Inject constructor(
             currentUserInput = currentUserInput
         ) ?: return
 
-        // 保存 future，完成时自动从 map 移除（避免泄漏）
+        // 保存 future 和抽取启动时间，供 awaitMemoryExtraction 算自适应超时
+        val startedAt = System.currentTimeMillis()
         inFlightExtractions[sessionId] = deferred
-        deferred.invokeOnCompletion { inFlightExtractions.remove(sessionId, deferred) }
+        extractionStartedAt[sessionId] = startedAt
+        deferred.invokeOnCompletion {
+            inFlightExtractions.remove(sessionId, deferred)
+            extractionStartedAt.remove(sessionId, startedAt)
+        }
     }
 
+    /** 记录每个 sessionId 抽取的启动时间（毫秒） */
+    private val extractionStartedAt = ConcurrentHashMap<String, Long>()
+
     /**
-     * 短超时等待当前会话的 MemoryAgent 抽取。
+     * 自适应等待当前会话的 MemoryAgent 抽取。
+     *
+     * 算法：总预算 = [MEMORY_AWAIT_TOTAL_BUDGET_MS]（6s），减去抽取已经跑掉的耗时，
+     * 剩多少就等多少。已超过总预算就直接放弃等。
      *
      * 给"本轮回复能体现刚抽取的记忆"留下机会窗口；拿不到也不阻塞主流程。
      *
-     * @return true 表示在超时内抽取完成（含失败完成）；false 表示仍在执行或会话无抽取任务
+     * @return true 表示在自适应窗口内抽取完成（含失败完成）；false 表示仍在执行或会话无抽取任务
      */
     suspend fun awaitMemoryExtraction(
         sessionId: String,
-        timeoutMs: Long = MEMORY_AWAIT_TIMEOUT_MS
+        /** 兼容旧调用方：若外部显式传入 timeoutMs，则使用该值（覆盖自适应） */
+        timeoutMs: Long? = null
     ): Boolean {
         val deferred = inFlightExtractions[sessionId] ?: return false
+        // 兼容旧 API：若显式传了 timeoutMs，沿用旧硬超时；否则用自适应窗口
+        val effectiveTimeout = timeoutMs ?: run {
+            val startedAt = extractionStartedAt[sessionId] ?: return true
+            val elapsed = System.currentTimeMillis() - startedAt
+            (MEMORY_AWAIT_TOTAL_BUDGET_MS - elapsed).coerceAtLeast(0L)
+        }
+        if (effectiveTimeout <= 0L) {
+            // 已超过总预算，本次不再等
+            return false
+        }
         return try {
-            withTimeoutOrNull(timeoutMs) {
+            withTimeoutOrNull(effectiveTimeout) {
                 deferred.await()
                 true
             } ?: false
