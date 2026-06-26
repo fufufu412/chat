@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 骨架框圆角矩形背景 -->
+<!--
+  骨架框：胶囊形（高 = 圆角直径），配水平渐变模拟柔和加载
+  - 暖灰白渐变（#F5F2EA → #E8E4D8）融入时尚薯背景
+  - 完全圆角 (radius=12dp ≈ 高度一半)，与药丸设计语言一致
+-->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#E8E6E3" />
-    <corners android:radius="8dp" />
+    <gradient
+        android:angle="0"
+        android:startColor="#F5F2EA"
+        android:centerColor="#EDE9DC"
+        android:endColor="#E8E4D8"
+        android:type="linear" />
+    <corners android:radius="12dp" />
 </shape>

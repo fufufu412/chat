@@ -1,39 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  类终端日志背景：时尚薯 × 简洁标准圆角矩形
-  - 去掉 MacBook 银色底座 + 黑色外框，回到简洁标准圆角矩形（14dp）
-  - 保留 1.5dp 深色边框（让卡片在白底聊天界面仍有立体感）
-  - 屏幕白底 + 时尚薯彩色药丸（黄绿 / 蓝绿 / 浅蓝等 7 个竖向胶囊错落排列）
+  类终端日志背景：时尚薯 × 镜像对称设计
+  - 白色边框（去掉黑色硬边），用极浅灰描边暗示边缘
+  - 暖白渐变底色（顶部 #FFFEF8 → 底部 #F4F0E0），增加温度感
+  - 5 个胶囊呈镜像对称拱形排列：
+      Pill 1 ↔ Pill 5  : 短 70dp（黄绿）
+      Pill 2 ↔ Pill 4  : 中 95dp（蓝绿）
+      Pill 3 (中心)    : 高 125dp（浅蓝，焦点）
+  - 间距、宽度统一严格对齐，呈现"设计感"
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 1. 标准圆角矩形：白底 + 深色细边框 -->
+    <!-- 1. 白底圆角矩形 + 极浅描边 -->
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="14dp" />
-            <solid android:color="#FAF7EE" />
+            <solid android:color="#FFFFFF" />
             <stroke
-                android:width="1.5dp"
-                android:color="#3A3A3C" />
+                android:width="0.75dp"
+                android:color="#F0EDE3" />
         </shape>
     </item>
 
-    <!-- 2. 时尚薯彩色药丸（在边框内偏移 3dp 避开描边） -->
+    <!-- 2. 暖白渐变叠层（增加设计感的温度） -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#FFFEF8"
+                android:endColor="#F4F0E0"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 3. 镜像对称胶囊（5 个，呈拱形） -->
     <item
         android:left="3dp"
         android:right="3dp"
         android:top="3dp"
         android:bottom="3dp">
         <layer-list>
-            <!-- Pill 1: 黄→绿渐变 -->
+            <!-- Pill 1 (左边缘): 短 -->
             <item
                 android:gravity="start|top"
-                android:width="22dp"
+                android:width="26dp"
                 android:height="70dp"
-                android:left="6dp"
-                android:top="38dp">
+                android:left="8dp"
+                android:top="55dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
+                    <corners android:radius="13dp" />
                     <gradient
                         android:angle="270"
                         android:startColor="#FFD66B"
@@ -42,15 +58,15 @@
                 </shape>
             </item>
 
-            <!-- Pill 2: 蓝绿渐变 -->
+            <!-- Pill 2: 中 -->
             <item
                 android:gravity="start|top"
-                android:width="22dp"
-                android:height="108dp"
-                android:left="30dp"
-                android:top="52dp">
+                android:width="26dp"
+                android:height="95dp"
+                android:left="44dp"
+                android:top="40dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
+                    <corners android:radius="13dp" />
                     <gradient
                         android:angle="270"
                         android:startColor="#9FE0BC"
@@ -59,32 +75,15 @@
                 </shape>
             </item>
 
-            <!-- Pill 3: 黄绿渐变 -->
+            <!-- Pill 3 (中心, 焦点): 最高 -->
             <item
                 android:gravity="start|top"
-                android:width="22dp"
-                android:height="88dp"
-                android:left="54dp"
-                android:top="40dp">
+                android:width="26dp"
+                android:height="125dp"
+                android:left="80dp"
+                android:top="25dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
-                    <gradient
-                        android:angle="270"
-                        android:startColor="#FFEC8B"
-                        android:endColor="#9CD96E"
-                        android:type="linear" />
-                </shape>
-            </item>
-
-            <!-- Pill 4: 浅蓝渐变 -->
-            <item
-                android:gravity="start|top"
-                android:width="22dp"
-                android:height="118dp"
-                android:left="78dp"
-                android:top="32dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
+                    <corners android:radius="13dp" />
                     <gradient
                         android:angle="270"
                         android:startColor="#A8D8E8"
@@ -93,53 +92,36 @@
                 </shape>
             </item>
 
-            <!-- Pill 5: 黄绿渐变 -->
+            <!-- Pill 4: 中（镜像 Pill 2） -->
             <item
                 android:gravity="start|top"
-                android:width="22dp"
-                android:height="98dp"
-                android:left="102dp"
-                android:top="46dp">
+                android:width="26dp"
+                android:height="95dp"
+                android:left="116dp"
+                android:top="40dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
+                    <corners android:radius="13dp" />
                     <gradient
                         android:angle="270"
-                        android:startColor="#FFE07B"
-                        android:endColor="#9CD96E"
+                        android:startColor="#9FE0BC"
+                        android:endColor="#5BB89A"
                         android:type="linear" />
                 </shape>
             </item>
 
-            <!-- Pill 6: 浅绿渐变 -->
+            <!-- Pill 5 (右边缘): 短（镜像 Pill 1） -->
             <item
                 android:gravity="start|top"
-                android:width="22dp"
-                android:height="78dp"
-                android:left="126dp"
-                android:top="60dp">
+                android:width="26dp"
+                android:height="70dp"
+                android:left="152dp"
+                android:top="55dp">
                 <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
+                    <corners android:radius="13dp" />
                     <gradient
                         android:angle="270"
-                        android:startColor="#C8E8B8"
-                        android:endColor="#8FC874"
-                        android:type="linear" />
-                </shape>
-            </item>
-
-            <!-- Pill 7: 黄绿渐变（补充右侧） -->
-            <item
-                android:gravity="start|top"
-                android:width="22dp"
-                android:height="64dp"
-                android:left="150dp"
-                android:top="48dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="11dp" />
-                    <gradient
-                        android:angle="270"
-                        android:startColor="#FFD56B"
-                        android:endColor="#A0D87C"
+                        android:startColor="#FFD66B"
+                        android:endColor="#8FD674"
                         android:type="linear" />
                 </shape>
             </item>
