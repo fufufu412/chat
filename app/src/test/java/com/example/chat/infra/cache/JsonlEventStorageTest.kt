@@ -1,6 +1,9 @@
 package com.example.chat.infra.cache
 
 import android.content.Context
+import com.example.chat.core.protocol.APIMessage
+import com.example.chat.core.protocol.ToolCall
+import com.example.chat.core.protocol.ToolCallFunction
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -135,5 +138,61 @@ class JsonlEventStorageTest {
         assertTrue(storage.sessionFilePath(sessionId).let { File(it).exists() })
         storage.deleteSession(sessionId)
         assertTrue(!storage.sessionFilePath(sessionId).let { File(it).exists() })
+    }
+
+    @Test
+    fun `appendAPIMessage and loadAPIMessages roundtrip preserves tool calls`() = runTest {
+        val sessionId = "sess-tool-roundtrip"
+        val assistantMsg = APIMessage(
+            role = "assistant",
+            content = "calling search",
+            toolCalls = listOf(
+                ToolCall(
+                    id = "tc_001",
+                    type = "function",
+                    function = ToolCallFunction(name = "search", arguments = "{\"q\":\"test\"}")
+                )
+            )
+        )
+        val toolMsg = APIMessage(
+            role = "tool",
+            content = "search result",
+            toolCallId = "tc_001"
+        )
+        storage.appendAPIMessage(sessionId, assistantMsg, role = "assistant")
+        storage.appendAPIMessage(sessionId, toolMsg, role = "tool")
+
+        val loaded = storage.loadAPIMessages(sessionId, skipSystem = false)
+        assertEquals(2, loaded.size)
+
+        val loadedAssistant = loaded[0] as APIMessage
+        assertEquals("assistant", loadedAssistant.role)
+        assertEquals(1, loadedAssistant.toolCalls?.size)
+        assertEquals("tc_001", loadedAssistant.toolCalls?.first()?.id)
+        assertEquals("search", loadedAssistant.toolCalls?.first()?.function?.name)
+
+        val loadedTool = loaded[1] as APIMessage
+        assertEquals("tool", loadedTool.role)
+        assertEquals("tc_001", loadedTool.toolCallId)
+        assertEquals("search result", loadedTool.content)
+    }
+
+    @Test
+    fun `loadAPIMessages with skipSystem excludes system role`() = runTest {
+        val sessionId = "sess-skip-system"
+        storage.appendAPIMessage(sessionId,
+            APIMessage(role = "system", content = "you are helpful"), role = "system")
+        storage.appendAPIMessage(sessionId,
+            APIMessage(role = "user", content = "hi"), role = "user")
+
+        val loaded = storage.loadAPIMessages(sessionId, skipSystem = true)
+        assertEquals(1, loaded.size)
+        assertEquals("user", (loaded[0] as APIMessage).role)
+    }
+
+    @Test
+    fun `loadAPIMessages returns empty list for empty session`() = runTest {
+        val loaded = storage.loadAPIMessages("nonexistent-sess", skipSystem = false)
+        assertTrue(loaded.isEmpty())
     }
 }

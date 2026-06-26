@@ -43,7 +43,11 @@ class LLMCaller @Inject constructor(
      * Prompt cache 控制器,负责在 Anthropic 路径下为 messages 打 cache_control breakpoint。
      * 注入到此处是为了保证所有 LLM 出口都经过 cache 标记注入。
      */
-    private val promptCacheController: PromptCacheController
+    private val promptCacheController: PromptCacheController,
+    /**
+     * 迭代 2:全局 cache 命中率统计埋点,供 logcat 与 UI 调试使用
+     */
+    private val cacheMetrics: CacheMetrics
 ) {
     companion object {
         private const val TAG = "LLMCaller"
@@ -397,6 +401,14 @@ class LLMCaller @Inject constructor(
                             "(${hitPercent}%) created=$cacheCreated completion=${response.usage.completionTokens}")
                     }
 
+                    // 迭代 2:上报 cache 命中率统计
+                    cacheMetrics.recordCall(
+                        provider = currentProvider,
+                        promptTokens = response.usage.promptTokens,
+                        cachedTokens = effectiveCachedTokens,
+                        cacheCreatedTokens = cacheCreated
+                    )
+
                     LLMCallResult(
                         content = cleanContent,
                         tokensUsed = response.usage.totalTokens,
@@ -643,6 +655,14 @@ class LLMCaller @Inject constructor(
                     val cachedFromAnthropic = response.usage.cacheReadInputTokens
                     val effectiveCachedTokens = maxOf(cachedTokens, cachedFromDeepSeek, cachedFromAnthropic)
                     val cacheCreated = response.usage.cacheCreationInputTokens
+
+                    // 迭代 2:上报 cache 命中率统计
+                    cacheMetrics.recordCall(
+                        provider = currentProvider,
+                        promptTokens = response.usage.promptTokens,
+                        cachedTokens = effectiveCachedTokens,
+                        cacheCreatedTokens = cacheCreated
+                    )
 
                     LLMCallResult(
                         content = cleanContent,

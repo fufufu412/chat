@@ -2,7 +2,13 @@ package com.example.chat.infra.cache
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.core.protocol.APIMessage
+import com.example.chat.core.protocol.CacheControlMark
+import com.example.chat.core.protocol.MultimodalAPIMessage
+import com.example.chat.core.protocol.ToolCall
 import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -148,6 +154,82 @@ class JsonlEventStorage @Inject constructor(
         loadAll(sessionId)
             .filter { it.type == EVENT_MESSAGE }
             .map { it.data }
+    }
+
+    /**
+     * 追加一条完整 APIMessage 到 JSONL（含 assistant 的 tool_calls 与 tool 的 toolCallId）。
+     *
+     * 迭代 1 增强:不再只存元数据,而是序列化整个 message 对象,
+     * 重启后可反序列化回 APIMessage,直接用于重建 ReactLoopState.messages。
+     *
+     * 序列化策略：
+     * - APIMessage: 直接序列化为 JSON 对象(标准 OpenAI 协议)
+     * - MultimodalAPIMessage: 序列化为 JSON 对象,标记 contentType="multimodal"
+     *   以便反序列化时区分
+     */
+    suspend fun appendAPIMessage(sessionId: String, message: Any, role: String) = withContext(Dispatchers.IO) {
+        val json = when (message) {
+            is APIMessage -> gson.toJson(message)
+            is MultimodalAPIMessage -> {
+                val obj = JsonObject()
+                obj.addProperty("contentType", "multimodal")
+                obj.addProperty("role", message.role)
+                obj.add("content", gson.toJsonTree(message.content))
+                message.name?.let { obj.addProperty("name", it) }
+                obj.toString()
+            }
+            else -> gson.toJson(message)
+        }
+
+        val data = mapOf(
+            "messageJson" to json,
+            "role" to role,
+            "isAPIMessage" to (message is APIMessage),
+            "isMultimodal" to (message is MultimodalAPIMessage)
+        )
+
+        appendEvent(
+            sessionId,
+            Event(
+                type = EVENT_MESSAGE,
+                ts = System.currentTimeMillis(),
+                data = data
+            )
+        )
+    }
+
+    /**
+     * 加载并重建 APIMessage 列表（迭代 1 重构路径）。
+     *
+     * 用法：ReactRunner.run() 启动时调用,把磁盘 JSONL 中的完整消息历史回填到
+     * ReactLoopState.messages,跳过 system 与首条 user(由 caller 重新注入)。
+     *
+     * 反序列化规则：
+     * - messageJson 是标准 APIMessage JSON → 直接 Gson.fromJson
+     * - messageJson 标记 contentType=multimodal → 转为 MultimodalAPIMessage
+     * - 损坏行 / 反序列化失败 → 跳过该条,不影响后续消息
+     */
+    suspend fun loadAPIMessages(
+        sessionId: String,
+        skipSystem: Boolean = false
+    ): List<Any> = withContext(Dispatchers.IO) {
+        val events = loadAll(sessionId).filter { it.type == EVENT_MESSAGE }
+        events.mapNotNull { event ->
+            val msgJson = event.data["messageJson"] as? String ?: return@mapNotNull null
+            val isMultimodal = event.data["isMultimodal"] as? Boolean ?: false
+            try {
+                if (isMultimodal) {
+                    // MultimodalAPIMessage 不在本方法处理范围,返回 APIMessage 等价形式
+                    gson.fromJson(msgJson, MultimodalAPIMessage::class.java)
+                } else {
+                    val apiMsg = gson.fromJson(msgJson, APIMessage::class.java)
+                    if (skipSystem && apiMsg.role == "system") null else apiMsg
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "反序列化 APIMessage 失败,跳过该条: ${e.message}")
+                null
+            }
+        }
     }
 
     /**

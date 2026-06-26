@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsWebViewPool
+import com.example.chat.core.llm.PromptCacheController
 import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
@@ -54,6 +55,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     // P1 协议化重构:产物清理工(启动时清理过期产物)
     @Inject
     lateinit var artifactJanitor: com.example.chat.core.agent.artifact.ArtifactJanitor
+
+    // 迭代 2 可观测性:Prompt cache 控制器,启动时打印 cache 策略
+    @Inject
+    lateinit var promptCacheController: PromptCacheController
 
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
@@ -127,6 +132,13 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         // P1 协议化重构:启动时清理过期产物
         runCatching { artifactJanitor.cleanup() }
             .onFailure { android.util.Log.w("ChatApplication", "artifact janitor cleanup 失败: ${it.message}") }
+
+        // 迭代 2 可观测性:启动时打印 prompt cache 策略
+        // 用户切换 provider 后可在 logcat 中确认 cache_control 是否生效
+        runCatching {
+            val currentProvider = com.example.chat.infra.storage.PreferencesStorage(this).currentProvider
+            promptCacheController.logConfig(currentProvider)
+        }.onFailure { android.util.Log.w("ChatApplication", "log cache config 失败: ${it.message}") }
         // Start background service for persistent operation
         _serviceManager.startService()
         // Start fitness notification service

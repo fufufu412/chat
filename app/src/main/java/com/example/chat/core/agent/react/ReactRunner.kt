@@ -165,6 +165,21 @@ class ReactRunner @Inject constructor(
         } catch (e: Exception) {
             Log.w(FLOW_TAG, "恢复摘要失败: ${e.message}")
         }
+
+        // 迭代 1:从 JSONL 重建完整 APIMessage 历史(含 tool_call/tool_result),
+        // 让跨重启的 ReAct 循环能继续未完成的工具任务,而不是只看到摘要。
+        try {
+            val restoredMessages = jsonlEventStorage.loadAPIMessages(
+                input.sessionId,
+                skipSystem = true  // system prompt 由 getOrAssembleSystemPrompt 重新构建
+            )
+            if (restoredMessages.isNotEmpty()) {
+                state.messages.addAll(restoredMessages.filterIsInstance<APIMessage>())
+                Log.i(FLOW_TAG, "messages.restored session=${input.sessionId} count=${state.messages.size}")
+            }
+        } catch (e: Exception) {
+            Log.w(FLOW_TAG, "恢复消息历史失败: ${e.message}")
+        }
         val terminationDetector = TerminationDetector(config.terminationPolicy)
 
         // 1. 获取全量工具名（用于 skill body 扫描）
@@ -233,11 +248,18 @@ class ReactRunner @Inject constructor(
             }
 
             // 情况 B：LLM 返回工具调用 → 逐个 dispatch
-            state.messages.add(APIMessage(
+            val assistantMessage = APIMessage(
                 role = "assistant",
                 content = llmResult.content,
                 toolCalls = toolCalls
-            ))
+            )
+            state.messages.add(assistantMessage)
+            // 迭代 1:持久化完整 assistant 消息(含 tool_calls),跨重启可重建
+            try {
+                jsonlEventStorage.appendAPIMessage(input.sessionId, assistantMessage, role = "assistant")
+            } catch (e: Exception) {
+                Log.w(FLOW_TAG, "持久化 assistant 消息失败: ${e.message}")
+            }
 
             var finishedAnswer: String? = null
             // 收集本轮需要延迟注入的 skill body system 消息
@@ -392,12 +414,19 @@ class ReactRunner @Inject constructor(
 
     // ───────────────────────── output helpers ─────────────────────────
 
-    private fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {
-        state.messages.add(APIMessage(
+    private suspend fun appendToolResponse(state: ReactLoopState, toolCall: ToolCall, text: String) {
+        val toolMessage = APIMessage(
             role = "tool",
             content = text,
             toolCallId = toolCall.id
-        ))
+        )
+        state.messages.add(toolMessage)
+        // 迭代 1:持久化完整 tool 响应消息,跨重启可重建
+        try {
+            jsonlEventStorage.appendAPIMessage(state.sessionId, toolMessage, role = "tool")
+        } catch (e: Exception) {
+            Log.w(FLOW_TAG, "持久化 tool 响应失败: ${e.message}")
+        }
     }
 
     /**
