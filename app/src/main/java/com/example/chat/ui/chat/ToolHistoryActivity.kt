@@ -18,6 +18,7 @@ import com.example.chat.databinding.ActivityToolHistoryBinding
 import com.example.chat.databinding.ItemToolCallEventBinding
 import com.example.chat.infra.cache.JsonlEventStorage
 import com.example.chat.ui.common.ToastTop
+import com.example.chat.ui.components.ModernDialogHelper
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -232,13 +233,17 @@ class ToolHistoryActivity : AppCompatActivity() {
 
     /**
      * Toolbar 菜单"清空全部"操作：删除整个会话的 JSONL 文件（带二次确认 + SnackBar 撤销）。
+     *
+     * 使用 [ModernDialogHelper.showConfirmDialog] 复用项目统一底部弹窗样式。
      */
     private fun confirmClearAll() {
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("清空全部工具历史？")
-            .setMessage("该会话的所有工具调用记录将被永久删除，建议仅在排查问题或会话废弃时执行。")
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("清空") { _, _ ->
+        ModernDialogHelper.showConfirmDialog(
+            context = this,
+            title = "清空全部工具历史？",
+            message = "该会话的所有工具调用记录将被永久删除，建议仅在排查问题或会话废弃时执行。",
+            confirmText = "清空",
+            cancelText = "取消",
+            onConfirm = {
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         jsonlEventStorage.deleteSession(sessionId)
@@ -256,7 +261,7 @@ class ToolHistoryActivity : AppCompatActivity() {
                         }.show()
                 }
             }
-            .show()
+        )
     }
 
     // ────────────────── 详情弹窗 ──────────────────
