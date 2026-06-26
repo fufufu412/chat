@@ -14,6 +14,7 @@ import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.infra.cli.termux.EnvLoader
 import com.example.chat.infra.cli.termux.Singleflight
 import com.example.chat.infra.cli.termux.SshTermuxBackend
+import com.example.chat.infra.cli.termux.SshdManager
 import com.example.chat.infra.cli.termux.TermuxBackend
 import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
 import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
@@ -39,6 +40,11 @@ class TermuxTool(
     private val context: Context,
     private val preferencesStorage: PreferencesStorage,
 ) {
+    /**
+     * 本次 App 进程生命周期内,SSH → RUN_COMMAND 降级是否已经提示过用户。
+     * 避免每次脚本执行都弹 Toast 刷屏。
+     */
+    private var sshFallbackToastShown = false
 
     companion object {
         private const val TAG = "TermuxTool"
@@ -67,6 +73,9 @@ class TermuxTool(
             """<ARTIFACT_B64\s+name="([^"]+)"\s+size="(\d+)">([A-Za-z0-9+/=]+)</ARTIFACT_B64>""",
         )
 
+        /** SSH → RUN_COMMAND 降级时给用户的提示文本 */
+        private const val SSH_FALLBACK_TOAST_MSG = "SSH 后端不可用,已降级到 RUN_COMMAND 模式"
+
         // P1 并发安全：脚本/lib/.env 三类同步各自 singleflight 去重。
         // 同一 key（脚本路径 / lib 终态路径 / .env 内容哈希）只让首个 caller 真正构建同步命令，
         // 并发 caller 共享其结果。底层 base64 写盘改为 .tmp + mv -f 原子写，杜绝并发截断。
@@ -94,6 +103,7 @@ class TermuxTool(
     interface TermuxToolEntryPoint {
         fun skillLoader(): AgentSkillLoader
         fun configLoader(): AgentConfigLoader
+        fun sshdManager(): SshdManager
     }
 
     private val skillLoader: AgentSkillLoader by lazy {
@@ -110,9 +120,16 @@ class TermuxTool(
         ).configLoader()
     }
 
+    private val sshdManager: SshdManager by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TermuxToolEntryPoint::class.java
+        ).sshdManager()
+    }
+
     /** SSH 后端(lazy,只在 ssh.enabled=true 时创建) */
     private val sshBackend: TermuxBackend by lazy {
-        SshTermuxBackend(preferencesStorage, configLoader)
+        SshTermuxBackend(preferencesStorage, configLoader, sshdManager)
     }
 
     /**
@@ -337,6 +354,7 @@ class TermuxTool(
                 return formatOutcome(outcome)
             } catch (e: Exception) {
                 Log.w(TAG, "runOnTermux: SSH 失败,降级 RUN_COMMAND — ${e.javaClass.simpleName}: ${e.message}")
+                showFallbackToastOnce(e)
             }
         }
 
@@ -381,6 +399,26 @@ class TermuxTool(
         } else {
             "错误: 退出码 ${outcome.exitCode}${if (truncated.isNotEmpty()) "\n$truncated" else ""}"
         }
+    }
+
+    /**
+     * SSH 后端降级到 RUN_COMMAND 时,弹一次 toast 提醒用户。
+     * 用 [sshFallbackToastShown] 标志避免每次脚本都弹(同 session 内只一次)。
+     */
+    private fun showFallbackToastOnce(e: Throwable) {
+        if (sshFallbackToastShown) return
+        sshFallbackToastShown = true
+        runCatching {
+            android.widget.Toast.makeText(
+                context.applicationContext,
+                SSH_FALLBACK_TOAST_MSG,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }.onFailure {
+            Log.w(TAG, "showFallbackToastOnce 失败(忽略): ${it.message}")
+        }
+        // 同时打 log warn,方便调试
+        Log.w(TAG, "已向用户提示 SSH 降级 (reason: ${e.javaClass.simpleName}: ${e.message})")
     }
 
     /**

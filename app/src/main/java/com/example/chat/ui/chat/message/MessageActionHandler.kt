@@ -17,8 +17,9 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.viewpager2.widget.ViewPager2
 import coil.load
 import com.example.chat.R
+import com.example.chat.core.agent.artifact.JsonToMarkdownConverter
+import com.example.chat.core.agent.infra.ObservationEnricher
 import com.example.chat.core.memory.Sender
-import com.example.chat.ui.chat.ChatUiEvent
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
 import com.example.chat.ui.chat.adapter.ImagePreviewPagerAdapter
@@ -434,6 +435,8 @@ class MessageActionHandler(
         // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
         var pageReady = false
         var parsedContent: String? = null
+        // 脚本产物 JSON 解析为 MD 后,渲染模式从 json 改为 md(LLM 端 readFile 不受影响)
+        var renderFileType: String = fileType
 
         fun injectIfReady() {
             val text = parsedContent ?: return
@@ -444,7 +447,7 @@ class MessageActionHandler(
                 .replace("\n", "\\n")
                 .replace("\r", "\\r")
                 .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
+            webView.evaluateJavascript("renderContent(\"$escaped\", \"$renderFileType\")", null)
         }
 
         FilePreviewWebView.setup(webView) {
@@ -461,7 +464,17 @@ class MessageActionHandler(
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content
                     }
-                    else -> file.readText(Charsets.UTF_8)
+                    else -> {
+                        val raw = file.readText(Charsets.UTF_8)
+                        // 脚本产物 JSON（filesDir/scripts-output/）→ 解析为 MD 渲染,
+                        // 提升聊天界面可读性。LLM 端 readFile 仍走原始 JSON,不受影响。
+                        if (fileType.lowercase() == "json" && isScriptOutputArtifact(file)) {
+                            renderFileType = "md"
+                            JsonToMarkdownConverter.toMarkdown(raw)
+                        } else {
+                            raw
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 "文件解析失败：${e.message}"
@@ -501,6 +514,22 @@ class MessageActionHandler(
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         activity.startActivity(android.content.Intent.createChooser(intent, "分享文件"))
+    }
+
+    /**
+     * 判断文件是否位于脚本产物目录(`filesDir/scripts-output/`)下。
+     * 仅对这类文件触发 JSON → MD 自动转换,普通 JSON 文件保持原样。
+     */
+    private fun isScriptOutputArtifact(file: java.io.File): Boolean {
+        val artifactDir = java.io.File(activity.applicationContext.filesDir, ObservationEnricher.ARTIFACT_DIR)
+        return try {
+            val canonicalArtifact = artifactDir.canonicalPath
+            val canonicalFile = file.canonicalPath
+            canonicalFile.startsWith(canonicalArtifact + java.io.File.separator) ||
+                canonicalFile == canonicalArtifact
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun downloadImage(imageUrl: String?) {

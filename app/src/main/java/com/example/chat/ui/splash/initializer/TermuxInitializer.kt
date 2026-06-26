@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.chat.infra.cli.termux.SshdManager
 import com.example.chat.infra.cli.termux.TermuxExecutor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,7 +27,9 @@ import javax.inject.Singleton
  * 所以 [initialize] 接收 Activity 参数；SplashActivity 传 this。
  */
 @Singleton
-class TermuxInitializer @Inject constructor() {
+class TermuxInitializer @Inject constructor(
+    private val sshdManager: SshdManager,
+) {
 
     companion object {
         private const val TAG = "TermuxInitializer"
@@ -62,6 +65,11 @@ class TermuxInitializer @Inject constructor() {
         if (state == TermuxExecutor.ReadyState.READY) {
             Log.d(TAG, "Termux 已就绪，跳过预热")
             clearPendingWarmupFlag(appContext)
+            // 最佳努力:确保 sshd 在跑。失败仅 log,不阻断 — Termux 进程就绪才是硬指标。
+            // 用户即使没装 openssh / 没生成 hostkey,这里也只会 warn 一下,
+            // 后续 SSH 连接失败会由 SshTermuxBackend 再兜底一次。
+            runCatching { sshdManager.ensureSshdRunning(appContext) }
+                .onFailure { Log.w(TAG, "sshd 自启异常(忽略): ${it.message}") }
             return@withContext true
         }
 

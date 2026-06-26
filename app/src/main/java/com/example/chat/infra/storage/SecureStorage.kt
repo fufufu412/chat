@@ -519,6 +519,13 @@ class PreferencesStorage @Inject constructor(
         Context.MODE_PRIVATE
     )
 
+    /**
+     * 通过 name 获取任意 SharedPreferences 实例(给模块级的二级 prefs 用,如 sshd_stats)。
+     * 供 SshdManager 等独立子系统持久化自己的轻量状态。
+     */
+    fun sharedPreferences(name: String): SharedPreferences =
+        context.getSharedPreferences(name, Context.MODE_PRIVATE)
+
     var currentRoleId: String?
         get() = prefs.getString(KEY_CURRENT_ROLE, null)
         set(value) = prefs.edit().putString(KEY_CURRENT_ROLE, value ?: "default").apply()
@@ -714,6 +721,8 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_TOOL_OUTPUT_MODE = "tool_output_mode"
         private const val KEY_ARTIFACT_RETENTION_DAYS = "artifact_retention_days"
         private const val KEY_ARTIFACT_MAX_BYTES = "artifact_max_bytes"
+        // SSH 后端 stale 阈值（秒），见 SshTermuxBackend 连接复用判断
+        private const val KEY_TERMUX_SSH_STALE_SECONDS = "termux_ssh_stale_seconds"
     }
 
     var userAvatarPath: String?
@@ -823,15 +832,31 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getString(KEY_TOOL_OUTPUT_MODE, "AUTO") ?: "AUTO"
         set(value) = prefs.edit().putString(KEY_TOOL_OUTPUT_MODE, value).apply()
 
-    /** 产物保留天数(默认 7;0 表示不清理,永久保留) */
+    /** 产物保留天数(默认 1;0 表示不清理,永久保留) */
     var artifactRetentionDays: Int
-        get() = prefs.getInt(KEY_ARTIFACT_RETENTION_DAYS, 7)
+        get() = prefs.getInt(KEY_ARTIFACT_RETENTION_DAYS, 1)
         set(value) = prefs.edit().putInt(KEY_ARTIFACT_RETENTION_DAYS, value).apply()
 
-    /** 单产物大小上限字节数(默认 1MB;防止 LLM 异常大输出撑爆磁盘) */
+    /**
+     * 单产物大小上限字节数(默认 1MB;防止 LLM 异常大输出撑爆磁盘)。
+     *
+     * @deprecated 该字段历史上只在清理阶段按 size 删除超大产物,跟"是否落盘"无关。
+     * ArtifactJanitor 已不再读取此值,Settings UI 已移除该入口。字段保留以兼容老用户数据。
+     */
+    @Deprecated("不再影响任何运行时行为,仅保留兼容")
     var artifactMaxBytes: Long
         get() = prefs.getLong(KEY_ARTIFACT_MAX_BYTES, 1024L * 1024L)
         set(value) = prefs.edit().putLong(KEY_ARTIFACT_MAX_BYTES, value).apply()
+
+    /**
+     * SSH 连接 stale 阈值(秒)。SshTermuxBackend 在每次 connect() 时检查
+     * "上次成功时间"是否超过这个值,超过则主动重连,防止 wifi 切换 / 后台恢复后的半死连接。
+     *
+     * 默认 300 秒(5 分钟),范围 60~3600。power user 可调小(高敏)或调大(省重连开销)。
+     */
+    var termuxSshStaleSeconds: Int
+        get() = prefs.getInt(KEY_TERMUX_SSH_STALE_SECONDS, 300)
+        set(value) = prefs.edit().putInt(KEY_TERMUX_SSH_STALE_SECONDS, value).apply()
 
     // ── 上下文压缩配置（user-level，可调） ──
 

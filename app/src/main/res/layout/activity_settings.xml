@@ -100,6 +100,11 @@
                 android:id="@+id/sectionAgentArtifactInclude"
                 layout="@layout/section_agent_artifact" />
 
+            <!-- ==================== SSH 状态（默认折叠，SSH 后端诊断） ==================== -->
+            <include
+                android:id="@+id/sectionSshStatusInclude"
+                layout="@layout/section_ssh_status" />
+
             <!-- ==================== 生成参数 ==================== -->
             <TextView
                 android:layout_width="wrap_content"

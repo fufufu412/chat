@@ -5,6 +5,7 @@ import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
+import com.example.chat.core.agent.infra.ObservationEnricher
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import java.io.File
@@ -42,7 +43,12 @@ class FileMessageViewHolder(
         val skillId = message.skillId
 
         binding.textFileName.text = ellipsizeFileName(fileName)
-        binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
+        // 脚本产物 JSON(filesDir/scripts-output/):点击后会被自动转 MD 渲染,这里也显示更友好的副标题
+        val typeLabel = when {
+            fileType == "json" && isScriptOutputArtifact(filePath) -> "完整数据"
+            else -> fileType.uppercase()
+        }
+        binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · $typeLabel"
 
         val (iconRes, iconTint) = getFileTypeVisuals(fileType)
         binding.imageFileIcon.setImageResource(iconRes)
@@ -117,6 +123,17 @@ class FileMessageViewHolder(
             } else {
                 fileName
             }
+        }
+
+        /**
+         * 判断文件路径是否指向脚本产物目录(`filesDir/scripts-output/`)下的文件。
+         * 用 substring 检查简单可靠,不需要 Context。
+         */
+        private fun isScriptOutputArtifact(filePath: String): Boolean {
+            if (filePath.isBlank()) return false
+            val normalized = filePath.replace('\\', '/')
+            return normalized.contains("/${ObservationEnricher.ARTIFACT_DIR}/") ||
+                normalized.endsWith("/${ObservationEnricher.ARTIFACT_DIR}")
         }
     }
 }

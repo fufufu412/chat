@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.security.Security
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException as KtTimeoutException
@@ -28,18 +29,33 @@ import kotlinx.coroutines.TimeoutCancellationException as KtTimeoutException
 class SshTermuxBackend(
     private val prefs: PreferencesStorage,
     private val config: AgentConfigLoader,
+    private val sshdManager: SshdManager,
 ) : TermuxBackend {
 
     companion object {
         private const val TAG = "SshTermuxBackend"
         private const val DEFAULT_PORT = 8022
         private const val DEFAULT_USER = "root"
+        /** stale 阈值范围(秒),clamp 防止用户填离谱值 */
+        private const val STALE_SECONDS_MIN = 60
+        private const val STALE_SECONDS_MAX = 3600
+        /**
+         * 读取 prefs 算出的 stale 阈值(毫秒)。
+         * 每次 connect() 时实时读取,改了 Settings 不用重启就生效。
+         */
+        private fun staleThresholdMs(prefs: PreferencesStorage): Long {
+            val seconds = prefs.termuxSshStaleSeconds
+                .coerceIn(STALE_SECONDS_MIN, STALE_SECONDS_MAX)
+            return seconds.toLong() * 1000L
+        }
     }
 
     private val sshConfig: AgentConfigLoader.TermuxSshConfig
         get() = config.termuxSsh
 
     private val clientRef = AtomicReference<SSHClient?>(null)
+    // Opt 4:最近一次成功执行命令的时间戳。0 表示从没成功过(必须重连,不复用)
+    private val lastSuccessAtMs = AtomicLong(0)
 
     init {
         // 强制替换 Android 系统内置的旧版 BC provider。
@@ -77,7 +93,7 @@ class SshTermuxBackend(
     ): TermuxExecutor.Outcome = withContext(Dispatchers.IO) {
         Log.d(TAG, "[ssh] execute START: cmd=${command.take(120)} workDir=$workDir timeout=${timeoutMs}ms")
         try {
-            val cli = connect(appContext)
+            val cli = connectOrRecover(appContext)
             val fullCommand = wrapCommand(command, workDir, extraEnvVars)
             Log.d(TAG, "[ssh] execute: connected, exec command len=${fullCommand.length}")
             return@withContext withTimeout(timeoutMs) {
@@ -92,17 +108,60 @@ class SshTermuxBackend(
                 errmsg = "SSH 执行超时(${timeoutMs}ms)")
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "[ssh] execute IO_ERROR: ${e.message}", e)
-            disconnect()
-            TermuxExecutor.Outcome(stdout = "", stderr = "", exitCode = -1,
-                errmsg = "SSH 连接断开: ${e.message}")
+        } catch (e: SshUnavailableException) {
+            // sshd 自启也救不回来,抛给 runOnTermux 触发 RUN_COMMAND 降级
+            Log.w(TAG, "[ssh] execute: sshd 不可用,抛给上层降级 — ${e.message}")
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "[ssh] execute ERROR: ${e.javaClass.simpleName}: ${e.message}", e)
             TermuxExecutor.Outcome(stdout = "", stderr = "", exitCode = -1,
                 errmsg = "SSH 错误: ${e.message}")
         }
     }
+
+    /**
+     * 连接 SSH,sshd 没启动时尝试拉起并重试一次。
+     * 仍失败时抛 [SshUnavailableException],让 [runOnTermux] 降级到 RUN_COMMAND。
+     */
+    private suspend fun connectOrRecover(appContext: Context): SSHClient {
+        return try {
+            connect(appContext)
+        } catch (e: Exception) {
+            // 首次连接失败:大概率 sshd 没跑,试试拉起
+            // 用 Exception 而非 IOException 兜底:某些 sshj 异常(认证 / 配置)不一定是 IOException
+            Log.w(TAG, "[ssh] connect 失败,尝试自启 sshd: ${e.javaClass.simpleName}: ${e.message}")
+            disconnect()  // 清掉坏连接
+            val started = runCatching { sshdManager.ensureSshdRunning(appContext) }
+                .getOrDefault(false)
+            if (!started) {
+                Log.w(TAG, "[ssh] sshd 自启失败,抛 SshUnavailableException 触发降级")
+                sshdManager.recordFailure(SshdManager.FailureReason.OTHER)
+                throw SshUnavailableException("sshd 启动失败: ${e.message}")
+            }
+            // 重试一次
+            try {
+                connect(appContext)
+            } catch (e2: Exception) {
+                Log.w(TAG, "[ssh] sshd 已启动但连接仍失败,抛 SshUnavailableException: ${e2.javaClass.simpleName}: ${e2.message}")
+                // 区分 auth 失败 vs 其它:UserAuthException 是 sshj 的认证异常
+                val reason = if (e2.javaClass.simpleName.contains("UserAuth") ||
+                    e2.javaClass.simpleName.contains("Auth")
+                ) {
+                    SshdManager.FailureReason.AUTH_FAILED
+                } else {
+                    SshdManager.FailureReason.OTHER
+                }
+                sshdManager.recordFailure(reason)
+                throw SshUnavailableException("sshd 启动后连接仍失败: ${e2.message}")
+            }
+        }
+    }
+
+    /**
+     * 标记"SSH 后端不可用,需要降级"。
+     * 由 [runOnTermux] 的 catch 块捕获,降级到 RUN_COMMAND 后端。
+     */
+    class SshUnavailableException(message: String) : IOException(message)
 
     override fun disconnect() {
         Log.d(TAG, "[ssh] disconnect")
@@ -116,10 +175,21 @@ class SshTermuxBackend(
     private fun connect(appContext: Context): SSHClient {
         clientRef.get()?.let { cli ->
             if (cli.isConnected && cli.isAuthenticated) {
-                Log.d(TAG, "[ssh] connect: reuse existing")
-                return cli
+                // Opt 4:isConnected 还为 true 不代表真活 — wifi 切换 / 后台恢复后
+                // sshj 内部状态可能不一致,会话半死但还能读写。强制按"上次成功时间"
+                // 兜底,超过 stale 阈值就当 stale 重连。
+                val threshold = staleThresholdMs(prefs)
+                val lastSuccess = lastSuccessAtMs.get()
+                val ageMs = if (lastSuccess == 0L) Long.MAX_VALUE
+                    else System.currentTimeMillis() - lastSuccess
+                if (lastSuccess != 0L && ageMs < threshold) {
+                    Log.d(TAG, "[ssh] connect: reuse existing (age=${ageMs}ms < ${threshold}ms)")
+                    return cli
+                }
+                Log.d(TAG, "[ssh] connect: stale (connected=true but age=${ageMs}ms > ${threshold}ms), reconnect")
+            } else {
+                Log.d(TAG, "[ssh] connect: stale (connected=${cli.isConnected} auth=${cli.isAuthenticated}), reconnect")
             }
-            Log.d(TAG, "[ssh] connect: stale (connected=${cli.isConnected} auth=${cli.isAuthenticated}), reconnect")
             disconnect()
         }
         val cfg = sshConfig
@@ -156,6 +226,8 @@ class SshTermuxBackend(
             Log.d(TAG, "[ssh] connect: DONE host=$host:$port")
             val old = clientRef.getAndSet(client)
             old?.closeQuietly()
+            // Opt 4:刚连上的连接是健康的,记录时间戳
+            lastSuccessAtMs.set(System.currentTimeMillis())
             return client
         } catch (e: Exception) {
             Log.e(TAG, "[ssh] connect FAIL: ${e.javaClass.simpleName}: ${e.message}", e)
@@ -179,23 +251,33 @@ class SshTermuxBackend(
         timeoutMs: Long,
     ): TermuxExecutor.Outcome {
         Log.d(TAG, "[ssh] execSession START: cmd=${command.take(200)} timeout=${timeoutMs}ms")
-        val session = client.startSession()
-        return session.use { sess ->
-            val cmd = sess.exec(command)
-            Log.d(TAG, "[ssh] execSession: waiting join(${timeoutMs}ms) ...")
-            cmd.join(timeoutMs, TimeUnit.MILLISECONDS)
-            val exitCode = cmd.exitStatus ?: -1
-            Log.d(TAG, "[ssh] execSession: join done exit=$exitCode")
-            val stdout = cmd.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val stderr = cmd.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            Log.d(TAG, "[ssh] execSession DONE: stdout=${stdout.length}B stderr=${stderr.length}B exit=$exitCode")
-            TermuxExecutor.Outcome(
-                stdout = stdout,
-                stderr = stderr,
-                exitCode = exitCode,
-                timedOut = false,
-                errmsg = null,
-            )
+        return try {
+            val session = client.startSession()
+            session.use { sess ->
+                val cmd = sess.exec(command)
+                Log.d(TAG, "[ssh] execSession: waiting join(${timeoutMs}ms) ...")
+                cmd.join(timeoutMs, TimeUnit.MILLISECONDS)
+                val exitCode = cmd.exitStatus ?: -1
+                Log.d(TAG, "[ssh] execSession: join done exit=$exitCode")
+                val stdout = cmd.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val stderr = cmd.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                Log.d(TAG, "[ssh] execSession DONE: stdout=${stdout.length}B stderr=${stderr.length}B exit=$exitCode")
+                // Opt 4:成功执行命令 → 连接确认为健康,更新时间戳
+                lastSuccessAtMs.set(System.currentTimeMillis())
+                TermuxExecutor.Outcome(
+                    stdout = stdout,
+                    stderr = stderr,
+                    exitCode = exitCode,
+                    timedOut = false,
+                    errmsg = null,
+                )
+            }
+        } catch (e: Exception) {
+            // Opt 4:执行失败(IOException / sshj 异常)→ 强制断开,下次 connect() 重连
+            // 这样下次 connect 不会被 lastSuccessAtMs 误导复用半死连接
+            Log.w(TAG, "[ssh] execSession 异常,标记连接为 stale: ${e.javaClass.simpleName}: ${e.message}")
+            disconnect()
+            throw e
         }
     }
 

@@ -93,7 +93,14 @@ class AgentConfigLoader @Inject constructor(
     fun effectiveArtifactRetentionDays(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Int =
         preferencesStorage.artifactRetentionDays.coerceIn(0, 90)
 
-    /** 单产物字节上限(夹紧到 1KB..100MB) */
+    /**
+     * 单产物字节上限(夹紧到 1KB..100MB)。
+     *
+     * @deprecated 该字段历史上只在清理阶段按 size 删除超大产物,跟"是否落盘"无关,
+     * 且会破坏"大文件落盘 → LLM 按需 readFile"链路。ArtifactJanitor 已不再读取此值。
+     * SharedPreferences 字段保留,本函数保留返回兼容值。
+     */
+    @Deprecated("不再影响任何运行时行为,仅保留兼容")
     fun effectiveArtifactMaxBytes(preferencesStorage: com.example.chat.infra.storage.PreferencesStorage): Long =
         preferencesStorage.artifactMaxBytes.coerceIn(1024L, 100L * 1024L * 1024L)
 

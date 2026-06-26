@@ -11,10 +11,13 @@ import com.example.chat.ui.settings.dialog.StringChoiceDialog
 /**
  * 工具产物设置助手(P1 协议化重构)。
  *
- * 渲染与回写三个 user-level 配置:
+ * 渲染与回写两个 user-level 配置:
  *  - 工具输出模式 (AUTO / RAW / STRUCTURED)
  *  - 产物保留天数 (0..90)
- *  - 单产物大小上限 (1KB..100MB,字节数)
+ *
+ * 历史说明:曾有"单产物大小上限"配置,实际上只在清理阶段按 size 删除,跟"是否落盘"无关
+ * 且会破坏"大文件落盘 → LLM 按需 readFile"链路,已移除。SharedPreferences 里
+ * `artifactMaxBytes` 字段保留(老用户数据不丢),代码不再读取。
  *
  * 完全照搬 [AgentBehaviorHelper] 的折叠模式(loadSettings + setupToggles + setupListeners)。
  * 挂载到 SettingsActivity 时通过 `<include>` 引用 `section_agent_artifact` 布局。
@@ -39,18 +42,15 @@ class AgentArtifactHelper(
     fun loadSettings() {
         val mode = agentConfigLoader.effectiveToolOutputMode(preferencesStorage)
         val days = agentConfigLoader.effectiveArtifactRetentionDays(preferencesStorage)
-        val maxBytes = agentConfigLoader.effectiveArtifactMaxBytes(preferencesStorage)
 
         binding.textToolOutputMode.text = mode
         binding.textArtifactRetentionDays.text = formatDays(days)
-        binding.textArtifactMaxBytes.text = formatBytes(maxBytes)
     }
 
-    /** 注册三个 row 的点击事件 */
+    /** 注册两个 row 的点击事件 */
     fun setupListeners() {
         binding.btnToolOutputMode.setOnClickListener { showToolOutputModePicker() }
         binding.btnArtifactRetentionDays.setOnClickListener { showRetentionDaysPicker() }
-        binding.btnArtifactMaxBytes.setOnClickListener { showMaxBytesPicker() }
     }
 
     private fun toggleArtifact() {
@@ -102,32 +102,6 @@ class AgentArtifactHelper(
         }
     }
 
-    private fun showMaxBytesPicker() {
-        val current = agentConfigLoader.effectiveArtifactMaxBytes(preferencesStorage)
-        val options = listOf("1MB", "5MB", "10MB", "50MB", "100MB")
-        val bytesList = listOf(1L, 5L, 10L, 50L, 100L).map { it * 1024L * 1024L }
-        val currentIdx = bytesList.indexOfFirst { it == current }
-            .takeIf { it >= 0 } ?: 2 // 默认 10MB
-        StringChoiceDialog.show(
-            context = activity,
-            title = "单产物大小上限",
-            options = options,
-            descriptions = options.map { "超过此大小不再落盘,直接给 LLM" },
-            currentIndex = currentIdx,
-        ) { idx ->
-            val bytes = bytesList[idx]
-            preferencesStorage.artifactMaxBytes = bytes
-            loadSettings()
-            showToast("已保存:${formatBytes(bytes)}(立即生效)")
-        }
-    }
-
     private fun formatDays(days: Int): String =
         if (days == 0) "永久保留" else "$days 天"
-
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024L -> "${bytes / (1024L * 1024L)} MB"
-        bytes >= 1024L -> "${bytes / 1024L} KB"
-        else -> "$bytes B"
-    }
 }

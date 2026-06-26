@@ -390,7 +390,7 @@ class ReactRunner @Inject constructor(
         val rawResult = dispatchResult.result
         val enrichedResult = observationEnricher.enrich(
             toolName = dispatchResult.toolName,
-            skillId = null,
+            skillId = dispatchResult.skillId,
             result = rawResult
         )
         val sanitizedObservation = observationSanitizer.sanitize(dispatchResult.toolName, enrichedResult.text)

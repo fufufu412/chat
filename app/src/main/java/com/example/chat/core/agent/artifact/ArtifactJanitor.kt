@@ -17,12 +17,14 @@ import javax.inject.Singleton
  * 职责:
  *  1. 按 [PreferencesStorage.artifactRetentionDays] 清理过期产物文件(默认 7 天)
  *  2. 按 skill 维度 LRU 截断(同 skill 保留最近 50 个,超出按 mtime 删旧)
- *  3. 按 [PreferencesStorage.artifactMaxBytes] 截断超大单产物
+ *
+ * 设计取舍:不再按"单产物大小"清理。大文件落盘是按需读链路的关键一环,
+ * LLM 在 TTL 窗口内会通过 readFile 访问,清理时悄悄删大文件会破坏这条链路。
+ * 写盘阈值由 [com.example.chat.core.agent.infra.ObservationEnricher] 按文本长度决定,
+ * 与文件字节数无关。
  *
  * 接入点:
  *  - [com.example.chat.ChatApplication.onCreate] 启动时清一次
- *  - [com.example.chat.core.agent.skill.DynamicSkillStore.restoreOnBoot] 之后
- *  - 每次 ObservationEnricher 写盘后异步触发
  *
  * 失败容错:任何 IO 异常都不抛出,只 log warn。
  */
@@ -49,7 +51,6 @@ class ArtifactJanitor @Inject constructor(
      */
     fun cleanup(): Pair<Int, Int> {
         val days = config.effectiveArtifactRetentionDays(prefs)
-        val maxBytes = config.effectiveArtifactMaxBytes(prefs)
         val dir = File(context.filesDir, ObservationEnricher.ARTIFACT_DIR)
         if (!dir.exists() || !dir.isDirectory) return 0 to 0
 
@@ -57,7 +58,6 @@ class ArtifactJanitor @Inject constructor(
         val now = System.currentTimeMillis()
         val ttlCutoff = now - TimeUnit.DAYS.toMillis(days.toLong())
         var deleted = 0
-        var retained = files.size
 
         // 阶段 1:按 TTL 删过期
         for (file in files) {
@@ -66,14 +66,7 @@ class ArtifactJanitor @Inject constructor(
             }
         }
 
-        // 阶段 2:超尺寸单产物删除
-        for (file in files) {
-            if (file.exists() && file.length() > maxBytes) {
-                if (file.delete()) deleted++
-            }
-        }
-
-        // 阶段 3:同 skill LRU(按文件名前缀分组)
+        // 阶段 2:同 skill LRU(按文件名前缀分组)
         val refreshed = dir.listFiles() ?: return deleted to 0
         val bySkill = refreshed.groupBy { f -> skillKeyOf(f.name) }
         for ((_, group) in bySkill) {
@@ -87,7 +80,7 @@ class ArtifactJanitor @Inject constructor(
             }
         }
 
-        retained = (dir.listFiles()?.size ?: 0)
+        val retained = dir.listFiles()?.size ?: 0
         if (deleted > 0) {
             Log.i(TAG, "cleanup 删除 $deleted 个产物文件,剩余 $retained 个")
         }
@@ -95,13 +88,36 @@ class ArtifactJanitor @Inject constructor(
     }
 
     /**
-     * 从文件名前缀解析 skillId。
-     * 文件名格式:`script_{skillId}_{ts}_{nano}.{ext}`(由 ObservationEnricher.writeArtifact 生成)
+     * 从文件名前缀解析分组 key。
+     *
+     * 支持两类前缀(P1 协议化重构后):
+     *  - `script_<skillId>_*` → key = `<skillId>`(skill 脚本产物)
+     *  - `tool_<toolName>_*` → key = `<toolName>`(普通 tool 截断产物)
+     *  - 其它文件 → key = `_other`(不进 LRU 计数)
+     *
+     * 解析规则:文件名为 `<prefix><id>_<YYYYMMDD>_<HHmmss>_<nano>.<ext>`。
+     * id 可以包含下划线(MCP 工具名常见,如 `mcp_filesystem_read`),所以
+     * 从右往左按固定格式拆出 ts/nano,剩余段拼回 id。
      */
-    private fun skillKeyOf(fileName: String): String {
-        if (!fileName.startsWith(ObservationEnricher.ARTIFACT_PREFIX)) return "_other"
-        val rest = fileName.removePrefix(ObservationEnricher.ARTIFACT_PREFIX)
-        val firstUnderscore = rest.indexOf('_')
-        return if (firstUnderscore > 0) rest.substring(0, firstUnderscore) else "_other"
+    @androidx.annotation.VisibleForTesting
+    internal fun skillKeyOf(fileName: String): String {
+        val rest = when {
+            fileName.startsWith(ObservationEnricher.ARTIFACT_PREFIX) ->
+                fileName.removePrefix(ObservationEnricher.ARTIFACT_PREFIX)
+            fileName.startsWith(ObservationEnricher.ARTIFACT_PREFIX_TOOL) ->
+                fileName.removePrefix(ObservationEnricher.ARTIFACT_PREFIX_TOOL)
+            else -> return "_other"
+        }
+        // 末尾固定 3 段:YYYYMMDD(8数字) / HHmmss(6数字) / nano(6数字).ext
+        val parts = rest.split("_")
+        if (parts.size < 4) return "_other"
+        val nano = parts.last().substringBefore(".")
+        val time = parts[parts.size - 2]
+        val date = parts[parts.size - 3]
+        if (nano.length != 6 || !nano.all { it.isDigit() }) return "_other"
+        if (time.length != 6 || !time.all { it.isDigit() }) return "_other"
+        if (date.length != 8 || !date.all { it.isDigit() }) return "_other"
+        // id 是前 parts.size - 3 段拼回(允许下划线)
+        return parts.take(parts.size - 3).joinToString("_")
     }
 }

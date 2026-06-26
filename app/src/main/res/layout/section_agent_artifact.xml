@@ -44,7 +44,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="工具输出模式 / 产物保留天数 / 单产物大小上限 — 影响 LLM 上下文可见性与磁盘占用"
+        android:text="工具输出模式 / 产物保留天数 — 影响 LLM 上下文可见性与磁盘占用"
         android:textColor="@color/text_secondary"
         android:textSize="11sp" />
 
@@ -122,7 +122,7 @@
                 android:id="@+id/textArtifactRetentionDays"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="7 天"
+                android:text="1 天"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -131,35 +131,5 @@
             android:layout_width="match_parent"
             android:layout_height="0.5dp"
             android:background="@color/divider" />
-
-        <!-- 单产物大小上限 -->
-        <LinearLayout
-            android:id="@+id/btnArtifactMaxBytes"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="10dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="单产物大小上限"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/textArtifactMaxBytes"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="1 MB"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
-        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

@@ -59,11 +59,15 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var contextUsageBus: ContextUsageBus
 
+    @Inject
+    lateinit var sshdManager: com.example.chat.infra.cli.termux.SshdManager
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
     private lateinit var agentBehaviorHelper: com.example.chat.ui.settings.helpers.AgentBehaviorHelper
     private lateinit var agentArtifactHelper: com.example.chat.ui.settings.helpers.AgentArtifactHelper
+    private lateinit var sshStatusHelper: com.example.chat.ui.settings.helpers.SshStatusHelper
     private lateinit var settingsHelper: SettingsHelper
 
     /** 上下文使用率订阅任务（onStart 启动，onStop 取消） */
@@ -106,6 +110,14 @@ class SettingsActivity : AppCompatActivity() {
             preferencesStorage = preferencesStorage,
             agentConfigLoader = agentConfigLoader
         )
+        // SSH 状态 helper(展示失败统计 + 安装引导)
+        sshStatusHelper = com.example.chat.ui.settings.helpers.SshStatusHelper(
+            activity = this,
+            binding = com.example.chat.databinding.SectionSshStatusBinding.bind(binding.sectionSshStatusInclude.root),
+            preferencesStorage = preferencesStorage,
+            agentConfigLoader = agentConfigLoader,
+            sshdManager = sshdManager,
+        )
     }
 
     private fun setupToolbar() {
@@ -124,6 +136,7 @@ class SettingsActivity : AppCompatActivity() {
         settingsHelper.loadSettings()
         agentBehaviorHelper.loadSettings()
         agentArtifactHelper.loadSettings()
+        sshStatusHelper.loadSettings()
 
         // Load switch states and update status text
         binding.apply {
@@ -145,6 +158,8 @@ class SettingsActivity : AppCompatActivity() {
         agentBehaviorHelper.setupListeners()
         agentArtifactHelper.setupToggles()
         agentArtifactHelper.setupListeners()
+        sshStatusHelper.setupToggles()
+        sshStatusHelper.setupListeners()
         binding.apply {
             // ==================== 模型配置 ====================
             btnConfigParams.setOnClickListener {
@@ -345,6 +360,7 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("SetTextI18n")
     override fun onResume() {
         super.onResume()
         updateUITreeBlacklistCount()
