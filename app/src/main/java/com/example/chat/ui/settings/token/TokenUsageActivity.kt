@@ -15,11 +15,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.R
 import com.example.chat.databinding.ActivityTokenUsageBinding
+import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.CacheStats
 import com.example.chat.infra.storage.DailyTokenUsage
 import com.example.chat.infra.storage.HourlyTokenUsage
-import com.example.chat.infra.storage.ProviderCacheStats
-import com.example.chat.infra.storage.ProviderTokenSummary
 import com.example.chat.infra.storage.TokenCategorySummary
 import com.example.chat.infra.storage.TokenUsageDao
 import com.example.chat.ui.components.ModernDialogHelper
@@ -32,6 +31,13 @@ import java.util.Calendar
 import java.util.Locale
 import javax.inject.Inject
 
+/**
+ * Token 用量详情页。
+ *
+ * 支持两种模式：
+ * 1. 无 provider 参数：显示所有 provider 的汇总数据（兼容旧入口）
+ * 2. 有 provider 参数（从 TokenProviderListActivity 跳转）：仅显示指定 provider 的数据
+ */
 @AndroidEntryPoint
 class TokenUsageActivity : AppCompatActivity() {
 
@@ -41,6 +47,9 @@ class TokenUsageActivity : AppCompatActivity() {
     lateinit var tokenUsageDao: TokenUsageDao
 
     private val numberFormat = NumberFormat.getNumberInstance(Locale.getDefault())
+
+    /** 当前查看的 provider，为 null 时显示全部 */
+    private var targetProvider: String? = null
 
     /** 当前选中的时间范围 */
     private enum class TimeRange {
@@ -61,6 +70,8 @@ class TokenUsageActivity : AppCompatActivity() {
         binding = ActivityTokenUsageBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        targetProvider = intent.getStringExtra(EXTRA_PROVIDER)
+
         setupToolbar()
         setupFilterButtons()
         setupListeners()
@@ -72,7 +83,11 @@ class TokenUsageActivity : AppCompatActivity() {
         supportActionBar?.apply {
             setDisplayHomeAsUpEnabled(true)
             setDisplayShowHomeEnabled(true)
-            title = "Token 用量统计"
+            title = if (targetProvider != null) {
+                "Token 用量 · ${getProviderDisplayName(targetProvider!!)}"
+            } else {
+                "Token 用量统计"
+            }
         }
     }
 
@@ -157,81 +172,116 @@ class TokenUsageActivity : AppCompatActivity() {
         observeJob?.cancel()
         val (startTime, endTime) = getTimeRange()
 
+        val provider = targetProvider
+
         observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (currentTimeRange == TimeRange.TODAY) {
-                    combine(
-                        tokenUsageDao.observeTokensInRange(startTime, endTime),
-                        tokenUsageDao.observeCallCountInRange(startTime, endTime),
-                        tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        tokenUsageDao.observeHourlyUsageInRange(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsInRange(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime),
-                        tokenUsageDao.observeTokenByProviderInRange(startTime, endTime)
-                    ) { values ->
-                        @Suppress("UNCHECKED_CAST")
-                        val totalTokens = values[0] as Long
-                        val totalCalls = values[1] as Int
-                        val categories = values[2] as List<TokenCategorySummary>
-                        val hourlyUsage = values[3] as List<HourlyTokenUsage>
-                        val cacheStats = values[4] as CacheStats
-                        val cacheByProvider = values[5] as List<ProviderCacheStats>
-                        val tokenByProvider = values[6] as List<ProviderTokenSummary>
-                        TokenUsageState(
-                            totalTokens = totalTokens,
-                            totalCalls = totalCalls,
-                            categories = categories,
-                            dailyUsage = emptyList(),
-                            hourlyUsage = hourlyUsage,
-                            cacheStats = cacheStats,
-                            cacheByProvider = cacheByProvider,
-                            tokenByProvider = tokenByProvider
-                        )
-                    }.collect { state -> updateUI(state) }
+                if (provider != null) {
+                    // 按 provider 过滤模式
+                    observeByProvider(provider, startTime, endTime)
                 } else {
-                    combine(
-                        tokenUsageDao.observeTokensInRange(startTime, endTime),
-                        tokenUsageDao.observeCallCountInRange(startTime, endTime),
-                        tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
-                        getDailyUsageFlow(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsInRange(startTime, endTime),
-                        tokenUsageDao.observeCacheStatsByProviderInRange(startTime, endTime),
-                        tokenUsageDao.observeTokenByProviderInRange(startTime, endTime)
-                    ) { values ->
-                        @Suppress("UNCHECKED_CAST")
-                        val totalTokens = values[0] as Long
-                        val totalCalls = values[1] as Int
-                        val categories = values[2] as List<TokenCategorySummary>
-                        val dailyUsage = values[3] as List<DailyTokenUsage>
-                        val cacheStats = values[4] as CacheStats
-                        val cacheByProvider = values[5] as List<ProviderCacheStats>
-                        val tokenByProvider = values[6] as List<ProviderTokenSummary>
-                        TokenUsageState(
-                            totalTokens = totalTokens,
-                            totalCalls = totalCalls,
-                            categories = categories,
-                            dailyUsage = dailyUsage,
-                            hourlyUsage = emptyList(),
-                            cacheStats = cacheStats,
-                            cacheByProvider = cacheByProvider,
-                            tokenByProvider = tokenByProvider
-                        )
-                    }.collect { state -> updateUI(state) }
+                    // 全量模式（兼容旧入口）
+                    observeAll(startTime, endTime)
                 }
             }
         }
     }
 
     /**
+     * 按 provider 过滤观察数据
+     */
+    private suspend fun observeByProvider(provider: String, startTime: Long, endTime: Long) {
+        if (currentTimeRange == TimeRange.TODAY) {
+            combine(
+                tokenUsageDao.observeTokensByProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeCallCountByProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeUsageByCategoryAndProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeHourlyUsageByProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeCacheStatsBySingleProviderInRange(provider, startTime, endTime)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                TokenUsageState(
+                    totalTokens = values[0] as Long,
+                    totalCalls = values[1] as Int,
+                    categories = values[2] as List<TokenCategorySummary>,
+                    dailyUsage = emptyList(),
+                    hourlyUsage = values[3] as List<HourlyTokenUsage>,
+                    cacheStats = values[4] as CacheStats
+                )
+            }.collect { state -> updateUI(state) }
+        } else {
+            combine(
+                tokenUsageDao.observeTokensByProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeCallCountByProviderInRange(provider, startTime, endTime),
+                tokenUsageDao.observeUsageByCategoryAndProviderInRange(provider, startTime, endTime),
+                getDailyUsageFlow(provider, startTime, endTime),
+                tokenUsageDao.observeCacheStatsBySingleProviderInRange(provider, startTime, endTime)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                TokenUsageState(
+                    totalTokens = values[0] as Long,
+                    totalCalls = values[1] as Int,
+                    categories = values[2] as List<TokenCategorySummary>,
+                    dailyUsage = values[3] as List<DailyTokenUsage>,
+                    hourlyUsage = emptyList(),
+                    cacheStats = values[4] as CacheStats
+                )
+            }.collect { state -> updateUI(state) }
+        }
+    }
+
+    /**
+     * 全量观察数据（无 provider 过滤，兼容旧入口）
+     */
+    private suspend fun observeAll(startTime: Long, endTime: Long) {
+        if (currentTimeRange == TimeRange.TODAY) {
+            combine(
+                tokenUsageDao.observeTokensInRange(startTime, endTime),
+                tokenUsageDao.observeCallCountInRange(startTime, endTime),
+                tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
+                tokenUsageDao.observeHourlyUsageInRange(startTime, endTime),
+                tokenUsageDao.observeCacheStatsInRange(startTime, endTime)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                TokenUsageState(
+                    totalTokens = values[0] as Long,
+                    totalCalls = values[1] as Int,
+                    categories = values[2] as List<TokenCategorySummary>,
+                    dailyUsage = emptyList(),
+                    hourlyUsage = values[3] as List<HourlyTokenUsage>,
+                    cacheStats = values[4] as CacheStats
+                )
+            }.collect { state -> updateUI(state) }
+        } else {
+            combine(
+                tokenUsageDao.observeTokensInRange(startTime, endTime),
+                tokenUsageDao.observeCallCountInRange(startTime, endTime),
+                tokenUsageDao.observeUsageByCategoryInRange(startTime, endTime),
+                getDailyUsageFlow(null, startTime, endTime),
+                tokenUsageDao.observeCacheStatsInRange(startTime, endTime)
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                TokenUsageState(
+                    totalTokens = values[0] as Long,
+                    totalCalls = values[1] as Int,
+                    categories = values[2] as List<TokenCategorySummary>,
+                    dailyUsage = values[3] as List<DailyTokenUsage>,
+                    hourlyUsage = emptyList(),
+                    cacheStats = values[4] as CacheStats
+                )
+            }.collect { state -> updateUI(state) }
+        }
+    }
+
+    /**
      * 根据时间范围获取每日用量数据
      */
-    private fun getDailyUsageFlow(startTime: Long, endTime: Long): Flow<List<DailyTokenUsage>> {
-        return if (startTime > 0) {
-            tokenUsageDao.observeDailyUsageInRange(startTime, endTime)
+    private fun getDailyUsageFlow(provider: String?, startTime: Long, endTime: Long): Flow<List<DailyTokenUsage>> {
+        val effectiveStart = if (startTime > 0) startTime else endTime - 30 * 24 * 60 * 60 * 1000L
+        return if (provider != null) {
+            tokenUsageDao.observeDailyUsageByProviderInRange(provider, effectiveStart, endTime)
         } else {
-            // 全部数据：取最近 30 天
-            val thirtyDaysAgo = endTime - 30 * 24 * 60 * 60 * 1000L
-            tokenUsageDao.observeDailyUsageInRange(thirtyDaysAgo, endTime)
+            tokenUsageDao.observeDailyUsageInRange(effectiveStart, endTime)
         }
     }
 
@@ -241,9 +291,7 @@ class TokenUsageActivity : AppCompatActivity() {
         val categories: List<TokenCategorySummary>,
         val dailyUsage: List<DailyTokenUsage>,
         val hourlyUsage: List<HourlyTokenUsage>,
-        val cacheStats: CacheStats,
-        val cacheByProvider: List<ProviderCacheStats>,
-        val tokenByProvider: List<ProviderTokenSummary>
+        val cacheStats: CacheStats
     )
 
     private fun updateUI(state: TokenUsageState) {
@@ -261,8 +309,6 @@ class TokenUsageActivity : AppCompatActivity() {
             binding.layoutCacheCard.visibility = View.GONE
             binding.btnClearTokenUsage.visibility = View.GONE
             binding.textCategoryTitle.visibility = View.GONE
-            binding.textProviderTitle.visibility = View.GONE
-            binding.layoutTokenByProvider.visibility = View.GONE
             return
         }
 
@@ -292,7 +338,6 @@ class TokenUsageActivity : AppCompatActivity() {
         }
 
         renderCategories(state.categories)
-        renderTokenByProvider(state.tokenByProvider)
     }
 
     private fun getTimeRangeTitle(): String {
@@ -309,8 +354,7 @@ class TokenUsageActivity : AppCompatActivity() {
      *
      * 设计原则：
      * 1. 缓存命中率为 0 不等于"没数据"——可能是 provider 没上报 cache 字段，要给用户明确提示
-     * 2. provider 拆分列表按 cacheTokens 降序，命中高的 provider 排前
-     * 3. progressBar 用动画过渡，避免 Room Flow 推送时数字硬跳
+     * 2. progressBar 用动画过渡，避免 Room Flow 推送时数字硬跳
      */
     private fun renderCacheCard(state: TokenUsageState) {
         val stats = state.cacheStats
@@ -339,62 +383,9 @@ class TokenUsageActivity : AppCompatActivity() {
         binding.textCacheHitTokens.text = numberFormat.format(stats.cachedTokens)
         binding.textCacheCreatedTokens.text = numberFormat.format(stats.cacheCreatedTokens)
 
-        // Provider 拆分明细
-        renderCacheByProvider(state.cacheByProvider)
-    }
-
-    /**
-     * 渲染 provider 拆分明细。每个 provider 一行，格式：
-     * "doubao: 78% (12,500/16,000) · 2,300次"
-     */
-    private fun renderCacheByProvider(providers: List<ProviderCacheStats>) {
-        val container = binding.layoutCacheByProvider
-        container.removeAllViews()
-
-        if (providers.isEmpty()) {
-            // 数据未到位时不显示
-            return
-        }
-
-        providers.forEach { p ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val pad = (8 * resources.displayMetrics.density).toInt()
-                setPadding(0, pad, 0, pad)
-            }
-
-            val nameTv = TextView(this).apply {
-                text = p.provider
-                setTextColor(ContextCompat.getColor(this@TokenUsageActivity, R.color.text_primary))
-                textSize = 12f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                layoutParams = LinearLayout.LayoutParams(
-                    (90 * resources.displayMetrics.density).toInt(),
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            row.addView(nameTv)
-
-            val percentTv = TextView(this).apply {
-                val pct = (p.hitRate * 100).toInt()
-                text = "$pct%"
-                setTextColor(ContextCompat.getColor(this@TokenUsageActivity, R.color.primary))
-                textSize = 13f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                layoutParams = lp
-            }
-            row.addView(percentTv)
-
-            val detailTv = TextView(this).apply {
-                text = "${numberFormat.format(p.cachedTokens)} / ${numberFormat.format(p.promptTokens)} · ${p.callCount}次"
-                setTextColor(ContextCompat.getColor(this@TokenUsageActivity, R.color.text_secondary))
-                textSize = 10f
-            }
-            row.addView(detailTv)
-
-            container.addView(row)
+        // 按 provider 过滤时隐藏 provider 拆分明细（已经在看单个 provider 了）
+        if (targetProvider != null) {
+            binding.layoutCacheByProvider.removeAllViews()
         }
     }
 
@@ -446,7 +437,6 @@ class TokenUsageActivity : AppCompatActivity() {
         progressBar.progress = 0
 
         // 动画：所有进度条同步从0增长到目标值，同时结束
-        // 使用 ValueAnimator.ofFloat + listener 计算 progress，便于未来扩展插值器
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 600L
             addUpdateListener { animator ->
@@ -460,29 +450,11 @@ class TokenUsageActivity : AppCompatActivity() {
     }
 
     /**
-     * 渲染按 Provider 分组的 token 消耗明细。
-     * 复用 item_token_usage_row 布局，与"分类用量"风格一致。
+     * 将 provider ID 转为用户友好的显示名
      */
-    private fun renderTokenByProvider(providers: List<ProviderTokenSummary>) {
-        val container = binding.layoutTokenByProvider
-        container.removeAllViews()
-
-        if (providers.isEmpty() || providers.size <= 1) {
-            // 只有一个 provider 或无数据时不显示分组
-            binding.textProviderTitle.visibility = View.GONE
-            container.visibility = View.GONE
-            return
-        }
-
-        binding.textProviderTitle.visibility = View.VISIBLE
-        container.visibility = View.VISIBLE
-
-        val providerTotal = providers.sumOf { it.total }
-
-        providers.forEach { p ->
-            val percentage = if (providerTotal > 0) (p.total * 100 / providerTotal).toInt() else 0
-            addCategoryRow(container, p.provider, p.total, p.prompt, p.completion, p.callCount, percentage)
-        }
+    private fun getProviderDisplayName(providerId: String): String {
+        return LLMProviderFactory.supportedProviders()
+            .find { it.id == providerId }?.name ?: providerId
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -490,5 +462,9 @@ class TokenUsageActivity : AppCompatActivity() {
             android.R.id.home -> { finish(); true }
             else -> super.onOptionsItemSelected(item)
         }
+    }
+
+    companion object {
+        const val EXTRA_PROVIDER = "extra_provider"
     }
 }

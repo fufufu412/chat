@@ -28,7 +28,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
 import com.example.chat.ui.common.ToastTop
-import com.example.chat.ui.settings.token.TokenUsageActivity
+import com.example.chat.ui.settings.token.TokenProviderListActivity
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
@@ -337,7 +337,7 @@ class SettingsActivity : AppCompatActivity() {
 
             // ==================== 数据管理 ====================
             btnTokenUsage.setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, TokenUsageActivity::class.java))
+                startActivity(Intent(this@SettingsActivity, TokenProviderListActivity::class.java))
             }
 
             // ==================== 导航 ====================

@@ -370,6 +370,11 @@
         <activity
             android:name=".ui.settings.token.TokenUsageActivity"
             android:exported="false"
+            android:parentActivityName=".ui.settings.token.TokenProviderListActivity" />
+
+        <activity
+            android:name=".ui.settings.token.TokenProviderListActivity"
+            android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
         <!-- Skills Activity (技能管理) -->

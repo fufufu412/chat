@@ -409,4 +409,77 @@ interface TokenUsageDao {
         ORDER BY total DESC
     """)
     fun observeSubAgentUsageBySkillInRange(startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
+
+    // ==================== 按单个 Provider 过滤（用于 Token 详情页） ====================
+
+    /** 指定 provider + 时间范围的 token 总数 */
+    @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM token_usage_records WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime")
+    fun observeTokensByProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<Long>
+
+    /** 指定 provider + 时间范围的调用次数 */
+    @Query("SELECT COUNT(*) FROM token_usage_records WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime")
+    fun observeCallCountByProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<Int>
+
+    /** 指定 provider + 时间范围的分类用量 */
+    @Query("""
+        SELECT
+            CASE
+                WHEN callerTag LIKE 'subagent:%' THEN 'subagent'
+                WHEN callerTag LIKE 'orchestrator:%' THEN 'orchestrator'
+                ELSE callerTag
+            END as category,
+            SUM(totalTokens) as total,
+            SUM(promptTokens) as prompt,
+            SUM(completionTokens) as completion,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY category
+        ORDER BY total DESC
+    """)
+    fun observeUsageByCategoryAndProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<List<TokenCategorySummary>>
+
+    /** 指定 provider + 时间范围的 cache 聚合 */
+    @Query("""
+        SELECT
+            COALESCE(SUM(cachedTokens), 0)        AS cachedTokens,
+            COALESCE(SUM(cacheCreatedTokens), 0)   AS cacheCreatedTokens,
+            COALESCE(SUM(promptTokens), 0)         AS promptTokens,
+            COUNT(*)                               AS callCount
+        FROM token_usage_records
+        WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime
+    """)
+    fun observeCacheStatsBySingleProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<CacheStats>
+
+    /** 指定 provider + 时间范围的按小时分组 */
+    @Query("""
+        SELECT
+            strftime('%H:00', datetime(timestamp / 1000, 'unixepoch', 'localtime')) as hour,
+            (timestamp - (timestamp % 3600000)) as timestamp,
+            SUM(totalTokens) as totalTokens,
+            SUM(promptTokens) as promptTokens,
+            SUM(completionTokens) as completionTokens,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY hour
+        ORDER BY timestamp ASC
+    """)
+    fun observeHourlyUsageByProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<List<HourlyTokenUsage>>
+
+    /** 指定 provider + 时间范围的按日期分组 */
+    @Query("""
+        SELECT
+            strftime('%m-%d', datetime(timestamp / 1000, 'unixepoch', 'localtime')) as date,
+            (timestamp - (timestamp % 86400000)) as timestamp,
+            SUM(totalTokens) as totalTokens,
+            SUM(promptTokens) as promptTokens,
+            SUM(completionTokens) as completionTokens,
+            COUNT(*) as callCount
+        FROM token_usage_records
+        WHERE provider = :provider AND timestamp >= :startTime AND timestamp < :endTime
+        GROUP BY date
+        ORDER BY timestamp ASC
+    """)
+    fun observeDailyUsageByProviderInRange(provider: String, startTime: Long, endTime: Long): Flow<List<DailyTokenUsage>>
 }
