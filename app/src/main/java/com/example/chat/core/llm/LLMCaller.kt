@@ -20,7 +20,6 @@ import com.example.chat.infra.llm.stream.StreamDelta
 import com.example.chat.core.llm.interceptor.LLMCallRequest
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.infra.storage.SecureStorage
 import com.google.gson.Gson
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,11 +29,14 @@ import javax.inject.Singleton
  *
  * 所有 LLM 调用的统一入口，封装 provider/key 读取、请求构建、响应解析和拦截器链。
  * 供所有需要调用 LLM 的组件使用，确保所有调用都经过拦截器（日志、token 统计等）。
+ *
+ * 模型配置通过 [CurrentModelResolver] 读取，与情感分析、记忆抽取等模块共享同一份
+ * 「设置 → 模型配置」的当前模型，避免各调用方各自内联读 PreferencesStorage。
  */
 @Singleton
 class LLMCaller @Inject constructor(
     private val preferencesStorage: PreferencesStorage,
-    private val secureStorage: SecureStorage,
+    private val currentModelResolver: CurrentModelResolver,
     private val interceptorChain: LLMCallInterceptorChain,
     private val gson: Gson,
     private val llmProviderFactory: LLMProviderFactory,
@@ -212,18 +214,15 @@ class LLMCaller @Inject constructor(
         /** 工具选择策略，透传为请求体顶层 tool_choice（如 "required" 强制必须调用工具）；仅在携带 tools 时生效 */
         toolChoice: String? = null
     ): LLMCallResult? {
-        // 先获取配置信息用于构建 URL
-        val currentProvider = preferencesStorage.currentProvider
-        val currentModelId = preferencesStorage.currentModelId ?: ""
-        val currentBaseUrl = preferencesStorage.currentBaseUrl ?: ""
-
-        val modelConfig = ModelConfig.create(
-            provider = currentProvider,
-            modelId = currentModelId,
-            apiKey = "",  // 临时占位
-            baseUrl = currentBaseUrl
-        )
-        val requestUrl = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions"
+        // 通过统一入口读取当前模型配置
+        val resolved = currentModelResolver.resolve()
+        if (resolved == null) {
+            Log.e(TAG, "No current model/api key configured")
+            return null
+        }
+        val currentProvider = resolved.provider
+        val currentModelId = resolved.modelId
+        val requestUrl = "${resolved.baseUrl.trimEnd('/')}/chat/completions"
 
         // 仅当指定 toolChoice 且本次携带工具时，通过 extraParams 注入 tool_choice，
         // 在 API 协议层强制模型必须返回 tool_call（如 OrchestratorPlanner 使用的 "required"）
@@ -260,7 +259,7 @@ class LLMCaller @Inject constructor(
             provider = currentProvider
         )
         return interceptorChain.execute(request) {
-            doCallWithMessages(messages, tools, maxTokens, toolChoice, callerTag, messageId)
+            doCallWithMessages(messages, tools, maxTokens, toolChoice, callerTag, messageId, resolved)
         }
     }
 
@@ -273,28 +272,27 @@ class LLMCaller @Inject constructor(
         maxTokens: Int,
         toolChoice: String? = null,
         callerTag: String = "unknown",
-        messageId: String? = null
+        messageId: String? = null,
+        resolved: CurrentModelResolver.CurrentModelConfig? = null
     ): LLMCallResult? {
+        // 优先使用调用方传入的 resolved 配置（callWithMessages 已经解析过），
+        // 否则自己再解析一次（直接调用 doCallWithMessages 的场景）
+        val cfg = resolved ?: currentModelResolver.resolve()
+        if (cfg == null) {
+            Log.e(TAG, "No current model/api key configured")
+            return null
+        }
+        val currentProvider = cfg.provider
+        val currentModelId = cfg.modelId
+        val currentBaseUrl = cfg.baseUrl
+        val apiKey = cfg.apiKey
+
         var attempt = 0
         var currentMessages = messages
 
         while (attempt < MAX_CONTEXT_LENGTH_RETRY + 1) {
             attempt++
             try {
-                val currentProvider = preferencesStorage.currentProvider
-                val currentModelId = preferencesStorage.currentModelId ?: ""
-                val currentBaseUrl = preferencesStorage.currentBaseUrl ?: ""
-
-                var apiKey = secureStorage.getModelApiKey(currentProvider)
-                if (apiKey.isNullOrBlank()) {
-                    apiKey = secureStorage.getApiKey()
-                }
-
-                if (apiKey.isNullOrBlank()) {
-                    Log.e(TAG, "No API key configured")
-                    return null
-                }
-
                 val modelConfig = ModelConfig.create(
                     provider = currentProvider,
                     modelId = currentModelId,
@@ -574,7 +572,8 @@ class LLMCaller @Inject constructor(
         logRoundIndex: Int = 0
     ): LLMCallResult? {
         // 提前读 provider：拦截器上下文需要，传给 token 统计
-        val currentProvider = preferencesStorage.currentProvider
+        // 统一走 CurrentModelResolver，与 ReAct / Emotion / Memory 保持一致
+        val currentProvider = currentModelResolver.resolve()?.provider ?: preferencesStorage.currentProvider
         // 构建拦截器请求上下文
         val interceptorRequest = LLMCallRequest(
             callerTag = callerTag,

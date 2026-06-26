@@ -8,14 +8,13 @@ import com.example.chat.core.emotion.model.UserEmotionState
 import com.example.chat.core.error.AgentCircuitBreaker
 import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.error.RetryExecutor
+import com.example.chat.core.llm.CurrentModelResolver
 import com.example.chat.core.llm.LLMCaller
 import com.example.chat.core.personality.ParsedPersonality
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.protocol.APIMessage
 import com.example.chat.core.role.ModelConfig
 import com.example.chat.infra.llm.ChatCompletionRequest
-import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.infra.storage.SecureStorage
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -32,11 +31,13 @@ import javax.inject.Singleton
  * - 本类分析Bot应该产生什么情绪反应（Bot应该生气、关心、还是保持平静）
  *
  * 核心原则：共情 ≠ 传染。用户难过不代表Bot也要难过，Bot应作为"安慰者"而非"共情者"。
+ *
+ * 模型配置通过 [CurrentModelResolver] 读取，与 ReAct 主循环 / 记忆抽取共用同一份
+ * 「设置 → 模型配置」的当前模型配置，不再支持独立的情感模型。
  */
 @Singleton
 class LLMBotEmotionAnalyzer @Inject constructor(
-    private val secureStorage: SecureStorage,
-    private val preferencesStorage: PreferencesStorage,
+    private val currentModelResolver: CurrentModelResolver,
     private val promptRuntime: PromptRuntime,
     private val llmCaller: LLMCaller,
     private val retryExecutor: RetryExecutor,
@@ -72,9 +73,9 @@ class LLMBotEmotionAnalyzer @Inject constructor(
         recentContext: String? = null,
         botEmotionBrief: String? = null
     ): BotEmotionAnalysisResult? {
-        val config = getEmotionModelConfig()
+        val config = currentModelResolver.resolve()
         if (config == null) {
-            Log.d(TAG, "skip: no emotion model config available")
+            Log.d(TAG, "skip: no current model config available")
             return null
         }
 
@@ -100,8 +101,8 @@ class LLMBotEmotionAnalyzer @Inject constructor(
                         stream = false,
                         temperature = 0.1f,
                         maxTokens = 800,
-                        apiKey = config.apiKey.orEmpty(),
-                        url = config.baseUrl,
+                        apiKey = config.apiKey,
+                        url = "${config.baseUrl.trimEnd('/')}/chat/completions",
                         extraParams = mapOf("thinking" to mapOf("type" to "disabled"))
                     )
 
@@ -261,47 +262,6 @@ event_type可选：OFFENDED, Criticized, HURT, WORRIED, SAD_FOR_USER, HAPPY_FOR_
         }
     }
 
-    /**
-     * 获取情感模型配置（复用用户情感分析的模型配置）
-     */
-    private fun getEmotionModelConfig(): EmotionModelConfig? {
-        secureStorage.getEmotionModelConfig()?.let { emotionConfig ->
-            return EmotionModelConfig(
-                provider = emotionConfig.provider,
-                apiKey = emotionConfig.apiKey,
-                baseUrl = emotionConfig.baseUrl,
-                modelId = emotionConfig.modelId
-            )
-        }
-
-        val provider = preferencesStorage.currentProvider
-        val baseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(provider)
-        val modelId = preferencesStorage.currentModelId ?: return null
-        val apiKey = secureStorage.getModelApiKey(provider).takeUnless { it.isNullOrBlank() }
-            ?: secureStorage.getApiKey()
-
-        if (apiKey.isNullOrBlank()) return null
-
-        return EmotionModelConfig(
-            provider = provider,
-            apiKey = apiKey,
-            baseUrl = baseUrl,
-            modelId = modelId
-        )
-    }
-
-    private fun getDefaultBaseUrl(provider: String): String {
-        return when (provider) {
-            "openai" -> ModelConfig.Companion.Defaults.OPENAI_BASE_URL
-            "doubao", "volcano", "ark" -> ModelConfig.Companion.Defaults.DOUBAO_BASE_URL
-            "qwen", "quest", "aliyun" -> ModelConfig.Companion.Defaults.QWEN_BASE_URL
-            "deepseek" -> ModelConfig.Companion.Defaults.DEEPSEEK_BASE_URL
-            "anthropic" -> ModelConfig.Companion.Defaults.ANTHROPIC_BASE_URL
-            "local" -> ModelConfig.Companion.Defaults.LOCAL_BASE_URL
-            else -> ModelConfig.Companion.Defaults.OPENAI_BASE_URL
-        }
-    }
-
     @Serializable
     private data class LLMBotEmotionResponse(
         val anger_delta: Float = 0f,
@@ -314,12 +274,5 @@ event_type可选：OFFENDED, Criticized, HURT, WORRIED, SAD_FOR_USER, HAPPY_FOR_
         val event_type: String? = null,
         val should_resolve_previous: Boolean? = null,
         val confidence: Float? = null
-    )
-
-    private data class EmotionModelConfig(
-        val provider: String,
-        val apiKey: String?,
-        val baseUrl: String,
-        val modelId: String
     )
 }
