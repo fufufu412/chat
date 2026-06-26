@@ -36,11 +36,6 @@ class ToolExecutor @Inject constructor(
         private const val TAG = "ToolExecutor"
         /** 长耗时工具名单（getTimeoutMs 取长超时） */
         private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
-        /**
-         * 无外层超时工具名单：这些工具内部有自己的超时控制（如 askUser 的 HumanAssistManager.withTimeoutOrNull），
-         * 外层 ToolExecutor 不再包裹 withTimeoutOrNull，避免双重超时竞态导致用户响应丢失。
-         */
-        private val NOOuter_TIMEOUT_TOOLS = setOf("askUser")
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
         private val EMOJI_REGEX = Regex(
@@ -80,12 +75,11 @@ class ToolExecutor @Inject constructor(
                 .getOrNull()
         }
         return safeExecute(toolName) {
+            // P1: 本地工具单步超时保护
             val block: suspend () -> ToolExecuteResult = {
-                val empty: Map<String, Any?> = emptyMap()
-                // askUser 内部有 HumanAssistManager.withTimeoutOrNull 控制超时，
-                // 外层不再包裹 withTimeoutOrNull，避免双重超时竞态。
-                if (toolName in NOOuter_TIMEOUT_TOOLS) {
+                withTimeoutOrNull(getTimeoutMs(toolName)) {
                     val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
+                    val empty: Map<String, Any?> = emptyMap()
                     val (text, structured, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
                         is ToolResult.Success -> {
                             val value = result.value
@@ -101,30 +95,10 @@ class ToolExecutor @Inject constructor(
                     }
                     val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
                     ToolExecuteResult(text, isError = hasError, structured = structured, extra = extra)
-                } else {
-                    // P1: 本地工具单步超时保护
-                    withTimeoutOrNull(getTimeoutMs(toolName)) {
-                        val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
-                        val (text, structured, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
-                            is ToolResult.Success -> {
-                                val value = result.value
-                                when (value) {
-                                    is com.example.chat.core.agent.tool.ToolStructuredResult ->
-                                        Triple(value.userMessage, value.structured, value.extra)
-                                    null -> Triple("执行成功", empty, empty)
-                                    else -> Triple(value.toString(), empty, empty)
-                                }
-                            }
-                            is ToolResult.Error -> Triple("错误: ${result.message}", empty, empty)
-                            is ToolResult.PendingAuthorization -> Triple("需要授权: ${result.operation.name}", empty, empty)
-                        }
-                        val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                        ToolExecuteResult(text, isError = hasError, structured = structured, extra = extra)
-                    } ?: ToolExecuteResult(
-                        "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
-                        isError = true
-                    )
-                }
+                } ?: ToolExecuteResult(
+                    "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
+                    isError = true
+                )
             }
 
             // 写操作互斥（tap/swipe/输入等会修改设备状态）

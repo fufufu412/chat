@@ -8,15 +8,14 @@ import com.example.chat.core.protocol.ToolCall
  *
  * 规则：
  * 1. 内建元工具（finish / ask_user / delegate_tasks / load_skill）永远串行；
+ *    ask_user 作为内建工具，由 BuiltinToolHandler 处理，HumanAssistManager 内部
+ *    有请求排队机制保证并行安全；
  * 2. 会修改设备状态或文件内容的写工具，按资源路径分组，同路径串行；
  * 3. Termux 工具（execute / executeScript / checkEnvironment）必须串行：
  *    Termux 端的 RUN_COMMAND service 对并发 Intent 处理不稳定 —— 它按到达顺序串行
  *    派发 worker，但对 PendingIntent callback 的去重策略会让后发 Intent 的回调被覆盖，
  *    表现为"静默失败"。这是 Termux:API 自身的限制，我们用 Android 层强制串行绕开；
- * 4. 人工协助工具（askUser）必须串行：HumanAssistManager 内部有请求排队机制，
- *    但 Overlay 同一时间只能显示一个弹窗，并行调用会导致 SharedFlow 请求覆盖，
- *    此层串行化从源头避免并行 askUser 导致的请求丢失；
- * 5. 其余工具默认并发。
+ * 4. 其余工具默认并发。
  *
  * 注意：设备写操作在 [ToolExecutor] 内部还会被 [deviceMutex] 串行化，
  * 本层分组只是减少无意义的并发调度。
@@ -41,15 +40,6 @@ object ToolConcurrencyPolicy {
      * dispatch 队列，并发 Intent 会被它串行执行但 callback 会丢失，因此这里强制走串行组。
      */
     private val TERMUX_TOOLS = setOf("execute", "executeScript", "checkEnvironment")
-
-    /**
-     * 人工协助工具集合。
-     *
-     * 全部强制串行。askUser 内部走 HumanAssistManager 请求排队机制，
-     * Overlay 同一时间只能显示一个弹窗；此层串行化从源头避免并行 askUser
-     * 导致的 SharedFlow 请求覆盖和意外超时。
-     */
-    private val HUMAN_ASSIST_TOOLS = setOf("askUser")
 
     /**
      * 将 tool_call 列表分组。
@@ -99,12 +89,6 @@ object ToolConcurrencyPolicy {
                 name in TERMUX_TOOLS -> {
                     // Termux 命令串行执行：Termux 端 RUN_COMMAND service 对并发 Intent
                     // 的 callback 去重不稳定，Android 层强制串行最稳。
-                    flushNonBuiltin()
-                    groups.add(ToolGroup.Serial(listOf(toolCall)))
-                }
-                name in HUMAN_ASSIST_TOOLS -> {
-                    // 人工协助工具串行执行：Overlay 同一时间只能显示一个弹窗，
-                    // 并行 askUser 会导致请求覆盖和意外超时。
                     flushNonBuiltin()
                     groups.add(ToolGroup.Serial(listOf(toolCall)))
                 }
