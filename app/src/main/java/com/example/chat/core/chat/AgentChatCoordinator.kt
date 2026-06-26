@@ -9,7 +9,6 @@ import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.react.ContextSnapshot
-import com.example.chat.core.agent.react.ConversationFocus
 import com.example.chat.core.agent.react.EphemeralContext
 import com.example.chat.core.agent.react.MultimodalContext
 import com.example.chat.core.agent.react.StableContext
@@ -379,12 +378,10 @@ class AgentChatCoordinator @Inject constructor(
             ""
         }
 
-        // 对话焦点：从历史中提取上一轮 bot 和当前 user
-        val history = conversationContext.messages
-        val previousBotMessage = history.lastOrNull { it.sender == Sender.BOT }?.content
-        val focus = previousBotMessage?.let {
-            ConversationFocus(previousBotMessage = it, currentUserReply = userText)
-        }
+        // ✅ P1 修复:移除"对话焦点（上一轮 bot 说了 xxx）"注入到 user message 的实现。
+        // 历史对话已通过 ReactContextManager.buildHistoryMessages 从 slidingWindowMemory
+        // 加载并以 user/assistant 消息注入到 state.messages,LLM 能自然理解上下文。
+        // 把"上一轮你说了 xxx"注入 user message 前会污染语义,干扰短期/长期记忆检索。
 
         return ContextSnapshot(
             stable = StableContext(
@@ -403,7 +400,7 @@ class AgentChatCoordinator @Inject constructor(
                 userEmotionHistory = preprocessResult.emotionHistory,
                 crisisDetected = preprocessResult.crisisDetected,
                 kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
-                conversationFocus = focus,
+                conversationFocus = null,  // P1 修复:停止注入对话焦点
                 // ✅ Phase 2.2: memoryFragments 作为任务相关记忆透传给 EphemeralLayerInjector
                 //   （替代原 SystemPromptAssembler Layer 6 的静态 Top5）
                 taskRelevantMemories = conversationContext.memoryFragments

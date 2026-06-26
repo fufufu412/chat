@@ -26,9 +26,15 @@ import javax.inject.Singleton
  * 2. 用户即时情感（仅强情绪时注入）
  * 3. 用户情绪趋势异常告警
  * 4. 知识图谱当轮检索结果
- * 5. 对话焦点（上一轮 bot 说什么 + 用户回什么）
- * 6. 多模态附件（图片 / 文件）
- * 7. 用户消息本体（最后，避免被前面信号干扰）
+ * 5. 多模态附件（图片 / 文件）
+ * 6. 用户消息本体（最后，避免被前面信号干扰）
+ *
+ * ✅ P1 修复：移除"对话焦点（上一轮 bot 说了 xxx）"注入。原因：
+ * - 历史对话已通过 [com.example.chat.core.agent.react.ReactContextManager.buildHistoryMessages]
+ *   从 slidingWindowMemory 加载并以 user/assistant 消息注入到 state.messages,
+ *   LLM 能自然理解"对方在接话"。
+ * - 把"上一轮你说了 xxx"注入到 user message 前会污染 user message 语义,
+ *   可能被短期/长期记忆系统误读为用户输入的一部分,干扰检索和回复生成。
  */
 @Singleton
 class EphemeralLayerInjector @Inject constructor() {
@@ -92,17 +98,7 @@ class EphemeralLayerInjector @Inject constructor() {
             appendLine()
         }
 
-        // 5. 对话焦点
-        ephemeral.conversationFocus?.let { focus ->
-            if (!focus.previousBotMessage.isNullOrBlank()) {
-                appendLine("[上一轮你说了：${focus.previousBotMessage.take(200)}]")
-                appendLine("[对方回你：${focus.currentUserReply.take(200)}]")
-                appendLine("[请理解对方在接你的话，延续话题，不要把回应当作新话题。]")
-                appendLine()
-            }
-        }
-
-        // 6. 多模态附件
+        // 5. 多模态附件
         if (multimodal.imageFilePaths.isNotEmpty()) {
             appendLine("## 用户附带的图片（${multimodal.imageFilePaths.size} 张）")
             appendLine("以下图片路径必须完整原样传入 analyzeImage 的 imagePath 参数，禁止截断、修改或自行编造路径：")
@@ -119,7 +115,7 @@ class EphemeralLayerInjector @Inject constructor() {
             appendLine()
         }
 
-        // 7. 用户消息本体
+        // 6. 用户消息本体
         append(userMessage)
     }
 }
