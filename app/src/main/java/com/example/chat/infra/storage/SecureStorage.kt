@@ -684,6 +684,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_DISABLED_SKILLS = "disabled_skill_ids"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
         private const val KEY_TERMUX_SSH_ENABLED = "termux_ssh_enabled"
+        private const val KEY_TERMUX_AUTO_RECOVERY_ENABLED = "termux_auto_recovery_enabled"
         private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
         private const val KEY_PLANNER_TIMEOUT_MS = "planner_timeout_ms"
         // readFile 截断配置（user-level，可调）
@@ -776,6 +777,11 @@ class PreferencesStorage @Inject constructor(
     var termuxSshEnabled: Boolean
         get() = prefs.getBoolean(KEY_TERMUX_SSH_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_TERMUX_SSH_ENABLED, value).apply()
+
+    // Termux 自动恢复开关：启动时发现 Termux 未就绪，是否自动拉起 Termux UI 尝试恢复（默认 true）
+    var termuxAutoRecoveryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, value).apply()
 
     // AskUser 弹窗用户回复超时（秒），默认 120s
     var askUserTimeoutSeconds: Int

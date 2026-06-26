@@ -64,6 +64,11 @@ class SshdManager @Inject constructor(
     private val statsStartOk = AtomicLong(0)
     private val statsStartFail = AtomicLong(loadPersistedCount(KEY_START_FAIL))
 
+    // 最近一次失败的明细（内存，仅当前进程有效；重置统计时清空）
+    private val lastFailureReason = AtomicReference<FailureReason?>(null)
+    private val lastFailureDetail = AtomicReference<String?>(null)
+    private val lastFailureAt = AtomicLong(0L)
+
     private fun loadPersistedCount(key: String): Long = try {
         prefs.sharedPreferences(PREFS_NAME).getLong(key, 0L)
     } catch (e: Exception) {
@@ -228,6 +233,13 @@ class SshdManager @Inject constructor(
      * 其它只记内存(每次启动重置即可,无需持久化)。
      */
     fun recordFailure(reason: FailureReason) {
+        recordFailure(reason, defaultFailureDetail(reason))
+    }
+
+    /**
+     * 记录一次 SSH 失败原因，并附带详细说明（如异常信息、日志路径等）。
+     */
+    fun recordFailure(reason: FailureReason, detail: String) {
         when (reason) {
             FailureReason.NOT_INSTALLED -> {
                 val v = statsNotInstalled.incrementAndGet()
@@ -237,6 +249,16 @@ class SshdManager @Inject constructor(
             FailureReason.AUTH_FAILED -> statsAuthFailed.incrementAndGet()
             FailureReason.OTHER -> statsOther.incrementAndGet()
         }
+        lastFailureReason.set(reason)
+        lastFailureDetail.set(detail)
+        lastFailureAt.set(System.currentTimeMillis())
+    }
+
+    private fun defaultFailureDetail(reason: FailureReason): String = when (reason) {
+        FailureReason.NOT_INSTALLED -> "sshd 未安装，请在 Termux 执行：pkg install openssh && sshd"
+        FailureReason.NOT_RUNNING -> "sshd 进程未运行，已尝试自动启动"
+        FailureReason.AUTH_FAILED -> "SSH 认证失败，请检查密钥或 Termux 端 ~/.ssh/authorized_keys"
+        FailureReason.OTHER -> "Termux 未就绪或 SSH 探测异常"
     }
 
     /**
@@ -262,6 +284,9 @@ class SshdManager @Inject constructor(
         other = statsOther.get(),
         startOk = statsStartOk.get(),
         startFail = statsStartFail.get(),
+        lastFailureReason = lastFailureReason.get(),
+        lastFailureDetail = lastFailureDetail.get(),
+        lastFailureAt = lastFailureAt.get(),
     )
 
     /**
@@ -275,6 +300,9 @@ class SshdManager @Inject constructor(
         statsOther.set(0)
         statsStartOk.set(0)
         statsStartFail.set(0)
+        lastFailureReason.set(null)
+        lastFailureDetail.set(null)
+        lastFailureAt.set(0L)
         persistCount(KEY_NOT_INSTALLED, 0L)
         persistCount(KEY_START_FAIL, 0L)
         Log.i(TAG, "SshFailureStats 已重置")
@@ -287,6 +315,9 @@ class SshdManager @Inject constructor(
         val other: Long,
         val startOk: Long,
         val startFail: Long,
+        val lastFailureReason: FailureReason?,
+        val lastFailureDetail: String?,
+        val lastFailureAt: Long,
     ) {
         /**
          * 是否值得给用户一次性引导:

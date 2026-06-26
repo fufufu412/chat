@@ -3,10 +3,14 @@ package com.example.chat.ui.settings.helpers
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.databinding.SectionSshStatusBinding
 import com.example.chat.infra.cli.termux.SshdManager
 import com.example.chat.infra.storage.PreferencesStorage
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 /**
  * SSH 状态 section 助手。
@@ -39,13 +43,21 @@ class SshStatusHelper(
 
     /** 写入当前 ssh 配置到 UI */
     fun loadSettings() {
-        // 标题区状态摘要
-        binding.textSshStatusSummary.text = if (agentConfigLoader.effectiveTermuxSshEnabled(preferencesStorage)) {
-            "启用"
-        } else {
-            "未启用"
-        }
+        val sshEnabled = agentConfigLoader.effectiveTermuxSshEnabled(preferencesStorage)
+        // 标题区状态摘要：先显示后端是否启用，再通过异步探测刷新运行状态
+        binding.textSshStatusSummary.text = if (sshEnabled) "运行中…" else "未启用"
         renderStats()
+
+        if (sshEnabled) {
+            activity.lifecycleScope.launch {
+                val running = runCatching {
+                    withContext(Dispatchers.IO) {
+                        sshdManager.isSshdRunning(activity.applicationContext)
+                    }
+                }.getOrDefault(false)
+                binding.textSshStatusSummary.text = if (running) "运行中" else "未运行"
+            }
+        }
     }
 
     /** 注册按钮事件 */
@@ -70,7 +82,7 @@ class SshStatusHelper(
     }
 
     /**
-     * 渲染失败统计 + 安装引导 banner。
+     * 渲染失败统计 + 安装引导 banner + 最近失败详情。
      * 每次 onResume / 重置 / 刷新按钮都会调一次。
      */
     private fun renderStats() {
@@ -83,5 +95,31 @@ class SshStatusHelper(
         binding.textSshStatStartFail.text = "自启失败: ${stats.startFail}"
         binding.textSshStatAuthFailed.text = "认证失败: ${stats.authFailed}"
         binding.textSshStatOther.text = "其它: ${stats.other}"
+        binding.textSshStatNotRunning.text = "未运行: ${stats.notRunning}"
+        // 最近一次失败详情
+        if (stats.lastFailureReason != null && stats.lastFailureAt > 0L) {
+            binding.layoutSshLastFailure.visibility = View.VISIBLE
+            binding.textSshLastFailureReason.text = "原因: ${reasonLabel(stats.lastFailureReason)}"
+            binding.textSshLastFailureDetail.text = "详情: ${stats.lastFailureDetail ?: "-"}"
+            binding.textSshLastFailureAt.text = "时间: ${formatTime(stats.lastFailureAt)}"
+        } else {
+            binding.layoutSshLastFailure.visibility = View.GONE
+        }
+    }
+
+    private fun reasonLabel(reason: SshdManager.FailureReason): String = when (reason) {
+        SshdManager.FailureReason.NOT_INSTALLED -> "未安装"
+        SshdManager.FailureReason.NOT_RUNNING -> "未运行"
+        SshdManager.FailureReason.AUTH_FAILED -> "认证失败"
+        SshdManager.FailureReason.OTHER -> "其它"
+    }
+
+    private fun formatTime(timestampMs: Long): String {
+        return try {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                .format(java.util.Date(timestampMs))
+        } catch (_: Exception) {
+            "-"
+        }
     }
 }

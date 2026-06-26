@@ -150,6 +150,7 @@ class SettingsActivity : AppCompatActivity() {
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
             textFloatingAutoWakeStatus.text = if (preferencesStorage.floatingAutoWakeEnabled) "已开启" else "已关闭"
+            textTermuxAutoRecoveryStatus.text = if (preferencesStorage.termuxAutoRecoveryEnabled) "已开启" else "已关闭"
         }
     }
 
@@ -299,6 +300,17 @@ class SettingsActivity : AppCompatActivity() {
                 settingsHelper.showTermuxTimeoutDialog()
             }
 
+            btnTermuxAutoRecovery.setOnClickListener {
+                showToggleDialog(
+                    title = getString(R.string.termux_auto_recovery),
+                    currentEnabled = preferencesStorage.termuxAutoRecoveryEnabled,
+                    onToggle = { enabled ->
+                        preferencesStorage.termuxAutoRecoveryEnabled = enabled
+                        textTermuxAutoRecoveryStatus.text = if (enabled) "已开启" else "已关闭"
+                    }
+                )
+            }
+
             btnTermuxSsh.setOnClickListener {
                 settingsHelper.showSshToggleDialog()
             }
@@ -366,6 +378,8 @@ class SettingsActivity : AppCompatActivity() {
         updateUITreeBlacklistCount()
         // 刷新技能数量（动态 skill 可能变化）
         binding.textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
+        // 返回设置页时刷新 SSH 实时运行状态
+        sshStatusHelper.loadSettings()
     }
 
     override fun onStart() {

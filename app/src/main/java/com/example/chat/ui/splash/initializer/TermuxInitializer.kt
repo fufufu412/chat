@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.chat.infra.cli.termux.SshdManager
 import com.example.chat.infra.cli.termux.TermuxConstants
 import com.example.chat.infra.cli.termux.TermuxExecutor
+import com.example.chat.infra.storage.PreferencesStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -31,6 +32,7 @@ import javax.inject.Singleton
 @Singleton
 class TermuxInitializer @Inject constructor(
     private val sshdManager: SshdManager,
+    private val preferencesStorage: PreferencesStorage,
 ) {
 
     companion object {
@@ -78,6 +80,10 @@ class TermuxInitializer @Inject constructor(
         // 当前 AppInitializer 唯一调用点始终传非空，但保留 null 分支以支持未来从非 Activity 入口接入。
         @Suppress("KotlinConstantConditions")
         if (activity != null) {
+            if (!preferencesStorage.termuxAutoRecoveryEnabled) {
+                Log.d(TAG, "Termux 自动恢复开关已关闭，跳过拉 UI")
+                return@withContext false
+            }
             Log.w(TAG, "Termux 未就绪，降级拉 Termux UI 并等待 bootstrap")
             setPendingWarmupFlag(appContext)
             launchTermuxUi(activity)

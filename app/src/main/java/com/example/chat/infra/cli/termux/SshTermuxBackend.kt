@@ -135,7 +135,7 @@ class SshTermuxBackend(
                 .getOrDefault(false)
             if (!started) {
                 Log.w(TAG, "[ssh] sshd 自启失败,抛 SshUnavailableException 触发降级")
-                sshdManager.recordFailure(SshdManager.FailureReason.OTHER)
+                sshdManager.recordFailure(SshdManager.FailureReason.OTHER, "sshd 自启失败: ${e.message}")
                 throw SshUnavailableException("sshd 启动失败: ${e.message}")
             }
             // 重试一次
@@ -151,7 +151,7 @@ class SshTermuxBackend(
                 } else {
                     SshdManager.FailureReason.OTHER
                 }
-                sshdManager.recordFailure(reason)
+                sshdManager.recordFailure(reason, "sshd 启动后连接仍失败: ${e2.javaClass.simpleName}: ${e2.message}")
                 throw SshUnavailableException("sshd 启动后连接仍失败: ${e2.message}")
             }
         }
