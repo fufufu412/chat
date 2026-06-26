@@ -201,6 +201,12 @@ class ReactRunner @Inject constructor(
             Log.w(FLOW_TAG, "恢复消息历史失败: ${e.message}")
         }
 
+        // ✅ P0 修复:从 loadAPIMessages 还原的 messages 中清理 finish 痕迹(兜底旧数据)。
+        // 新数据下 finish 不会持久化(见主循环中 appendAPIMessage 的 hasFinish 跳过),
+        // 但旧版本可能残留了 finish 的 assistant(tool_calls) + tool 消息。
+        // 短期记忆中已包含 finalAnswer,这里清理后避免下次 LLM 调用上下文重复。
+        cleanupFinishArtifacts(state)
+
         // ✅ v4 修复:从 JSONL 重建 toolCallHistory,让 TTL 驱逐机制跨重启生效。
         // 否则 toolCallHistory 重启后为空,evictExpiredToolRecords 永远 no-op,
         // 从 loadAPIMessages 还原的旧 messages 中的 tool 消息无法被 TTL 清理,
@@ -333,11 +339,18 @@ class ReactRunner @Inject constructor(
                 toolCalls = toolCalls
             )
             state.messages.add(assistantMessage)
-            // 迭代 1:持久化完整 assistant 消息(含 tool_calls),跨重启可重建
-            try {
-                jsonlEventStorage.appendAPIMessage(input.sessionId, assistantMessage, role = "assistant")
-            } catch (e: Exception) {
-                Log.w(FLOW_TAG, "持久化 assistant 消息失败: ${e.message}")
+            // ✅ P0 修复:finish 工具触发的 assistant(tool_calls=[finish]) 消息不应持久化。
+            // finalAnswer 已经通过 [BotResponseProcessor] 存入 short_term_memory,
+            // 持久化此处会导致下次会话 [loadAPIMessages] 还原后 LLM 上下文出现 finalAnswer
+            // 文本的多次重复注入。finish 对应的 assistant 消息由 cleanupFinishArtifacts
+            // 在循环终止时统一从 state.messages 中清除。
+            val hasFinish = toolCalls.any { it.function.name == com.example.chat.core.agent.tool.builtin.BuiltinToolNames.FINISH }
+            if (!hasFinish) {
+                try {
+                    jsonlEventStorage.appendAPIMessage(input.sessionId, assistantMessage, role = "assistant")
+                } catch (e: Exception) {
+                    Log.w(FLOW_TAG, "持久化 assistant 消息失败: ${e.message}")
+                }
             }
 
             var finishedAnswer: String? = null
@@ -476,6 +489,10 @@ class ReactRunner @Inject constructor(
             }
 
             if (finishedAnswer != null) {
+                // ✅ P0 修复:finish 触发循环终止,从 state.messages 中清理掉 finish
+                // 对应的 assistant(tool_calls) 消息与 tool 消息,避免与短期记忆中的
+                // bot 回复(finalAnswer)在下次会话注入时重复。
+                cleanupFinishArtifacts(state)
                 Log.i(FLOW_TAG, "react.finish iter=${state.iterationCount} tools=${state.toolCallHistory.size}")
                 return@withContext buildOutput(state, agentStartedAt, finishedAnswer, input)
             }
@@ -505,6 +522,63 @@ class ReactRunner @Inject constructor(
             jsonlEventStorage.appendAPIMessage(state.sessionId, toolMessage, role = "tool")
         } catch (e: Exception) {
             Log.w(FLOW_TAG, "持久化 tool 响应失败: ${e.message}")
+        }
+    }
+
+    /**
+     * ✅ P0 修复:从 state.messages / toolCallHistory 中清理 finish 工具的所有痕迹。
+     *
+     * 背景:
+     * - finish 的 output(finalAnswer)已经通过 [com.example.chat.core.chat.BotResponseProcessor]
+     *   存入 short_term_memory,下次会话由 [com.example.chat.core.agent.react.ReactContextManager.buildHistoryMessages]
+     *   注入到 LLM 上下文。
+     * - 若 state.messages 中保留 `assistant(tool_calls=[finish(answer=xxx)])` +
+     *   `tool(content="ok")`,LLM 上下文会出现 finalAnswer 文本的多次重复注入。
+     *
+     * 清理范围:
+     * 1. state.messages:删除包含 finish toolCallId 的 assistant(tool_calls) 消息
+     * 2. state.messages:删除 toolCallId 匹配 finish 的 tool 消息
+     * 3. state.toolCallHistory:删除 toolName == "finish" 的 record(避免 v4 TTL 重建时还原)
+     *
+     * 调用时机:
+     * - 主循环 finishedAnswer != null 循环终止时
+     * - 启动时 loadAPIMessages 还原后(兜底旧数据)
+     */
+    private fun cleanupFinishArtifacts(state: ReactLoopState) {
+        val finishToolCallIds = state.toolCallHistory
+            .filter { it.toolName == com.example.chat.core.agent.tool.builtin.BuiltinToolNames.FINISH }
+            .map { it.toolCallId }
+            .toSet()
+        if (finishToolCallIds.isEmpty()) return
+
+        // 1. 移除包含 finish toolCallId 的 assistant(tool_calls) 消息
+        val beforeAssistant = state.messages.count {
+            it.role == "assistant" && !it.toolCalls.isNullOrEmpty() &&
+                it.toolCalls.any { tc -> tc.id in finishToolCallIds }
+        }
+        state.messages.removeAll { msg ->
+            msg.role == "assistant" && !msg.toolCalls.isNullOrEmpty() &&
+                msg.toolCalls.any { tc -> tc.id in finishToolCallIds }
+        }
+
+        // 2. 移除 finish 对应的 tool 消息(理论上 finish 不写 tool 消息,但兜底清理)
+        val beforeTool = state.messages.count {
+            it.role == "tool" && it.toolCallId != null && it.toolCallId in finishToolCallIds
+        }
+        state.messages.removeAll { msg ->
+            msg.role == "tool" && msg.toolCallId != null && msg.toolCallId in finishToolCallIds
+        }
+
+        // 3. 从 toolCallHistory 中删除 finish record(避免 v4 TTL 重建时还原)
+        state.toolCallHistory.removeAll { it.toolName == com.example.chat.core.agent.tool.builtin.BuiltinToolNames.FINISH }
+
+        if (beforeAssistant > 0 || beforeTool > 0) {
+            Log.i(
+                FLOW_TAG,
+                "context.finish_cleanup finish_ids=${finishToolCallIds.size} " +
+                    "assistant_removed=$beforeAssistant tool_removed=$beforeTool " +
+                    "remaining_messages=${state.messages.size}"
+            )
         }
     }
 

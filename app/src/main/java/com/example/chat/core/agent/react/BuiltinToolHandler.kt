@@ -106,13 +106,27 @@ class BuiltinToolHandler @Inject constructor(
 
     // ─── finish ───
 
+    /**
+     * 处理 finish 工具调用。
+     *
+     * ✅ P0 修复：不再调用 [appendToolResponse]，避免在 state.messages 中添加
+     * `tool(content="ok")` 消息。原因：
+     * 1. short_term_memory 中已持久化 bot 回复（即 finalAnswer 文本）
+     * 2. 下次会话 [com.example.chat.core.agent.react.ReactContextManager.buildHistoryMessages]
+     *    会从 slidingWindowMemory 注入历史 assistant 消息
+     * 3. 若 state.messages 中还保留 `assistant(tool_calls=[finish(answer=xxx)])` +
+     *    `tool(content="ok")`，LLM 上下文会出现 finalAnswer 文本的多次重复注入。
+     *
+     * 真正的清理（删除 assistant(tool_calls) 消息 + 跳过 JSONL 持久化）由
+     * [com.example.chat.core.agent.react.ReactRunner] 在 `finishedAnswer != null`
+     * 时统一执行，避免破坏 LLM 协议（assistant(tool_calls) 后面必须跟 tool 消息）。
+     */
     private fun handleFinish(
         argumentsJson: String,
         toolCall: ToolCall,
         state: ReactLoopState
     ): BuiltinHandleResult {
         val finishedAnswer = loopGuardrail.parseFinishAnswer(argumentsJson)
-        appendToolResponse(state, toolCall, "ok")
         return BuiltinHandleResult(finishedAnswer = finishedAnswer)
     }
 
