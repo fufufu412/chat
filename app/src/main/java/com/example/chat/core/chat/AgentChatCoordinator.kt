@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.example.chat.core.agent.infra.trace.AgentTracer
 import com.example.chat.core.agent.model.config.AgentConfig
-import com.example.chat.core.agent.model.config.TerminationPolicy
 import com.example.chat.core.agent.model.AgentInput
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.agent.react.ContextSnapshot
@@ -321,7 +320,7 @@ class AgentChatCoordinator @Inject constructor(
                 sessionId = sessionId,
                 preprocessResult = preprocessResult
             )
-            _generateViaAgentInternal(
+            generateViaAgentInternal(
                 userText, conversationContext, role, imageFilePaths,
                 attachedFiles, quotedImageBase64, sessionId,
                 toolExecutionCallback, agentInput, config, wrappedCallback,
@@ -335,7 +334,7 @@ class AgentChatCoordinator @Inject constructor(
      *
      * 聚合规则（参考 Hermes prompt assembly）：
      * - 稳定层：role + personalityConfig + dynamicProfile + behavior + emotion + memory + location
-     * - Ephemeral 层：userEmotion + userEmotionHistory + crisis + KG + conversationFocus + 多模态
+     * - Ephemeral 层：userEmotion + userEmotionHistory + crisis + KG + 多模态
      */
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private suspend fun buildContextSnapshot(
@@ -400,7 +399,6 @@ class AgentChatCoordinator @Inject constructor(
                 userEmotionHistory = preprocessResult.emotionHistory,
                 crisisDetected = preprocessResult.crisisDetected,
                 kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
-                conversationFocus = null,  // P1 修复:停止注入对话焦点
                 // ✅ Phase 2.2: memoryFragments 作为任务相关记忆透传给 EphemeralLayerInjector
                 //   （替代原 SystemPromptAssembler Layer 6 的静态 Top5）
                 taskRelevantMemories = conversationContext.memoryFragments
@@ -416,7 +414,7 @@ class AgentChatCoordinator @Inject constructor(
     /**
      * generateViaAgent 的内部实现，被 tracer.trace 包裹
      */
-    private suspend fun _generateViaAgentInternal(
+    private suspend fun generateViaAgentInternal(
         userText: String,
         conversationContext: ConversationContext,
         role: BotRole,
