@@ -1,5 +1,6 @@
 package com.example.chat.core.chat
 
+import android.util.Log
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.model.BotEmotionState
@@ -46,6 +47,8 @@ class ChatOrchestrator @Inject constructor(
     private val roleManager: RoleManager
 ) {
     companion object {
+        private const val TAG = "ChatOrchestrator"
+
         /**
          * 每个 sessionId 的轮次计数器，用于 MemoryAgent 节流。
          * 进程内自增，重启后从 0 开始（节流仅在同一会话连续操作时生效）。
@@ -81,6 +84,13 @@ class ChatOrchestrator @Inject constructor(
         // 并行启动 MemoryAgent（fire-and-forget，不阻塞主流程）
         // 即使 LLM 调用失败也不会影响用户响应
         triggerMemoryExtraction(sessionId, text)
+
+        // P2-1 修复：短超时 await 抽取，让本次回复有机会体现本轮刚抽到的记忆。
+        // 必须放在 chatCoordinator.processUserMessage 之前——后者会通过
+        // buildContextSnapshot 读取 agentMemoryRepository.loadForPrompt()，迟了就来不及。
+        // 1.5s 窗口对 fire-and-forget 不阻塞；来不及也不影响正确性，只是本轮记忆"迟到"一轮。
+        val memoryReady = awaitMemoryExtraction(sessionId, timeoutMs = 1_500L)
+        Log.d(TAG, "memory extraction await result: sessionId=$sessionId ready=$memoryReady")
 
         return chatCoordinator.processUserMessage(
             text = text,

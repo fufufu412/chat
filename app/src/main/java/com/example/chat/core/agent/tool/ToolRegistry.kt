@@ -29,7 +29,8 @@ class ToolRegistry @Inject constructor(
         val ALWAYS_INJECT_TOOLS: Set<String> = setOf(
             "executeScript",
             "createFile",
-            "readFile"
+            "readFile",
+            "updateMemory"
         )
 
         /**

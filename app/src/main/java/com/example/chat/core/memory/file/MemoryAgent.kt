@@ -27,11 +27,14 @@ import javax.inject.Singleton
  *
  * 与 Main Agent 并行运行的「脑分区」：
  * - 触发时机：每次 ChatOrchestrator.processUserMessage 入口
- * - 执行方式：fire-and-forget 异步协程，不阻塞主流程
- * - 完成信号：通过 CompletableDeferred 让润色器可选地等待（最多 2s），
- *             这样当前轮的回复能体现本轮刚抽取的记忆
- * - 节流策略：每个角色每 N 轮才触发一次（默认 1 即每轮触发，可调）
- * - 失败处理：catch + WARN，绝不影响用户响应
+ * - 执行方式：fire-and-forget 异步协程，不阻塞主流程（对齐 hermes-agent
+ *             MemoryManager.sync_all 的 `_submit_background` 后台线程模型）
+ * - 完成信号：通过 CompletableDeferred 让主循环可选地等待，让当前轮的回复能体现
+ *             本轮刚抽取的记忆
+ * - 节流策略：**已移除 60s 节流**。原节流策略会让首轮和短对话一次都不抽，参考
+ *             hermes-agent sync_all「每回合都同步」的思路改为每轮都触发；
+ *             fire-and-forget 不阻塞主流程，重复抽取的成本可接受。
+ * - 失败处理：catch + ERROR 日志，绝不影响用户响应，但失败可见
  *
  * 输出协议：LLM 返回 JSON 数组，每项含 action/section/body/bullet 字段。
  * 由 AgentMemoryRepository 段落级 API 写入文件，与 UI 编辑、MemoryTool 共享同一把 mutex。
@@ -46,15 +49,6 @@ class MemoryAgent @Inject constructor(
 ) {
     companion object {
         private const val TAG = "MemoryAgent"
-
-        /**
-         * 时间节流：每个 roleId 两次抽取之间的最小间隔（毫秒）。
-         *
-         * 替代原本"每轮触发"的策略，参考 OpenAI ChatGPT "dreaming" 模式：
-         * 短轮密集对话里抽取的内容高度重复，浪费 token；60s 窗口既能让新记忆及时落盘，
-         * 又能显著减少 LLM 调用次数。
-         */
-        private const val THROTTLE_INTERVAL_MS = 60_000L
 
         /** 抽取时回看的对话轮数（一轮 = 用户+助手两条消息） */
         private const val MAX_CONTEXT_TURNS = 6
@@ -84,22 +78,31 @@ class MemoryAgent @Inject constructor(
         private const val PLACEHOLDER_MESSAGES = "{{messages}}"
     }
 
-    /** 启动时预加载到内存（避免每次抽取都读 assets IO） */
+    /**
+     * 启动时预加载 prompt 模板。
+     *
+     * 修复：原实现 lazy + silent fallback，prompt 文件缺失时静默返回空串，
+     * 导致 LLM 拿空 prompt 调用 → 输出无效 JSON → 静默失败，用户完全无感知。
+     * 现在：缺失时记 ERROR 级别日志（便于排查），但仍返回空串避免崩溃。
+     */
     private val systemPromptTemplate: String by lazy { loadAsset(PROMPT_SYSTEM_PATH) }
     private val userPromptTemplate: String by lazy { loadAsset(PROMPT_USER_PATH) }
 
     private fun loadAsset(path: String): String = try {
         context.assets.open(path).bufferedReader().use { it.readText() }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to load prompt asset: $path", e)
+        Log.e(
+            TAG,
+            "❌ Failed to load prompt asset: $path — " +
+                "MemoryAgent will run with empty prompt, ALL extractions will fail silently. " +
+                "Check assets/$path is bundled correctly.",
+            e
+        )
         ""
     }
 
     /** 独立的 supervisor scope，主流程崩溃不影响这个，反之亦然 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** 每个 roleId 上次完成的抽取时间戳（毫秒），用于时间节流 */
-    private val lastExtractionAt = ConcurrentHashMap<String, Long>()
 
     /** 每个 roleId 当前正在运行的 future，供润色器 await */
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -111,11 +114,11 @@ class MemoryAgent @Inject constructor(
      * 与 Main Agent 并行启动。本方法立即返回，不抛异常。
      *
      * @param roleId 角色 ID
-     * @param turnIndex 当前对话轮次（用于节流）
+     * @param turnIndex 当前对话轮次（保留入参以兼容调用方，不再用于节流）
      * @param historyMessages 短期记忆窗口中的历史消息（不含本次用户输入）
      * @param currentUserInput 本次用户输入文本
      * @return CompletableDeferred，完成时表示抽取流程结束（成功或失败都算完成）。
-     *         返回 null 表示被节流或被去重跳过，调用方不需要 await。
+     *         返回 null 表示熔断或输入为空，调用方不需要 await。
      */
     fun extractAsync(
         roleId: String,
@@ -127,13 +130,10 @@ class MemoryAgent @Inject constructor(
             return null
         }
 
-        // 时间节流：60s 窗口内不重复抽取（替代原"每轮触发"，对齐 ChatGPT dreaming 模式）
-        val now = System.currentTimeMillis()
-        val lastAt = lastExtractionAt[roleId] ?: 0L
-        if (now - lastAt < THROTTLE_INTERVAL_MS) {
-            Log.d(TAG, "throttled by time: roleId=$roleId lastAt=$lastAt intervalMs=${now - lastAt}")
-            return null
-        }
+        // P1-1 修复：移除 60s 节流，对齐 hermes-agent sync_all「每回合都同步」思路。
+        //   原节流策略会让首轮和短对话一次都不抽；现在改为每轮都触发，
+        //   fire-and-forget 不阻塞主流程，重复抽取的代价可接受。
+        //   同一 roleId 的并发去重仍然保留（见下方 inFlight 检查）。
 
         // 熔断检查：模型连续失败时不发请求
         if (!circuitBreaker.canCallLLM(VIRTUAL_PROVIDER, VIRTUAL_MODEL)) {
@@ -149,7 +149,6 @@ class MemoryAgent @Inject constructor(
             return existing
         }
 
-        lastExtractionAt[roleId] = now
         val deferred = CompletableDeferred<Unit>()
         inFlight[roleId] = deferred
 
@@ -160,10 +159,12 @@ class MemoryAgent @Inject constructor(
                 }
                 circuitBreaker.recordLLMSuccess(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "extraction total timeout for $roleId")
+                // 升级到 ERROR：抽取超时是异常状态，需要排查而非忽略
+                Log.e(TAG, "❌ extraction total timeout for $roleId (${EXTRACTION_TOTAL_TIMEOUT_MS}ms)")
                 circuitBreaker.recordLLMFailure(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } catch (e: Exception) {
-                Log.w(TAG, "memory extraction failed for $roleId: ${e.message}", e)
+                // 升级到 ERROR：抽取失败静默太久是当前主要问题之一
+                Log.e(TAG, "❌ memory extraction failed for $roleId: ${e.message}", e)
                 circuitBreaker.recordLLMFailure(VIRTUAL_PROVIDER, VIRTUAL_MODEL)
             } finally {
                 inFlight.remove(roleId)
