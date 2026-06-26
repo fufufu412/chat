@@ -248,4 +248,29 @@ class JsonlEventStorage @Inject constructor(
      * 获取会话文件路径(调试用)。
      */
     fun sessionFilePath(sessionId: String): String = fileFor(sessionId).absolutePath
+
+    /**
+     * 清理过期会话文件（超过 maxAgeMs 未修改的 .jsonl 文件及其滚动备份）。
+     *
+     * 建议在 App 启动时调用，防止旧 session 文件无限增长。
+     *
+     * @param maxAgeMs 最大文件年龄（毫秒），默认 7 天
+     * @return 清理的文件数量
+     */
+    suspend fun cleanupExpiredSessions(maxAgeMs: Long = 7 * 24 * 3600 * 1000L): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        var cleaned = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".jsonl") && file.lastModified() < cutoff) {
+                if (file.delete()) {
+                    cleaned++
+                    Log.i(TAG, "cleaned expired session: ${file.name}")
+                }
+            }
+        }
+        if (cleaned > 0) {
+            Log.i(TAG, "cleanupExpiredSessions: removed $cleaned files (cutoff=${cutoff})")
+        }
+        cleaned
+    }
 }

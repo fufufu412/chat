@@ -6,19 +6,28 @@ import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.emotion.behavior.BehaviorExecutionEngine
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
+import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 系统提示词组装器（Hermes 10 层 prompt assembly）。
+ * 系统提示词组装器（Hermes 10 层 prompt assembly → 静态/动态分离）。
+ *
+ * ✅ Phase 2.1: 将 system prompt 拆分为两段：
+ * - **静态前缀**（Layer 1-3, 7-9）: Persona + Skill Index + WorkMethod + Environment
+ *   同一 session 内几乎不变，fingerprint 只基于此段 → prompt caching 命中率极高
+ * - **动态后缀**（Layer 4-6）: Emotion + Relationship + Memory
+ *   每轮可能变化，在 API 调用前拼接到静态前缀后面
+ *
+ * 两条在 API 层拼成单条 system 消息（对齐 Hermes 设计），保证所有 Provider 兼容。
  *
  * 组装顺序（对齐 Hermes prompt_builder.py 的层级，针对本项目调整）：
  * 1. 角色身份 + 性格散文 + 说话方式（来自 [PersonaProseRenderer]）
  * 2. 当前心情快照（来自 [BehaviorExecutionEngine.buildBehaviorPrompt]，冻结）
  * 3. 关系画像 + 用户偏好（来自 PersonalityProfile.currentRelationship，冻结）
- * 4. 长期记忆（memoryFragments + agentMemoryContent，冻结快照）
+ * 4. 长期记忆（agentMemoryContent 全文，memoryFragments 移至 EphemeralLayerInjector）
  * 5. Skill 索引（`<available_skills>` 段，仅含 name + description）
  * 6. 工具感知行为指导（来自 [PromptRuntime] 加载的 `agent_work_method` 模板）
  * 7. 时间 / 位置 / 设备状态（来自 [PromptRuntime] 加载的 `agent_current_environment` 模板）
@@ -26,9 +35,10 @@ import javax.inject.Singleton
  * 工具白名单（layer 10）走 LLM API `tools` 参数，不进 system prompt 文本。
  *
  * 设计原则：
- * - 动态层（1-5）在 Kotlin 中按上下文组装，静态约束（6-7）走 PromptRuntime
- *   → 静态约束可通过 Nacos 热更，无需发版
- * - 整段 system prompt 在单次对话内**不变**，保证 prompt caching 命中
+ * - 静态层（1,5,6,7）在 Kotlin 中按上下文组装，fingerprint 仅依赖这些层
+ * - 动态层（2,3,4）每轮重新计算，拼接在静态前缀后面
+ * - 静态前缀走缓存（ReactRunner.systemPromptCache），按 fingerprint + TTL 判断命中
+ * - 动态后缀每轮重建，不破坏前缀缓存
  * - BotEmotionState 用快照值；同轮内即使工具调用让心情更新也不重建 prompt
  * - 当轮即时信号（user emotion / crisis）走 [EphemeralLayerInjector] 注入到 user message
  */
@@ -79,32 +89,80 @@ class SystemPromptAssembler @Inject constructor(
     private val proseRenderer = PersonaProseRenderer()
 
     /**
-     * 组装 system prompt。
+     * 组装完整 system prompt（兼容旧路径，= staticPrefix + dynamicSuffix）。
      *
-     * @param snapshot 单轮对话的完整上下文快照
-     * @param skills 当前可见的 skill 列表（已应用 SkillScope 过滤）
+     * 新路径推荐分别调用 [assembleStaticPrefix] 和 [assembleDynamicSuffix]，
+     * 以便 ReactRunner 单独缓存静态前缀。
      */
     fun assemble(
         snapshot: ContextSnapshot,
         skills: List<SkillDefinition>
     ): String = buildString(capacity = MAX_PROMPT_CAPACITY) {
+        append(assembleStaticPrefix(snapshot, skills))
+        append(assembleDynamicSuffix(snapshot))
+    }
+
+    /**
+     * 组装静态前缀（Layer 1-3 + 7-9）。
+     *
+     * 包含：角色散文 + Skill 索引 + 工作方式 + 环境状态。
+     * 同一 session 内几乎不变，fingerprint 仅依赖此段 → prompt caching 命中率极高。
+     */
+    fun assembleStaticPrefix(
+        snapshot: ContextSnapshot,
+        skills: List<SkillDefinition>
+    ): String = buildString(capacity = MAX_PROMPT_CAPACITY) {
 
         // ─── Layer 1+2+3: 角色身份 + 性格散文 + 说话方式 ───
-        //   静态人设走 PersonaProseRenderer；动态心情 + 行为参数走 Layer 4 的
-        //   BehaviorExecutionEngine.buildBehaviorPrompt，不在 proseRenderer 作用域内
         append(proseRenderer.render(
             role = snapshot.role,
             config = snapshot.personalityConfig
         ))
+
+        // ─── Layer 7: Skill 索引 ───
+        if (skills.isNotEmpty()) {
+            appendLine("# 可用能力")
+            appendLine("<available_skills>")
+            skills.forEach { appendLine(it.summaryLine()) }
+            appendLine("</available_skills>")
+            appendLine()
+            appendLine("## 能力调用规则（必须遵守）")
+            appendLine()
+            appendLine("1. 当你需要使用 <available_skills> 中某个能力下的具体工具时，**必须**先调用 `load_skill(skill_id=<id>)` 加载该能力的完整指南。")
+            appendLine("   加载后系统会在下一轮把该能力的 instruction、scripts、references 注入上下文。")
+            appendLine("2. **禁止**在未先调用 `load_skill` 的情况下，直接调用 skill 专属工具（如 `executeScript`、`getLocation`、`generateImage` 等）。")
+            appendLine("3. 加载完成后，**严格按注入的 <instruction> 指引**调用工具，不要凭借 description 自行猜测参数。")
+            appendLine("4. 普通工具（不在任何 skill 下的工具）和 MCP 工具可直接调用，无需先 `load_skill`。")
+            appendLine()
+        }
+
+        // ─── Layer 8: 工具感知行为指导（PromptRuntime 静态模板，可热更） ───
+        renderLayer("# 工作方式", PromptRuntime.AGENT_WORK_METHOD, FALLBACK_WORK_METHOD)
+
+        // ─── Layer 9: 时间 / 位置 / 设备状态（PromptRuntime 静态模板，可热更） ───
+        renderEnvironmentLayer(snapshot)
+    }
+
+    /**
+     * 组装动态后缀（Layer 4-6）。
+     *
+     * 包含：心情快照 + 关系画像 + 长期记忆全文。
+     * 每轮可能变化，在 API 调用前拼接到静态前缀后面。
+     *
+     * Layer 6 的 memoryFragments 已移至 [EphemeralLayerInjector] 的任务相关检索路径。
+     */
+    fun assembleDynamicSuffix(
+        snapshot: ContextSnapshot
+    ): String = buildString(capacity = MAX_PROMPT_CAPACITY / 2) {
 
         // ─── Layer 4: 当前心情快照（冻结） ───
         if (snapshot.behaviorParams != null && snapshot.botEmotionState != null) {
             val behaviorPrompt = behaviorExecutionEngine.buildBehaviorPrompt(
                 params = snapshot.behaviorParams,
                 botEmotionState = snapshot.botEmotionState,
-                userEmotionState = null,  // userEmotion 走 ephemeral 层
+                userEmotionState = null,
                 emotionHistory = snapshot.botEmotionHistory,
-                userEmotionHistory = null,  // userEmotionHistory 走 ephemeral 层
+                userEmotionHistory = null,
                 isEmotionRecovered = false,
                 personalityConfig = snapshot.personalityConfig
             )
@@ -133,45 +191,43 @@ class SystemPromptAssembler @Inject constructor(
             }
         }
 
-        // ─── Layer 6: 长期记忆（冻结快照） ───
-        if (snapshot.memoryFragments.isNotEmpty()) {
-            appendLine("# 相关记忆")
-            snapshot.memoryFragments
-                .filter { it.content.isNotBlank() }
-                .distinctBy { it.content }
-                .take(5)
-                .forEach { appendLine("- ${it.content.trim()}") }
-            appendLine()
-        }
+        // ─── Layer 6: 长期记忆（仅 agentMemoryContent 全文） ───
+        //   memoryFragments 的 Top5 静态注入已移除，改为 EphemeralLayerInjector 任务相关检索
         if (snapshot.agentMemoryContent.isNotBlank()) {
             appendLine("# 你的长期记忆")
             append(snapshot.agentMemoryContent.trim())
             appendLine()
             appendLine()
         }
+    }
 
-        // ─── Layer 7: Skill 索引 ───
-        if (skills.isNotEmpty()) {
-            appendLine("# 可用能力")
-            appendLine("<available_skills>")
-            skills.forEach { appendLine(it.summaryLine()) }
-            appendLine("</available_skills>")
-            appendLine()
-            appendLine("## 能力调用规则（必须遵守）")
-            appendLine()
-            appendLine("1. 当你需要使用 <available_skills> 中某个能力下的具体工具时，**必须**先调用 `load_skill(skill_id=<id>)` 加载该能力的完整指南。")
-            appendLine("   加载后系统会在下一轮把该能力的 instruction、scripts、references 注入上下文。")
-            appendLine("2. **禁止**在未先调用 `load_skill` 的情况下，直接调用 skill 专属工具（如 `executeScript`、`getLocation`、`generateImage` 等）。")
-            appendLine("3. 加载完成后，**严格按注入的 <instruction> 指引**调用工具，不要凭借 description 自行猜测参数。")
-            appendLine("4. 普通工具（不在任何 skill 下的工具）和 MCP 工具可直接调用，无需先 `load_skill`。")
-            appendLine()
+    /**
+     * 计算静态前缀的 fingerprint。
+     *
+     * 仅包含 Layer 1-3 + 7-9 的输入，不包含 Layer 4-6（emotion/relationship/memory）。
+     * 同一角色 + 同一 skill 集 + 同一 config → fingerprint 稳定 → 缓存命中。
+     */
+    fun staticFingerprint(
+        snapshot: ContextSnapshot,
+        skills: List<SkillDefinition>
+    ): String {
+        val sha = MessageDigest.getInstance("SHA-256")
+        // 仅取静态层：role + personalityConfig + skill 集的全量 id 列表
+        val parts = listOf(
+            snapshot.role.id,
+            snapshot.personalityConfig?.toString() ?: "0",
+            skills.joinToString(",") { it.id }
+        )
+        return parts.joinToString("/") { s ->
+            val bytes = sha.digest(s.toByteArray(Charsets.UTF_8))
+            val hexChars = "0123456789abcdef"
+            buildString(16) {
+                for (b in bytes.take(8)) {
+                    append(hexChars[b.toInt() ushr 4 and 0x0F])
+                    append(hexChars[b.toInt() and 0x0F])
+                }
+            }
         }
-
-        // ─── Layer 8: 工具感知行为指导（PromptRuntime 静态模板，可热更） ───
-        renderLayer("# 工作方式", PromptRuntime.AGENT_WORK_METHOD, FALLBACK_WORK_METHOD)
-
-        // ─── Layer 9: 时间 / 位置 / 设备状态（PromptRuntime 静态模板，可热更） ───
-        renderEnvironmentLayer(snapshot)
     }
 
     /**

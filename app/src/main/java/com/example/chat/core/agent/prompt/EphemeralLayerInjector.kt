@@ -11,10 +11,13 @@ import javax.inject.Singleton
  * 这一层是 Hermes prompt assembly 的关键设计：
  * - 不进 system prompt 缓存 → 每条用户消息可以有不同的 ephemeral 信号
  * - 注入到 user message 而非新增 system message → 不破坏严格的 user/assistant 交替规则
- * - 利用 LLM 的 recency bias → 临时高优先级信号（如危机提示）放在 user message 末尾
+ * - 利用 LLM 的 recency bias → 临时高优先级信号放在 user message 前面
+ *
+ * ✅ Phase 2.2: 新增任务相关记忆注入（替代 SystemPromptAssembler Layer 6 的静态 Top5）
+ * ✅ Phase 2.3: 危机/保护模式约束提取为独立的 system 约束（不再混入 user message）
  *
  * 顺序设计：
- * 1. 危机模式提示（最高优先级，放最前）
+ * 1. 任务相关记忆（来自向量检索，替代静态 Top5）
  * 2. 用户即时情感（仅强情绪时注入）
  * 3. 用户情绪趋势异常告警
  * 4. 知识图谱当轮检索结果
@@ -26,6 +29,21 @@ import javax.inject.Singleton
 class EphemeralLayerInjector @Inject constructor() {
 
     /**
+     * 提取系统约束（紧急/保护模式），应作为 system 消息注入，不混入 user message。
+     *
+     * ✅ Phase 2.3: 危机/保护模式是系统级约束，不应放在 user message 中。
+     * 调用方应在 user message 之前将其作为 system 消息注入。
+     *
+     * @return 非空时表示需要以 role=system 注入的约束文本
+     */
+    fun extractSystemConstraints(snapshot: ContextSnapshot): String? {
+        if (snapshot.crisisDetected || snapshot.behaviorParams?.isProtectiveMode == true) {
+            return "[当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡。]"
+        }
+        return null
+    }
+
+    /**
      * 把 ephemeral 信号注入到 userMessage 中，返回组装后的完整 user content。
      *
      * 调用方在构造 [com.example.chat.core.protocol.APIMessage] (role=user) 时使用本方法的返回值。
@@ -33,9 +51,14 @@ class EphemeralLayerInjector @Inject constructor() {
     fun inject(userMessage: String, snapshot: ContextSnapshot): String =
         buildString(capacity = userMessage.length + 2048) {
 
-            // 1. 危机模式提示（最高优先级）
-            if (snapshot.crisisDetected || snapshot.behaviorParams?.isProtectiveMode == true) {
-                appendLine("[当前处于保护/危机模式：优先稳定、支持、陪伴，避免调侃或冷淡。]")
+            // 1. 任务相关记忆（从向量检索获取，替代原 SystemPromptAssembler Layer 6 的静态 Top5）
+            if (snapshot.taskRelevantMemories.isNotEmpty()) {
+                appendLine("## 相关记忆（与当前任务相关）")
+                snapshot.taskRelevantMemories
+                    .filter { it.content.isNotBlank() }
+                    .distinctBy { it.content }
+                    .take(5)
+                    .forEach { appendLine("- ${it.content.trim()}") }
                 appendLine()
             }
 

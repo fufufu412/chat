@@ -55,6 +55,8 @@ data class ContextSnapshot(
     val crisisDetected: Boolean = false,
     val kgEnhancedContext: String? = null,
     val conversationFocus: ConversationFocus? = null,
+    /** 任务相关记忆（向量检索结果，替代原 SystemPromptAssembler Layer 6 的静态 Top5） */
+    val taskRelevantMemories: List<MemoryFragment> = emptyList(),
 
     // ─── 多模态 ───
     val imageFilePaths: List<String> = emptyList(),
@@ -73,12 +75,16 @@ data class ContextSnapshot(
      * - 修复"同 fingerprint 不同内容"导致的缓存卡死问题
      * - 同时确保"内容变化但 size 不变"时能正确失效
      */
+    /**
+     * 全量指纹（包含所有层，向后兼容）。
+     *
+     * ✅ Phase 2.1: ReactRunner 已改用 [SystemPromptAssembler.staticFingerprint]
+     * 仅含静态层。本方法保留供旧路径兼容，将在后续版本标记 @Deprecated。
+     */
     fun systemPromptFingerprint(): String {
-        val sha = SHA256_CACHE.get()
-        fun hashStr(s: String?): String =
-            s?.let { sha16(it, sha) } ?: "0"
-        fun hashAny(obj: Any?): String =
-            obj?.let { sha16(it.toString(), sha) } ?: "0"
+        val sha = requireNotNull(SHA256_CACHE.get()) { "SHA-256 unavailable" }
+        fun hashStr(s: String?): String = s?.let { sha16(it, sha) } ?: "0"
+        fun hashAny(obj: Any?): String = obj?.let { sha16(it.toString(), sha) } ?: "0"
 
         val parts = listOf(
             role.id,
@@ -91,12 +97,9 @@ data class ContextSnapshot(
                 "${it.warmth.roundDigit()}|${it.coldness.roundDigit()}|${it.playfulness.roundDigit()}|" +
                     "${it.melancholy.roundDigit()}|${if (it.isProtectiveMode) 1 else 0}"
             } ?: "default",
-            // SHA-256 内容哈希,而非 size（修复 P0-2: 数量相同内容不同时误命中）
             hashAny(memoryFragments),
             hashStr(agentMemoryContent),
-            // 之前遗漏的字段,纳入 fingerprint
             hashAny(dynamicProfile),
-            // BotEmotionHistory 通过未解决负面事件数 + 摘要长度反映情感变化
             botEmotionHistory?.let { history ->
                 "${history.getUnresolvedNegativeEvents().size}|${history.generateHistorySummary().length}"
             } ?: "0"

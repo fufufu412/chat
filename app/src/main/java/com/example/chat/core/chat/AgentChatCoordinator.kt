@@ -398,6 +398,9 @@ class AgentChatCoordinator @Inject constructor(
             crisisDetected = preprocessResult.crisisDetected,
             kgEnhancedContext = preprocessResult.enhancedContext?.longTermSummary,
             conversationFocus = focus,
+            // ✅ Phase 2.2: memoryFragments 作为任务相关记忆透传给 EphemeralLayerInjector
+            //   （替代原 SystemPromptAssembler Layer 6 的静态 Top5）
+            taskRelevantMemories = conversationContext.memoryFragments,
             imageFilePaths = imageFilePaths,
             attachedFiles = attachedFiles,
             quotedImageBase64 = quotedImageBase64

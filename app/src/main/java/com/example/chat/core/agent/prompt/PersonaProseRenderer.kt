@@ -5,7 +5,6 @@ import com.example.chat.core.personality.TraitDescriptor
 import com.example.chat.core.personality.model.EmojiUsage
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 把角色 + 性格压缩为一段可注入 system prompt 的连贯散文。
@@ -21,19 +20,27 @@ import java.util.concurrent.ConcurrentHashMap
  * 仅服务新 [com.example.chat.core.agent.react.ReactRunner] 路径。
  *
  * P1 优化：渲染结果缓存（key = role.id + config.hashCode），避免主循环每轮重复
- * buildString 拼接。最大缓存 32 条,超限清空重建(简单 LRU)。
+ * buildString 拼接。最大缓存 32 条，accessOrder 真 LRU，超限淘汰最久未用条目。
  */
 class PersonaProseRenderer {
 
     /**
-     * 渲染结果缓存。
+     * 渲染结果缓存（真 LRU，accessOrder=true）。
      * - key: "${role.id}_${config?.hashCode() ?: 0}"
      * - value: 已渲染的散文
      *
      * 注意：RolePersonalityConfig 是 data class, hashCode 稳定,
      * 适合做缓存键。角色 ID + config hashCode 唯一标识一次渲染结果。
+     *
+     * 线程安全：所有访问在 synchronized(cache) 内完成。
      */
-    private val cache = ConcurrentHashMap<String, String>()
+    private val cache = object : LinkedHashMap<String, String>(
+        16, 0.75f, /* accessOrder = */ true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > CACHE_MAX_SIZE
+        }
+    }
 
     /**
      * 渲染角色身份 + 性格的完整段。
@@ -53,7 +60,9 @@ class PersonaProseRenderer {
         config: RolePersonalityConfig?
     ): String {
         val cacheKey = "${role.id}_${config?.hashCode() ?: 0}"
-        cache[cacheKey]?.let { return it }
+        synchronized(cache) {
+            cache[cacheKey]?.let { return it }
+        }
 
         val result = buildString(capacity = 4096) {
             // 1. 身份
@@ -122,11 +131,10 @@ class PersonaProseRenderer {
             }
         }
 
-        // 简易 LRU：超过上限则清空（角色数有限,32 条足够覆盖常用场景）
-        if (cache.size >= CACHE_MAX_SIZE) {
-            cache.clear()
+        // 真 LRU：LinkedHashMap(accessOrder=true) + removeEldestEntry 自动淘汰最久未用条目
+        synchronized(cache) {
+            cache[cacheKey] = result
         }
-        cache[cacheKey] = result
         return result
     }
 

@@ -45,8 +45,11 @@ class ReactContextManager @Inject constructor(
     companion object {
         private const val FLOW_TAG = "AgentFlow"
 
-        /** 注入到 LLM 的历史对话条数（约 10 轮完整 user/assistant） */
+        /** 注入到 LLM 的历史对话最大条数（约 10 轮完整 user/assistant，兜底上限） */
         const val HISTORY_INJECT_LIMIT = 20
+
+        /** 历史消息占上下文窗口的比例上限（默认 15%，超额时按 token 裁剪） */
+        const val HISTORY_TOKEN_BUDGET_RATIO = 0.15
 
         /**
          * 占位 tool 消息文案。
@@ -130,6 +133,16 @@ class ReactContextManager @Inject constructor(
         // 用压缩结果重建 messages
         rebuildMessages(state, compressed)
 
+        // P0 修复:裁剪 toolCallHistory，只保留 recentRecords 对应的记录，
+        // 防止 toolCallHistory 只增不减导致内存泄漏和后续压缩效率下降。
+        val keptIds = compressed.recentRecords.map { it.toolCallId }.toSet()
+        val beforeCount = state.toolCallHistory.size
+        state.toolCallHistory.removeAll { it.toolCallId !in keptIds }
+        val removedCount = beforeCount - state.toolCallHistory.size
+        if (removedCount > 0) {
+            Log.i(FLOW_TAG, "context.trim_history removed=$removedCount kept=${state.toolCallHistory.size}")
+        }
+
         val remainingTokens = estimateMessagesTokens(state.messages)
         Log.i(
             FLOW_TAG,
@@ -145,6 +158,11 @@ class ReactContextManager @Inject constructor(
     /**
      * 从滑动窗口记忆构建最近 N 轮 user/assistant 对话，转换为 LLM 消息格式注入。
      *
+     * ✅ Phase 1.5: 历史窗口从"固定条数"改为"Token 预算优先"。
+     * - 按 contextWindow × HISTORY_TOKEN_BUDGET_RATIO（15%）计算 token 预算
+     * - 从最近向前累加 token，超预算停止
+     * - limit 保留为最大条数上限（防极短消息无限注入）
+     *
      * 协议约束（必须遵守，避免破坏 LLM 协议）：
      * 1. user/assistant 必须严格交替 → 用 expectedRole 强制以 user 开头
      * 2. 不混入 tool 消息 → 过滤 sender 为 TYPING 的消息
@@ -152,7 +170,11 @@ class ReactContextManager @Inject constructor(
      * 4. 空内容消息排除（避免破坏 assistant 结尾）
      * 5. 永远以 user 开头 → 若首条是 assistant，跳过该条
      */
-    fun buildHistoryMessages(sessionId: String, limit: Int = HISTORY_INJECT_LIMIT): List<APIMessage> {
+    fun buildHistoryMessages(
+        sessionId: String,
+        limit: Int = HISTORY_INJECT_LIMIT,
+        tokenBudget: Int = 0
+    ): List<APIMessage> {
         if (limit <= 0) return emptyList()
 
         val recentMessages = slidingWindowMemory.getRecentMessages(sessionId, limit)
@@ -160,15 +182,22 @@ class ReactContextManager @Inject constructor(
             .filter { it.metadata["isRevoked"] != true }
             .filter { it.content.isNotBlank() }
 
+        // Token 预算：从最近向前累加
+        val effectiveBudget = if (tokenBudget > 0) tokenBudget else Int.MAX_VALUE
+
         // 规整为 user → assistant 严格交替，且以 user 开头
         val result = mutableListOf<APIMessage>()
-        var expectedRole = "user"  // 第一条必须是 user
-        for (msg in recentMessages) {
+        var expectedRole = "user"
+        var usedTokens = 0
+        for (msg in recentMessages.reversed()) {
             val role = if (msg.sender == Sender.USER) "user" else "assistant"
             if (role != expectedRole) {
                 continue
             }
-            result.add(APIMessage(role = role, content = msg.content))
+            val msgTokens = ContextWindowGuard.estimateMessageTokens(msg.content)
+            if (usedTokens + msgTokens > effectiveBudget && result.isNotEmpty()) break
+            result.add(0, APIMessage(role = role, content = msg.content))
+            usedTokens += msgTokens
             expectedRole = if (expectedRole == "user") "assistant" else "user"
         }
 

@@ -81,55 +81,70 @@ class ReactRunner @Inject constructor(
         private const val FLOW_TAG = "AgentFlow"
         /** system prompt 缓存最大 session 数(超 LRU 淘汰最旧) */
         private const val MAX_PROMPT_CACHE_SIZE = 100
+        /** 缓存 TTL（30 分钟），超时后即使 fingerprint 匹配也重建，防止低频 session 长期占位 */
+        private const val PROMPT_CACHE_TTL_MS = 30 * 60 * 1000L
     }
 
     /**
      * 会话级 system prompt 缓存（Hermes _cached_system_prompt 风格,LRU 改造）。
      *
-     * key = sessionId，value = (fingerprint, prompt)。
-     * 当同一会话连续两次 fingerprint 相同时，直接复用缓存的 system prompt，
+     * key = sessionId，value = Triple(fingerprint, prompt, timestamp)。
+     * 当同一会话连续两次 fingerprint 相同且未超 TTL 时，直接复用缓存的 system prompt，
      * 避免重复调用 SystemPromptAssembler.assemble()，同时保证 LLM 侧 prompt caching 命中。
      *
-     * fingerprint 变化（情绪/行为/记忆等稳定层更新）时自动失效重建。
+     * fingerprint 变化（稳定层更新）时自动失效重建。
+     * 超过 30 分钟未访问的条目自动淘汰（TTL），不靠 LRU 容量。
      *
      * P0 修复：从 ConcurrentHashMap 改为 LRU(100) LinkedHashMap,防止长跑会话累积内存泄漏。
      */
-    private val systemPromptCache = object : LinkedHashMap<String, Pair<String, String>>(
+    private val systemPromptCache = object : LinkedHashMap<String, Triple<String, String, Long>>(
         16, 0.75f, /* accessOrder = */ true
     ) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?): Boolean {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Triple<String, String, Long>>?): Boolean {
             return size > MAX_PROMPT_CACHE_SIZE
         }
     }
 
     /**
-     * 获取或构建 system prompt（基于 fingerprint 缓存）。
+     * 获取或构建 system prompt（静态前缀缓存 + 动态后缀拼接）。
      *
-     * 与 Hermes run_agent._cached_system_prompt 逻辑一致：
-     * - 同一 session 内，如果 snapshot 的稳定层（role/personality/emotion/behavior/memory）没变，
-     *   直接复用上次组装的 system prompt
-     * - 变化时才重新组装
-     * - skill 列表变化不影响缓存（skill 索引是 system prompt 的一部分，但 skill 变更频率极低，
-     *   且同一会话内 skill 列表稳定）
+     * ✅ Phase 2.1: 对齐 Hermes 设计 — 缓存只基于静态前缀 (Layer 1-3, 7-9)，
+     * 动态后缀 (Layer 4-6: emotion/relationship/memory) 每轮重建后拼接在后面。
+     * 两条合为单条 system 消息，保证所有 Provider 兼容。
+     *
+     * 与 Hermes run_agent._cached_system_prompt + ephemeral_system_prompt 逻辑一致：
+     * - 同一 session 内，如果 snapshot 的静态层没变且缓存未超 TTL → 复用静态前缀
+     * - 动态后缀每轮重建，拼接到静态前缀后面
+     * - 最终 system prompt = staticPrefix + "\n\n" + dynamicSuffix
      */
     private fun getOrAssembleSystemPrompt(
         sessionId: String,
         snapshot: ContextSnapshot,
         skills: List<SkillDefinition>
     ): String {
-        val fingerprint = snapshot.systemPromptFingerprint()
-        val prompt: String
+        val fingerprint = systemPromptAssembler.staticFingerprint(snapshot, skills)
+        val now = System.currentTimeMillis()
+        val staticPrefix: String
         synchronized(systemPromptCache) {
             val cached = systemPromptCache[sessionId]
-            if (cached != null && cached.first == fingerprint) {
-                Log.d(FLOW_TAG, "system_prompt.cache_hit session=$sessionId fingerprint=$fingerprint")
-                return cached.second
+            if (cached != null
+                && cached.first == fingerprint
+                && now - cached.third < PROMPT_CACHE_TTL_MS
+            ) {
+                Log.d(FLOW_TAG, "system_prompt.static_cache_hit session=$sessionId")
+                staticPrefix = cached.second
+            } else {
+                staticPrefix = systemPromptAssembler.assembleStaticPrefix(snapshot, skills)
+                systemPromptCache[sessionId] = Triple(fingerprint, staticPrefix, now)
+                Log.d(FLOW_TAG, "system_prompt.static_cache_miss session=$sessionId rebuilt=${staticPrefix.length}chars")
             }
-            prompt = systemPromptAssembler.assemble(snapshot, skills)
-            systemPromptCache[sessionId] = fingerprint to prompt
         }
-        Log.d(FLOW_TAG, "system_prompt.cache_miss session=$sessionId fingerprint=$fingerprint rebuilt=${prompt.length}chars")
-        return prompt
+        val dynamicSuffix = systemPromptAssembler.assembleDynamicSuffix(snapshot)
+        return if (dynamicSuffix.isNotBlank()) {
+            staticPrefix + "\n\n" + dynamicSuffix
+        } else {
+            staticPrefix
+        }
     }
 
     /**
@@ -199,11 +214,26 @@ class ReactRunner @Inject constructor(
 
         state.messages.add(APIMessage(role = "system", content = systemPrompt))
 
-        // ─── Hermes 风格分层：注入多轮对话历史 ───
-        val historyMessages = contextManager.buildHistoryMessages(input.sessionId)
+        // ✅ Phase 2.3: 系统约束（危机/保护模式）独立为 system 消息注入，
+        //    不再混入 user message，防止 LLM 将约束与用户输入混淆。
+        val systemConstraints = ephemeralLayerInjector.extractSystemConstraints(snapshot)
+        if (!systemConstraints.isNullOrBlank()) {
+            state.messages.add(APIMessage(role = "system", content = systemConstraints))
+        }
+
+        // ─── Hermes 风格分层：注入多轮对话历史（Token 预算优先） ───
+        val contextWindow = ModelContextWindowMap.getContextWindow(
+            preferencesStorage.currentModelId ?: "",
+            preferencesStorage.currentProvider
+        )
+        val historyTokenBudget = (contextWindow * ReactContextManager.HISTORY_TOKEN_BUDGET_RATIO).toInt()
+        val historyMessages = contextManager.buildHistoryMessages(
+            sessionId = input.sessionId,
+            tokenBudget = historyTokenBudget
+        )
         if (historyMessages.isNotEmpty()) {
             state.messages.addAll(historyMessages)
-            Log.i(FLOW_TAG, "history.injected session=${input.sessionId} count=${historyMessages.size}")
+            Log.i(FLOW_TAG, "history.injected session=${input.sessionId} count=${historyMessages.size} tokenBudget=$historyTokenBudget")
         }
 
         state.messages.add(APIMessage(role = "user", content = userContent))

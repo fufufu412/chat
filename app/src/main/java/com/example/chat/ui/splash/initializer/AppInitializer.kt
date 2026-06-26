@@ -47,6 +47,7 @@ class AppInitializer @Inject constructor(
     private val secureStorage: SecureStorage,
     private val termuxInitializer: TermuxInitializer,
     private val dynamicSkillStore: DynamicSkillStore,
+    private val jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage,
 ) {
     companion object {
         private const val TAG = "AppInitializer"
@@ -234,6 +235,17 @@ class AppInitializer @Inject constructor(
                     if (count > 0) Log.i(TAG, "动态 skill 恢复: $count 个")
                 } catch (e: Exception) {
                     Log.w(TAG, "动态 skill 恢复失败（忽略）: ${e.message}")
+                }
+            }
+
+            // 清理过期 JSONL session 文件（后台运行，不阻塞）
+            // 默认清理 7 天未修改的 session 文件，防止 disk 持续增长
+            async(Dispatchers.IO) {
+                try {
+                    val cleaned = jsonlEventStorage.cleanupExpiredSessions()
+                    if (cleaned > 0) Log.i(TAG, "JSONL 清理: $cleaned 个过期 session")
+                } catch (e: Exception) {
+                    Log.w(TAG, "JSONL 清理失败（忽略）: ${e.message}")
                 }
             }
 
