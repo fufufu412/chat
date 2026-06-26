@@ -284,8 +284,19 @@ class ReactRunner @Inject constructor(
             tokenBudget = historyTokenBudget
         )
         if (historyMessages.isNotEmpty()) {
-            state.messages.addAll(historyMessages)
-            Log.i(FLOW_TAG, "history.injected session=${input.sessionId} count=${historyMessages.size} tokenBudget=$historyTokenBudget")
+            // ✅ P1 修复:historyMessages 末尾的 user 消息是当前轮(由
+            // AgentChatCoordinator.processUserMessage 在调用 ReactRunner.run() 之前
+            // 已经 slidingWindowMemory.remember(userMessage)),与下面的
+            // state.messages.add(userContent) 重复,需移除。
+            // 注意:用 role 判断而非 content 比较 — userContent 包含 ephemeral 注入
+            // (任务记忆/情感/KG),与 slidingWindowMemory 中 remember 的 messageContent
+            // 文本不完全相等。
+            // dropLastWhile 从末尾向前连续删除 user 消息:
+            //   - 末尾是 user(当前轮)→ 删除,避免重复
+            //   - 末尾是 assistant(已完整交替)→ 不删,保留
+            val dedupedHistory = historyMessages.dropLastWhile { it.role == "user" }
+            state.messages.addAll(dedupedHistory)
+            Log.i(FLOW_TAG, "history.injected session=${input.sessionId} count=${dedupedHistory.size} tokenBudget=$historyTokenBudget")
         }
 
         state.messages.add(APIMessage(role = "user", content = userContent))
