@@ -287,6 +287,65 @@ class JsonlEventStorage @Inject constructor(
     }
 
     /**
+     * 批量删除事件（按 (type, ts) 集合匹配）。
+     *
+     * ✅ 用于 [com.example.chat.ui.chat.ToolHistoryActivity] ActionMode 批量删除。
+     * 与 [deleteEvent] 共用覆写策略，但一次 IO 完成。
+     *
+     * @param events 待删除事件列表
+     * @return 实际删除的事件数量（按 (type, ts) 匹配，重复视为 1）
+     */
+    suspend fun deleteEvents(sessionId: String, events: List<Event>): Int = withContext(Dispatchers.IO) {
+        if (events.isEmpty()) return@withContext 0
+        lockFor(sessionId).withLock {
+            val file = fileFor(sessionId)
+            if (!file.exists()) return@withContext 0
+
+            val toDelete = events.map { it.type to it.ts }.toHashSet()
+            val all = file.readLines(Charsets.UTF_8)
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    runCatching { gson.fromJson(line, Event::class.java) }
+                        .onFailure { Log.w(TAG, "跳过无效 JSONL 行: $line") }
+                        .getOrNull()
+                }
+
+            val kept = all.filterNot { (it.type to it.ts) in toDelete }
+            val removed = all.size - kept.size
+            if (removed == 0) return@withContext 0
+
+            FileOutputStream(file, /* append = */ false).use { fos ->
+                for (e in kept) {
+                    val line = gson.toJson(e) + "\n"
+                    fos.write(line.toByteArray(Charsets.UTF_8))
+                }
+                fos.fd.sync()
+            }
+            Log.i(TAG, "deleteEvents session=$sessionId requested=${events.size} removed=$removed remaining=${kept.size}")
+            removed
+        }
+    }
+
+    /**
+     * 恢复单条事件到 JSONL 末尾（append-only 撤销）。
+     *
+     * ✅ 用于 [com.example.chat.ui.chat.ToolHistoryActivity] SnackBar "撤销"操作。
+     * 撤销不做原位插入（避免全文件覆写），仅追加到文件末尾。
+     * 由于 UI 按 ts 倒序展示，新追加的事件可能位置变化但功能完整。
+     */
+    suspend fun restoreEvent(sessionId: String, event: Event) = withContext(Dispatchers.IO) {
+        lockFor(sessionId).withLock {
+            val file = fileFor(sessionId)
+            val line = gson.toJson(event) + "\n"
+            FileOutputStream(file, /* append = */ true).use { fos ->
+                fos.write(line.toByteArray(Charsets.UTF_8))
+                fos.fd.sync()
+            }
+            Log.i(TAG, "restoreEvent session=$sessionId type=${event.type} ts=${event.ts}")
+        }
+    }
+
+    /**
      * 获取会话文件路径(调试用)。
      */
     fun sessionFilePath(sessionId: String): String = fileFor(sessionId).absolutePath

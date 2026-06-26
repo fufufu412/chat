@@ -4,11 +4,12 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.LayoutInflater
+import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import com.google.gson.GsonBuilder
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -17,6 +18,7 @@ import com.example.chat.databinding.ActivityToolHistoryBinding
 import com.example.chat.databinding.ItemToolCallEventBinding
 import com.example.chat.infra.cache.JsonlEventStorage
 import com.example.chat.ui.common.ToastTop
+import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +32,12 @@ import javax.inject.Inject
  * 读取 [JsonlEventStorage] 中的 tool_call / tool_result 事件，
  * 按时间倒序列出。点击展开可看完整 JSON 载荷。
  *
+ * 交互：
+ * - 普通点击 → 查看完整 JSON 详情
+ * - 长按 → 进入 ActionMode 多选模式（再次点击切换选中）
+ * - ActionMode 工具栏"删除" → 批量删除 + 5 秒内 SnackBar 撤销
+ * - Toolbar 菜单"清空" → 清空整个会话（带二次确认）
+ *
  * 用途：用户排查 Agent 行为、查看工具调用失败原因、审计副作用。
  */
 @AndroidEntryPoint
@@ -38,6 +46,8 @@ class ToolHistoryActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_ROLE_NAME = "role_name"
+        /** SnackBar 撤销时长（毫秒） */
+        private const val UNDO_DURATION_MS = 5_000L
     }
 
     @Inject lateinit var jsonlEventStorage: JsonlEventStorage
@@ -47,6 +57,8 @@ class ToolHistoryActivity : AppCompatActivity() {
 
     private var sessionId: String = ""
     private var roleName: String = "当前角色"
+
+    private var actionMode: ActionMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,62 +90,176 @@ class ToolHistoryActivity : AppCompatActivity() {
 
     private fun setupRecycler() {
         adapter = ToolCallEventAdapter(
-            onClick = { event -> showEventDetail(event) },
-            onLongClick = { event -> confirmDeleteEvent(event) }
+            onClick = { event ->
+                if (actionMode != null) {
+                    toggleSelection(event)
+                } else {
+                    showEventDetail(event)
+                }
+            },
+            onLongClick = { event ->
+                if (actionMode == null) {
+                    startActionMode()
+                }
+                toggleSelection(event)
+            }
         )
         binding.recyclerHistory.layoutManager = LinearLayoutManager(this)
         binding.recyclerHistory.adapter = adapter
     }
 
-    /**
-     * 长按 item 触发按项删除（带二次确认）。
-     */
-    private fun confirmDeleteEvent(event: JsonlEventStorage.Event) {
-        val toolName = event.data["toolName"] as? String ?: "?"
-        val eventTypeLabel = when (event.type) {
-            JsonlEventStorage.EVENT_TOOL_CALL -> "工具调用"
-            JsonlEventStorage.EVENT_TOOL_RESULT -> "工具结果"
-            else -> event.type
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("删除这条记录？")
-            .setMessage("$eventTypeLabel · $toolName\n\n删除后无法恢复。")
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("删除") { _, _ ->
-                lifecycleScope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        jsonlEventStorage.deleteEvent(sessionId, event)
+    // ────────────────── ActionMode 多选 ──────────────────
+
+    private fun startActionMode() {
+        actionMode = startSupportActionMode(object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                mode.menuInflater.inflate(R.menu.tool_history_action_mode, menu)
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                return false
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                return when (item.itemId) {
+                    R.id.action_mode_delete -> {
+                        confirmBatchDelete(); true
                     }
-                    if (ok) {
-                        ToastTop.show(binding.root, "已删除")
-                        load()
-                    } else {
-                        ToastTop.show(binding.root, "删除失败：记录不存在或已被删除")
+                    R.id.action_mode_select_all -> {
+                        adapter.selectAll(); updateActionModeTitle(); true
                     }
+                    else -> false
                 }
             }
-            .show()
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                adapter.clearSelection()
+                actionMode = null
+            }
+        })
+        adapter.setSelectionMode(true)
+        updateActionModeTitle()
+    }
+
+    private fun toggleSelection(event: JsonlEventStorage.Event) {
+        adapter.toggleSelection(event)
+        if (adapter.getSelectedCount() == 0) {
+            actionMode?.finish()
+        } else {
+            updateActionModeTitle()
+        }
+    }
+
+    private fun updateActionModeTitle() {
+        val count = adapter.getSelectedCount()
+        actionMode?.title = "已选 $count 项"
     }
 
     /**
-     * Toolbar 菜单"清空全部"操作：删除整个会话的 JSONL 文件（带二次确认）。
+     * ActionMode 批量删除（带 SnackBar 5 秒撤销）。
+     */
+    private fun confirmBatchDelete() {
+        val events = adapter.getSelectedEvents()
+        if (events.isEmpty()) return
+        val count = events.size
+
+        lifecycleScope.launch {
+            // 直接执行删除 + 缓存副本用于撤销
+            val removed = withContext(Dispatchers.IO) {
+                jsonlEventStorage.deleteEvents(sessionId, events)
+            }
+            actionMode?.finish()
+            load()
+
+            if (removed == 0) {
+                ToastTop.show(binding.root, "删除失败：记录不存在或已被删除")
+                return@launch
+            }
+
+            Snackbar.make(
+                binding.coordinator,
+                "已删除 $removed 条记录",
+                Snackbar.LENGTH_LONG
+            ).setDuration(UNDO_DURATION_MS.toInt())
+                .setAction("撤销") {
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            events.forEach { jsonlEventStorage.restoreEvent(sessionId, it) }
+                        }
+                        ToastTop.show(binding.root, "已恢复 $count 条")
+                        load()
+                    }
+                }.show()
+        }
+    }
+
+    // ────────────────── 单条删除（带 SnackBar 撤销） ──────────────────
+
+    /**
+     * 单条删除（带 SnackBar 5 秒撤销，不弹二次确认对话框）。
+     *
+     * 设计：单条删除风险低，撤销机制已足够兜底。AlertDialog 会让用户多一步操作。
+     */
+    private fun deleteEventWithUndo(event: JsonlEventStorage.Event) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                jsonlEventStorage.deleteEvent(sessionId, event)
+            }
+            if (!ok) {
+                ToastTop.show(binding.root, "删除失败：记录不存在或已被删除")
+                return@launch
+            }
+            load()
+
+            val toolName = event.data["toolName"] as? String ?: "?"
+            Snackbar.make(
+                binding.coordinator,
+                "已删除：$toolName",
+                Snackbar.LENGTH_LONG
+            ).setDuration(UNDO_DURATION_MS.toInt())
+                .setAction("撤销") {
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            jsonlEventStorage.restoreEvent(sessionId, event)
+                        }
+                        ToastTop.show(binding.root, "已恢复")
+                        load()
+                    }
+                }.show()
+        }
+    }
+
+    /**
+     * Toolbar 菜单"清空全部"操作：删除整个会话的 JSONL 文件（带二次确认 + SnackBar 撤销）。
      */
     private fun confirmClearAll() {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("清空全部工具历史？")
-            .setMessage("该会话的所有工具调用记录将被永久删除，无法恢复。\n\n建议仅在排查问题或会话废弃时执行。")
+            .setMessage("该会话的所有工具调用记录将被永久删除，建议仅在排查问题或会话废弃时执行。")
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("清空") { _, _ ->
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         jsonlEventStorage.deleteSession(sessionId)
                     }
-                    ToastTop.show(binding.root, "已清空")
                     load()
+                    Snackbar.make(
+                        binding.coordinator,
+                        "已清空全部工具历史",
+                        Snackbar.LENGTH_LONG
+                    ).setDuration(UNDO_DURATION_MS.toInt())
+                        .setAction("撤销") {
+                            // 清空撤销较复杂：需要重建所有原事件。
+                            // 此处简化为提示"清空不支持撤销"。
+                            ToastTop.show(binding.root, "清空操作不支持撤销")
+                        }.show()
                 }
             }
             .show()
     }
+
+    // ────────────────── 详情弹窗 ──────────────────
 
     /**
      * 点击事件项时弹出完整 JSON 载荷详情对话框。
@@ -187,6 +313,8 @@ class ToolHistoryActivity : AppCompatActivity() {
         )
     }
 
+    // ────────────────── 数据加载 ──────────────────
+
     private fun load() {
         lifecycleScope.launch {
             val (events, stats) = withContext(Dispatchers.IO) {
@@ -205,7 +333,7 @@ class ToolHistoryActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreateOptionsMenu(menu: android.view.Menu?): Boolean {
+    override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.tool_history_menu, menu)
         return true
     }
@@ -218,8 +346,13 @@ class ToolHistoryActivity : AppCompatActivity() {
         }
     }
 
+    // ────────────────── Adapter ──────────────────
+
     /**
      * 工具调用事件列表 Adapter
+     *
+     * 支持多选状态管理：selectionMode 开启时显示 checkbox 图标 + 高亮背景，
+     * selectedKeys 记录选中项的 (type+ts) 唯一键。
      */
     private class ToolCallEventAdapter(
         private val onClick: (JsonlEventStorage.Event) -> Unit,
@@ -227,12 +360,53 @@ class ToolHistoryActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<ToolCallEventAdapter.ViewHolder>() {
 
         private val items = mutableListOf<JsonlEventStorage.Event>()
+        private val selectedKeys = mutableSetOf<String>()
+        private var selectionMode: Boolean = false
+
+        /** 用 (type + ts) 作为唯一键，事件本身没有 ID 字段 */
+        private fun keyOf(event: JsonlEventStorage.Event): String =
+            "${event.type}|${event.ts}"
 
         fun submitList(newItems: List<JsonlEventStorage.Event>) {
             items.clear()
             items.addAll(newItems)
+            // 选中状态可能在提交后失效（外部 load() 触发），清空选择
+            selectedKeys.clear()
             notifyDataSetChanged()
         }
+
+        fun setSelectionMode(enabled: Boolean) {
+            if (selectionMode == enabled) return
+            selectionMode = enabled
+            if (!enabled) selectedKeys.clear()
+            notifyDataSetChanged()
+        }
+
+        fun toggleSelection(event: JsonlEventStorage.Event) {
+            val key = keyOf(event)
+            if (selectedKeys.contains(key)) selectedKeys.remove(key)
+            else selectedKeys.add(key)
+            val pos = items.indexOfFirst { keyOf(it) == key }
+            if (pos >= 0) notifyItemChanged(pos)
+        }
+
+        fun selectAll() {
+            selectedKeys.clear()
+            items.forEach { selectedKeys += keyOf(it) }
+            notifyDataSetChanged()
+        }
+
+        fun clearSelection() {
+            if (selectedKeys.isEmpty()) return
+            selectedKeys.clear()
+            if (selectionMode) notifyDataSetChanged()
+            selectionMode = false
+        }
+
+        fun getSelectedCount(): Int = selectedKeys.size
+
+        fun getSelectedEvents(): List<JsonlEventStorage.Event> =
+            items.filter { keyOf(it) in selectedKeys }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
             val binding = ItemToolCallEventBinding.inflate(
@@ -244,7 +418,8 @@ class ToolHistoryActivity : AppCompatActivity() {
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-            holder.bind(items[position])
+            val event = items[position]
+            holder.bind(event, selectionMode, selectedKeys.contains(keyOf(event)))
         }
 
         class ViewHolder(
@@ -254,7 +429,7 @@ class ToolHistoryActivity : AppCompatActivity() {
         ) : RecyclerView.ViewHolder(binding.root) {
 
             @SuppressLint("SetTextI18n")
-            fun bind(event: JsonlEventStorage.Event) {
+            fun bind(event: JsonlEventStorage.Event, selectionMode: Boolean, selected: Boolean) {
                 val isError = event.data["isError"] == true
                 val toolName = event.data["toolName"] as? String ?: "?"
                 val toolCallId = event.data["toolCallId"] as? String ?: ""
@@ -282,7 +457,6 @@ class ToolHistoryActivity : AppCompatActivity() {
                     "MM-dd HH:mm:ss", Date(event.ts)
                 )
 
-                // 详情：tool_result 显示 observation 摘要，tool_call 显示参数摘要
                 val detail = if (event.type == JsonlEventStorage.EVENT_TOOL_RESULT) {
                     event.data["observationSummary"] as? String ?: ""
                 } else {
@@ -291,7 +465,16 @@ class ToolHistoryActivity : AppCompatActivity() {
                 binding.textDetail.text = detail
                 binding.textDetail.visibility = if (detail.isNotBlank()) View.VISIBLE else View.GONE
 
-                // ✅ 点击查看完整 JSON 载荷；长按弹出删除确认
+                // 多选模式 UI
+                binding.imageCheckbox.visibility = if (selectionMode) View.VISIBLE else View.GONE
+                binding.imageCheckbox.setImageResource(
+                    if (selected) R.drawable.ic_checkbox_checked else R.drawable.ic_checkbox_unchecked
+                )
+                // 选中态视觉强调：加深背景
+                binding.itemRoot.alpha = if (selectionMode && !selected) 0.6f else 1.0f
+
+                // 点击查看完整 JSON 载荷 / 多选模式下切换选中；
+                // 长按进入多选模式
                 itemView.setOnClickListener { onItemClick(event) }
                 itemView.setOnLongClickListener {
                     onItemLongClick(event)
