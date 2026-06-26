@@ -1,54 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  类终端日志背景：时尚薯 × MacBook 风格
-  结构（从外到内）：
-  1. 银灰铝合金底座（MacBook 键盘面）— 14dp 圆角 + 银色线性渐变
-  2. 黑色屏幕外框（顶/左/右保留 2-3dp 黑边，底部 14dp 留给底座）— 12dp 圆角
-  3. 屏幕白底 + 时尚薯彩色药丸（黄绿 / 蓝绿 / 浅蓝等 6 个竖向胶囊错落排列）
-  4. 顶部居中黑色凹槽（MacBook 摄像头细节）
+  类终端日志背景：时尚薯 × 简洁标准圆角矩形
+  - 去掉 MacBook 银色底座 + 黑色外框，回到简洁标准圆角矩形（14dp）
+  - 保留 1.5dp 深色边框（让卡片在白底聊天界面仍有立体感）
+  - 屏幕白底 + 时尚薯彩色药丸（黄绿 / 蓝绿 / 浅蓝等 7 个竖向胶囊错落排列）
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 1. MacBook 银灰底座 -->
+    <!-- 1. 标准圆角矩形：白底 + 深色细边框 -->
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="14dp" />
-            <gradient
-                android:angle="270"
-                android:startColor="#F5F5F7"
-                android:centerColor="#DCDEE2"
-                android:endColor="#B8B8BC"
-                android:type="linear" />
+            <solid android:color="#FAF7EE" />
+            <stroke
+                android:width="1.5dp"
+                android:color="#3A3A3C" />
         </shape>
     </item>
 
-    <!-- 2. 黑色屏幕外框（顶 / 左 / 右保留黑边，底部 14dp 让给底座） -->
+    <!-- 2. 时尚薯彩色药丸（在边框内偏移 3dp 避开描边） -->
     <item
         android:left="3dp"
         android:right="3dp"
-        android:top="2dp"
-        android:bottom="14dp">
-        <shape android:shape="rectangle">
-            <corners android:radius="12dp" />
-            <solid android:color="#1A1A1C" />
-        </shape>
-    </item>
-
-    <!-- 3. 白色屏幕内底 + 时尚薯彩色药丸 -->
-    <item
-        android:left="5dp"
-        android:right="5dp"
-        android:top="4dp"
-        android:bottom="16dp">
+        android:top="3dp"
+        android:bottom="3dp">
         <layer-list>
-            <!-- 屏幕底色（米白，更适合彩色药丸） -->
-            <item>
-                <shape android:shape="rectangle">
-                    <corners android:radius="10dp" />
-                    <solid android:color="#FAF7EE" />
-                </shape>
-            </item>
-
             <!-- Pill 1: 黄→绿渐变 -->
             <item
                 android:gravity="start|top"
@@ -168,18 +144,6 @@
                 </shape>
             </item>
         </layer-list>
-    </item>
-
-    <!-- 4. 顶部摄像头凹槽（MacBook 标志性细节） -->
-    <item
-        android:width="8dp"
-        android:height="1.5dp"
-        android:gravity="top|center_horizontal"
-        android:top="2.5dp">
-        <shape android:shape="rectangle">
-            <corners android:radius="0.75dp" />
-            <solid android:color="#2C2C2E" />
-        </shape>
     </item>
 
 </layer-list>
