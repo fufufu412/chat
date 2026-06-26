@@ -200,6 +200,47 @@ class ReactRunner @Inject constructor(
         } catch (e: Exception) {
             Log.w(FLOW_TAG, "恢复消息历史失败: ${e.message}")
         }
+
+        // ✅ v4 修复:从 JSONL 重建 toolCallHistory,让 TTL 驱逐机制跨重启生效。
+        // 否则 toolCallHistory 重启后为空,evictExpiredToolRecords 永远 no-op,
+        // 从 loadAPIMessages 还原的旧 messages 中的 tool 消息无法被 TTL 清理,
+        // 只会被 maybeCompress 按 token 阈值裁剪,在阈值以下持续累积 → 无限上下文。
+        // 启动时立即调用一次驱逐,避免陈旧 record 占用 toolCallHistory 浪费内存。
+        try {
+            val events = jsonlEventStorage.loadToolCallResultsForReplay(input.sessionId)
+            if (events.isNotEmpty()) {
+                val restoredRecords = events.mapNotNull { event ->
+                    val toolCallId = event.data["toolCallId"] as? String
+                        ?: return@mapNotNull null
+                    val toolName = event.data["toolName"] as? String
+                        ?: return@mapNotNull null
+                    val isError = event.data["isError"] as? Boolean ?: false
+                    val sequence = (event.data["sequence"] as? Number)?.toInt() ?: 0
+                    val observation = event.data["observation"] as? String ?: ""
+                    val cls = toolRetentionClassifier.classify(
+                        toolName = toolName,
+                        success = !isError,
+                        isError = isError
+                    )
+                    ToolCallRecord(
+                        sequence = sequence,
+                        toolCallId = toolCallId,
+                        toolName = toolName,
+                        observation = observation,
+                        success = !isError,
+                        startedAt = event.ts,
+                        reversibility = cls.reversibility,
+                        recomputable = cls.recomputable,
+                        priority = cls.priority,
+                        expiresAtMs = if (cls.neverExpires) 0L else event.ts + cls.ttlMs
+                    )
+                }
+                state.toolCallHistory.addAll(restoredRecords)
+                Log.i(FLOW_TAG, "tool_history.restored session=${input.sessionId} count=${state.toolCallHistory.size}")
+            }
+        } catch (e: Exception) {
+            Log.w(FLOW_TAG, "恢复 tool 历史失败: ${e.message}")
+        }
         val terminationDetector = TerminationDetector(config.terminationPolicy)
 
         // 1. 获取全量工具名（用于 skill body 扫描）

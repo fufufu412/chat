@@ -290,6 +290,29 @@ class JsonlEventStorage @Inject constructor(
     }
 
     /**
+     * 加载指定会话的全部 tool_result 事件（按时间正序）。
+     *
+     * ✅ v4 新增：供 [com.example.chat.core.agent.react.ReactRunner.run] 启动时
+     * 重建 [com.example.chat.core.agent.react.ReactLoopState.toolCallHistory]，
+     * 让 [com.example.chat.core.agent.react.ReactContextManager.evictExpiredToolRecords]
+     * 跨重启生效。否则 toolCallHistory 在重启后为空，TTL 驱逐机制永远 no-op，
+     * 从 [loadAPIMessages] 还原的旧 messages 中的 tool 消息无法被清理，导致无限上下文。
+     *
+     * 返回顺序为 ts 升序（写入顺序），与重建后的 toolCallHistory 一致。
+     * data 字段约定（由 [ReactRunner.processToolResult] 写入）：
+     * - toolCallId: String
+     * - toolName: String
+     * - sequence: Int（保存时是 Int，Gson 反序列化为 Number）
+     * - isError: Boolean
+     * - observation: String
+     */
+    suspend fun loadToolCallResultsForReplay(sessionId: String): List<Event> = withContext(Dispatchers.IO) {
+        loadAll(sessionId)
+            .filter { it.type == EVENT_TOOL_RESULT && it.ts > 0 }
+            .sortedBy { it.ts }
+    }
+
+    /**
      * 统计指定会话的工具调用事件数量（tool_call + tool_result），含成功/失败计数。
      *
      * 用于设置页副标题的统计展示。失败事件通过解析 `data["isError"]` 字段判断。
