@@ -85,12 +85,18 @@ class SshdManager @Inject constructor(
      * @return true 表示 sshd 在跑(本来就跑 / 启动成功),false 表示启动失败
      */
     suspend fun ensureSshdRunning(appContext: Context): Boolean = withContext(Dispatchers.IO) {
-        if (!TermuxExecutor.isTermuxInstalled(appContext) ||
-            !TermuxExecutor.hasRunCommandPermission(appContext)
-        ) {
-            Log.d(TAG, "Termux 未安装或未授权,跳过 sshd 自启")
+        if (!TermuxExecutor.isTermuxInstalled(appContext)) {
+            Log.d(TAG, "Termux 未安装,跳过 sshd 自启")
             return@withContext false
         }
+
+        // 先确保 Termux 进程本身已就绪;若 Termux 刚被清理/杀掉,发命令只会超时。
+        if (TermuxExecutor.ensureReady(appContext) != TermuxExecutor.ReadyState.READY) {
+            Log.w(TAG, "Termux 未就绪,无法启动 sshd")
+            recordFailure(FailureReason.OTHER)
+            return@withContext false
+        }
+
         // Opt 1:先 short-circuit 未装场景
         if (!isSshdInstalled(appContext)) {
             Log.w(TAG, "sshd 未安装,请提示用户在 Termux 执行: pkg install openssh")
@@ -115,6 +121,10 @@ class SshdManager @Inject constructor(
      */
     suspend fun isSshdRunning(appContext: Context): Boolean = withContext(Dispatchers.IO) {
         if (!TermuxExecutor.isTermuxInstalled(appContext)) return@withContext false
+        if (TermuxExecutor.ensureReady(appContext) != TermuxExecutor.ReadyState.READY) {
+            Log.d(TAG, "isSshdRunning: Termux 未就绪,直接返回 false")
+            return@withContext false
+        }
         // pgrep -x:精确匹配进程名,排除 grep 自身
         val outcome = TermuxExecutor.execute(
             appContext = appContext,
@@ -136,6 +146,11 @@ class SshdManager @Inject constructor(
     suspend fun isSshdInstalled(appContext: Context): Boolean = withContext(Dispatchers.IO) {
         sshdInstalled.get()?.let { return@withContext it }
         if (!TermuxExecutor.isTermuxInstalled(appContext)) {
+            sshdInstalled.set(false)
+            return@withContext false
+        }
+        if (TermuxExecutor.ensureReady(appContext) != TermuxExecutor.ReadyState.READY) {
+            Log.d(TAG, "isSshdInstalled: Termux 未就绪,直接返回 false")
             sshdInstalled.set(false)
             return@withContext false
         }

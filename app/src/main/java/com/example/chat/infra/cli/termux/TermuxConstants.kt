@@ -63,6 +63,17 @@ object TermuxConstants {
      */
     const val READY_TTL_MS = 5 * 60 * 1000L
 
+    /**
+     * Termux 被清理/杀死后，拉起 UI 等待 bootstrap 完成的最大时间。
+     * 过长会阻塞启动流程，过短可能等不到 Termux 首次初始化完成。
+     */
+    const val RECOVERY_MAX_WAIT_MS = 15_000L
+
+    /**
+     * 拉起 Termux UI 后，轮询其是否就绪的间隔。
+     */
+    const val RECOVERY_POLL_INTERVAL_MS = 500L
+
     // 输出限制
     const val MAX_OUTPUT_LENGTH = 10_000
 

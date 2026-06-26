@@ -7,6 +7,7 @@ import com.example.chat.infra.cli.termux.TermuxConstants.KEY_READY_STATE_AT
 import com.example.chat.infra.cli.termux.TermuxConstants.PREFS_READY_STATE
 import com.example.chat.infra.cli.termux.TermuxConstants.READY_TTL_MS
 import io.mockk.clearMocks
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -128,13 +129,16 @@ class TermuxExecutorReadyStateTest {
     // ========== ensureReady 内存快路径 ==========
 
     @Test
-    fun `ensureReady memory READY does not touch SharedPreferences`() = runTest {
-        // 让内存先变成 READY：走持久化快路径（mock prefs 报 READY）
-        backing[KEY_READY_STATE] = TermuxExecutor.ReadyState.READY.name
-        backing[KEY_READY_STATE_AT] = System.currentTimeMillis()
+    fun `ensureReady memory READY does not touch SharedPreferences after real probe`() = runTest {
+        // 模拟真实探测成功，让内存变成 READY 且 hasDoneRealProbeThisProcess=true
+        coEvery { TermuxExecutor.execute(any(), any(), any(), any()) } returns
+            TermuxExecutor.Outcome(stdout = "__chatapp_ready__\n", stderr = "", exitCode = 0)
+        every { TermuxExecutor.isTermuxInstalled(context) } returns true
+        every { TermuxExecutor.hasRunCommandPermission(context) } returns true
+
         assertEquals(TermuxExecutor.ReadyState.READY, TermuxExecutor.ensureReady(context))
 
-        // 清掉 verify 计数（首次调用的 getString 计数）
+        // 清掉 verify 计数（首次调用的 getString/getLong 计数）
         clearMocks(prefs, recordedCalls = true, verificationMarks = true)
 
         // 第二次 ensureReady 应走内存快路径，不查 prefs
@@ -144,16 +148,19 @@ class TermuxExecutorReadyStateTest {
         verify(exactly = 0) { prefs.getLong(KEY_READY_STATE_AT, 0L) }
     }
 
-    // ========== ensureReady 持久化快路径（TTL 内） ==========
+    // ========== ensureReady 持久化状态（不再无条件信任） ==========
 
     @Test
-    fun `ensureReady trusts persisted READY within TTL`() = runTest {
-        // 内存 UNKNOWN + 持久化 READY（刚写入）→ 直接信任
+    fun `ensureReady ignores persisted READY without real probe`() = runTest {
+        // 内存 UNKNOWN + 持久化 READY（TTL 内）→ 不应直接信任，必须真实探测
         backing[KEY_READY_STATE] = TermuxExecutor.ReadyState.READY.name
         backing[KEY_READY_STATE_AT] = System.currentTimeMillis() - 1_000L // 1 秒前，TTL 内
 
+        // mock 让 doProbe 返回 COLD，证明它确实执行了探测
+        every { TermuxExecutor.isTermuxInstalled(context) } returns false
+
         val state = TermuxExecutor.ensureReady(context)
-        assertEquals(TermuxExecutor.ReadyState.READY, state)
+        assertEquals(TermuxExecutor.ReadyState.COLD, state)
     }
 
     @Test
@@ -247,9 +254,11 @@ class TermuxExecutorReadyStateTest {
 
     @Test
     fun `resetReadyState forces re-probe even when memory was READY`() = runTest {
-        // 1) 先让内存变 READY（通过持久化快路径）
-        backing[KEY_READY_STATE] = TermuxExecutor.ReadyState.READY.name
-        backing[KEY_READY_STATE_AT] = System.currentTimeMillis()
+        // 1) 先让内存变 READY（通过真实探测成功）
+        coEvery { TermuxExecutor.execute(any(), any(), any(), any()) } returns
+            TermuxExecutor.Outcome(stdout = "__chatapp_ready__\n", stderr = "", exitCode = 0)
+        every { TermuxExecutor.isTermuxInstalled(context) } returns true
+        every { TermuxExecutor.hasRunCommandPermission(context) } returns true
         assertEquals(TermuxExecutor.ReadyState.READY, TermuxExecutor.ensureReady(context))
 
         // 2) reset 清掉内存和持久化

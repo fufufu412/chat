@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import androidx.core.content.edit
 
@@ -86,6 +87,11 @@ object TermuxExecutor {
     // 用 AtomicReference 而不是 Mutex，避免并发 caller 在 3s 探测窗口排队等锁。
     private val readyProbe = AtomicReference<CompletableDeferred<ReadyState>?>(null)
 
+    // 本进程生命周期内是否已完成过至少一次真实探测。
+    // 用于避免无条件信任持久化 READY：Termux 被杀后持久化状态可能仍是 READY，
+    // 必须真实跑一次 WARMUP_COMMAND 才能确认。
+    private val hasDoneRealProbeThisProcess = AtomicBoolean(false)
+
     // ========== 结果派发（被 Receiver 调用） ==========
 
     fun dispatchResult(requestId: String, result: RawResult) {
@@ -105,37 +111,45 @@ object TermuxExecutor {
     /**
      * 探测 Termux 进程是否就绪。流程：
      *
-     * 1. 内存已 READY → 直接返回
-     * 2. 读 SharedPreferences 的持久化状态（TTL 5 分钟内） → 直接信任为 READY
+     * 1. 内存已 READY 且本进程已完成至少一次真实探测 → 直接返回
+     * 2. 读 SharedPreferences 的持久化状态作为提示，不再无条件信任
      * 3. 已经有 caller 在探测 → await 同一个 CompletableDeferred
      * 4. 自己抢到探测权 → 跑 doProbe，把结果广播给所有等待者
      *
      * 关键点：探测全程不持锁。并发 caller 共享一次探测，避免"3 条命令各等 3s"
-     * 的尾延迟。热启动命中持久化 READY 时完全不探测、不发任何 Termux 命令。
+     * 的尾延迟。Termux 被杀后，持久化 READY 不会误导调用方。
      */
     suspend fun ensureReady(appContext: Context): ReadyState {
-        // 1) 内存快路径
-        if (readyState.get() == ReadyState.READY) return ReadyState.READY
-        // 2) 持久化快路径（覆盖热启动场景，避免重复加载资源）
-        val persisted = loadPersistedReadyState(appContext)
-        if (persisted == ReadyState.READY) {
-            readyState.set(ReadyState.READY)
+        // 1) 内存快路径：只有本进程已完成至少一次真实探测才信任。
+        //    若 Termux 在 App 运行期间被杀，下次调用会落入真实探测或 COLD 恢复路径。
+        if (readyState.get() == ReadyState.READY && hasDoneRealProbeThisProcess.get()) {
             return ReadyState.READY
         }
+
+        // 2) 持久化状态只作为提示，不再无条件信任。
+        //    - READY：可能是 Termux 被杀前的 stale 状态，当作 UNKNOWN 强制重探测。
+        //    - COLD：给用户一次重试机会（可能用户已手动打开 Termux）。
+        val persisted = loadPersistedReadyState(appContext)
         if (persisted == ReadyState.COLD) {
             // 持久化的 COLD 仍要重试一次（可能在拉 Termux UI 后切回来了）。
             // 但并发 caller 不要重复跑探测，落入"共享 deferred"路径。
         }
+
         // 3) 已有 caller 探测中
         val inFlight = readyProbe.get()
         if (inFlight != null) return inFlight.await()
+
         // 4) 抢探测权
         val newDeferred = CompletableDeferred<ReadyState>()
         if (!readyProbe.compareAndSet(null, newDeferred)) {
             return readyProbe.get()!!.await()
         }
+
         return try {
             val result = doProbe(appContext)
+            if (result == ReadyState.READY) {
+                hasDoneRealProbeThisProcess.set(true)
+            }
             newDeferred.complete(result)
             result
         } catch (e: Exception) {
@@ -229,6 +243,7 @@ object TermuxExecutor {
             sendIntent(appContext, wrapped, workDir, requestId, withCallback = true)
         } catch (e: Exception) {
             pending.remove(requestId)
+            resetReadyState(appContext)
             Log.e(TAG, "下发 Termux 命令失败", e)
             return Outcome(
                 stdout = "",
@@ -248,6 +263,7 @@ object TermuxExecutor {
             )
         } catch (_: TimeoutCancellationException) {
             pending.remove(requestId)
+            resetReadyState(appContext)
             Log.w(TAG, "Termux 执行超时: ${timeoutMs}ms, requestId=$requestId")
             // 兜底：fire-and-forget 杀掉 Termux 端残留进程，避免资源泄漏
             runCatching { sendKillRequest(appContext, pidFile) }
@@ -413,6 +429,7 @@ object TermuxExecutor {
     fun resetReadyState(appContext: Context? = null) {
         readyState.set(ReadyState.UNKNOWN)
         readyProbe.set(null)
+        hasDoneRealProbeThisProcess.set(false)
         if (appContext != null) {
             try {
                 appContext.getSharedPreferences(PREFS_READY_STATE, Context.MODE_PRIVATE)

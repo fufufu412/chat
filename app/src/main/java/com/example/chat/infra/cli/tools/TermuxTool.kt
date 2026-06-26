@@ -360,8 +360,15 @@ class TermuxTool(
 
         // RUN_COMMAND 后端(默认,需要权限 + 就绪)
         if (!TermuxExecutor.hasRunCommandPermission(context)) return buildPermissionDeniedMessage()
-        if (TermuxExecutor.ensureReady(context) != TermuxExecutor.ReadyState.READY) {
-            return TermuxExecutor.buildTermuxNotReadyMessage()
+        var ready = TermuxExecutor.ensureReady(context.applicationContext)
+        if (ready != TermuxExecutor.ReadyState.READY) {
+            // Termux 可能被清理/杀掉，reset 状态后重试一次探测。
+            // 如果用户刚手动打开 Termux，这次重试有机会命中 READY。
+            TermuxExecutor.resetReadyState(context.applicationContext)
+            ready = TermuxExecutor.ensureReady(context.applicationContext)
+        }
+        if (ready != TermuxExecutor.ReadyState.READY) {
+            return buildTermuxRecoveryFailedMessage()
         }
         val outcome = TermuxExecutor.execute(
             appContext = context.applicationContext,
@@ -689,6 +696,25 @@ class TermuxTool(
         append("   echo 'allow-external-apps=true' >> ~/.termux/termux.properties\n")
         append("4. 然后重启 Termux 并重新打开本应用\n")
         append("\n提示：部分设备需要在 Termux 首次启动后才会注册该权限。")
+    }
+
+    /**
+     * 自动恢复失败后的提示：Termux 可能被清理/杀掉，且当前无法立即拉起 UI。
+     */
+    private fun buildTermuxRecoveryFailedMessage(): String = buildString {
+        appendLine("错误: Termux 未就绪，自动恢复失败")
+        appendLine()
+        appendLine("可能原因：")
+        appendLine("1. Termux 进程被系统清理或手动关闭")
+        appendLine("2. Termux 首次初始化（bootstrap）未完成")
+        appendLine("3. RUN_COMMAND 权限被撤销")
+        appendLine()
+        appendLine("修复步骤：")
+        appendLine("1. 手动打开 Termux 一次，等待 \"$ \" 提示符出现")
+        appendLine("2. 在 Termux 中执行：")
+        appendLine("   echo 'allow-external-apps=true' >> ~/.termux/termux.properties")
+        appendLine("3. 在系统设置中授予本 App「RUN_COMMAND」权限")
+        appendLine("4. 回到本应用重试")
     }
 
     private fun buildTermuxNotFoundMessage(): String = buildString {

@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.chat.infra.cli.termux.SshdManager
+import com.example.chat.infra.cli.termux.TermuxConstants
 import com.example.chat.infra.cli.termux.TermuxExecutor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,12 +54,9 @@ class TermuxInitializer @Inject constructor(
         val appContext = (activity?.applicationContext ?: return@withContext false)
             .applicationContext
 
-        if (!TermuxExecutor.isTermuxInstalled(appContext) ||
-            !TermuxExecutor.hasRunCommandPermission(appContext)
-        ) {
-            // 未安装 / 未授权：TermuxTool 内部会返回带安装/授权步骤的明确错误，
-            // 这里不强行拉 UI（拉了用户也用不了）。
-            Log.d(TAG, "Termux 未安装或未授权，跳过预热")
+        if (!TermuxExecutor.isTermuxInstalled(appContext)) {
+            // 未安装：TermuxTool 内部会返回带安装步骤的明确错误，这里不强行拉 UI。
+            Log.d(TAG, "Termux 未安装，跳过预热")
             return@withContext false
         }
 
@@ -74,14 +73,24 @@ class TermuxInitializer @Inject constructor(
         }
 
         // COLD：进程未就绪。降级策略——
-        //   有 Activity 引用：拉 Termux UI 一次，写 pending 标志，让 SplashActivity.onResume 重探测
+        //   有 Activity 引用：拉 Termux UI 一次并等待 bootstrap，然后启动 sshd
         //   无 Activity 引用：只后台发 RunCommandService（不抢焦点；下次命令触发时再由 TermuxTool 兜底）
         // 当前 AppInitializer 唯一调用点始终传非空，但保留 null 分支以支持未来从非 Activity 入口接入。
         @Suppress("KotlinConstantConditions")
         if (activity != null) {
-            Log.w(TAG, "Termux 未就绪，降级拉 Termux UI 等待用户完成首次 bootstrap")
+            Log.w(TAG, "Termux 未就绪，降级拉 Termux UI 并等待 bootstrap")
             setPendingWarmupFlag(appContext)
             launchTermuxUi(activity)
+            val recovered = waitForTermuxReady(appContext)
+            if (recovered) {
+                Log.i(TAG, "Termux 已从 UI 启动并就绪")
+                clearPendingWarmupFlag(appContext)
+                runCatching { sshdManager.ensureSshdRunning(appContext) }
+                    .onFailure { Log.w(TAG, "sshd 自启异常(忽略): ${it.message}") }
+                return@withContext true
+            } else {
+                Log.w(TAG, "等待 Termux bootstrap 超时，保持 pending 标志等待用户切回")
+            }
         } else {
             Log.w(TAG, "Termux 未就绪但无 Activity 引用，跳过拉 UI，依赖 TermuxTool 兜底错误")
         }
@@ -90,14 +99,12 @@ class TermuxInitializer @Inject constructor(
 
     /**
      * SplashActivity.onResume 调用：如果用户刚才是从 Termux 切回，
-     * 重探测一次，成功就清掉标志，让首条命令可直接执行。
+     * 重探测一次，成功就清掉标志并启动 sshd，让首条命令可直接执行。
      */
     suspend fun resumeIfPending(context: Context): Boolean = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
         if (!hasPendingWarmupFlag(appContext)) return@withContext false
-        if (!TermuxExecutor.isTermuxInstalled(appContext) ||
-            !TermuxExecutor.hasRunCommandPermission(appContext)
-        ) {
+        if (!TermuxExecutor.isTermuxInstalled(appContext)) {
             clearPendingWarmupFlag(appContext)
             return@withContext false
         }
@@ -107,13 +114,15 @@ class TermuxInitializer @Inject constructor(
         if (ready) {
             Log.i(TAG, "用户从 Termux 切回，Termux 已就绪")
             clearPendingWarmupFlag(appContext)
+            runCatching { sshdManager.ensureSshdRunning(appContext) }
+                .onFailure { Log.w(TAG, "resumeIfPending 中 sshd 自启异常(忽略): ${it.message}") }
         } else {
             Log.d(TAG, "用户从 Termux 切回但 Termux 仍未就绪，保持 pending 标志")
         }
         ready
     }
 
-    // ========== Termux UI 拉起 ==========
+    // ========== Termux UI 拉起 / 等待 ==========
 
     private fun launchTermuxUi(activity: Activity) {
         try {
@@ -121,11 +130,32 @@ class TermuxInitializer @Inject constructor(
                 setClassName(TERMUX_PKG, TERMUX_MAIN_ACTIVITY)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             }
-            activity.startActivity(intent)
+            // startActivity 与窗口相关，必须在主线程调用
+            activity.runOnUiThread { activity.startActivity(intent) }
         } catch (e: Exception) {
             // Termux 未装或 MainActivity 路径变更——吃下异常，不让冷启动崩
             Log.w(TAG, "拉 Termux UI 失败（忽略）: ${e.message}")
         }
+    }
+
+    /**
+     * 拉起 Termux UI 后，轮询等待 bootstrap 完成。
+     *
+     * @return true 表示在 RECOVERY_MAX_WAIT_MS 内探测到 READY
+     */
+    private suspend fun waitForTermuxReady(appContext: Context): Boolean {
+        val maxWait = TermuxConstants.RECOVERY_MAX_WAIT_MS
+        val interval = TermuxConstants.RECOVERY_POLL_INTERVAL_MS
+        val attempts = maxWait / interval
+        repeat(attempts.toInt()) {
+            delay(interval)
+            // 每次轮询都 reset，避免 stale READY/COLD 干扰
+            TermuxExecutor.resetReadyState(appContext)
+            if (TermuxExecutor.ensureReady(appContext) == TermuxExecutor.ReadyState.READY) {
+                return true
+            }
+        }
+        return false
     }
 
     // ========== 持久化标志 ==========
