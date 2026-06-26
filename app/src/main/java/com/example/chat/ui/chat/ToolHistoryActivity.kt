@@ -78,10 +78,61 @@ class ToolHistoryActivity : AppCompatActivity() {
 
     private fun setupRecycler() {
         adapter = ToolCallEventAdapter(
-            onClick = { event -> showEventDetail(event) }
+            onClick = { event -> showEventDetail(event) },
+            onLongClick = { event -> confirmDeleteEvent(event) }
         )
         binding.recyclerHistory.layoutManager = LinearLayoutManager(this)
         binding.recyclerHistory.adapter = adapter
+    }
+
+    /**
+     * 长按 item 触发按项删除（带二次确认）。
+     */
+    private fun confirmDeleteEvent(event: JsonlEventStorage.Event) {
+        val toolName = event.data["toolName"] as? String ?: "?"
+        val eventTypeLabel = when (event.type) {
+            JsonlEventStorage.EVENT_TOOL_CALL -> "工具调用"
+            JsonlEventStorage.EVENT_TOOL_RESULT -> "工具结果"
+            else -> event.type
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("删除这条记录？")
+            .setMessage("$eventTypeLabel · $toolName\n\n删除后无法恢复。")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("删除") { _, _ ->
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        jsonlEventStorage.deleteEvent(sessionId, event)
+                    }
+                    if (ok) {
+                        ToastTop.show(binding.root, "已删除")
+                        load()
+                    } else {
+                        ToastTop.show(binding.root, "删除失败：记录不存在或已被删除")
+                    }
+                }
+            }
+            .show()
+    }
+
+    /**
+     * Toolbar 菜单"清空全部"操作：删除整个会话的 JSONL 文件（带二次确认）。
+     */
+    private fun confirmClearAll() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("清空全部工具历史？")
+            .setMessage("该会话的所有工具调用记录将被永久删除，无法恢复。\n\n建议仅在排查问题或会话废弃时执行。")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("清空") { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        jsonlEventStorage.deleteSession(sessionId)
+                    }
+                    ToastTop.show(binding.root, "已清空")
+                    load()
+                }
+            }
+            .show()
     }
 
     /**
@@ -154,9 +205,15 @@ class ToolHistoryActivity : AppCompatActivity() {
         }
     }
 
+    override fun onCreateOptionsMenu(menu: android.view.Menu?): Boolean {
+        menuInflater.inflate(R.menu.tool_history_menu, menu)
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             android.R.id.home -> { finish(); true }
+            R.id.action_clear_history -> { confirmClearAll(); true }
             else -> super.onOptionsItemSelected(item)
         }
     }
@@ -165,7 +222,8 @@ class ToolHistoryActivity : AppCompatActivity() {
      * 工具调用事件列表 Adapter
      */
     private class ToolCallEventAdapter(
-        private val onClick: (JsonlEventStorage.Event) -> Unit
+        private val onClick: (JsonlEventStorage.Event) -> Unit,
+        private val onLongClick: (JsonlEventStorage.Event) -> Unit
     ) : RecyclerView.Adapter<ToolCallEventAdapter.ViewHolder>() {
 
         private val items = mutableListOf<JsonlEventStorage.Event>()
@@ -180,7 +238,7 @@ class ToolHistoryActivity : AppCompatActivity() {
             val binding = ItemToolCallEventBinding.inflate(
                 LayoutInflater.from(parent.context), parent, false
             )
-            return ViewHolder(binding, onClick)
+            return ViewHolder(binding, onClick, onLongClick)
         }
 
         override fun getItemCount(): Int = items.size
@@ -191,7 +249,8 @@ class ToolHistoryActivity : AppCompatActivity() {
 
         class ViewHolder(
             private val binding: ItemToolCallEventBinding,
-            private val onItemClick: (JsonlEventStorage.Event) -> Unit
+            private val onItemClick: (JsonlEventStorage.Event) -> Unit,
+            private val onItemLongClick: (JsonlEventStorage.Event) -> Unit
         ) : RecyclerView.ViewHolder(binding.root) {
 
             @SuppressLint("SetTextI18n")
@@ -232,8 +291,12 @@ class ToolHistoryActivity : AppCompatActivity() {
                 binding.textDetail.text = detail
                 binding.textDetail.visibility = if (detail.isNotBlank()) View.VISIBLE else View.GONE
 
-                // ✅ 点击查看完整 JSON 载荷
+                // ✅ 点击查看完整 JSON 载荷；长按弹出删除确认
                 itemView.setOnClickListener { onItemClick(event) }
+                itemView.setOnLongClickListener {
+                    onItemLongClick(event)
+                    true
+                }
             }
         }
     }

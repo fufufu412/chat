@@ -245,6 +245,48 @@ class JsonlEventStorage @Inject constructor(
     }
 
     /**
+     * 删除指定会话中的单个事件（按 type + ts 匹配）。
+     *
+     * ✅ 用于 [com.example.chat.ui.chat.ToolHistoryActivity] 的"按项删除"操作。
+     * JSONL 是 append-only 格式，删除需要：
+     * 1. 读出所有事件（[loadAll]）
+     * 2. 过滤掉要删除的事件
+     * 3. 把剩余事件重写回文件（覆写整个文件）
+     *
+     * 滚动备份文件不参与单条删除（仅全量删除时清理）。
+     *
+     * @return true 表示成功找到并删除该事件；false 表示未匹配到（事件已被其他线程删除或不存在）
+     */
+    suspend fun deleteEvent(sessionId: String, event: Event): Boolean = withContext(Dispatchers.IO) {
+        lockFor(sessionId).withLock {
+            val file = fileFor(sessionId)
+            if (!file.exists()) return@withLock false
+
+            val all = file.readLines(Charsets.UTF_8)
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    runCatching { gson.fromJson(line, Event::class.java) }
+                        .onFailure { Log.w(TAG, "跳过无效 JSONL 行: $line") }
+                        .getOrNull()
+                }
+
+            val kept = all.filterNot { it.type == event.type && it.ts == event.ts }
+            if (kept.size == all.size) return@withLock false
+
+            // 重写整个文件（覆写）
+            FileOutputStream(file, /* append = */ false).use { fos ->
+                for (e in kept) {
+                    val line = gson.toJson(e) + "\n"
+                    fos.write(line.toByteArray(Charsets.UTF_8))
+                }
+                fos.fd.sync()
+            }
+            Log.i(TAG, "deleteEvent session=$sessionId type=${event.type} ts=${event.ts} remaining=${kept.size}")
+            true
+        }
+    }
+
+    /**
      * 获取会话文件路径(调试用)。
      */
     fun sessionFilePath(sessionId: String): String = fileFor(sessionId).absolutePath
