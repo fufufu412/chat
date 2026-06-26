@@ -142,13 +142,12 @@
         </LinearLayout>
 
         <!-- 内容区：流式日志，撑满剩余空间（weight=1）
-             时尚薯风格：白色背景覆盖彩色药丸，保证终端文字可读性 -->
+             时尚薯风格：透明背景，让彩色药丸延伸至整个屏幕区域 -->
         <com.example.chat.ui.chat.widget.TerminalLogView
             android:id="@+id/terminalLog"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="#FFFFFF"
             android:paddingHorizontal="12dp"
             android:paddingVertical="10dp"
             android:scrollbars="none"

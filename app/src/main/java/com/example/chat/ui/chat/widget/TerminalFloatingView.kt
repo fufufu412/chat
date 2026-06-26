@@ -173,8 +173,7 @@ class TerminalFloatingView(
                 0,
                 1f  // weight=1 撑满剩余空间（与原 terminalCard 行为一致）
             )
-            // 时尚薯风格：白色背景覆盖药丸，保证终端文字可读性
-            setBackgroundColor(android.graphics.Color.WHITE)
+            // 时尚薯风格：透明背景，让彩色药丸延伸至整个屏幕区域
             setPadding(
                 (12 * density).toInt(),
                 (10 * density).toInt(),

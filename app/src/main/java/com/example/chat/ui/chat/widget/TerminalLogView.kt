@@ -4,8 +4,11 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.AbsoluteSizeSpan
+import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
+import android.text.style.MetricAffectingSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.util.AttributeSet
@@ -175,6 +178,8 @@ class TerminalLogView @JvmOverloads constructor(
         // 前缀统一用 sans-serif medium，与下方正文族无关——视觉上"图标"而非"文字"
         sb.setSpan(TypefaceSpan(FAMILY_SANS_MEDIUM), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // 时尚薯风格：白色阴影描边，保证在彩色药丸背景上仍清晰
+        sb.setSpan(ShadowStyleSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun renderBody(sb: SpannableStringBuilder, line: ThinkingStreamLog.Line) {
@@ -193,6 +198,8 @@ class TerminalLogView @JvmOverloads constructor(
         if (styleSpan != Typeface.NORMAL) {
             sb.setSpan(StyleSpan(styleSpan), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        // 时尚薯风格：白色阴影描边，保证在彩色药丸背景上仍清晰
+        sb.setSpan(ShadowStyleSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     /**
@@ -256,5 +263,19 @@ class TerminalLogView @JvmOverloads constructor(
         ThinkingStreamLog.Level.ERROR   -> Typeface.BOLD
         ThinkingStreamLog.Level.CONTENT -> Typeface.NORMAL
         ThinkingStreamLog.Level.INFO    -> Typeface.NORMAL
+    }
+}
+
+/**
+ * 文字阴影 Span：白色软阴影（dx=0, dy=0, radius=3）
+ *
+ * 时尚薯风格专用：让深色文字在彩色药丸背景上仍可清晰阅读，
+ * 类似 web 中 text-shadow: 0 0 3px white 的效果。
+ * 用 CharacterStyle 子类（不是 MetricAffectingSpan）避免触发额外的测量开销。
+ */
+private class ShadowStyleSpan : CharacterStyle() {
+    override fun updateDrawState(tp: TextPaint) {
+        // 半透明白色 + 较窄的 radius → 形成细腻描边，不抢戏
+        tp.setShadowLayer(3f, 0f, 0f, 0x80FFFFFF.toInt())
     }
 }
