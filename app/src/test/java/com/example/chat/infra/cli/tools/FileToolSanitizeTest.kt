@@ -1,27 +1,33 @@
 package com.example.chat.infra.cli.tools
 
 import android.content.Context
+import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
- * 仅测试 FileTool.sanitizeFileName 的纯逻辑边界用例。
+ * 仅测试 FileTool 的纯逻辑边界用例。
  *
- * 不构造完整 Hilt 环境：sanitizeFileName 不触发 roleManager 的 lazy 初始化，
- * Context 用 mockk 桩即可。
+ * 不构造完整 Hilt 环境：sanitizeFileName / resolveLocalFile 都不触发 roleManager
+ * 的 lazy 初始化,Context 用 mockk 桩即可。resolveLocalFile 需要 context.filesDir,
+ * 这里桩一个临时目录。
  */
 class FileToolSanitizeTest {
 
     private lateinit var tool: FileTool
+    private val fakeFilesDir: File = File(System.getProperty("java.io.tmpdir"), "filetool-test-${System.nanoTime()}").apply { mkdirs() }
 
     @Before
     fun setUp() {
-        // sanitizeFileName 不会调用 context 的任何方法，relaxed mock 足矣
         val context = mockk<Context>(relaxed = true)
+        every { context.filesDir } returns fakeFilesDir
         tool = FileTool(context)
     }
 
@@ -162,5 +168,57 @@ class FileToolSanitizeTest {
         assertEquals("", tool.sanitizeFileName("***"))
         val onlyForbidden = "<>" + "|" + "?:"
         assertEquals("", tool.sanitizeFileName(onlyForbidden))
+    }
+
+    // ===== resolveLocalFile(files:// 协议解析) =====
+
+    @Test
+    fun `resolveLocalFile passes through absolute path`() {
+        // 非 files:// 协议:作为绝对/相对路径直接交给 File(),不解析
+        // 跨平台:Windows JVM 会把 "/" 规范化成 "\",所以用 File(...) 再 path 比较
+        val rawPath = File("dummy", "foo.txt").absolutePath
+        val result = tool.resolveLocalFile(rawPath)
+        assertNotNull(result)
+        assertEquals(File(rawPath).path, result!!.path)
+    }
+
+    @Test
+    fun `resolveLocalFile parses files protocol to filesDir-relative`() {
+        val result = tool.resolveLocalFile("files://scripts-output/script_xxx.json")
+        assertNotNull(result)
+        // 解析后是 filesDir/scripts-output/script_xxx.json
+        assertEquals(
+            File(fakeFilesDir, "scripts-output/script_xxx.json").path,
+            result!!.path
+        )
+    }
+
+    @Test
+    fun `resolveLocalFile is case-insensitive on scheme prefix`() {
+        val result = tool.resolveLocalFile("FILES://scripts-output/x.json")
+        assertNotNull(result)
+        assertEquals(
+            File(fakeFilesDir, "scripts-output/x.json").path,
+            result!!.path
+        )
+    }
+
+    @Test
+    fun `resolveLocalFile rejects empty relative path`() {
+        assertNull(tool.resolveLocalFile("files://"))
+        assertNull(tool.resolveLocalFile("files://   "))
+    }
+
+    @Test
+    fun `resolveLocalFile rejects absolute-path-after-scheme (path traversal via leading slash)`() {
+        // 防止 files:///etc/passwd 这类越界
+        assertNull(tool.resolveLocalFile("files:///etc/passwd"))
+    }
+
+    @Test
+    fun `resolveLocalFile rejects dotdot segments`() {
+        // 防止 files://scripts-output/../../etc/passwd 这类穿越
+        // 下游 filesRoot 白名单会兜底,但这里多一道防御
+        assertNull(tool.resolveLocalFile("files://scripts-output/../etc/passwd"))
     }
 }

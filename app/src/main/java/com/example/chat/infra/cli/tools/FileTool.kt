@@ -167,6 +167,34 @@ class FileTool(private val context: Context) {
     }
 
     /**
+     * 解析 readFile 的入参路径为本地 [File]。
+     *
+     * 协议支持:
+     *  - 绝对路径 → 原样返回
+     *  - `files://<relative>` → 解析为 `File(filesDir, <relative>)`,用于读回 ObservationEnricher
+     *    协议化时落盘的产物文件
+     *  - 其他 scheme(`http://`/`https://`/`ftp://`)已在上游被拒绝,这里兜底 null
+     *
+     * 防御:
+     *  - 拒绝空相对路径
+     *  - 拒绝以 `/` 开头的相对路径(避免 `files:///etc/passwd` 这类越界)
+     *  - 拒绝含 `..` 的相对路径(让下游的 filesRoot 白名单校验彻底兜底)
+     *
+     * @return 解析后的 [File];协议非法或路径越界时返回 null(由调用方报错)
+     */
+    internal fun resolveLocalFile(rawPath: String): File? {
+        val prefix = "files://"
+        if (!rawPath.startsWith(prefix, ignoreCase = true)) {
+            // 非协议路径:作为绝对/相对路径直接交给 File()
+            return File(rawPath)
+        }
+        val relative = rawPath.substring(prefix.length)
+        if (relative.isBlank() || relative.startsWith("/")) return null
+        if (relative.contains("..")) return null
+        return File(context.filesDir, relative)
+    }
+
+    /**
      * 文件名清洗：
      * 1. 取 basename，剥离任何路径片段（防 `..`/`/` 穿越）
      * 2. 白名单过滤：只保留字母数字、中文、点号、下划线、短横线、空格
@@ -231,10 +259,14 @@ class FileTool(private val context: Context) {
 例如 10000 行的日志文件：readFile(path, startLine=1, maxLines=500) 先读头 500 行，
 观察内容后再 readFile(path, startLine=501, maxLines=500) 读下一段。
 
-仅支持本地文件路径，不支持 http/https/ftp 等网络路径。"""
+支持的路径形式:
+- 绝对路径（如 /data/.../files/notes.md）：直接读取
+- files:// 相对路径（如 files://scripts-output/script_weather_xxx.json）：自动解析为 filesDir 下的文件，
+  可直接用于读回 <output path="files://..."> 协议标签里指代的产物
+- 不支持 http/https/ftp 等网络路径"""
     )
     suspend fun readFile(
-        @ToolParam("filePath", description = "文件的完整路径") filePath: String,
+        @ToolParam("filePath", description = "文件的完整路径。支持绝对路径或 files:// 相对路径（如 files://scripts-output/xxx.json，会解析为 filesDir 下的文件）") filePath: String,
         @ToolParam("startLine", description = "起始行号（1-based，含），默认 1", defaultValue = "1") startLine: Int = 1,
         @ToolParam("endLine", description = "结束行号（1-based，含），默认到文件末尾", defaultValue = "-1") endLine: Int = -1,
         @ToolParam("maxLines", description = "本块最多返回多少行（防止 LLM 误传巨大范围），默认 500", defaultValue = "500") maxLines: Int = 500
@@ -247,13 +279,19 @@ class FileTool(private val context: Context) {
             return@withContext "错误：readFile 仅支持读取本地文件，不支持网络路径 - $filePath"
         }
 
-        val file = File(filePath)
+        // files:// 协议解析：把 ObservationEnricher 写入上下文的相对路径转成本地文件
+        // 协议：files://<filesDir-relative-path> → File(filesDir, <relative-path>)
+        // 这是闭环 ObservationEnricher → LLM → readFile 的关键一步
+        val resolved = resolveLocalFile(filePath)
+            ?: return@withContext "错误：files:// 路径非法 - $filePath"
+        val file = resolved
+
         if (!file.exists()) {
             return@withContext "错误：文件不存在 - $filePath"
         }
 
         // 越界检查：仅允许读应用私有目录下的文件，防止 LLM 把任意系统路径喂进来
-        // 合法路径：filesDir（createFile / RoleFileStore）+ cacheDir（用户附件缓存目录）
+        // 合法路径：filesDir（createFile / RoleFileStore + scripts-output 产物）+ cacheDir（用户附件缓存目录）
         val canonical = try {
             file.canonicalPath
         } catch (e: IOException) {

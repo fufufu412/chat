@@ -43,8 +43,19 @@ class ObservationEnricher @Inject constructor(
         /** 产物目录(相对 filesDir) */
         const val ARTIFACT_DIR = "scripts-output"
 
-        /** 单产物文件名前缀(便于 LRU 清理) */
+        /**
+         * 单产物文件名前缀(便于 LRU 清理)。
+         *
+         * 历史说明:历史上只用 `script_` 一个前缀,导致 MCP / 内建 tool(readFile/getUITree 等)
+         * 的产物也被命名为 `script_unknown_*`(skillId 缺失 → fallback "unknown"),
+         * 语义错位。修复后区分两种前缀:
+         *  - [ARTIFACT_PREFIX] 留给真正的 skill 脚本产物(executeScript 等,带 skillId)
+         *  - [ARTIFACT_PREFIX_TOOL] 给普通 tool 的截断产物(无 skillId,使用 toolName)
+         *
+         * Python 端 `output.py` 自己写文件时仍用 `script_`(它自己约定,跟 Android 端解耦)。
+         */
         const val ARTIFACT_PREFIX = "script_"
+        const val ARTIFACT_PREFIX_TOOL = "tool_"
 
         /** 默认摘要字符上限(可在调用处覆盖) */
         const val DEFAULT_SUMMARY_MAX_CHARS = 1500
@@ -53,8 +64,8 @@ class ObservationEnricher @Inject constructor(
     /**
      * 富化工具结果。
      *
-     * @param toolName 工具名(用于 ScriptOutputArtifact 标记)
-     * @param skillId  skill id(优先从 result.extra[KEY_SKILL_ID] 读取,fallback "unknown")
+     * @param toolName 工具名(用于 ScriptOutputArtifact 标记,也作为非 skill tool 产物的命名 fallback)
+     * @param skillId  skill id(优先从 result.extra[KEY_SKILL_ID] 读取,fallback toolName)
      * @param result  原始工具结果
      * @return 富化后的 ToolExecuteResult(若无需富化或富化失败,返回原 result)
      */
@@ -91,12 +102,27 @@ class ObservationEnricher @Inject constructor(
         }
 
         return try {
+            // 优先级:调用方传入 skillId → result.extra[skillId] → toolName
+            // 历史修复:不再 fallback 到 "unknown",这样非脚本 tool 也能拿到有意义的 id
             val resolvedSkillId = skillId
                 ?: result.extra["skillId"] as? String
-                ?: "unknown"
+                ?: toolName
+            // 区分 skill 脚本 vs 普通 tool:有"真实 skillId"说明是 skill 脚本,用 script_ 前缀
+            // 否则(只是 toolName 兜底)是普通 tool,用 tool_ 前缀
+            val isSkillScript = (skillId != null) || (result.extra["skillId"] != null)
 
+            // 推断扩展名:JSON 文本用 .json,其它用 .txt
+            // 必须与 FileParser.isSupported 白名单对齐,否则 LLM 用 readFile(filse://...) 读回时会失败
+            // 历史问题:曾用 "text" / "markdown",但 FileParser 白名单里是 "txt" / "md",
+            //   导致 readFile 走"不支持的文件类型"分支
             val ext = if (text.trimStart().startsWith("{")) "json" else "txt"
-            val (absolutePath, relativePath) = writeArtifact(resolvedSkillId, ext, text)
+            val (absolutePath, relativePath) = writeArtifact(
+                toolName = toolName,
+                resolvedId = resolvedSkillId,
+                isSkillScript = isSkillScript,
+                ext = ext,
+                content = text,
+            )
             val summaryMaxChars = config.effectiveObservationConfig(prefs).defaultMaxChars
                 .coerceAtMost(DEFAULT_SUMMARY_MAX_CHARS)
             val (summary, truncated) = buildSummary(text, summaryMaxChars)
@@ -141,29 +167,42 @@ class ObservationEnricher @Inject constructor(
     }
 
     /**
-     * 落盘产物到 filesDir/scripts-output/{prefix}{skillId}_{ts}_{nano}.{ext}
+     * 落盘产物到 `filesDir/scripts-output/{prefix}{id}_{ts}_{nano}.{ext}`
      *
+     * @param toolName 工具名(用于日志/调试;不影响文件名)
+     * @param resolvedId 已解析的 id(skillId 或 fallback 到 toolName)
+     * @param isSkillScript true → 用 [ARTIFACT_PREFIX] (`script_`);false → 用 [ARTIFACT_PREFIX_TOOL] (`tool_`)
+     * @param ext 文件后缀(`json` / `txt`)
+     * @param content 落盘内容
      * @return Pair(absolutePath, relativePath)
      *  - absolutePath:用于 UI 直接 File() 打开(/data/data/.../files/scripts-output/script_xxx.json)
      *  - relativePath:用于协议层 files:// URI(便于迁移/跨设备)
      */
-    private fun writeArtifact(skillId: String, ext: String, content: String): Pair<String, String> {
+    private fun writeArtifact(
+        toolName: String,
+        resolvedId: String,
+        isSkillScript: Boolean,
+        ext: String,
+        content: String,
+    ): Pair<String, String> {
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val nano = System.nanoTime().toString().takeLast(6)
-        val safeSkillId = skillId.replace(Regex("[^a-zA-Z0-9_]"), "_").take(32)
-        val fileName = "${ARTIFACT_PREFIX}${safeSkillId}_${ts}_${nano}.${ext}"
+        val safeId = resolvedId.replace(Regex("[^a-zA-Z0-9_]"), "_").take(32)
+        val prefix = if (isSkillScript) ARTIFACT_PREFIX else ARTIFACT_PREFIX_TOOL
+        val fileName = "${prefix}${safeId}_${ts}_${nano}.${ext}"
 
         val dir = File(context.filesDir, ARTIFACT_DIR)
         if (!dir.exists()) dir.mkdirs()
 
         val file = File(dir, fileName)
-        // 防御性:确认路径仍在 filesDir/scripts-output 内,防 skillId 含 ../
+        // 防御性:确认路径仍在 filesDir/scripts-output 内,防 resolvedId 含 ../
         val canonical = file.canonicalPath
         val dirCanonical = dir.canonicalPath
         if (!canonical.startsWith(dirCanonical)) {
             throw SecurityException("artifact path escapes output dir: $canonical")
         }
         file.writeText(content, Charsets.UTF_8)
+        Log.d(TAG, "writeArtifact: tool=$toolName prefix=${prefix}id=$safeId path=$canonical")
 
         return canonical to "$ARTIFACT_DIR/$fileName"
     }

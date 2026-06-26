@@ -48,7 +48,7 @@ sealed class ToolArtifact {
      * 字段含义:
      * - [artifactPath] 相对 filesDir 路径(例: `scripts-output/weather_20240625_103015_123456.json`)
      * - [summary] 协议标签内的 human summary(供 UI 卡片副标题复用)
-     * - [format] 产物格式:`json` / `text` / `markdown`
+     * - [format] 产物格式:`json` / `txt`(必须与 [com.example.chat.infra.file.FileParser] 白名单对齐)
      * - [skillId] 触发该产物的 skill id(便于 UI 按 skill 聚合)
      */
     data class ScriptOutputArtifact(

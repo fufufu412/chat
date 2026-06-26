@@ -365,6 +365,10 @@ toolCallId=call_xxx
 
 LLM 可以根据摘要继续推理;如果需要完整数据,可以调用 `readFile` 读取 path 对应文件。
 
+**`readFile` 支持 `files://` 协议路径** —— 直接把 `<output path="files://...">` 标签里的 path
+原样传给 readFile 即可,`FileTool.resolveLocalFile()` 会把它解析为 `File(filesDir, <relative>)`,
+并沿用现有 filesRoot 白名单校验。无需 LLM 拼绝对路径。
+
 ---
 
 ## 8. 工具结果如何进入历史记录与压缩器
@@ -467,10 +471,10 @@ handleFileArtifact(
 
 这是故意分离的:
 
-| 用途 | 路径类型 |
-|---|---|
-| UI 点击预览 | Android 绝对路径 |
-| LLM 上下文描述 | `files://scripts-output/...` 相对路径 |
+| 用途 | 路径类型 | 消费方 |
+|---|---|---|
+| UI 点击预览 | Android 绝对路径 | `FileMessageViewHolder` / `MessageActionHandler` |
+| LLM 上下文描述 | `files://scripts-output/...` 相对路径 | `FileTool.readFile`(`resolveLocalFile` 解析回绝对路径) |
 
 ---
 
@@ -486,8 +490,11 @@ filesDir/scripts-output/
 
 1. 默认保留 7 天
 2. `artifactRetentionDays = 0` 表示永久保留
-3. 单 skill 最多保留最近 50 个产物
-4. 超过 `artifactMaxBytes` 的单产物会被删除
+3. 单 skill 最多保留最近 50 个产物(超出按 mtime 删旧)
+
+> 历史说明:曾有"超过 `artifactMaxBytes` 的单产物会被删除"策略,实际只在清理阶段按 size 删除,
+> 跟"是否落盘"无关,且会破坏"大文件落盘 → LLM 按需 readFile"链路(LLM 还没来得及读就被清掉)。
+> 已移除该规则,大文件落盘是按需读链路的关键一环,统一由 TTL 兜底。
 
 ---
 
@@ -554,8 +561,8 @@ LLM 不直接吃完整 JSON,只吃:
 
 ### 13.4 UI 与 LLM 路径分离
 
-- UI 用绝对路径
-- LLM 用 `files://` 相对路径
+- UI 用绝对路径(直接 `File()` 打开)
+- LLM 用 `files://` 相对路径(`FileTool.readFile` 入口处的 `resolveLocalFile()` 解析回 `File(filesDir, <relative>)`,沿用现有 filesRoot 白名单)
 
 ### 13.5 执行器提供基础设施
 
@@ -606,3 +613,11 @@ PYTHONPATH=/data/data/com.termux/files/home/.chatapp_skills/lib:$PYTHONPATH
 ```
 
 如果仍然是大段 JSON,说明脚本未使用 `emit()` 或 enricher 没触发。
+
+### 14.4 LLM 用 readFile 读不到产物
+
+如果 LLM 调 `readFile(files://scripts-output/script_xxx.json)` 报"files:// 路径非法":
+
+- 检查 `path` 是否含 `..`(会被 `resolveLocalFile` 拒绝)
+- 检查 `path` 是否以 `/` 开头(被拒绝,防止越界)
+- 确认文件确实落盘在 `filesDir/scripts-output/` 下(检查 ArtifactJanitor 清理策略)
