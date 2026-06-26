@@ -14,17 +14,19 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 
 /**
- * 加载动画：5 个彩色胶囊依次循环跳动
+ * 加载动画：5 个胶囊呈音乐均衡器（EQ）形态规律跳动
  *
- * 设计：时尚薯风格，5 个胶囊水平排列呈"山丘" / 镜像对称布局，
- * 正弦波从左到右依次扫过每个胶囊，使其高度在 baseHeight → maxHeight 之间变化。
- * 视觉效果类似音频均衡器 / 加载跳动指示器，但保留了时尚薯的彩色渐变美学。
+ * 设计：模拟音频播放器 / 频谱可视化
+ * - 5 个胶囊宽度固定，只在**高度**上跳动（srcRect 裁切顶部，避免宽度缩放）
+ * - 每条胶囊有不同的"静止高度"形成 EQ 频谱剖面，中心最高
+ * - 所有胶囊**同步**跟随节拍脉冲，呈现整齐规律的鼓点节奏
+ * - 节拍曲线：急升（0~15%）+ 缓降（15~100%，二次缓出），贴合打击乐的 attack-decay 特征
+ * - 渐变方向：上深下浅，使短态胶囊显示明亮的"主色"（裁切顶部后保留亮色）
  *
- * 实现：
- * - 预渲染 5 个胶囊为位图（LinearGradient 一次性烘焙），每帧只做位图缩放绘制，
- *   避免 60fps 重建 Shader 的开销
- * - ValueAnimator(0f, 1f) + LinearInterpolator，无限循环
- * - attach/detach 自动 start/cancel，节省电量
+ * 性能：
+ * - 预渲染位图缓存，避免每帧重建 LinearGradient
+ * - attach/detach 自动启停；startAnimating/stopAnimating 提供显式控制
+ * - detach 时回收位图防泄漏
  */
 class PillJumpingView @JvmOverloads constructor(
     context: Context,
@@ -33,32 +35,43 @@ class PillJumpingView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     companion object {
-        /** 胶囊数量（镜像对称结构：1↔5 黄绿，2↔4 蓝绿，3 浅蓝） */
+        /** 胶囊数量 */
         private const val PILL_COUNT = 5
 
-        /** 完整动画周期：1.2s / 轮，节奏舒缓不刺眼 */
-        private const val ANIM_DURATION_MS = 1200L
+        /** 节拍周期：600ms ≈ 100 BPM，舒缓但有节奏 */
+        private const val ANIM_DURATION_MS = 600L
 
         /**
-         * 5 个胶囊的渐变配色（[start, end]）
-         * 与 bg_terminal.xml 的静态药丸保持一致：左→中→右 镜像对称
+         * 静止时的高度比例（EQ 频谱剖面：中间高，两边低）
+         * 形成可视化的"频谱身份"，让用户一眼识别这是音乐节奏
+         */
+        private val BASE_RATIOS = floatArrayOf(0.25f, 0.40f, 0.55f, 0.40f, 0.25f)
+
+        /**
+         * 峰值高度比例（节拍冲击时所有胶囊几乎触顶）
+         * 与静止态配合形成 ~55% 的跳跃幅度，节奏感强烈
+         */
+        private val PEAK_RATIOS = floatArrayOf(0.85f, 1.00f, 1.00f, 0.95f, 0.85f)
+
+        /**
+         * 5 个胶囊的渐变配色（**上深下浅**，裁切顶部后短态显示明亮底色）
+         * 黄绿 / 蓝绿 / 暖黄（中心焦点） / 蓝绿 / 黄绿，镜像对称
          */
         private val PILL_GRADIENTS = arrayOf(
-            intArrayOf(0xFFFFD66B.toInt(), 0xFF8FD674.toInt()),  // 黄绿
-            intArrayOf(0xFF9FE0BC.toInt(), 0xFF5BB89A.toInt()),  // 蓝绿
-            intArrayOf(0xFFA8D8E8.toInt(), 0xFF5FB8D6.toInt()),  // 浅蓝（中心焦点）
-            intArrayOf(0xFF9FE0BC.toInt(), 0xFF5BB89A.toInt()),  // 蓝绿
-            intArrayOf(0xFFFFD66B.toInt(), 0xFF8FD674.toInt())   // 黄绿
+            intArrayOf(0xFFB8C870.toInt(), 0xFFDCFFB8.toInt()),  // yellow-green
+            intArrayOf(0xFF5BB89A.toInt(), 0xFFB0E0CC.toInt()),  // blue-green
+            intArrayOf(0xFFE0B050.toInt(), 0xFFFFE0A0.toInt()),  // warm yellow (center focus)
+            intArrayOf(0xFF5BB89A.toInt(), 0xFFB0E0CC.toInt()),  // blue-green
+            intArrayOf(0xFFB8C870.toInt(), 0xFFDCFFB8.toInt())   // yellow-green
         )
     }
 
-    /** 预渲染的胶囊位图（按"最大高度"烘焙，每帧按比例缩放） */
+    /** 预渲染位图（统一尺寸：maxH × pillW，所有胶囊共享同一 maxH） */
     private val pillBitmaps = arrayOfNulls<Bitmap>(PILL_COUNT)
 
     /** 当前动画进度 0~1，无限循环 */
     private var animationProgress = 0f
 
-    /** 通用位图绘制 Paint（开抗锯齿 + 双线性过滤） */
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -72,7 +85,6 @@ class PillJumpingView @JvmOverloads constructor(
     }
 
     init {
-        // View 默认不透明；让胶囊以柔和姿态呈现
         setWillNotDraw(false)
     }
 
@@ -82,19 +94,18 @@ class PillJumpingView @JvmOverloads constructor(
     }
 
     /**
-     * 预渲染 5 个胶囊为位图。
+     * 预渲染 5 个胶囊位图。
      *
-     * 每帧绘制时只需要 Matrix 缩放，避免每帧重建 LinearGradient（GPU 操作成本高）。
-     * 切换 size 时调用（例如父布局约束变化、Activity 重建）。
+     * 所有位图统一尺寸（maxH × pillW），运行时通过 srcRect 裁切顶部实现高度变化，
+     * 避免每帧重建 Shader 与位图缩放开销。
      */
     private fun regenerateBitmaps(viewW: Int, viewH: Int) {
-        // 释放旧位图
         pillBitmaps.forEach { it?.recycle() }
 
-        // 每个胶囊最大高度 = 视图高度的 85%（跳动峰值）
-        val maxH = (viewH * 0.85f).toInt().coerceAtLeast(1)
-        // 单个胶囊宽度 = 总宽 / (5 + 4*0.6) ≈ 让间距 60% 宽度，节奏舒缓
-        val pillW = (viewW / (PILL_COUNT + (PILL_COUNT - 1) * 0.6f)).toInt().coerceAtLeast(1)
+        // 最大高度 = 视图高度（让峰值胶囊能触顶，留 5% 底边距）
+        val maxH = viewH.coerceAtLeast(1)
+        // 胶囊宽度 = viewW / 9（5 个胶囊 + 4 个等宽间隙，节奏更紧凑）
+        val pillW = (viewW / 9f).toInt().coerceAtLeast(1)
 
         for (i in 0 until PILL_COUNT) {
             val bitmap = Bitmap.createBitmap(pillW, maxH, Bitmap.Config.ARGB_8888)
@@ -106,7 +117,7 @@ class PillJumpingView @JvmOverloads constructor(
                 startColor, endColor,
                 Shader.TileMode.CLAMP
             )
-            // 完全圆角 = 高度一半 → 真正的"胶囊"形态
+            // 胶囊形态：圆角 = 宽度一半（完全圆头）
             val radius = pillW / 2f
             val rect = RectF(0f, 0f, pillW.toFloat(), maxH.toFloat())
             canvas.drawRoundRect(rect, radius, radius, paint)
@@ -120,35 +131,40 @@ class PillJumpingView @JvmOverloads constructor(
         val viewW = width.toFloat()
         val viewH = height.toFloat()
         val maxH = firstBitmap.height.toFloat()
-        val baseH = maxH * 0.35f   // 基础高度（35% of max）
-        val bottom = viewH * 0.95f  // 胶囊底部锚定在视图底部 5% 处
-
-        // 等宽分配 + 中心对齐：每胶囊占据 1/5 宽度，居中放置
+        val pillW = firstBitmap.width.toFloat()
+        val bottom = viewH * 0.95f  // 胶囊底端锚定在 view 底部 95% 处
         val slotW = viewW / PILL_COUNT
+
+        /**
+         * 节拍脉冲曲线（attack-decay，类似鼓点）：
+         *   0~0.15：线性急升（attack）
+         *   0.15~1.0：二次缓出衰减（decay）
+         */
+        val phase = animationProgress
+        val pulse = if (phase < 0.15f) {
+            phase / 0.15f
+        } else {
+            val t = (phase - 0.15f) / 0.85f
+            (1f - t) * (1f - t)
+        }
 
         for (i in 0 until PILL_COUNT) {
             val bitmap = pillBitmaps[i] ?: continue
+            val baseH = maxH * BASE_RATIOS[i]
+            val peakH = maxH * PEAK_RATIOS[i]
+            val currentH = baseH + pulse * (peakH - baseH)
 
-            // 正弦波动画：每个胶囊相对起点有 phaseOffset = i * (2π / 5)
-            // 让"波"从左到右依次扫过每个胶囊
-            val phaseOffset = i.toFloat() / PILL_COUNT
-            val phase = ((animationProgress - phaseOffset) + 1f) % 1f
-            // 0~0.4 区间为"上升+下落"，0.4~1.0 区间保持基础高度
-            val jumpProgress = if (phase < 0.4f) (phase / 0.4f) else 0f
-            // sin(π * x) 在 x=0.5 时取峰值 1，平滑过渡
-            val jumpFactor = kotlin.math.sin(jumpProgress * Math.PI).toFloat().coerceAtLeast(0f)
-            val currentH = baseH + jumpFactor * (maxH - baseH)
+            // **关键**：仅裁切顶部 srcRect，dstRect 宽度固定 = pillW
+            // → 胶囊视觉上只变高、不变宽
+            val cropTop = (maxH - currentH).toInt().coerceAtLeast(0)
+            val srcRect = Rect(0, cropTop, bitmap.width, bitmap.height)
 
-            val scale = currentH / maxH
-            val dstW = bitmap.width * scale
-            val dstH = currentH
-
+            // 每条胶囊居中于自己的 slot
             val cx = slotW * i + slotW / 2f
-            val left = cx - dstW / 2f
-            val top = bottom - dstH
+            val left = cx - pillW / 2f
+            val top = bottom - currentH
+            val dstRect = RectF(left, top, left + pillW, bottom)
 
-            val srcRect = Rect(0, 0, bitmap.width, bitmap.height)
-            val dstRect = RectF(left, top, left + dstW, top + dstH)
             canvas.drawBitmap(bitmap, srcRect, dstRect, bitmapPaint)
         }
     }
@@ -166,18 +182,12 @@ class PillJumpingView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    /**
-     * 显式启动动画（ViewHolder 在 [View.VISIBLE] 状态下调用，
-     * 确保 View.GONE 时不消耗 CPU 跑 60fps 重绘）
-     */
+    /** 显式启动动画（ViewHolder 在 [View.VISIBLE] 状态下调用） */
     fun startAnimating() {
         if (!animator.isRunning) animator.start()
     }
 
-    /**
-     * 显式停止动画（ViewHolder 在 [View.GONE] 前调用，
-     * 避免 View.GONE 状态下仍持续 60fps 重绘）
-     */
+    /** 显式停止动画（ViewHolder 在 [View.GONE] 前调用，避免后台 60fps 重绘） */
     fun stopAnimating() {
         animator.cancel()
     }
