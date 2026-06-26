@@ -9,7 +9,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.view.ActionMode
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -33,11 +32,11 @@ import javax.inject.Inject
  * 读取 [JsonlEventStorage] 中的 tool_call / tool_result 事件，
  * 按时间倒序列出。点击展开可看完整 JSON 载荷。
  *
- * 交互：
- * - 普通点击 → 查看完整 JSON 详情
- * - 长按 → 进入 ActionMode 多选模式（再次点击切换选中）
- * - ActionMode 工具栏"删除" → 批量删除 + 5 秒内 SnackBar 撤销
- * - Toolbar 菜单"清空" → 清空整个会话（带二次确认）
+ * 交互（复用原 Toolbar，避免 ActionMode 覆盖式标题）：
+ * - 短按（未选中态）→ 查看完整 JSON 详情
+ * - 长按 → 切换选中态（再点切换选中），Toolbar 标题切换为"已选 N 项"，右侧动态出现"删除选中"/"全选"按钮
+ * - 选中数归零 → Toolbar 自动恢复原标题，清除动态按钮
+ * - Toolbar 菜单"清空全部" → 清空整个会话（带二次确认）
  *
  * 用途：用户排查 Agent 行为、查看工具调用失败原因、审计副作用。
  */
@@ -59,7 +58,9 @@ class ToolHistoryActivity : AppCompatActivity() {
     private var sessionId: String = ""
     private var roleName: String = "当前角色"
 
-    private var actionMode: ActionMode? = null
+    /** 默认 Toolbar 标题（恢复选中态时使用） */
+    private val defaultTitle: String
+        get() = "「$roleName」工具执行历史"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,92 +86,54 @@ class ToolHistoryActivity : AppCompatActivity() {
         supportActionBar?.apply {
             setDisplayHomeAsUpEnabled(true)
             setDisplayShowHomeEnabled(true)
-            title = "「$roleName」工具执行历史"
+            title = defaultTitle
         }
     }
 
     private fun setupRecycler() {
         adapter = ToolCallEventAdapter(
             onClick = { event ->
-                if (actionMode != null) {
-                    toggleSelection(event)
+                // 选中态下点选切换选中；非选中态查看详情
+                if (adapter.getSelectedCount() > 0) {
+                    adapter.toggleSelection(event)
                 } else {
                     showEventDetail(event)
                 }
             },
             onLongClick = { event ->
-                if (actionMode == null) {
-                    startActionMode()
-                }
-                toggleSelection(event)
+                // 长按切换选中态
+                adapter.toggleSelection(event)
+            },
+            onSelectionChange = { count ->
+                // 选中数变化时切换 Toolbar 标题与菜单可见性
+                supportActionBar?.title = if (count > 0) "已选 $count 项" else defaultTitle
+                invalidateOptionsMenu()
             }
         )
         binding.recyclerHistory.layoutManager = LinearLayoutManager(this)
         binding.recyclerHistory.adapter = adapter
     }
 
-    // ────────────────── ActionMode 多选 ──────────────────
-
-    private fun startActionMode() {
-        actionMode = startSupportActionMode(object : ActionMode.Callback {
-            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                mode.menuInflater.inflate(R.menu.tool_history_action_mode, menu)
-                return true
-            }
-
-            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-                return false
-            }
-
-            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                return when (item.itemId) {
-                    R.id.action_mode_delete -> {
-                        confirmBatchDelete(); true
-                    }
-                    R.id.action_mode_select_all -> {
-                        adapter.selectAll(); updateActionModeTitle(); true
-                    }
-                    else -> false
-                }
-            }
-
-            override fun onDestroyActionMode(mode: ActionMode) {
-                adapter.clearSelection()
-                actionMode = null
-            }
-        })
-        adapter.setSelectionMode(true)
-        updateActionModeTitle()
-    }
-
-    private fun toggleSelection(event: JsonlEventStorage.Event) {
-        adapter.toggleSelection(event)
-        if (adapter.getSelectedCount() == 0) {
-            actionMode?.finish()
-        } else {
-            updateActionModeTitle()
-        }
-    }
-
-    private fun updateActionModeTitle() {
-        val count = adapter.getSelectedCount()
-        actionMode?.title = "已选 $count 项"
-    }
+    // ────────────────── 批量删除（Toolbar 删除按钮） ──────────────────
 
     /**
-     * ActionMode 批量删除（带 SnackBar 5 秒撤销）。
+     * Toolbar 选中态"删除选中"按钮：批量删除 + 5 秒 SnackBar 撤销。
      */
-    private fun confirmBatchDelete() {
+    private fun performBatchDelete() {
         val events = adapter.getSelectedEvents()
-        if (events.isEmpty()) return
+        if (events.isEmpty()) {
+            adapter.clearSelection()
+            invalidateOptionsMenu()
+            return
+        }
         val count = events.size
 
         lifecycleScope.launch {
-            // 直接执行删除 + 缓存副本用于撤销
             val removed = withContext(Dispatchers.IO) {
                 jsonlEventStorage.deleteEvents(sessionId, events)
             }
-            actionMode?.finish()
+            adapter.clearSelection()
+            invalidateOptionsMenu()
             load()
 
             if (removed == 0) {
@@ -269,6 +232,7 @@ class ToolHistoryActivity : AppCompatActivity() {
     /**
      * 点击事件项时弹出完整 JSON 载荷详情对话框。
      */
+    @SuppressLint("SetTextI18n", "SetJavaScriptEnabled")
     private fun showEventDetail(event: JsonlEventStorage.Event) {
         val eventTypeLabel = when (event.type) {
             JsonlEventStorage.EVENT_TOOL_CALL -> "工具调用"
@@ -292,7 +256,7 @@ class ToolHistoryActivity : AppCompatActivity() {
         val textFileName = dialog.findViewById<android.widget.TextView>(com.example.chat.R.id.textPreviewFileName)
         val btnClose = dialog.findViewById<android.widget.ImageButton>(com.example.chat.R.id.btnClosePreview)
         val webView = dialog.findViewById<android.webkit.WebView>(com.example.chat.R.id.webViewPreview)
-        textFileName.text = "${eventTypeLabel}  #${(event.data["sequence"] as? Double ?: 0.0).toInt()}"
+        textFileName.text = "$eventTypeLabel  #${(event.data["sequence"] as? Double ?: 0.0).toInt()}"
         btnClose.setOnClickListener { dialog.dismiss() }
 
         webView.settings.javaScriptEnabled = true
@@ -343,9 +307,28 @@ class ToolHistoryActivity : AppCompatActivity() {
         return true
     }
 
+    /**
+     * 根据选中数动态切换菜单可见性：
+     * - selectedCount > 0：显示"删除选中"/"全选"，隐藏"清空全部"（避免误操作）
+     * - selectedCount == 0：显示"清空全部"，隐藏多选态按钮
+     */
+    override fun onPrepareOptionsMenu(menu: Menu?): Boolean {
+        val count = adapter.getSelectedCount()
+        menu?.findItem(R.id.action_delete_selected)?.isVisible = count > 0
+        menu?.findItem(R.id.action_select_all)?.isVisible = count > 0
+        menu?.findItem(R.id.action_clear_history)?.isVisible = count == 0
+        return super.onPrepareOptionsMenu(menu)
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             android.R.id.home -> { finish(); true }
+            R.id.action_delete_selected -> { performBatchDelete(); true }
+            R.id.action_select_all -> {
+                adapter.selectAll()
+                invalidateOptionsMenu()
+                true
+            }
             R.id.action_clear_history -> { confirmClearAll(); true }
             else -> super.onOptionsItemSelected(item)
         }
@@ -356,34 +339,32 @@ class ToolHistoryActivity : AppCompatActivity() {
     /**
      * 工具调用事件列表 Adapter
      *
-     * 支持多选状态管理：selectionMode 开启时显示 checkbox 图标 + 高亮背景，
-     * selectedKeys 记录选中项的 (type+ts) 唯一键。
+     * 选中状态：selectedKeys 维护选中事件的 (type+ts) 唯一键。
+     * 不引入"selectionMode"标志——只要 selectedCount > 0 即处于选中态。
+     * 选中态切换通过 [onSelectionChange] 回调驱动 Toolbar 标题与菜单刷新。
      */
     private class ToolCallEventAdapter(
         private val onClick: (JsonlEventStorage.Event) -> Unit,
-        private val onLongClick: (JsonlEventStorage.Event) -> Unit
+        private val onLongClick: (JsonlEventStorage.Event) -> Unit,
+        private val onSelectionChange: (Int) -> Unit
     ) : RecyclerView.Adapter<ToolCallEventAdapter.ViewHolder>() {
 
         private val items = mutableListOf<JsonlEventStorage.Event>()
         private val selectedKeys = mutableSetOf<String>()
-        private var selectionMode: Boolean = false
 
         /** 用 (type + ts) 作为唯一键，事件本身没有 ID 字段 */
         private fun keyOf(event: JsonlEventStorage.Event): String =
             "${event.type}|${event.ts}"
 
+        @SuppressLint("NotifyDataSetChanged")
         fun submitList(newItems: List<JsonlEventStorage.Event>) {
             items.clear()
             items.addAll(newItems)
-            // 选中状态可能在提交后失效（外部 load() 触发），清空选择
-            selectedKeys.clear()
-            notifyDataSetChanged()
-        }
-
-        fun setSelectionMode(enabled: Boolean) {
-            if (selectionMode == enabled) return
-            selectionMode = enabled
-            if (!enabled) selectedKeys.clear()
+            // 提交后选择状态失效（外部 load() 触发），清空选择
+            if (selectedKeys.isNotEmpty()) {
+                selectedKeys.clear()
+                onSelectionChange(0)
+            }
             notifyDataSetChanged()
         }
 
@@ -393,19 +374,24 @@ class ToolHistoryActivity : AppCompatActivity() {
             else selectedKeys.add(key)
             val pos = items.indexOfFirst { keyOf(it) == key }
             if (pos >= 0) notifyItemChanged(pos)
+            onSelectionChange(selectedKeys.size)
         }
 
+        @SuppressLint("NotifyDataSetChanged")
         fun selectAll() {
+            if (items.isEmpty()) return
             selectedKeys.clear()
             items.forEach { selectedKeys += keyOf(it) }
+            onSelectionChange(selectedKeys.size)
             notifyDataSetChanged()
         }
 
+        @SuppressLint("NotifyDataSetChanged")
         fun clearSelection() {
             if (selectedKeys.isEmpty()) return
             selectedKeys.clear()
-            if (selectionMode) notifyDataSetChanged()
-            selectionMode = false
+            onSelectionChange(0)
+            notifyDataSetChanged()
         }
 
         fun getSelectedCount(): Int = selectedKeys.size
@@ -424,6 +410,7 @@ class ToolHistoryActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             val event = items[position]
+            val selectionMode = selectedKeys.isNotEmpty()
             holder.bind(event, selectionMode, selectedKeys.contains(keyOf(event)))
         }
 
