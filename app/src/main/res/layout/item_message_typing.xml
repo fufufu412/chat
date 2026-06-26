@@ -108,11 +108,7 @@
                 app:tint="#3A3A3C" />
         </FrameLayout>
 
-        <!-- 标题栏与内容区之间的细分隔线（屏幕玻璃分隔） -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0.5dp"
-            android:background="#EDEAE2" />
+        <!-- 时尚薯风格：去掉标题栏下方的分隔线，让彩色药丸背景贯穿终端卡片 -->
 
         <!-- 骨架加载动画：居中显示，收到流式内容后隐藏
              时尚薯风格：Connecting 阶段仍保留彩色药丸透出（无白色背景）-->

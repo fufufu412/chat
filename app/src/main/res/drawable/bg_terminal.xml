@@ -53,9 +53,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="78dp"
+                android:height="70dp"
                 android:left="6dp"
-                android:top="10dp">
+                android:top="38dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -70,9 +70,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="118dp"
+                android:height="108dp"
                 android:left="30dp"
-                android:top="26dp">
+                android:top="52dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -87,9 +87,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="98dp"
+                android:height="88dp"
                 android:left="54dp"
-                android:top="12dp">
+                android:top="40dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -104,9 +104,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="128dp"
+                android:height="118dp"
                 android:left="78dp"
-                android:top="4dp">
+                android:top="32dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -121,9 +121,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="108dp"
+                android:height="98dp"
                 android:left="102dp"
-                android:top="18dp">
+                android:top="46dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -138,9 +138,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="88dp"
+                android:height="78dp"
                 android:left="126dp"
-                android:top="36dp">
+                android:top="60dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
@@ -155,9 +155,9 @@
             <item
                 android:gravity="start|top"
                 android:width="22dp"
-                android:height="70dp"
+                android:height="64dp"
                 android:left="150dp"
-                android:top="22dp">
+                android:top="48dp">
                 <shape android:shape="rectangle">
                     <corners android:radius="11dp" />
                     <gradient
