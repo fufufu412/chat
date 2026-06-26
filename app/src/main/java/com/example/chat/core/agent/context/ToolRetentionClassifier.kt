@@ -9,15 +9,22 @@ import javax.inject.Singleton
  * 根据工具名判定其可逆性、可重获性、TTL 和保留优先级。
  *
  * 分类原则：
- * - **只读工具**（read_file/cat/getUITree）：永不截断（防 read→truncate→read 死循环）
- * - **不可逆工具**（write/edit/delete/bash mutation）：永不截断（修复需要完整上下文）
- * - **可逆查询工具**（ls/find/grep/web_search）：可压缩，重跑很快
+ * - **只读工具**（read_file/cat/getUITree）：压缩阶段永不替换 observation
+ *   （防 read→truncate→read 死循环），但 TTL 仍生效以避免长时间会话累积。
+ * - **不可逆工具**（write/edit/delete/bash mutation）：永不过期、永不驱逐（修复需要完整上下文）
+ * - **可逆查询工具**（ls/find/grep/web_search）：可压缩、可驱逐（重跑很快）
  *
  * TTL 设计（基于"信息时效性"）：
  * - 5 分钟：web_search（搜索结果可能已变化）
- * - 30 分钟：web_fetch（网页内容可能已变化）
- * - 1 小时：getUITree（UI 可能已变化）
- * - 永不过期：read_file/write_file/edit/executeScript
+ * - 30 分钟：web_fetch（网页内容可能已变化）+ 未分类工具（默认兜底）
+ * - 1 小时：getUITree（UI 可能已变化）+ 其他只读工具
+ *   （只读工具虽然 priority=HIGH 在压缩阶段被豁免，但 TTL 仍生效以释放长会话累积）
+ * - 永不过期：write_file/edit/executeScript 等不可逆操作 + 错误记录
+ *
+ * ✅ P1 修复：默认分类与 READ_ONLY 分类之前设置 ttlMs=0L（永不过期），
+ * 导致几乎所有工具的执行历史永不触发 [ReactContextManager.evictExpiredToolRecords]，
+ * 全部驻留 context 浪费 token。现将默认改为 TTL_MEDIUM_MS、READ_ONLY 改为 TTL_LONG_MS。
+ * IRREVERSIBLE 与错误记录仍 ttlMs=0L（必须保留完整上下文）。
  */
 @Singleton
 class ToolRetentionClassifier @Inject constructor() {
@@ -71,15 +78,16 @@ class ToolRetentionClassifier @Inject constructor() {
         }
 
         return when {
-            // ─── 只读工具：永不截断 observation ───
+            // ─── 只读工具：压缩阶段永不替换 observation（防 read→truncate→read 死循环），
+            //    TTL 仍生效以避免长时间会话累积 ───
             toolName in READ_ONLY_TOOLS -> Classification(
                 reversibility = ToolReversibility.READ_ONLY,
                 recomputable = true,
-                ttlMs = 0L,
+                ttlMs = TTL_LONG_MS,
                 priority = ToolRetentionPriority.HIGH
             )
 
-            // ─── 不可逆工具：永不截断（修复需要完整上下文） ───
+            // ─── 不可逆工具：永不截断、永不驱逐（修复需要完整上下文） ───
             toolName in IRREVERSIBLE_TOOLS -> Classification(
                 reversibility = ToolReversibility.IRREVERSIBLE,
                 recomputable = false,
@@ -111,11 +119,12 @@ class ToolRetentionClassifier @Inject constructor() {
                 priority = ToolRetentionPriority.MEDIUM
             )
 
-            // ─── 默认：可重获的查询类 ───
+            // ─── 默认：未列入白名单的工具，给中等 TTL（30 分钟）兜底，
+            //    防止"自定义/MCP 工具"的结果永驻 context 浪费 token ───
             else -> Classification(
                 reversibility = ToolReversibility.REVERSIBLE,
                 recomputable = true,
-                ttlMs = 0L,
+                ttlMs = TTL_MEDIUM_MS,
                 priority = ToolRetentionPriority.MEDIUM
             )
         }
