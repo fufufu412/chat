@@ -93,6 +93,18 @@
         android:textColor="@color/morandi_text_primary"
         android:textSize="16.5sp" />
 
+    <!-- 排队提示（动态显示/隐藏） -->
+    <TextView
+        android:id="@+id/textQueueHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="6dp"
+        android:fontFamily="sans-serif"
+        android:textColor="@color/morandi_text_secondary"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <!-- 上下文信息（可选） -->
     <TextView
         android:id="@+id/textContext"

@@ -142,7 +142,8 @@ class HumanAssistOverlayService : Service() {
         val options: List<String>,
         val optionHPad: Int,
         val optionVPad: Int,
-        val optionBottomMargin: Int
+        val optionBottomMargin: Int,
+        val pendingQueueSize: Int
     )
 
     /**
@@ -166,7 +167,8 @@ class HumanAssistOverlayService : Service() {
                 options = request.options,
                 optionHPad = (16 * cachedDensity).toInt(),
                 optionVPad = (10 * cachedDensity).toInt(),
-                optionBottomMargin = (8 * cachedDensity).toInt()
+                optionBottomMargin = (8 * cachedDensity).toInt(),
+                pendingQueueSize = HumanAssistManager.pendingQueueSize
             )
         }
 
@@ -224,6 +226,15 @@ class HumanAssistOverlayService : Service() {
 
         // 绑定问题文本
         view.findViewById<TextView>(R.id.textQuestion).text = data.questionText
+
+        // 绑定排队提示
+        val textQueueHint = view.findViewById<TextView>(R.id.textQueueHint)
+        if (data.pendingQueueSize > 0) {
+            textQueueHint.text = "还有 ${data.pendingQueueSize} 个问题等待回答"
+            textQueueHint.visibility = View.VISIBLE
+        } else {
+            textQueueHint.visibility = View.GONE
+        }
 
         // 绑定上下文（如果有）
         data.contextText?.let { ctx ->

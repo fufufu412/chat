@@ -1,6 +1,7 @@
 package com.example.chat.ui.settings.helpers
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.core.role.ModelContextWindowMap
@@ -60,6 +61,7 @@ class AgentBehaviorHelper(
         behaviorBinding.textToolDefaultTimeout.text = "${toolCfg.defaultTimeoutMs / 1000} 秒"
         behaviorBinding.textToolLongTimeout.text = "${toolCfg.longTimeoutMs / 1000} 秒"
         behaviorBinding.textDeviceActionDelay.text = "${toolCfg.deviceActionDelayMs} 毫秒"
+        behaviorBinding.textAskUserTimeout.text = "${agentConfigLoader.effectiveAskUserTimeoutMs(preferencesStorage) / 1000} 秒"
 
         val parallelCfg = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
         val delegationCfg = agentConfigLoader.effectiveDelegationConfig(preferencesStorage)
@@ -134,6 +136,11 @@ class AgentBehaviorHelper(
             behaviorBinding.textDeviceActionDelay.text = "$v 毫秒"
             showToast("已保存：$v 毫秒（立即生效）")
         } }
+        behaviorBinding.btnAskUserTimeout.setOnClickListener { showIntDialog("用户回复超时（秒）", (agentConfigLoader.effectiveAskUserTimeoutMs(preferencesStorage) / 1000).toInt(), 10..600, "AI 向用户提问后等待回复的超时时间，超时后自动跳过") { v ->
+            preferencesStorage.askUserTimeoutSeconds = v
+            behaviorBinding.textAskUserTimeout.text = "$v 秒"
+            showToast("已保存：$v 秒（立即生效）")
+        } }
 
         val parallelCfg = agentConfigLoader.effectiveParallelConfig(preferencesStorage)
         val delegationCfg = agentConfigLoader.effectiveDelegationConfig(preferencesStorage)
@@ -206,6 +213,9 @@ class AgentBehaviorHelper(
         advancedBinding.btnMaxReplanCount.setOnClickListener { showIntDialog("最大 replan 次数", com.example.chat.core.agent.model.config.AgentConfig.DEFAULT_MAX_REPLAN_COUNT, 0..10, "失败检测触发 ask_user 的最大次数") { v ->
             showToast("已保存：$v 次（立即生效；MAX_REPLAN_COUNT 由 AgentConfig 提供，本次未暴露 PreferencesStorage setter）")
         } }
+        advancedBinding.btnEnvConfig.setOnClickListener {
+            activity.startActivity(Intent(activity, com.example.chat.ui.settings.env.EnvConfigActivity::class.java))
+        }
     }
 
     private fun toggleAdvanced() {

@@ -372,4 +372,10 @@ object HumanAssistManager {
      * 检查是否有待处理请求
      */
     fun hasPendingRequest(): Boolean = pendingCallbacks.isNotEmpty()
+
+    /**
+     * 当前排队等待的请求数量（不含活跃请求）。
+     * 供 Overlay 显示"还有 N 个问题等待回答"提示。
+     */
+    val pendingQueueSize: Int get() = pendingQueue.size
 }

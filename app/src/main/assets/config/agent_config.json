@@ -53,6 +53,9 @@
     "keyFile": ".ssh/id_ed25519",
     "password": ""
   },
+  "humanAssist": {
+    "timeoutMs": 120000
+  },
   "tools": {
     "turnBudgetRatio": 0.20,
     "readFilePinMaxChars": 2147483647,

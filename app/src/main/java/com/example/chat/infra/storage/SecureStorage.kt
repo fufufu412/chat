@@ -783,9 +783,9 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, value).apply()
 
-    // AskUser 弹窗用户回复超时（秒），默认 120s
+    // AskUser 弹窗用户回复超时（秒），0 表示未设置走 agent_config.json 兜底
     var askUserTimeoutSeconds: Int
-        get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 120)
+        get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 0)
         set(value) = prefs.edit().putInt(KEY_ASK_USER_TIMEOUT, value).apply()
 
     // Planner 总超时（毫秒），默认 10 分钟

@@ -48,6 +48,7 @@ class AgentConfigLoader @Inject constructor(
     val delegation: DelegationConfig get() = snapshot.delegation
     val tools: ToolsConfig get() = snapshot.tools
     val termuxSsh: TermuxSshConfig get() = snapshot.termuxSsh
+    val humanAssist: HumanAssistConfig get() = snapshot.humanAssist
 
     private fun load(): Snapshot {
         return try {
@@ -163,14 +164,13 @@ class AgentConfigLoader @Inject constructor(
      * 聚合 effective askUser 超时（毫秒）。
      *
      * 优先级：PreferencesStorage.askUserTimeoutSeconds（用户在设置页面配置）>
-     *         ToolConfig.longTimeoutMs（agent_config.json 兜底）>
+     *         HumanAssistConfig.timeoutMs（agent_config.json 兜底）>
      *         硬编码 120_000L
      */
     fun effectiveAskUserTimeoutMs(prefs: com.example.chat.infra.storage.PreferencesStorage): Long {
         val userSeconds = prefs.askUserTimeoutSeconds
-        // askUserTimeoutSeconds 默认 120，与 longTimeoutMs 默认值相同；
-        // 用户主动修改后（值 ≠ 120），优先使用用户值
-        return if (userSeconds > 0) userSeconds * 1000L else snapshot.tool.longTimeoutMs
+        // askUserTimeoutSeconds 默认 0（未设置），用户主动修改后优先使用用户值
+        return if (userSeconds > 0) userSeconds * 1000L else snapshot.humanAssist.timeoutMs
     }
 
     /**
@@ -254,7 +254,8 @@ class AgentConfigLoader @Inject constructor(
         val parallel: ParallelConfig = Defaults.parallel,
         val delegation: DelegationConfig = Defaults.delegation,
         val tools: ToolsConfig = Defaults.tools,
-        val termuxSsh: TermuxSshConfig = Defaults.termuxSsh
+        val termuxSsh: TermuxSshConfig = Defaults.termuxSsh,
+        val humanAssist: HumanAssistConfig = Defaults.humanAssist
     )
 
     data class ReactConfig(
@@ -426,6 +427,16 @@ class AgentConfigLoader @Inject constructor(
     )
 
     /**
+     * 人工协助（ask_user）配置。
+     *
+     * - [timeoutMs]：等待用户回复的超时时间（毫秒），与 tool.longTimeoutMs 解耦。
+     *   超时后 ask_user 返回 null，Agent 收到"等待用户回复超时"。
+     */
+    data class HumanAssistConfig(
+        val timeoutMs: Long = 120_000L
+    )
+
+    /**
      * 默认值兜底（与 assets/config/agent_config.json 同步）。
      * 修改默认值时**两边都要改**。
      */
@@ -439,6 +450,7 @@ class AgentConfigLoader @Inject constructor(
         val delegation = DelegationConfig()
         val tools = ToolsConfig()
         val termuxSsh = TermuxSshConfig()
-        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation, tools, termuxSsh)
+        val humanAssist = HumanAssistConfig()
+        val snapshot = Snapshot(react, tool, reflector, contextBudget, fileRead, parallel, delegation, tools, termuxSsh, humanAssist)
     }
 }
