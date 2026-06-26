@@ -12,5 +12,5 @@
         android:centerColor="#B8C0AA"
         android:endColor="#9CA898"
         android:type="linear" />
-    <corners android:radius="12dp" />
+    <corners android:radius="6dp" />
 </shape>
