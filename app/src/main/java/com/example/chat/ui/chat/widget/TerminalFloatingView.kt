@@ -2,7 +2,6 @@ package com.example.chat.ui.chat.widget
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Outline
 import android.util.Log
 import android.util.TypedValue
@@ -64,15 +63,16 @@ class TerminalFloatingView(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        // 圆角 + 阴影
-        elevation = 6f * density
+        // 圆角 + 阴影（与原 terminalCard 的 Mac 边框保持一致：14dp 圆角）
+        elevation = 8f * density
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, 12f * density)
+                outline.setRoundRect(0, 0, view.width, view.height, 14f * density)
             }
         }
         clipToOutline = true
-        setBackgroundColor(Color.WHITE)
+        // 使用统一的 Mac 边框 drawable（与 typing 卡片里的 terminalCard 视觉一致）
+        setBackgroundResource(R.drawable.bg_terminal)
 
         // 垂直 LinearLayout：标题栏 + 分割线 + 内容区
         val root = LinearLayout(context).apply {
@@ -84,6 +84,8 @@ class TerminalFloatingView(
         // ───────── 标题栏：左侧三色点 + 居中标题 + 右侧 Apple logo ─────────
         val titleBar = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            // 屏幕外框底色，与 terminalCard 标题栏保持视觉一致
+            setBackgroundColor("#F5F4EE".toColorInt())
             setPadding(
                 (10 * density).toInt(),
                 (8 * density).toInt(),

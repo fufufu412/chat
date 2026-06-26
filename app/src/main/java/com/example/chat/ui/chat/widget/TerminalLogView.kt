@@ -90,8 +90,15 @@ class TerminalLogView @JvmOverloads constructor(
      * - true：保留当前 scrollY，用于**整体重渲染**场景（bind / restoreState）。
      *   设置 text 前先抓 scrollY，layout 完成后回写，避免重渲染造成的滚动跳变
      *   （用户感知为终端组件"消失一段时间之后再出现"）。
+     *
+     * 性能：内部记录"上次渲染签名"，签名未变时直接 return，避免 setText 触发的
+     * measure/layout/draw 全链路重计算。ViewHolder 层已有同样短路，这里是
+     * 兜底防御（防止直接被调用）。
      */
     fun render(lines: List<ThinkingStreamLog.Line>, preserveScroll: Boolean = false) {
+        val sig = contentSignature(lines)
+        if (sig == lastSignature && lines.isNotEmpty()) return
+        lastSignature = sig
         if (lines.isEmpty()) {
             text = ""
             return
@@ -113,6 +120,16 @@ class TerminalLogView @JvmOverloads constructor(
             // 否则最后一行会被 paddingBottom 遮住
             post { scrollToBottom() }
         }
+    }
+
+    /** 上次渲染内容签名：行数 XOR 末行 hash（与 ViewHolder 的逻辑保持一致） */
+    private var lastSignature: Long = 0L
+
+    private fun contentSignature(lines: List<ThinkingStreamLog.Line>): Long {
+        if (lines.isEmpty()) return -1L
+        val last = lines.last()
+        val lastHash = (last.text.hashCode().toLong() shl 32) xor last.level.ordinal.toLong()
+        return lines.size.toLong() xor lastHash
     }
 
     /**

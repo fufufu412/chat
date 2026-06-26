@@ -28,7 +28,7 @@
 
     <!-- 终端卡片：宽度自适应右侧剩余空间，最大 200dp；高度 = 宽度（1:1 正方形）
          所有屏宽下终端 ≤ 200 < 视频 205，底边永不超过视频底部
-         无阴影 -->
+         背景使用 Mac 风格边框（bg_terminal.xml：1.5dp 深色边框 + 14dp 圆角 + 内部渐变）-->
     <LinearLayout
         android:id="@+id/terminalCard"
         android:layout_width="0dp"
@@ -45,10 +45,12 @@
         app:layout_constraintWidth_default="spread"
         app:layout_constraintWidth_max="200dp">
 
-        <!-- 标题栏：macOS 三色灯 + 居中标题 -->
+        <!-- 标题栏：macOS 三色灯 + 居中标题 + Apple logo
+             背景用更深的 #F5F4EE 模拟屏幕外框（与边框 #3A3A3C 形成层次）-->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="#F5F4EE"
             android:paddingHorizontal="10dp"
             android:paddingVertical="8dp">
 
@@ -102,7 +104,7 @@
                 app:tint="#8E8E93" />
         </FrameLayout>
 
-        <!-- 标题栏与内容区之间的细分隔线 -->
+        <!-- 标题栏与内容区之间的细分隔线（屏幕玻璃分隔） -->
         <View
             android:layout_width="match_parent"
             android:layout_height="0.5dp"

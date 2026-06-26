@@ -59,6 +59,9 @@ class TypingMessageViewHolder(
         })
     }
 
+    /** setupVideo 是否已注册监听器（防止 onAttachedToWindow + bind() 重复注册导致重建 Surface） */
+    private var videoListenerRegistered = false
+
     /**
      * 给 thinkingVideo TextureView 注入 14dp 圆角 outline
      *
@@ -93,6 +96,8 @@ class TypingMessageViewHolder(
     private val streamLog: ThinkingStreamLog = streamStore.acquire(TYPING_MESSAGE_ID)
     /** 上轮渲染的行数签名，避免无变化时无效 setText */
     private var lastRenderedSize = -1
+    /** 上轮渲染的内容签名（行数 + 末行 hash），用于快速短路"内容未变"的重复 render */
+    private var lastRenderedSignature = 0L
     /** 节流渲染：高频 chunk 合并为 ≥ FRAME_THROTTLE_MS 一帧 */
     private var pendingRender = false
     /** 缓存的任务状态 — 滑出屏幕再滑回时恢复（兼容旧 updateIsland API） */
@@ -253,7 +258,12 @@ class TypingMessageViewHolder(
     }
 
     private fun setupVideo() {
-        binding.thinkingVideo.surfaceTextureListener = surfaceTextureListener
+        // 避免重复注册 surfaceTextureListener 触发 Surface 重建 → MediaPlayer 重启解码。
+        // onAttachedToWindow + bind() 都可能调用 setupVideo；只要 listener 没被换过就跳过。
+        if (!videoListenerRegistered) {
+            binding.thinkingVideo.surfaceTextureListener = surfaceTextureListener
+            videoListenerRegistered = true
+        }
         // 延迟到下一帧检查 Surface 是否可用，避免 Activity/View 尚未完成布局时
         // isAvailable 为 false 或 surface 无效导致播放失败。
         binding.thinkingVideo.post {
@@ -354,6 +364,7 @@ class TypingMessageViewHolder(
         streamStore.clear(TYPING_MESSAGE_ID)
         toolLastSummaryByKey.clear()
         lastRenderedSize = -1
+        lastRenderedSignature = 0L
         hasReceivedContent = false
         stopTerminalSkeletonAnimation()
         // 若处于悬浮状态：先还原再隐藏
@@ -439,15 +450,20 @@ class TypingMessageViewHolder(
      * - 不移动 terminalCard（避免 ConstraintLayout.LayoutParams 类型转换问题）
      * - 浮起：隐藏 terminalCard，Manager 创建独立悬浮窗，初始内容从 streamLog 渲染
      * - 还原：Manager 销毁悬浮窗，ViewHolder 重新显示 terminalCard
+     *
+     * 性能优化：悬浮时暂停 MediaPlayer 解码（保留 Surface），
+     * 还原时 resume 即可，避免 Surface 重建 + prepareAsync 重新解码带来的卡顿。
      */
     private fun toggleFloating() {
         val manager = TerminalFloatingManager.getInstance()
         if (isFloating) {
-            // 已悬浮 → 还原
+            // 已悬浮 → 还原：恢复视频解码
+            resumeVideoForTerminal()
             manager.restoreFromFloat(TYPING_MESSAGE_ID)
         } else {
-            // 未悬浮 → 浮起
+            // 未悬浮 → 浮起：暂停视频解码释放 GPU
             isFloating = true
+            pauseVideoForTerminal()
             binding.terminalCard.visibility = View.GONE
             manager.makeFloating(
                 messageId = TYPING_MESSAGE_ID,
@@ -465,7 +481,27 @@ class TypingMessageViewHolder(
     fun onTerminalCardRestored() {
         binding.terminalCard.visibility = View.VISIBLE
         isFloating = false
+        // restoreFromFloat 由 toggleFloating 主动调用 resumeVideoForTerminal，
+        // 此分支处理"被外部（比如 clearTerminal）还原"的兜底
+        resumeVideoForTerminal()
         Log.d("TypingMessageViewHolder", "terminalCard restored, messageId=$TYPING_MESSAGE_ID")
+    }
+
+    /** 悬浮时暂停视频解码（保留 Player 与 Surface） */
+    private fun pauseVideoForTerminal() {
+        try {
+            mediaPlayer?.takeIf { it.isPlaying }?.pause()
+        } catch (_: Exception) {}
+        // 取消后续 fadeOut/fadeIn 计划，避免在暂停期间还更新 alpha
+        alphaAnimator?.cancel()
+    }
+
+    /** 还原时恢复视频解码 */
+    private fun resumeVideoForTerminal() {
+        try {
+            // 仅在 Player 还活着、已 prepared 的前提下 resume
+            mediaPlayer?.takeIf { !it.isPlaying }?.start()
+        } catch (_: Exception) {}
     }
 
     /**
@@ -477,13 +513,17 @@ class TypingMessageViewHolder(
      * @param preserveScroll 是否保留当前 scrollY。
      * - false（默认）：流式追加，render 内部强制滚到底
      * - true：整体重渲染（bind / restoreState），保留 scrollY 避免滚动跳变
+     *
+     * 性能优化：
+     * - 用 [contentSignature] 做"内容未变"短路，避免悬浮时双 TerminalLogView 重复 setText。
+     * - 仅在内容确实变化时才构建 Spannable + setText + 同步悬浮窗。
      */
     private fun forceRender(preserveScroll: Boolean = false) {
         val snap = streamLog.snapshot()
-        if (snap.size == lastRenderedSize) {
-            // 即使行数没变也可能内容变了（mergeOrPush 合并到最后一行），重绘开销可控
-        }
+        val sig = contentSignature(snap)
+        if (sig == lastRenderedSignature) return  // 内容未变，直接返回，避免双 TerminalLogView 重复 setText
         lastRenderedSize = snap.size
+        lastRenderedSignature = sig
         if (snap.isEmpty()) {
             // 不再 setVisibility(GONE)：终端与 loading 视频生命周期一致，
             // typing 期间即便暂无流式输入（如授权弹窗阻塞 / 工具执行间隙）
@@ -505,6 +545,20 @@ class TypingMessageViewHolder(
         if (isFloating) {
             TerminalFloatingManager.getInstance().updateFloatingContent(TYPING_MESSAGE_ID, snap, preserveScroll)
         }
+    }
+
+    /**
+     * 内容签名：行数 XOR 末行文本 hash。
+     *
+     * 末行最容易变化（mergeOrPush 总是在最后一行追加）；前面行已写入后通常不变，
+     * 行数变化则足以覆盖"新行插入"和"trim 删除首行"两种情况。
+     * 用 XOR + hashCode 即可，不需要 64-bit 严格防碰撞（碰撞只会导致一次漏渲染，可接受）。
+     */
+    private fun contentSignature(lines: List<ThinkingStreamLog.Line>): Long {
+        if (lines.isEmpty()) return 0L
+        val last = lines.last()
+        val lastHash = (last.text.hashCode().toLong() shl 32) xor last.level.ordinal.toLong()
+        return lines.size.toLong() xor lastHash
     }
 
     // ═════════════════════════ 兼容旧 API：updateIsland(tasks) ═════════════════════════
@@ -649,6 +703,7 @@ class TypingMessageViewHolder(
             binding.terminalLog.text = ""
         }
         lastRenderedSize = -1
+        lastRenderedSignature = 0L
         hasReceivedContent = false
         releasePlayer()
     }
