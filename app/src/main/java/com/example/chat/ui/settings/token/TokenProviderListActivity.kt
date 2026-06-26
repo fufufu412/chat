@@ -215,8 +215,9 @@ class TokenProviderListActivity : AppCompatActivity() {
             }
 
             // 可点击视觉反馈
-            row.background = ContextCompat.getDrawable(this, android.R.attr.selectableItemBackground)
-                ?.constantState?.newDrawable()?.mutate()
+            val outValue = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+            row.setBackgroundResource(outValue.resourceId)
             row.isClickable = true
             row.isFocusable = true
 
