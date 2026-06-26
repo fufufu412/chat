@@ -1,5 +1,6 @@
 package com.example.chat.core.agent.react
 
+import android.annotation.SuppressLint
 import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.core.agent.infra.ObservationUtils
 import com.example.chat.core.agent.skill.SkillInjector
@@ -14,6 +15,11 @@ import javax.inject.Singleton
  * 截断时在顶部插入 `<observation truncated />` 标记，让 LLM 知道信息不完整。
  *
  * 从 [ReactRunner] 抽取，供主循环和子代理复用。
+ *
+ * P1 修复：错误信息专用净化路径(sanitizeErrorText):
+ *  - 移除 Android 绝对路径(防止泄漏包名/用户 ID)
+ *  - 截断堆栈帧(保留首 5 帧,避免 context window 被堆栈占满)
+ *  - 最终仍走 size 截断兜底
  */
 @Singleton
 class ObservationSanitizer @Inject constructor(
@@ -30,9 +36,12 @@ class ObservationSanitizer @Inject constructor(
      * 阈值来源：[com.example.chat.core.agent.config.AgentConfigLoader.effectiveToolOutputLimit]
      *  - readFile 返回 Int.MAX_VALUE → 永不二次截断(防 read→truncate→read 死循环)
      *  - per-tool outputLimits[toolName] > heavyMax > defaultMax
+     *
+     * @param isError 错误信息专用净化(默认 false)。true 时先剥离绝对路径/截断堆栈帧,再走常规截断。
      */
-    fun sanitize(toolName: String, text: String): String {
-        val stripped = ObservationUtils.stripInternalLabels(text)
+    fun sanitize(toolName: String, text: String, isError: Boolean = false): String {
+        val preCleaned = if (isError) sanitizeErrorText(text) else text
+        val stripped = ObservationUtils.stripInternalLabels(preCleaned)
         // 若已是协议化标签，信任不切
         if (ObservationUtils.isStructuredObservation(stripped)) {
             return stripped
@@ -48,5 +57,34 @@ class ObservationSanitizer @Inject constructor(
         return "${SkillInjector.TRUNCATED_MARKER}\n" +
             "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
             "---HEAD---\n${stripped.take(headChars)}\n---TAIL---\n${stripped.takeLast(tailChars)}"
+    }
+
+    /**
+     * 错误信息净化：
+     * - 移除 Android 绝对路径(防泄漏包名/用户ID)
+     * - 截断堆栈帧(保留首 5 帧)
+     *
+     * 不修改长度阈值,后续 sanitize 会继续按 maxChars 截断。
+     */
+    private fun sanitizeErrorText(text: String): String {
+        var result = text
+        // 移除 /data/user/{uid}/{packageName}/ 形式的私有数据目录
+        result = ANDROID_PRIVATE_DATA_PATH.replace(result, "<app>/")
+        // 移除 /storage/emulated/{N}/xxx 形式的用户存储路径
+        result = ANDROID_PUBLIC_STORAGE_PATH.replace(result, "<storage>/")
+        // 截断堆栈帧:保留首 5 帧(错误根因通常在前几帧)
+        val lines = result.split("\n")
+        if (lines.size > 10) {
+            result = lines.take(5).joinToString("\n") + "\n...（堆栈已截断,省略 ${lines.size - 5} 帧）"
+        }
+        return result
+    }
+
+    companion object {
+        /** Android 应用私有数据目录绝对路径 */
+        @SuppressLint("SdCardPath")
+        private val ANDROID_PRIVATE_DATA_PATH = Regex("""/data/user/\d+/[\w.]+/""")
+        /** Android 公共存储绝对路径 */
+        private val ANDROID_PUBLIC_STORAGE_PATH = Regex("""/storage/emulated/\d+/[^\s]+""")
     }
 }

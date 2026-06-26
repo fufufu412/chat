@@ -69,7 +69,13 @@ data class ChatCompletionRequest(
     val apiKey: String,
     val url: String,
     /** 额外请求参数，如 thinking={"type":"disabled"} 关闭推理模型的深度思考 */
-    val extraParams: Map<String, Any>? = null
+    val extraParams: Map<String, Any>? = null,
+    /**
+     * 当前 provider 名(如 "anthropic" / "openai"),用于 PromptCacheController
+     * 决定是否在 messages 上打 cache_control 标记。
+     * 可选,缺省视为非 Anthropic 路径(透明)。
+     */
+    val provider: String? = null
 )
 
 /**

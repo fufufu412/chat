@@ -11,6 +11,7 @@ import com.example.chat.core.personality.RolePersonalityConfig
 import com.example.chat.core.personality.model.PersonalityProfile
 import com.example.chat.core.response.LocationInfo
 import com.example.chat.core.role.BotRole
+import java.security.MessageDigest
 
 /**
  * 一次对话的完整上下文快照（Hermes 风格 prompt assembly）。
@@ -65,11 +66,23 @@ data class ContextSnapshot(
      *
      * 同一 role + personalityConfig + behavior + emotion 的组合应得到稳定指纹，
      * 让连续对话命中同一缓存断点。
+     *
+     * 设计要点（P0 修复）：
+     * - personalityConfig / memoryFragments / agentMemoryContent / dynamicProfile
+     *   一律用 SHA-256 内容哈希前 16 字符,而非 size/length
+     * - 修复"同 fingerprint 不同内容"导致的缓存卡死问题
+     * - 同时确保"内容变化但 size 不变"时能正确失效
      */
     fun systemPromptFingerprint(): String {
+        val sha = SHA256_CACHE.get()
+        fun hashStr(s: String?): String =
+            s?.let { sha16(it, sha) } ?: "0"
+        fun hashAny(obj: Any?): String =
+            obj?.let { sha16(it.toString(), sha) } ?: "0"
+
         val parts = listOf(
             role.id,
-            personalityConfig?.hashCode()?.toString() ?: "0",
+            hashAny(personalityConfig),
             botEmotionState?.let {
                 "${it.angerLevel.roundDigit()}|${it.sadnessLevel.roundDigit()}|${it.joyLevel.roundDigit()}|" +
                     "${it.anxietyLevel.roundDigit()}|${it.lonelinessLevel.roundDigit()}"
@@ -78,14 +91,44 @@ data class ContextSnapshot(
                 "${it.warmth.roundDigit()}|${it.coldness.roundDigit()}|${it.playfulness.roundDigit()}|" +
                     "${it.melancholy.roundDigit()}|${if (it.isProtectiveMode) 1 else 0}"
             } ?: "default",
-            memoryFragments.size.toString(),
-            agentMemoryContent.length.toString()
+            // SHA-256 内容哈希,而非 size（修复 P0-2: 数量相同内容不同时误命中）
+            hashAny(memoryFragments),
+            hashStr(agentMemoryContent),
+            // 之前遗漏的字段,纳入 fingerprint
+            hashAny(dynamicProfile),
+            // BotEmotionHistory 通过未解决负面事件数 + 摘要长度反映情感变化
+            botEmotionHistory?.let { history ->
+                "${history.getUnresolvedNegativeEvents().size}|${history.generateHistorySummary().length}"
+            } ?: "0"
         )
         return parts.joinToString("/")
     }
 
     /** 0.0~1.0 floats 量化到 0.1 步长，避免微小波动破坏 cache */
     private fun Float.roundDigit(): Int = (this * 10).toInt()
+
+    companion object {
+        /**
+         * MessageDigest.getInstance 每次调用较慢(~0.5ms),
+         * 用 ThreadLocal 复用 SHA-256 实例,主循环每轮省下数十次实例化。
+         * ThreadLocal<MessageDigest> 是 JDK 标准用法,无需担心线程安全。
+         */
+        private val SHA256_CACHE = ThreadLocal.withInitial {
+            MessageDigest.getInstance("SHA-256")
+        }
+
+        private fun sha16(s: String, sha: MessageDigest): String {
+            val bytes = sha.digest(s.toByteArray(Charsets.UTF_8))
+            val sb = StringBuilder(32)
+            for (b in bytes) {
+                sb.append(HEX_CHARS[(b.toInt() ushr 4) and 0x0F])
+                sb.append(HEX_CHARS[b.toInt() and 0x0F])
+            }
+            return sb.toString().substring(0, 16)
+        }
+
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+    }
 }
 
 /**

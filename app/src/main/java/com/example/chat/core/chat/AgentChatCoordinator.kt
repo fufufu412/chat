@@ -358,7 +358,10 @@ class AgentChatCoordinator @Inject constructor(
         val dynamicProfile = try {
             val derivedPersonality = personalityConfig?.toPersonality() ?: role.personality
             val recentMsgs = slidingWindowMemory.getRecentMessages(sessionId, 30)
-            if (recentMsgs.size >= 10) {
+            // P1 修复:从 >=10 降低到 >=3,新会话前 3 轮也能建立关系画像
+            // PersonalityProfileBuilder 内部已有缓存(profileCache),
+            // 即使前几轮没有画像,buildProfile 自身也有兜底默认值
+            if (recentMsgs.size >= 3) {
                 personalityProfileBuilder.buildProfile(derivedPersonality, role.id, sessionId, recentMsgs)
             } else null
         } catch (e: Exception) {

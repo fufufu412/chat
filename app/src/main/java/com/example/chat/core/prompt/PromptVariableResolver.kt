@@ -36,6 +36,8 @@ class PromptVariableResolver @Inject constructor() {
                 Sender.USER -> "用户"
                 Sender.BOT -> "助手"
                 Sender.TYPING -> "助手"
+                Sender.TOOL -> "工具"
+                Sender.SYSTEM -> "系统"
             }
             "$role: ${msg.content}"
         }

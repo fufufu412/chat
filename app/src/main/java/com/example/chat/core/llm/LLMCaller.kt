@@ -38,7 +38,12 @@ class LLMCaller @Inject constructor(
     private val interceptorChain: LLMCallInterceptorChain,
     private val gson: Gson,
     private val llmProviderFactory: LLMProviderFactory,
-    private val thinkingStreamBus: ThinkingStreamBus
+    private val thinkingStreamBus: ThinkingStreamBus,
+    /**
+     * Prompt cache 控制器,负责在 Anthropic 路径下为 messages 打 cache_control breakpoint。
+     * 注入到此处是为了保证所有 LLM 出口都经过 cache 标记注入。
+     */
+    private val promptCacheController: PromptCacheController
 ) {
     companion object {
         private const val TAG = "LLMCaller"
@@ -140,6 +145,26 @@ class LLMCaller @Inject constructor(
     }
 
     /**
+     * 为消息列表打 cache_control breakpoint（仅 Anthropic 路径）。
+     *
+     * 仅当 messages 全为 APIMessage 时打标；含 MultimodalAPIMessage 或其它类型时跳过。
+     * 输入 List<Any> 的混合形态在 cache 场景下本就难处理,跳过是最稳妥的选择。
+     */
+    private fun markCacheControlIfNeeded(messages: List<Any>, provider: String): List<Any> {
+        if (messages.isEmpty()) return messages
+        if (messages.none { it is APIMessage }) return messages
+        if (messages.any { it !is APIMessage }) {
+            // 混合形态：拆分 APIMessage 段打标后再拼回,避免打断非 APIMessage 节点
+            return messages.map { item ->
+                if (item is APIMessage) item else item
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        val apiMessages = messages as List<APIMessage>
+        return promptCacheController.markMessages(apiMessages, provider)
+    }
+
+    /**
      * 基础调用（无 tools），兼容现有调用方
      */
     suspend fun call(
@@ -212,7 +237,8 @@ class LLMCaller @Inject constructor(
             tools = tools,
             apiKey = "***",  // 不记录真实 key
             url = requestUrl,
-            extraParams = toolChoiceParams
+            extraParams = toolChoiceParams,
+            provider = currentProvider
         )
         val requestBodyJson = gson.toJson(httpRequest)
 
@@ -298,16 +324,20 @@ class LLMCaller @Inject constructor(
                     mapOf("tool_choice" to toolChoice)
                 } else null
 
+                // 在构建请求前为消息打 cache_control breakpoint（仅 Anthropic 路径）
+                val markedMessages = markCacheControlIfNeeded(currentMessages, currentProvider)
+
                 val httpRequest = ChatCompletionRequest(
                     model = modelConfig.modelId,
-                    messages = currentMessages,
+                    messages = markedMessages,
                     stream = false,
                     temperature = preferencesStorage.temperature,
                     maxTokens = effectiveMaxTokens,
                     tools = tools,
                     apiKey = modelConfig.apiKey ?: "",
                     url = "${modelConfig.baseUrl.trimEnd('/')}/chat/completions",
-                    extraParams = toolChoiceParams
+                    extraParams = toolChoiceParams,
+                    provider = currentProvider
                 )
 
                 val result = if (shouldStream(callerTag, currentProvider)) {
@@ -573,7 +603,12 @@ class LLMCaller @Inject constructor(
                     request
                 }
 
-                val result = connector.complete(effectiveRequest)
+                // 为自定义请求打 cache_control breakpoint（若 provider 透传）
+                val markedRequest = effectiveRequest.provider
+                    ?.let { effectiveRequest.copy(messages = markCacheControlIfNeeded(effectiveRequest.messages, it)) }
+                    ?: effectiveRequest
+
+                val result = connector.complete(markedRequest)
                 result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""

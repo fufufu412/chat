@@ -40,7 +40,22 @@ data class APIMessage(
     @SerializedName("content") val content: String, // For simple text messages
     @SerializedName("name") val name: String? = null,
     @SerializedName("tool_calls") val toolCalls: List<ToolCall>? = null,
-    @SerializedName("tool_call_id") val toolCallId: String? = null // For role="tool" response messages
+    @SerializedName("tool_call_id") val toolCallId: String? = null, // For role="tool" response messages
+    /**
+     * Anthropic prompt cache 标记,默认 null 不序列化进 JSON。
+     * 仅 Anthropic provider 实际打标;其他 provider 静默忽略(无副作用)。
+     */
+    @SerializedName("cache_control") val cacheControl: CacheControlMark? = null
+)
+
+/**
+ * Anthropic prompt cache 控制标记。
+ *
+ * Anthropic 协议要求通过 message 内部的 `cache_control.type` 字段
+ * 告诉服务端"此前缀可缓存"。当前仅支持 `ephemeral` 类型,TTL 由 provider 控制。
+ */
+data class CacheControlMark(
+    @SerializedName("type") val type: String = "ephemeral"
 )
 
 /**

@@ -24,6 +24,9 @@ interface ChatMemory {
 
 /**
  * Message in conversation
+ *
+ * P0 扩展：增加 toolCalls / toolCallId 字段,支持 tool_call 历史持久化。
+ * 旧字段含义不变,新字段有默认值,向后兼容。
  */
 data class Message(
     val id: String,
@@ -32,13 +35,23 @@ data class Message(
     val type: MessageType,
     val content: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val metadata: Map<String, Any> = emptyMap()
+    val metadata: Map<String, Any> = emptyMap(),
+    /** assistant 消息携带的 tool_calls(仅 role=assistant 时有效) */
+    val toolCalls: List<com.example.chat.core.protocol.ToolCall> = emptyList(),
+    /** tool 响应消息对应的 tool_call id(仅 role=tool 时有效) */
+    val toolCallId: String? = null
 )
 
+/**
+ * P0 扩展：增加 TOOL / SYSTEM 枚举值,支持 tool_call 历史持久化与 system prompt 重建。
+ * 旧值含义不变,新值向后兼容。
+ */
 enum class Sender {
     USER,
     BOT,
-    TYPING
+    TYPING,
+    TOOL,
+    SYSTEM
 }
 
 enum class MessageType {
@@ -64,8 +77,8 @@ class SlidingWindowMemory @Inject constructor(
         private const val TAG = "SlidingWindowMemory"
     }
 
-    private val maxWindowSize: Int = 10
-    private val maxTotalSize: Int = 500
+    private val maxWindowSize: Int = 30
+    private val maxTotalSize: Int = 1500
 
     // Session ID -> Messages (using ArrayDeque-like LinkedList)
     private val sessionMessages = ConcurrentHashMap<String, ArrayList<Message>>()

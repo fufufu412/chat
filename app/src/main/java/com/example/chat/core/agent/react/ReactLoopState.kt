@@ -11,6 +11,8 @@ import com.example.chat.core.protocol.APIMessage
  * 供同包内的拆分组件（BuiltinToolHandler / ReactContextManager / LoopGuardrail 等）访问。
  */
 class ReactLoopState(
+    /** 会话 ID,用于 JSONL 持久化(摘要、tool_call 历史),由 ReactRunner.run 注入 */
+    val sessionId: String = "",
     /** 完整消息历史（含 system / user / assistant / tool 四类） */
     val messages: MutableList<APIMessage> = mutableListOf(),
     /** 所有工具调用的结构化记录（替代 ReActStep 作为可观测序列） */

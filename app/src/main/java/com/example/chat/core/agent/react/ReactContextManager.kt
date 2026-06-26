@@ -35,13 +35,28 @@ class ReactContextManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val contextUsageBus: ContextUsageBus,
     private val agentConfigLoader: AgentConfigLoader,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    /**
+     * JSONL 事件存储,用于持久化压缩摘要与 tool_call 历史。
+     * P0 修复:摘要跨重启保留,避免重复触发 LLM 摘要调用。
+     */
+    private val jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage
 ) {
     companion object {
         private const val FLOW_TAG = "AgentFlow"
 
         /** 注入到 LLM 的历史对话条数（约 10 轮完整 user/assistant） */
         const val HISTORY_INJECT_LIMIT = 20
+
+        /**
+         * 占位 tool 消息文案。
+         *
+         * 关键设计：明确告知 LLM "原 observation 在上下文清理时被移除"，
+         * 避免 LLM 误以为工具调用失败或返回空结果。提示 LLM 可重新调用。
+         */
+        const val PLACEHOLDER_TOOL_RESULT =
+            "[工具结果不可用：原 observation 在上下文清理时被移除。" +
+                "如需该工具的实际输出，请重新调用或告知我。]"
     }
 
     /**
@@ -89,6 +104,28 @@ class ReactContextManager @Inject constructor(
 
         // 保存本次摘要，供下次压缩迭代更新
         state.lastContextSummary = compressed.summary ?: state.lastContextSummary
+
+        // P0 修复:将本次摘要持久化到 JSONL,跨重启保留
+        if (compressed.summary != null) {
+            try {
+                jsonlEventStorage.appendEvent(
+                    sessionId = state.sessionId,
+                    event = com.example.chat.infra.cache.JsonlEventStorage.Event(
+                        type = com.example.chat.infra.cache.JsonlEventStorage.EVENT_SUMMARY,
+                        ts = System.currentTimeMillis(),
+                        data = mapOf(
+                            "summary" to compressed.summary,
+                            "summaryLine" to compressed.summaryLine,
+                            "didSummarize" to compressed.didSummarize,
+                            "condensedCount" to compressed.condensedRecords.size,
+                            "recentCount" to compressed.recentRecords.size
+                        )
+                    )
+                )
+            } catch (e: Exception) {
+                Log.w(FLOW_TAG, "持久化摘要失败: ${e.message}")
+            }
+        }
 
         // 用压缩结果重建 messages
         rebuildMessages(state, compressed)
@@ -213,8 +250,11 @@ class ReactContextManager @Inject constructor(
      * 清理 dangling tool_call / tool_result：
      * - assistant 的 toolCalls 中某 id 没有对应 tool 消息 → 注入占位 tool 结果
      * - tool 消息的 toolCallId 没有对应 assistant toolCalls → 删除该 tool 消息
+     *
+     * P0 修复：占位文案从"[工具结果已移除]"改为明确说明,
+     * 防止 LLM 误判为"工具失败"。孤立 tool 消息丢弃加 Log.d 便于排查。
      */
-    private fun sanitizeToolPairs(messages: List<APIMessage>): List<APIMessage> {
+    internal fun sanitizeToolPairs(messages: List<APIMessage>): List<APIMessage> {
         // 第一遍：收集所有 assistant tool_call id
         val assistantToolCallIds = mutableSetOf<String>()
         messages.forEach { msg ->
@@ -233,6 +273,9 @@ class ReactContextManager @Inject constructor(
                     if (id != null && id in assistantToolCallIds && id !in seenToolCallIds) {
                         seenToolCallIds += id
                         result += msg
+                    } else {
+                        Log.d(FLOW_TAG, "sanitizeToolPairs: dropped orphan tool msg id=$id " +
+                            "(not in assistantToolCallIds or duplicate)")
                     }
                     // dangling tool 消息（id 不在 assistant 中或重复）→ 丢弃
                 }
@@ -247,9 +290,11 @@ class ReactContextManager @Inject constructor(
                                 seenToolCallIds += tc.id
                                 result += APIMessage(
                                     role = "tool",
-                                    content = "[工具结果已移除]",
+                                    content = PLACEHOLDER_TOOL_RESULT,
                                     toolCallId = tc.id
                                 )
+                                Log.d(FLOW_TAG, "sanitizeToolPairs: injected placeholder for " +
+                                    "dangling tool_call id=${tc.id} name=${tc.function.name}")
                             }
                         }
                         result += msg

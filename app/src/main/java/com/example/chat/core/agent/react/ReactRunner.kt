@@ -69,23 +69,38 @@ class ReactRunner @Inject constructor(
     private val toolDefinitionBuilder: ToolDefinitionBuilder,
     private val loopGuardrail: LoopGuardrail,
     private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
-    private val preferencesStorage: PreferencesStorage
+    private val preferencesStorage: PreferencesStorage,
+    /**
+     * JSONL 事件存储,用于跨重启保留 tool_call 历史与压缩摘要。
+     * P0 修复:重启后自动恢复 lastContextSummary,避免重复 LLM 摘要调用。
+     */
+    private val jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage
 ) {
     companion object {
         private const val TAG = "ReactRunner"
         private const val FLOW_TAG = "AgentFlow"
+        /** system prompt 缓存最大 session 数(超 LRU 淘汰最旧) */
+        private const val MAX_PROMPT_CACHE_SIZE = 100
     }
 
     /**
-     * 会话级 system prompt 缓存（Hermes _cached_system_prompt 风格）。
+     * 会话级 system prompt 缓存（Hermes _cached_system_prompt 风格,LRU 改造）。
      *
      * key = sessionId，value = (fingerprint, prompt)。
      * 当同一会话连续两次 fingerprint 相同时，直接复用缓存的 system prompt，
      * 避免重复调用 SystemPromptAssembler.assemble()，同时保证 LLM 侧 prompt caching 命中。
      *
      * fingerprint 变化（情绪/行为/记忆等稳定层更新）时自动失效重建。
+     *
+     * P0 修复：从 ConcurrentHashMap 改为 LRU(100) LinkedHashMap,防止长跑会话累积内存泄漏。
      */
-    private val systemPromptCache = ConcurrentHashMap<String, Pair<String, String>>()
+    private val systemPromptCache = object : LinkedHashMap<String, Pair<String, String>>(
+        16, 0.75f, /* accessOrder = */ true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?): Boolean {
+            return size > MAX_PROMPT_CACHE_SIZE
+        }
+    }
 
     /**
      * 获取或构建 system prompt（基于 fingerprint 缓存）。
@@ -103,13 +118,16 @@ class ReactRunner @Inject constructor(
         skills: List<SkillDefinition>
     ): String {
         val fingerprint = snapshot.systemPromptFingerprint()
-        val cached = systemPromptCache[sessionId]
-        if (cached != null && cached.first == fingerprint) {
-            Log.d(FLOW_TAG, "system_prompt.cache_hit session=$sessionId fingerprint=$fingerprint")
-            return cached.second
+        val prompt: String
+        synchronized(systemPromptCache) {
+            val cached = systemPromptCache[sessionId]
+            if (cached != null && cached.first == fingerprint) {
+                Log.d(FLOW_TAG, "system_prompt.cache_hit session=$sessionId fingerprint=$fingerprint")
+                return cached.second
+            }
+            prompt = systemPromptAssembler.assemble(snapshot, skills)
+            systemPromptCache[sessionId] = fingerprint to prompt
         }
-        val prompt = systemPromptAssembler.assemble(snapshot, skills)
-        systemPromptCache[sessionId] = fingerprint to prompt
         Log.d(FLOW_TAG, "system_prompt.cache_miss session=$sessionId fingerprint=$fingerprint rebuilt=${prompt.length}chars")
         return prompt
     }
@@ -134,8 +152,19 @@ class ReactRunner @Inject constructor(
         depth: Int = 0
     ): AgentOutput = withContext(Dispatchers.IO) {
         val agentStartedAt = System.currentTimeMillis()
-        val state = ReactLoopState()
+        val state = ReactLoopState(sessionId = input.sessionId)
         val maxIterations = config.terminationPolicy.maxSteps
+
+        // P0 修复:从 JSONL 恢复最近一次压缩摘要,跨重启保留压缩状态
+        try {
+            val restoredSummary = jsonlEventStorage.loadLastSummary(input.sessionId)
+            if (restoredSummary != null) {
+                state.lastContextSummary = restoredSummary
+                Log.i(FLOW_TAG, "summary.restored session=${input.sessionId} length=${restoredSummary.length}")
+            }
+        } catch (e: Exception) {
+            Log.w(FLOW_TAG, "恢复摘要失败: ${e.message}")
+        }
         val terminationDetector = TerminationDetector(config.terminationPolicy)
 
         // 1. 获取全量工具名（用于 skill body 扫描）
@@ -393,7 +422,11 @@ class ReactRunner @Inject constructor(
             skillId = dispatchResult.skillId,
             result = rawResult
         )
-        val sanitizedObservation = observationSanitizer.sanitize(dispatchResult.toolName, enrichedResult.text)
+        val sanitizedObservation = observationSanitizer.sanitize(
+            toolName = dispatchResult.toolName,
+            text = enrichedResult.text,
+            isError = rawResult.isError
+        )
 
         val record = ToolCallRecord(
             sequence = state.toolCallHistory.size + 1,
@@ -415,6 +448,26 @@ class ReactRunner @Inject constructor(
         else state.consecutiveFailureCount++
 
         appendToolResponse(state, toolCall, sanitizedObservation)
+
+        // P0 修复:持久化 tool_call 与 tool_result 到 JSONL,跨重启保留工具调用历史
+        try {
+            jsonlEventStorage.appendEvent(
+                sessionId = input.sessionId,
+                event = com.example.chat.infra.cache.JsonlEventStorage.Event(
+                    type = com.example.chat.infra.cache.JsonlEventStorage.EVENT_TOOL_RESULT,
+                    ts = System.currentTimeMillis(),
+                    data = mapOf(
+                        "toolCallId" to toolCall.id,
+                        "toolName" to dispatchResult.toolName,
+                        "sequence" to record.sequence,
+                        "isError" to rawResult.isError,
+                        "observationSummary" to sanitizedObservation.take(200)
+                    )
+                )
+            )
+        } catch (e: Exception) {
+            Log.w(FLOW_TAG, "持久化 tool_result 失败: ${e.message}")
+        }
 
         // 拦截器链：把 tool 结果转为 UI artifact
         toolInterceptorChain.interceptAll(

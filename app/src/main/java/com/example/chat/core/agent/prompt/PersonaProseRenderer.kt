@@ -5,6 +5,7 @@ import com.example.chat.core.personality.TraitDescriptor
 import com.example.chat.core.personality.model.EmojiUsage
 import com.example.chat.core.role.BotRole
 import com.example.chat.core.role.SpeakingStyle
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 把角色 + 性格压缩为一段可注入 system prompt 的连贯散文。
@@ -18,8 +19,21 @@ import com.example.chat.core.role.SpeakingStyle
  * 由 [SystemPromptAssembler] 的 Layer 4 单独拼装，**不在本类作用域内**。
  *
  * 仅服务新 [com.example.chat.core.agent.react.ReactRunner] 路径。
+ *
+ * P1 优化：渲染结果缓存（key = role.id + config.hashCode），避免主循环每轮重复
+ * buildString 拼接。最大缓存 32 条,超限清空重建(简单 LRU)。
  */
 class PersonaProseRenderer {
+
+    /**
+     * 渲染结果缓存。
+     * - key: "${role.id}_${config?.hashCode() ?: 0}"
+     * - value: 已渲染的散文
+     *
+     * 注意：RolePersonalityConfig 是 data class, hashCode 稳定,
+     * 适合做缓存键。角色 ID + config hashCode 唯一标识一次渲染结果。
+     */
+    private val cache = ConcurrentHashMap<String, String>()
 
     /**
      * 渲染角色身份 + 性格的完整段。
@@ -37,71 +51,88 @@ class PersonaProseRenderer {
     fun render(
         role: BotRole,
         config: RolePersonalityConfig?
-    ): String = buildString(capacity = 4096) {
-        // 1. 身份
-        appendLine("# 你是谁")
-        appendLine("你叫 ${role.name}。")
-        if (role.description.isNotBlank()) {
+    ): String {
+        val cacheKey = "${role.id}_${config?.hashCode() ?: 0}"
+        cache[cacheKey]?.let { return it }
+
+        val result = buildString(capacity = 4096) {
+            // 1. 身份
+            appendLine("# 你是谁")
+            appendLine("你叫 ${role.name}。")
+            if (role.description.isNotBlank()) {
+                appendLine()
+                appendLine(role.description.trim())
+            }
             appendLine()
-            appendLine(role.description.trim())
+
+            // 2. 背景故事：优先用 personality.background.history（新数据走这里），
+            //    promptTemplate 仅作为老数据回退（新数据下 promptTemplate 就是 background 自身，避免重复）
+            val background = role.personality.background?.history.orEmpty()
+            if (background.isNotBlank()) {
+                appendLine(background.trim())
+                appendLine()
+            } else if (role.promptTemplate.isNotBlank()) {
+                // 老数据：promptTemplate 是完整模板（【你是谁】+名字+background+性格+...），
+                // 这里把整段透传，避免老角色信息丢失
+                appendLine()
+                appendLine(role.promptTemplate.trim())
+                appendLine()
+            }
+
+            // 3. 性格散文
+            val traits = role.personality.traits.joinToString("、") { TraitDescriptor.describe(it) }
+            val proseParts = mutableListOf<String>()
+
+            if (traits.isNotBlank()) proseParts.add("你是个${traits}的人")
+
+            val values = role.personality.values
+                .sortedBy { it.priority }
+                .take(3)
+                .joinToString("、") { "${it.name}（${it.description}）" }
+            if (values.isNotBlank()) proseParts.add("看重 $values")
+
+            val interests = role.personality.interests.take(3).joinToString("、") { interest ->
+                val items = interest.items.take(3).joinToString("、")
+                if (items.isNotBlank()) "${interest.category}（$items）" else interest.category
+            }
+            if (interests.isNotBlank()) proseParts.add("喜欢 $interests")
+
+            val quirks = role.personality.quirks.take(2).joinToString("；") {
+                "当${it.trigger}时会${it.behavior}"
+            }
+            if (quirks.isNotBlank()) proseParts.add("小习惯：$quirks")
+
+            if (proseParts.isNotEmpty()) {
+                appendLine(proseParts.joinToString("。") + "。")
+                appendLine()
+            }
+
+            // 4. 说话方式
+            val styleLine = buildStyleLine(role, config)
+            if (styleLine.isNotBlank()) {
+                appendLine(styleLine)
+                appendLine()
+            }
+
+            // 5. 情绪边界
+            val emotionBoundaries = buildEmotionBoundaries(config)
+            if (emotionBoundaries.isNotBlank()) {
+                appendLine("情绪边界：$emotionBoundaries")
+                appendLine()
+            }
         }
-        appendLine()
 
-        // 2. 背景故事：优先用 personality.background.history（新数据走这里），
-        //    promptTemplate 仅作为老数据回退（新数据下 promptTemplate 就是 background 自身，避免重复）
-        val background = role.personality.background?.history.orEmpty()
-        if (background.isNotBlank()) {
-            appendLine(background.trim())
-            appendLine()
-        } else if (role.promptTemplate.isNotBlank()) {
-            // 老数据：promptTemplate 是完整模板（【你是谁】+名字+background+性格+...），
-            // 这里把整段透传，避免老角色信息丢失
-            appendLine()
-            appendLine(role.promptTemplate.trim())
-            appendLine()
+        // 简易 LRU：超过上限则清空（角色数有限,32 条足够覆盖常用场景）
+        if (cache.size >= CACHE_MAX_SIZE) {
+            cache.clear()
         }
+        cache[cacheKey] = result
+        return result
+    }
 
-        // 3. 性格散文
-        val traits = role.personality.traits.joinToString("、") { TraitDescriptor.describe(it) }
-        val proseParts = mutableListOf<String>()
-
-        if (traits.isNotBlank()) proseParts.add("你是个${traits}的人")
-
-        val values = role.personality.values
-            .sortedBy { it.priority }
-            .take(3)
-            .joinToString("、") { "${it.name}（${it.description}）" }
-        if (values.isNotBlank()) proseParts.add("看重 $values")
-
-        val interests = role.personality.interests.take(3).joinToString("、") { interest ->
-            val items = interest.items.take(3).joinToString("、")
-            if (items.isNotBlank()) "${interest.category}（$items）" else interest.category
-        }
-        if (interests.isNotBlank()) proseParts.add("喜欢 $interests")
-
-        val quirks = role.personality.quirks.take(2).joinToString("；") {
-            "当${it.trigger}时会${it.behavior}"
-        }
-        if (quirks.isNotBlank()) proseParts.add("小习惯：$quirks")
-
-        if (proseParts.isNotEmpty()) {
-            appendLine(proseParts.joinToString("。") + "。")
-            appendLine()
-        }
-
-        // 4. 说话方式
-        val styleLine = buildStyleLine(role, config)
-        if (styleLine.isNotBlank()) {
-            appendLine(styleLine)
-            appendLine()
-        }
-
-        // 5. 情绪边界
-        val emotionBoundaries = buildEmotionBoundaries(config)
-        if (emotionBoundaries.isNotBlank()) {
-            appendLine("情绪边界：$emotionBoundaries")
-            appendLine()
-        }
+    companion object {
+        /** 渲染结果缓存最大条目数 */
+        private const val CACHE_MAX_SIZE = 32
     }
 
     private fun buildStyleLine(role: BotRole, config: RolePersonalityConfig?): String {
