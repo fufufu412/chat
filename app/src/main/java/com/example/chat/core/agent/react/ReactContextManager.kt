@@ -336,46 +336,53 @@ class ReactContextManager @Inject constructor(
     }
 
     /**
-     * TTL 过期驱逐：主动将已过期的 tool_call 结果从上下文移除。
+     * TTL 过期驱逐：主动将已过期的 tool_call 关联消息从 context 彻底移除。
      *
      * ✅ Phase 3.1 修复：之前仅设置了 expiresAtMs 但无代码做主动驱逐，
      * 导致中午 12 点的工具调用到下午 4 点仍占用上下文。
      *
-     * 驱逐条件：
-     * - 记录已过期（expiresAtMs > 0 且 >= 当前时间）
-     * - 可重获（recomputable = true，重新调用即可恢复）
-     * 不可逆操作（writeFile/edit）和错误记录即使过期也不驱逐。
+     * ✅ v5 修复：不再替换为 TTL 占位文本，而是**整条删除** `assistant(tool_calls)` 消息 + `tool` 消息。
+     * 彻底失效，LLM 视为从未发生过；避免占位文本误导 LLM 误以为工具结果仍有效。
+     * 所有工具（包括 IRREVERSIBLE / 错误记录）都参与 TTL 驱逐，不再有 `recomputable` 限制。
      *
      * 对被驱逐的记录：
      * 1. 从 toolCallHistory 中移除
-     * 2. 从 messages 中找到对应的 tool 消息，替换为 TTL 占位文本
-     * 3. tool 消息本身保留（保持消息结构完整），只是内容变短
+     * 2. 从 messages 中删除对应的 `tool` 消息
+     * 3. 从 messages 中删除包含过期 toolCallId 的 `assistant(tool_calls)` 消息整条
      *
-     * @return 驱逐的数量
+     * 协议注意事项：assistant 消息整条删除后，其 content（LLM 思考）也一并丢弃。
+     * 这意味着 30 分钟前的 LLM 思考记录也会被抹除——按"全部失效"诉求，视为无需追溯。
+     *
+     * @return 驱逐的 record 数量
      */
     fun evictExpiredToolRecords(state: ReactLoopState): Int {
         val nowMs = System.currentTimeMillis()
 
-        // 第一遍：找出 toolCallHistory 中已过期的记录
-        val expiredRecords = state.toolCallHistory.filter { it.isExpired(nowMs) && it.recomputable }
+        // 第一遍：找出 toolCallHistory 中已过期的记录（不再要求 recomputable）
+        val expiredRecords = state.toolCallHistory.filter { it.isExpired(nowMs) }
         if (expiredRecords.isEmpty()) return 0
 
-        // 从 toolCallHistory 移除
-        state.toolCallHistory.removeAll { it.isExpired(nowMs) && it.recomputable }
         val expiredIdsSet = expiredRecords.map { it.toolCallId }.toSet()
 
-        // 从 messages 中替换对应 tool 消息内容为 TTL 占位文本
-        val ttlPlaceholder = "[工具结果已过期（TTL），可重新调用获取最新结果]"
-        for (i in state.messages.indices) {
-            val msg = state.messages[i]
-            if (msg.role == "tool" && msg.toolCallId in expiredIdsSet) {
-                state.messages[i] = msg.copy(content = ttlPlaceholder)
-            }
-        }
+        // 从 toolCallHistory 移除
+        state.toolCallHistory.removeAll { it.isExpired(nowMs) }
 
-        Log.i(FLOW_TAG, "context.ttl_eviction evicted=${expiredRecords.size} " +
-            "tools=${expiredRecords.map { it.toolName }.distinct()} " +
-            "remaining=${state.toolCallHistory.size}")
+        // 从 messages 中删除：对应 tool 消息 + 包含过期 toolCallId 的 assistant(tool_calls) 消息
+        // 整条删除，不替换为占位文本——彻底失效
+        val messagesBefore = state.messages.size
+        state.messages.removeAll { msg ->
+            (msg.role == "tool" && msg.toolCallId in expiredIdsSet) ||
+                (msg.role == "assistant" && msg.toolCalls?.any { it.id in expiredIdsSet } == true)
+        }
+        val messagesRemoved = messagesBefore - state.messages.size
+
+        Log.i(
+            FLOW_TAG,
+            "context.ttl_eviction evicted=${expiredRecords.size} messages_removed=$messagesRemoved " +
+                "tools=${expiredRecords.map { it.toolName }.distinct()} " +
+                "remaining_history=${state.toolCallHistory.size} " +
+                "remaining_messages=${state.messages.size}"
+        )
         return expiredRecords.size
     }
 
