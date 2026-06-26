@@ -1,20 +1,185 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  类终端日志背景：苹果 / Chrome 风格
-  - 升级为 **苹果电脑正视图**（MacBook Pro / iMac 一体机风格）：
-    · 14dp 大圆角 + 1.5dp 深色边框（#3A3A3C 铝合金金属感），让卡片"立体"起来
-    · 内部白→微灰线性渐变（顶部 #FFFFFF → 底部 #FAFAFA），模拟屏幕玻璃反光
-    · 比之前的 0.5dp 浅灰描边更明显，符合"为重点添加一点边框"的诉求
+  类终端日志背景：时尚薯 × MacBook 风格
+  结构（从外到内）：
+  1. 银灰铝合金底座（MacBook 键盘面）— 14dp 圆角 + 银色线性渐变
+  2. 黑色屏幕外框（顶/左/右保留 2-3dp 黑边，底部 14dp 留给底座）— 12dp 圆角
+  3. 屏幕白底 + 时尚薯彩色药丸（黄绿 / 蓝绿 / 浅蓝等 6 个竖向胶囊错落排列）
+  4. 顶部居中黑色凹槽（MacBook 摄像头细节）
 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="14dp" />
-    <stroke
-        android:width="1.5dp"
-        android:color="#3A3A3C" />
-    <gradient
-        android:angle="270"
-        android:startColor="#FFFFFF"
-        android:endColor="#FAFAFA"
-        android:type="linear" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 1. MacBook 银灰底座 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#F5F5F7"
+                android:centerColor="#DCDEE2"
+                android:endColor="#B8B8BC"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 2. 黑色屏幕外框（顶 / 左 / 右保留黑边，底部 14dp 让给底座） -->
+    <item
+        android:left="3dp"
+        android:right="3dp"
+        android:top="2dp"
+        android:bottom="14dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="12dp" />
+            <solid android:color="#1A1A1C" />
+        </shape>
+    </item>
+
+    <!-- 3. 白色屏幕内底 + 时尚薯彩色药丸 -->
+    <item
+        android:left="5dp"
+        android:right="5dp"
+        android:top="4dp"
+        android:bottom="16dp">
+        <layer-list>
+            <!-- 屏幕底色（米白，更适合彩色药丸） -->
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="10dp" />
+                    <solid android:color="#FAF7EE" />
+                </shape>
+            </item>
+
+            <!-- Pill 1: 黄→绿渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="78dp"
+                android:left="6dp"
+                android:top="10dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFD66B"
+                        android:endColor="#8FD674"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 2: 蓝绿渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="118dp"
+                android:left="30dp"
+                android:top="26dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#9FE0BC"
+                        android:endColor="#5BB89A"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 3: 黄绿渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="98dp"
+                android:left="54dp"
+                android:top="12dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFEC8B"
+                        android:endColor="#9CD96E"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 4: 浅蓝渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="128dp"
+                android:left="78dp"
+                android:top="4dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#A8D8E8"
+                        android:endColor="#5FB8D6"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 5: 黄绿渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="108dp"
+                android:left="102dp"
+                android:top="18dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFE07B"
+                        android:endColor="#9CD96E"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 6: 浅绿渐变 -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="88dp"
+                android:left="126dp"
+                android:top="36dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#C8E8B8"
+                        android:endColor="#8FC874"
+                        android:type="linear" />
+                </shape>
+            </item>
+
+            <!-- Pill 7: 黄绿渐变（补充右侧） -->
+            <item
+                android:gravity="start|top"
+                android:width="22dp"
+                android:height="70dp"
+                android:left="150dp"
+                android:top="22dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="11dp" />
+                    <gradient
+                        android:angle="270"
+                        android:startColor="#FFD56B"
+                        android:endColor="#A0D87C"
+                        android:type="linear" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+
+    <!-- 4. 顶部摄像头凹槽（MacBook 标志性细节） -->
+    <item
+        android:width="8dp"
+        android:height="1.5dp"
+        android:gravity="top|center_horizontal"
+        android:top="2.5dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="0.75dp" />
+            <solid android:color="#2C2C2E" />
+        </shape>
+    </item>
+
+</layer-list>

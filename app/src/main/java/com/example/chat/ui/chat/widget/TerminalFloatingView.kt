@@ -84,8 +84,7 @@ class TerminalFloatingView(
         // ───────── 标题栏：左侧三色点 + 居中标题 + 右侧 Apple logo ─────────
         val titleBar = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            // 屏幕外框底色，与 terminalCard 标题栏保持视觉一致
-            setBackgroundColor("#F5F4EE".toColorInt())
+            // 时尚薯风格：去掉底色，让 bg_terminal 的彩色药丸透出
             setPadding(
                 (10 * density).toInt(),
                 (8 * density).toInt(),
@@ -123,11 +122,13 @@ class TerminalFloatingView(
         titleBar.addView(dotsContainer)
 
         // 居中标题（默认 Connecting…，与原 terminalCard 状态同步）
+        // 时尚薯风格：深色 + 白色阴影，在彩色药丸背景上仍清晰
         titleText = TextView(context).apply {
             text = "Connecting…"
-            setTextColor("#8E8E93".toColorInt())
+            setTextColor("#3A3A3C".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.WHITE)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             includeFontPadding = false
             letterSpacing = 0.02f
             layoutParams = FrameLayout.LayoutParams(
@@ -149,7 +150,7 @@ class TerminalFloatingView(
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
             }
             setPadding((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
-            setColorFilter("#8E8E93".toColorInt())
+            setColorFilter("#3A3A3C".toColorInt())
             contentDescription = "短按还原 / 长按拖拽"
             setOnTouchListener { v, event -> handleAppleIconTouch(v, event) }
         }
@@ -172,6 +173,8 @@ class TerminalFloatingView(
                 0,
                 1f  // weight=1 撑满剩余空间（与原 terminalCard 行为一致）
             )
+            // 时尚薯风格：白色背景覆盖药丸，保证终端文字可读性
+            setBackgroundColor(android.graphics.Color.WHITE)
             setPadding(
                 (12 * density).toInt(),
                 (10 * density).toInt(),

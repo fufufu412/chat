@@ -46,11 +46,10 @@
         app:layout_constraintWidth_max="200dp">
 
         <!-- 标题栏：macOS 三色灯 + 居中标题 + Apple logo
-             背景用更深的 #F5F4EE 模拟屏幕外框（与边框 #3A3A3C 形成层次）-->
+             时尚薯风格：去掉底色让彩色药丸透出，标题文字加深 + 加阴影保证可读性 -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#F5F4EE"
             android:paddingHorizontal="10dp"
             android:paddingVertical="8dp">
 
@@ -80,16 +79,21 @@
                     android:background="@drawable/dot_macos_green" />
             </LinearLayout>
 
-            <!-- 居中标题 -->
+            <!-- 居中标题：深色 + 微阴影，在彩色药丸上仍清晰 -->
             <TextView
                 android:id="@+id/terminalTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:fontFamily="sans-serif-medium"
+                android:shadowColor="#FFFFFF"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="4"
                 android:text="Connecting…"
-                android:textColor="#8E8E93"
+                android:textColor="#3A3A3C"
                 android:textSize="11sp"
+                android:textStyle="bold"
                 android:includeFontPadding="false"
                 android:letterSpacing="0.02" />
 
@@ -101,7 +105,7 @@
                 android:layout_gravity="center_vertical|end"
                 android:src="@drawable/ic_iphone"
                 android:contentDescription="@null"
-                app:tint="#8E8E93" />
+                app:tint="#3A3A3C" />
         </FrameLayout>
 
         <!-- 标题栏与内容区之间的细分隔线（屏幕玻璃分隔） -->
@@ -110,7 +114,8 @@
             android:layout_height="0.5dp"
             android:background="#EDEAE2" />
 
-        <!-- 骨架加载动画：居中显示，收到流式内容后隐藏 -->
+        <!-- 骨架加载动画：居中显示，收到流式内容后隐藏
+             时尚薯风格：Connecting 阶段仍保留彩色药丸透出（无白色背景）-->
         <LinearLayout
             android:id="@+id/terminalSkeleton"
             android:layout_width="match_parent"
@@ -140,12 +145,14 @@
 
         </LinearLayout>
 
-        <!-- 内容区：流式日志，撑满剩余空间（weight=1）；不再自带 maxHeight，由父容器锁死 175 -->
+        <!-- 内容区：流式日志，撑满剩余空间（weight=1）
+             时尚薯风格：白色背景覆盖彩色药丸，保证终端文字可读性 -->
         <com.example.chat.ui.chat.widget.TerminalLogView
             android:id="@+id/terminalLog"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
+            android:background="#FFFFFF"
             android:paddingHorizontal="12dp"
             android:paddingVertical="10dp"
             android:scrollbars="none"
