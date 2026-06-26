@@ -13,7 +13,6 @@ import com.example.chat.infra.cli.tools.DeviceControlTool
 import com.example.chat.infra.cli.tools.ShellTool
 import com.example.chat.infra.cli.tools.FileTool
 import com.example.chat.infra.cli.tools.ImageGenerateTool
-import com.example.chat.infra.cli.tools.MemoryTool
 import com.example.chat.infra.cli.tools.SkillGeneratorTool
 import com.example.chat.infra.cli.tools.TermuxTool
 import com.example.chat.infra.llm.LLMProviderFactory
@@ -64,9 +63,6 @@ class LocalToolRegistry private constructor(
         register("FileTool", FileTool(context))
         register("TermuxTool", TermuxTool(context, PreferencesStorage(context)))
         register("SkillGeneratorTool", SkillGeneratorTool(context))
-        // P0-2 修复：补齐 MemoryTool 实例注册，否则 updateMemory 调用会在
-        // toolRegistry.getToolRaw("MemoryTool") 处拿到 null，返回 "Tool not found"。
-        register("MemoryTool", MemoryTool(context))
     }
 
     /**
