@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.infra.storage.PreferencesStorage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import net.schmizz.sshj.SSHClient
@@ -15,13 +17,20 @@ import java.io.File
 import java.io.IOException
 import java.security.Security
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException as KtTimeoutException
 
 /**
- * Termux 命令执行后端 — SSH 通道。
+ * Termux 命令执行后端 — SSH 通道（并发安全版）。
+ *
+ * 设计要点：
+ * - 连接管理（connect / disconnect / stale 检查）受 [connMutex] 保护，消除竞态
+ * - 命令执行允许并行：同一 SSHClient 上可同时开多个 Session（SSH channel multiplexing）
+ * - 异常恢复只标记 stale，不误杀共享连接；下次 [ensureConnected] 时才重连
+ * - [isAvailable] 独立探测，不污染共享连接
  *
  * 日志关键词:统一前缀 `[ssh]`，方便 logcat 过滤:
  *   adb logcat -s SshTermuxBackend:D | grep '\[ssh\]'
@@ -39,9 +48,10 @@ class SshTermuxBackend(
         /** stale 阈值范围(秒),clamp 防止用户填离谱值 */
         private const val STALE_SECONDS_MIN = 60
         private const val STALE_SECONDS_MAX = 3600
+
         /**
          * 读取 prefs 算出的 stale 阈值(毫秒)。
-         * 每次 connect() 时实时读取,改了 Settings 不用重启就生效。
+         * 每次 [ensureConnected] 时实时读取,改了 Settings 不用重启就生效。
          */
         private fun staleThresholdMs(prefs: PreferencesStorage): Long {
             val seconds = prefs.termuxSshStaleSeconds
@@ -53,9 +63,33 @@ class SshTermuxBackend(
     private val sshConfig: AgentConfigLoader.TermuxSshConfig
         get() = config.termuxSsh
 
+    // ── 连接状态 ──
+
+    /** 共享 SSH 连接。null 表示未建连或已断开 */
     private val clientRef = AtomicReference<SSHClient?>(null)
-    // Opt 4:最近一次成功执行命令的时间戳。0 表示从没成功过(必须重连,不复用)
+
+    /**
+     * 最近一次成功执行命令的时间戳。0 表示从没成功过(必须重连)。
+     * 仅在 connMutex 内写入，但允许在 connMutex 外读取（stale 快路径）。
+     * 外部读取可能读到过时值，但这只是让 stale 检查更保守（更容易重连），
+     * 不会导致安全问题 — 保守重连只是多一次 TCP 连接，不会误杀他人。
+     */
     private val lastSuccessAtMs = AtomicLong(0)
+
+    /**
+     * 连接被标记为 stale（需要重连）。
+     * execSession 异常 / 超时时置 true，不调 disconnect()，避免误杀并行协程。
+     * [ensureConnected] 在 connMutex 内检查此标记，决定是否重连。
+     */
+    private val connectionStale = AtomicBoolean(false)
+
+    /**
+     * 连接管理 Mutex：保护 connect / disconnect / stale 检查 / 重连。
+     *
+     * 关键设计：命令执行 **不持此锁**，允许多个协程并行在同一 SSHClient 上
+     * 开多个 Session（SSH channel multiplexing）。只有连接管理操作需要串行化。
+     */
+    private val connMutex = Mutex()
 
     init {
         // 强制替换 Android 系统内置的旧版 BC provider。
@@ -73,9 +107,11 @@ class SshTermuxBackend(
             Log.d(TAG, "[ssh] isAvailable: termuxInstalled=${TermuxExecutor.isTermuxInstalled(appContext)} enabled=${sshConfig.enabled}")
             if (!TermuxExecutor.isTermuxInstalled(appContext)) return@withContext false
             if (!sshConfig.enabled) return@withContext false
+            // 独立探测：不走 ensureConnected()，不污染共享 clientRef。
+            // isAvailable 是"能不能用"的快路径探测，不应影响正在执行的并行命令。
             try {
-                val cli = connect(appContext)
-                cli.close()
+                val probe = buildNewClient(appContext)
+                probe.close()
                 Log.d(TAG, "[ssh] isAvailable: OK")
                 true
             } catch (e: Exception) {
@@ -93,7 +129,7 @@ class SshTermuxBackend(
     ): TermuxExecutor.Outcome = withContext(Dispatchers.IO) {
         Log.d(TAG, "[ssh] execute START: cmd=${command.take(120)} workDir=$workDir timeout=${timeoutMs}ms")
         try {
-            val cli = connectOrRecover(appContext)
+            val cli = ensureConnected(appContext)
             val fullCommand = wrapCommand(command, workDir, extraEnvVars)
             Log.d(TAG, "[ssh] execute: connected, exec command len=${fullCommand.length}")
             return@withContext withTimeout(timeoutMs) {
@@ -103,7 +139,8 @@ class SshTermuxBackend(
             }
         } catch (_: KtTimeoutException) {
             Log.w(TAG, "[ssh] execute TIMEOUT: ${timeoutMs}ms, cmd=${command.take(80)}")
-            disconnect()
+            // 只标记 stale，不 disconnect — 其他并行协程可能还在用这个连接
+            markStale()
             TermuxExecutor.Outcome(stdout = "", stderr = "", exitCode = -1, timedOut = true,
                 errmsg = "SSH 执行超时(${timeoutMs}ms)")
         } catch (e: CancellationException) {
@@ -114,101 +151,147 @@ class SshTermuxBackend(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "[ssh] execute ERROR: ${e.javaClass.simpleName}: ${e.message}", e)
+            // 只标记 stale，不 disconnect — 避免级联故障
+            markStale()
             TermuxExecutor.Outcome(stdout = "", stderr = "", exitCode = -1,
                 errmsg = "SSH 错误: ${e.message}")
         }
     }
 
     /**
-     * 连接 SSH,sshd 没启动时尝试拉起并重试一次。
-     * 仍失败时抛 [SshUnavailableException],让 [runOnTermux] 降级到 RUN_COMMAND。
+     * 标记"SSH 后端不可用,需要降级"。
+     * 由 [TermuxTool.runOnTermux] 的 catch 块捕获,降级到 RUN_COMMAND 后端。
      */
-    private suspend fun connectOrRecover(appContext: Context): SSHClient {
-        return try {
-            connect(appContext)
-        } catch (e: Exception) {
-            // 首次连接失败:大概率 sshd 没跑,试试拉起
-            // 用 Exception 而非 IOException 兜底:某些 sshj 异常(认证 / 配置)不一定是 IOException
-            Log.w(TAG, "[ssh] connect 失败,尝试自启 sshd: ${e.javaClass.simpleName}: ${e.message}")
-            disconnect()  // 清掉坏连接
-            val started = runCatching { sshdManager.ensureSshdRunning(appContext) }
-                .getOrDefault(false)
-            if (!started) {
-                Log.w(TAG, "[ssh] sshd 自启失败,抛 SshUnavailableException 触发降级")
-                sshdManager.recordFailure(SshdManager.FailureReason.OTHER, "sshd 自启失败: ${e.message}")
-                throw SshUnavailableException("sshd 启动失败: ${e.message}")
-            }
-            // 重试一次
-            try {
-                connect(appContext)
-            } catch (e2: Exception) {
-                Log.w(TAG, "[ssh] sshd 已启动但连接仍失败,抛 SshUnavailableException: ${e2.javaClass.simpleName}: ${e2.message}")
-                // 区分 auth 失败 vs 其它:UserAuthException 是 sshj 的认证异常
-                val reason = if (e2.javaClass.simpleName.contains("UserAuth") ||
-                    e2.javaClass.simpleName.contains("Auth")
-                ) {
-                    SshdManager.FailureReason.AUTH_FAILED
-                } else {
-                    SshdManager.FailureReason.OTHER
-                }
-                sshdManager.recordFailure(reason, "sshd 启动后连接仍失败: ${e2.javaClass.simpleName}: ${e2.message}")
-                throw SshUnavailableException("sshd 启动后连接仍失败: ${e2.message}")
-            }
+    class SshUnavailableException(message: String) : IOException(message)
+
+    /**
+     * 标记连接为 stale。下次 [ensureConnected] 时会重连。
+     * 线程安全，不持 connMutex — 只是置一个 AtomicBoolean。
+     */
+    private fun markStale() {
+        val wasStale = connectionStale.getAndSet(true)
+        if (!wasStale) {
+            Log.d(TAG, "[ssh] markStale: 连接标记为 stale，下次 ensureConnected 将重连")
         }
     }
 
     /**
-     * 标记"SSH 后端不可用,需要降级"。
-     * 由 [runOnTermux] 的 catch 块捕获,降级到 RUN_COMMAND 后端。
+     * 确保共享连接就绪。受 connMutex 保护，消除并发竞态。无递归。
+     *
+     * 流程（全在 connMutex 内执行，其他协程等待）：
+     * 1. 快路径：现有连接健康 + 非 stale → 直接返回
+     * 2. 慢路径 A：连接 stale / 不存在 → 直接建连尝试
+     * 3. 慢路径 B：直接建连失败 → 尝试拉起 sshd 再建连一次
+     * 4. 慢路径 C：仍失败 → 抛 SshUnavailableException 触发降级
      */
-    class SshUnavailableException(message: String) : IOException(message)
-
-    override fun disconnect() {
-        Log.d(TAG, "[ssh] disconnect")
-        clientRef.getAndSet(null)?.let { old ->
-            try { old.close() } catch (_: Exception) {}
-        }
-    }
-
-    // ─── 连接 ───
-
-    private fun connect(appContext: Context): SSHClient {
-        clientRef.get()?.let { cli ->
-            if (cli.isConnected && cli.isAuthenticated) {
-                // Opt 4:isConnected 还为 true 不代表真活 — wifi 切换 / 后台恢复后
-                // sshj 内部状态可能不一致,会话半死但还能读写。强制按"上次成功时间"
-                // 兜底,超过 stale 阈值就当 stale 重连。
+    private suspend fun ensureConnected(appContext: Context): SSHClient =
+        connMutex.withLock {
+            // ── 快路径：现有连接健康，直接复用 ──
+            val existing = clientRef.get()
+            if (existing != null && existing.isConnected && existing.isAuthenticated) {
+                val isStale = connectionStale.get()
                 val threshold = staleThresholdMs(prefs)
                 val lastSuccess = lastSuccessAtMs.get()
                 val ageMs = if (lastSuccess == 0L) Long.MAX_VALUE
                     else System.currentTimeMillis() - lastSuccess
-                if (lastSuccess != 0L && ageMs < threshold) {
-                    Log.d(TAG, "[ssh] connect: reuse existing (age=${ageMs}ms < ${threshold}ms)")
-                    return cli
+
+                if (!isStale && lastSuccess != 0L && ageMs < threshold) {
+                    Log.d(TAG, "[ssh] ensureConnected: reuse existing (age=${ageMs}ms < ${threshold}ms, stale=false)")
+                    return@withLock existing
                 }
-                Log.d(TAG, "[ssh] connect: stale (connected=true but age=${ageMs}ms > ${threshold}ms), reconnect")
-            } else {
-                Log.d(TAG, "[ssh] connect: stale (connected=${cli.isConnected} auth=${cli.isAuthenticated}), reconnect")
+                Log.d(TAG, "[ssh] ensureConnected: stale (stale=$isStale, age=${ageMs}ms > ${threshold}ms), reconnect")
+            } else if (existing != null) {
+                Log.d(TAG, "[ssh] ensureConnected: old client not connected/authenticated, reconnect")
             }
-            disconnect()
+
+            // ── 慢路径 A：关闭旧连接，直接建连 ──
+            closeClientRef()
+            connectionStale.set(false)
+
+            val firstAttempt = tryConnect(appContext)
+            if (firstAttempt != null) {
+                Log.d(TAG, "[ssh] ensureConnected: 直接建连成功")
+                return@withLock firstAttempt
+            }
+
+            // ── 慢路径 B：直接建连失败，尝试拉起 sshd 后重试 ──
+            Log.w(TAG, "[ssh] ensureConnected: 直接建连失败,尝试自启 sshd")
+            val started = runCatching { sshdManager.ensureSshdRunning(appContext) }
+                .getOrDefault(false)
+            if (!started) {
+                Log.w(TAG, "[ssh] ensureConnected: sshd 自启失败,抛 SshUnavailableException")
+                sshdManager.recordFailure(SshdManager.FailureReason.OTHER, "sshd 自启失败")
+                throw SshUnavailableException("sshd 启动失败")
+            }
+
+            val secondAttempt = tryConnect(appContext)
+            if (secondAttempt != null) {
+                Log.d(TAG, "[ssh] ensureConnected: sshd 自启后建连成功")
+                return@withLock secondAttempt
+            }
+
+            // ── 慢路径 C：sshd 启动后仍连不上 → 降级 ──
+            Log.w(TAG, "[ssh] ensureConnected: sshd 已启动但连接仍失败,抛 SshUnavailableException")
+            sshdManager.recordFailure(SshdManager.FailureReason.OTHER, "sshd 启动后连接仍失败")
+            throw SshUnavailableException("sshd 启动后连接仍失败")
         }
+
+    /**
+     * 尝试建连。成功则存入 clientRef 并返回 client；失败返回 null（不抛异常）。
+     * 必须在 connMutex 内调用。
+     */
+    private fun tryConnect(appContext: Context): SSHClient? {
+        return try {
+            val client = buildNewClient(appContext)
+            clientRef.set(client)
+            lastSuccessAtMs.set(System.currentTimeMillis())
+            client
+        } catch (e: Exception) {
+            // 区分认证失败：如果第一次尝试就认证失败，没必要再试
+            if (e.javaClass.simpleName.contains("UserAuth") ||
+                e.javaClass.simpleName.contains("Auth")
+            ) {
+                Log.w(TAG, "[ssh] tryConnect: 认证失败 — ${e.javaClass.simpleName}: ${e.message}")
+                sshdManager.recordFailure(SshdManager.FailureReason.AUTH_FAILED, "SSH 认证失败: ${e.message}")
+            } else {
+                Log.w(TAG, "[ssh] tryConnect: 建连失败 — ${e.javaClass.simpleName}: ${e.message}")
+            }
+            null
+        }
+    }
+
+    override fun disconnect() {
+        Log.d(TAG, "[ssh] disconnect")
+        // disconnect 是 TermuxBackend 接口定义的非 suspend 函数。
+        // connMutex 是 suspend Mutex，无法在非 suspend 上下文调用 withLock。
+        // 但 disconnect 只在 App 关闭时调用（非并发场景），直接操作即可。
+        // 如果此时有 execute 在跑，它们会在下次 ensureConnected 时发现 stale 并重连。
+        connectionStale.set(true)
+        closeClientRef()
+    }
+
+    // ─── 连接构建 ───
+
+    /**
+     * 构建一个新的 SSHClient 并完成 TCP + 认证。
+     * 不修改 clientRef，调用方负责把结果存入 clientRef。
+     */
+    private fun buildNewClient(appContext: Context): SSHClient {
         val cfg = sshConfig
-        Log.d(TAG, "[ssh] connect: host=${cfg.host}:${cfg.port} user=${cfg.user} keyFile=${cfg.keyFile}")
+        Log.d(TAG, "[ssh] buildNewClient: host=${cfg.host}:${cfg.port} user=${cfg.user} keyFile=${cfg.keyFile}")
 
         val client = SSHClient()
         try {
             client.addHostKeyVerifier(PromiscuousVerifier())
             val host = cfg.host.ifBlank { "127.0.0.1" }
             val port = cfg.port.takeIf { it > 0 } ?: DEFAULT_PORT
-            Log.d(TAG, "[ssh] connect: TCP connecting to $host:$port ...")
+            Log.d(TAG, "[ssh] buildNewClient: TCP connecting to $host:$port ...")
             client.connect(host, port)
-            Log.d(TAG, "[ssh] connect: TCP OK, authenticating ...")
+            Log.d(TAG, "[ssh] buildNewClient: TCP OK, authenticating ...")
 
             val keyFile = resolveKeyFile(appContext, cfg.keyFile)
-            Log.d(TAG, "[ssh] connect: keyFile=${keyFile.absolutePath} exists=${keyFile.exists()} size=${if (keyFile.exists()) keyFile.length() else 0}")
+            Log.d(TAG, "[ssh] buildNewClient: keyFile=${keyFile.absolutePath} exists=${keyFile.exists()} size=${if (keyFile.exists()) keyFile.length() else 0}")
             if (keyFile.exists()) {
-                // 激进清洗:sshj 的 base64 解码器对任何非 base64 字符(含空格)都抛异常。
-                // 正则提取 header+body+footer,过滤 body 中所有非 base64 字符后重建。
                 val raw = keyFile.readText()
                 val cleaned = cleanSshKey(raw)
                 if (cleaned != raw) {
@@ -217,20 +300,16 @@ class SshTermuxBackend(
                 }
                 val kp: KeyProvider = client.loadKeys(keyFile.absolutePath)
                 client.authPublickey(cfg.user.ifBlank { DEFAULT_USER }, kp)
-                Log.d(TAG, "[ssh] connect: auth publickey OK")
+                Log.d(TAG, "[ssh] buildNewClient: auth publickey OK")
             } else {
-                Log.d(TAG, "[ssh] connect: no key, trying password auth user=${cfg.user}")
+                Log.d(TAG, "[ssh] buildNewClient: no key, trying password auth user=${cfg.user}")
                 client.authPassword(cfg.user.ifBlank { DEFAULT_USER }, cfg.password)
-                Log.d(TAG, "[ssh] connect: auth password OK")
+                Log.d(TAG, "[ssh] buildNewClient: auth password OK")
             }
-            Log.d(TAG, "[ssh] connect: DONE host=$host:$port")
-            val old = clientRef.getAndSet(client)
-            old?.closeQuietly()
-            // Opt 4:刚连上的连接是健康的,记录时间戳
-            lastSuccessAtMs.set(System.currentTimeMillis())
+            Log.d(TAG, "[ssh] buildNewClient: DONE host=$host:$port")
             return client
         } catch (e: Exception) {
-            Log.e(TAG, "[ssh] connect FAIL: ${e.javaClass.simpleName}: ${e.message}", e)
+            Log.e(TAG, "[ssh] buildNewClient FAIL: ${e.javaClass.simpleName}: ${e.message}", e)
             try { client.close() } catch (_: Exception) {}
             throw e
         }
@@ -243,8 +322,24 @@ class SshTermuxBackend(
         return resolved
     }
 
+    /**
+     * 安全关闭 clientRef 里的 SSHClient 并置 null。
+     * 必须在 connMutex 内调用，或在不影响并行协程的上下文中调用（如 disconnect()）。
+     */
+    private fun closeClientRef() {
+        clientRef.getAndSet(null)?.let { old ->
+            try { old.close() } catch (_: Exception) {}
+        }
+    }
+
     // ─── Session Exec ───
 
+    /**
+     * 在共享 SSHClient 上开一个新 Session 执行命令。
+     *
+     * 并发安全：多个协程可同时调此方法，各自开独立 Session（SSH channel multiplexing）。
+     * Session 互不干扰 — 一个 Session 异常不会影响其他 Session，也不会断开底层连接。
+     */
     private fun execSession(
         client: SSHClient,
         command: String,
@@ -262,7 +357,7 @@ class SshTermuxBackend(
                 val stdout = cmd.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val stderr = cmd.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 Log.d(TAG, "[ssh] execSession DONE: stdout=${stdout.length}B stderr=${stderr.length}B exit=$exitCode")
-                // Opt 4:成功执行命令 → 连接确认为健康,更新时间戳
+                // 成功执行命令 → 连接确认为健康，更新时间戳
                 lastSuccessAtMs.set(System.currentTimeMillis())
                 TermuxExecutor.Outcome(
                     stdout = stdout,
@@ -273,10 +368,11 @@ class SshTermuxBackend(
                 )
             }
         } catch (e: Exception) {
-            // Opt 4:执行失败(IOException / sshj 异常)→ 强制断开,下次 connect() 重连
-            // 这样下次 connect 不会被 lastSuccessAtMs 误导复用半死连接
+            // 执行失败（IOException / sshj 异常）→ 只标记 stale，不 disconnect
+            // 下次 ensureConnected() 在 connMutex 内检查 stale 标记并重连
+            // 当前不关闭连接，避免级联故障杀掉并行协程的 Session
             Log.w(TAG, "[ssh] execSession 异常,标记连接为 stale: ${e.javaClass.simpleName}: ${e.message}")
-            disconnect()
+            markStale()
             throw e
         }
     }
