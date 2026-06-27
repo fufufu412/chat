@@ -44,8 +44,6 @@ class MCPAppsBridge(
         private const val RATE_LIMIT_MAX_CALLS = 50
         private const val RATE_LIMIT_WINDOW_MS = 5000L
         private const val BATCH_FLUSH_INTERVAL_MS = 50L
-        /** invokeToken 去重：已完成结果的缓存 TTL */
-        private const val DEDUP_TTL_MS = 5_000L
     }
 
     private val gson = Gson()
@@ -55,9 +53,8 @@ class MCPAppsBridge(
     private val rateLimiter = RateLimiter(RATE_LIMIT_MAX_CALLS, RATE_LIMIT_WINDOW_MS)
 
     // invokeToken 去重：正在执行的工具调用（invokeToken → Deferred）
+    // 只去重"正在执行中"的重复请求（如双击），不缓存已完成结果（避免写操作后读操作返回旧数据）
     private val pendingInvocations = ConcurrentHashMap<String, CompletableDeferred<InvokeResult>>()
-    // invokeToken 去重：已完成的工具调用结果缓存（invokeToken → (response, timestamp)）
-    private val completedInvocations = ConcurrentHashMap<String, Pair<MCPAppsResponse, Long>>()
 
     // P2: 消息批处理
     private val batchedMessages = mutableListOf<String>()
@@ -119,12 +116,8 @@ class MCPAppsBridge(
 
     /**
      * P2: 刷新所有待发送的批处理消息
-     * 同时清理过期的 invokeToken 缓存，避免长跑 WebView 内存泄漏
      */
     fun flushPendingBatches() {
-        // 清理过期的 invokeToken 缓存
-        evictExpiredDedupCache()
-
         val messages: List<String>
         synchronized(batchLock) {
             if (batchedMessages.isEmpty()) {
@@ -139,21 +132,6 @@ class MCPAppsBridge(
         val combined = messages.joinToString("\n")
         Log.d(TAG, "Flushing ${messages.size} batched messages")
         onResponse(combined)
-    }
-
-    /**
-     * 清理过期的 invokeToken 缓存（5s TTL）
-     */
-    private fun evictExpiredDedupCache() {
-        if (completedInvocations.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val expiredKeys = completedInvocations.entries
-            .filter { now - it.value.second > DEDUP_TTL_MS }
-            .map { it.key }
-        if (expiredKeys.isNotEmpty()) {
-            expiredKeys.forEach { completedInvocations.remove(it) }
-            Log.d(TAG, "invokeToken dedup: evicted ${expiredKeys.size} expired entries, remaining=${completedInvocations.size}")
-        }
     }
 
     /**
@@ -438,10 +416,9 @@ class MCPAppsBridge(
      * 处理 tools/call 请求
      * B-03: 正确处理 CancellationException
      *
-     * invokeToken 去重：
-     * - 同一 invokeToken 正在执行中 → 新请求等待，共享执行结果
-     * - 同一 invokeToken 5s 内已完成 → 直接返回缓存结果
-     * - invokeToken 不存在或已过期 → 正常执行
+     * invokeToken 去重（仅 pending 阶段）：
+     * - 同一 invokeToken 正在执行中 → 新请求等待，共享执行结果（防止双击重复调用）
+     * - 不缓存已完成结果 → 避免写操作后读操作返回旧数据
      */
     private fun handleToolsCall(request: MCPAppsRequest) {
         val params = request.params ?: run {
@@ -460,19 +437,8 @@ class MCPAppsBridge(
         // invokeToken：由前端 runtime.js 基于 toolName + args 指纹生成
         val invokeToken = params["invokeToken"] as? String ?: ""
 
-        // ─── invokeToken 去重 ───
+        // ─── invokeToken 去重：仅检查正在执行的请求 ───
         if (invokeToken.isNotBlank()) {
-            // 1. 检查缓存结果（5s 内已完成）
-            completedInvocations[invokeToken]?.let { (cachedResponse, timestamp) ->
-                if (System.currentTimeMillis() - timestamp < DEDUP_TTL_MS) {
-                    Log.d(TAG, "invokeToken dedup: returning cached result for $invokeToken")
-                    sendResponse(cachedResponse.copy(id = request.id))
-                    return
-                }
-                completedInvocations.remove(invokeToken)
-            }
-
-            // 2. 检查是否有正在执行的请求
             pendingInvocations[invokeToken]?.let { deferred ->
                 Log.d(TAG, "invokeToken dedup: sharing pending invocation for $invokeToken")
                 scope.launch {
@@ -503,9 +469,8 @@ class MCPAppsBridge(
 
                 val response = buildToolResponse(request.id, invokeResult)
 
-                // 缓存结果（5s TTL）
+                // 执行完毕，移除 pending（不缓存结果，避免写后读返回旧数据）
                 if (invokeToken.isNotBlank()) {
-                    completedInvocations[invokeToken] = Pair(response, System.currentTimeMillis())
                     pendingInvocations.remove(invokeToken)
                 }
 
