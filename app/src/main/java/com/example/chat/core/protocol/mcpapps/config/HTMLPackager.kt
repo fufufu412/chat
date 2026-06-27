@@ -136,6 +136,13 @@ object HTMLPackager {
             .attr("data-mcp-css", "base")
             .text(CSSGenerator.generateBaseStyles())
 
+        // 5.5 内联 MCP 通用组件（data-mcp-include）
+        // HTML 中可写：
+        //   <style data-mcp-include="mcp-components/morandi-pixel.css"></style>
+        //   <script data-mcp-include="mcp-components/mcp-components.js"></script>
+        // 这里扫描 head 和 body，把 include 标签替换为对应 assets 文件内容
+        inlineMcpIncludes(doc, context)
+
         // 6. 注入 Runtime 脚本（替换 origin 占位符为实际 origin）
         val origin = if (instanceId != null) RuntimeScriptProvider.originForInstance(instanceId).trimEnd('/')
                      else RuntimeScriptProvider.defaultOrigin()
@@ -162,6 +169,56 @@ object HTMLPackager {
     }
 
     // ============ 缓存 API（供 MCPAppsConfig 门面转发） ============
+
+    /**
+     * 内联 MCP 通用组件：扫描 `data-mcp-include` 标签，从 assets 读取内容并原地替换。
+     *
+     * 用途：让 MCP App HTML 模块化引用通用 CSS/JS（莫兰迪像素风组件库等）。
+     * 不依赖 WebView 加载额外资源（避免 baseURL 跨域问题）。
+     *
+     * 路径解析：
+     * - `mcp-components/morandi-pixel.css` → `assets/mcp-components/morandi-pixel.css`（直接 assets 路径）
+     * - 绝对路径（以 `/` 开头）去除前导 `/` 后作为 assets 路径
+     *
+     * 注意：HTML 自身已经位于 `assets/mcp-apps/xxx.html`，所以 `data-mcp-include` 写的是
+     * 相对于 assets 根的路径（不是相对于 HTML 文件位置）。
+     */
+    private fun inlineMcpIncludes(doc: Document, context: Context) {
+        val includeAttrs = listOf("style[data-mcp-include]", "script[data-mcp-include]")
+        includeAttrs.forEach { selector ->
+            val elements = doc.select(selector)
+            elements.forEach { el ->
+                val rawPath = el.attr("data-mcp-include").trim()
+                if (rawPath.isBlank()) {
+                    el.remove()
+                    return@forEach
+                }
+                // 直接作为 assets 路径（MCP 通用组件放在 assets/mcp-components/ 下）
+                val assetPath = rawPath.removePrefix("/")
+                val content = try {
+                    context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                } catch (e: Exception) {
+                    Log.e(TAG, "inlineMcpIncludes: failed to load asset '$assetPath' (raw='$rawPath')", e)
+                    el.remove()
+                    return@forEach
+                }
+                Log.d(TAG, "inlineMcpIncludes: inlined $assetPath (${content.length} chars)")
+                val tagName = el.tagName()
+                el.removeAttr("data-mcp-include")
+                // 防御性转义：避免组件内容包含 "宿主标签结束字符串"（如 </style>、</script>）
+                // 导致 Jsoup outerHtml 序列化后被 WebView 误解析
+                val safeContent = if (tagName == "script") {
+                    content.replace("</script", "<\\/script")
+                } else {
+                    content.replace("</style", "<\\/style")
+                }
+                if (tagName == "script") {
+                    el.removeAttr("src")
+                }
+                el.text(safeContent)
+            }
+        }
+    }
 
     fun getCached(cacheKey: String): String? {
         synchronized(wrappedHtmlCache) {
