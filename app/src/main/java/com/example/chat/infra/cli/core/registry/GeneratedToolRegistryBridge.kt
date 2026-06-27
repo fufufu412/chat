@@ -13,7 +13,7 @@ object GeneratedToolRegistryBridge {
     private const val TAG = "ToolRegistryBridge"
     private const val GENERATED_CLASS = "com.example.chat.generated.GeneratedToolRegistry"
 
-    data class DisplayEntry(val title: String, val category: String)
+    data class DisplayEntry(val title: String, val description: String, val category: String)
 
     /**
      * 参数展示信息
@@ -69,8 +69,9 @@ object GeneratedToolRegistryBridge {
             rawMap.mapValues { (_, value) ->
                 val entryClass = value.javaClass
                 val title = entryClass.getDeclaredMethod("getTitle").invoke(value) as String
+                val description = entryClass.getDeclaredMethod("getDescription").invoke(value) as String
                 val category = entryClass.getDeclaredMethod("getCategory").invoke(value) as String
-                DisplayEntry(title, category)
+                DisplayEntry(title, description, category)
             }
         } catch (e: Exception) {
             Log.w(TAG, "GeneratedToolRegistry not available for displayInfo")

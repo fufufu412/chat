@@ -54,34 +54,18 @@ class LocalMCPServer @Inject constructor(
     private val gson = Gson()
 
     /**
-     * 工具元数据表：key = toolName（与 LocalToolCenter.callByMethodName 一致），
-     * value = description。MCP App UI 声明由 @ToolMethod(mcpAppUri="...") 注解负责，
-     * 此处不再维护 uiResourceUri——getToolDefinitions() 会从 GeneratedToolRegistryBridge 读取。
-     */
-    private data class ToolMeta2(
-        val description: String
-    )
-
-    private val toolMetas: Map<String, ToolMeta2> = mapOf(
-        // ScheduleTool
-        "createOneTimeReminder" to ToolMeta2("创建一次性定时提醒，到时间后向用户发送消息"),
-        "createDailyReminder" to ToolMeta2("创建每日重复提醒，在指定时间点触发"),
-        "createIntervalReminder" to ToolMeta2("创建按固定时间间隔重复的提醒"),
-        "getAllReminders" to ToolMeta2("获取当前所有已启用的提醒详情列表"),
-        "cancelReminder" to ToolMeta2("取消已创建的定时提醒")
-    )
-
-    /**
      * 返回所有注册工具的 [MCPTool] 定义（用于 MCPManager 注册到 availableTools）。
-     * meta 仅在 @ToolMethod(mcpAppUri="...") 声明了 UI 资源时填充，
-     * mcpAppUri 从 KSP 生成的注册表读取（唯一的 UI 声明源）。
+     *
+     * 工具元数据（description、mcpAppUri）全部从 KSP 生成的注册表读取，
+     * 唯一的声明源是 @ToolMethod 注解，此处不维护任何硬编码。
      */
-    fun getToolDefinitions(): List<MCPTool> = toolMetas.map { (name, meta) ->
-        val appUri = GeneratedToolRegistryBridge.mcpAppUri[name]
+    fun getToolDefinitions(): List<MCPTool> = GeneratedToolRegistryBridge.methodToClass.keys.map { toolName ->
+        val displayInfo = GeneratedToolRegistryBridge.displayInfo[toolName]
+        val appUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
         MCPTool(
-            id = name,
-            name = name,
-            description = meta.description,
+            id = toolName,
+            name = toolName,
+            description = displayInfo?.description ?: toolName,
             inputSchema = JsonObject(),
             outputSchema = JsonObject(),
             meta = appUri?.let { ToolMeta(ui = UIReference(resourceUri = it)) }

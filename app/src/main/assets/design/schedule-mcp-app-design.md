@@ -62,7 +62,7 @@ core/protocol/local/
 └── LocalMCPServer.kt          进程内 MCP Server（@Singleton Hilt 注入）
     ├─ serverId = "local"
     ├─ name = "本地工具"
-    ├─ getToolDefinitions()     从 GeneratedToolRegistryBridge.mcpAppUri 读取 UI 声明
+    ├─ getToolDefinitions()     从 GeneratedToolRegistryBridge 读取全部元数据
     ├─ invokeTool()             转发 LocalToolCenter + 三通道拆分
     └─ readResource()           解析 ui://local/<id> → assets 加载 HTML
 
@@ -194,32 +194,22 @@ LLM 仅收到文本 observation，无 MCP App 卡片生成
 
 ### 4.2 工具元数据注册
 
-```kotlin
-private data class ToolMeta2(
-    val description: String  // 不再包含 uiResourceUri，UI 声明由 @ToolMethod 注解负责
-)
-
-private val toolMetas: Map<String, ToolMeta2> = mapOf(
-    "createOneTimeReminder"  to ToolMeta2("创建一次性定时提醒，到时间后向用户发送消息"),
-    "createDailyReminder"    to ToolMeta2("创建每日重复提醒，在指定时间点触发"),
-    "createIntervalReminder" to ToolMeta2("创建按固定时间间隔重复的提醒"),
-    "getAllReminders" to ToolMeta2("获取当前所有已启用的提醒详情列表"),
-    "cancelReminder"  to ToolMeta2("取消已创建的定时提醒")
-)
-```
-
-`getToolDefinitions()` 把 `toolMetas` 转换为 `List<MCPTool>`，`meta.ui` 字段从 `GeneratedToolRegistryBridge.mcpAppUri` 读取——只有 `@ToolMethod(mcpAppUri="...")` 声明了 UI 资源的方法才填充。
+`LocalMCPServer` 不再维护任何硬编码的工具元数据表。所有元数据（description、mcpAppUri）从 KSP 生成的注册表读取，`@ToolMethod` 注解是唯一的声明源。
 
 ```kotlin
-fun getToolDefinitions(): List<MCPTool> = toolMetas.map { (name, meta) ->
-    val appUri = GeneratedToolRegistryBridge.mcpAppUri[name]
+fun getToolDefinitions(): List<MCPTool> = GeneratedToolRegistryBridge.methodToClass.keys.map { toolName ->
+    val displayInfo = GeneratedToolRegistryBridge.displayInfo[toolName]
+    val appUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
     MCPTool(
-        id = name, name = name, description = meta.description,
+        id = toolName, name = toolName,
+        description = displayInfo?.description ?: toolName,
         inputSchema = JsonObject(), outputSchema = JsonObject(),
         meta = appUri?.let { ToolMeta(ui = UIReference(resourceUri = it)) }
     )
 }
 ```
+
+数据来源链路：`@ToolMethod(title, description, mcpAppUri)` → KSP → `GeneratedToolRegistry` → `GeneratedToolRegistryBridge` → `LocalMCPServer.getToolDefinitions()`
 
 ### 4.3 MCPManager 衔接
 
@@ -442,8 +432,9 @@ schedule-app.html
 ### 三步走
 
 1. **在 `@ToolMethod` 注解中声明 `mcpAppUri`**：需要触发 MCP App 面板的方法添加 `mcpAppUri = "ui://local/<your-app>"`，不需要的不填（默认空）。
-2. **在 `LocalMCPServer.toolMetas` 中注册工具描述**：添加工具名称和 description 条目（UI 声明由注解负责，此处不再维护 uiResourceUri）。
-3. **创建 HTML 面板**：在 `assets/mcp-apps/<your-app>.html` 编写交互界面。
+2. **创建 HTML 面板**：在 `assets/mcp-apps/<your-app>.html` 编写交互界面。
+
+无需在 `LocalMCPServer` 中手动注册——`getToolDefinitions()` 自动从 KSP 生成的注册表读取所有 `@ToolMethod` 注解的元数据。
 
 ### 示例：为 MemoryTool 添加 MCP App
 
@@ -461,11 +452,7 @@ suspend fun recallMemory(@ToolParam("关键词") keyword: String): MemoryToolRes
     // 业务逻辑...
 }
 
-// 2. LocalMCPServer.toolMetas 注册描述（UI 声明由注解负责，此处只需 description）
-"saveMemory"  to ToolMeta2("保存记忆"),
-"recallMemory" to ToolMeta2("回忆记忆")
-
-// 3. 创建 assets/mcp-apps/memory-app.html
+// 2. 创建 assets/mcp-apps/memory-app.html
 // 使用 <style data-mcp-include="mcp-components/morandi-pixel.css">
 // 使用 <script data-mcp-include="mcp-components/mcp-components.js">
 // 使用 window.MCPApps.callTool("recallMemory", {}) 等

@@ -194,10 +194,12 @@ class ToolRegistryProcessor(
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter("title", String::class)
+                    .addParameter("description", String::class)
                     .addParameter("category", String::class)
                     .build()
             )
             .addProperty(PropertySpec.builder("title", String::class).initializer("title").build())
+            .addProperty(PropertySpec.builder("description", String::class).initializer("description").build())
             .addProperty(PropertySpec.builder("category", String::class).initializer("category").build())
             .build()
 
@@ -258,10 +260,11 @@ class ToolRegistryProcessor(
         allMethods.forEachIndexed { index, (_, method) ->
             val suffix = if (index < allMethods.size - 1) "," else ""
             initializer.add(
-                "    %S to %T(%S, %S)$suffix\n",
+                "    %S to %T(%S, %S, %S)$suffix\n",
                 method.methodName,
                 displayEntryType,
                 method.title,
+                method.description,
                 method.category
             )
         }
