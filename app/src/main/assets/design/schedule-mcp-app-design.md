@@ -1,6 +1,6 @@
 # ScheduleTool MCP App 集成方案
 
-> **状态**：设计稿（未实现）
+> **状态**：已实现
 > **作者**：AI 编码助手
 > **分支**：`task/schedule-mcp-app-design-1782800000`
 > **目标**：让本地工具 `ScheduleTool.kt` 在被模型调用后，在聊天界面内渲染一个**交互式 HTML 提醒管理面板**，复用现有 MCP App 渲染管线。
@@ -179,19 +179,19 @@ data class ScheduleToolResult(
 ┌─────────────────────────────────────────────────────────────────┐
 │ 4. ToolExecutor 拆分 userMessage / structured / extra           │
 │    → 写入 stepOutput (LLM 观察)                                 │
-│    → AgentChatCoordinator.onToolExtra(toolName, extra)          │
+│    若 extra["uiResourceUri"] 非空，设置 result.serverId="local" │
+│    → 复用现有 McpAppInterceptor（无需新增拦截器）               │
 └──────────────────────────┬──────────────────────────────────────┘
                            ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│ 5. 新增 LocalUiResourceInterceptor (新增):                      │
-│    if extra["uiResourceUri"] is set →                           │
-│      push McpAppArtifact(toolName, serverId="local",            │
-│                           serverName="本地工具", uiUri) 到 Bus  │
+│ 5. McpAppInterceptor 检测到 serverId="local" + ui:// URI        │
+│    → push McpAppArtifact(toolName, serverId="local",            │
+│                          serverName="本地工具", uiUri) 到 Bus   │
 └──────────────────────────┬──────────────────────────────────────┘
                            ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │ 6. ChatViewModel 订阅 ToolArtifactBus                           │
-│    → onMcpAppReady(uri, serverId="local", serverName)           │
+│    → handleMcpAppArtifact(...)                                  │
 │    → 拼装 ChatUiMessage(type=MCP_APP, mcpAppUri=...)           │
 │    → 通过现有 MCPAppMessageViewHolder 渲染 WebView              │
 └──────────────────────────┬──────────────────────────────────────┘
@@ -420,9 +420,9 @@ data class ScheduleToolResult(
 
 ### PR 2：UI 资源拦截器
 
-1. 新增 `core/agent/tool/artifact/LocalUiResourceInterceptor.kt`，检测 `extra["uiResourceUri"]` 字段，发布 `McpAppArtifact`
-2. 注册到 `ToolInterceptorChain`（在 `McpAppInterceptor` 之后，优先级相同）
-3. **验证**：调用任意返回 `extra.uiResourceUri` 的本地工具，`ChatViewModel.onMcpAppReady` 被触发
+1. 在 `ToolExecutor.executeLocal` 中检测 `extra["uiResourceUri"]` 字段，设置 `result.serverId = "local"`
+2. 复用现有 `McpAppInterceptor`：当 `result.serverId` 非空且工具元数据含 `ui.resourceUri` 时，发布 `McpAppArtifact`
+3. **验证**：调用任意返回 `extra.uiResourceUri` 的本地工具，`ChatViewModel.handleMcpAppArtifact` 被触发
 
 ### PR 3：ScheduleTool 改造
 
@@ -525,4 +525,4 @@ data class ScheduleToolResult(
 
 ---
 
-**版本**：v1.0  ·  2026-06-27  ·  设计稿，待评审后进入实现阶段
+**版本**：v1.1  ·  2026-06-27  ·  已实现并合并到任务分支
