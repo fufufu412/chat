@@ -22,8 +22,8 @@ ScheduleTool 在被 LLM 调用后，可在聊天界面内渲染一个**交互式
 
 ### 1.2 关键规则
 
-- **只有创建类方法触发 UI 面板**：`createOneTimeReminder` / `createDailyReminder` / `createIntervalReminder` 三个方法通过 `@ToolMethod(mcpAppUri="ui://local/schedule-app")` 注解声明 UI 资源，执行完成后渲染 MCP App 卡片。Tool 层不关心 UI 渲染，仅返回业务结果。
-- **查询/操作类方法不触发 UI**：`getAllReminders` / `cancelReminder` 不声明 `mcpAppUri`（默认空），仅返回文本。这是为了避免 LLM 在普通对话中误调用时每次都生成 MCP App 卡片。
+- **创建和查询方法都触发 UI 面板**：`createOneTimeReminder` / `createDailyReminder` / `createIntervalReminder` / `getAllReminders` 四个方法通过 `@ToolMethod(mcpAppUri="ui://local/schedule-app")` 注解声明 UI 资源，执行完成后渲染 MCP App 卡片。Tool 层不关心 UI 渲染，仅返回业务结果。
+- **操作类方法不触发 UI**：`cancelReminder` 不声明 `mcpAppUri`（默认空），仅返回文本。
 - **UI 声明归注解，Tool 层解耦**：UI 是否触发由 `@ToolMethod(mcpAppUri=...)` 注解声明，KSP 编译期生成到 `GeneratedToolRegistry.mcpAppUri`，`ToolExecutor` + `McpAppInterceptor` 运行时从注册表查询。Tool 返回值不再包含 `uiResourceUri`。
 - **LLM 仍可观测**：所有方法返回 `ScheduleToolResult : ToolStructuredResult`，LLM 能拿到 `userMessage` 和 `structured` 字段（如 `ruleId`），便于后续推理。`extra` 字段对 LLM 不可见。
 
@@ -272,10 +272,10 @@ data class ScheduleToolResult(
 
 | 方法 | @ToolMethod mcpAppUri | UI 触发 | structured 字段 |
 | --- | --- | --- | --- |
-| `createOneTimeReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, triggerTime |
-| `createDailyReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, times |
-| `createIntervalReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, intervalMinutes |
-| `getAllReminders` | `""`（默认，不声明） | ❌ | success, reminders, count |
+| `createOneTimeReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, triggerInfo, ... |
+| `createDailyReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, triggerInfo, ... |
+| `createIntervalReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, triggerInfo, ... |
+| `getAllReminders` | `"ui://local/schedule-app"` | ✅ | success, reminders, count |
 | `cancelReminder` | `""`（默认，不声明） | ❌ | success, ruleId |
 
 ---

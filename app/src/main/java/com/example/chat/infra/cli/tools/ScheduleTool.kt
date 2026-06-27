@@ -342,7 +342,7 @@ class ScheduleTool(private val context: Context) {
      * 用于查看当前已创建的提醒列表，以便根据用户意图匹配并取消特定提醒
      * @return 提醒列表
      */
-    @ToolMethod(title = "获取所有提醒", description = "获取当前所有已启用的提醒详情列表，包含ID、标题、触发类型、触发时间等信息，用于匹配用户要取消的提醒")
+    @ToolMethod(title = "获取所有提醒", description = "获取当前所有已启用的提醒详情列表，包含ID、标题、触发类型、触发时间等信息，用于匹配用户要取消的提醒", mcpAppUri = LocalUIResources.SCHEDULE)
     suspend fun getAllReminders(): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
