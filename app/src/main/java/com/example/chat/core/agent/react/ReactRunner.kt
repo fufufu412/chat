@@ -188,17 +188,24 @@ class ReactRunner @Inject constructor(
 
         // 迭代 1:从 JSONL 重建完整 APIMessage 历史(含 tool_call/tool_result),
         // 让跨重启的 ReAct 循环能继续未完成的工具任务,而不是只看到摘要。
-        try {
-            val restoredMessages = jsonlEventStorage.loadAPIMessages(
-                input.sessionId,
-                skipSystem = true  // system prompt 由 getOrAssembleSystemPrompt 重新构建
-            )
-            if (restoredMessages.isNotEmpty()) {
-                state.messages.addAll(restoredMessages.filterIsInstance<APIMessage>())
-                Log.i(FLOW_TAG, "messages.restored session=${input.sessionId} count=${state.messages.size}")
+        // ✅ 修复 MCP App 重复触发：若短期记忆显示上一轮已完成（存在 BOT 最终回复），
+        //    则跳过 JSONL 中 tool_call/tool_result 的恢复，避免 LLM 误以为需要再次调用工具。
+        val previousTurnCompleted = contextManager.isPreviousTurnCompleted(input.sessionId)
+        if (!previousTurnCompleted) {
+            try {
+                val restoredMessages = jsonlEventStorage.loadAPIMessages(
+                    input.sessionId,
+                    skipSystem = true  // system prompt 由 getOrAssembleSystemPrompt 重新构建
+                )
+                if (restoredMessages.isNotEmpty()) {
+                    state.messages.addAll(restoredMessages.filterIsInstance<APIMessage>())
+                    Log.i(FLOW_TAG, "messages.restored session=${input.sessionId} count=${state.messages.size}")
+                }
+            } catch (e: Exception) {
+                Log.w(FLOW_TAG, "恢复消息历史失败: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(FLOW_TAG, "恢复消息历史失败: ${e.message}")
+        } else {
+            Log.i(FLOW_TAG, "messages.restore_skipped session=${input.sessionId} previous_turn_completed")
         }
 
         // ✅ P0 修复:从 loadAPIMessages 还原的 messages 中清理 finish 痕迹(兜底旧数据)。

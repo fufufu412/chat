@@ -214,6 +214,22 @@ class ReactContextManager @Inject constructor(
         }
     }
 
+    /**
+     * 判断上一轮对话是否已经完成（存在 BOT 文本最终回复）。
+     *
+     * 用途：避免把 JSONL 中已完成的 tool_call/tool_result 序列重新注入 LLM 上下文，
+     * 导致模型误以为需要再次调用工具（例如 ScheduleTool MCP App 卡片反复触发）。
+     *
+     * 判断逻辑：短期记忆中最近两条为 [BOT, USER]，说明上一轮以 BOT 回复结束、
+     * 当前是新的 user 轮次，无需恢复旧 tool 历史。
+     *
+     * @return true 表示上一轮已完成；false 表示可能未完成的跨重启任务，应恢复 tool 历史。
+     */
+    fun isPreviousTurnCompleted(sessionId: String): Boolean {
+        val recent = slidingWindowMemory.getRecentMessages(sessionId, 2)
+        return recent.size >= 2 && recent[0].sender == Sender.BOT && recent[1].sender == Sender.USER
+    }
+
     // ─── 内部方法 ───
 
     private fun currentContextWindow(): Int {
