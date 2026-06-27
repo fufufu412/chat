@@ -381,8 +381,18 @@ class ScheduleTool(private val context: Context) {
                 }
             }
 
+            // 构建 LLM 可读的摘要文本，让 LLM 能直接看到每条提醒的关键信息
+            val summaryLines = reminderList.mapIndexed { i, r ->
+                val idx = i + 1
+                val title = r["title"] ?: ""
+                val triggerInfo = r["triggerInfo"] ?: ""
+                val nextTime = r["nextTriggerTime"]?.let { "，下次: $it" } ?: ""
+                val recurLabel = if (r["isRecurring"] == true) "重复" else "单次"
+                "${idx}. [$recurLabel] $title — $triggerInfo$nextTime (ID: ${r["ruleId"]})"
+            }
+
             successResult(
-                message = "当前共有 ${reminderList.size} 个提醒",
+                message = "当前共有 ${reminderList.size} 个提醒：\n${summaryLines.joinToString("\n")}",
                 structured = mapOf(
                     "success" to true,
                     "reminders" to reminderList,
