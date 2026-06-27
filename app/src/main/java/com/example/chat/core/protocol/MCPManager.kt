@@ -113,6 +113,10 @@ class MCPManager @Inject constructor(
             }
         }
         _availableTools.value = current
+        // 若当前没有任何显式启用/禁用记录，默认启用本地工具（与 updateAvailableTools 行为一致）
+        if (_enabledTools.value.isEmpty()) {
+            _enabledTools.value = server.getToolDefinitions().map { it.name }.toSet()
+        }
         Log.d(TAG, "registerLocalMCPServer: ${server.serverId}, ${server.getToolDefinitions().size} tools registered")
     }
 
@@ -1158,6 +1162,9 @@ class MCPManager @Inject constructor(
         return _servers.value.find { server ->
             server.tools.any { it.name == toolName }
         }?.id
+            ?: localMCPServers.values.find { server ->
+                server.getToolDefinitions().any { it.name == toolName }
+            }?.serverId
     }
 
     fun getToolByName(toolName: String): MCPTool? {
