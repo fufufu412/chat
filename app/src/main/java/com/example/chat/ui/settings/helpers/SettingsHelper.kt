@@ -270,16 +270,19 @@ class SettingsHelper(
         migrateLegacySshKeyIfNeeded()
 
         val hasExistingKey = secureStorage.getSshPrivateKey() != null
-        val editText = android.widget.EditText(activity).apply {
-            setHorizontallyScrolling(false)
-            minLines = 6
-            gravity = android.view.Gravity.TOP
-            setTextColor(activity.getColor(android.R.color.black))
-            // 不回显完整私钥，只提示已配置状态
-            hint = if (hasExistingKey) "粘贴新密钥将覆盖现有配置…" else "把 Termux 端 ~/.ssh/id_ed25519 的内容粘贴到这里…"
-        }
-        val summaryText = if (hasExistingKey) {
-            // 只显示指纹摘要，不泄露完整内容
+
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(
+            activity, R.style.ThemeOverlay_Chat_BottomSheet
+        )
+        val view = activity.layoutInflater.inflate(R.layout.dialog_modern_ssh_key, null)
+        dialog.setContentView(view)
+
+        // 标题
+        view.findViewById<android.widget.TextView>(R.id.textTitle).text = "导入 SSH 密钥"
+
+        // 提示信息
+        val textHint = view.findViewById<android.widget.TextView>(R.id.textHint)
+        if (hasExistingKey) {
             val key = secureStorage.getSshPrivateKey()!!
             val keyType = when {
                 key.contains("OPENSSH PRIVATE KEY") && key.contains("ed25519") -> "ed25519"
@@ -288,51 +291,70 @@ class SettingsHelper(
                 key.contains("OPENSSH PRIVATE KEY") -> "openssh"
                 else -> "unknown"
             }
-            "已配置密钥类型: $keyType (${key.length}B)\n\n如需更换，粘贴新密钥后点保存"
+            textHint.text = "已配置密钥类型: $keyType (${key.length}B)\n如需更换，粘贴新密钥后点保存"
         } else {
-            "Termux 端执行 cat ~/.ssh/id_ed25519 然后复制输出，粘贴到下方"
+            textHint.text = "Termux 端执行 cat ~/.ssh/id_ed25519 然后复制输出，粘贴到下方"
         }
-        val scroll = android.widget.ScrollView(activity).apply {
-            addView(editText)
-            setPadding(48, 16, 48, 0)
-        }
-        android.app.AlertDialog.Builder(activity)
-            .setTitle("导入 SSH 密钥")
-            .setMessage(summaryText)
-            .setView(scroll)
-            .setPositiveButton("保存") { _, _ ->
-                try {
-                    val raw = editText.text.toString()
-                    if (raw.isBlank()) {
-                        showToast("未输入内容，密钥未更改")
-                        return@setPositiveButton
-                    }
-                    // 规范化:去掉行尾空白,\r\n→\n,去掉首尾空行,确保末尾换行
-                    val content = raw
-                        .replace("\r\n", "\n")
-                        .replace("\r", "\n")
-                        .lineSequence()
-                        .joinToString("\n") { it.trimEnd() }
-                        .trimEnd()
-                        .plus("\n")
-                    if (content.isBlank() || !content.contains("OPENSSH PRIVATE KEY")) {
-                        showToast("密钥格式不正确(需为 ed25519 OPENSSH 私钥)")
-                        return@setPositiveButton
-                    }
-                    secureStorage.storeSshPrivateKey(content)
-                    updateSshKeyDisplay()
-                    showToast("密钥已加密保存 (${content.length}B)")
-                } catch (e: Exception) {
-                    showToast("保存失败:${e.message}")
-                }
-            }
-            .setNegativeButton("取消", null)
-            .setNeutralButton("删除", if (hasExistingKey) { _, _ ->
+        textHint.visibility = android.view.View.VISIBLE
+
+        // 输入框
+        val editInput = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editInput)
+        editInput.hint = if (hasExistingKey) "粘贴新密钥将覆盖现有配置…" else "粘贴 SSH 私钥内容…"
+
+        // 删除按钮（仅已配置时显示）
+        val btnDelete = view.findViewById<android.widget.TextView>(R.id.btnDelete)
+        if (hasExistingKey) {
+            btnDelete.visibility = android.view.View.VISIBLE
+            btnDelete.setOnClickListener {
                 secureStorage.removeSshPrivateKey()
                 updateSshKeyDisplay()
                 showToast("密钥已删除")
-            } else null)
-            .show()
+                dialog.dismiss()
+            }
+        }
+
+        // 关闭 / 取消
+        view.findViewById<android.widget.ImageView>(R.id.btnClose).setOnClickListener { dialog.dismiss() }
+        view.findViewById<android.widget.TextView>(R.id.btnCancel).setOnClickListener { dialog.dismiss() }
+
+        // 保存
+        view.findViewById<android.widget.TextView>(R.id.btnSave).setOnClickListener {
+            try {
+                val raw = editInput.text.toString()
+                if (raw.isBlank()) {
+                    showToast("未输入内容，密钥未更改")
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                // 规范化:去掉行尾空白,\r\n→\n,去掉首尾空行,确保末尾换行
+                val content = raw
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                    .lineSequence()
+                    .joinToString("\n") { it.trimEnd() }
+                    .trimEnd()
+                    .plus("\n")
+                if (content.isBlank() || !content.contains("OPENSSH PRIVATE KEY")) {
+                    showToast("密钥格式不正确(需为 ed25519 OPENSSH 私钥)")
+                    return@setOnClickListener
+                }
+                secureStorage.storeSshPrivateKey(content)
+                updateSshKeyDisplay()
+                showToast("密钥已加密保存 (${content.length}B)")
+                dialog.dismiss()
+            } catch (e: Exception) {
+                showToast("保存失败:${e.message}")
+            }
+        }
+
+        dialog.behavior.apply {
+            isFitToContents = true
+            skipCollapsed = false
+            isHideable = true
+            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        }
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+        dialog.show()
     }
 
     private fun loadMemoryApiUrlSettings() {
