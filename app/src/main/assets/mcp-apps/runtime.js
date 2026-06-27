@@ -54,10 +54,11 @@
         _requestId: 0,
 
         // 调用 MCP 工具
+        // 修复：解构后调用时 `this` 不指向 window.MCPApps，改为通过 window.MCPApps 引用自增计数
         callTool: function(toolName, args) {
-            var self = this;
             return new Promise(function(resolve, reject) {
-                var id = 'req-' + Date.now() + '-' + (++self._requestId);
+                // 直接通过 window.MCPApps 引用，避免 `this` 丢失问题
+                var id = 'req-' + Date.now() + '-' + (++window.MCPApps._requestId);
 
                 // 注册回调
                 window.__mcpCallbacks = window.__mcpCallbacks || {};
