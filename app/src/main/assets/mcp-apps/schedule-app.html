@@ -214,57 +214,60 @@
         var cachedReminders = [];
 
         // ─── 渲染列表 ───
+        function renderList() {
+            countBadge.textContent = String(cachedReminders.length);
+            clearStatus();
+
+            if (cachedReminders.length === 0) {
+                listEl.innerHTML =
+                    '<div class="mp-empty">' +
+                        '<div class="mp-empty-icon">⏰</div>' +
+                        '<div class="mp-empty-title">暂无提醒</div>' +
+                        '<div class="mp-empty-sub">点击右下角 + 创建</div>' +
+                    '</div>';
+                return;
+            }
+
+            listEl.innerHTML = cachedReminders.map(r => {
+                return (
+                    '<div class="mp-card" data-rid="' + escapeHtml(r.ruleId) + '" style="cursor:pointer">' +
+                        '<div class="mp-card-actions">' +
+                            '<button class="mp-btn-icon" data-rm="' + escapeHtml(r.ruleId) + '" aria-label="删除">✕</button>' +
+                        '</div>' +
+                        '<div class="mp-card-title">' + escapeHtml(r.title) + '</div>' +
+                        '<div class="mp-card-meta">' + badgeForReminder(r) + escapeHtml(r.triggerInfo || '') + '</div>' +
+                        (r.description ? '<div class="mp-card-desc">' + escapeHtml(r.description) + '</div>' : '') +
+                    '</div>'
+                );
+            }).join('');
+
+            // 绑定卡片点击事件（查看详情）
+            listEl.querySelectorAll('.mp-card[data-rid]').forEach(function(card) {
+                card.addEventListener('click', function(e) {
+                    // 排除删除按钮的点击
+                    if (e.target.closest('.mp-btn-icon')) return;
+                    showDetail(card.getAttribute('data-rid'));
+                });
+            });
+
+            // 绑定删除按钮
+            listEl.querySelectorAll('.mp-btn-icon[data-rm]').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    deleteReminder(btn.getAttribute('data-rm'));
+                });
+            });
+        }
+
         async function refresh() {
             clearStatus();
             statusEl.textContent = '加载中…';
-            listEl.innerHTML = '';
 
             try {
                 const result = await callTool('getAllReminders', {});
                 const reminders = (result && result.structuredContent && result.structuredContent.reminders) || [];
                 cachedReminders = reminders;
-                statusEl.textContent = '';
-                countBadge.textContent = String(reminders.length);
-
-                if (reminders.length === 0) {
-                    listEl.innerHTML =
-                        '<div class="mp-empty">' +
-                            '<div class="mp-empty-icon">⏰</div>' +
-                            '<div class="mp-empty-title">暂无提醒</div>' +
-                            '<div class="mp-empty-sub">点击右下角 + 创建</div>' +
-                        '</div>';
-                    return;
-                }
-
-                listEl.innerHTML = reminders.map(r => {
-                    return (
-                        '<div class="mp-card" data-rid="' + escapeHtml(r.ruleId) + '" style="cursor:pointer">' +
-                            '<div class="mp-card-actions">' +
-                                '<button class="mp-btn-icon" data-rm="' + escapeHtml(r.ruleId) + '" aria-label="删除">✕</button>' +
-                            '</div>' +
-                            '<div class="mp-card-title">' + escapeHtml(r.title) + '</div>' +
-                            '<div class="mp-card-meta">' + badgeForReminder(r) + escapeHtml(r.triggerInfo || '') + '</div>' +
-                            (r.description ? '<div class="mp-card-desc">' + escapeHtml(r.description) + '</div>' : '') +
-                        '</div>'
-                    );
-                }).join('');
-
-                // 绑定卡片点击事件（查看详情）
-                listEl.querySelectorAll('.mp-card[data-rid]').forEach(function(card) {
-                    card.addEventListener('click', function(e) {
-                        // 排除删除按钮的点击
-                        if (e.target.closest('.mp-btn-icon')) return;
-                        showDetail(card.getAttribute('data-rid'));
-                    });
-                });
-
-                // 绑定删除按钮
-                listEl.querySelectorAll('.mp-btn-icon[data-rm]').forEach(function(btn) {
-                    btn.addEventListener('click', function(e) {
-                        e.stopPropagation();
-                        deleteReminder(btn.getAttribute('data-rm'));
-                    });
-                });
+                renderList();
             } catch (e) {
                 showError('加载失败：' + (e && e.message ? e.message : e));
             }
@@ -337,6 +340,10 @@
             if (!ok) return;
             try {
                 await callTool('cancelReminder', { ruleId: ruleId });
+                // 乐观更新：本地移除，避免依赖 refresh
+                cachedReminders = cachedReminders.filter(function(r) { return r.ruleId !== ruleId; });
+                renderList();
+                // 后台 refresh 兜底同步
                 refresh();
             } catch (e) {
                 MP.dialog({ title: '删除失败', message: '删除失败：' + (e && e.message ? e.message : e) });
@@ -472,11 +479,29 @@
             submitBtn.disabled = true;
             submitBtn.textContent = '创建中…';
             try {
-                await callTool(method, args);
+                const result = await callTool(method, args);
+                // 乐观更新：用返回数据构造 reminder，本地 append，避免依赖 refresh
+                const sc = result && result.structuredContent;
+                if (sc && sc.ruleId) {
+                    const reminder = {
+                        ruleId: sc.ruleId,
+                        title: sc.title || title,
+                        description: sc.description || '',
+                        triggerType: sc.triggerType || '',
+                        triggerInfo: sc.triggerInfo || '',
+                        isRecurring: sc.isRecurring !== undefined ? sc.isRecurring : true,
+                        isEnabled: true,
+                        createdAt: sc.createdAt || Date.now(),
+                        nextTriggerTime: sc.nextTriggerTime || ''
+                    };
+                    cachedReminders.push(reminder);
+                    renderList();
+                }
                 // 重置表单
                 titleInput.value = '';
                 promptInput.value = '';
                 closeCreateModal();
+                // 后台 refresh 兜底同步
                 refresh();
             } catch (e) {
                 await MP.dialog({ title: '创建失败', message: '创建失败：' + (e && e.message ? e.message : e) });

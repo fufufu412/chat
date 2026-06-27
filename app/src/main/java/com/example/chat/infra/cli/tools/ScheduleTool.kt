@@ -154,7 +154,13 @@ class ScheduleTool(private val context: Context) {
                     "success" to true,
                     "ruleId" to rule.id,
                     "title" to title,
-                    "triggerTime" to triggerTimestamp
+                    "description" to (description ?: title),
+                    "triggerType" to TriggerType.CRON.name,
+                    "triggerInfo" to parseTriggerInfo(TriggerType.CRON.name, triggerConfig),
+                    "isRecurring" to isRecurring,
+                    "isEnabled" to true,
+                    "createdAt" to rule.createdAt,
+                    "nextTriggerTime" to formatTime(triggerTimestamp)
                 )
             )
         } catch (e: Exception) {
@@ -235,7 +241,13 @@ class ScheduleTool(private val context: Context) {
                     "success" to true,
                     "ruleId" to rule.id,
                     "title" to title,
-                    "times" to validTimes
+                    "description" to (description ?: title),
+                    "triggerType" to TriggerType.SPECIFIC_TIME.name,
+                    "triggerInfo" to parseTriggerInfo(TriggerType.SPECIFIC_TIME.name, triggerConfig),
+                    "isRecurring" to isRecurring,
+                    "isEnabled" to true,
+                    "createdAt" to rule.createdAt,
+                    "nextTriggerTime" to (nextTrigger?.let { formatTime(it) } ?: "")
                 )
             )
         } catch (e: Exception) {
@@ -310,7 +322,13 @@ class ScheduleTool(private val context: Context) {
                     "success" to true,
                     "ruleId" to rule.id,
                     "title" to title,
-                    "intervalMinutes" to intervalMinutes
+                    "description" to (description ?: title),
+                    "triggerType" to TriggerType.INTERVAL.name,
+                    "triggerInfo" to parseTriggerInfo(TriggerType.INTERVAL.name, triggerConfig),
+                    "isRecurring" to isRecurring,
+                    "isEnabled" to true,
+                    "createdAt" to rule.createdAt,
+                    "nextTriggerTime" to formatTime(triggerTime)
                 )
             )
         } catch (e: Exception) {
