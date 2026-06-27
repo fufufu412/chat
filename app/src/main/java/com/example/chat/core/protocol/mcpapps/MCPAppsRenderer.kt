@@ -689,7 +689,7 @@ class MCPAppsRenderer(
         // 包装 HTML 内容（注入 runtime 脚本，使用唯一 origin 隔离 localStorage）
         // CPU 密集型操作（Jsoup.parse + outerHtml 序列化），移到 Default 线程避免阻塞主线程
         // P0 优化：传入 cacheKey 启用包装后 HTML 缓存，避免重复 Jsoup 解析
-        val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}:v4" else null
+        val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}:v6" else null
         val wrappedHtml = withContext(Dispatchers.Default) {
             MCPAppsConfig.wrapHTMLContent(htmlContent, context, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
         }
