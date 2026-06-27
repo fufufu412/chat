@@ -198,7 +198,12 @@
       "Bash(./gradlew :app:compileDebugKotlin --no-daemon -q)",
       "Bash(./gradlew :app:mergeDebugAssets --rerun-tasks --no-daemon)",
       "Bash(./gradlew :app:packageDebug --no-daemon)",
-      "Bash(unzip -l app/build/outputs/apk/debug/app-debug.apk)"
+      "Bash(unzip -l app/build/outputs/apk/debug/app-debug.apk)",
+      "Bash(git revert *)",
+      "Bash(./gradlew :app:compileDebugKotlin --rerun-tasks)",
+      "Bash(unzip -p app/build/outputs/apk/debug/app-debug.apk assets/mcp-apps/runtime.js)",
+      "Bash(unzip -p app/build/outputs/apk/debug/app-debug.apk assets/mcp-apps/schedule-app.html)",
+      "Bash(timeout 240 ./gradlew :app:assembleDebug --offline)"
     ]
   },
   "enabledMcpjsonServers": [
