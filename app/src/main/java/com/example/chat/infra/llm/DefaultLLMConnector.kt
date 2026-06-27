@@ -68,6 +68,7 @@ class DefaultLLMConnector @Inject constructor(
     }
 
     private suspend fun doComplete(request: ChatCompletionRequest): Result<ChatCompletionResponse> {
+        val provider = request.model.split("/").firstOrNull() ?: "unknown"
         return withContext(Dispatchers.IO) {
             try {
                 android.util.Log.d(TAG, "========== complete START ==========")
@@ -117,14 +118,20 @@ class DefaultLLMConnector @Inject constructor(
                     if (!resp.isSuccessful) {
                         val errorBody = resp.body?.string() ?: "Empty error body"
                         android.util.Log.e(TAG, "HTTP ${resp.code} (${elapsed}ms): $errorBody")
-                        // 检测上下文长度超限错误
+                        // 上下文超限需要走特殊裁剪重试路径，保留 ContextLengthExceededException
                         if (isContextLengthExceeded(resp.code, errorBody)) {
                             return@withContext Result.failure(
                                 ContextLengthExceededException(request.model, errorBody)
                             )
                         }
+                        // 其它 HTTP 失败抛 LLMHttpException，由 ErrorClassifier 解析 provider 错误码
+                        // 后转换为 AgentError，ErrorPresenter 再生成可爱风提示
                         return@withContext Result.failure(
-                            Exception("HTTP ${resp.code}: $errorBody")
+                            LLMHttpException(
+                                provider = provider,
+                                httpCode = resp.code,
+                                errorBody = errorBody
+                            )
                         )
                     }
 
@@ -153,6 +160,7 @@ class DefaultLLMConnector @Inject constructor(
         request: ChatCompletionRequest,
         callback: StreamCallback
     ): Result<ChatCompletionResponse> {
+        val provider = request.model.split("/").firstOrNull() ?: "unknown"
         return withContext(Dispatchers.IO) {
             try {
                 android.util.Log.d(TAG, "========== streamComplete START ==========")
@@ -202,7 +210,11 @@ class DefaultLLMConnector @Inject constructor(
                             )
                         }
                         return@withContext Result.failure(
-                            Exception("HTTP ${resp.code}: $errorBody")
+                            LLMHttpException(
+                                provider = provider,
+                                httpCode = resp.code,
+                                errorBody = errorBody
+                            )
                         )
                     }
 

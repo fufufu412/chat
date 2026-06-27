@@ -355,6 +355,10 @@ class LLMCaller @Inject constructor(
                 } else {
                     connector.complete(httpRequest)
                 }
+                // 关键：失败时 result.getOrNull() 静默返回 null，会让 LLMError 永远到不了 UI。
+                // 这里主动抛 cause，让下方 catch 走 ErrorClassifier → AgentError 链路，
+                // 最终由 ErrorPresenter 渲染成可爱风提示。
+                result.exceptionOrNull()?.let { throw it }
                 return result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""
@@ -620,6 +624,7 @@ class LLMCaller @Inject constructor(
                     ?: effectiveRequest
 
                 val result = connector.complete(markedRequest)
+                result.exceptionOrNull()?.let { throw it }
                 result.getOrNull()?.let { response ->
                     val choice = response.choices.firstOrNull()
                     val rawContent = choice?.message?.content ?: ""

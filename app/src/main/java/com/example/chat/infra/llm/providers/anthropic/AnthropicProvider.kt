@@ -98,8 +98,15 @@ class AnthropicProvider(private val config: ModelConfig) : LLMConnector {
                             return@withContext Result.failure(
                                 ContextLengthExceededException(request.model, errorBody))
                         }
+                        // 抛 LLMHttpException（携带 provider=anthropic + httpCode + errorBody），
+                        // ErrorClassifier 会按 HTTP 状态码和 provider error 字段分类为 AgentError，
+                        // 交由 ErrorPresenter 渲染成可爱风提示
                         return@withContext Result.failure(
-                            Exception("Anthropic HTTP ${resp.code}: $errorBody"))
+                            com.example.chat.infra.llm.LLMHttpException(
+                                provider = "anthropic",
+                                httpCode = resp.code,
+                                errorBody = errorBody
+                            ))
                     }
 
                     val respBody = resp.body?.string()

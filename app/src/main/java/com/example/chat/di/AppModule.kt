@@ -50,6 +50,7 @@ import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
 import com.example.chat.core.llm.interceptor.impl.AgentTraceInterceptor
 import com.example.chat.core.llm.interceptor.impl.ContextUsageInterceptor
 import com.example.chat.core.llm.interceptor.impl.ErrorCapturingInterceptor
+import com.example.chat.core.llm.interceptor.impl.LLMErrorCodeInterceptor
 import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
 import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
 import com.example.chat.core.agent.infra.trace.AgentTracer
@@ -255,11 +256,17 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideLLMErrorCodeInterceptor(classifier: ErrorClassifier): LLMErrorCodeInterceptor =
+        LLMErrorCodeInterceptor(classifier)
+
+    @Provides
+    @Singleton
     fun provideLLMCallInterceptorChain(
         traceInterceptor: AgentTraceInterceptor,
         contextUsageInterceptor: ContextUsageInterceptor,
         tokenTrackingInterceptor: TokenTrackingInterceptor,
         loggingInterceptor: LLMCallLoggingInterceptor,
+        llmErrorCodeInterceptor: LLMErrorCodeInterceptor,
         errorCapturingInterceptor: ErrorCapturingInterceptor,
         traceLogConsumer: TraceLogConsumer  // eager 初始化：确保 TraceLogConsumer 在应用启动时开始监听 TraceEventBus
     ): LLMCallInterceptorChain {
@@ -268,6 +275,7 @@ object AppModule {
         chain.addInterceptor(loggingInterceptor)                  // order=50
         chain.addInterceptor(contextUsageInterceptor)             // order=90
         chain.addInterceptor(tokenTrackingInterceptor)            // order=100
+        chain.addInterceptor(llmErrorCodeInterceptor)             // order=190  解析 LLMHttpException → AgentError
         chain.addInterceptor(errorCapturingInterceptor)           // order=200
         return chain
     }
