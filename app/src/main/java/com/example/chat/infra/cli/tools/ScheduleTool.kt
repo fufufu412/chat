@@ -483,7 +483,7 @@ class ScheduleTool(private val context: Context) {
 
     /**
      * 解析触发时间
-     * 支持：ISO8601格式 或 时间戳毫秒
+     * 支持：ISO8601格式（含带毫秒/Z后缀的完整格式）或 时间戳毫秒
      */
     private fun parseTriggerTime(timeStr: String): Long? {
         return try {
@@ -491,14 +491,21 @@ class ScheduleTool(private val context: Context) {
             timeStr.toLongOrNull()?.let { return it }
 
             // 尝试解析 ISO8601 格式
-            // 支持格式：yyyy-MM-ddTHH:mm:ss
-            val formats = listOf(
+            // 优先尝试 Instant.parse（支持带 Z 和毫秒的完整 ISO8601，如 2026-06-27T14:25:00.000Z）
+            try {
+                return java.time.Instant.parse(timeStr).toEpochMilli()
+            } catch (e: Exception) {
+                // 不是 Instant 格式，继续尝试本地时间格式
+            }
+
+            // 本地时间格式（不带时区信息）
+            val localFormats = listOf(
                 java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME,
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
                 java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
             )
 
-            for (format in formats) {
+            for (format in localFormats) {
                 try {
                     val localDateTime = java.time.LocalDateTime.parse(timeStr, format)
                     return localDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
