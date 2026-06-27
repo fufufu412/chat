@@ -478,6 +478,7 @@ UI 声明唯一的来源是 `@ToolMethod(mcpAppUri=...)` 注解，经过以下�
 
 | 路径 | 职责 |
 | --- | --- |
+| `core/protocol/local/LocalUIResources.kt` | 本地 MCP App URI 常量集中管理（`const val`，注解可引用） |
 | `core/protocol/local/LocalMCPServer.kt` | 进程内 MCP Server：工具元数据注册（UI 声明从 GeneratedToolRegistryBridge 读取）、invokeTool 转发、readResource 加载 assets HTML |
 | `core/protocol/MCPManager.kt` | `registerLocalMCPServer` / `fetchUIResource` 本地分支 / `invokeTool` 本地路由 |
 | `core/agent/tool/ToolExecutor.kt` | `executeLocal` 中从 `GeneratedToolRegistryBridge.mcpAppUri` 查询并设置 `serverId` |
