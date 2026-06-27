@@ -1,156 +1,260 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/miku_bg"
-    android:orientation="vertical">
+    android:background="@color/miku_bg">
 
-    <!-- Toolbar -->
-    <androidx.appcompat.widget.Toolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="24dp"
-        android:background="@color/miku_bg"
-        android:elevation="0dp"
-        app:titleTextColor="@color/text_primary" />
-
-    <!-- 信息卡片：版本号、段落数、最后更新时间 -->
     <LinearLayout
-        android:id="@+id/infoBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/settings_card_bg"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
+        <!-- Toolbar -->
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="24dp"
+            android:background="@color/miku_bg"
+            android:elevation="0dp"
+            app:titleTextColor="@color/text_primary" />
+
+        <!-- 信息卡片：版本号、段落数、最后更新时间 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/infoBar"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/settings_card_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/textInfoLine1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="版本 0 · 0 个段落"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textInfoLine2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="尚未生成"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/textInfoLine1"
+                android:id="@+id/btnClearAll"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="版本 0 · 0 个段落"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/textInfoLine2"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="尚未生成"
-                android:textColor="@color/text_secondary"
+                android:background="@drawable/miku_button_primary"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="5dp"
+                android:text="清空记忆"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/btnClearAll"
-            android:layout_width="wrap_content"
+        <!-- Tab 切换：预览 / 编辑 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/miku_button_primary"
-            android:gravity="center"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="5dp"
-            android:text="清空记忆"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-    </LinearLayout>
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
 
-    <!-- Tab 切换：预览 / 编辑 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+            <TextView
+                android:id="@+id/tabPreview"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/settings_card_bg"
+                android:gravity="center"
+                android:paddingVertical="8dp"
+                android:text="预览"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/tabEdit"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/settings_card_bg"
+                android:gravity="center"
+                android:paddingVertical="8dp"
+                android:text="编辑"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- 内容容器：预览（WebView）/ 编辑（RecyclerView）切换显示 -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1">
+
+            <!-- 预览：WebView -->
+            <android.webkit.WebView
+                android:id="@+id/webViewPreview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="visible" />
+
+            <!-- 编辑：RecyclerView -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerSections"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:overScrollMode="never"
+                android:paddingBottom="24dp"
+                android:visibility="gone" />
+
+            <!-- 空状态 -->
+            <TextView
+                android:id="@+id/textEmptyState"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="暂无记忆\n开始对话或手动添加段落"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- 编辑模式底部：添加段落 -->
         <TextView
-            android:id="@+id/tabPreview"
-            android:layout_width="0dp"
+            android:id="@+id/btnAddSection"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="12dp"
             android:background="@drawable/settings_card_bg"
             android:gravity="center"
-            android:paddingVertical="8dp"
-            android:text="预览"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tabEdit"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/settings_card_bg"
-            android:gravity="center"
-            android:paddingVertical="8dp"
-            android:text="编辑"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <!-- 内容容器：预览（WebView）/ 编辑（RecyclerView）切换显示 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1">
-
-        <!-- 预览：WebView -->
-        <android.webkit.WebView
-            android:id="@+id/webViewPreview"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="visible" />
-
-        <!-- 编辑：RecyclerView -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerSections"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:overScrollMode="never"
-            android:paddingBottom="24dp"
-            android:visibility="gone" />
-
-        <!-- 空状态 -->
-        <TextView
-            android:id="@+id/textEmptyState"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="暂无记忆\n开始对话或手动添加段落"
-            android:textColor="@color/text_secondary"
+            android:paddingVertical="12dp"
+            android:text="+ 添加段落"
+            android:textColor="@color/miku_primary"
             android:textSize="14sp"
             android:visibility="gone" />
-    </FrameLayout>
 
-    <!-- 编辑模式底部：添加段落 -->
-    <TextView
-        android:id="@+id/btnAddSection"
+    </LinearLayout>
+
+    <!--
+      全屏骨架加载层（与 ChatActivity.loadingOverlay 模式一致）：
+      - 覆盖整个 rootContainer，含 Toolbar/infoBar/Tabs
+      - 内容数据 + WebView 渲染完成后原地 alpha fade out 后隐藏
+      - 顶部/底部 Space weight=1 把骨架内容垂直推到屏幕中央
+    -->
+    <LinearLayout
+        android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="12dp"
-        android:background="@drawable/settings_card_bg"
-        android:gravity="center"
-        android:paddingVertical="12dp"
-        android:text="+ 添加段落"
-        android:textColor="@color/miku_primary"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        android:layout_height="match_parent"
+        android:background="@color/miku_bg"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:visibility="visible">
 
-</LinearLayout>
+        <!-- 顶部占位：与底部 Space 等权，将骨架整体推到屏幕中央 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- 模拟信息卡片 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/skeleton_rounded_rect" />
+
+        <!-- 模拟 Tabs -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/skeleton_rounded_rect" />
+
+        <!-- 模拟段落卡片 1（标题 + 3 行 bullet） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/settings_card_bg"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <View
+                android:layout_width="120dp"
+                android:layout_height="18dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="12dp"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="12dp"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <View
+                android:layout_width="220dp"
+                android:layout_height="12dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+        </LinearLayout>
+
+        <!-- 模拟段落卡片 2（标题 + 2 行 bullet） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/settings_card_bg"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <View
+                android:layout_width="100dp"
+                android:layout_height="18dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="12dp"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <View
+                android:layout_width="180dp"
+                android:layout_height="12dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+        </LinearLayout>
+
+        <!-- 底部占位：与顶部 Space 等权 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+</FrameLayout>

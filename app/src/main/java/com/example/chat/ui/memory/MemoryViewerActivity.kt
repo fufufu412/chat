@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
+import android.view.animation.AnimationUtils
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -51,6 +52,10 @@ class MemoryViewerActivity : AppCompatActivity() {
         const val EXTRA_ROLE_NAME = "role_name"
 
         private val DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+
+        // 骨架淡出动画时长 / 兜底强制隐藏时长
+        private const val SKELETON_FADE_MS = 220L
+        private const val SKELETON_FALLBACK_MS = 2000L
     }
 
     @Inject lateinit var repository: AgentMemoryRepository
@@ -65,6 +70,7 @@ class MemoryViewerActivity : AppCompatActivity() {
     private var isPreviewTab: Boolean = true
     private var webViewReady: Boolean = false
     private var pendingMarkdown: String? = null
+    private var loadingOverlayHidden: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +85,10 @@ class MemoryViewerActivity : AppCompatActivity() {
         setupRecycler()
         setupTabs()
         setupListeners()
+        // 与 ChatActivity 进入聊天界面逻辑一致：全屏骨架加载占位
+        startSkeletonAnimation()
+        // 兜底：异常路径下也强制隐藏骨架，避免永久显示
+        binding.root.postDelayed({ tryHideLoadingOverlay() }, SKELETON_FALLBACK_MS)
     }
 
     override fun onResume() {
@@ -109,6 +119,8 @@ class MemoryViewerActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 webViewReady = true
                 injectMarkdownIfReady()
+                // WebView preview.html 已就绪，若 markdown 也已准备好则可隐藏骨架
+                tryHideLoadingOverlay()
             }
         }
         webView.loadUrl("file:///android_asset/file_preview/preview.html")
@@ -207,6 +219,8 @@ class MemoryViewerActivity : AppCompatActivity() {
         }
         pendingMarkdown = markdown
         injectMarkdownIfReady()
+        // markdown 已准备好，若 WebView 也已就绪则隐藏骨架
+        tryHideLoadingOverlay()
     }
 
     private fun injectMarkdownIfReady() {
@@ -229,6 +243,87 @@ class MemoryViewerActivity : AppCompatActivity() {
         } else {
             binding.textEmptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
         }
+    }
+
+    // ============ 骨架加载过渡（与 ChatActivity.loadingOverlay 逻辑一致） ============
+
+    /**
+     * 启动骨架框加载动画。
+     *
+     * 与 ChatActivity.startSkeletonAnimation() 保持一致：递归遍历 loadingOverlay 的子 View，
+     * 对所有叶子节点（嵌套 LinearLayout 中的子 View）启动 R.anim.skeleton_shimmer 循环动画。
+     */
+    private fun startSkeletonAnimation() {
+        val shimmerAnim = AnimationUtils.loadAnimation(this, R.anim.skeleton_shimmer)
+        // 为骨架框中的每个子 View 启动动画
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            // 遍历子 View 的所有子元素（嵌套 LinearLayout）
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    subChild?.startAnimation(shimmerAnim)
+                    // 如果还有嵌套（段落卡片的内部 LinearLayout）
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                            subChild.getChildAt(k)?.startAnimation(shimmerAnim)
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+                child?.startAnimation(shimmerAnim)
+            }
+        }
+    }
+
+    /**
+     * 停止骨架框加载动画。
+     */
+    private fun stopSkeletonAnimation() {
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+            }
+        }
+    }
+
+    /**
+     * 尝试隐藏骨架加载层。
+     *
+     * 隐藏条件（两个异步事件均完成才隐藏，避免骨架消失后内容仍空白）：
+     * - markdown 已准备好（pendingMarkdown != null，renderPreview 已执行）
+     * - WebView preview.html 已加载完成（webViewReady == true）
+     *
+     * 兜底：onCreate 中延迟 SKELETON_FALLBACK_MS 也会调用本方法，避免异常路径下骨架永久显示。
+     */
+    private fun tryHideLoadingOverlay() {
+        if (loadingOverlayHidden) return
+        if (binding.loadingOverlay.visibility != View.VISIBLE) return
+        if (pendingMarkdown == null || !webViewReady) return
+        loadingOverlayHidden = true
+        stopSkeletonAnimation()
+        binding.loadingOverlay.animate()
+            .alpha(0f)
+            .setDuration(SKELETON_FADE_MS)
+            .withEndAction {
+                binding.loadingOverlay.visibility = View.GONE
+                binding.loadingOverlay.alpha = 1f
+            }
+            .start()
     }
 
     // ============ 编辑操作 ============
