@@ -17,7 +17,11 @@ import com.example.chat.ui.chat.VoiceCallCaller
 import com.example.chat.ui.chat.VoiceCallMetadata
 import com.example.chat.ui.chat.VoiceCallStatus
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +46,9 @@ class DefaultSessionManager @Inject constructor(
     companion object {
         private const val TAG = "SessionManager"
     }
+
+    /** 用于异步清理过期 MCP_APP 消息的协程作用域 */
+    private val cleanupScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private val _currentSessionId = MutableStateFlow("")
     override val currentSessionId: StateFlow<String> = _currentSessionId.asStateFlow()
@@ -131,8 +138,18 @@ class DefaultSessionManager @Inject constructor(
 
     override fun observeMessages(sessionId: String): Flow<List<ChatUiMessage>> {
         return messageDao.getMessagesBySession(sessionId).map { entities ->
-            entities.map { entity ->
+            val now = System.currentTimeMillis()
+            val expiredIds = mutableListOf<String>()
+            val messages = entities.mapNotNull { entity ->
                 val metadata = extractMetadataFromJson(entity.metadataJson)
+                // MCP App TTL 过期检测：过期的 MCP_APP 消息不加载到 UI，并收集 ID 用于异步删除
+                if (entity.type == "MCP_APP") {
+                    val ttlExpiresAt = metadata["mcpAppTtlExpiresAt"]?.toLongOrNull() ?: 0L
+                    if (ttlExpiresAt > 0 && now > ttlExpiresAt) {
+                        expiredIds.add(entity.id)
+                        return@mapNotNull null
+                    }
+                }
                 val quotedMessage = extractQuotedMessage(metadata)
                 val voiceCallMetadata = extractVoiceCallMetadata(entity.type, metadata)
                 val audioFilePath = metadata["audioFilePath"]
@@ -186,6 +203,14 @@ class DefaultSessionManager @Inject constructor(
                     isRevoked = isRevoked  // 读取撤回状态
                 )
             }
+            // 异步删除过期的 MCP_APP 消息，避免残留累积
+            if (expiredIds.isNotEmpty()) {
+                cleanupScope.launch(Dispatchers.IO) {
+                    expiredIds.forEach { id -> messageDao.deleteMessageById(id) }
+                    Log.d(TAG, "Cleaned up ${expiredIds.size} expired MCP_APP messages")
+                }
+            }
+            messages
         }
     }
 
