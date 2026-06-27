@@ -67,6 +67,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var agentBehaviorHelper: com.example.chat.ui.settings.helpers.AgentBehaviorHelper
     private lateinit var agentArtifactHelper: com.example.chat.ui.settings.helpers.AgentArtifactHelper
     private lateinit var sshStatusHelper: com.example.chat.ui.settings.helpers.SshStatusHelper
+    private lateinit var shizukuStatusHelper: com.example.chat.ui.settings.helpers.ShizukuStatusHelper
     private lateinit var settingsHelper: SettingsHelper
 
     /** 上下文使用率订阅任务（onStart 启动，onStop 取消） */
@@ -123,6 +124,11 @@ class SettingsActivity : AppCompatActivity() {
             agentConfigLoader = agentConfigLoader,
             sshdManager = sshdManager,
         )
+        // Shizuku 状态 helper(展示 Binder 连接 + 权限状态 + 引导)
+        shizukuStatusHelper = com.example.chat.ui.settings.helpers.ShizukuStatusHelper(
+            activity = this,
+            binding = com.example.chat.databinding.SectionShizukuStatusBinding.bind(binding.sectionShizukuStatusInclude.root),
+        )
     }
 
     private fun setupToolbar() {
@@ -142,6 +148,7 @@ class SettingsActivity : AppCompatActivity() {
         agentBehaviorHelper.loadSettings()
         agentArtifactHelper.loadSettings()
         sshStatusHelper.loadSettings()
+        shizukuStatusHelper.loadSettings()
 
         // Load switch states and update status text
         binding.apply {
@@ -165,6 +172,8 @@ class SettingsActivity : AppCompatActivity() {
         agentArtifactHelper.setupListeners()
         sshStatusHelper.setupToggles()
         sshStatusHelper.setupListeners()
+        shizukuStatusHelper.setupToggles()
+        shizukuStatusHelper.setupListeners()
         binding.apply {
             // ==================== 可折叠区域 ====================
             btnModelMemoryToggle.setOnClickListener { toggleSection(!modelMemoryExpanded, layoutModelMemory, textModelMemoryArrow).also { modelMemoryExpanded = !modelMemoryExpanded } }
@@ -375,6 +384,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
         // 返回设置页时刷新 SSH 实时运行状态
         sshStatusHelper.loadSettings()
+        // 返回设置页时刷新 Shizuku 状态（可能刚授权回来）
+        shizukuStatusHelper.loadSettings()
     }
 
     override fun onStart() {

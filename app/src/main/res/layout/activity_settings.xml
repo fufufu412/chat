@@ -105,6 +105,11 @@
                 android:id="@+id/sectionSshStatusInclude"
                 layout="@layout/section_ssh_status" />
 
+            <!-- ==================== Shizuku 状态（默认折叠，ADB 权限诊断） ==================== -->
+            <include
+                android:id="@+id/sectionShizukuStatusInclude"
+                layout="@layout/section_shizuku_status" />
+
             <!-- ==================== 🧠 模型与记忆（可折叠） ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
