@@ -20,7 +20,8 @@ object BuiltinToolDefinitions {
 
     val finish: ToolDefinition = ToolSchema.tool(
         name = BuiltinToolNames.FINISH,
-        description = "任务完成，输出最终回复给用户。这是循环的唯一终止方式。"
+        description = "当你想回复用户时调用此工具。无论是完成了任务、给出了建议、还是只想跟用户聊天——只要你想说话，就用 finish。" +
+            "这是 ReAct 循环的唯一终止方式，所有不需要工具操作的回复都必须通过 finish 输出。"
     ) {
         string(
             name = "answer",
@@ -31,11 +32,13 @@ object BuiltinToolDefinitions {
 
     val askUser: ToolDefinition = ToolSchema.tool(
         name = BuiltinToolNames.ASK_USER,
-        description = "向用户提问以获取更多信息或确认。仅在所有可用能力都无法获取所需信息时才使用。"
+        description = "当且仅当你必须从用户获取某个关键信息才能继续执行工具操作，且没有任何工具能提供该信息时，才调用此工具。" +
+            "⚠️ 禁止用于普通聊天、打招呼、征求意见、询问「还需要什么帮助吗」或做任何形式的闲聊——这些情况一律使用 finish 工具直接回复用户。" +
+            "判断标准：如果用户不回答这个问题你就无法执行下一步工具操作 → 用 ask_user；否则 → 用 finish。"
     ) {
         string(
             name = "question",
-            description = "向用户提出的问题（中文，简洁明确）。",
+            description = "向用户提出的问题（中文，简洁明确，必须是一个缺失的关键信息）。",
             required = true
         )
         array(
