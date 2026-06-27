@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  schedule-app.html — ScheduleTool MCP App 交互面板
+  本文件由 LocalMCPServer.readResource("ui://local/schedule-app") 直接从 assets 加载。
+  Host（Kotlin）会通过 Jsoup 注入：
+    1. CSP <meta> 标签（禁止外联脚本）
+    2. viewport <meta>
+    3. 基础样式（reset、字体）
+    4. runtime.js（暴露 window.MCPApps / window.MCPAppsHost）
+    5. per-instance origin（用于 localStorage / cookie 隔离）
+
+  设计约束：
+    - 零外部依赖（无 CDN、无 Vue/React）
+    - 颜色 / 字号 / 安全区域全部走 CSS Variables（Host 注入）
+    - 所有工具调用走 window.MCPApps.callTool
+-->
+<head>
+    <meta charset="UTF-8">
+    <title>定时提醒</title>
+    <style>
+        /* ── 设计 tokens（Host 会覆盖部分） ── */
+        :root {
+            --bg:           #F2F6F3;
+            --bg-elevated:  #FFFFFF;
+            --text:         #2C3E32;
+            --text-soft:    #597061;
+            --primary:      #5E8B7E;
+            --danger:       #C8553D;
+            --border:       rgba(0,0,0,0.08);
+            --shadow:       0 2px 8px rgba(0,0,0,0.06);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg:           #1A1F1B;
+                --bg-elevated:  #232925;
+                --text:         #E5EAE7;
+                --text-soft:    #A4B0AB;
+                --primary:      #7FB3A2;
+                --danger:       #E07A5F;
+                --border:       rgba(255,255,255,0.08);
+                --shadow:       0 2px 8px rgba(0,0,0,0.3);
+            }
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'PingFang SC', 'Noto Serif SC', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-size: 14px;
+            line-height: 1.5;
+            padding: 16px;
+            min-height: 100vh;
+        }
+
+        h1 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--text);
+        }
+
+        /* ── 提醒卡片 ── */
+        .reminder-card {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin-bottom: 10px;
+            box-shadow: var(--shadow);
+            position: relative;
+            transition: transform 0.15s ease;
+        }
+
+        .reminder-card:active { transform: scale(0.98); }
+
+        .reminder-card .title {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 4px;
+            padding-right: 60px; /* 留给按钮 */
+        }
+
+        .reminder-card .meta {
+            font-size: 12px;
+            color: var(--text-soft);
+            margin-bottom: 4px;
+        }
+
+        .reminder-card .desc {
+            font-size: 13px;
+            color: var(--text-soft);
+        }
+
+        .reminder-card .badge {
+            display: inline-block;
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: rgba(94,139,126,0.15);
+            color: var(--primary);
+            margin-right: 4px;
+        }
+
+        .reminder-card .badge.recurring {
+            background: rgba(200,85,61,0.15);
+            color: var(--danger);
+        }
+
+        .reminder-card .actions {
+            position: absolute;
+            top: 14px;
+            right: 12px;
+        }
+
+        .icon-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-soft);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+
+        .icon-btn:hover { background: rgba(0,0,0,0.05); }
+        .icon-btn.danger:hover { background: rgba(200,85,61,0.15); color: var(--danger); }
+
+        /* ── 空状态 ── */
+        .empty {
+            text-align: center;
+            padding: 48px 16px;
+            color: var(--text-soft);
+        }
+
+        .empty .icon { font-size: 48px; opacity: 0.4; margin-bottom: 8px; }
+
+        /* ── 加载 / 错误 ── */
+        .status {
+            text-align: center;
+            padding: 24px;
+            color: var(--text-soft);
+        }
+        .status.error { color: var(--danger); }
+
+        /* ── 浮动按钮 ── */
+        .fab {
+            position: fixed;
+            bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+            right: calc(16px + env(safe-area-inset-right, 0px));
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: white;
+            border: none;
+            font-size: 28px;
+            line-height: 1;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+            z-index: 100;
+        }
+        .fab:active { transform: scale(0.92); }
+
+        /* ── 模态框 ── */
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            padding: 16px;
+        }
+        .modal.open { display: flex; }
+        .modal-content {
+            background: var(--bg-elevated);
+            border-radius: 16px;
+            padding: 20px;
+            width: 100%;
+            max-width: 480px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        }
+        .modal h2 { font-size: 18px; margin-bottom: 16px; }
+
+        .field { margin-bottom: 12px; }
+        .field label {
+            display: block;
+            font-size: 12px;
+            color: var(--text-soft);
+            margin-bottom: 4px;
+        }
+        .field input, .field select, .field textarea {
+            width: 100%;
+            padding: 8px 10px;
+            font-size: 14px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: inherit;
+        }
+        .field textarea { min-height: 60px; resize: vertical; }
+
+        .modal-actions {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+            margin-top: 16px;
+        }
+        .btn {
+            padding: 8px 16px;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .btn.primary {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <h1>定时提醒</h1>
+    <div id="status" class="status">加载中…</div>
+    <div id="list"></div>
+
+    <button class="fab" id="fab" onclick="openCreateModal()" aria-label="新建提醒">＋</button>
+
+    <!-- 新建提醒模态框 -->
+    <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-content">
+            <h2 id="modal-title">新建提醒</h2>
+
+            <div class="field">
+                <label>类型</label>
+                <select id="type" onchange="updateForm()">
+                    <option value="once">单次</option>
+                    <option value="daily">每日</option>
+                    <option value="interval">间隔</option>
+                </select>
+            </div>
+
+            <div class="field">
+                <label>标题</label>
+                <input id="title" type="text" placeholder="例如：吃药、起床" maxlength="50">
+            </div>
+
+            <div id="once-fields" class="field">
+                <label>触发时间</label>
+                <input id="triggerTime" type="datetime-local">
+            </div>
+
+            <div id="daily-fields" class="field" style="display:none">
+                <label>每日时间点（多个用英文逗号分隔，HH:mm 格式）</label>
+                <input id="times" type="text" placeholder="08:30,18:00">
+            </div>
+
+            <div id="interval-fields" class="field" style="display:none">
+                <label>间隔分钟数（≥1）</label>
+                <input id="intervalMinutes" type="number" min="1" value="30">
+            </div>
+
+            <div class="field">
+                <label>触发时对我说</label>
+                <textarea id="prompt" placeholder="到时间会发送这条消息作为提醒内容"></textarea>
+            </div>
+
+            <div class="modal-actions">
+                <button class="btn" onclick="closeCreateModal()">取消</button>
+                <button class="btn primary" id="submitBtn" onclick="submitCreate()">创建</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        'use strict';
+
+        // ─── runtime.js 已注入 window.MCPApps / window.MCPAppsHost ───
+        if (!window.MCPApps || !window.MCPApps.callTool) {
+            document.getElementById('status').textContent = 'SDK 未就绪';
+            document.getElementById('status').classList.add('error');
+            document.getElementById('fab').style.display = 'none';
+            return;
+        }
+        const { callTool } = window.MCPApps;
+
+        // ─── DOM 引用 ───
+        const statusEl = document.getElementById('status');
+        const listEl = document.getElementById('list');
+        const modal = document.getElementById('modal');
+
+        // ─── 工具函数 ───
+        function escapeHtml(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        function showError(msg) {
+            statusEl.textContent = msg;
+            statusEl.classList.add('error');
+        }
+
+        function clearStatus() {
+            statusEl.textContent = '';
+            statusEl.classList.remove('error');
+        }
+
+        // ─── 渲染列表 ───
+        async function refresh() {
+            clearStatus();
+            statusEl.textContent = '加载中…';
+            listEl.innerHTML = '';
+
+            try {
+                const result = await callTool('getAllReminders', {});
+                const reminders = (result && result.structuredContent && result.structuredContent.reminders) || [];
+                statusEl.textContent = '';
+
+                if (reminders.length === 0) {
+                    listEl.innerHTML =
+                        '<div class="empty">' +
+                            '<div class="icon">⏰</div>' +
+                            '<div>暂无提醒</div>' +
+                            '<div style="margin-top:4px;font-size:12px;">点击右下角 + 创建</div>' +
+                        '</div>';
+                    return;
+                }
+
+                listEl.innerHTML = reminders.map(r => {
+                    const badge = r.isRecurring
+                        ? '<span class="badge recurring">重复</span>'
+                        : '<span class="badge">单次</span>';
+                    return (
+                        '<div class="reminder-card">' +
+                            '<div class="actions">' +
+                                '<button class="icon-btn danger" onclick="window.__app.deleteReminder(\'' +
+                                escapeHtml(r.ruleId) + '\')" aria-label="删除">🗑</button>' +
+                            '</div>' +
+                            '<div class="title">' + escapeHtml(r.title) + '</div>' +
+                            '<div class="meta">' + badge + escapeHtml(r.triggerInfo || '') + '</div>' +
+                            (r.description ? '<div class="desc">' + escapeHtml(r.description) + '</div>' : '') +
+                        '</div>'
+                    );
+                }).join('');
+            } catch (e) {
+                showError('加载失败：' + (e && e.message ? e.message : e));
+            }
+        }
+
+        // ─── 删除提醒 ───
+        async function deleteReminder(ruleId) {
+            if (!confirm('确定要删除这个提醒吗？')) return;
+            try {
+                await callTool('cancelReminder', { ruleId: ruleId });
+                refresh();
+            } catch (e) {
+                alert('删除失败：' + (e && e.message ? e.message : e));
+            }
+        }
+
+        // ─── 新建模态框 ───
+        window.openCreateModal = function() {
+            // 默认填充触发时间为当前时间 + 1 小时
+            const dt = new Date(Date.now() + 60 * 60 * 1000);
+            const pad = n => String(n).padStart(2, '0');
+            document.getElementById('triggerTime').value =
+                dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()) +
+                'T' + pad(dt.getHours()) + ':' + pad(dt.getMinutes());
+            modal.classList.add('open');
+        };
+
+        window.closeCreateModal = function() {
+            modal.classList.remove('open');
+        };
+
+        window.updateForm = function() {
+            const type = document.getElementById('type').value;
+            document.getElementById('once-fields').style.display = type === 'once' ? '' : 'none';
+            document.getElementById('daily-fields').style.display = type === 'daily' ? '' : 'none';
+            document.getElementById('interval-fields').style.display = type === 'interval' ? '' : 'none';
+        };
+
+        window.submitCreate = async function() {
+            const submitBtn = document.getElementById('submitBtn');
+            const type = document.getElementById('type').value;
+            const title = document.getElementById('title').value.trim();
+            const prompt = document.getElementById('prompt').value.trim();
+
+            if (!title) { alert('请填写标题'); return; }
+            if (!prompt) { alert('请填写触发提示'); return; }
+
+            let args, method;
+            try {
+                if (type === 'once') {
+                    const dtValue = document.getElementById('triggerTime').value;
+                    if (!dtValue) { alert('请选择触发时间'); return; }
+                    method = 'createOneTimeReminder';
+                    args = {
+                        title: title,
+                        prompt: prompt,
+                        triggerTime: new Date(dtValue).toISOString()
+                    };
+                } else if (type === 'daily') {
+                    const times = document.getElementById('times').value
+                        .split(',').map(s => s.trim()).filter(Boolean);
+                    if (times.length === 0) { alert('请填写每日时间点'); return; }
+                    const re = /^([01]\d|2[0-3]):[0-5]\d$/;
+                    if (!times.every(t => re.test(t))) { alert('时间格式应为 HH:mm'); return; }
+                    method = 'createDailyReminder';
+                    args = { title: title, prompt: prompt, times: times };
+                } else {
+                    const minutes = parseInt(document.getElementById('intervalMinutes').value, 10);
+                    if (!minutes || minutes < 1) { alert('间隔必须 ≥ 1 分钟'); return; }
+                    method = 'createIntervalReminder';
+                    args = { title: title, prompt: prompt, intervalMinutes: minutes };
+                }
+            } catch (e) {
+                alert('参数错误：' + e.message);
+                return;
+            }
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = '创建中…';
+            try {
+                await callTool(method, args);
+                // 重置表单
+                document.getElementById('title').value = '';
+                document.getElementById('prompt').value = '';
+                closeCreateModal();
+                refresh();
+            } catch (e) {
+                alert('创建失败：' + (e && e.message ? e.message : e));
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = '创建';
+            }
+        };
+
+        // ─── 监听 host 推送的本轮 tool-result ───
+        // runtime.js 已把 host 消息重新派发为标准 MessageEvent
+        window.addEventListener('message', function(e) {
+            const msg = e.data;
+            if (!msg) return;
+            // ui/notifications/tool-result 表示本轮工具调用已完成
+            if (msg.method === 'ui/notifications/tool-result' ||
+                msg.method === 'ui/notifications/tool-input') {
+                // 任何 host 推送都触发一次刷新（轻量 API，可接受）
+                refresh();
+            }
+        });
+
+        // ─── 暴露给内联 onclick 用 ───
+        window.__app = { deleteReminder: deleteReminder };
+
+        // ─── 首次加载 ───
+        refresh();
+    })();
+    </script>
+</body>
+</html>
