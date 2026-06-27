@@ -3,14 +3,17 @@ package com.example.chat.core.protocol.mcpapps
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.chat.core.protocol.InvokeResult
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.infra.utils.SecureLog
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * MCP Apps JavaScript Interface 桥接类
@@ -23,6 +26,7 @@ import kotlinx.coroutines.withContext
  * P2 优化：
  * - 调用频率限制：防止 WebView 频繁调用导致主线程卡顿
  * - 消息批处理：合并多个通知消息，减少 IPC 开销
+ * - invokeToken 去重：同一工具+同一参数的重复请求自动共享结果，防止双击重复调用
  */
 class MCPAppsBridge(
     private val mcpManager: MCPManager,
@@ -40,6 +44,8 @@ class MCPAppsBridge(
         private const val RATE_LIMIT_MAX_CALLS = 50
         private const val RATE_LIMIT_WINDOW_MS = 5000L
         private const val BATCH_FLUSH_INTERVAL_MS = 50L
+        /** invokeToken 去重：已完成结果的缓存 TTL */
+        private const val DEDUP_TTL_MS = 5_000L
     }
 
     private val gson = Gson()
@@ -47,6 +53,11 @@ class MCPAppsBridge(
 
     // P2: 调用频率限制器
     private val rateLimiter = RateLimiter(RATE_LIMIT_MAX_CALLS, RATE_LIMIT_WINDOW_MS)
+
+    // invokeToken 去重：正在执行的工具调用（invokeToken → Deferred）
+    private val pendingInvocations = ConcurrentHashMap<String, CompletableDeferred<InvokeResult>>()
+    // invokeToken 去重：已完成的工具调用结果缓存（invokeToken → (response, timestamp)）
+    private val completedInvocations = ConcurrentHashMap<String, Pair<MCPAppsResponse, Long>>()
 
     // P2: 消息批处理
     private val batchedMessages = mutableListOf<String>()
@@ -108,8 +119,12 @@ class MCPAppsBridge(
 
     /**
      * P2: 刷新所有待发送的批处理消息
+     * 同时清理过期的 invokeToken 缓存，避免长跑 WebView 内存泄漏
      */
     fun flushPendingBatches() {
+        // 清理过期的 invokeToken 缓存
+        evictExpiredDedupCache()
+
         val messages: List<String>
         synchronized(batchLock) {
             if (batchedMessages.isEmpty()) {
@@ -124,6 +139,21 @@ class MCPAppsBridge(
         val combined = messages.joinToString("\n")
         Log.d(TAG, "Flushing ${messages.size} batched messages")
         onResponse(combined)
+    }
+
+    /**
+     * 清理过期的 invokeToken 缓存（5s TTL）
+     */
+    private fun evictExpiredDedupCache() {
+        if (completedInvocations.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val expiredKeys = completedInvocations.entries
+            .filter { now - it.value.second > DEDUP_TTL_MS }
+            .map { it.key }
+        if (expiredKeys.isNotEmpty()) {
+            expiredKeys.forEach { completedInvocations.remove(it) }
+            Log.d(TAG, "invokeToken dedup: evicted ${expiredKeys.size} expired entries, remaining=${completedInvocations.size}")
+        }
     }
 
     /**
@@ -407,6 +437,11 @@ class MCPAppsBridge(
     /**
      * 处理 tools/call 请求
      * B-03: 正确处理 CancellationException
+     *
+     * invokeToken 去重：
+     * - 同一 invokeToken 正在执行中 → 新请求等待，共享执行结果
+     * - 同一 invokeToken 5s 内已完成 → 直接返回缓存结果
+     * - invokeToken 不存在或已过期 → 正常执行
      */
     private fun handleToolsCall(request: MCPAppsRequest) {
         val params = request.params ?: run {
@@ -422,41 +457,96 @@ class MCPAppsBridge(
         @Suppress("UNCHECKED_CAST")
         val arguments = (params["arguments"] as? Map<String, Any?>) ?: emptyMap()
 
+        // invokeToken：由前端 runtime.js 基于 toolName + args 指纹生成
+        val invokeToken = params["invokeToken"] as? String ?: ""
+
+        // ─── invokeToken 去重 ───
+        if (invokeToken.isNotBlank()) {
+            // 1. 检查缓存结果（5s 内已完成）
+            completedInvocations[invokeToken]?.let { (cachedResponse, timestamp) ->
+                if (System.currentTimeMillis() - timestamp < DEDUP_TTL_MS) {
+                    Log.d(TAG, "invokeToken dedup: returning cached result for $invokeToken")
+                    sendResponse(cachedResponse.copy(id = request.id))
+                    return
+                }
+                completedInvocations.remove(invokeToken)
+            }
+
+            // 2. 检查是否有正在执行的请求
+            pendingInvocations[invokeToken]?.let { deferred ->
+                Log.d(TAG, "invokeToken dedup: sharing pending invocation for $invokeToken")
+                scope.launch {
+                    try {
+                        val result = deferred.await()
+                        val response = buildToolResponse(request.id, result)
+                        withContext(Dispatchers.Main) { sendResponse(response) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) {
+                            sendError(request.id, -32603, "Internal error: ${sanitizeErrorMessage(e.message)}")
+                        }
+                    }
+                }
+                return
+            }
+        }
+
+        // ─── 正常执行 ───
+        val deferred = CompletableDeferred<InvokeResult>()
+        if (invokeToken.isNotBlank()) {
+            pendingInvocations[invokeToken] = deferred
+        }
+
         scope.launch {
             try {
                 val invokeResult = mcpManager.invokeTool(serverId, toolName, arguments)
+                deferred.complete(invokeResult)
 
-                withContext(Dispatchers.Main) {
-                    val response = if (invokeResult.success) {
-                        // 直接返回 MCP 原始结果（包含 content 数组）
-                        MCPAppsResponse(
-                            id = request.id,
-                            result = invokeResult.result
-                        )
-                    } else {
-                        // 返回错误格式
-                        MCPAppsResponse(
-                            id = request.id,
-                            result = mapOf(
-                                "content" to listOf(
-                                    mapOf("type" to "text", "text" to gson.toJson(mapOf("error" to (invokeResult.error ?: "Unknown error"))))
-                                ),
-                                "isError" to true
-                            )
-                        )
-                    }
-                    sendResponse(response)
+                val response = buildToolResponse(request.id, invokeResult)
+
+                // 缓存结果（5s TTL）
+                if (invokeToken.isNotBlank()) {
+                    completedInvocations[invokeToken] = Pair(response, System.currentTimeMillis())
+                    pendingInvocations.remove(invokeToken)
                 }
+
+                withContext(Dispatchers.Main) { sendResponse(response) }
             } catch (e: CancellationException) {
                 // B-03: 重新抛出 CancellationException，不处理取消
+                pendingInvocations.remove(invokeToken)
                 throw e
             } catch (e: Exception) {
+                deferred.completeExceptionally(e)
+                pendingInvocations.remove(invokeToken)
                 withContext(Dispatchers.Main) {
                     // A-02: 使用安全化的错误信息
                     val safeError = sanitizeErrorMessage(e.message)
                     sendError(request.id, -32603, "Internal error: $safeError")
                 }
             }
+        }
+    }
+
+    /**
+     * 构建工具调用响应（成功/失败）
+     */
+    private fun buildToolResponse(requestId: String?, invokeResult: InvokeResult): MCPAppsResponse {
+        return if (invokeResult.success) {
+            // 直接返回 MCP 原始结果（包含 content 数组）
+            MCPAppsResponse(
+                id = requestId,
+                result = invokeResult.result
+            )
+        } else {
+            // 返回错误格式
+            MCPAppsResponse(
+                id = requestId,
+                result = mapOf(
+                    "content" to listOf(
+                        mapOf("type" to "text", "text" to gson.toJson(mapOf("error" to (invokeResult.error ?: "Unknown error"))))
+                    ),
+                    "isError" to true
+                )
+            )
         }
     }
 

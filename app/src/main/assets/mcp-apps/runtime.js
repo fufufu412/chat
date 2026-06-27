@@ -49,13 +49,24 @@
     });
 
     // MCP Apps Runtime API
+    // 稳定序列化：key 排序后 JSON.stringify，保证同参数同指纹
+    function stableStringify(obj) {
+        if (obj === null || typeof obj !== 'object') return JSON.stringify(obj);
+        if (Array.isArray(obj)) return '[' + obj.map(stableStringify).join(',') + ']';
+        var keys = Object.keys(obj).sort();
+        return '{' + keys.map(function(k) { return JSON.stringify(k) + ':' + stableStringify(obj[k]); }).join(',') + '}';
+    }
+
     window.MCPApps = {
         _callbacks: {},
         _requestId: 0,
 
         // 调用 MCP 工具
         // 修复：解构后调用时 `this` 不指向 window.MCPApps，改为通过 window.MCPApps 引用自增计数
+        // 去重：自动生成 invokeToken（toolName + args 指纹），后端据此去重，防止双击重复调用
         callTool: function(toolName, args) {
+            var invokeToken = toolName + ':' + stableStringify(args || {});
+
             return new Promise(function(resolve, reject) {
                 // 直接通过 window.MCPApps 引用，避免 `this` 丢失问题
                 var id = 'req-' + Date.now() + '-' + (++window.MCPApps._requestId);
@@ -74,7 +85,7 @@
                     jsonrpc: '2.0',
                     id: id,
                     method: 'tools/call',
-                    params: { name: toolName, arguments: args || {} }
+                    params: { name: toolName, arguments: args || {}, invokeToken: invokeToken }
                 }));
 
                 // 30秒超时
