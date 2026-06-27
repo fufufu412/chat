@@ -210,6 +210,9 @@
             return '<span class="mp-badge">单次</span>';
         }
 
+        // ─── 提醒列表缓存（供详情查看使用）──
+        var cachedReminders = [];
+
         // ─── 渲染列表 ───
         async function refresh() {
             clearStatus();
@@ -219,6 +222,7 @@
             try {
                 const result = await callTool('getAllReminders', {});
                 const reminders = (result && result.structuredContent && result.structuredContent.reminders) || [];
+                cachedReminders = reminders;
                 statusEl.textContent = '';
                 countBadge.textContent = String(reminders.length);
 
@@ -234,7 +238,7 @@
 
                 listEl.innerHTML = reminders.map(r => {
                     return (
-                        '<div class="mp-card">' +
+                        '<div class="mp-card" data-rid="' + escapeHtml(r.ruleId) + '" style="cursor:pointer">' +
                             '<div class="mp-card-actions">' +
                                 '<button class="mp-btn-icon" data-rm="' + escapeHtml(r.ruleId) + '" aria-label="删除">✕</button>' +
                             '</div>' +
@@ -245,15 +249,79 @@
                     );
                 }).join('');
 
+                // 绑定卡片点击事件（查看详情）
+                listEl.querySelectorAll('.mp-card[data-rid]').forEach(function(card) {
+                    card.addEventListener('click', function(e) {
+                        // 排除删除按钮的点击
+                        if (e.target.closest('.mp-btn-icon')) return;
+                        showDetail(card.getAttribute('data-rid'));
+                    });
+                });
+
                 // 绑定删除按钮
                 listEl.querySelectorAll('.mp-btn-icon[data-rm]').forEach(function(btn) {
-                    btn.addEventListener('click', function() {
+                    btn.addEventListener('click', function(e) {
+                        e.stopPropagation();
                         deleteReminder(btn.getAttribute('data-rm'));
                     });
                 });
             } catch (e) {
                 showError('加载失败：' + (e && e.message ? e.message : e));
             }
+        }
+
+        // ─── 查看提醒详情 ───
+        function showDetail(ruleId) {
+            var r = null;
+            for (var i = 0; i < cachedReminders.length; i++) {
+                if (cachedReminders[i].ruleId === ruleId) { r = cachedReminders[i]; break; }
+            }
+            if (!r) return;
+
+            var typeLabel = {'CRON': '定时', 'SPECIFIC_TIME': '每日', 'INTERVAL': '间隔'}[r.triggerType] || r.triggerType;
+            var recurLabel = r.isRecurring ? '🔁 重复' : '📍 单次';
+            var enabledLabel = r.isEnabled ? '✅ 启用' : '⏸ 停用';
+
+            var lines = [];
+            lines.push('📋 ' + escapeHtml(r.title));
+            if (r.description && r.description !== r.title) {
+                lines.push('');
+                lines.push('📝 ' + escapeHtml(r.description));
+            }
+            lines.push('');
+            lines.push('🏷 类型：' + typeLabel + '  ' + recurLabel + '  ' + enabledLabel);
+            lines.push('⏰ 触发：' + escapeHtml(r.triggerInfo || '未知'));
+            if (r.nextTriggerTime) {
+                lines.push('🔜 下次：' + escapeHtml(r.nextTriggerTime));
+            }
+            if (r.lastTriggeredTime) {
+                lines.push('⏮ 上次：' + escapeHtml(r.lastTriggeredTime));
+            }
+            if (r.createdAt) {
+                lines.push('📅 创建：' + escapeHtml(formatTimestamp(r.createdAt)));
+            }
+
+            MP.dialog({
+                title: '提醒详情',
+                message: lines.join('\n'),
+                buttons: [
+                    { label: '删除', value: 'delete', danger: true },
+                    { label: '关闭', value: 'close', primary: true }
+                ]
+            }).then(function(v) {
+                if (v === 'delete') {
+                    deleteReminder(ruleId);
+                }
+            });
+        }
+
+        // ─── 格式化时间戳 ───
+        function formatTimestamp(ts) {
+            if (!ts) return '';
+            var d = new Date(typeof ts === 'number' ? ts : parseInt(ts, 10));
+            if (isNaN(d.getTime())) return String(ts);
+            return d.getFullYear() + '-' + MP.utils.pad2(d.getMonth() + 1) + '-' + MP.utils.pad2(d.getDate()) +
+                ' ' + MP.utils.pad2(d.getHours()) + ':' + MP.utils.pad2(d.getMinutes());
         }
 
         // ─── 删除提醒 ───
