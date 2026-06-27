@@ -49,13 +49,26 @@ class ScheduleTool(private val context: Context) {
     ) : ToolStructuredResult
 
     /**
-     * 构造成功结果：填充 userMessage / structured / uiResourceUri 三通道
+     * 构造成功结果（带 UI 资源）：仅用于"创建类"工具，触发 MCP App 面板渲染。
      */
     private fun successResult(message: String, structured: Map<String, Any?>): ScheduleToolResult =
         ScheduleToolResult(
             userMessage = message,
             structured = structured,
             extra = mapOf("uiResourceUri" to LocalMCPServer.SCHEDULE_APP_UI_URI)
+        )
+
+    /**
+     * 构造成功结果（不带 UI 资源）：用于"查询/操作类"工具（如 getAllReminders、cancelReminder）。
+     *
+     * 修复：这些工具被 LLM 误用于每次普通对话，导致每次回复都生成新的 MCP App 卡片。
+     * 仅返回文本/结构化结果，不触发 MCP App 渲染。
+     */
+    private fun successResultWithoutUi(message: String, structured: Map<String, Any?>): ScheduleToolResult =
+        ScheduleToolResult(
+            userMessage = message,
+            structured = structured,
+            extra = emptyMap()
         )
 
     /**
@@ -334,7 +347,7 @@ class ScheduleTool(private val context: Context) {
             val reminders = allRules.filter { it.roleId == roleId }
 
             if (reminders.isEmpty()) {
-                return@withContext successResult(
+                return@withContext successResultWithoutUi(
                     message = "当前没有任何提醒",
                     structured = mapOf(
                         "success" to true,
@@ -361,7 +374,7 @@ class ScheduleTool(private val context: Context) {
                 }
             }
 
-            successResult(
+            successResultWithoutUi(
                 message = "当前共有 ${reminderList.size} 个提醒",
                 structured = mapOf(
                     "success" to true,
@@ -424,7 +437,7 @@ class ScheduleTool(private val context: Context) {
                 taskScheduler.cancelSchedule(ruleId)
 
                 Log.i(TAG, "Cancelled reminder: $ruleId")
-                successResult(
+                successResultWithoutUi(
                     message = "已取消提醒",
                     structured = mapOf("success" to true, "ruleId" to ruleId)
                 )

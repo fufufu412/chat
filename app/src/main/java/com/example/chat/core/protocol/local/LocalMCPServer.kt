@@ -63,7 +63,10 @@ class LocalMCPServer @Inject constructor(
     )
 
     private val toolMetas: Map<String, ToolMeta2> = mapOf(
-        // ScheduleTool —— 全部 5 个方法共用同一个 MCP App 面板
+        // ScheduleTool —— 只有 3 个"创建类"工具触发 MCP App 面板渲染。
+        // 修复："getAllReminders"/"cancelReminder" 等查询/操作类工具不再挂 uiResourceUri。
+        // 根因：这些工具被 LLM 误用于每次普通对话，导致每次回复都生成新的 MCP App 卡片。
+        // 修复后：只有"创建提醒"时显示一次 MCP App 面板；查询/取消只返回文本，不渲染 UI 卡片。
         "createOneTimeReminder" to ToolMeta2(
             description = "创建一次性定时提醒，到时间后向用户发送消息",
             uiResourceUri = SCHEDULE_APP_UI_URI
@@ -76,13 +79,12 @@ class LocalMCPServer @Inject constructor(
             description = "创建按固定时间间隔重复的提醒",
             uiResourceUri = SCHEDULE_APP_UI_URI
         ),
+        // 查询/操作类工具：返回文本结果即可，不渲染 MCP App 卡片
         "getAllReminders" to ToolMeta2(
-            description = "获取当前所有已启用的提醒详情列表",
-            uiResourceUri = SCHEDULE_APP_UI_URI
+            description = "获取当前所有已启用的提醒详情列表"
         ),
         "cancelReminder" to ToolMeta2(
-            description = "取消已创建的定时提醒",
-            uiResourceUri = SCHEDULE_APP_UI_URI
+            description = "取消已创建的定时提醒"
         )
     )
 
