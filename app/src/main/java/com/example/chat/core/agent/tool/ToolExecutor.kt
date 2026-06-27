@@ -97,15 +97,15 @@ class ToolExecutor @Inject constructor(
                     }
                     val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
                     // 从注解元数据查询该方法是否声明了 MCP App UI 资源
-                    // UI 触发由 @ToolMethod(mcpAppUri="...") 声明，Tool 层不关心
+                    // mcpAppUri 决定是否触发 UI，serverId 始终表示"工具来自哪个 Server"
                     val mcpAppUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
                     ToolExecuteResult(
                         text = text,
                         isError = hasError,
                         structured = structured,
                         extra = extra,
-                        serverId = if (mcpAppUri != null) LocalMCPServer.SERVER_ID else null,
-                        mcpAppUri = mcpAppUri
+                        serverId = LocalMCPServer.SERVER_ID,  // 本地工具始终来自 local server
+                        mcpAppUri = mcpAppUri                 // 是否触发 UI 由注解决定
                     )
                 } ?: ToolExecuteResult(
                     "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",

@@ -24,7 +24,8 @@ ScheduleTool 在被 LLM 调用后，可在聊天界面内渲染一个**交互式
 
 - **创建和查询方法都触发 UI 面板**：`createOneTimeReminder` / `createDailyReminder` / `createIntervalReminder` / `getAllReminders` 四个方法通过 `@ToolMethod(mcpAppUri="ui://local/schedule-app")` 注解声明 UI 资源，执行完成后渲染 MCP App 卡片。Tool 层不关心 UI 渲染，仅返回业务结果。
 - **操作类方法不触发 UI**：`cancelReminder` 不声明 `mcpAppUri`（默认空），仅返回文本。
-- **UI 声明归注解，Tool 层解耦**：UI 是否触发由 `@ToolMethod(mcpAppUri=...)` 注解声明，KSP 编译期生成到 `GeneratedToolRegistry.mcpAppUri`，`ToolExecutor` + `McpAppInterceptor` 运行时从注册表查询。Tool 返回值不再包含 `uiResourceUri`。
+- **UI 声明归注解，Tool 层解耦**：UI 是否触发由 `@ToolMethod(mcpAppUri=...)` 注解声明，KSP 编译期生成到 `GeneratedToolRegistry.mcpAppUri`，`ToolExecutor` 查询一次后放入 `ToolExecuteResult.mcpAppUri`，`McpAppInterceptor` 直接消费。Tool 返回值不再包含 `uiResourceUri`。
+- **serverId 语义不污染**：`serverId` 表示"工具来自哪个 Server"，所有本地工具 `serverId = "local"`（无论是否触发 UI）。是否触发 UI 由 `mcpAppUri` 决定，不再 hijack `serverId`。
 - **LLM 仍可观测**：所有方法返回 `ScheduleToolResult : ToolStructuredResult`，LLM 能拿到 `userMessage` 和 `structured` 字段（如 `ruleId`），便于后续推理。`extra` 字段对 LLM 不可见。
 
 ---
@@ -108,9 +109,11 @@ ToolExecutor.executeLocal
     ▼
 ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["createDailyReminder"] 查到
     "ui://local/schedule-app" → ToolExecuteResult(serverId = "local", mcpAppUri = "ui://local/schedule-app")
+    │ serverId = "local" 表示来自本地 Server（语义：工具来源）
+    │ mcpAppUri 非空 表示触发 MCP App 面板（语义：UI 声明）
     │
     ▼
-McpAppInterceptor 检测 serverId != null
+McpAppInterceptor 检测 mcpAppUri != null
     → 从 result.mcpAppUri 读取 uiUri
     → ToolArtifactBus.publish(McpAppArtifact)
     │
@@ -175,10 +178,12 @@ ScheduleTool 返回 ScheduleToolResult(extra = emptyMap())
     │
     ▼
 ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["cancelReminder"] 查到 null
-    → ToolExecuteResult(serverId = null, mcpAppUri = null)
+    → ToolExecuteResult(serverId = "local", mcpAppUri = null)
+    │ serverId = "local" 表示来自本地 Server
+    │ mcpAppUri = null 表示不触发 UI
     │
     ▼
-McpAppInterceptor 检测 serverId == null → 不发布 McpAppArtifact
+McpAppInterceptor 检测 mcpAppUri == null → 不发布 McpAppArtifact
     │
     ▼
 LLM 仅收到文本 observation，无 MCP App 卡片生成
