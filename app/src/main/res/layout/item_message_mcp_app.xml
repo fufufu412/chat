@@ -61,70 +61,70 @@
             <LinearLayout
                 android:id="@+id/headerContainer"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="28dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="4dp"
                 android:visibility="gone"
                 tools:visibility="visible">
 
                 <!-- macOS-style window dots (red/yellow/green) -->
                 <View
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
                     android:background="@drawable/circle_red" />
 
                 <View
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_marginStart="4dp"
                     android:background="@drawable/circle_yellow" />
 
                 <View
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_marginStart="4dp"
                     android:background="@drawable/circle_green" />
 
                 <TextView
                     android:id="@+id/textAppName"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:maxLines="1"
                     android:textColor="#5F6368"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     tools:text="App Name" />
 
                 <ImageButton
                     android:id="@+id/btnFloat"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_float_window"
-                    android:padding="4dp"
+                    android:padding="3dp"
                     app:tint="#5F6368" />
 
                 <ImageButton
                     android:id="@+id/btnFullscreen"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_fullscreen"
-                    android:padding="4dp"
+                    android:padding="3dp"
                     app:tint="#5F6368" />
 
                 <ImageButton
                     android:id="@+id/btnClose"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_close"
-                    android:padding="4dp"
+                    android:padding="3dp"
                     app:tint="#5F6368" />
             </LinearLayout>
 
@@ -223,41 +223,101 @@
                     </LinearLayout>
                 </FrameLayout>
 
-                <!-- Expired Overlay -->
-                <FrameLayout
+                <!-- Expired Overlay：内容已过期 -->
+                <LinearLayout
                     android:id="@+id/expiredOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:background="#FFFFFF"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
                     android:visibility="gone">
 
                     <ImageView
                         android:id="@+id/imageExpiredGif"
-                        android:layout_width="180dp"
-                        android:layout_height="180dp"
-                        android:layout_gravity="center"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
                         android:scaleType="fitCenter"
                         tools:ignore="ContentDescription" />
 
-                </FrameLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="内容已过期"
+                        android:textColor="#4A4642"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
-                <!-- Closed Overlay -->
-                <FrameLayout
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="点击重新加载，刷新本地缓存"
+                        android:textColor="#7A746E"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExpiredReload"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="重新加载"
+                        app:cornerRadius="20dp"
+                        app:icon="@drawable/ic_refresh" />
+
+                </LinearLayout>
+
+                <!-- Closed Overlay：内容已关闭 -->
+                <LinearLayout
                     android:id="@+id/closedOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:background="#FFFFFF"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
                     android:visibility="gone">
 
                     <ImageView
                         android:id="@+id/imageClosedGif"
-                        android:layout_width="180dp"
-                        android:layout_height="180dp"
-                        android:layout_gravity="center"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
                         android:scaleType="fitCenter"
                         tools:ignore="ContentDescription" />
 
-                </FrameLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="内容已关闭"
+                        android:textColor="#4A4642"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="点击重新连接，重新加载内容"
+                        android:textColor="#7A746E"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClosedReload"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="重新连接"
+                        app:cornerRadius="20dp"
+                        app:icon="@drawable/ic_refresh" />
+
+                </LinearLayout>
 
             </FrameLayout>
 
