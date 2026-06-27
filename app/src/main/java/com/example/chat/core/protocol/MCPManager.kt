@@ -1,6 +1,7 @@
 package com.example.chat.core.protocol
 
 import android.util.Log
+import com.example.chat.core.protocol.local.LocalMCPServer
 import com.example.chat.core.protocol.mcpapps.MCPAppsUICache
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -52,6 +53,9 @@ class MCPManager @Inject constructor(
 
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
 
+    /** 进程内 MCP Server 注册表（让本地工具复用 MCP App 渲染管线）。 */
+    private val localMCPServers = ConcurrentHashMap<String, LocalMCPServer>()
+
     // 游戏级 sessionId 缓存（应用层状态，与 HTTP transport session 无关）
     private val gameSessions = ConcurrentHashMap<String, String>()
 
@@ -81,6 +85,42 @@ class MCPManager @Inject constructor(
     fun unregisterLocalToolHandler(serverId: String) {
         localToolHandlers.remove(serverId)
         _connectionStates.value -= serverId
+    }
+
+    /**
+     * 注册一个进程内 MCP Server（如 [LocalMCPServer]）。
+     *
+     * 副作用：
+     * 1. 把 server 实例存入 [localMCPServers]，使 [getToolByName] / [getServerNameById] / [fetchUIResource] 可识别
+     * 2. 自动注册 invocation handler（复用 [registerLocalToolHandler] 通道），无需调用方再接线
+     * 3. 工具元数据合并到 [availableTools]（uniqueId 形式："<serverId>:<toolName>"）
+     * 4. 连接状态设为 [ConnectionState.Connected]（本地无需握手）
+     */
+    fun registerLocalMCPServer(server: LocalMCPServer) {
+        localMCPServers[server.serverId] = server
+        registerLocalToolHandler(server.serverId) { toolName, args ->
+            server.invokeTool(toolName, args)
+        }
+        // 把工具合并到 availableTools
+        val current = _availableTools.value.toMutableList()
+        server.getToolDefinitions().forEach { tool ->
+            val uniqueId = "${server.serverId}:${tool.name}"
+            val idx = current.indexOfFirst { it.tool.id == uniqueId }
+            if (idx >= 0) {
+                current[idx] = MCPToolWithEnabled(tool.copy(id = uniqueId), current[idx].enabled)
+            } else {
+                current.add(MCPToolWithEnabled(tool.copy(id = uniqueId), true))
+            }
+        }
+        _availableTools.value = current
+        Log.d(TAG, "registerLocalMCPServer: ${server.serverId}, ${server.getToolDefinitions().size} tools registered")
+    }
+
+    fun unregisterLocalMCPServer(serverId: String) {
+        localMCPServers.remove(serverId)
+        unregisterLocalToolHandler(serverId)
+        val removedPrefix = "$serverId:"
+        _availableTools.value = _availableTools.value.filter { !it.tool.id.startsWith(removedPrefix) }
     }
 
     fun addServer(config: MCPServerConfig) {
@@ -930,6 +970,11 @@ class MCPManager @Inject constructor(
     }
 
     suspend fun fetchUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
+        // 本地 MCP Server 直接从 assets 读取，绕过 HTTP transport
+        localMCPServers[serverId]?.let { server ->
+            return server.readResource(uri)
+        }
+
         val key = uiCache.generateKey(serverId, uri, instanceId)
         Log.d(TAG, "fetchUIResource: key=$key, checking cache...")
         return uiCache.getOrLoad(key) {
@@ -941,6 +986,10 @@ class MCPManager @Inject constructor(
     }
 
     suspend fun refreshUIResource(serverId: String, uri: String, instanceId: String? = null): UIResource? {
+        // 本地 MCP Server 无需刷新（assets 不会变）
+        if (localMCPServers.containsKey(serverId)) {
+            return localMCPServers[serverId]?.readResource(uri)
+        }
         val key = uiCache.generateKey(serverId, uri, instanceId)
         return uiCache.refresh(key) {
             fetchUIResourceFromServer(serverId, uri)
@@ -1105,10 +1154,12 @@ class MCPManager @Inject constructor(
 
     fun getToolByName(toolName: String): MCPTool? {
         return _servers.value.flatMap { it.tools }.find { it.name == toolName }
+            ?: localMCPServers.values.flatMap { it.getToolDefinitions() }.find { it.name == toolName }
     }
 
     fun getServerNameById(serverId: String): String? {
         return _servers.value.find { it.id == serverId }?.name
+            ?: localMCPServers[serverId]?.name
     }
 
     fun getSessionId(serverId: String): String? {

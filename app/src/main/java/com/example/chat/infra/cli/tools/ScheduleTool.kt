@@ -3,6 +3,8 @@ package com.example.chat.infra.cli.tools
 import android.content.Context
 import android.util.Log
 import com.example.chat.ChatApplication
+import com.example.chat.core.agent.tool.ToolStructuredResult
+import com.example.chat.core.protocol.local.LocalMCPServer
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.annotations.Tool
@@ -20,6 +22,10 @@ import java.util.Calendar
  * 定时任务工具类
  * 提供创建定时提醒的功能
  * 注意：所有方法都是 suspend 函数，避免阻塞调用线程
+ *
+ * 所有方法返回 [ScheduleToolResult]（实现 [ToolStructuredResult]），
+ * 其中 extra["uiResourceUri"] 指向本地 MCP App 面板，触发
+ * McpAppInterceptor → 渲染可交互 HTML 提醒管理界面。
  */
 @Tool(name = "ScheduleTool", category = "定时提醒")
 class ScheduleTool(private val context: Context) {
@@ -29,6 +35,38 @@ class ScheduleTool(private val context: Context) {
     }
 
     private val gson = Gson()
+
+    /**
+     * ScheduleTool 的结构化结果包装：
+     * - [userMessage] 进入 LLM Observation（替代原 Map.toString()）
+     * - [structured] 进入 LLM 结构化字段（供 {{stepN.output.<field>}} 占位符）
+     * - [extra] 携带 uiResourceUri，McpAppInterceptor 据此触发 MCP App 渲染
+     */
+    data class ScheduleToolResult(
+        override val userMessage: String,
+        override val structured: Map<String, Any?> = emptyMap(),
+        override val extra: Map<String, Any?> = emptyMap()
+    ) : ToolStructuredResult
+
+    /**
+     * 构造成功结果：填充 userMessage / structured / uiResourceUri 三通道
+     */
+    private fun successResult(message: String, structured: Map<String, Any?>): ScheduleToolResult =
+        ScheduleToolResult(
+            userMessage = message,
+            structured = structured,
+            extra = mapOf("uiResourceUri" to LocalMCPServer.SCHEDULE_APP_UI_URI)
+        )
+
+    /**
+     * 构造失败结果：不携带 uiResourceUri（错误结果不渲染 MCP App）
+     */
+    private fun errorResult(errorMessage: String): ScheduleToolResult =
+        ScheduleToolResult(
+            userMessage = "错误: $errorMessage",
+            structured = mapOf("success" to false, "error" to errorMessage),
+            extra = emptyMap()
+        )
 
     /**
      * 创建一次性提醒
@@ -47,26 +85,19 @@ class ScheduleTool(private val context: Context) {
         @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
         @ToolParam("description", defaultValue = "", description = "提醒详细描述") description: String? = null,
         @ToolParam("isRecurring", defaultValue = "false", description = "是否重复提醒") isRecurring: Boolean = false
-    ): Map<String, Any> = withContext(Dispatchers.IO) {
+    ): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return@withContext mapOf(
-                    "success" to false,
-                    "error" to "TaskRuleManager not available"
-                )
+                ?: return@withContext errorResult("TaskRuleManager not available")
 
             // 解析触发时间
-            val triggerTimestamp = parseTriggerTime(triggerTime) ?: return@withContext mapOf(
-                "success" to false,
-                "error" to "Invalid trigger time format: $triggerTime. Use ISO8601 (yyyy-MM-ddTHH:mm:ss) or timestamp in milliseconds"
+            val triggerTimestamp = parseTriggerTime(triggerTime) ?: return@withContext errorResult(
+                "Invalid trigger time format: $triggerTime. Use ISO8601 (yyyy-MM-ddTHH:mm:ss) or timestamp in milliseconds"
             )
 
             // 验证时间是否在未来
             if (triggerTimestamp <= System.currentTimeMillis()) {
-                return@withContext mapOf(
-                    "success" to false,
-                    "error" to "Trigger time must be in the future"
-                )
+                return@withContext errorResult("Trigger time must be in the future")
             }
 
             // 创建 CRON 类型的触发配置（一次性）
@@ -115,19 +146,18 @@ class ScheduleTool(private val context: Context) {
 
             Log.i(TAG, "Created one-time reminder: ${rule.id} at $triggerTime")
 
-            mapOf(
-                "success" to true,
-                "ruleId" to rule.id,
-                "title" to title,
-                "triggerTime" to triggerTimestamp,
-                "message" to "已创建提醒：$title，将在 ${formatTime(triggerTimestamp)} 触发"
+            successResult(
+                message = "已创建提醒：$title，将在 ${formatTime(triggerTimestamp)} 触发",
+                structured = mapOf(
+                    "success" to true,
+                    "ruleId" to rule.id,
+                    "title" to title,
+                    "triggerTime" to triggerTimestamp
+                )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create one-time reminder", e)
-            mapOf(
-                "success" to false,
-                "error" to (e.message ?: "Unknown error")
-            )
+            errorResult(e.message ?: "Unknown error")
         }
     }
 
@@ -148,20 +178,16 @@ class ScheduleTool(private val context: Context) {
         @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
         @ToolParam("description", defaultValue = "", description = "提醒详细描述") description: String? = null,
         @ToolParam("isRecurring", defaultValue = "true", description = "是否重复提醒") isRecurring: Boolean = true
-    ): Map<String, Any> = withContext(Dispatchers.IO) {
+    ): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return@withContext mapOf(
-                    "success" to false,
-                    "error" to "TaskRuleManager not available"
-                )
+                ?: return@withContext errorResult("TaskRuleManager not available")
 
             // 验证时间格式
             val validTimes = times.filter { isValidTimeFormat(it) }
             if (validTimes.isEmpty()) {
-                return@withContext mapOf(
-                    "success" to false,
-                    "error" to "No valid times provided. Use HH:mm format (e.g., 08:30)"
+                return@withContext errorResult(
+                    "No valid times provided. Use HH:mm format (e.g., 08:30)"
                 )
             }
 
@@ -201,19 +227,18 @@ class ScheduleTool(private val context: Context) {
 
             Log.i(TAG, "Created daily reminder: ${rule.id} at times: $validTimes")
 
-            mapOf(
-                "success" to true,
-                "ruleId" to rule.id,
-                "title" to title,
-                "times" to validTimes,
-                "message" to "已创建每日提醒：$title，将在 ${validTimes.joinToString(", ")} 触发"
+            successResult(
+                message = "已创建每日提醒：$title，将在 ${validTimes.joinToString(", ")} 触发",
+                structured = mapOf(
+                    "success" to true,
+                    "ruleId" to rule.id,
+                    "title" to title,
+                    "times" to validTimes
+                )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create daily reminder", e)
-            mapOf(
-                "success" to false,
-                "error" to (e.message ?: "Unknown error")
-            )
+            errorResult(e.message ?: "Unknown error")
         }
     }
 
@@ -234,19 +259,13 @@ class ScheduleTool(private val context: Context) {
         @ToolParam("prompt", description = "提醒触发时发送给用户的消息内容") prompt: String,
         @ToolParam("description", description = "提醒详细描述") description: String? = null,
         @ToolParam("isRecurring", description = "是否重复提醒") isRecurring: Boolean = true
-    ): Map<String, Any> = withContext(Dispatchers.IO) {
+    ): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return@withContext mapOf(
-                    "success" to false,
-                    "error" to "TaskRuleManager not available"
-                )
+                ?: return@withContext errorResult("TaskRuleManager not available")
 
             if (intervalMinutes < 1) {
-                return@withContext mapOf(
-                    "success" to false,
-                    "error" to "Interval must be at least 1 minute"
-                )
+                return@withContext errorResult("Interval must be at least 1 minute")
             }
 
             val triggerConfig = gson.toJson(mapOf(
@@ -283,19 +302,18 @@ class ScheduleTool(private val context: Context) {
 
             Log.i(TAG, "Created interval reminder: ${rule.id} every $intervalMinutes minutes, recurring: $isRecurring")
 
-            mapOf(
-                "success" to true,
-                "ruleId" to rule.id,
-                "title" to title,
-                "intervalMinutes" to intervalMinutes,
-                "message" to "已创建间隔提醒：$title，每隔 $intervalMinutes 分钟触发"
+            successResult(
+                message = "已创建间隔提醒：$title，每隔 $intervalMinutes 分钟触发",
+                structured = mapOf(
+                    "success" to true,
+                    "ruleId" to rule.id,
+                    "title" to title,
+                    "intervalMinutes" to intervalMinutes
+                )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create interval reminder", e)
-            mapOf(
-                "success" to false,
-                "error" to (e.message ?: "Unknown error")
-            )
+            errorResult(e.message ?: "Unknown error")
         }
     }
 
@@ -305,13 +323,10 @@ class ScheduleTool(private val context: Context) {
      * @return 提醒列表
      */
     @ToolMethod(title = "获取所有提醒", description = "获取当前所有已启用的提醒详情列表，包含ID、标题、触发类型、触发时间等信息，用于匹配用户要取消的提醒")
-    suspend fun getAllReminders(): Map<String, Any> = withContext(Dispatchers.IO) {
+    suspend fun getAllReminders(): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return@withContext mapOf(
-                    "success" to false,
-                    "error" to "TaskRuleManager not available"
-                )
+                ?: return@withContext errorResult("TaskRuleManager not available")
 
             val roleId = getCurrentRoleId()
             val allRules = taskRuleManager.getEnabledRulesOnce()
@@ -319,11 +334,13 @@ class ScheduleTool(private val context: Context) {
             val reminders = allRules.filter { it.roleId == roleId }
 
             if (reminders.isEmpty()) {
-                return@withContext mapOf(
-                    "success" to true,
-                    "reminders" to emptyList<Map<String, Any>>(),
-                    "count" to 0,
-                    "message" to "当前没有任何提醒"
+                return@withContext successResult(
+                    message = "当前没有任何提醒",
+                    structured = mapOf(
+                        "success" to true,
+                        "reminders" to emptyList<Map<String, Any>>(),
+                        "count" to 0
+                    )
                 )
             }
 
@@ -344,18 +361,17 @@ class ScheduleTool(private val context: Context) {
                 }
             }
 
-            mapOf(
-                "success" to true,
-                "reminders" to reminderList,
-                "count" to reminderList.size,
-                "message" to "当前共有 ${reminderList.size} 个提醒"
+            successResult(
+                message = "当前共有 ${reminderList.size} 个提醒",
+                structured = mapOf(
+                    "success" to true,
+                    "reminders" to reminderList,
+                    "count" to reminderList.size
+                )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get all reminders", e)
-            mapOf(
-                "success" to false,
-                "error" to (e.message ?: "Unknown error")
-            )
+            errorResult(e.message ?: "Unknown error")
         }
     }
 
@@ -395,13 +411,10 @@ class ScheduleTool(private val context: Context) {
      * @return 取消结果
      */
     @ToolMethod(title = "取消提醒", description = "取消已创建的定时提醒")
-    suspend fun cancelReminder(@ToolParam("ruleId", description = "提醒规则ID，创建提醒时返回") ruleId: String): Map<String, Any> = withContext(Dispatchers.IO) {
+    suspend fun cancelReminder(@ToolParam("ruleId", description = "提醒规则ID，创建提醒时返回") ruleId: String): ScheduleToolResult = withContext(Dispatchers.IO) {
         try {
             val taskRuleManager = getTaskRuleManager()
-                ?: return@withContext mapOf(
-                    "success" to false,
-                    "error" to "TaskRuleManager not available"
-                )
+                ?: return@withContext errorResult("TaskRuleManager not available")
 
             val success = taskRuleManager.deleteRule(ruleId)
 
@@ -411,22 +424,16 @@ class ScheduleTool(private val context: Context) {
                 taskScheduler.cancelSchedule(ruleId)
 
                 Log.i(TAG, "Cancelled reminder: $ruleId")
-                mapOf(
-                    "success" to true,
-                    "message" to "已取消提醒"
+                successResult(
+                    message = "已取消提醒",
+                    structured = mapOf("success" to true, "ruleId" to ruleId)
                 )
             } else {
-                mapOf(
-                    "success" to false,
-                    "error" to "Reminder not found: $ruleId"
-                )
+                errorResult("Reminder not found: $ruleId")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to cancel reminder", e)
-            mapOf(
-                "success" to false,
-                "error" to (e.message ?: "Unknown error")
-            )
+            errorResult(e.message ?: "Unknown error")
         }
     }
 

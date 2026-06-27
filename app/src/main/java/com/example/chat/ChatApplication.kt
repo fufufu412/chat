@@ -44,6 +44,10 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     @Inject
     lateinit var mcpManager: MCPManager
 
+    // 进程内 MCP Server：让本地工具复用 MCP App 渲染管线
+    @Inject
+    lateinit var localMCPServer: com.example.chat.core.protocol.local.LocalMCPServer
+
     // 远程文本加载器（Nacos + assets 兜底通道）
     @Inject
     lateinit var remoteTextLoader: RemoteTextLoader
@@ -126,6 +130,9 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
 
         // 预热 WebView 池，减少首次加载延迟
         MCPAppsWebViewPool.warmUp(this)
+
+        // 注册进程内 MCP Server（必须在 MCPManager 任何调用之前完成）
+        mcpManager.registerLocalMCPServer(localMCPServer)
 
         // Create notification channels
         NotificationHelper.createNotificationChannels(this)
