@@ -974,6 +974,14 @@ class MCPManager @Inject constructor(
         localMCPServers[serverId]?.let { server ->
             return server.readResource(uri)
         }
+        // 本地 serverId 命中但未注册：通常意味着 ChatApplication.onCreate 中
+        // registerLocalMCPServer 调用顺序问题，给出明确日志便于排查
+        if (localMCPServers.isNotEmpty()) {
+            val registeredIds = localMCPServers.keys.joinToString(", ")
+            Log.w(TAG, "fetchUIResource: serverId='$serverId' 未在本地注册（已注册：$registeredIds）")
+        } else {
+            Log.w(TAG, "fetchUIResource: 当前没有任何本地 MCP Server 注册")
+        }
 
         val key = uiCache.generateKey(serverId, uri, instanceId)
         Log.d(TAG, "fetchUIResource: key=$key, checking cache...")

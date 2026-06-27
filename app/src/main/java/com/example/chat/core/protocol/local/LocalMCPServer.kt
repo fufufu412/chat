@@ -102,10 +102,12 @@ class LocalMCPServer @Inject constructor(
     }
 
     /**
-     * MCP resources/read 实现：解析 ui://local/<resource-id> → assets/mcp-apps/<resource-id>。
+     * MCP resources/read 实现：解析 ui://local/<resource-id> → assets/mcp-apps/<resource-id>.html。
      *
      * 复用现有 assets 路径约定（与 runtime.js / error_page.html 同目录），保持 host 侧
      * CSP 注入和 per-instance origin 处理逻辑零改动。
+     *
+     * 资源 ID 不需要带 .html 后缀（内部自动追加，与 MCP App 规范保持 UI 友好）。
      */
     suspend fun readResource(uri: String): UIResource? = withContext(Dispatchers.IO) {
         val prefix = "ui://$SERVER_ID/"
@@ -119,7 +121,13 @@ class LocalMCPServer @Inject constructor(
             Log.w(TAG, "readResource: 非法的 resourceId: $resourceId")
             return@withContext null
         }
-        val assetPath = "mcp-apps/$resourceId"
+        // 当前 MCP App 只服务 HTML 资源，自动追加 .html 后缀
+        // 若资源 ID 已带扩展名（如 .html），保持原样
+        val assetPath = if (resourceId.endsWith(".html", ignoreCase = true)) {
+            "mcp-apps/$resourceId"
+        } else {
+            "mcp-apps/$resourceId.html"
+        }
         try {
             val text = context.assets.open(assetPath).bufferedReader().use { it.readText() }
             UIResource(
