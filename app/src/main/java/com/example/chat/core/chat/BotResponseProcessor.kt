@@ -233,8 +233,13 @@ class BotResponseProcessor @Inject constructor(
     /**
      * 处理 MCP App 工具调用，生成 MCP_APP 类型的 ChatUiMessage
      *
-     * 去重逻辑：跳过已由 [McpAppInterceptor] 通过 [ToolArtifactBus] 实时推送的 MCP App，
-     * 避免同一次工具调用产生两个 MCP_APP 卡片。
+     * 此方法作为拦截器链的**兜底路径**：仅当拦截器链因时序原因未实时发布
+     * MCP App artifact 时，由后处理扫描 toolCalls 列表补充创建卡片。
+     *
+     * 关键：如果 [ToolArtifactBus.emittedMcpAppTools] 为空，说明当前轮次
+     * 没有任何 MCP App 工具被拦截器链处理过，后处理不应创建任何卡片。
+     * 这避免了跨轮次累积的 toolCallHistory 中历史 MCP App 工具调用
+     * 被重复创建卡片的问题。
      */
     fun handleMCPAppToolCalls(
         toolCalls: List<ResponseToolCall>?,
@@ -243,8 +248,13 @@ class BotResponseProcessor @Inject constructor(
     ): List<ChatUiMessage> {
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
-        // 从 ToolArtifactBus 读取已实时发布的 MCP App 工具名，这些不需要再创建卡片
+        // 当前轮次没有 MCP App 工具被拦截器链处理过 → 后处理不应创建任何卡片
+        // 避免跨轮次累积的 toolCallHistory 中历史 MCP App 工具调用被重复创建卡片
         val alreadyEmitted = toolArtifactBus.emittedMcpAppTools
+        if (alreadyEmitted.isEmpty()) {
+            Log.d(TAG, "No MCP App tools emitted by interceptor chain this turn, skip post-processing")
+            return emptyList()
+        }
 
         val successfulCalls = toolCalls.filter { tc ->
             tc.result != null && !tc.result.contains("错误") &&
@@ -252,12 +262,12 @@ class BotResponseProcessor @Inject constructor(
         }
 
         if (successfulCalls.isEmpty()) {
-            Log.d(TAG, "No successful MCP App tool calls, skip rendering")
+            Log.d(TAG, "All MCP App tool calls already emitted by interceptor chain, skip rendering")
             return emptyList()
         }
 
         val lastSuccessfulCalls = successfulCalls.reversed().distinctBy { it.name }.reversed()
-        Log.d(TAG, "Filtered MCP App tool calls: ${toolCalls.size} -> ${lastSuccessfulCalls.size}")
+        Log.d(TAG, "MCP App post-processing fallback: ${toolCalls.size} total -> ${lastSuccessfulCalls.size} unemitted")
 
         val mcpAppMessages = mutableListOf<ChatUiMessage>()
         lastSuccessfulCalls.forEachIndexed { index, toolCall ->
