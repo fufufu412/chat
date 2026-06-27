@@ -186,7 +186,12 @@
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.artifact.JsonToMarkdownConverterTest\")",
       "Bash(grep -v \"^$\")",
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.artifact.ArtifactJanitorSkillKeyTest\" --tests \"com.example.chat.core.agent.artifact.JsonToMarkdownConverterTest\")",
-      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.artifact.ArtifactJanitorSkillKeyTest\")"
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.artifact.ArtifactJanitorSkillKeyTest\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.llm.DefaultLLMConnectorCancelTest\" --tests \"com.example.chat.ui.chat.widget.TypingStreamStoreClearTest\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.subagent.SubAgentTest\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.error.AgentCircuitBreakerTest\" --tests \"com.example.chat.ui.chat.adapter.MarkdownPreprocessorTest\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.llm.DefaultLLMConnectorCancelTest\" --tests \"com.example.chat.ui.chat.widget.TypingStreamStoreClearTest\" --tests \"com.example.chat.core.agent.subagent.SubAgentTest\")",
+      "Bash(awk '{print $5, $NF}')"
     ]
   },
   "enabledMcpjsonServers": [

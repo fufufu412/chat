@@ -525,8 +525,26 @@ class ChatViewModel @Inject constructor(
 
     // ==================== 停止生成 ====================
 
+    /**
+     * 停止当前生成任务。
+     *
+     * 关键修复（与"停止按钮 / 音量键无效 / 终端残留 / 下次发送复用上次流式"相关）：
+     * 1. 同步清空 [TypingStreamStore]（不要等 isTyping 边沿 collector），
+     *    防止"stop→立即 send 新消息"场景下，新 TypingMessageViewHolder.bind()
+     *    撞上 store 残留旧内容（TypingMessageViewHolder.bind 已有针对 Activity 重建
+     *    的兼容逻辑，但 stop→restart 走的是另一条路径，store 残留更隐蔽）。
+     * 2. 同步置空 [currentGenerationJob] 并设置 [AgentStopSignal.isAgentRunning] = false，
+     *    防止新 sendMessage 启动前读到旧 job 引用。
+     * 3. 旧 job 的真正退出由协程协作机制保证：
+     *    - DefaultLLMConnector.streamComplete 在父协程 cancel 时正确抛 CancellationException
+     *    - 当前 generationJob 引用被置 null，旧 job 在 backgroundScope 中跑完后自然释放
+     */
     private fun stopGeneration() {
         Log.d(TAG, "stopGeneration: cancelling current generation job")
+        // 1. 同步清空 typing 终端缓存：必须在 _uiState.update 之前调用，
+        //    否则 isTyping=true→false collector 的 clear() 与此处清空产生竞态。
+        typingStreamStore.clear(TYPING_INDICATOR_ID)
+        // 2. 异步取消旧 job（不可 await，否则主线程会卡在 IO 等待上）。
         currentGenerationJob?.cancel()
         currentGenerationJob = null
         AgentStopSignal.isAgentRunning = false
@@ -574,6 +592,16 @@ class ChatViewModel @Inject constructor(
             Log.w(TAG, "Session not initialized")
             return
         }
+
+        // 防御性重置：每次 sendMessage 启动时显式清空 typing 终端缓存，
+        // 防止以下竞态：
+        // 1) 上一次 stop 后，旧的 isTyping=false 边沿 collector 清空 store 的时机
+        //    与本轮 isTyping=true 的"切换"之间存在极小窗口。
+        // 2) 后台旧 LLM job 在 cancel 信号传播途中可能仍 emit 了少量 chunk，
+        //    这些 chunk 通过 thinkingStreamBus 已被旧 TypingMessageViewHolder
+        //    写入 streamLog；store 残留可能让新 ViewHolder.bind() 撞到旧内容。
+        // 与 stopGeneration 里的 typingStreamStore.clear 形成"出口 + 入口"双重保险。
+        typingStreamStore.clear(TYPING_INDICATOR_ID)
 
         // 更新 UI 状态
         _uiState.update {
@@ -1189,6 +1217,9 @@ class ChatViewModel @Inject constructor(
             Log.w(TAG, "Session not initialized")
             return
         }
+
+        // 防御性重置：与 sendMessage 同样的 store 清空逻辑，避免 stop→emoji send 残留
+        typingStreamStore.clear(TYPING_INDICATOR_ID)
 
         // 构建 UI 消息：type=EMOJI，用于气泡显示
         val emojiMessage = ChatUiMessage(

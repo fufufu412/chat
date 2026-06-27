@@ -7,6 +7,7 @@ import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.tool.BlockedToolsContext
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.agent.react.ContextSnapshot
+import com.example.chat.core.agent.react.StableContext
 import com.example.chat.core.role.BotRole
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,8 +34,10 @@ class SubAgentTest {
     }
 
     private fun fakeSnapshot(): ContextSnapshot {
+        // 适配新版 ContextSnapshot 签名（stable/ephemeral/multimodal 三段式）
+        // Pre-existing fix: ContextSnapshot 构造签名变更后未同步更新此测试
         return ContextSnapshot(
-            role = mockk<BotRole>(relaxed = true)
+            stable = StableContext(role = mockk<BotRole>(relaxed = true))
         )
     }
 

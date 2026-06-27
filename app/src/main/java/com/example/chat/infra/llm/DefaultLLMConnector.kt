@@ -12,7 +12,11 @@ import com.example.chat.infra.llm.stream.StreamCallback
 import com.example.chat.infra.llm.stream.StreamChunkParser
 import com.example.chat.infra.llm.stream.StreamDelta
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -20,6 +24,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.coroutineContext
 
 /**
  * 基础 LLM HTTP 调用实现（OpenAI 兼容格式）
@@ -205,12 +210,28 @@ class DefaultLLMConnector @Inject constructor(
                         ?: return@withContext Result.failure(Exception("Empty stream body"))
 
                     // SSE 行循环：okio.readUtf8Line 读到 EOF（null）即结束
-                    while (true) {
+                    //
+                    // 关键修复：循环里必须插入协程取消协作点（ensureActive），否则父协程 cancel
+                    // 时只能依赖 OkHttp 关闭 socket 后 readUtf8Line 抛 IOException，循环才能退出——
+                    // 且原实现把"取消导致的 IOException"当作"网络中断"，break 后返回 Result.success，
+                    // 上游 ReactRunner 拿到部分结果继续下一轮 LLM 调用，造成"停止按钮无效 /
+                    // 下次消息复用上次的流式"的混乱。
+                    // 此处显式检查 isActive，让取消信号能立即中断 SSE 循环 + 抛 CancellationException，
+                    // 让调用方（ReactRunner/LLMCaller）的协程链路按取消语义干净退出。
+                    while (currentCoroutineContext().isActive) {
                         val line = try {
                             source.readUtf8Line() ?: break
                         } catch (e: java.io.IOException) {
-                            // 中途断流，把已聚合内容作为部分结果返回（与非流式抛错语义不同：
-                            // 流式中允许"部分到达"，避免上层重试期间丢失已生成内容）
+                            // 区分"父协程主动取消"与"远端真实断流"：
+                            // - 取消：上游调用了 currentGenerationJob.cancel() →
+                            //   invokeOnCancellation 触发 call.cancel() → readUtf8Line 抛 IOException。
+                            //   此时必须抛 CancellationException 让上层协程链退出，
+                            //   绝不能"返回部分成功"（那是真实网络断流的语义）。
+                            // - 远端断流：coroutine 仍 isActive，把已聚合内容作为部分结果返回。
+                            if (!currentCoroutineContext().isActive) {
+                                android.util.Log.d(TAG, "Stream read interrupted by coroutine cancellation; propagating CancellationException")
+                                throw CancellationException("streamComplete cancelled by coroutine")
+                            }
                             android.util.Log.w(TAG, "Stream read interrupted: ${e.message}; emitting partial result")
                             break
                         }
@@ -237,6 +258,9 @@ class DefaultLLMConnector @Inject constructor(
                             }
                         }
                     }
+                    // 循环退出后再做一次协作点检查：如果是因为取消退出，抛 CancellationException
+                    // 而非返回 Result.success。ensureActive() 在已取消的协程中会立即抛异常。
+                    coroutineContext.ensureActive()
                 }
 
                 val elapsed = System.currentTimeMillis() - startTime
@@ -249,6 +273,10 @@ class DefaultLLMConnector @Inject constructor(
                     "usage(p=${usageInfo.promptTokens},c=${usageInfo.completionTokens},t=${usageInfo.totalTokens})")
                 android.util.Log.d(TAG, "========== streamComplete END ==========")
                 Result.success(finalResp)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 父协程取消：不要当成错误吞掉，让取消语义透传上去
+                android.util.Log.d(TAG, "streamComplete cancelled: ${e.message}")
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "streamComplete failed: ${e.message}", e)
                 Result.failure(e)
