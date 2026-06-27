@@ -191,7 +191,10 @@
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.agent.subagent.SubAgentTest\")",
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.error.AgentCircuitBreakerTest\" --tests \"com.example.chat.ui.chat.adapter.MarkdownPreprocessorTest\")",
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.llm.DefaultLLMConnectorCancelTest\" --tests \"com.example.chat.ui.chat.widget.TypingStreamStoreClearTest\" --tests \"com.example.chat.core.agent.subagent.SubAgentTest\")",
-      "Bash(awk '{print $5, $NF}')"
+      "Bash(awk '{print $5, $NF}')",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.error.ErrorClassifierTest\" --tests \"com.example.chat.core.error.ErrorPresenterTest\")",
+      "Bash(xargs -I{} grep -E 'testsuite name|<testcase|<failure' {})",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.core.error.*\" --tests \"com.example.chat.core.llm.*\")"
     ]
   },
   "enabledMcpjsonServers": [
