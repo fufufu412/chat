@@ -333,6 +333,9 @@ class SecureStorage @Inject constructor(
         private const val KEY_CURRENT_ROLE = "current_role"
         private const val KEY_MOMENTS_BACKGROUND_IMAGE = "moments_background_image"
 
+        // SSH 私钥（加密存储，取代明文 filesDir/.ssh/id_ed25519）
+        private const val KEY_SSH_PRIVATE_KEY = "ssh_private_key"
+
         // 语音唤醒
         private const val KEY_WAKE_WORD_CONFIGS = "wake_word_configs"
         private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
@@ -349,6 +352,28 @@ class SecureStorage @Inject constructor(
 
         // 角色级别的实时语音音色配置
         private const val KEY_ROLE_REALTIME_VOICE_PREFIX = "role_realtime_voice_"
+    }
+
+    // ==================== SSH 私钥（加密存储） ====================
+
+    /**
+     * 加密存储 SSH 私钥内容。
+     * 取代旧方案（明文写入 filesDir/.ssh/id_ed25519），使用 EncryptedSharedPreferences 保护。
+     */
+    fun storeSshPrivateKey(keyContent: String) {
+        encryptedPrefs.edit().putString(KEY_SSH_PRIVATE_KEY, keyContent).apply()
+    }
+
+    /**
+     * 读取加密存储的 SSH 私钥。
+     * @return 私钥明文内容，未配置时返回 null
+     */
+    fun getSshPrivateKey(): String? =
+        encryptedPrefs.getString(KEY_SSH_PRIVATE_KEY, null)
+
+    /** 删除已存储的 SSH 私钥 */
+    fun removeSshPrivateKey() {
+        encryptedPrefs.edit().remove(KEY_SSH_PRIVATE_KEY).apply()
     }
 
     fun clearAll() {

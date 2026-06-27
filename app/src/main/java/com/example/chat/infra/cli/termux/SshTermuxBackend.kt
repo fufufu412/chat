@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.chat.core.agent.config.AgentConfigLoader
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,7 +14,6 @@ import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import org.bouncycastle.jce.provider.BouncyCastleProvider
-import java.io.File
 import java.io.IOException
 import java.security.Security
 import java.util.concurrent.TimeUnit
@@ -36,6 +36,7 @@ import kotlinx.coroutines.TimeoutCancellationException as KtTimeoutException
  *   adb logcat -s SshTermuxBackend:D | grep '\[ssh\]'
  */
 class SshTermuxBackend(
+    private val secureStorage: SecureStorage,
     private val prefs: PreferencesStorage,
     private val config: AgentConfigLoader,
     private val sshdManager: SshdManager,
@@ -278,7 +279,7 @@ class SshTermuxBackend(
      */
     private fun buildNewClient(appContext: Context): SSHClient {
         val cfg = sshConfig
-        Log.d(TAG, "[ssh] buildNewClient: host=${cfg.host}:${cfg.port} user=${cfg.user} keyFile=${cfg.keyFile}")
+        Log.d(TAG, "[ssh] buildNewClient: host=${cfg.host}:${cfg.port} user=${cfg.user}")
 
         val client = SSHClient()
         try {
@@ -289,20 +290,16 @@ class SshTermuxBackend(
             client.connect(host, port)
             Log.d(TAG, "[ssh] buildNewClient: TCP OK, authenticating ...")
 
-            val keyFile = resolveKeyFile(appContext, cfg.keyFile)
-            Log.d(TAG, "[ssh] buildNewClient: keyFile=${keyFile.absolutePath} exists=${keyFile.exists()} size=${if (keyFile.exists()) keyFile.length() else 0}")
-            if (keyFile.exists()) {
-                val raw = keyFile.readText()
-                val cleaned = cleanSshKey(raw)
-                if (cleaned != raw) {
-                    keyFile.writeText(cleaned)
-                    Log.d(TAG, "[ssh] keyFile cleaned (${raw.length}→${cleaned.length}B)")
-                }
-                val kp: KeyProvider = client.loadKeys(keyFile.absolutePath)
+            // 从加密存储读取私钥（取代明文文件读取）
+            val encryptedKey = secureStorage.getSshPrivateKey()
+            if (encryptedKey != null) {
+                val cleaned = cleanSshKey(encryptedKey)
+                Log.d(TAG, "[ssh] buildNewClient: loaded key from encrypted storage (${encryptedKey.length}B)")
+                val kp: KeyProvider = client.loadKeys(cleaned, null, null)
                 client.authPublickey(cfg.user.ifBlank { DEFAULT_USER }, kp)
                 Log.d(TAG, "[ssh] buildNewClient: auth publickey OK")
             } else {
-                Log.d(TAG, "[ssh] buildNewClient: no key, trying password auth user=${cfg.user}")
+                Log.d(TAG, "[ssh] buildNewClient: no key in encrypted storage, trying password auth user=${cfg.user}")
                 client.authPassword(cfg.user.ifBlank { DEFAULT_USER }, cfg.password)
                 Log.d(TAG, "[ssh] buildNewClient: auth password OK")
             }
@@ -313,13 +310,6 @@ class SshTermuxBackend(
             try { client.close() } catch (_: Exception) {}
             throw e
         }
-    }
-
-    private fun resolveKeyFile(appContext: Context, path: String): File {
-        val p = path.trim().ifBlank { ".ssh/id_ed25519" }
-        val resolved = if (p.startsWith("/")) File(p) else File(appContext.filesDir, p)
-        Log.d(TAG, "[ssh] resolveKeyFile: path=$p → ${resolved.absolutePath}")
-        return resolved
     }
 
     /**

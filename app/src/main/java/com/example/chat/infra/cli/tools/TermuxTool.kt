@@ -25,6 +25,7 @@ import com.example.chat.infra.cli.termux.TermuxConstants.SKILLS_DIR_NAME
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
 import com.example.chat.infra.cli.termux.TermuxExecutor
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.infra.storage.SecureStorage
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -104,6 +105,7 @@ class TermuxTool(
         fun skillLoader(): AgentSkillLoader
         fun configLoader(): AgentConfigLoader
         fun sshdManager(): SshdManager
+        fun secureStorage(): SecureStorage
     }
 
     private val skillLoader: AgentSkillLoader by lazy {
@@ -127,9 +129,16 @@ class TermuxTool(
         ).sshdManager()
     }
 
+    private val secureStorage: SecureStorage by lazy {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TermuxToolEntryPoint::class.java
+        ).secureStorage()
+    }
+
     /** SSH 后端(lazy,只在 ssh.enabled=true 时创建) */
     private val sshBackend: TermuxBackend by lazy {
-        SshTermuxBackend(preferencesStorage, configLoader, sshdManager)
+        SshTermuxBackend(secureStorage, preferencesStorage, configLoader, sshdManager)
     }
 
     /**

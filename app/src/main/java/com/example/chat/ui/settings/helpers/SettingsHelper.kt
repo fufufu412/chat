@@ -215,8 +215,8 @@ class SettingsHelper(
 
     // ─────── SSH 后端 ───────
 
-    /** 密钥文件路径:filesDir/.ssh/id_ed25519(SshTermuxBackend 同步读取) */
-    private val sshKeyFile: File get() = File(activity.filesDir, ".ssh/id_ed25519")
+    /** 旧方案遗留的明文密钥文件路径（仅用于数据迁移） */
+    private val legacySshKeyFile: File get() = File(activity.filesDir, ".ssh/id_ed25519")
 
     private fun updateSshDisplay() {
         val enabled = preferencesStorage.termuxSshEnabled
@@ -236,19 +236,61 @@ class SettingsHelper(
     }
 
     private fun updateSshKeyDisplay() {
-        binding.textTermuxSshKey.text = if (sshKeyFile.exists()) "已配置" else "未配置"
+        // 数据迁移：如果旧明文文件存在但加密存储为空，自动迁移并删除明文文件
+        migrateLegacySshKeyIfNeeded()
+        val hasKey = secureStorage.getSshPrivateKey() != null
+        binding.textTermuxSshKey.text = if (hasKey) "已配置" else "未配置"
+    }
+
+    /**
+     * 一次性迁移：旧方案（明文 filesDir/.ssh/id_ed25519）→ 新方案（EncryptedSharedPreferences）。
+     * 迁移后删除明文文件，后续不再触发。
+     */
+    private fun migrateLegacySshKeyIfNeeded() {
+        if (!legacySshKeyFile.exists()) return
+        if (secureStorage.getSshPrivateKey() != null) {
+            // 加密存储已有数据，只删除旧文件
+            legacySshKeyFile.delete()
+            return
+        }
+        try {
+            val content = legacySshKeyFile.readText()
+            if (content.isNotBlank()) {
+                secureStorage.storeSshPrivateKey(content)
+                legacySshKeyFile.delete()
+                android.util.Log.i("SettingsHelper", "SSH 密钥已从明文文件迁移到加密存储")
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("SettingsHelper", "SSH 密钥迁移失败: ${e.message}")
+        }
     }
 
     fun showSshKeyDialog() {
+        // 迁移旧数据
+        migrateLegacySshKeyIfNeeded()
+
+        val hasExistingKey = secureStorage.getSshPrivateKey() != null
         val editText = android.widget.EditText(activity).apply {
             setHorizontallyScrolling(false)
-            minLines = 10
+            minLines = 6
             gravity = android.view.Gravity.TOP
             setTextColor(activity.getColor(android.R.color.black))
-            hint = "把 Termux 端 ~/.ssh/id_ed25519 的内容粘贴到这里…"
-            if (sshKeyFile.exists()) {
-                try { setText(sshKeyFile.readText()) } catch (_: Exception) {}
+            // 不回显完整私钥，只提示已配置状态
+            hint = if (hasExistingKey) "粘贴新密钥将覆盖现有配置…" else "把 Termux 端 ~/.ssh/id_ed25519 的内容粘贴到这里…"
+        }
+        val summaryText = if (hasExistingKey) {
+            // 只显示指纹摘要，不泄露完整内容
+            val key = secureStorage.getSshPrivateKey()!!
+            val keyType = when {
+                key.contains("OPENSSH PRIVATE KEY") && key.contains("ed25519") -> "ed25519"
+                key.contains("OPENSSH PRIVATE KEY") && key.contains("rsa") -> "rsa"
+                key.contains("BEGIN RSA PRIVATE KEY") -> "rsa (PEM)"
+                key.contains("OPENSSH PRIVATE KEY") -> "openssh"
+                else -> "unknown"
             }
+            "已配置密钥类型: $keyType (${key.length}B)\n\n如需更换，粘贴新密钥后点保存"
+        } else {
+            "Termux 端执行 cat ~/.ssh/id_ed25519 然后复制输出，粘贴到下方"
         }
         val scroll = android.widget.ScrollView(activity).apply {
             addView(editText)
@@ -256,11 +298,15 @@ class SettingsHelper(
         }
         android.app.AlertDialog.Builder(activity)
             .setTitle("导入 SSH 密钥")
-            .setMessage("Termux 端执行 cat ~/.ssh/id_ed25519 然后复制输出，粘贴到下方")
+            .setMessage(summaryText)
             .setView(scroll)
             .setPositiveButton("保存") { _, _ ->
                 try {
                     val raw = editText.text.toString()
+                    if (raw.isBlank()) {
+                        showToast("未输入内容，密钥未更改")
+                        return@setPositiveButton
+                    }
                     // 规范化:去掉行尾空白,\r\n→\n,去掉首尾空行,确保末尾换行
                     val content = raw
                         .replace("\r\n", "\n")
@@ -273,17 +319,16 @@ class SettingsHelper(
                         showToast("密钥格式不正确(需为 ed25519 OPENSSH 私钥)")
                         return@setPositiveButton
                     }
-                    sshKeyFile.parentFile!!.mkdirs()
-                    sshKeyFile.writeText(content)
+                    secureStorage.storeSshPrivateKey(content)
                     updateSshKeyDisplay()
-                    showToast("密钥已保存:${sshKeyFile.name} (${content.length}B)")
+                    showToast("密钥已加密保存 (${content.length}B)")
                 } catch (e: Exception) {
                     showToast("保存失败:${e.message}")
                 }
             }
             .setNegativeButton("取消", null)
-            .setNeutralButton("删除", if (sshKeyFile.exists()) { _, _ ->
-                sshKeyFile.delete()
+            .setNeutralButton("删除", if (hasExistingKey) { _, _ ->
+                secureStorage.removeSshPrivateKey()
                 updateSshKeyDisplay()
                 showToast("密钥已删除")
             } else null)
