@@ -71,20 +71,20 @@
 
                 <!-- macOS-style window dots (red/yellow/green) -->
                 <View
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
                     android:background="@drawable/circle_red" />
 
                 <View
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/circle_yellow" />
 
                 <View
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/circle_green" />
 
                 <TextView
@@ -102,30 +102,29 @@
 
                 <ImageButton
                     android:id="@+id/btnFloat"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_float_window"
-                    android:padding="3dp"
-                    app:tint="#5F6368" />
+                    android:padding="4dp" />
 
                 <ImageButton
                     android:id="@+id/btnFullscreen"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_fullscreen"
-                    android:padding="3dp"
-                    app:tint="#5F6368" />
+                    android:padding="4dp" />
 
                 <ImageButton
                     android:id="@+id/btnClose"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_close"
-                    android:padding="3dp"
-                    app:tint="#5F6368" />
+                    android:padding="4dp" />
             </LinearLayout>
 
             <!-- Divider - hidden for embedded style -->
@@ -255,19 +254,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="点击重新加载，刷新本地缓存"
+                        android:text="点击右上角刷新图标重新加载"
                         android:textColor="#7A746E"
                         android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnExpiredReload"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="重新加载"
-                        app:cornerRadius="20dp"
-                        app:icon="@drawable/ic_refresh" />
 
                 </LinearLayout>
 
@@ -303,19 +292,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="点击重新连接，重新加载内容"
+                        android:text="点击右上角刷新图标重新连接"
                         android:textColor="#7A746E"
                         android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnClosedReload"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="重新连接"
-                        app:cornerRadius="20dp"
-                        app:icon="@drawable/ic_refresh" />
 
                 </LinearLayout>
 

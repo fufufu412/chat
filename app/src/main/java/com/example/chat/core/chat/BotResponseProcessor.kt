@@ -275,7 +275,13 @@ class BotResponseProcessor @Inject constructor(
             val uiUri = tool?.meta?.ui?.resourceUri
             if (uiUri != null) {
                 val serverId = mcpManager.getServerIdByToolName(toolCall.name)
-                val serverName = serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
+                val serverName = if (serverId == com.example.chat.core.protocol.local.LocalMCPServer.SERVER_ID) {
+                    // 本地工具：使用工具类所属分类名称（如"定时提醒"），而非固定"本地工具"
+                    com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge.displayInfo[toolCall.name]?.category
+                        ?: mcpManager.getServerNameById(serverId)
+                } else {
+                    serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
+                }
                 mcpAppMessages.add(
                     ChatUiMessage(
                         id = UUID.randomUUID().toString(), sender = Sender.BOT, type = "MCP_APP",

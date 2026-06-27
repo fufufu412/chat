@@ -203,7 +203,10 @@
       "Bash(./gradlew :app:compileDebugKotlin --rerun-tasks)",
       "Bash(unzip -p app/build/outputs/apk/debug/app-debug.apk assets/mcp-apps/runtime.js)",
       "Bash(unzip -p app/build/outputs/apk/debug/app-debug.apk assets/mcp-apps/schedule-app.html)",
-      "Bash(timeout 240 ./gradlew :app:assembleDebug --offline)"
+      "Bash(timeout 240 ./gradlew :app:assembleDebug --offline)",
+      "Bash(./gradlew :annotations:compileKotlin :ksp-processor:compileKotlin)",
+      "Bash(./gradlew :app:kspDebugKotlin)",
+      "Bash(git rm *)"
     ]
   },
   "enabledMcpjsonServers": [

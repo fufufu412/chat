@@ -2,6 +2,7 @@ package com.example.chat.core.agent.tool.artifact
 
 import android.util.Log
 import com.example.chat.core.agent.tool.ToolExecuteResult
+import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,7 +28,8 @@ class McpAppInterceptor @Inject constructor(
         // mcpAppUri 非空 → 该方法声明了 MCP App UI，触发面板渲染
         val uiUri = result.mcpAppUri ?: return 0
         val serverId = result.serverId ?: return 0
-        val serverName = "本地工具" // 本地工具固定名称
+        // 使用工具类所属分类名称作为 serverName（如"定时提醒"），而非固定的"本地工具"
+        val serverName = GeneratedToolRegistryBridge.displayInfo[toolName]?.category ?: "本地工具"
         Log.d(name, "MCP App ready: tool=$toolName server=$serverName uri=$uiUri")
         bus.publish(
             ToolArtifact.McpAppArtifact(
