@@ -57,6 +57,19 @@ Skill 是 prompt fragment + tool registration 的组合，**不再是独立 agen
   - 首次调用该 skill 内的任何工具时，由 `SkillInjector` 把完整 SKILL.md body 作为 user message 追加到 history
   - 同一 skill 在本次会话内只注入一次
 
+### 本地 MCP App 桥接（LocalMCPServer）
+
+让本地反射工具也能复用现有 MCP App 渲染管线，在聊天界面返回交互式 HTML 面板：
+
+- **入口**：`infra/cli/core/LocalToolCenter.callByMethodNameSuspend` 执行本地工具
+- **桥接**：`core/protocol/local/LocalMCPServer.kt` 把本地工具暴露为进程内 MCP Server（`serverId = "local"`）
+- **触发条件**：工具返回 `ToolStructuredResult`，且 `extra["uiResourceUri"] = "ui://local/<resource-id>"`
+- **渲染**：`McpAppInterceptor` 产出 `McpAppArtifact` → `ChatViewModel` 创建 `ChatUiMessage(type = "MCP_APP")` → `MCPAppMessageViewHolder` 加载 WebView
+- **资源加载**：`MCPManager.fetchUIResource("local", uri)` 短路到 `LocalMCPServer.readResource`，从 `assets/mcp-apps/<resource-id>.html` 读取
+- **交互**：HTML 内通过 `window.MCPApps.callTool` 调用任意本地工具，结果经 `MCPAppsBridge` → `MCPManager.invokeTool("local", ...)` 回到 `LocalMCPServer`
+
+当前已接入：`ScheduleTool`（定时提醒面板 `assets/mcp-apps/schedule-app.html`）。
+
 ### Prompt Caching
 
 | Provider | 缓存方式 | 是否需要显式标记 |
