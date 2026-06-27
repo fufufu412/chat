@@ -1,528 +1,522 @@
-# ScheduleTool MCP App 集成方案
+# ScheduleTool MCP App 说明文档
 
-> **状态**：已实现
-> **作者**：AI 编码助手
-> **分支**：`task/schedule-mcp-app-design-1782800000`
-> **目标**：让本地工具 `ScheduleTool.kt` 在被模型调用后，在聊天界面内渲染一个**交互式 HTML 提醒管理面板**，复用现有 MCP App 渲染管线。
+> 本文档描述 ScheduleTool 本地 MCP App 的实现架构、数据流与扩展方式。
 
 ---
 
-## 1. 背景与可行性
+## 1. 概述
 
-### 1.1 现有事实
+ScheduleTool 在被 LLM 调用后，可在聊天界面内渲染一个**交互式 HTML 提醒管理面板**，而非纯文本输出。
 
-| 模块 | 现状 | 路径 |
+实现方式是复用现有 MCP App 渲染管线——通过 `LocalMCPServer` 把本地工具桥接到 MCPManager，让本地工具与远程 MCP 工具走同一条 UI 渲染路径，对 ChatViewModel 零侵入。
+
+### 1.1 能力清单
+
+| 功能 | 触发方式 | 说明 |
 | --- | --- | --- |
-| MCP App 渲染管线 | ✅ 生产可用（WebView 池、CSP、Lru+SWR 缓存、动态高度、全屏、悬浮窗、metrics） | `core/protocol/mcpapps/` |
-| Host ↔ Iframe 桥 | ✅ `@JavascriptInterface("MCPAppsHost")` + `runtime.js` SDK，支持 `ui/initialize`、`tools/call`、`ui/notifications/tool-result` 等 JSON-RPC 方法 | `MCPAppsBridge.kt` / `assets/mcp-apps/runtime.js` |
-| 外部 MCP 工具 UI 资源 | ✅ 通过 `MCPTool.meta.ui.resourceUri` 触发 `McpAppInterceptor` → `ToolArtifactBus` → `ChatViewModel.onMcpAppReady` → `MCPAppMessageViewHolder` → WebView | `core/agent/tool/artifact/` + `ui/chat/adapter/` |
-| 本地工具调度 | ✅ `LocalToolCenter.callByMethodNameSuspend` → `ToolInvoker.invokeSuspend`（反射） | `infra/cli/core/` |
-| 本地工具结构化结果 | ✅ `ToolStructuredResult` 接口（`userMessage` / `structured` / `extra` 三通道），已被 `FileTool` / `LocationTool` / `SkillGeneratorTool` 使用 | `core/agent/tool/ToolStructuredResult.kt` |
-| ScheduleTool 当前实现 | ❌ 返回**裸 `Map<String, Any>`**，全部数据被 LLM 当文本消费；无 UI 卡片、无 MCP 桥接 | `infra/cli/tools/ScheduleTool.kt` |
+| 提醒列表 | 面板自动加载 | 显示当前角色所有提醒，含类型标签、触发信息 |
+| 新建提醒 | 面板内 FAB 按钮 | 支持单次 / 每日 / 间隔三种类型，带表单校验 |
+| 删除提醒 | 面板内删除按钮 | MP.dialog 二次确认后删除，列表自动刷新 |
+| 查看详情 | 点击卡片 | MP.dialog 展示完整信息，可直接删除 |
+| 暗色模式 | 系统主题切换 | CSS Variables 自动响应 `prefers-color-scheme` |
 
-### 1.2 可行性结论
+### 1.2 关键规则
 
-**完全可行**。所需基础设施（HTML 加载、CSP、JS 桥、消息路由、缓存、WebView 池、ViewHolder）100% 已就绪。**唯一缺口是「本地工具 ↔ MCPManager 管线」的桥接**——ScheduleTool 当前走反射路径，根本不会进入 `McpAppInterceptor`。
-
----
-
-## 2. 目标与约束
-
-### 2.1 目标
-
-1. 模型调用 `ScheduleTool.*` 任一方法后，聊天消息流中渲染一个**交互式 HTML 面板**，而非纯文本。
-2. 面板至少支持：**列表展示提醒**（`getAllReminders`）、**新建提醒**（`createOneTimeReminder` / `createDailyReminder` / `createIntervalReminder`）、**取消提醒**（`cancelReminder`）。
-3. 面板与原生工具**共用同一个 ruleId 命名空间**——WebView 内删除一条规则，本地数据库同步移除。
-4. **可观测**：LLM 仍能拿到结构化反馈（`ruleId` 等），便于后续推理。
-
-### 2.2 约束
-
-- **不引入新的 WebView 渲染路径**——必须复用 `MCPAppMessageViewHolder`。
-- **不修改 `MCPManager` 公共签名**——所有新逻辑作为内部插件实现。
-- **不修改 `ScheduleTool` 业务逻辑**——仅在返回值上挂 `ToolStructuredResult` 装饰。
-- **最小代码量**：本地工具桥接能力后续会被其他工具复用（`MemoryTool`、`AppTool` 等），应设计为通用机制。
-- **遵循 `LocalTool` 编写规范**：suspend 函数 + `Dispatchers.IO`，不阻塞主线程。
+- **只有创建类方法触发 UI 面板**：`createOneTimeReminder` / `createDailyReminder` / `createIntervalReminder` 三个方法通过 `@ToolMethod(mcpAppUri="ui://local/schedule-app")` 注解声明 UI 资源，执行完成后渲染 MCP App 卡片。Tool 层不关心 UI 渲染，仅返回业务结果。
+- **查询/操作类方法不触发 UI**：`getAllReminders` / `cancelReminder` 不声明 `mcpAppUri`（默认空），仅返回文本。这是为了避免 LLM 在普通对话中误调用时每次都生成 MCP App 卡片。
+- **UI 声明归注解，Tool 层解耦**：UI 是否触发由 `@ToolMethod(mcpAppUri=...)` 注解声明，KSP 编译期生成到 `GeneratedToolRegistry.mcpAppUri`，`ToolExecutor` + `McpAppInterceptor` 运行时从注册表查询。Tool 返回值不再包含 `uiResourceUri`。
+- **LLM 仍可观测**：所有方法返回 `ScheduleToolResult : ToolStructuredResult`，LLM 能拿到 `userMessage` 和 `structured` 字段（如 `ruleId`），便于后续推理。`extra` 字段对 LLM 不可见。
 
 ---
 
-## 3. 架构选型
+## 2. 架构
 
-### 3.1 候选方案
+### 2.1 组件总览
 
-| 方案 | 描述 | 优点 | 缺点 |
-| --- | --- | --- | --- |
-| **A. 进程内 Local MCP Server** | 注册一个 `LocalMCPServer` 暴露本地工具，把 `fetchUIResource` 改为支持 `assets://` 协议 | 复用 MCPManager 全管线，对 ChatViewModel 零侵入；统一 `ui://` 语义 | 需在 MCPManager 引入「本地 vs 远程」分支 |
-| B. 扩展 `ToolArtifact` 新增 `ReminderArtifact` + 新 `ReminderInterceptor` | 在 artifact 通道塞 UI 描述 | 改动局部 | 只能做**只读卡片**，无法交互；需新增 ViewHolder |
-| C. 双通道：本地工具保留 Map 返回，同时下发一条 `MCP_APP` ChatUiMessage | 在 `ToolExecutor.executeLocal` 检测 `ToolStructuredResult.extra` 含 `ui://` 字段时，额外发一条 MCP_APP 消息 | 无需改 MCPManager | 消息流割裂：用户看到一次工具结果 + 一次 UI 卡片 |
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        聊天界面                                  │
+│  MCPAppMessageViewHolder                                        │
+│  └─ WebView ← MCPAppsRenderer                                  │
+│       └─ HTMLPackager.wrapHtml(assets HTML)                    │
+│            ├─ 注入 CSP / CSS 变量 / 基础样式                    │
+│            ├─ 内联 data-mcp-include 组件                        │
+│            └─ 注入 runtime.js SDK                               │
+└────────────────────────┬────────────────────────────────────────┘
+                         │ window.MCPApps.callTool()
+                         ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  MCPAppsBridge (@JavascriptInterface)                          │
+│  └─ MCPManager.invokeTool(serverId="local", toolName, args)    │
+│       └─ localToolHandlers["local"]                             │
+│            └─ LocalMCPServer.invokeTool                         │
+│                 └─ LocalToolCenter.callByMethodNameSuspend      │
+│                      └─ ScheduleTool.* (反射调用)               │
+└─────────────────────────────────────────────────────────────────┘
+```
 
-### 3.2 推荐：方案 A（进程内 Local MCP Server）
-
-理由：
-- **统一抽象**：未来所有本地工具只需在 `LocalMCPServer` 注册一份元数据（`name`、`inputSchema`、`outputSchema`、`meta.ui.resourceUri`），即可复用 MCP App 体验。
-- **零侵入**：`ChatViewModel` 不需要知道工具是「远程 MCP」还是「本地反射」，全部走 `MCPManager.invokeTool(serverId="local", toolName, args)`。
-- **复用所有基础设施**：`MCPAppMessageViewHolder`、动态高度、全屏、悬浮窗、缓存全部生效。
-- **架构一致性**：与官方 MCP Apps 协议同构，未来若官方 SDK 升级，本地侧同步受益。
-
----
-
-## 4. 组件分解
+### 2.2 文件结构
 
 ```
 core/protocol/local/
-├── LocalMCPServer.kt          ── 进程内 MCP Server 外观（单例）
-│   ├─ serverId = "local"
-│   ├─ name = "本地工具"
-│   └─ 暴露 listTools / invokeTool / readResource
-│
-├── LocalToolRegistry.kt       ── 工具元数据注册表（注解 + 手写混合）
-│   ├─ toolName, description, inputSchema, outputSchema, uiResourceUri
-│   └─ 从 @Tool / @ToolMethod 反射生成，或手写覆盖（结构化结果用）
-│
-└── LocalUIResourceProvider.kt ── 把 assets:// URI 翻译为 UIResource
-    └─ context.assets.open("mcp-apps/xxx.html") → UIResource(text=html)
+└── LocalMCPServer.kt          进程内 MCP Server（@Singleton Hilt 注入）
+    ├─ serverId = "local"
+    ├─ name = "本地工具"
+    ├─ getToolDefinitions()     从 GeneratedToolRegistryBridge.mcpAppUri 读取 UI 声明
+    ├─ invokeTool()             转发 LocalToolCenter + 三通道拆分
+    └─ readResource()           解析 ui://local/<id> → assets 加载 HTML
 
-infra/cli/tools/
-└── ScheduleTool.kt            ── 返回值改为 ScheduleToolResult : ToolStructuredResult
-                                extra["uiResourceUri"] = "ui://local/schedule-app"
+core/protocol/MCPManager.kt
+    ├─ registerLocalMCPServer() 注册本地 Server 到 availableTools + localToolHandlers
+    └─ fetchUIResource()        serverId=="local" 时走 LocalMCPServer.readResource
 
-assets/mcp-apps/
-└── schedule-app.html          ── 新增：交互式提醒面板
+core/agent/tool/ToolExecutor.kt
+    └─ executeLocal()           从 GeneratedToolRegistryBridge.mcpAppUri 查询 → 设置 serverId="local"
+
+core/agent/tool/artifact/McpAppInterceptor.kt
+    └─ intercept()              检测 serverId + GeneratedToolRegistryBridge.mcpAppUri → 发布 McpAppArtifact
+
+ui/chat/ChatViewModel.kt
+    └─ handleMcpAppArtifact()   拼装 ChatUiMessage(type="MCP_APP")
+
+infra/cli/tools/ScheduleTool.kt
+    └─ 5 个方法返回 ScheduleToolResult : ToolStructuredResult
+
+assets/mcp-apps/schedule-app.html   交互式提醒面板
+assets/mcp-components/morandi-pixel.css   通用 CSS 组件库
+assets/mcp-components/mcp-components.js   通用 JS 组件库 (window.MP)
 ```
 
-### 4.1 `LocalMCPServer` 设计要点
+---
+
+## 3. 数据流
+
+### 3.1 LLM 调用创建类方法 → 渲染 MCP App 面板
+
+```
+LLM tool_call(createDailyReminder, {title, times, prompt})
+    │
+    ▼
+ToolExecutor.executeLocal
+    │ LocalToolCenter.callByMethodNameSuspend → ScheduleTool.createDailyReminder()
+    │ 返回 ScheduleToolResult(
+    │   userMessage = "已创建每日提醒：...",
+    │   structured = {success, ruleId, title, times},
+    │   extra = emptyMap()  ← Tool 层不关心 UI
+    │ )
+    │
+    ▼
+ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["createDailyReminder"] 查到
+    "ui://local/schedule-app" → ToolExecuteResult(serverId = "local")
+    │
+    ▼
+McpAppInterceptor 检测 serverId != null
+    → 从 GeneratedToolRegistryBridge.mcpAppUri["createDailyReminder"] 查到 uiUri
+    → ToolArtifactBus.publish(McpAppArtifact)
+    │
+    ▼
+ChatViewModel.handleMcpAppArtifact
+    → ChatUiMessage(type="MCP_APP", mcpAppUri="ui://local/schedule-app",
+                     mcpAppServerId="local", ttl=30min)
+    │
+    ▼
+MCPAppMessageViewHolder → MCPAppsRenderer.renderUIResource
+    → MCPManager.fetchUIResource("local", "ui://local/schedule-app")
+    → LocalMCPServer.readResource → assets/mcp-apps/schedule-app.html
+    │
+    ▼
+HTMLPackager.wrapHtml
+    (1) Jsoup.parse(html)
+    (2) 注入 CSP
+    (3) 注入 CSS 变量
+    (4) 注入基础样式
+    (5) 内联 data-mcp-include 组件 (morandi-pixel.css + mcp-components.js)
+    (6) 注入 runtime.js SDK (per-instance origin)
+    │
+    ▼
+webView.loadDataWithBaseURL(origin, wrappedHtml, ...)
+    │
+    ▼
+页面加载完成 → runtime.js ui/initialize → callTool("getAllReminders") → 列表渲染
+```
+
+### 3.2 面板内交互 → 调用本地工具
+
+```
+用户操作（删除/新建/查看详情）
+    │
+    ▼
+JS: window.MCPApps.callTool(toolName, args)
+    │
+    ▼
+runtime.js → postMessage({method:"tools/call", ...})
+    → MCPAppsHost.postMessage(json) [JavascriptInterface]
+    │
+    ▼
+MCPAppsBridge → MCPManager.invokeTool(serverId="local", toolName, args)
+    → localToolHandlers["local"] → LocalMCPServer.invokeTool
+    → LocalToolCenter → ScheduleTool.*(实际执行)
+    │
+    ▼
+返回 InvokeResult → renderer.notifyToolResult → bridge → CustomEvent
+    → runtime.js SDK → callTool Promise resolve
+    │
+    ▼
+页面 JS 拿到结果 → 列表刷新
+```
+
+### 3.3 查询/操作类方法 → 不触发 UI
+
+```
+LLM tool_call(getAllReminders) 或 tool_call(cancelReminder, {ruleId})
+    │
+    ▼
+ScheduleTool 返回 ScheduleToolResult(extra = emptyMap())
+    │
+    ▼
+ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["getAllReminders"] 查到 null
+    → ToolExecuteResult(serverId = null)
+    │
+    ▼
+McpAppInterceptor 检测 serverId == null → 不发布 McpAppArtifact
+    │
+    ▼
+LLM 仅收到文本 observation，无 MCP App 卡片生成
+```
+
+---
+
+## 4. LocalMCPServer
+
+### 4.1 职责
+
+`LocalMCPServer` 是本地工具与 MCP App 渲染管线的桥梁。它让本地工具无需经过 HTTP/SSE transport，直接复用 MCPManager 的工具调度和 UI 资源加载能力。
+
+### 4.2 工具元数据注册
 
 ```kotlin
-class LocalMCPServer private constructor(private val context: Context) {
-    val serverId = "local"
-    val name = "本地工具"
-    val tools: List<MCPTool>           // 从 LocalToolRegistry 聚合
-    val capabilities: ServerCapabilities = ServerCapabilities(tools, resources)
+private data class ToolMeta2(
+    val description: String  // 不再包含 uiResourceUri，UI 声明由 @ToolMethod 注解负责
+)
 
-    suspend fun invokeTool(toolName: String, args: Map<String, Any?>): InvokeResult {
-        // 转发到 LocalToolCenter.callByMethodNameSuspend
-        // 拿到 ToolResult.Success(value=ToolStructuredResult)
-        // 把 userMessage → content[].text
-        // 把 structured → structuredContent
-        // 把 extra → content[]._meta（MCP 2025-11-25 扩展字段）
-    }
+private val toolMetas: Map<String, ToolMeta2> = mapOf(
+    "createOneTimeReminder"  to ToolMeta2("创建一次性定时提醒，到时间后向用户发送消息"),
+    "createDailyReminder"    to ToolMeta2("创建每日重复提醒，在指定时间点触发"),
+    "createIntervalReminder" to ToolMeta2("创建按固定时间间隔重复的提醒"),
+    "getAllReminders" to ToolMeta2("获取当前所有已启用的提醒详情列表"),
+    "cancelReminder"  to ToolMeta2("取消已创建的定时提醒")
+)
+```
 
-    suspend fun readResource(uri: String): UIResource? {
-        // 解析 "ui://local/xxx" → LocalUIResourceProvider.load("mcp-apps/xxx.html")
-        // 返回 UIResource(uri, mimeType="text/html;profile=mcp-app", text=html)
-    }
+`getToolDefinitions()` 把 `toolMetas` 转换为 `List<MCPTool>`，`meta.ui` 字段从 `GeneratedToolRegistryBridge.mcpAppUri` 读取——只有 `@ToolMethod(mcpAppUri="...")` 声明了 UI 资源的方法才填充。
+
+```kotlin
+fun getToolDefinitions(): List<MCPTool> = toolMetas.map { (name, meta) ->
+    val appUri = GeneratedToolRegistryBridge.mcpAppUri[name]
+    MCPTool(
+        id = name, name = name, description = meta.description,
+        inputSchema = JsonObject(), outputSchema = JsonObject(),
+        meta = appUri?.let { ToolMeta(ui = UIReference(resourceUri = it)) }
+    )
 }
 ```
 
-**与 MCPManager 的衔接**：
-- `MCPManager` 新增 `registerLocalServer(LocalMCPServer)`。
-- `fetchUIResource(serverId, uri, instanceId)` 增加分支：`serverId == "local"` → 直接调 `LocalMCPServer.readResource(uri)`，跳过 HTTP / SSE。
-- `MCPAppMessageViewHolder` 和 `MCPAppsRenderer` 无需改动——它们只认 `ui://` URI 和 HTML 内容。
+### 4.3 MCPManager 衔接
 
-### 4.2 `LocalToolRegistry` 设计要点
+| MCPManager 方法 | 本地分支行为 |
+| --- | --- |
+| `registerLocalMCPServer(server)` | 存入 `localMCPServers` ConcurrentHashMap；自动注册 invocation handler；工具合并到 `availableTools`（id 格式 `"local:<toolName>"`） |
+| `invokeTool(serverId="local", ...)` | 从 `localToolHandlers["local"]` 路由到 `LocalMCPServer.invokeTool` |
+| `fetchUIResource(serverId="local", uri)` | 直接调 `LocalMCPServer.readResource(uri)`，跳过 HTTP/SSE |
+| `refreshUIResource(serverId="local", uri)` | 同上（本地 assets 不会变，无需 SWR 刷新） |
 
-工具元数据来源：
-- **优先**：从 `infra/cli/tools/*` 反射 `@ToolMethod` 生成 `MCPTool`（自动产出 `inputSchema`、自动从 `description` 推导 `outputSchema`）。
-- **覆盖**：对于需要 UI 资源的工具（如 ScheduleTool），提供手写 `MCPTool(meta = ToolMeta(ui = UIReference("ui://local/schedule-app")))` 注册项。
+### 4.4 readResource 路径解析
 
-这样**默认行为不变**：未注册 UI 资源的本地工具继续以文本返回；注册的则升级为 MCP App。
+```
+uri = "ui://local/schedule-app"
+  → prefix = "ui://local/"
+  → resourceId = "schedule-app"
+  → assetPath = "mcp-apps/schedule-app.html"
+  → context.assets.open(assetPath) → HTML 内容
+  → UIResource(uri, mimeType="text/html;profile=mcp-app", text=html)
+```
 
-### 4.3 `ScheduleTool` 改动（最小化）
+安全校验：resourceId 禁止包含 `..`、`/`、`\`，防止路径遍历。
+
+### 4.5 invokeTool 三通道拆分
+
+`LocalMCPServer.invokeTool` 把 `ScheduleToolResult` 拆分为 MCP 协议格式：
+
+| ScheduleToolResult 字段 | InvokeResult 映射 |
+| --- | --- |
+| `userMessage` | `result.content[0].text` |
+| `structured` | `result.structuredContent` |
+| 非 `ToolStructuredResult` 的返回值 | `result.content[0].text = value.toString()` |
+
+---
+
+## 5. ScheduleTool
+
+### 5.1 返回值结构
+
+所有 5 个方法返回 `ScheduleToolResult`：
 
 ```kotlin
-@Tool(name = "ScheduleTool", category = "定时提醒")
-class ScheduleTool(private val context: Context) {
-
-    // 业务方法签名不变
-    suspend fun createOneTimeReminder(...): ScheduleToolResult = withContext(Dispatchers.IO) {
-        val ruleId = TaskRuleManager.create(...)
-        ScheduleToolResult(
-            userMessage = "已创建提醒「${title}」，将在 ${formatTime(triggerTime)} 触发",
-            structured = mapOf("ruleId" to ruleId, "title" to title, "triggerTime" to triggerTime),
-            extra = mapOf("uiResourceUri" to "ui://local/schedule-app", "action" to "created")
-        )
-    }
-    // 其他方法类似
-}
-
 data class ScheduleToolResult(
-    override val userMessage: String,
-    override val structured: Map<String, Any?> = emptyMap(),
-    override val extra: Map<String, Any?> = emptyMap()
+    override val userMessage: String,       // LLM 可见：进入 Observation
+    override val structured: Map<String, Any?> = emptyMap(),  // LLM 可见：结构化字段
+    override val extra: Map<String, Any?> = emptyMap()        // LLM 不可见：系统元数据
 ) : ToolStructuredResult
 ```
 
-**注意**：所有 5 个方法都返回 `ScheduleToolResult`，`extra["uiResourceUri"]` 都指向同一个面板——这样无论用户调用哪个方法，模型都能下发一个 MCP App 卡片让用户在面板里看到完整列表。
+### 5.2 结果构造
+
+所有方法统一使用 `successResult(message, structured)`，`extra` 始终为 `emptyMap()`。UI 是否触发不再由返回值决定，而是由 `@ToolMethod(mcpAppUri=...)` 注解声明。
+
+| 构造方法 | extra 内容 | 效果 |
+| --- | --- | --- |
+| `successResult(message, structured)` | `{}` | 业务结果。UI 触发取决于 `@ToolMethod` 注解 |
+| `errorResult(errorMessage)` | `{}` | 错误结果，不触发 UI |
+
+### 5.3 各方法的行为
+
+| 方法 | @ToolMethod mcpAppUri | UI 触发 | structured 字段 |
+| --- | --- | --- | --- |
+| `createOneTimeReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, triggerTime |
+| `createDailyReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, times |
+| `createIntervalReminder` | `"ui://local/schedule-app"` | ✅ | success, ruleId, title, intervalMinutes |
+| `getAllReminders` | `""`（默认，不声明） | ❌ | success, reminders, count |
+| `cancelReminder` | `""`（默认，不声明） | ❌ | success, ruleId |
 
 ---
 
-## 5. 数据流
+## 6. HTML 交互面板
 
-### 5.1 模型调用 `ScheduleTool.createDailyReminder`
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│ 1. LLM 返回 tool_call                                          │
-│    { name: "createDailyReminder", args: { title, times, ... }} │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 2. AgentChatCoordinator → ToolExecutor.executeLocal             │
-│    invoke LocalToolCenter.callByMethodNameSuspend              │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 3. ScheduleTool 返回 ScheduleToolResult                         │
-│    userMessage="已创建...", structured={ruleId,...},            │
-│    extra={ uiResourceUri="ui://local/schedule-app" }            │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 4. ToolExecutor 拆分 userMessage / structured / extra           │
-│    → 写入 stepOutput (LLM 观察)                                 │
-│    若 extra["uiResourceUri"] 非空，设置 result.serverId="local" │
-│    → 复用现有 McpAppInterceptor（无需新增拦截器）               │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 5. McpAppInterceptor 检测到 serverId="local" + ui:// URI        │
-│    → push McpAppArtifact(toolName, serverId="local",            │
-│                          serverName="本地工具", uiUri) 到 Bus   │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 6. ChatViewModel 订阅 ToolArtifactBus                           │
-│    → handleMcpAppArtifact(...)                                  │
-│    → 拼装 ChatUiMessage(type=MCP_APP, mcpAppUri=...)           │
-│    → 通过现有 MCPAppMessageViewHolder 渲染 WebView              │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 7. MCPAppsRenderer.renderUIResource                             │
-│    → fetchUIResource("local", "ui://local/schedule-app")       │
-│    → LocalMCPServer.readResource → assets 加载 HTML             │
-│    → Jsoup 注入 CSP + runtime.js + per-instance origin          │
-│    → webView.loadDataWithBaseURL(...)                          │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 8. 页面加载完成 → runtime.js SDK ui/initialize                 │
-│    Host → ui/notifications/tool-input  (回传本次入参)          │
-│    Host → ui/notifications/tool-result (回传本次结果)          │
-│    SDK → window.MCPApps.callTool("getAllReminders", {})         │
-│    → WebView 内列表刷新                                        │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### 5.2 WebView 内用户点「删除」按钮
+### 6.1 页面结构
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│ 1. JS: window.MCPApps.callTool("cancelReminder", {ruleId})    │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 2. runtime.js → postMessage({method:"tools/call", ...})        │
-│    → MCPAppsHost.postMessage(json) [JavascriptInterface]       │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 3. MCPAppsBridge.postMessage → 解析 JSON-RPC                  │
-│    → MCPManager.invokeTool(serverId="local",                  │
-│                              toolName="cancelReminder", args)  │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 4. LocalMCPServer.invokeTool → LocalToolCenter.call...        │
-│    → ScheduleTool.cancelReminder(ruleId)                       │
-│    → 真正删除 TaskRuleManager 中的规则                         │
-│    → 返回 ScheduleToolResult(success=true)                     │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 5. MCPManager 构造 InvokeResult → 通过 renderer                │
-│    notifyToolResult("local", invokeResult)                     │
-│    → bridge.notifyToolResult → CustomEvent                     │
-│    → runtime.js SDK 收到 → callTool Promise resolve           │
-└──────────────────────────┬──────────────────────────────────────┘
-                           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ 6. 页面 JS 拿到结果 → 重新调 getAllReminders → 列表刷新        │
-└─────────────────────────────────────────────────────────────────┘
+schedule-app.html
+├── <style data-mcp-include="mcp-components/morandi-pixel.css">  ← 自动内联
+├── <style>  ← 底纹背景 + body 重置
+├── <body>
+│   ├── .mp-titlebar      标题栏（⌚图标 + "定时提醒" + 数量徽章）
+│   ├── #status           加载/错误状态条
+│   ├── #list             提醒卡片列表
+│   ├── .mp-fab           浮动操作按钮（+）
+│   └── #modal            新建模态框
+│       ├── 类型选择（Segmented Control：单次/每日/间隔）
+│       ├── 标题输入
+│       ├── 单次：日期 Stepper + 时分 Stepper + 时间预设
+│       ├── 每日：ChipList + 时分 Stepper + 添加按钮
+│       ├── 间隔：分钟 Stepper + 预设
+│       ├── 触发提示 textarea
+│       └── 取消 / 创建按钮
+├── <script data-mcp-include="mcp-components/mcp-components.js">  ← 自动内联
+└── <script>  ← 页面逻辑
 ```
+
+### 6.2 交互流程
+
+**列表加载**：
+1. 页面初始化 → `refresh()` → `callTool('getAllReminders', {})`
+2. 解析 `result.structuredContent.reminders` → 渲染 `.mp-card` 卡片列表
+3. 每张卡片显示：标题、类型 badge（单次/每日/循环）、触发信息、删除按钮
+
+**新建提醒**：
+1. 点击 FAB → `openCreateModal()` → 模态框打开
+2. Segmented Control 切换类型 → 对应字段显示/隐藏
+3. 填写表单 → 点击创建 → `submitCreate()` → 校验 → `callTool(method, args)`
+4. 成功后 `closeCreateModal()` + `refresh()`
+
+**删除提醒**：
+1. 点击卡片上的 ✕ 按钮 → `deleteReminder(ruleId)`
+2. `MP.dialog` 二次确认 → `callTool('cancelReminder', {ruleId})`
+3. 成功后 `refresh()`
+
+**查看详情**：
+1. 点击卡片 → `showDetail(ruleId)`
+2. 从 `cachedReminders` 查找 → `MP.dialog` 展示完整信息（类型、触发、下次/上次时间、创建时间）
+3. 可直接从详情对话框删除
+
+### 6.3 编写约束
+
+| 约束 | 说明 |
+| --- | --- |
+| 零外部依赖 | 禁止 CDN 引入，CSP 会拦截。所有 JS 通过 `data-mcp-include` 或直接内联 |
+| CSP 由 Host 注入 | 不要在 HTML 里写 `<meta http-equiv="Content-Security-Policy">` |
+| 样式走 CSS Variables | `--mp-bg`、`--mp-text` 等，自动支持暗色模式 |
+| API 走 `window.MCPApps.callTool` | runtime.js 暴露的 Promise 包装 |
+| 原生对话框已覆盖 | `mcp-components.js` 的 `installGlobalOverrides()` 替换了 `window.confirm` / `window.alert` |
 
 ---
 
-## 6. HTML 资源设计（`assets/mcp-apps/schedule-app.html`）
+## 7. 通用组件库
 
-### 6.1 页面骨架
+`data-mcp-include` 机制由 `HTMLPackager.inlineMcpIncludes` 实现——在 Jsoup 处理流程中扫描 `<style data-mcp-include="...">` 和 `<script data-mcp-include="...">` 标签，从 assets 读取文件内容并原地替换。
+
+### 7.1 CSS 组件（morandi-pixel.css）
+
+莫兰迪色系 + 像素风，包含暗色模式支持（`@media(prefers-color-scheme: dark)`）。
+
+| 组件 | CSS 类 | 用途 |
+| --- | --- | --- |
+| Segmented Control | `.mp-segmented` / `.mp-seg-btn` | 类型切换 |
+| Stepper | `.mp-stepper` / `.mp-stepper-btn` | 数字/日期步进 |
+| Chip List | `.mp-chip-list` / `.mp-chip` / `.mp-chip-x` | 可删除标签列表 |
+| Modal | `.mp-modal-mask` / `.mp-modal` | 模态框 |
+| Field | `.mp-field` | 表单字段容器 |
+| Button | `.mp-btn` / `.mp-btn-primary` / `.mp-btn-danger` | 操作按钮 |
+| Titlebar | `.mp-titlebar` | 页面标题栏 |
+| Status | `.mp-status` | 加载/错误状态条 |
+| FAB | `.mp-fab` | 浮动操作按钮 |
+| Card | `.mp-card` | 内容卡片 |
+| Badge | `.mp-badge` / `.mp-badge-info` / `.mp-badge-warn` | 类型标签 |
+| Icon Button | `.mp-btn-icon` | 小方块图标按钮 |
+| Empty | `.mp-empty` | 空状态占位 |
+
+### 7.2 JS 组件（mcp-components.js）
+
+全局命名空间 `window.MP`。
+
+| API | 签名 | 用途 |
+| --- | --- | --- |
+| `MP.dialog` | `(opts: {title, message, buttons}) → Promise` | 自定义对话框（替代 alert/confirm） |
+| `MP.segmented` | `(selector, opts) → {getValue, setValue}` | 分段选择 |
+| `MP.stepper` | `(selector, opts) → {getValue, setValue, input}` | 数字/日期步进 |
+| `MP.chipList` | `(selector, opts) → {getItems, add, remove, clear, setItems}` | 可删除 chip 列表 |
+| `MP.utils.pad2` | `(n) → string` | 两位补零 |
+| `MP.utils.escapeHtml` | `(s) → string` | HTML 转义 |
+| `MP.utils.formatDate` | `(Date) → "YYYY-MM-DD"` | 日期格式化 |
+| `MP.utils.parseDate` | `(string) → Date?` | 日期解析 |
+| `MP.utils.roundTo5` | `(n) → number` | 四舍五入到 5 |
+
+### 7.3 引用方式
 
 ```html
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8">
-  <title>定时提醒</title>
-  <style>
-    /* CSS Variables 由 CSSGenerator 注入：
-       --color-bg, --color-fg, --color-primary, --font-scale, --safe-area-* */
-    body { font-family: system-ui; padding: 16px; background: var(--color-bg); color: var(--color-fg); }
-    .reminder-card { border: 1px solid var(--color-fg-alpha-20); border-radius: 8px;
-                     padding: 12px; margin: 8px 0; }
-    .reminder-card h3 { margin: 0 0 4px; font-size: calc(16px * var(--font-scale)); }
-    .reminder-card .meta { font-size: calc(12px * var(--font-scale)); opacity: 0.7; }
-    .reminder-card button { float: right; }
-    .fab { position: fixed; bottom: 16px; right: 16px; width: 56px; height: 56px;
-           border-radius: 28px; background: var(--color-primary); color: white;
-           border: none; font-size: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
-    .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; }
-    .modal.open { display: flex; align-items: center; justify-content: center; }
-    .modal-content { background: var(--color-bg); padding: 16px; border-radius: 12px;
-                     width: 90%; max-width: 480px; }
-    input, select, textarea { width: 100%; padding: 8px; margin: 4px 0;
-                                background: var(--color-input-bg); color: var(--color-fg);
-                                border: 1px solid var(--color-fg-alpha-20); border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h1>定时提醒</h1>
-  <div id="list" aria-live="polite">加载中…</div>
-  <button class="fab" onclick="openCreateModal()">＋</button>
+<!-- 在 <head> 中引用 CSS -->
+<style data-mcp-include="mcp-components/morandi-pixel.css"></style>
 
-  <div id="modal" class="modal" role="dialog">
-    <div class="modal-content">
-      <h2>新建提醒</h2>
-      <label>类型
-        <select id="type" onchange="updateForm()">
-          <option value="once">单次</option>
-          <option value="daily">每日</option>
-          <option value="interval">间隔</option>
-        </select>
-      </label>
-      <label>标题 <input id="title" type="text" placeholder="吃药 / 起床…"></label>
-      <div id="once-fields">
-        <label>触发时间 <input id="triggerTime" type="datetime-local"></label>
-      </div>
-      <div id="daily-fields" style="display:none">
-        <label>时间点 <input id="times" type="text" placeholder="08:30,18:00"></label>
-      </div>
-      <div id="interval-fields" style="display:none">
-        <label>间隔分钟 <input id="intervalMinutes" type="number" min="1" value="30"></label>
-      </div>
-      <label>触发时对我说 <textarea id="prompt" placeholder="到时间会发送这条消息"></textarea></label>
-      <button onclick="submitCreate()">创建</button>
-      <button onclick="closeCreateModal()">取消</button>
-    </div>
-  </div>
+<!-- 在 </body> 前引用 JS -->
+<script data-mcp-include="mcp-components/mcp-components.js"></script>
 
-  <script>
-    // runtime.js 已在 host 注入，暴露 window.MCPApps / window.MCPAppsHost
-    const { callTool } = window.MCPApps;
-
-    async function refresh() {
-      try {
-        const result = await callTool('getAllReminders', {});
-        const reminders = (result?.structuredContent?.reminders) || [];
-        render(reminders);
-      } catch (e) {
-        document.getElementById('list').textContent = '加载失败：' + e.message;
-      }
-    }
-
-    function render(reminders) {
-      const html = reminders.length === 0
-        ? '<p>暂无提醒，点击右下角 + 创建</p>'
-        : reminders.map(r => `
-            <div class="reminder-card">
-              <button onclick="deleteReminder('${r.ruleId}')">删除</button>
-              <h3>${escapeHtml(r.title)}</h3>
-              <div class="meta">${escapeHtml(r.triggerInfo)} · ${r.isRecurring ? '重复' : '单次'}</div>
-              <p>${escapeHtml(r.description || '')}</p>
-            </div>
-          `).join('');
-      document.getElementById('list').innerHTML = html;
-    }
-
-    async function deleteReminder(ruleId) {
-      if (!confirm('确定删除？')) return;
-      await callTool('cancelReminder', { ruleId });
-      refresh();
-    }
-
-    function openCreateModal() { document.getElementById('modal').classList.add('open'); }
-    function closeCreateModal() { document.getElementById('modal').classList.remove('open'); }
-
-    function updateForm() {
-      const type = document.getElementById('type').value;
-      document.getElementById('once-fields').style.display = type === 'once' ? '' : 'none';
-      document.getElementById('daily-fields').style.display = type === 'daily' ? '' : 'none';
-      document.getElementById('interval-fields').style.display = type === 'interval' ? '' : 'none';
-    }
-
-    async function submitCreate() {
-      const type = document.getElementById('type').value;
-      const title = document.getElementById('title').value.trim();
-      const prompt = document.getElementById('prompt').value.trim();
-      if (!title || !prompt) { alert('请填写标题和提示'); return; }
-
-      let args;
-      if (type === 'once') {
-        args = { title, prompt, triggerTime: new Date(document.getElementById('triggerTime').value).toISOString() };
-      } else if (type === 'daily') {
-        args = { title, prompt, times: document.getElementById('times').value.split(',').map(s => s.trim()) };
-      } else {
-        args = { title, prompt, intervalMinutes: parseInt(document.getElementById('intervalMinutes').value, 10) };
-      }
-      await callTool(type === 'once' ? 'createOneTimeReminder' :
-                     type === 'daily' ? 'createDailyReminder' : 'createIntervalReminder', args);
-      closeCreateModal();
-      refresh();
-    }
-
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-
-    // 监听 host 推回的本轮结果（如果 getAllReminders 已在 tool-result 拿到，可直接渲染）
-    window.addEventListener('message', e => {
-      const msg = e.data;
-      if (msg?.method === 'ui/notifications/tool-result') {
-        // 触发当前调用是 createXxx → 刷新列表
-        refresh();
-      }
-    });
-
-    refresh();
-  </script>
-</body>
-</html>
+<!-- 然后正常使用组件 -->
+<div class="mp-segmented" id="mySeg">
+    <button class="mp-seg-btn active" data-value="a">选项A</button>
+    <button class="mp-seg-btn" data-value="b">选项B</button>
+</div>
+<script>
+    var seg = MP.segmented('#mySeg');
+    seg.getValue(); // "a"
+</script>
 ```
 
-### 6.2 关键约束
-
-- **零外部依赖**：禁止 CDN 引入 Vue/React，运行时 CSP 会拦截。所有 JS 内联或相对路径。
-- **CSP 由 Host 注入**：不要在 HTML 里写 `<meta http-equiv="Content-Security-Policy">`，会被 Jsoup 处理流程忽略或冲突。
-- **样式走 CSS Variables**：`--color-bg`、`--color-fg`、`--font-scale`、`--safe-area-*` 由 `CSSGenerator.HostContext` 提供，与暗色模式 / 字号缩放同步。
-- **API 调用全部走 `window.MCPApps.callTool`**：这是 runtime.js 暴露的 Promise 包装，失败会 reject。
-- **消息监听走 `window.message` 事件**：runtime.js 已把 host 消息重新派发为标准 `MessageEvent`。
+路径规则：`data-mcp-include` 的值是相对于 `assets/` 根的路径，不是相对于 HTML 文件位置。
 
 ---
 
-## 7. 实现步骤（建议拆 PR）
-
-### PR 1：本地 MCP Server 注册基础设施（不涉及业务）
-
-1. 新增 `core/protocol/local/LocalMCPServer.kt`
-2. 新增 `core/protocol/local/LocalToolRegistry.kt`
-3. 新增 `core/protocol/local/LocalUIResourceProvider.kt`
-4. `MCPManager` 新增 `registerLocalServer()` 方法；扩展 `fetchUIResource` 增加 `serverId == "local"` 分支
-5. 启动时（`ChatApplication.onCreate` 或 `MCPManager.init`）注册 `LocalMCPServer` 实例
-6. **验证**：`MCPManager.listTools()` 返回中应出现 `"local::getAllReminders"` 等本地工具条目
-
-### PR 2：UI 资源拦截器
-
-1. 在 `ToolExecutor.executeLocal` 中检测 `extra["uiResourceUri"]` 字段，设置 `result.serverId = "local"`
-2. 复用现有 `McpAppInterceptor`：当 `result.serverId` 非空且工具元数据含 `ui.resourceUri` 时，发布 `McpAppArtifact`
-3. **验证**：调用任意返回 `extra.uiResourceUri` 的本地工具，`ChatViewModel.handleMcpAppArtifact` 被触发
-
-### PR 3：ScheduleTool 改造
-
-1. 新增内部 `data class ScheduleToolResult(...) : ToolStructuredResult`
-2. 5 个方法返回类型改为 `ScheduleToolResult`，构造时填充 `userMessage` / `structured` / `extra`
-3. **验证**：
-   - 调用 `createDailyReminder` → ChatUiMessage.type == "MCP_APP"
-   - ChatUiMessage.mcpAppUri == "ui://local/schedule-app"
-   - WebView 渲染成功
-
-### PR 4：HTML 面板
-
-1. 新增 `assets/mcp-apps/schedule-app.html`
-2. **验证**：
-   - 页面加载完成 1 秒内显示「加载中…」
-   - 列表展示当前 role 下所有提醒
-   - 点击「＋」打开表单 → 提交后列表自动刷新
-   - 点击「删除」→ confirm → 删除成功 → 列表刷新
-   - 暗色模式 / 字号缩放 / 安全区域生效
-
-### PR 5：可观测与清理
-
-1. `RenderMetricsCollector` 验证渲染耗时
-2. `MCPAppsUICache` 验证「local:ui://local/schedule-app」缓存命中
-3. 跨 role 切换：role 变化时是否需要清缓存？（MVP 复用 instanceId 即可）
-4. README 增加「MCP Apps 本地工具」章节
-
----
-
-## 8. 风险与注意事项
+## 8. 注意事项
 
 ### 8.1 安全
 
-- **CSP 注入**：Host 通过 Jsoup 给本地 HTML 注入 CSP，**禁止本地 HTML 用 `<script src="http://...">`**——`CSPolicy` 默认 `default-src 'self' https://mcpapps-*` + `connect-src 'none' https://mcpapps-*`，所有外部资源会被拦截。
-- **本地 HTML 不应嵌入敏感数据**：本地 HTML 直接来自 assets，理论上包内可审计，但仍避免硬编码密钥、token。
-- **JS 桥权限**：`window.MCPApps.callTool` 可调用任何本地工具——前端 UI 只能影响当前 user 的 reminder 数据库，但**仍需在 `LocalMCPServer.invokeTool` 加权限白名单**（MVP 与现有 `SecurityValidator` 对齐即可）。
+- **CSP 注入**：Host 通过 Jsoup 给本地 HTML 注入 CSP，禁止 `<script src="http://...">`，CSP 默认 `default-src 'self'` + `connect-src 'none'`。
+- **路径遍历防护**：`LocalMCPServer.readResource` 对 resourceId 做校验（禁止 `..` / `/` / `\`）。
+- **JS 桥权限**：`window.MCPApps.callTool` 可调用任何本地工具。如需限制，在 `LocalMCPServer.invokeTool` 加权限白名单。
+- **本地 HTML 不应硬编码敏感数据**：assets 包内可审计，但避免嵌入密钥/token。
 
-### 8.2 一致性
+### 8.2 性能
 
-- **多实例问题**：同一个 `ui://local/schedule-app` 被多处渲染（用户在多 tab 各发一次提醒）→ `MCPAppsUICache` 按 `serverId:uiUri` 缓存 HTML，但每个 WebView 实例有自己的 `instanceId`（origin 隔离）。这是预期行为。
-- **role 切换**：本地工具返回的 `structured` 含 ruleId，但 LLM 看到的是上次 role 的 ruleId。如果切换 role，需在前端 `refresh()` 中重新拉取。MVP 不处理历史 ruleId 跨 role 复用。
+- **组件内联缓存**：`HTMLPackager` 维护 `wrappedHtmlCache`（5MB LruCache，30min TTL），`data-mcp-include` 只在首次加载时内联，后续秒开。
+- **本地资源无 SWR 开销**：`LocalMCPServer.readResource` 直接从 assets 读取，不走 HTTP，无需 SWR 刷新。
+- **WebView 池**：`MCPAppsWebViewPool` 复用 WebView 实例。
+- **IO 线程**：`LocalMCPServer.readResource` 在 `Dispatchers.IO` 执行，不阻塞主线程。ScheduleTool 所有方法也是 `suspend` + `withContext(Dispatchers.IO)`。
 
-### 8.3 性能
+### 8.3 多实例与角色隔离
 
-- **HTML 加载延迟**：`RuntimeScriptProvider.get(context)` 同步 IO + Jsoup 解析在主线程；当前实现已如此，新增 `LocalUIResourceProvider.load` 需同样放在 `Dispatchers.IO`，否则首次打开聊天会有 10–30ms 抖动。建议在 `MCPAppsWebViewPool` 预热阶段就触发本地资源预加载。
-
-### 8.4 兼容性
-
-- **现有 LLM 不感知 UI**：模型训练数据中没有 `ui://local/...` 这种 tool meta，仍可正常返回 tool_call；UI 触发由本地 intercept 完成，对模型透明。
-- **旧工具迁移**：所有返回 `Map<String, Any>` 的本地工具可渐进迁移到 `ToolStructuredResult`，不影响功能。
+- **多实例**：同一 `ui://local/schedule-app` 可被多处渲染，每个 WebView 实例有独立 `instanceId`（origin 隔离），互不影响。
+- **角色隔离**：`ScheduleTool` 的 `getCurrentRoleId()` 获取当前活跃角色，`getAllReminders` 只返回当前角色的提醒。切换角色后面板内 `refresh()` 会拉取新角色的数据。
 
 ---
 
-## 9. 验证标准
+## 9. 扩展：为其他本地工具添加 MCP App
 
-| 项 | 标准 |
+### 三步走
+
+1. **在 `@ToolMethod` 注解中声明 `mcpAppUri`**：需要触发 MCP App 面板的方法添加 `mcpAppUri = "ui://local/<your-app>"`，不需要的不填（默认空）。
+2. **在 `LocalMCPServer.toolMetas` 中注册工具描述**：添加工具名称和 description 条目（UI 声明由注解负责，此处不再维护 uiResourceUri）。
+3. **创建 HTML 面板**：在 `assets/mcp-apps/<your-app>.html` 编写交互界面。
+
+### 示例：为 MemoryTool 添加 MCP App
+
+```kotlin
+// 1. @ToolMethod 注解声明 mcpAppUri
+@ToolMethod(title = "保存记忆", description = "保存一条记忆", mcpAppUri = "ui://local/memory-app")
+suspend fun saveMemory(@ToolParam("内容") content: String): MemoryToolResult {
+    // 业务逻辑...
+    return MemoryToolResult(userMessage = "已保存记忆", structured = mapOf("id" to id))
+    // 不需要在 extra 中放 uiResourceUri
+}
+
+@ToolMethod(title = "回忆记忆", description = "搜索记忆")  // 查询类不声明 mcpAppUri
+suspend fun recallMemory(@ToolParam("关键词") keyword: String): MemoryToolResult {
+    // 业务逻辑...
+}
+
+// 2. LocalMCPServer.toolMetas 注册描述（UI 声明由注解负责，此处只需 description）
+"saveMemory"  to ToolMeta2("保存记忆"),
+"recallMemory" to ToolMeta2("回忆记忆")
+
+// 3. 创建 assets/mcp-apps/memory-app.html
+// 使用 <style data-mcp-include="mcp-components/morandi-pixel.css">
+// 使用 <script data-mcp-include="mcp-components/mcp-components.js">
+// 使用 window.MCPApps.callTool("recallMemory", {}) 等
+```
+
+### 数据链路
+
+UI 声明唯一的来源是 `@ToolMethod(mcpAppUri=...)` 注解，经过以下链路生效：
+
+```
+@ToolMethod(mcpAppUri="ui://local/<app>") 
+    → KSP 编译期 → GeneratedToolRegistry.mcpAppUri
+    → GeneratedToolRegistryBridge（运行时反射加载）
+    → 消费方：
+        1. ToolExecutor：mcpAppUri != null → ToolExecuteResult.serverId = "local"
+        2. McpAppInterceptor：mcpAppUri[toolName] → 发布 McpAppArtifact
+        3. LocalMCPServer.getToolDefinitions()：mcpAppUri → MCPTool.meta.ui
+```
+
+---
+
+## 10. 文件清单
+
+| 路径 | 职责 |
 | --- | --- |
-| 工具列表 | `MCPManager.listTools()` 包含 `local::ScheduleTool.*` 5 条；其中 `meta.ui.resourceUri == "ui://local/schedule-app"` |
-| 工具调用 | LLM 调 `createDailyReminder` 后，1.5s 内 ChatUiMessage.type == "MCP_APP" 出现 |
-| 资源加载 | `MCPAppsUICache` 命中 `local:ui://local/schedule-app`；重复打开秒开 |
-| 列表渲染 | `getAllReminders` 返回 ≥ 1 条时，面板显示对应卡片 |
-| 新建交互 | 表单提交 → 1s 内新规则出现在列表 |
-| 删除交互 | confirm → cancel → 列表对应项移除 |
-| 暗黑模式 | 切换主题后 200ms 内颜色变化 |
-| 字号缩放 | 系统字号变化后 200ms 内字号变化 |
-| 主线程 | 调用 ScheduleTool 期间 `Choreographer` 不报 `Skipped frames` |
-| 跨角色 | 切换 role 后 `refresh()` 显示对应 role 提醒（不在的话为空列表） |
-
----
-
-## 10. 不在本期范围（明确不做）
-
-- ❌ 周期性 / 农历提醒（仅 ISO8601 + HH:mm + 间隔）
-- ❌ 提醒标签、优先级、分类
-- ❌ WebView 内编辑已有提醒（仅支持新建 + 删除）
-- ❌ 本地工具桥接到其他 UI 资源（`MemoryTool` 等改造单独排期）
-- ❌ 离线缓存刷新策略（沿用现有 SWR）
-
----
-
-## 11. 附录：相关文件清单
-
-| 路径 | 角色 |
-| --- | --- |
-| `core/protocol/MCPModels.kt` | `MCPTool`、`ToolMeta`、`UIReference`、`UIResource`、`InvokeResult` |
-| `core/protocol/MCPManager.kt` | `fetchUIResource`（待扩展）、`registerLocalServer`（待新增） |
-| `core/protocol/mcpapps/MCPAppsBridge.kt` | JS 桥入口 |
-| `core/protocol/mcpapps/MCPAppsRenderer.kt` | WebView 生命周期 |
-| `core/protocol/mcpapps/config/HTMLPackager.kt` | HTML 注入逻辑 |
-| `core/protocol/mcpapps/config/RuntimeScriptProvider.kt` | `assets/mcp-apps/runtime.js` 加载 |
-| `core/protocol/mcpapps/config/CSSGenerator.kt` | `HostContext` + CSS 变量 |
-| `core/agent/tool/ToolStructuredResult.kt` | 三通道结果接口 |
-| `core/agent/tool/artifact/McpAppInterceptor.kt` | 远程 MCP UI 拦截（参考实现） |
-| `core/agent/tool/artifact/ToolArtifactBus.kt` | artifact 总线 |
+| `core/protocol/local/LocalMCPServer.kt` | 进程内 MCP Server：工具元数据注册（UI 声明从 GeneratedToolRegistryBridge 读取）、invokeTool 转发、readResource 加载 assets HTML |
+| `core/protocol/MCPManager.kt` | `registerLocalMCPServer` / `fetchUIResource` 本地分支 / `invokeTool` 本地路由 |
+| `core/agent/tool/ToolExecutor.kt` | `executeLocal` 中从 `GeneratedToolRegistryBridge.mcpAppUri` 查询并设置 `serverId` |
+| `core/agent/tool/ToolStructuredResult.kt` | 三通道结果接口（userMessage / structured / extra） |
+| `core/agent/tool/ToolExecuteResult.kt` | 工具执行结果（含 serverId / structured / extra） |
+| `core/agent/tool/artifact/McpAppInterceptor.kt` | 检测 serverId + `GeneratedToolRegistryBridge.mcpAppUri` → 发布 McpAppArtifact |
+| `core/agent/tool/artifact/ToolArtifactBus.kt` | artifact 事件总线 |
+| `core/agent/tool/artifact/ToolArtifact.kt` | `McpAppArtifact` 定义 |
+| `core/protocol/mcpapps/config/HTMLPackager.kt` | HTML 包装 + `data-mcp-include` 组件内联 |
+| `core/protocol/mcpapps/config/CSSGenerator.kt` | CSS 变量注入 |
+| `core/protocol/mcpapps/config/CSPolicy.kt` | CSP 策略 |
+| `core/protocol/mcpapps/config/RuntimeScriptProvider.kt` | runtime.js 加载 + per-instance origin |
+| `core/protocol/mcpapps/MCPAppsRenderer.kt` | WebView 渲染生命周期 |
+| `core/protocol/mcpapps/MCPAppsBridge.kt` | JS 桥入口（@JavascriptInterface） |
+| `core/protocol/mcpapps/MCPAppsUICache.kt` | UI 资源缓存（Lru + SWR） |
+| `core/protocol/mcpapps/MCPAppsWebViewPool.kt` | WebView 实例池 |
+| `core/protocol/mcpapps/metrics/RenderMetricsCollector.kt` | 渲染耗时采集 |
+| `infra/cli/tools/ScheduleTool.kt` | 定时提醒工具（返回 ScheduleToolResult，UI 由 @ToolMethod 注解声明） |
 | `infra/cli/core/LocalToolCenter.kt` | 本地工具调度入口 |
 | `infra/cli/core/ToolInvoker.kt` | 反射 + suspend 调用 |
-| `infra/cli/tools/ScheduleTool.kt` | 待改造目标 |
-| `assets/mcp-apps/runtime.js` | JS SDK（不可改） |
-| `assets/mcp-apps/error_page.html` | 错误页（参考结构） |
-
----
-
-**版本**：v1.1  ·  2026-06-27  ·  已实现并合并到任务分支
+| `infra/cli/core/registry/GeneratedToolRegistryBridge.kt` | KSP 生成代码的运行时桥接（含 mcpAppUri 映射） |
+| `annotations/ToolMethod.kt` | @ToolMethod 注解（含 mcpAppUri 字段声明 MCP App UI 资源） |
+| `ksp-processor/ToolRegistryProcessor.kt` | KSP 处理器：生成 GeneratedToolRegistry（含 mcpAppUri Map） |
+| `ui/chat/ChatViewModel.kt` | `handleMcpAppArtifact` → 拼装 MCP_APP 消息 |
+| `ui/chat/adapter/MCPAppMessageViewHolder.kt` | WebView 渲染 + 全屏 + 悬浮窗 + TTL |
+| `assets/mcp-apps/schedule-app.html` | 交互式提醒面板 |
+| `assets/mcp-apps/runtime.js` | JS SDK |
+| `assets/mcp-components/morandi-pixel.css` | 通用 CSS 组件库 |
+| `assets/mcp-components/mcp-components.js` | 通用 JS 组件库 (window.MP) |

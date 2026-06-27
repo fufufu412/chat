@@ -74,7 +74,8 @@ class ToolRegistryProcessor(
         val title: String,          // 灵动岛标题
         val description: String,    // LLM 描述
         val category: String,       // 最终分类（方法级 > 类级）
-        val params: List<ToolParamInfo>
+        val params: List<ToolParamInfo>,
+        val mcpAppUri: String       // MCP App UI 资源 URI（空 = 不触发）
     )
 
     private data class ToolParamInfo(
@@ -126,7 +127,8 @@ class ToolRegistryProcessor(
             title = methodAnno.title,
             description = methodAnno.description,
             category = category,
-            params = params
+            params = params,
+            mcpAppUri = methodAnno.mcpAppUri
         )
     }
 
@@ -220,6 +222,7 @@ class ToolRegistryProcessor(
             .addProperty(buildMethodToClassProperty(allMethods))
             .addProperty(buildDisplayInfoProperty(allMethods))
             .addProperty(buildParamDisplayInfoProperty(allMethods))
+            .addProperty(buildMcpAppUriProperty(allMethods))
             .addFunction(buildToolDefinitionsJsonFunction(allMethods))
             .build()
     }
@@ -300,6 +303,26 @@ class ToolRegistryProcessor(
 
         return PropertySpec.builder("paramDisplayInfo", mapType)
             .initializer(initializer.build())
+            .build()
+    }
+
+    /**
+     * 生成 mcpAppUri 映射（方法名 → MCP App UI 资源 URI）
+     * 仅包含声明了 mcpAppUri 的方法，空字符串不包含
+     */
+    private fun buildMcpAppUriProperty(
+        allMethods: List<Pair<String, ToolMethodInfo>>
+    ): PropertySpec {
+        val mapType = Map::class.asClassName().parameterizedBy(String::class.asClassName(), String::class.asClassName())
+
+        val entries = allMethods
+            .filter { (_, method) -> method.mcpAppUri.isNotEmpty() }
+            .joinToString(",\n        ") { (_, method) ->
+                "\"${method.methodName}\" to \"${method.mcpAppUri}\""
+            }
+
+        return PropertySpec.builder("mcpAppUri", mapType)
+            .initializer("mapOf(\n        $entries\n    )")
             .build()
     }
 

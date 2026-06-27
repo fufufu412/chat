@@ -9,6 +9,7 @@ import com.example.chat.core.protocol.UIReference
 import com.example.chat.core.protocol.UIResource
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
 import com.google.gson.Gson
@@ -31,8 +32,8 @@ import kotlinx.coroutines.Dispatchers
  * - MCPManager.invokeTool 时会先查 localToolHandlers（自动由 registerLocalMCPServer 注入）
  * - MCPManager.fetchUIResource 时遇到 serverId=="local" 会委托本类的 readResource
  *
- * 工具元数据：当前手写 MCPTool 定义（id/name/description/meta），未来可改为从
- * `@Tool`/`@ToolMethod` 注解反射生成 inputSchema / outputSchema。
+ * 工具元数据：当前手写 MCPTool 定义（id/name/description），meta.ui 从
+ * [GeneratedToolRegistryBridge.mcpAppUri] 读取（唯一的 UI 声明源是 @ToolMethod 注解）。
  */
 @Singleton
 class LocalMCPServer @Inject constructor(
@@ -43,7 +44,6 @@ class LocalMCPServer @Inject constructor(
     companion object {
         const val SERVER_ID = "local"
         const val SERVER_NAME = "本地工具"
-        const val SCHEDULE_APP_UI_URI = "ui://local/schedule-app"
         private const val TAG = "LocalMCPServer"
     }
 
@@ -55,51 +55,36 @@ class LocalMCPServer @Inject constructor(
 
     /**
      * 工具元数据表：key = toolName（与 LocalToolCenter.callByMethodName 一致），
-     * value = (description, uiResourceUri?)。空 uiResourceUri 表示该工具不绑定 UI 资源。
+     * value = description。MCP App UI 声明由 @ToolMethod(mcpAppUri="...") 注解负责，
+     * 此处不再维护 uiResourceUri——getToolDefinitions() 会从 GeneratedToolRegistryBridge 读取。
      */
     private data class ToolMeta2(
-        val description: String,
-        val uiResourceUri: String? = null
+        val description: String
     )
 
     private val toolMetas: Map<String, ToolMeta2> = mapOf(
-        // ScheduleTool —— 只有 3 个"创建类"工具触发 MCP App 面板渲染。
-        // 修复："getAllReminders"/"cancelReminder" 等查询/操作类工具不再挂 uiResourceUri。
-        // 根因：这些工具被 LLM 误用于每次普通对话，导致每次回复都生成新的 MCP App 卡片。
-        // 修复后：只有"创建提醒"时显示一次 MCP App 面板；查询/取消只返回文本，不渲染 UI 卡片。
-        "createOneTimeReminder" to ToolMeta2(
-            description = "创建一次性定时提醒，到时间后向用户发送消息",
-            uiResourceUri = SCHEDULE_APP_UI_URI
-        ),
-        "createDailyReminder" to ToolMeta2(
-            description = "创建每日重复提醒，在指定时间点触发",
-            uiResourceUri = SCHEDULE_APP_UI_URI
-        ),
-        "createIntervalReminder" to ToolMeta2(
-            description = "创建按固定时间间隔重复的提醒",
-            uiResourceUri = SCHEDULE_APP_UI_URI
-        ),
-        // 查询/操作类工具：返回文本结果即可，不渲染 MCP App 卡片
-        "getAllReminders" to ToolMeta2(
-            description = "获取当前所有已启用的提醒详情列表"
-        ),
-        "cancelReminder" to ToolMeta2(
-            description = "取消已创建的定时提醒"
-        )
+        // ScheduleTool
+        "createOneTimeReminder" to ToolMeta2("创建一次性定时提醒，到时间后向用户发送消息"),
+        "createDailyReminder" to ToolMeta2("创建每日重复提醒，在指定时间点触发"),
+        "createIntervalReminder" to ToolMeta2("创建按固定时间间隔重复的提醒"),
+        "getAllReminders" to ToolMeta2("获取当前所有已启用的提醒详情列表"),
+        "cancelReminder" to ToolMeta2("取消已创建的定时提醒")
     )
 
     /**
      * 返回所有注册工具的 [MCPTool] 定义（用于 MCPManager 注册到 availableTools）。
-     * meta 仅在工具绑定了 UI 资源时填充。
+     * meta 仅在 @ToolMethod(mcpAppUri="...") 声明了 UI 资源时填充，
+     * mcpAppUri 从 KSP 生成的注册表读取（唯一的 UI 声明源）。
      */
     fun getToolDefinitions(): List<MCPTool> = toolMetas.map { (name, meta) ->
+        val appUri = GeneratedToolRegistryBridge.mcpAppUri[name]
         MCPTool(
             id = name,
             name = name,
             description = meta.description,
             inputSchema = JsonObject(),
             outputSchema = JsonObject(),
-            meta = meta.uiResourceUri?.let { ToolMeta(ui = UIReference(resourceUri = it)) }
+            meta = appUri?.let { ToolMeta(ui = UIReference(resourceUri = it)) }
         )
     }
 

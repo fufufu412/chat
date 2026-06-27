@@ -11,6 +11,7 @@ import com.example.chat.core.protocol.local.LocalMCPServer
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -95,15 +96,15 @@ class ToolExecutor @Inject constructor(
                         is ToolResult.PendingAuthorization -> Triple("需要授权: ${result.operation.name}", empty, empty)
                     }
                     val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                    // 若工具声明了 MCP App UI 资源（extra.uiResourceUri），标记 serverId="local"
-                    // 让 McpAppInterceptor 能识别并产出 McpAppArtifact
-                    val uiUri = extra["uiResourceUri"] as? String
+                    // 从注解元数据查询该方法是否声明了 MCP App UI 资源
+                    // UI 触发由 @ToolMethod(mcpAppUri="...") 声明，Tool 层不关心
+                    val mcpAppUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
                     ToolExecuteResult(
                         text = text,
                         isError = hasError,
                         structured = structured,
                         extra = extra,
-                        serverId = if (uiUri != null) LocalMCPServer.SERVER_ID else null
+                        serverId = if (mcpAppUri != null) LocalMCPServer.SERVER_ID else null
                     )
                 } ?: ToolExecuteResult(
                     "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",

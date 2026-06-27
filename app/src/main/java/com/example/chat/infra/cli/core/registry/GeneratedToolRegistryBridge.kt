@@ -27,6 +27,12 @@ object GeneratedToolRegistryBridge {
     val displayInfo: Map<String, DisplayEntry> by lazy { loadDisplayInfo() }
     val paramDisplayInfo: Map<String, List<ParamDisplayEntry>> by lazy { loadParamDisplayInfo() }
 
+    /**
+     * 方法名 → MCP App UI 资源 URI 映射
+     * 仅包含声明了 @ToolMethod(mcpAppUri="...") 的方法
+     */
+    val mcpAppUri: Map<String, String> by lazy { loadMcpAppUri() }
+
     fun getToolDefinitionsJson(): String {
         return try {
             val clazz = Class.forName(GENERATED_CLASS)
@@ -92,6 +98,19 @@ object GeneratedToolRegistryBridge {
             }
         } catch (e: Exception) {
             Log.w(TAG, "GeneratedToolRegistry not available for paramDisplayInfo")
+            emptyMap()
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun loadMcpAppUri(): Map<String, String> {
+        return try {
+            val clazz = Class.forName(GENERATED_CLASS)
+            val instance = clazz.getDeclaredField("INSTANCE").get(null)
+            val method = clazz.getDeclaredMethod("getMcpAppUri")
+            method.invoke(instance) as Map<String, String>
+        } catch (e: Exception) {
+            Log.w(TAG, "GeneratedToolRegistry not available for mcpAppUri")
             emptyMap()
         }
     }

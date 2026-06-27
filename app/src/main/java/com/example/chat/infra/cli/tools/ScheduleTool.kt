@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.example.chat.ChatApplication
 import com.example.chat.core.agent.tool.ToolStructuredResult
-import com.example.chat.core.protocol.local.LocalMCPServer
 import com.example.chat.core.task.TaskRuleConfig
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.annotations.Tool
@@ -23,9 +22,10 @@ import java.util.Calendar
  * 提供创建定时提醒的功能
  * 注意：所有方法都是 suspend 函数，避免阻塞调用线程
  *
- * 所有方法返回 [ScheduleToolResult]（实现 [ToolStructuredResult]），
- * 其中 extra["uiResourceUri"] 指向本地 MCP App 面板，触发
- * McpAppInterceptor → 渲染可交互 HTML 提醒管理界面。
+ * 所有方法返回 [ScheduleToolResult]（实现 [ToolStructuredResult]）。
+ * MCP App UI 触发由 @ToolMethod(mcpAppUri="...") 注解声明，
+ * ToolExecutor + McpAppInterceptor 根据注解元数据自动处理，
+ * Tool 层不关心 UI 渲染逻辑。
  */
 @Tool(name = "ScheduleTool", category = "定时提醒")
 class ScheduleTool(private val context: Context) {
@@ -40,7 +40,7 @@ class ScheduleTool(private val context: Context) {
      * ScheduleTool 的结构化结果包装：
      * - [userMessage] 进入 LLM Observation（替代原 Map.toString()）
      * - [structured] 进入 LLM 结构化字段（供 {{stepN.output.<field>}} 占位符）
-     * - [extra] 携带 uiResourceUri，McpAppInterceptor 据此触发 MCP App 渲染
+     * - [extra] 系统内部元数据（不含 uiResourceUri——UI 触发由注解声明）
      */
     data class ScheduleToolResult(
         override val userMessage: String,
@@ -49,22 +49,10 @@ class ScheduleTool(private val context: Context) {
     ) : ToolStructuredResult
 
     /**
-     * 构造成功结果（带 UI 资源）：仅用于"创建类"工具，触发 MCP App 面板渲染。
+     * 构造成功结果（不含 UI 资源声明）。
+     * UI 触发由 @ToolMethod(mcpAppUri="...") 注解负责，Tool 返回值不关心。
      */
     private fun successResult(message: String, structured: Map<String, Any?>): ScheduleToolResult =
-        ScheduleToolResult(
-            userMessage = message,
-            structured = structured,
-            extra = mapOf("uiResourceUri" to LocalMCPServer.SCHEDULE_APP_UI_URI)
-        )
-
-    /**
-     * 构造成功结果（不带 UI 资源）：用于"查询/操作类"工具（如 getAllReminders、cancelReminder）。
-     *
-     * 修复：这些工具被 LLM 误用于每次普通对话，导致每次回复都生成新的 MCP App 卡片。
-     * 仅返回文本/结构化结果，不触发 MCP App 渲染。
-     */
-    private fun successResultWithoutUi(message: String, structured: Map<String, Any?>): ScheduleToolResult =
         ScheduleToolResult(
             userMessage = message,
             structured = structured,
@@ -72,7 +60,7 @@ class ScheduleTool(private val context: Context) {
         )
 
     /**
-     * 构造失败结果：不携带 uiResourceUri（错误结果不渲染 MCP App）
+     * 构造失败结果
      */
     private fun errorResult(errorMessage: String): ScheduleToolResult =
         ScheduleToolResult(
@@ -91,7 +79,7 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
-    @ToolMethod(title = "创建提醒", description = "创建单次定时提醒，到时间后向用户发送消息")
+    @ToolMethod(title = "创建提醒", description = "创建单次定时提醒，到时间后向用户发送消息", mcpAppUri = "ui://local/schedule-app")
     suspend fun createOneTimeReminder(
         @ToolParam("title", description = "提醒标题") title: String,
         @ToolParam("triggerTime", description = "触发时间，ISO8601格式(yyyy-MM-ddTHH:mm:ss)或毫秒时间戳") triggerTime: String,
@@ -184,7 +172,7 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
-    @ToolMethod(title = "创建每日提醒", description = "创建每日重复提醒，在指定时间点触发")
+    @ToolMethod(title = "创建每日提醒", description = "创建每日重复提醒，在指定时间点触发", mcpAppUri = "ui://local/schedule-app")
     suspend fun createDailyReminder(
         @ToolParam("title", description = "提醒标题") title: String,
         @ToolParam("times", description = "每日触发时间列表，HH:mm格式") times: List<String>,
@@ -265,7 +253,7 @@ class ScheduleTool(private val context: Context) {
      * @return 创建结果
      */
     @JvmOverloads
-    @ToolMethod(title = "创建间隔提醒", description = "创建按固定时间间隔重复的提醒")
+    @ToolMethod(title = "创建间隔提醒", description = "创建按固定时间间隔重复的提醒", mcpAppUri = "ui://local/schedule-app")
     suspend fun createIntervalReminder(
         @ToolParam("title", description = "提醒标题") title: String,
         @ToolParam("intervalMinutes", description = "重复间隔(分钟)，最小1分钟") intervalMinutes: Int,
@@ -347,7 +335,7 @@ class ScheduleTool(private val context: Context) {
             val reminders = allRules.filter { it.roleId == roleId }
 
             if (reminders.isEmpty()) {
-                return@withContext successResultWithoutUi(
+                return@withContext successResult(
                     message = "当前没有任何提醒",
                     structured = mapOf(
                         "success" to true,
@@ -374,7 +362,7 @@ class ScheduleTool(private val context: Context) {
                 }
             }
 
-            successResultWithoutUi(
+            successResult(
                 message = "当前共有 ${reminderList.size} 个提醒",
                 structured = mapOf(
                     "success" to true,
@@ -437,7 +425,7 @@ class ScheduleTool(private val context: Context) {
                 taskScheduler.cancelSchedule(ruleId)
 
                 Log.i(TAG, "Cancelled reminder: $ruleId")
-                successResultWithoutUi(
+                successResult(
                     message = "已取消提醒",
                     structured = mapOf("success" to true, "ruleId" to ruleId)
                 )
