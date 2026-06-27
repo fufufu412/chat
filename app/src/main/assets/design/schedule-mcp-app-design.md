@@ -74,7 +74,7 @@ core/agent/tool/ToolExecutor.kt
     └─ executeLocal()           从 GeneratedToolRegistryBridge.mcpAppUri 查询 → 设置 serverId="local"
 
 core/agent/tool/artifact/McpAppInterceptor.kt
-    └─ intercept()              检测 serverId + GeneratedToolRegistryBridge.mcpAppUri → 发布 McpAppArtifact
+    └─ intercept()              检测 serverId + result.mcpAppUri → 发布 McpAppArtifact
 
 ui/chat/ChatViewModel.kt
     └─ handleMcpAppArtifact()   拼装 ChatUiMessage(type="MCP_APP")
@@ -107,11 +107,11 @@ ToolExecutor.executeLocal
     │
     ▼
 ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["createDailyReminder"] 查到
-    "ui://local/schedule-app" → ToolExecuteResult(serverId = "local")
+    "ui://local/schedule-app" → ToolExecuteResult(serverId = "local", mcpAppUri = "ui://local/schedule-app")
     │
     ▼
 McpAppInterceptor 检测 serverId != null
-    → 从 GeneratedToolRegistryBridge.mcpAppUri["createDailyReminder"] 查到 uiUri
+    → 从 result.mcpAppUri 读取 uiUri
     → ToolArtifactBus.publish(McpAppArtifact)
     │
     ▼
@@ -165,17 +165,17 @@ MCPAppsBridge → MCPManager.invokeTool(serverId="local", toolName, args)
 页面 JS 拿到结果 → 列表刷新
 ```
 
-### 3.3 查询/操作类方法 → 不触发 UI
+### 3.3 操作类方法 → 不触发 UI
 
 ```
-LLM tool_call(getAllReminders) 或 tool_call(cancelReminder, {ruleId})
+LLM tool_call(cancelReminder, {ruleId})
     │
     ▼
 ScheduleTool 返回 ScheduleToolResult(extra = emptyMap())
     │
     ▼
-ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["getAllReminders"] 查到 null
-    → ToolExecuteResult(serverId = null)
+ToolExecutor 从 GeneratedToolRegistryBridge.mcpAppUri["cancelReminder"] 查到 null
+    → ToolExecuteResult(serverId = null, mcpAppUri = null)
     │
     ▼
 McpAppInterceptor 检测 serverId == null → 不发布 McpAppArtifact

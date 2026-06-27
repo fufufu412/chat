@@ -104,7 +104,8 @@ class ToolExecutor @Inject constructor(
                         isError = hasError,
                         structured = structured,
                         extra = extra,
-                        serverId = if (mcpAppUri != null) LocalMCPServer.SERVER_ID else null
+                        serverId = if (mcpAppUri != null) LocalMCPServer.SERVER_ID else null,
+                        mcpAppUri = mcpAppUri
                     )
                 } ?: ToolExecuteResult(
                     "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",

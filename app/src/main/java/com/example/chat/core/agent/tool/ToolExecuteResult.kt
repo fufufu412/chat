@@ -20,6 +20,12 @@ import com.example.chat.core.protocol.InvokeResult
 data class ToolExecuteResult(
     val text: String,
     val serverId: String? = null,
+    /**
+     * MCP App UI 资源 URI（如 "ui://local/schedule-app"）。
+     * 由 ToolExecutor 从 @ToolMethod 注解元数据查得，McpAppInterceptor 直接消费，
+     * 避免拦截器二次查询注册表。未来扩展为 UiMeta（ttl/replacePolicy/...）时同理。
+     */
+    val mcpAppUri: String? = null,
     val invokeResult: InvokeResult? = null,
     val isError: Boolean = false,
     /** 工具执行成功但无实际返回内容（如 MCP 服务器返回空 body） */
