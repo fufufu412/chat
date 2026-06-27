@@ -81,7 +81,7 @@ class LocalMCPServer @Inject constructor(
      * 资源 ID 不需要带 .html 后缀（内部自动追加，与 MCP App 规范保持 UI 友好）。
      */
     suspend fun readResource(uri: String): UIResource? = withContext(Dispatchers.IO) {
-        val prefix = "ui://$SERVER_ID/"
+        val prefix = LocalUIResources.PREFIX
         if (!uri.startsWith(prefix)) {
             Log.w(TAG, "readResource: 不支持的 URI scheme: $uri")
             return@withContext null
