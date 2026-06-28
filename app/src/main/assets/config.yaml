@@ -16,6 +16,6 @@ emqx:
   websocket-port: 8083
   use-websocket: true
   client-id: chat-app-android
-  username: ""
-  password: ""
+  username: mobile
+  password: "12345678"
   auto-connect: false
