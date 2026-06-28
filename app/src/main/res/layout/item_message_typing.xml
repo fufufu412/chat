@@ -17,24 +17,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Thinking Video：宽度按屏宽 18% 自适应，最小 115dp / 最大 200dp，
-         比例保持 115:205（高度 = 宽度 × 205/115 ≈ 宽 × 1.78）。
+    <!-- Thinking Video：基础尺寸 115×205 dp（保持原始素材宽高比 0.561），
          圆角由 ViewHolder 注入；无阴影。
-         屏宽 360dp（手机竖屏）：宽度被 minWidth 兜底到 115dp，高度 205dp（保持原始设计）。
-         屏宽 800dp（平板横屏）：宽度 ≈ 144dp，高度 ≈ 257dp（按比例放大）。
-         屏宽 1280dp（折叠屏/桌面）：宽度被 maxWidth 限幅到 200dp，避免视频素材拉伸失真。 -->
+         实际尺寸由 TypingMessageViewHolder.applyThinkingVideoSize() 按屏幕宽度动态计算：
+         width = screenWidth × 0.18，clamp 到 [115dp, 200dp]，
+         height = width × 205/115 严格保持 115:205 比例，避免 TextureView 拉伸变形。 -->
     <TextureView
         android:id="@+id/thinkingVideo"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
+        android:layout_width="115dp"
+        android:layout_height="205dp"
         android:layout_marginStart="10dp"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintTop_toTopOf="@id/avatar"
-        app:layout_constraintDimensionRatio="W,115:205"
-        app:layout_constraintWidth_default="percent"
-        app:layout_constraintWidth_percent="0.18"
-        app:layout_constraintWidth_min="115dp"
-        app:layout_constraintWidth_max="200dp" />
+        app:layout_constraintTop_toTopOf="@id/avatar" />
 
     <!-- 终端卡片：宽度 = 屏宽 - paddings - avatar - 视频宽 - margins，1:1 正方形；
          最大宽度从原 200dp 提升到 440dp，让平板/大屏按屏宽自适应扩展。

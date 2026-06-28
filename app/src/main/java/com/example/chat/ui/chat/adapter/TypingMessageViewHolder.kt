@@ -51,6 +51,9 @@ class TypingMessageViewHolder(
         // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
         itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
+                // 必须先于 setupVideo：按当前屏宽重新计算视频尺寸，让 MediaPlayer
+                // 按新尺寸创建 SurfaceTexture，避免固定 dp 在平板上挤压变形。
+                applyThinkingVideoSize()
                 setupVideo()
             }
             override fun onViewDetachedFromWindow(v: View) {
@@ -76,6 +79,34 @@ class TypingMessageViewHolder(
             }
         }
         binding.thinkingVideo.clipToOutline = true
+    }
+
+    /**
+     * 按屏幕宽度动态计算视频尺寸，严格保持原始 115:205 宽高比（高 = 宽 × 205/115 ≈ 宽 × 1.78）。
+     *
+     * 解决平板/折叠屏上视频太小（layout 硬编码 115×205 dp）的问题：
+     * - 屏宽 360dp（手机）：视频 ≈ 115×205dp（min 兜底，等同原始设计）
+     * - 屏宽 800dp（平板）：视频 ≈ 144×257dp（按屏宽 18% 放大）
+     * - 屏宽 1280dp（折叠屏）：视频 = 200×357dp（max 限幅，避免视频素材拉伸失真）
+     *
+     * 必须先于 setupVideo() 调用，让 MediaPlayer 按新尺寸创建 SurfaceTexture。
+     * attach 时调用一次即可：屏幕旋转由 Activity 重建触发新 ViewHolder；
+     * 多窗口/折叠屏展开由 RecyclerView 重新 attach 触发本回调。
+     */
+    private fun applyThinkingVideoSize() {
+        val dm = binding.root.resources.displayMetrics
+        val screenWidthDp = dm.widthPixels / dm.density
+        // 视频宽度 = 屏宽 × VIDEO_WIDTH_PERCENT，clamp 到 [VIDEO_WIDTH_MIN_DP, VIDEO_WIDTH_MAX_DP]
+        val videoWidthDp = (screenWidthDp * VIDEO_WIDTH_PERCENT)
+            .coerceIn(VIDEO_WIDTH_MIN_DP, VIDEO_WIDTH_MAX_DP)
+        // 高度按 VIDEO_WIDTH_DP:VIDEO_HEIGHT_DP 严格推导，避免任何 ratio 计算偏差
+        val videoHeightDp = videoWidthDp * VIDEO_HEIGHT_DP / VIDEO_WIDTH_DP
+
+        val density = dm.density
+        val params = binding.thinkingVideo.layoutParams as? ConstraintLayout.LayoutParams ?: return
+        params.width = (videoWidthDp * density).toInt()
+        params.height = (videoHeightDp * density).toInt()
+        binding.thinkingVideo.layoutParams = params
     }
 
     private var mediaPlayer: MediaPlayer? = null
@@ -118,6 +149,14 @@ class TypingMessageViewHolder(
         private const val FRAME_THROTTLE_MS = 32L
         /** thinkingVideo / fadeSnapshot 的圆角半径，与右侧终端卡片 12dp 保持视觉协调 */
         private const val VIDEO_CORNER_DP = 14f
+        /** thinkingVideo 的原始素材宽高比（width = 115dp, height = 205dp, 同比 0.561），
+         *  由 [applyThinkingVideoSize] 按屏幕宽度等比缩放 */
+        private const val VIDEO_WIDTH_DP = 115f
+        private const val VIDEO_HEIGHT_DP = 205f
+        /** thinkingVideo 占屏宽的目标比例（18%），clamp 到 [115dp, 200dp] */
+        private const val VIDEO_WIDTH_PERCENT = 0.18f
+        private const val VIDEO_WIDTH_MIN_DP = 115f
+        private const val VIDEO_WIDTH_MAX_DP = 200f
         /**
          * 与 [ChatActivity] 中 [ChatActivity.Companion.TYPING_INDICATOR].id 保持一致。
          * 作为 [TypingStreamStore] 的 key，保证"跨 Activity 重建"和"新 typing 会话开始"
