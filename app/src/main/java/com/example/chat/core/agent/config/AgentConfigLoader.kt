@@ -239,7 +239,9 @@ class AgentConfigLoader @Inject constructor(
             maxDepth = if (prefs.delegateMaxDepth >= 0) prefs.delegateMaxDepth else snap.maxDepth,
             defaultTimeoutMs = if (prefs.delegateTimeoutMs > 0L) prefs.delegateTimeoutMs else snap.defaultTimeoutMs,
             maxChildren = snap.maxChildren,
-            blockedTools = snap.blockedTools
+            blockedTools = snap.blockedTools,
+            defaultMaxRetries = snap.defaultMaxRetries,
+            defaultFailureStrategy = snap.defaultFailureStrategy
         )
     }
 
@@ -350,14 +352,18 @@ class AgentConfigLoader @Inject constructor(
      *
      * - [maxDepth]：最大委派深度（默认 1，与 hermes-agent 对齐）
      * - [defaultTimeoutMs]：单个子代理整体超时（默认 600 秒）
-     * - [maxChildren]：同层最大并发子代理数（默认 4）
+     * - [maxChildren]：同层最大并发子代理数（默认 4，DelegateTasksScheduler 中 Semaphore 限流生效）
      * - [blockedTools]：子代理中禁止使用的工具名集合（默认包含 delegate_tasks）
+     * - [defaultMaxRetries]：单任务默认最大重试次数（0 = 不重试）
+     * - [defaultFailureStrategy]：默认失败策略（PROPAGATE=上游失败→下游跳过 / ISOLATE=上游失败不影响下游）
      */
     data class DelegationConfig(
         val maxDepth: Int = 1,
         val defaultTimeoutMs: Long = 600_000L,
         val maxChildren: Int = 4,
-        val blockedTools: List<String> = listOf("delegate_tasks")
+        val blockedTools: List<String> = listOf("delegate_tasks"),
+        val defaultMaxRetries: Int = 0,
+        val defaultFailureStrategy: String = "PROPAGATE"
     )
 
     /**

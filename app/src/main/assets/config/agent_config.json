@@ -43,7 +43,9 @@
     "maxDepth": 1,
     "defaultTimeoutMs": 600000,
     "maxChildren": 4,
-    "blockedTools": ["delegate_tasks"]
+    "blockedTools": ["delegate_tasks"],
+    "defaultMaxRetries": 0,
+    "defaultFailureStrategy": "PROPAGATE"
   },
   "termuxSsh": {
     "enabled": false,
