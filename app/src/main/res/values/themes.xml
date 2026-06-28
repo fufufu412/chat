@@ -267,13 +267,13 @@
         <item name="android:textColorPrimary">@color/text_primary</item>
     </style>
 
-    <!-- Bottom Sheet Dialog - 底部弹窗 -->
+    <!-- Bottom Sheet Dialog - 底部弹窗（无背景蒙版） -->
     <style name="ThemeOverlay.Chat.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="bottomSheetStyle">@style/Widget.Chat.BottomSheet</item>
         <item name="android:windowIsFloating">false</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.6</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="bottomSheetScrimColor">@android:color/transparent</item>
     </style>
 
     <style name="Widget.Chat.BottomSheet" parent="Widget.Material3.BottomSheet">
