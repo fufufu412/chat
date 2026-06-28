@@ -45,15 +45,18 @@ class TypingMessageViewHolder(
         binding.terminalCard.visibility = View.VISIBLE
         // Apple 图标点击 = 切换悬浮状态
         binding.terminalAppleIcon.setOnClickListener { toggleFloating() }
-        // 初始状态：显示骨架加载动画，标题为 "Connecting…"
-        startTerminalSkeleton()
+        // 注：startTerminalSkeleton() 故意下移到 onViewAttachedToWindow，因为骨架条数
+        // 由 applyAdaptiveSize 按屏幕宽度动态填充，必须先填条数再启动动画（否则动画启动时
+        // childCount=0，没有任何 view 能接受 shimmer 动画）。
         // View 重新 attach 到窗口时自动恢复视频（含 Activity 前后台切换），
         // detach 时释放播放器，避免后台继续解码或 Surface 失效后黑屏。
         itemView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                // 必须先于 setupVideo：按当前屏宽重新计算视频尺寸，让 MediaPlayer
-                // 按新尺寸创建 SurfaceTexture，避免固定 dp 在平板上挤压变形。
-                applyThinkingVideoSize()
+                // 必须先于 setupVideo：按当前屏宽重新计算视频 + 终端尺寸，并填充骨架条数，
+                // 让 MediaPlayer 按新尺寸创建 SurfaceTexture，避免固定 dp 在平板上挤压变形。
+                applyAdaptiveSize()
+                // 骨架条数填充完后启动 shimmer 动画
+                startTerminalSkeleton()
                 setupVideo()
             }
             override fun onViewDetachedFromWindow(v: View) {
@@ -82,31 +85,91 @@ class TypingMessageViewHolder(
     }
 
     /**
-     * 按屏幕宽度动态计算视频尺寸，严格保持原始 115:205 宽高比（高 = 宽 × 205/115 ≈ 宽 × 1.78）。
+     * 按屏幕宽度动态计算视频 + 终端的尺寸，并动态填充骨架条数。
      *
-     * 解决平板/折叠屏上视频太小（layout 硬编码 115×205 dp）的问题：
-     * - 屏宽 360dp（手机）：视频 ≈ 115×205dp（min 兜底，等同原始设计）
-     * - 屏宽 800dp（平板）：视频 ≈ 144×257dp（按屏宽 18% 放大）
-     * - 屏宽 1280dp（折叠屏）：视频 = 200×357dp（max 限幅，避免视频素材拉伸失真）
+     * 设计目标（响应用户"按屏宽自适应 + 视频 y 与终端 y 一样大"诉求）：
+     * 1. 终端 = 屏宽 × 0.55 的正方形，clamp 到 [200dp, 440dp]，
+     *    手机保留原始 200dp 视觉，平板扩展到 440dp。
+     * 2. 视频高度严格 == 终端高度（底边齐平，"更加和谐"）。
+     * 3. 视频宽度 = 视频高度 × 115/205，保持原始素材比例不变形。
+     * 4. 骨架条数 = (终端高 - 标题栏) / (条高 + 间距)，最少 3 条。
+     *
+     * 各屏宽下的实际尺寸（推演）：
+     * - 360dp 手机：终端 200×200dp，视频 112×200dp（接近原 115×205dp），骨架 7 条
+     * - 800dp 平板：终端 440×440dp，视频 247×440dp，骨架 17 条
+     * - 1280dp 折叠屏：终端 440×440dp（max 限），视频 247×440dp，骨架 17 条
      *
      * 必须先于 setupVideo() 调用，让 MediaPlayer 按新尺寸创建 SurfaceTexture。
      * attach 时调用一次即可：屏幕旋转由 Activity 重建触发新 ViewHolder；
      * 多窗口/折叠屏展开由 RecyclerView 重新 attach 触发本回调。
      */
-    private fun applyThinkingVideoSize() {
+    private fun applyAdaptiveSize() {
         val dm = binding.root.resources.displayMetrics
-        val screenWidthDp = dm.widthPixels / dm.density
-        // 视频宽度 = 屏宽 × VIDEO_WIDTH_PERCENT，clamp 到 [VIDEO_WIDTH_MIN_DP, VIDEO_WIDTH_MAX_DP]
-        val videoWidthDp = (screenWidthDp * VIDEO_WIDTH_PERCENT)
-            .coerceIn(VIDEO_WIDTH_MIN_DP, VIDEO_WIDTH_MAX_DP)
-        // 高度按 VIDEO_WIDTH_DP:VIDEO_HEIGHT_DP 严格推导，避免任何 ratio 计算偏差
-        val videoHeightDp = videoWidthDp * VIDEO_HEIGHT_DP / VIDEO_WIDTH_DP
-
         val density = dm.density
-        val params = binding.thinkingVideo.layoutParams as? ConstraintLayout.LayoutParams ?: return
-        params.width = (videoWidthDp * density).toInt()
-        params.height = (videoHeightDp * density).toInt()
-        binding.thinkingVideo.layoutParams = params
+        val screenWidthDp = dm.widthPixels / dm.density
+
+        // 1. 终端正方形边长 = 屏宽 × 0.55，clamp 到 [200dp, 440dp]
+        val terminalSizeDp = (screenWidthDp * TERMINAL_SIZE_PERCENT)
+            .coerceIn(TERMINAL_MIN_DP, TERMINAL_MAX_DP)
+
+        // 2. 视频高度 == 终端高度（底边齐平）；宽度按 115:205 反推
+        val videoHeightDp = terminalSizeDp
+        val videoWidthDp = videoHeightDp * VIDEO_WIDTH_DP / VIDEO_HEIGHT_DP
+
+        // 3. 设置 LayoutParams
+        val videoParams = binding.thinkingVideo.layoutParams as? ConstraintLayout.LayoutParams ?: return
+        videoParams.width = (videoWidthDp * density).toInt()
+        videoParams.height = (videoHeightDp * density).toInt()
+        binding.thinkingVideo.layoutParams = videoParams
+
+        val terminalParams = binding.terminalCard.layoutParams as? ConstraintLayout.LayoutParams ?: return
+        terminalParams.width = (terminalSizeDp * density).toInt()
+        terminalParams.height = (terminalSizeDp * density).toInt()
+        binding.terminalCard.layoutParams = terminalParams
+
+        // 4. 动态骨架条数（按终端实际尺寸填充）
+        applySkeletonRows(terminalSizeDp)
+    }
+
+    /**
+     * 按终端尺寸动态填充骨架条数，让骨架视觉密度在不同屏宽下保持一致。
+     *
+     * 条数 = max(SKELETON_MIN_ROWS, (终端高 - 标题栏) / (12dp + 10dp))。
+     * 每条宽度按终端宽度 × 不同比例（1.0 / 0.72 / 0.82 / ...）循环，
+     * 模拟"流式输入内容参差不齐"的视觉节奏。
+     */
+    private fun applySkeletonRows(terminalSizeDp: Float) {
+        val dm = binding.root.resources.displayMetrics
+        val density = dm.density
+
+        val titleBarHeightPx = TITLE_BAR_HEIGHT_DP * density
+        val availableHeightPx = terminalSizeDp * density - titleBarHeightPx
+        val rowTotalPx = (SKELETON_ROW_HEIGHT_DP + SKELETON_ROW_SPACING_DP) * density
+        val rowCount = (availableHeightPx / rowTotalPx).toInt().coerceAtLeast(SKELETON_MIN_ROWS)
+
+        val widthRatios = floatArrayOf(1.0f, 0.72f, 0.82f, 0.62f, 0.88f, 0.55f, 0.78f)
+        val backgrounds = intArrayOf(
+            R.drawable.skeleton_rounded_rect,
+            R.drawable.skeleton_rounded_rect_sage,
+            R.drawable.skeleton_rounded_rect_dusk,
+        )
+
+        val sidePaddingPx = SKELETON_SIDE_PADDING_DP * density
+        val maxRowWidthPx = terminalSizeDp * density - sidePaddingPx * 2
+        val rowHeightPx = SKELETON_ROW_HEIGHT_DP * density
+        val rowSpacingPx = SKELETON_ROW_SPACING_DP * density
+
+        binding.terminalSkeleton.removeAllViews()
+        for (i in 0 until rowCount) {
+            val rowWidthPx = (maxRowWidthPx * widthRatios[i % widthRatios.size]).toInt()
+            val row = View(binding.root.context).apply {
+                layoutParams = LinearLayout.LayoutParams(rowWidthPx, rowHeightPx.toInt()).apply {
+                    if (i > 0) topMargin = rowSpacingPx.toInt()
+                }
+                setBackgroundResource(backgrounds[i % backgrounds.size])
+            }
+            binding.terminalSkeleton.addView(row)
+        }
     }
 
     private var mediaPlayer: MediaPlayer? = null
@@ -149,14 +212,23 @@ class TypingMessageViewHolder(
         private const val FRAME_THROTTLE_MS = 32L
         /** thinkingVideo / fadeSnapshot 的圆角半径，与右侧终端卡片 12dp 保持视觉协调 */
         private const val VIDEO_CORNER_DP = 14f
-        /** thinkingVideo 的原始素材宽高比（width = 115dp, height = 205dp, 同比 0.561），
-         *  由 [applyThinkingVideoSize] 按屏幕宽度等比缩放 */
+        /** thinkingVideo 的原始素材宽高比（115:205 ≈ 0.561），
+         *  由 [applyAdaptiveSize] 按"视频高度 = 终端高度"反推宽度，保持比例不变形 */
         private const val VIDEO_WIDTH_DP = 115f
         private const val VIDEO_HEIGHT_DP = 205f
-        /** thinkingVideo 占屏宽的目标比例（18%），clamp 到 [115dp, 200dp] */
-        private const val VIDEO_WIDTH_PERCENT = 0.18f
-        private const val VIDEO_WIDTH_MIN_DP = 115f
-        private const val VIDEO_WIDTH_MAX_DP = 200f
+        /** 终端正方形尺寸 = 屏宽 × TERMINAL_SIZE_PERCENT，clamp 到 [TERMINAL_MIN_DP, TERMINAL_MAX_DP] */
+        private const val TERMINAL_SIZE_PERCENT = 0.55f
+        private const val TERMINAL_MIN_DP = 200f
+        private const val TERMINAL_MAX_DP = 440f
+        /** 骨架条的高度 / 间距 / 水平 padding，与 layout terminalSkeleton 保持一致 */
+        private const val SKELETON_ROW_HEIGHT_DP = 12f
+        private const val SKELETON_ROW_SPACING_DP = 10f
+        private const val SKELETON_SIDE_PADDING_DP = 16f
+        /** 终端标题栏高度（paddingVertical 8 × 2 + 文字行高 ≈ 12dp = 28dp），
+         *  骨架区可用高度 = 终端高 - 标题栏 */
+        private const val TITLE_BAR_HEIGHT_DP = 28f
+        /** 骨架最少条数，避免在极小终端上变成 0 行 */
+        private const val SKELETON_MIN_ROWS = 3
         /**
          * 与 [ChatActivity] 中 [ChatActivity.Companion.TYPING_INDICATOR].id 保持一致。
          * 作为 [TypingStreamStore] 的 key，保证"跨 Activity 重建"和"新 typing 会话开始"

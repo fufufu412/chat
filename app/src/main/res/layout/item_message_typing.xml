@@ -117,37 +117,18 @@
 
         <!-- 时尚薯风格：去掉标题栏下方的分隔线，让彩色药丸背景贯穿终端卡片 -->
 
-        <!-- 骨架加载动画：3 条莫兰迪色条（暖米 / 灰绿 / 灰蓝）循环闪烁 -->
+        <!-- 骨架加载动画：容器本身保留，子 view 由 TypingMessageViewHolder.applySkeletonRows()
+             按终端实际尺寸动态填充（条数 = (终端高 - 标题栏) / (12dp + 10dp)，最少 3 条）。
+             固定的 3 条骨架在 440dp 终端上只占 66dp，浪费 374dp 空白，违背自适应初衷。 -->
         <LinearLayout
             android:id="@+id/terminalSkeleton"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center"
+            android:gravity="center_horizontal"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:visibility="visible">
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:background="@drawable/skeleton_rounded_rect" />
-
-            <View
-                android:layout_width="140dp"
-                android:layout_height="12dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/skeleton_rounded_rect_sage" />
-
-            <!-- 宽度 150dp：父布局 paddingHorizontal=16dp，可视宽 168dp，
-                 180dp 会被右侧裁剪导致圆角显示不全 -->
-            <View
-                android:layout_width="150dp"
-                android:layout_height="12dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/skeleton_rounded_rect_dusk" />
-
-        </LinearLayout>
+            android:visibility="visible" />
 
         <!-- 内容区：流式日志，撑满剩余空间（weight=1） -->
         <com.example.chat.ui.chat.widget.TerminalLogView
