@@ -404,8 +404,8 @@ class ReactRunner @Inject constructor(
                             skills = skills,
                             toolExecutionCallback = toolExecutionCallback,
                             depth = depth,
-                            runnerRun = { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth ->
-                                run(subInput, subConfig, subMsgId, subScope, subSnapshot, depth = subDepth)
+                            runnerRun = { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth, subCallback ->
+                                run(subInput, subConfig, subMsgId, subScope, subSnapshot, toolExecutionCallback = subCallback, depth = subDepth)
                             }
                         )
                         if (handleResult.finishedAnswer != null) {

@@ -6,6 +6,7 @@ import com.example.chat.core.agent.model.AgentOutput
 import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.skill.SkillScope
+import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.infra.storage.PreferencesStorage
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,12 +32,12 @@ class SubAgentFactory @Inject constructor(
      * 创建子代理。
      *
      * @param parentDepth 父代理深度（根代理传入 0）
-     * @param runDelegate 实际执行代理循环的函数（最后一个参数为子代理深度）
+     * @param runDelegate 实际执行代理循环的函数（参数含子代理深度 + toolExecutionCallback）
      * @return 配置好的 [SubAgent] 实例
      */
     fun create(
         parentDepth: Int,
-        runDelegate: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> AgentOutput
+        runDelegate: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> AgentOutput
     ): SubAgent {
         val config = agentConfigLoader.effectiveDelegationConfig(preferencesStorage)
         val depth = parentDepth + 1

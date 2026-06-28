@@ -88,7 +88,7 @@ class BuiltinToolHandler @Inject constructor(
         skills: List<SkillDefinition>,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
         depth: Int = 0,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
+        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> com.example.chat.core.agent.model.AgentOutput
     ): BuiltinHandleResult {
         return when (builtinName) {
             BuiltinToolNames.FINISH -> handleFinish(argumentsJson, toolCall, state)
@@ -179,7 +179,7 @@ class BuiltinToolHandler @Inject constructor(
         snapshot: ContextSnapshot,
         toolExecutionCallback: ResponseGenerator.ToolExecutionCallback?,
         depth: Int,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
+        runnerRun: suspend (AgentInput, AgentConfig, String?, com.example.chat.core.agent.skill.SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> com.example.chat.core.agent.model.AgentOutput
     ): BuiltinHandleResult {
         val summary = delegateTaskExecutor.execute(
             argsJson = argumentsJson,
@@ -190,7 +190,8 @@ class BuiltinToolHandler @Inject constructor(
             parentSnapshot = snapshot,
             state = state,
             parentDepth = depth,
-            runnerRun = runnerRun
+            runnerRun = runnerRun,
+            toolExecutionCallback = toolExecutionCallback
         )
         val sanitizedSummary = observationSanitizer.sanitize(BuiltinToolNames.DELEGATE_TASKS, summary)
         appendToolResponse(state, toolCall, sanitizedSummary)

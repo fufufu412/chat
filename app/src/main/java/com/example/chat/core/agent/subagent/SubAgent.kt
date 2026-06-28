@@ -7,6 +7,7 @@ import com.example.chat.core.agent.model.config.AgentConfig
 import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.tool.BlockedToolsContext
+import com.example.chat.core.response.ResponseGenerator
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
@@ -26,7 +27,7 @@ import kotlin.coroutines.coroutineContext
  * @param parentTraceId 父代理 traceId（可选，用于日志/埋点）
  * @param blockedTools 子代理中禁止调用的工具名集合
  * @param timeoutMs 子代理整体执行超时
- * @param runDelegate 实际执行代理循环的函数（最后一个参数为当前子代理深度）
+ * @param runDelegate 实际执行代理循环的函数（最后一个参数为当前子代理深度 + toolExecutionCallback）
  */
 class SubAgent(
     val depth: Int,
@@ -35,7 +36,7 @@ class SubAgent(
     val parentTraceId: String?,
     val blockedTools: Set<String>,
     val timeoutMs: Long,
-    private val runDelegate: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> AgentOutput
+    private val runDelegate: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> AgentOutput
 ) {
     companion object {
         private const val TAG = "SubAgent"
@@ -44,6 +45,7 @@ class SubAgent(
     /**
      * 执行子代理。
      *
+     * @param toolExecutionCallback UI 进度回调（用于 MCP App 的 notifyToolInput/notifyToolResult 等通知）
      * @return 子代理输出；深度超限时返回带错误信号的 [AgentOutput]。
      */
     suspend fun run(
@@ -51,7 +53,8 @@ class SubAgent(
         config: AgentConfig,
         messageId: String?,
         skillScope: SkillScope,
-        snapshot: ContextSnapshot
+        snapshot: ContextSnapshot,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): AgentOutput {
         Log.i(TAG, "subagent.run depth=$depth maxDepth=$maxDepth role=$role timeoutMs=$timeoutMs blocked=${blockedTools.joinToString(",")}")
 
@@ -77,10 +80,10 @@ class SubAgent(
         val block: suspend () -> AgentOutput = {
             if (blockedContext != null) {
                 kotlinx.coroutines.withContext(coroutineContext + blockedContext) {
-                    runDelegate(input, config, messageId, skillScope, snapshot, depth)
+                    runDelegate(input, config, messageId, skillScope, snapshot, depth, toolExecutionCallback)
                 }
             } else {
-                runDelegate(input, config, messageId, skillScope, snapshot, depth)
+                runDelegate(input, config, messageId, skillScope, snapshot, depth, toolExecutionCallback)
             }
         }
 

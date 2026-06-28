@@ -8,6 +8,7 @@ import com.example.chat.core.agent.skill.SkillScope
 import com.example.chat.core.agent.subagent.SubAgentFactory
 import com.example.chat.core.agent.tool.DelegateTasksScheduler
 import com.example.chat.core.protocol.ToolCall
+import com.example.chat.core.response.ResponseGenerator
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import javax.inject.Inject
@@ -45,6 +46,7 @@ class DelegateTaskExecutor @Inject constructor(
      *
      * @param parentDepth 父代理深度，用于计算子代理深度
      * @param runnerRun ReactRunner.run 方法引用（避免循环依赖）
+     * @param toolExecutionCallback UI 进度回调（透传给子代理，确保 MCP App WebView 收到 toolInput/toolResult 通知）
      */
     suspend fun execute(
         argsJson: String,
@@ -55,7 +57,8 @@ class DelegateTaskExecutor @Inject constructor(
         parentSnapshot: ContextSnapshot,
         state: ReactLoopState,
         parentDepth: Int,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
+        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> com.example.chat.core.agent.model.AgentOutput,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): String {
         val tasks = parseDelegateTasks(argsJson)
         if (tasks.isEmpty()) return "[delegate_tasks 调用为空，跳过执行]"
@@ -72,7 +75,8 @@ class DelegateTaskExecutor @Inject constructor(
                     parentSkillScope = parentSkillScope,
                     parentSnapshot = parentSnapshot,
                     parentDepth = parentDepth,
-                    runnerRun = runnerRun
+                    runnerRun = runnerRun,
+                    toolExecutionCallback = toolExecutionCallback
                 )
             }
         } catch (e: IllegalArgumentException) {
@@ -120,7 +124,8 @@ class DelegateTaskExecutor @Inject constructor(
         parentSkillScope: SkillScope,
         parentSnapshot: ContextSnapshot,
         parentDepth: Int,
-        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int) -> com.example.chat.core.agent.model.AgentOutput
+        runnerRun: suspend (AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?) -> com.example.chat.core.agent.model.AgentOutput,
+        toolExecutionCallback: ResponseGenerator.ToolExecutionCallback? = null
     ): DelegateTasksScheduler.TaskOutcome {
         // 拼接 prompt：原始 prompt + 上游产出
         val effectivePrompt = if (upstreams.isEmpty()) {
@@ -139,10 +144,10 @@ class DelegateTaskExecutor @Inject constructor(
         } else parentSkillScope
 
         val subSnapshot = buildFilteredSnapshot(parentSnapshot)
-        val subAgent = subAgentFactory.create(parentDepth) { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth ->
-            runnerRun(subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth)
+        val subAgent = subAgentFactory.create(parentDepth) { subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth, subCallback ->
+            runnerRun(subInput, subConfig, subMsgId, subScope, subSnapshot, subDepth, subCallback)
         }
-        val output = subAgent.run(subInput, config, messageId, subScope, subSnapshot)
+        val output = subAgent.run(subInput, config, messageId, subScope, subSnapshot, toolExecutionCallback)
 
         val hasFailedTool = output.toolCalls.any { !it.isSuccess }
         val hasFailureInAnswer = ObservationUtils.hasFailureSignal(output.finalAnswer)
