@@ -76,6 +76,16 @@ class TermuxTool(
         /** SSH → RUN_COMMAND 降级时给用户的提示文本 */
         private const val SSH_FALLBACK_TOAST_MSG = "SSH 后端不可用,已降级到 RUN_COMMAND 模式"
 
+        /**
+         * 输出安全上限（字符数）。
+         *
+         * 对齐 Claude Code 的 DEFAULT_MAX_RESULT_SIZE_CHARS(50,000) 量级，
+         * 远高于旧阈值 10,000，绝大部分正常输出不会触发。
+         * 仅防止极端输出（如 cat /dev/urandom、数百 MB 日志）导致 OOM。
+         * 超限时截断并提示 LLM 使用 head/tail 分块查看。
+         */
+        private const val SAFETY_MAX_OUTPUT_CHARS = 100_000
+
         // P1 并发安全：脚本/lib/.env 三类同步各自 singleflight 去重。
         // 同一 key（脚本路径 / lib 终态路径 / .env 内容哈希）只让首个 caller 真正构建同步命令，
         // 并发 caller 共享其结果。底层 base64 写盘改为 .tmp + mv -f 原子写，杜绝并发截断。
@@ -405,17 +415,23 @@ class TermuxTool(
         // 拦截 <ARTIFACT_B64> 块:产物 base64 → filesDir/scripts-output/ → 从 result 文本删除
         merged = extractAndPersistArtifacts(merged)
 
-        // 不再硬截断：完整内容交给 ObservationEnricher 做落盘+差异化摘要
-        // 旧逻辑 merged.take(MAX_OUTPUT_LENGTH) 在 Enricher 之前截断，导致：
-        //   1. Enricher 落盘的是截断内容而非原始完整内容（数据丢失）
-        //   2. 截断标记诱导 LLM readFile 补全，同一份数据在上下文出现两次（token 浪费）
-        // 安全防护：Termux Bundle 传输和 SSH 后端的 readText() 均无截断，
-        //   超大输出（如 cat 大文件）由 ObservationEnricher 落盘+摘要处理
+        // 安全上限：对齐 Claude Code 的 DEFAULT_MAX_RESULT_SIZE_CHARS(50K) 量级
+        // 超过此阈值的输出（如 cat 大文件）截断并提示 LLM 分块读取，
+        // 防止极端输出（数百 MB）导致 OOM。
+        // 正常输出几乎不会触发此限制（旧阈值仅 10K，现提升 10 倍）。
+        val safeOutput = if (merged.length > SAFETY_MAX_OUTPUT_CHARS) {
+            Log.w(TAG, "formatOutcome: 输出 ${merged.length} 字符超过安全上限 $SAFETY_MAX_OUTPUT_CHARS，已截断")
+            merged.take(SAFETY_MAX_OUTPUT_CHARS) +
+                "\n\n[输出过大已截断：原始 ${merged.length} 字符，保留前 $SAFETY_MAX_OUTPUT_CHARS 字符。" +
+                "请使用 head/tail/sed 等命令分块查看指定部分。]"
+        } else {
+            merged
+        }
 
         return if (outcome.exitCode == 0) {
-            merged.ifEmpty { "命令执行成功" }
+            safeOutput.ifEmpty { "命令执行成功" }
         } else {
-            "错误: 退出码 ${outcome.exitCode}${if (merged.isNotEmpty()) "\n$merged" else ""}"
+            "错误: 退出码 ${outcome.exitCode}${if (safeOutput.isNotEmpty()) "\n$safeOutput" else ""}"
         }
     }
 

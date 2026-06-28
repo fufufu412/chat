@@ -24,7 +24,7 @@
     "outputReserveTokens": 8000,
     "systemPromptReserveTokens": 2000,
     "observation": {
-      "defaultMaxChars": 6000,
+      "defaultMaxChars": 50000,
       "heavyMaxChars": 2000,
       "headRatio": 0.66
     }

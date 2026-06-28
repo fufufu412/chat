@@ -9,8 +9,10 @@ package com.example.chat.core.agent.infra
  * - 不同内容类型的关键信息分布不同，需要差异化策略
  *
  * 对齐 Claude Code 的工具结果持久化策略：
- * - 超限内容落盘到文件，上下文只保留预览
- * - 预览质量高 → LLM 通常不需要 readFile → 省 token
+ * - 阈值提高到 50K 后，大部分工具结果不再触发持久化
+ * - 仅真正超限的输出才需要摘要，此时差异化摘要比 Claude Code 的简单 raw head 预览
+ *   提供更好的信息密度（JSON 结构概览、表格表头+行数、代码签名、日志 ERROR 行等）
+ * - 摘要质量高 → LLM 通常不需要 readFile → 省 token
  *
  * 内容类型检测优先级：JSON > 表格 > 代码 > 日志 > 通用
  * 每种类型的摘要策略：

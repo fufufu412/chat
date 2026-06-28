@@ -17,15 +17,17 @@ import javax.inject.Singleton
 /**
  * 工具结果落盘 + 协议化。
  *
- * P1 协议化重构:
- * - 旧路径:工具 stdout 字符串 → 直接进 LLM observation,被 200 字符占位 / 头尾切破坏
- * - 新路径:enricher 介入 → 长输出落盘 + 摘要 + `<output>` 标签
+ * 对齐 Claude Code 的入口管控策略：
+ * - 阈值提高到 50K（Claude Code 的 DEFAULT_MAX_RESULT_SIZE_CHARS）
+ * - 大部分工具结果 < 50K → 免协议化，完整保留在上下文中
+ * - 超限结果 → 落盘到磁盘 + 差异化摘要预览 + 文件路径
+ * - 摘要预算 4000 字符（Claude Code 用 2000 字节 raw head，我们稍大以容纳结构信息）
  *
  * 调用时机:ToolExecutor 返回 ToolExecuteResult 之后,ReactRunner 调用 sanitizeObservation 之前。
  *
  * 职责:
  *  1. 若 text 已是 `<output>` 协议标签 → 信任,跳过
- *  2. 若 text 长度 < 阈值(默认 2000 字符) → 短文本免协议化
+ *  2. 若 text 长度 < 阈值(默认 50000 字符) → 短文本免协议化
  *  3. 若 text 长度 ≥ 阈值 → 落盘到 filesDir/scripts-output + 协议化 + 构造 ScriptOutputArtifact
  *  4. 任何错误必须降级:不阻断原 result,只做"无产物"的 observation
  *
@@ -57,8 +59,15 @@ class ObservationEnricher @Inject constructor(
         const val ARTIFACT_PREFIX = "script_"
         const val ARTIFACT_PREFIX_TOOL = "tool_"
 
-        /** 默认摘要字符上限(可在调用处覆盖) */
-        const val DEFAULT_SUMMARY_MAX_CHARS = 1500
+        /**
+         * 默认摘要字符上限(可在调用处覆盖)。
+         *
+         * 对齐 Claude Code 入口管控策略：阈值提高到 50K(defaultMaxChars) 后，
+         * 大部分工具结果不再触发协议化，完整保留在上下文中。
+         * 仅真正超限的输出才做协议化+摘要，此时摘要预算需要足够大
+         * 让 LLM 看到关键信息，避免 readFile 补全导致同一数据出现两次。
+         */
+        const val DEFAULT_SUMMARY_MAX_CHARS = 4000
     }
 
     /**

@@ -74,8 +74,8 @@ object TermuxConstants {
      */
     const val RECOVERY_POLL_INTERVAL_MS = 500L
 
-    // 输出限制
-    const val MAX_OUTPUT_LENGTH = 10_000
+    // 输出限制已迁移到 TermuxTool.SAFETY_MAX_OUTPUT_CHARS（对齐 Claude Code 50K 量级）
+    // 旧 MAX_OUTPUT_LENGTH = 10_000 已废弃删除
 
     /**
      * 脚本字节上限。base64 后膨胀 4/3，叠加 bash 包装后必须远低于 ARG_MAX(128KB)。
