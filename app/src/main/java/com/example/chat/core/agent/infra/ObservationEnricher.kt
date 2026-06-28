@@ -132,6 +132,11 @@ class ObservationEnricher @Inject constructor(
                 append("total=\"${text.length}B\" ")
                 append("path=\"files://$relativePath\" format=\"$ext\">\n")
                 append(summary)
+                if (truncated) {
+                    // 明确声明摘要已包含关键信息，通常不需要 readFile
+                    // 旧文本"完整数据见产物文件 path"诱导 LLM readFile → 同一份数据出现两次（token 浪费）
+                    append("\n[摘要已包含关键信息。产物文件 path 仅在需要逐行细节时通过 readFile(path, startLine, maxLines) 分块读取。]")
+                }
                 append("\n</output>")
             }
 
@@ -208,13 +213,17 @@ class ObservationEnricher @Inject constructor(
     }
 
     /**
-     * 生成 summary:超过 maxChars 时截断(头部优先,因为 JSON 头部通常是元数据 / 当前状态)
+     * 生成 summary：按内容类型做差异化摘要提取。
+     *
+     * 旧方案 text.take(maxChars) 硬截断质量差 → LLM readFile 补全 → 同一份数据出现两次（token 浪费）。
+     * 新方案按内容类型（JSON/表格/代码/日志/通用）提取关键信息，让摘要本身包含足够信息，
+     * LLM 通常不需要 readFile，从而省 token 避免双份注入。
      *
      * @return (summary, truncated)  truncated = 是否触发了截断
      */
     private fun buildSummary(text: String, maxChars: Int): Pair<String, Boolean> {
         if (text.length <= maxChars) return text to false
-        val head = text.take(maxChars)
-        return "$head\n[…输出已截断,完整数据见产物文件 path。]" to true
+        val summary = ContentSummarizer.summarize(text, maxChars)
+        return summary to true
     }
 }

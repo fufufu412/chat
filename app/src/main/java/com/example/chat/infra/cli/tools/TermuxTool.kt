@@ -19,7 +19,6 @@ import com.example.chat.infra.cli.termux.TermuxBackend
 import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
 import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
 import com.example.chat.infra.cli.termux.TermuxConstants.DEFAULT_TIMEOUT_MS
-import com.example.chat.infra.cli.termux.TermuxConstants.MAX_OUTPUT_LENGTH
 import com.example.chat.infra.cli.termux.TermuxConstants.MAX_SCRIPT_BYTES
 import com.example.chat.infra.cli.termux.TermuxConstants.SKILLS_DIR_NAME
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
@@ -406,14 +405,17 @@ class TermuxTool(
         // 拦截 <ARTIFACT_B64> 块:产物 base64 → filesDir/scripts-output/ → 从 result 文本删除
         merged = extractAndPersistArtifacts(merged)
 
-        val truncated = if (merged.length > MAX_OUTPUT_LENGTH) {
-            merged.take(MAX_OUTPUT_LENGTH) + "\n... (输出已截断，共 ${merged.length} 字符)"
-        } else merged
+        // 不再硬截断：完整内容交给 ObservationEnricher 做落盘+差异化摘要
+        // 旧逻辑 merged.take(MAX_OUTPUT_LENGTH) 在 Enricher 之前截断，导致：
+        //   1. Enricher 落盘的是截断内容而非原始完整内容（数据丢失）
+        //   2. 截断标记诱导 LLM readFile 补全，同一份数据在上下文出现两次（token 浪费）
+        // 安全防护：Termux Bundle 传输和 SSH 后端的 readText() 均无截断，
+        //   超大输出（如 cat 大文件）由 ObservationEnricher 落盘+摘要处理
 
         return if (outcome.exitCode == 0) {
-            truncated.ifEmpty { "命令执行成功" }
+            merged.ifEmpty { "命令执行成功" }
         } else {
-            "错误: 退出码 ${outcome.exitCode}${if (truncated.isNotEmpty()) "\n$truncated" else ""}"
+            "错误: 退出码 ${outcome.exitCode}${if (merged.isNotEmpty()) "\n$merged" else ""}"
         }
     }
 

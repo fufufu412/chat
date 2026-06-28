@@ -50,13 +50,11 @@ class ObservationSanitizer @Inject constructor(
         val maxChars = agentConfigLoader.effectiveToolOutputLimit(toolName)
         if (maxChars == Int.MAX_VALUE) return stripped
         if (stripped.length <= maxChars) return stripped
-        // 截断后保留头部 + 尾部更有价值(错误信息、最终状态通常在末尾)
-        val obsCfg = agentConfigLoader.effectiveObservationConfig(preferencesStorage)
-        val headChars = (maxChars * obsCfg.headRatio).toInt()
-        val tailChars = maxChars - headChars - 200  // 200 留给两个标记
-        return "${SkillInjector.TRUNCATED_MARKER}\n" +
-            "原长度 ${stripped.length} 字符，已截断（保留头 ${headChars} + 尾 ${tailChars} 字符）。\n" +
-            "---HEAD---\n${stripped.take(headChars)}\n---TAIL---\n${stripped.takeLast(tailChars)}"
+        // 超限时：使用差异化摘要替代硬截断
+        // 旧方案头+尾切质量差 → LLM readFile 补全 → 同一份数据出现两次（token 浪费）
+        // 新方案按内容类型提取关键信息，摘要本身足够让 LLM 不再 readFile
+        val summary = com.example.chat.core.agent.infra.ContentSummarizer.summarize(stripped, maxChars)
+        return "${SkillInjector.TRUNCATED_MARKER}\n$summary"
     }
 
     /**
