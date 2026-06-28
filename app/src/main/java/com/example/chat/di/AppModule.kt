@@ -543,6 +543,13 @@ object AppModule {
         configManager: com.example.chat.infra.config.ConfigManager
     ): com.example.chat.infra.minio.MinioService = com.example.chat.infra.minio.MinioService(configManager)
 
+    // MQTT 消息服务
+    @Provides
+    @Singleton
+    fun provideMqttManager(
+        configManager: com.example.chat.infra.config.ConfigManager
+    ): com.example.chat.infra.mqtt.MqttManager = com.example.chat.infra.mqtt.MqttManager(configManager)
+
     // ==================== 新增 Manager Providers ====================
 
     // SessionManager - 会话管理

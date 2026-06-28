@@ -48,6 +48,7 @@ class AppInitializer @Inject constructor(
     private val termuxInitializer: TermuxInitializer,
     private val dynamicSkillStore: DynamicSkillStore,
     private val jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage,
+    private val mqttManager: com.example.chat.infra.mqtt.MqttManager,
 ) {
     companion object {
         private const val TAG = "AppInitializer"
@@ -224,6 +225,18 @@ class AppInitializer @Inject constructor(
                     termuxInitializer.initialize(activity)
                 } catch (e: Exception) {
                     Log.w(TAG, "Termux 预热失败（忽略）: ${e.message}")
+                }
+            }
+
+            // MQTT 连接（后台运行，不阻塞；仅 auto-connect=true 时连接）
+            async(Dispatchers.IO) {
+                try {
+                    if (mqttManager.shouldAutoConnect()) {
+                        mqttManager.connect()
+                        Log.i(TAG, "MQTT 自动连接成功")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "MQTT 连接失败（忽略）: ${e.message}")
                 }
             }
 

@@ -140,6 +140,9 @@ dependencies {
     // Java-WebSocket for realtime voice
     implementation(libs.java.websocket)
 
+    // MQTT (Eclipse Paho — for EMQX 连接、订阅/发布)
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+
     // SSH (sshj + bcprov — for Termux SSH backend; bcprov 1.78+ supports X25519)
     implementation(libs.sshj) {
         // 排除 sshj 自带的旧版 bcprov,用下面的新版

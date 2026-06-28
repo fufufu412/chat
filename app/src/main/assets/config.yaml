@@ -9,3 +9,13 @@ minio:
   access-key: minioadmin
   secret-key: minioadmin123
   bucket-name: chat
+
+emqx:
+  server-addr: 39.106.125.131
+  port: 1883
+  websocket-port: 8083
+  use-websocket: true
+  client-id: chat-app-android
+  username: ""
+  password: ""
+  auto-connect: false

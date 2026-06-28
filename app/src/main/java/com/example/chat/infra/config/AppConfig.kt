@@ -15,7 +15,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AppConfig(
     val nacos: NacosConfig = NacosConfig(),
-    val minio: MinioConfig = MinioConfig()
+    val minio: MinioConfig = MinioConfig(),
+    val emqx: EmqxConfig = EmqxConfig()
 )
 
 /**
@@ -38,4 +39,19 @@ data class MinioConfig(
     @SerialName("access-key") val accessKey: String = "minioadmin",
     @SerialName("secret-key") val secretKey: String = "minioadmin123",
     @SerialName("bucket-name") val bucketName: String = "chat"
+)
+
+/**
+ * EMQX MQTT 消息服务配置
+ */
+@Serializable
+data class EmqxConfig(
+    @SerialName("server-addr") val serverAddr: String = "127.0.0.1",
+    val port: Int = 1883,
+    @SerialName("websocket-port") val websocketPort: Int = 8083,
+    @SerialName("use-websocket") val useWebsocket: Boolean = true,
+    @SerialName("client-id") val clientId: String = "",
+    val username: String = "",
+    val password: String = "",
+    @SerialName("auto-connect") val autoConnect: Boolean = false,
 )

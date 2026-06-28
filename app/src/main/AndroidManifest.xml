@@ -413,6 +413,12 @@
             android:exported="false"
             android:parentActivityName=".ui.settings.SettingsActivity" />
 
+        <!-- MQTT 消息服务管理界面 -->
+        <activity
+            android:name=".ui.settings.mqtt.MqttActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.settings.SettingsActivity" />
+
         <!-- Wake Word Manage Activity (唤醒词管理) -->
         <activity
             android:name=".ui.wakeword.WakeWordManageActivity"

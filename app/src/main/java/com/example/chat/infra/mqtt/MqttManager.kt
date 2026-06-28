@@ -1,0 +1,297 @@
+package com.example.chat.infra.mqtt
+
+import android.util.Log
+import com.example.chat.infra.config.ConfigManager
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.eclipse.paho.client.mqttv3.IMqttActionListener
+import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
+import org.eclipse.paho.client.mqttv3.IMqttToken
+import org.eclipse.paho.client.mqttv3.MqttAsyncClient
+import org.eclipse.paho.client.mqttv3.MqttCallbackExtended
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+private const val TAG = "MqttManager"
+
+/**
+ * MQTT 连接管理器
+ *
+ * 封装 Eclipse Paho MQTT v3 客户端，提供：
+ * - 连接/断开 EMQX 服务器
+ * - 订阅/取消订阅主题
+ * - 发布消息
+ * - 连接状态和消息的 Flow 暴露
+ *
+ * 配置来源：config.yaml + Nacos（通过 ConfigManager）
+ * 连接方式：WebSocket（避免 Android 后台 TCP 保活问题）
+ */
+@Singleton
+class MqttManager @Inject constructor(
+    private val configManager: ConfigManager,
+) {
+    private val _connectionState = MutableStateFlow(MqttConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<MqttConnectionState> = _connectionState.asStateFlow()
+
+    private val _incomingMessages = MutableSharedFlow<MqttReceivedMessage>(extraBufferCapacity = 64)
+    val incomingMessages: SharedFlow<MqttReceivedMessage> = _incomingMessages.asSharedFlow()
+
+    private val _subscriptions = MutableStateFlow<List<String>>(emptyList())
+    val subscriptions: StateFlow<List<String>> = _subscriptions.asStateFlow()
+
+    @Volatile
+    private var client: MqttAsyncClient? = null
+
+    /** 是否应该自动连接 */
+    fun shouldAutoConnect(): Boolean = configManager.getAppConfig().emqx.autoConnect
+
+    /** 获取当前 EMQX 配置 */
+    fun getConfig() = configManager.getAppConfig().emqx
+
+    /**
+     * 连接到 EMQX 服务器
+     */
+    suspend fun connect() {
+        if (_connectionState.value == MqttConnectionState.CONNECTED) {
+            Log.d(TAG, "已连接，跳过")
+            return
+        }
+
+        _connectionState.value = MqttConnectionState.CONNECTING
+
+        val emqxConfig = configManager.getAppConfig().emqx
+
+        try {
+            // 构建 broker URL
+            val serverUri = if (emqxConfig.useWebsocket) {
+                "ws://${emqxConfig.serverAddr}:${emqxConfig.websocketPort}/mqtt"
+            } else {
+                "tcp://${emqxConfig.serverAddr}:${emqxConfig.port}"
+            }
+
+            // clientId：配置值优先，否则生成随机 ID
+            val clientId = emqxConfig.clientId.ifBlank {
+                "chat-app-${UUID.randomUUID().toString().take(8)}"
+            }
+
+            Log.i(TAG, "连接 EMQX: $serverUri, clientId=$clientId")
+
+            // 关闭旧连接
+            disconnectInternal()
+
+            // 创建客户端
+            val mqttClient = MqttAsyncClient(serverUri, clientId, MemoryPersistence())
+            this.client = mqttClient
+
+            // 设置回调
+            mqttClient.setCallback(object : MqttCallbackExtended {
+                override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                    Log.i(TAG, "MQTT 连接成功 (reconnect=$reconnect): $serverURI")
+                    _connectionState.value = MqttConnectionState.CONNECTED
+                    // 重连后自动重新订阅
+                    if (reconnect) {
+                        resubscribeAll()
+                    }
+                }
+
+                override fun connectionLost(cause: Throwable?) {
+                    Log.w(TAG, "MQTT 连接断开: ${cause?.message}")
+                    _connectionState.value = MqttConnectionState.DISCONNECTED
+                }
+
+                override fun messageArrived(topic: String?, message: org.eclipse.paho.client.mqttv3.MqttMessage?) {
+                    if (topic != null && message != null) {
+                        val msg = MqttReceivedMessage(
+                            topic = topic,
+                            payload = String(message.payload),
+                            qos = message.qos,
+                            retained = message.isRetained
+                        )
+                        _incomingMessages.tryEmit(msg)
+                    }
+                }
+
+                override fun deliveryComplete(token: IMqttDeliveryToken?) {
+                    // 发布完成回调，无需处理
+                }
+            })
+
+            // 连接选项
+            val options = MqttConnectOptions().apply {
+                isAutomaticReconnect = true
+                isCleanSession = true
+                connectionTimeout = 10
+                keepAliveInterval = 30
+                if (emqxConfig.username.isNotBlank()) {
+                    userName = emqxConfig.username
+                }
+                if (emqxConfig.password.isNotBlank()) {
+                    password = emqxConfig.password.toCharArray()
+                }
+            }
+
+            // 异步连接（挂起等待结果）
+            suspendCancellableCoroutine<Unit> { cont ->
+                val connectToken = mqttClient.connect(options, null, object : IMqttActionListener {
+                    override fun onSuccess(asyncActionToken: IMqttToken?) {
+                        Log.i(TAG, "MQTT 连接成功")
+                        _connectionState.value = MqttConnectionState.CONNECTED
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+
+                    override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                        Log.e(TAG, "MQTT 连接失败: ${exception?.message}")
+                        _connectionState.value = MqttConnectionState.FAILED
+                        if (cont.isActive) cont.resumeWithException(exception ?: RuntimeException("MQTT connect failed"))
+                    }
+                })
+
+                cont.invokeOnCancellation {
+                    try { connectToken?.let { t -> mqttClient.disconnect() } } catch (_: Exception) {}
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MQTT 连接异常: ${e.message}")
+            _connectionState.value = MqttConnectionState.FAILED
+            throw e
+        }
+    }
+
+    /**
+     * 断开连接
+     */
+    fun disconnect() {
+        disconnectInternal()
+        _connectionState.value = MqttConnectionState.DISCONNECTED
+    }
+
+    /**
+     * 订阅主题
+     */
+    suspend fun subscribe(topic: String, qos: Int = 1) {
+        val mqttClient = client ?: throw IllegalStateException("MQTT 未连接")
+        if (_connectionState.value != MqttConnectionState.CONNECTED) {
+            throw IllegalStateException("MQTT 未连接")
+        }
+
+        suspendCancellableCoroutine<Unit> { cont ->
+            mqttClient.subscribe(topic, qos, null, object : IMqttActionListener {
+                override fun onSuccess(asyncActionToken: IMqttToken?) {
+                    Log.i(TAG, "订阅成功: $topic")
+                    _subscriptions.value = (_subscriptions.value + topic).distinct()
+                    if (cont.isActive) cont.resume(Unit)
+                }
+
+                override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                    Log.e(TAG, "订阅失败: $topic - ${exception?.message}")
+                    if (cont.isActive) cont.resumeWithException(exception ?: RuntimeException("Subscribe failed"))
+                }
+            })
+        }
+    }
+
+    /**
+     * 取消订阅
+     */
+    suspend fun unsubscribe(topic: String) {
+        val mqttClient = client ?: throw IllegalStateException("MQTT 未连接")
+        if (_connectionState.value != MqttConnectionState.CONNECTED) {
+            throw IllegalStateException("MQTT 未连接")
+        }
+
+        suspendCancellableCoroutine<Unit> { cont ->
+            mqttClient.unsubscribe(topic, null, object : IMqttActionListener {
+                override fun onSuccess(asyncActionToken: IMqttToken?) {
+                    Log.i(TAG, "取消订阅成功: $topic")
+                    _subscriptions.value = _subscriptions.value.filter { it != topic }
+                    if (cont.isActive) cont.resume(Unit)
+                }
+
+                override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                    Log.e(TAG, "取消订阅失败: $topic - ${exception?.message}")
+                    if (cont.isActive) cont.resumeWithException(exception ?: RuntimeException("Unsubscribe failed"))
+                }
+            })
+        }
+    }
+
+    /**
+     * 发布消息
+     */
+    suspend fun publish(topic: String, payload: String, qos: Int = 1, retained: Boolean = false) {
+        val mqttClient = client ?: throw IllegalStateException("MQTT 未连接")
+        if (_connectionState.value != MqttConnectionState.CONNECTED) {
+            throw IllegalStateException("MQTT 未连接")
+        }
+
+        val message = org.eclipse.paho.client.mqttv3.MqttMessage(payload.toByteArray()).apply {
+            setQos(qos)
+            isRetained = retained
+        }
+
+        suspendCancellableCoroutine<Unit> { cont ->
+            mqttClient.publish(topic, message, null, object : IMqttActionListener {
+                override fun onSuccess(asyncActionToken: IMqttToken?) {
+                    Log.d(TAG, "发布成功: $topic")
+                    if (cont.isActive) cont.resume(Unit)
+                }
+
+                override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                    Log.e(TAG, "发布失败: $topic - ${exception?.message}")
+                    if (cont.isActive) cont.resumeWithException(exception ?: RuntimeException("Publish failed"))
+                }
+            })
+        }
+    }
+
+    /**
+     * 重连后重新订阅所有主题
+     */
+    private fun resubscribeAll() {
+        val mqttClient = client ?: return
+        val topics = _subscriptions.value
+        if (topics.isEmpty()) return
+
+        topics.forEach { topic ->
+            try {
+                // 不传 IMqttMessageListener，让消息走全局 callback
+                mqttClient.subscribe(topic, 1, null, object : IMqttActionListener {
+                    override fun onSuccess(asyncActionToken: IMqttToken?) {
+                        Log.i(TAG, "重连后重新订阅: $topic")
+                    }
+
+                    override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                        Log.w(TAG, "重连后重新订阅失败: $topic - ${exception?.message}")
+                    }
+                })
+            } catch (e: Exception) {
+                Log.w(TAG, "重连后重新订阅异常: $topic - ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * 内部断开连接
+     */
+    private fun disconnectInternal() {
+        val mqttClient = client
+        this.client = null
+        if (mqttClient != null && mqttClient.isConnected) {
+            try {
+                mqttClient.disconnect(1000)
+            } catch (e: Exception) {
+                Log.w(TAG, "MQTT 断开异常（忽略）: ${e.message}")
+            }
+        }
+    }
+}

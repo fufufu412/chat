@@ -61,6 +61,9 @@ class SettingsActivity : AppCompatActivity() {
     @Inject
     lateinit var sshdManager: com.example.chat.infra.cli.termux.SshdManager
 
+    @Inject
+    lateinit var mqttManager: com.example.chat.infra.mqtt.MqttManager
+
     // Helpers
     private lateinit var modelConfigHelper: ModelConfigHelper
     private lateinit var voiceConfigHelper: VoiceConfigHelper
@@ -162,6 +165,7 @@ class SettingsActivity : AppCompatActivity() {
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
             textFloatingAutoWakeStatus.text = if (preferencesStorage.floatingAutoWakeEnabled) "已开启" else "已关闭"
             textTermuxAutoRecoveryStatus.text = if (preferencesStorage.termuxAutoRecoveryEnabled) "已开启" else "已关闭"
+            updateMqttStatus()
         }
     }
 
@@ -345,6 +349,10 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this@SettingsActivity, MCPManagerActivity::class.java))
             }
 
+            btnOpenMqttManager.setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, com.example.chat.ui.settings.mqtt.MqttActivity::class.java))
+            }
+
             btnOpenDeviceInfo.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, DeviceInfoActivity::class.java))
             }
@@ -384,6 +392,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
         // 返回设置页时刷新 SSH 实时运行状态
         sshStatusHelper.loadSettings()
+        // 刷新 MQTT 连接状态
+        updateMqttStatus()
         // 返回设置页时刷新 Shizuku 状态（可能刚授权回来）
         shizukuStatusHelper.loadSettings()
     }
@@ -439,6 +449,17 @@ class SettingsActivity : AppCompatActivity() {
         val builtInCount = com.example.chat.infra.cli.security.UITreeSecurityFilter.getBuiltInApps().size
         val userCount = preferencesStorage.uiTreeBlacklistApps.size
         binding.textUITreeBlacklistCount.text = "${builtInCount + userCount}个"
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun updateMqttStatus() {
+        val state = mqttManager.connectionState.value
+        binding.textMqttStatus.text = when (state) {
+            com.example.chat.infra.mqtt.MqttConnectionState.CONNECTED -> "已连接"
+            com.example.chat.infra.mqtt.MqttConnectionState.CONNECTING -> "连接中"
+            com.example.chat.infra.mqtt.MqttConnectionState.FAILED -> "连接失败"
+            com.example.chat.infra.mqtt.MqttConnectionState.DISCONNECTED -> "未连接"
+        }
     }
 
     private fun showLocalToolsDialog() {
