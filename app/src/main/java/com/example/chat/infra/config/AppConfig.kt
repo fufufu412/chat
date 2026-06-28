@@ -46,12 +46,12 @@ data class MinioConfig(
  */
 @Serializable
 data class EmqxConfig(
-    @SerialName("server-addr") val serverAddr: String = "127.0.0.1",
+    @SerialName("server-addr") val serverAddr: String = "39.106.125.131",
     val port: Int = 1883,
     @SerialName("websocket-port") val websocketPort: Int = 8083,
     @SerialName("use-websocket") val useWebsocket: Boolean = true,
-    @SerialName("client-id") val clientId: String = "",
-    val username: String = "",
-    val password: String = "",
+    @SerialName("client-id") val clientId: String = "chat-app-android",
+    val username: String = "mobile",
+    val password: String = "12345678",
     @SerialName("auto-connect") val autoConnect: Boolean = false,
 )
