@@ -134,6 +134,9 @@ class ToolExecutor @Inject constructor(
                 "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
                 isError = true
             )
+            // 从工具元数据查询是否声明了 MCP App UI 资源（_meta.ui.resourceUri）
+            // 与 executeLocal 保持一致：mcpAppUri 决定是否触发 UI，serverId 始终表示"工具来自哪个 Server"
+            val mcpAppUri = mcpManager.getToolByName(toolName)?.meta?.ui?.resourceUri
             Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
                 val hasContent = result.result != null
@@ -141,7 +144,8 @@ class ToolExecutor @Inject constructor(
                     text = if (hasContent) result.result.toString() else "执行成功（无返回内容）",
                     serverId = serverId,
                     invokeResult = result,
-                    isEmpty = !hasContent
+                    isEmpty = !hasContent,
+                    mcpAppUri = mcpAppUri
                 )
             } else {
                 ToolExecuteResult(
