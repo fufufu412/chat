@@ -547,8 +547,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideMqttManager(
+        @ApplicationContext context: Context,
         configManager: com.example.chat.infra.config.ConfigManager
-    ): com.example.chat.infra.mqtt.MqttManager = com.example.chat.infra.mqtt.MqttManager(configManager)
+    ): com.example.chat.infra.mqtt.MqttManager = com.example.chat.infra.mqtt.MqttManager(configManager, context)
 
     // ==================== 新增 Manager Providers ====================
 

@@ -1,7 +1,9 @@
 package com.example.chat.infra.mqtt
 
+import android.content.Context
 import android.util.Log
 import com.example.chat.infra.config.ConfigManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,7 +41,14 @@ private const val TAG = "MqttManager"
 @Singleton
 class MqttManager @Inject constructor(
     private val configManager: ConfigManager,
+    @ApplicationContext private val context: Context,
 ) {
+    companion object {
+        private const val TAG = "MqttManager"
+        private const val PREFS_NAME = "mqtt_subscriptions"
+        private const val KEY_USER_TOPICS = "user_topics"
+    }
+
     private val _connectionState = MutableStateFlow(MqttConnectionState.DISCONNECTED)
     val connectionState: StateFlow<MqttConnectionState> = _connectionState.asStateFlow()
 
@@ -48,6 +57,14 @@ class MqttManager @Inject constructor(
 
     private val _subscriptions = MutableStateFlow<List<String>>(emptyList())
     val subscriptions: StateFlow<List<String>> = _subscriptions.asStateFlow()
+
+    /** 所有需要订阅的主题 = 配置默认主题 + 用户手动添加的主题 */
+    private val allTopics: List<String>
+        get() {
+            val defaultTopics = configManager.getAppConfig().emqx.defaultTopics
+            val userTopics = loadUserTopics()
+            return (defaultTopics + userTopics).distinct()
+        }
 
     @Volatile
     private var client: MqttAsyncClient? = null
@@ -98,10 +115,8 @@ class MqttManager @Inject constructor(
                 override fun connectComplete(reconnect: Boolean, serverURI: String?) {
                     Log.i(TAG, "MQTT 连接成功 (reconnect=$reconnect): $serverURI")
                     _connectionState.value = MqttConnectionState.CONNECTED
-                    // 重连后自动重新订阅
-                    if (reconnect) {
-                        resubscribeAll()
-                    }
+                    // 首次连接或重连后，自动订阅所有主题（默认 + 用户持久化的）
+                    resubscribeAll()
                 }
 
                 override fun connectionLost(cause: Throwable?) {
@@ -189,6 +204,8 @@ class MqttManager @Inject constructor(
                 override fun onSuccess(asyncActionToken: IMqttToken?) {
                     Log.i(TAG, "订阅成功: $topic")
                     _subscriptions.value = (_subscriptions.value + topic).distinct()
+                    // 持久化用户手动订阅的主题
+                    saveUserTopic(topic)
                     if (cont.isActive) cont.resume(Unit)
                 }
 
@@ -214,6 +231,8 @@ class MqttManager @Inject constructor(
                 override fun onSuccess(asyncActionToken: IMqttToken?) {
                     Log.i(TAG, "取消订阅成功: $topic")
                     _subscriptions.value = _subscriptions.value.filter { it != topic }
+                    // 从持久化中移除
+                    removeUserTopic(topic)
                     if (cont.isActive) cont.resume(Unit)
                 }
 
@@ -255,27 +274,29 @@ class MqttManager @Inject constructor(
     }
 
     /**
-     * 重连后重新订阅所有主题
+     * 连接/重连后订阅所有主题（配置默认 + 用户持久化的）
      */
     private fun resubscribeAll() {
         val mqttClient = client ?: return
-        val topics = _subscriptions.value
+        val topics = allTopics
         if (topics.isEmpty()) return
+
+        // 更新订阅列表状态
+        _subscriptions.value = topics
 
         topics.forEach { topic ->
             try {
-                // 不传 IMqttMessageListener，让消息走全局 callback
                 mqttClient.subscribe(topic, 1, null, object : IMqttActionListener {
                     override fun onSuccess(asyncActionToken: IMqttToken?) {
-                        Log.i(TAG, "重连后重新订阅: $topic")
+                        Log.i(TAG, "自动订阅成功: $topic")
                     }
 
                     override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
-                        Log.w(TAG, "重连后重新订阅失败: $topic - ${exception?.message}")
+                        Log.w(TAG, "自动订阅失败: $topic - ${exception?.message}")
                     }
                 })
             } catch (e: Exception) {
-                Log.w(TAG, "重连后重新订阅异常: $topic - ${e.message}")
+                Log.w(TAG, "自动订阅异常: $topic - ${e.message}")
             }
         }
     }
@@ -292,6 +313,31 @@ class MqttManager @Inject constructor(
             } catch (e: Exception) {
                 Log.w(TAG, "MQTT 断开异常（忽略）: ${e.message}")
             }
+        }
+    }
+
+    // ==================== 用户订阅主题持久化 ====================
+
+    private fun loadUserTopics(): List<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_USER_TOPICS, null) ?: return emptyList()
+        return raw.split(",").filter { it.isNotBlank() }
+    }
+
+    private fun saveUserTopic(topic: String) {
+        val current = loadUserTopics().toMutableList()
+        if (topic !in current) {
+            current.add(topic)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_USER_TOPICS, current.joinToString(",")).apply()
+        }
+    }
+
+    private fun removeUserTopic(topic: String) {
+        val current = loadUserTopics().toMutableList()
+        if (current.remove(topic)) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_USER_TOPICS, current.joinToString(",")).apply()
         }
     }
 }

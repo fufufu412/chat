@@ -19,3 +19,8 @@ emqx:
   username: mobile
   password: "12345678"
   auto-connect: false
+  default-topics:
+    - chatapp/users/testuser/notification
+    - chatapp/users/testuser/command
+    - chatapp/users/testuser/event
+    - chatapp/users/testuser/permission
