@@ -38,6 +38,7 @@ object ModernDialogHelper {
      * - 使用 SOFT_INPUT_ADJUST_PAN 避免键盘弹出时整体压缩导致按钮变形
      * - 点击外部关闭
      * - 支持拖拽关闭
+     * - 移除背景蒙版（scrim）
      */
     private fun BottomSheetDialog.setupBottomSheetBehavior() {
         behavior.apply {
@@ -47,6 +48,13 @@ object ModernDialogHelper {
             state = BottomSheetBehavior.STATE_EXPANDED
         }
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+        // 移除 BottomSheetDialog 自带的 scrim 蒙版
+        setOnShowListener {
+            findViewById<View>(com.google.android.material.R.id.touch_outside)?.setBackgroundColor(0)
+            (findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.parent as? ViewGroup)?.let { container ->
+                container.setBackgroundColor(0)
+            }
+        }
     }
 
     /**
