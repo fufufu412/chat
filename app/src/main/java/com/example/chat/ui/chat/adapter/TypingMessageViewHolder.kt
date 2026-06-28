@@ -133,9 +133,11 @@ class TypingMessageViewHolder(
     }
 
     /**
-     * 按终端尺寸动态填充骨架条数，让骨架视觉密度在不同屏宽下保持一致。
+     * 按终端尺寸动态填充骨架条数，让骨架视觉密度在不同屏宽下保持适度。
      *
-     * 条数 = max(SKELETON_MIN_ROWS, (终端高 - 标题栏) / (12dp + 10dp))。
+     * 条数 = max(SKELETON_MIN_ROWS, 终端高度 / SKELETON_ROW_PER_TERMINAL_DP)。
+     * 60dp/row 是经验值：在 200dp 终端上 ≈ 3 条（与原始 layout 一致），
+     * 在 440dp 终端上 ≈ 7 条（翻一倍以填补平板空洞，但仍稀疏）。
      * 每条宽度按终端宽度 × 不同比例（1.0 / 0.72 / 0.82 / ...）循环，
      * 模拟"流式输入内容参差不齐"的视觉节奏。
      */
@@ -143,10 +145,9 @@ class TypingMessageViewHolder(
         val dm = binding.root.resources.displayMetrics
         val density = dm.density
 
-        val titleBarHeightPx = TITLE_BAR_HEIGHT_DP * density
-        val availableHeightPx = terminalSizeDp * density - titleBarHeightPx
-        val rowTotalPx = (SKELETON_ROW_HEIGHT_DP + SKELETON_ROW_SPACING_DP) * density
-        val rowCount = (availableHeightPx / rowTotalPx).toInt().coerceAtLeast(SKELETON_MIN_ROWS)
+        val rowCount = (terminalSizeDp / SKELETON_ROW_PER_TERMINAL_DP)
+            .toInt()
+            .coerceAtLeast(SKELETON_MIN_ROWS)
 
         val widthRatios = floatArrayOf(1.0f, 0.72f, 0.82f, 0.62f, 0.88f, 0.55f, 0.78f)
         val backgrounds = intArrayOf(
@@ -225,9 +226,10 @@ class TypingMessageViewHolder(
         private const val SKELETON_ROW_HEIGHT_DP = 12f
         private const val SKELETON_ROW_SPACING_DP = 10f
         private const val SKELETON_SIDE_PADDING_DP = 16f
-        /** 终端标题栏高度（paddingVertical 8 × 2 + 文字行高 ≈ 12dp = 28dp），
-         *  骨架区可用高度 = 终端高 - 标题栏 */
-        private const val TITLE_BAR_HEIGHT_DP = 28f
+        /** 骨架条密度：每 [SKELETON_ROW_PER_TERMINAL_DP] dp 终端高度放 1 条骨架。
+         *  - 60dp/row 在 200dp 终端上 ≈ 3 条（与原始 layout 一致）
+         *  - 60dp/row 在 440dp 终端上 ≈ 7 条（平板比原始 3 条翻一倍，避免空洞） */
+        private const val SKELETON_ROW_PER_TERMINAL_DP = 60f
         /** 骨架最少条数，避免在极小终端上变成 0 行 */
         private const val SKELETON_MIN_ROWS = 3
         /**
