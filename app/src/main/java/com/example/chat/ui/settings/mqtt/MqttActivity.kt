@@ -131,6 +131,12 @@ class MqttActivity : AppCompatActivity() {
             }
         }
 
+        // 清除消息记录
+        binding.btnClearMessages.setOnClickListener {
+            messagesAdapter.clearMessages()
+            ToastTop.show(binding.root, "已清除消息记录")
+        }
+
         // 发布按钮
         binding.btnPublish.setOnClickListener {
             val topic = binding.editPublishTopic.text.toString().trim()
@@ -286,6 +292,12 @@ class MqttActivity : AppCompatActivity() {
             messages.add(message)
             notifyItemInserted(messages.size - 1)
             binding.recyclerMessages.scrollToPosition(messages.size - 1)
+        }
+
+        fun clearMessages() {
+            val size = messages.size
+            messages.clear()
+            notifyItemRangeRemoved(0, size)
         }
 
         inner class VH(view: View) : RecyclerView.ViewHolder(view) {
