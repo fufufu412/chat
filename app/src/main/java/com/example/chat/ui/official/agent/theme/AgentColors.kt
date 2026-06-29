@@ -2,47 +2,53 @@ package com.example.chat.ui.official.agent.theme
 
 import androidx.compose.ui.graphics.Color
 
-/**
- * Agent 公众号主题色 - 莫兰迪紫蓝
- * 区别于 FitnessColors（莫兰迪绿）和 NewsColors（莫兰迪蓝）
- */
 object AgentColors {
-    // 主色调 - 莫兰迪紫
-    val Primary = Color(0xFF8B7DA8)
-    val PrimaryDark = Color(0xFF6B5D88)
-    val PrimaryLight = Color(0xFFB8AEC9)
+    val Primary = Color(0xFF8FA88E)
+    val PrimaryDark = Color(0xFF6B8A6B)
+    val PrimaryLight = Color(0xFFB5CBB3)
 
-    // 背景
-    val Background = Color(0xFFF7F6FA)
-    val Surface = Color(0xFFFFFFFF)
-    val SurfaceVariant = Color(0xFFF0EEF4)
+    val Background = Color(0xFFF4F6F1)
+    val Surface = Color(0xFFF4F6F1)
+    val SurfaceVariant = Color(0xFFEAF0E6)
 
-    // 文字
-    val TextPrimary = Color(0xFF2D2A38)
-    val TextSecondary = Color(0xFF7A7A8C)
-    val TextHint = Color(0xFFB0B0C0)
+    val TextPrimary = Color(0xFF3A3D38)
+    val TextSecondary = Color(0xFF7A7E74)
+    val TextHint = Color(0xFFADB2A5)
 
-    // Agent 类型徽章色
-    val AgentClaude = Color(0xFFD97757)  // 橘色
-    val AgentGemini = Color(0xFF4285F4)  // 蓝色
-    val AgentCodex = Color(0xFF10A37F)   // 绿色
-    val AgentMcp = Color(0xFF9B59B6)     // 紫色
-    val AgentOpenAI = Color(0xFF74AA9C)  // teal
+    val AgentClaude = Color(0xFFD97757)
+    val AgentGemini = Color(0xFF5B8DB8)
+    val AgentCodex = Color(0xFF7BAF94)
+    val AgentMcp = Color(0xFF9B85A8)
+    val AgentOpenAI = Color(0xFF74AA9C)
 
-    // 状态色
-    val StatusSuccess = Color(0xFF52C41A)
-    val StatusDanger = Color(0xFFFF4D4F)
-    val StatusWarn = Color(0xFFFAAD14)
+    val StatusSuccess = Color(0xFF7BAF94)
+    val StatusDanger = Color(0xFFD47D6A)
+    val StatusWarn = Color(0xFFD4A853)
 
-    // 卡片
     val CardBackground = Color(0xFFFFFFFF)
-    val CardStroke = Color(0x1A000000)
+    val CardStroke = Color(0x14000000)
 
-    // 分割线
-    val Divider = Color(0xFFE8E6EE)
+    val Divider = Color(0xFFE2E7DD)
 
-    // 连接状态指示
-    val Connected = Color(0xFF52C41A)
-    val Disconnected = Color(0xFFFF4D4F)
-    val Reconnecting = Color(0xFFFAAD14)
+    val Connected = Color(0xFF7BAF94)
+    val Disconnected = Color(0xFFD47D6A)
+    val Reconnecting = Color(0xFFD4A853)
+
+    val UserBubbleBg = Color(0xFF8FA88E)
+    val UserBubbleText = Color(0xFFFFFFFF)
+    val BotBubbleBg = Color(0xFFFFFFFF)
+    val BotBubbleText = Color(0xFF3A3D38)
+    val ThinkingBubbleBg = Color(0xFFEAF0E6)
+
+    val InputBarBg = Color(0xFFFFFFFF)
+    val SendIconActive = Color(0xFF6B8A6B)
+    val SendIconInactive = Color(0xFFADB2A5)
+
+    val DrawerBg = Color(0xFFF4F6F1)
+    val DrawerItemSelected = Color(0xFFEAF0E6)
+    val DrawerItemText = Color(0xFF3A3D38)
+    val DrawerItemSubtext = Color(0xFF7A7E74)
+
+    val GradientStart = Color(0xFF8FA88E)
+    val GradientEnd = Color(0xFF6B8A6B)
 }

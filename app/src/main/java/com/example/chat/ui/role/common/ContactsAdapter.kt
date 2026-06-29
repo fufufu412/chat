@@ -257,7 +257,7 @@ class ContactsAdapter(
                     } else {
                         binding.textLatestMessage.text = ""
                     }
-                    binding.imageAvatar.setImageResource(R.drawable.ic_bot)
+                    binding.imageAvatar.setImageResource(R.drawable.ic_agent)
                 }
             }
 

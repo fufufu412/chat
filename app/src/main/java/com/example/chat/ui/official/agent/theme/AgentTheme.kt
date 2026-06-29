@@ -4,18 +4,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
-/**
- * Agent 公众号 Compose 主题
- */
 @Composable
 fun AgentTheme(content: @Composable () -> Unit) {
     val colorScheme = lightColorScheme(
         primary = AgentColors.Primary,
-        onPrimary = AgentColors.Surface,
+        onPrimary = AgentColors.UserBubbleText,
         primaryContainer = AgentColors.PrimaryLight,
         onPrimaryContainer = AgentColors.PrimaryDark,
         secondary = AgentColors.PrimaryDark,
-        onSecondary = AgentColors.Surface,
+        onSecondary = AgentColors.UserBubbleText,
         background = AgentColors.Background,
         onBackground = AgentColors.TextPrimary,
         surface = AgentColors.Surface,

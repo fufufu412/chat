@@ -206,7 +206,11 @@
       "Bash(timeout 240 ./gradlew :app:assembleDebug --offline)",
       "Bash(./gradlew :annotations:compileKotlin :ksp-processor:compileKotlin)",
       "Bash(./gradlew :app:kspDebugKotlin)",
-      "Bash(git rm *)"
+      "Bash(git rm *)",
+      "Bash(mkdir -p D:/tmp/cagtest && find C:/Users/Administrator/.gradle/caches -name \"kotlinx-serialization-core-jvm-1.6.3.jar\" -o -name \"kotlinx-serialization-json-jvm-1.6.3.jar\" 2>/dev/null | head -2)",
+      "Bash(javac -version)",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.cag.*\")",
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.cag.EventPayloadSerializeTest.TaskCreated round-trips\" --info)"
     ]
   },
   "enabledMcpjsonServers": [

@@ -7,6 +7,8 @@ import kotlinx.serialization.Contextual
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 // ---------------------------------------------------------------------------
 // 会话与任务
@@ -20,6 +22,7 @@ data class AgentSession(
     @Contextual val id: SessionId,
     val agentType: AgentType,
     val title: String = "新会话",
+    val workingDir: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val lastActiveAt: Long = System.currentTimeMillis(),
     val taskIds: List<@Contextual TaskId> = emptyList(),
@@ -57,58 +60,84 @@ data class AgentTask(
 
 /**
  * 单个消息块
+ *
+ * 关键：task 相关块通过 [taskId] 关联，使流式输出/状态/进度能按 task 聚合，
+ * 避免不同 task 的内容串区、同一 task 的状态多次重复渲染。
+ * [timestamp] 用于列表时间戳分组显示。
  */
+@Serializable
 sealed class MessageBlock {
     abstract val id: String
+    abstract val timestamp: Long
 
     /** 用户消息（右侧气泡） */
-    data class User(val text: String) : MessageBlock() {
-        override val id: String = "user-${text.hashCode()}"
+    @Serializable
+    data class User(
+        val text: String,
+        override val timestamp: Long = System.currentTimeMillis(),
+    ) : MessageBlock() {
+        override val id: String = "user-${USER_SEQ.incrementAndGet()}"
     }
 
-    /** 思考块（流式） */
+    /** 思考块（流式，按 taskId 聚合） */
+    @Serializable
     data class Thinking(
         val text: String = "",
         val isStreaming: Boolean = true,
-        override val id: String = java.util.UUID.randomUUID().toString(),
+        @Contextual val taskId: TaskId,
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val id: String = UUID.randomUUID().toString(),
     ) : MessageBlock()
 
-    /** 输出块（流式） */
+    /** 输出块（流式，按 taskId 聚合） */
+    @Serializable
     data class Output(
         val text: String = "",
         val isStreaming: Boolean = true,
-        override val id: String = java.util.UUID.randomUUID().toString(),
+        @Contextual val taskId: TaskId,
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val id: String = UUID.randomUUID().toString(),
     ) : MessageBlock()
 
-    /** 工具调用 */
+    /**
+     * 工具调用（ToolCall + ToolResult 按 callId 合并到同一块，渲染为可折叠卡片）。
+     * - [toolInput]：调用输入（来自 ToolCall 事件）
+     * - [result]：调用结果（来自 ToolResult 事件），为空表示尚未返回
+     */
+    @Serializable
     data class ToolCall(
         val toolName: String,
         val toolInput: JsonElement? = null,
         val callId: String? = null,
-        override val id: String = java.util.UUID.randomUUID().toString(),
-    ) : MessageBlock()
-
-    /** 工具结果 */
-    data class ToolResult(
-        val toolName: String,
+        @Contextual val taskId: TaskId? = null,
         val result: JsonElement? = null,
-        val callId: String? = null,
-        override val id: String = java.util.UUID.randomUUID().toString(),
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val id: String = UUID.randomUUID().toString(),
     ) : MessageBlock()
 
-    /** 进度 */
+    /** 进度（按 taskId upsert，同一 task 进度更新同一块） */
+    @Serializable
     data class Progress(
         val percent: Float,
         val message: String? = null,
-        override val id: String = java.util.UUID.randomUUID().toString(),
+        @Contextual val taskId: TaskId? = null,
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val id: String = if (taskId != null) "progress-$taskId" else UUID.randomUUID().toString(),
     ) : MessageBlock()
 
-    /** 任务状态（最终状态指示器） */
+    /** 任务状态（按 taskId upsert，单状态行随生命周期流转） */
+    @Serializable
     data class TaskStatus(
         val state: TaskState,
         val error: String? = null,
-        override val id: String = java.util.UUID.randomUUID().toString(),
+        @Contextual val taskId: TaskId,
+        override val timestamp: Long = System.currentTimeMillis(),
+        override val id: String = "status-$taskId",
     ) : MessageBlock()
+
+    companion object {
+        private val USER_SEQ = AtomicLong(0L)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -150,3 +179,34 @@ enum class AgentConnectionState {
     @SerialName("Disconnected") Disconnected,
     @SerialName("Reconnecting") Reconnecting,
 }
+
+// ---------------------------------------------------------------------------
+// Agent 设置（工作目录 / 权限模式 / 最近工作目录）
+// ---------------------------------------------------------------------------
+
+/**
+ * Agent 运行设置。由 UI 设置面板写入，[com.example.chat.ui.official.agent.service.AgentEventService.sendPrompt]
+ * 发送 CreateTask 时读取。
+ *
+ * - [permissionMode]：权限模式，对齐 Claude Code（default / acceptEdits / plan / bypassPermissions）
+ * - [recentDirs]：最近使用的工作目录，用于新建会话面板快捷填入
+ */
+@Serializable
+data class AgentSettings(
+    val permissionMode: String = "default",
+    val recentDirs: List<String> = emptyList(),
+)
+
+/**
+ * 各会话历史消息的持久化包装。
+ *
+ * 直接序列化 Map<SessionId, List<MessageBlock>> 时，Contextual 的 SessionId 作为 key
+ * 需要额外配置；用 wrapper 包一层以 SessionId 字符串化为 key，稳定可靠。
+ *
+ * - [bySession]：sessionId 字符串 → 该会话的消息块列表
+ */
+@Serializable
+data class SessionMessages(
+    val bySession: Map<String, List<MessageBlock>> = emptyMap(),
+)
+

@@ -39,7 +39,7 @@ class AgentAccountChatActivity : FragmentActivity() {
                 val connection by eventService.connection.collectAsStateWithLifecycle()
                 val permissions by eventService.permissions.collectAsStateWithLifecycle()
                 val sessions by eventService.sessions.collectAsStateWithLifecycle()
-                val ctx = LocalContext.current
+                val settings by eventService.settings.collectAsStateWithLifecycle()
                 val owner = this
 
                 AgentChatScreen(
@@ -48,9 +48,11 @@ class AgentAccountChatActivity : FragmentActivity() {
                     messages = messages,
                     connection = connection,
                     permissions = permissions,
+                    settings = settings,
                     onBackClick = { finish() },
-                    onCreateSession = { eventService.createSession(it) },
+                    onCreateSession = { agentType, workingDir -> eventService.createSession(agentType, workingDir) },
                     onSelectSession = { eventService.setActiveSession(it) },
+                    onDeleteSession = { eventService.deleteSession(it) },
                     onSendPrompt = { text ->
                         owner.lifecycleScope.launch { eventService.sendPrompt(text) }
                     },
@@ -60,6 +62,7 @@ class AgentAccountChatActivity : FragmentActivity() {
                     onReplyPermission = { permission, granted ->
                         eventService.replyPermission(permission, granted)
                     },
+                    onUpdateSettings = { eventService.updateSettings(it) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

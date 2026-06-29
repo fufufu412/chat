@@ -692,6 +692,10 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_CAG_DEVICE_ID = "cag_device_id"
         private const val KEY_AGENT_SESSIONS_JSON = "agent_sessions_json"
         private const val KEY_AGENT_ACTIVE_SESSION_ID = "agent_active_session_id"
+        private const val KEY_AGENT_WORKING_DIR = "agent_working_dir"
+        private const val KEY_AGENT_PERMISSION_MODE = "agent_permission_mode"
+        private const val KEY_AGENT_RECENT_DIRS = "agent_recent_dirs"
+        private const val KEY_AGENT_MESSAGES_JSON = "agent_messages_json"
         private const val KEY_MAX_ITERATIONS = "max_iterations"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
@@ -790,6 +794,26 @@ class PreferencesStorage @Inject constructor(
     var agentActiveSessionId: String?
         get() = prefs.getString(KEY_AGENT_ACTIVE_SESSION_ID, null)
         set(value) = prefs.edit().putString(KEY_AGENT_ACTIVE_SESSION_ID, value).apply()
+
+    // Agent 工作目录（agent 进程工作目录，用于发现项目级 .claude/settings.json、CLAUDE.md）
+    var agentWorkingDir: String
+        get() = prefs.getString(KEY_AGENT_WORKING_DIR, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_AGENT_WORKING_DIR, value).apply()
+
+    // Agent 权限模式（default / acceptEdits / plan / bypassPermissions）
+    var agentPermissionMode: String
+        get() = prefs.getString(KEY_AGENT_PERMISSION_MODE, "default") ?: "default"
+        set(value) = prefs.edit().putString(KEY_AGENT_PERMISSION_MODE, value).apply()
+
+    // Agent 最近使用的工作目录（JSON 数组字符串）
+    var agentRecentDirsJson: String?
+        get() = prefs.getString(KEY_AGENT_RECENT_DIRS, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_RECENT_DIRS, value).apply()
+
+    // Agent 各会话历史消息（JSON 字符串，SessionMessages）
+    var agentMessagesJson: String?
+        get() = prefs.getString(KEY_AGENT_MESSAGES_JSON, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_MESSAGES_JSON, value).apply()
 
     // TTS 音频累积功能开关
     var ttsAudioAccumulationEnabled: Boolean

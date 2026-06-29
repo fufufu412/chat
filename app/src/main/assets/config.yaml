@@ -18,7 +18,7 @@ emqx:
   client-id: chat-app-android
   username: mobile
   password: "12345678"
-  auto-connect: false
+  auto-connect: true
   default-topics:
     - chatapp/users/testuser/notification
     - chatapp/users/testuser/command

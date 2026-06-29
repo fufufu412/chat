@@ -53,7 +53,7 @@ data class EmqxConfig(
     @SerialName("client-id") val clientId: String = "chat-app-android",
     val username: String = "mobile",
     val password: String = "12345678",
-    @SerialName("auto-connect") val autoConnect: Boolean = false,
+    @SerialName("auto-connect") val autoConnect: Boolean = true,
     @SerialName("default-topics") val defaultTopics: List<String> = listOf(
         "chatapp/users/testuser/notification",
         "chatapp/users/testuser/command",

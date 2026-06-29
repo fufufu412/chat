@@ -287,6 +287,36 @@ class MessageListFragment : Fragment() {
             accountType = ContactListItem.AccountType.FITNESS
         ))
 
+        // Agent 智能体公众号（对齐 ContactsFragment，确保信息页也能正确进入 AgentAccountChatActivity）
+        var agentRole = roleManager.listRoles().find { it.name == "Agent" && it.isOfficialAccount }
+        val existingNonOfficialAgent = roleManager.listRoles().find { it.name == "Agent" && !it.isOfficialAccount }
+        if (existingNonOfficialAgent != null) {
+            roleManager.deleteRole(existingNonOfficialAgent.id)
+        }
+
+        if (agentRole == null) {
+            agentRole = roleManager.createRole(
+                RoleConfig(
+                    name = "Agent",
+                    description = "AI Agent 智能体（Claude/Gemini/Codex）",
+                    personality = Personality(
+                        traits = listOf(PersonalityTrait.ANALYTICAL),
+                        speakingStyle = SpeakingStyle.FORMAL,
+                        responseLength = ResponseLength.MEDIUM
+                    ),
+                    promptTemplate = "你是一个统一的 AI Agent 入口，支持多 agent 类型（Claude/Gemini/Codex）。",
+                    isOfficialAccount = true
+                )
+            )
+        }
+        officialAccounts.add(ContactListItem.OfficialAccount(
+            name = "Agent",
+            avatar = agentRole.avatar,
+            roleId = agentRole.id,
+            showPreview = true,
+            accountType = ContactListItem.AccountType.AGENT
+        ))
+
         cachedOfficialAccounts = officialAccounts
         return officialAccounts
     }
