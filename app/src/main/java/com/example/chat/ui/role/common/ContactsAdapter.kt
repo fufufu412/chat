@@ -251,6 +251,14 @@ class ContactsAdapter(
                     }
                     binding.imageAvatar.setImageResource(R.drawable.ic_directions_run)
                 }
+                ContactListItem.AccountType.AGENT -> {
+                    if (item.showPreview) {
+                        binding.textLatestMessage.text = "AI Agent 智能体"
+                    } else {
+                        binding.textLatestMessage.text = ""
+                    }
+                    binding.imageAvatar.setImageResource(R.drawable.ic_bot)
+                }
             }
 
             binding.backgroundActions.visibility = android.view.View.GONE

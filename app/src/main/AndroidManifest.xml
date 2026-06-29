@@ -318,6 +318,13 @@
             android:exported="false"
             android:parentActivityName=".ui.role.RoleConfigActivity" />
 
+        <!-- Agent Account Chat Activity -->
+        <activity
+            android:name=".ui.official.agent.AgentAccountChatActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:parentActivityName=".ui.role.RoleConfigActivity" />
+
         <!-- Moments Activity -->
         <activity
             android:name=".ui.moments.MomentsActivity"

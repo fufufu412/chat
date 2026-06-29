@@ -688,6 +688,10 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_USER_NICKNAME = "user_nickname"
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
+        private const val KEY_CAG_USER_ID = "cag_user_id"
+        private const val KEY_CAG_DEVICE_ID = "cag_device_id"
+        private const val KEY_AGENT_SESSIONS_JSON = "agent_sessions_json"
+        private const val KEY_AGENT_ACTIVE_SESSION_ID = "agent_active_session_id"
         private const val KEY_MAX_ITERATIONS = "max_iterations"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
@@ -766,6 +770,26 @@ class PreferencesStorage @Inject constructor(
     var latestFitnessPreview: String?
         get() = prefs.getString(KEY_LATEST_FITNESS_PREVIEW, null)
         set(value) = prefs.edit().putString(KEY_LATEST_FITNESS_PREVIEW, value).apply()
+
+    // CAG 协议用户 ID（Agent 公众号使用）
+    var cagUserId: String?
+        get() = prefs.getString(KEY_CAG_USER_ID, null)
+        set(value) = prefs.edit().putString(KEY_CAG_USER_ID, value).apply()
+
+    // CAG 协议设备 ID（首次启动生成，稳定不变）
+    var cagDeviceId: String?
+        get() = prefs.getString(KEY_CAG_DEVICE_ID, null)
+        set(value) = prefs.edit().putString(KEY_CAG_DEVICE_ID, value).apply()
+
+    // Agent 公众号会话列表（JSON 字符串）
+    var agentSessionsJson: String?
+        get() = prefs.getString(KEY_AGENT_SESSIONS_JSON, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_SESSIONS_JSON, value).apply()
+
+    // Agent 公众号当前活跃会话 ID
+    var agentActiveSessionId: String?
+        get() = prefs.getString(KEY_AGENT_ACTIVE_SESSION_ID, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_ACTIVE_SESSION_ID, value).apply()
 
     // TTS 音频累积功能开关
     var ttsAudioAccumulationEnabled: Boolean

@@ -14,6 +14,7 @@ sealed class ContactListItem {
 
     enum class AccountType {
         NEWS,       // 新闻公众号
-        FITNESS     // 运动健康公众号
+        FITNESS,    // 运动健康公众号
+        AGENT       // Agent 智能体公众号
     }
 }

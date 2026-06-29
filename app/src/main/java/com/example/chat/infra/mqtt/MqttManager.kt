@@ -2,6 +2,8 @@ package com.example.chat.infra.mqtt
 
 import android.content.Context
 import android.util.Log
+import com.example.chat.infra.cag.CagJson
+import com.example.chat.infra.cag.EventEnvelope
 import com.example.chat.infra.config.ConfigManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -54,6 +56,11 @@ class MqttManager @Inject constructor(
 
     private val _incomingMessages = MutableSharedFlow<MqttReceivedMessage>(extraBufferCapacity = 64)
     val incomingMessages: SharedFlow<MqttReceivedMessage> = _incomingMessages.asSharedFlow()
+
+    // 解析成功的 EventEnvelope 流（Agent 模块消费）
+    // 不在 MqttManager 内做 chunk 重组，chunk 处理由 CagRouter 负责。
+    private val _envelopes = MutableSharedFlow<EventEnvelope>(extraBufferCapacity = 64)
+    val envelopes: SharedFlow<EventEnvelope> = _envelopes.asSharedFlow()
 
     private val _subscriptions = MutableStateFlow<List<String>>(emptyList())
     val subscriptions: StateFlow<List<String>> = _subscriptions.asStateFlow()
@@ -133,6 +140,14 @@ class MqttManager @Inject constructor(
                             retained = message.isRetained
                         )
                         _incomingMessages.tryEmit(msg)
+                        // 尝试解析为 EventEnvelope（解析失败的消息不会 emit，
+                        // 兼容现有 MqttActivity 等只关心原始消息的模块）
+                        try {
+                            val envelope = CagJson.decodeEventEnvelope(msg.payload)
+                            _envelopes.tryEmit(envelope)
+                        } catch (e: Exception) {
+                            // 非 CAG 格式消息，忽略
+                        }
                     }
                 }
 

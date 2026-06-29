@@ -327,6 +327,9 @@ class MessageListFragment : Fragment() {
             ContactListItem.AccountType.FITNESS -> {
                 Intent(requireContext(), FitnessAccountChatActivity::class.java)
             }
+            ContactListItem.AccountType.AGENT -> {
+                Intent(requireContext(), com.example.chat.ui.official.agent.AgentAccountChatActivity::class.java)
+            }
         }
         intent.putExtra("role_name", item.name)
         startActivity(intent)
