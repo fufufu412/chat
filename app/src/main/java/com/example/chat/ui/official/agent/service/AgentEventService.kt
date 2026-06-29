@@ -192,7 +192,7 @@ class AgentEventService @Inject constructor(
     // ---------- 设置 ----------
 
     /**
-     * 更新 Agent 设置（工作目录 / 权限模式 / 最近目录）。
+     * 更新 Agent 设置（最近目录）。
      * 持久化并刷新 StateFlow。
      */
     fun updateSettings(settings: AgentSettings) {
@@ -205,9 +205,9 @@ class AgentEventService @Inject constructor(
     /**
      * 发送用户消息。
      * 已有交互 → SendMessage（带 sessionId resume）
-     * 首次 → CreateTask（读取当前 settings 的 workingDir / permissionMode）
+     * 首次 → CreateTask（读取当前 session 的 workingDir / 调用方传入的 permissionMode）
      */
-    suspend fun sendPrompt(text: String) {
+    suspend fun sendPrompt(text: String, permissionMode: String = "default") {
         val sessionId = _activeSession.value ?: run {
             // 无活跃会话：自动创建 Claude 会话
             val s = createSession(AgentType.Claude)
@@ -215,7 +215,6 @@ class AgentEventService @Inject constructor(
         }
         val session = _sessions.value.find { it.id == sessionId } ?: return
         val hasConversation = sessionHasConversation(sessionId)
-        val settings = _settings.value
 
         // 1) 追加 user 消息
         appendUserMessage(sessionId, text)
@@ -240,7 +239,7 @@ class AgentEventService @Inject constructor(
                 agentType = session.agentType,
                 prompt = text,
                 priority = 0,
-                permissionMode = settings.permissionMode
+                permissionMode = permissionMode
                     .takeIf { it.isNotBlank() && it != "default" },
                 workingDir = session.workingDir
                     .takeIf { it.isNotBlank() },

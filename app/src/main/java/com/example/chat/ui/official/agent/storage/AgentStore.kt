@@ -60,7 +60,6 @@ class AgentStore @Inject constructor(
                 activeSession = SessionId.from(activeStr)
             }
             settings = AgentSettings(
-                permissionMode = preferences.agentPermissionMode,
                 recentDirs = loadRecentDirs(),
             )
             messages = loadMessages()
@@ -146,7 +145,6 @@ class AgentStore @Inject constructor(
     fun saveSettings(value: AgentSettings) {
         load()
         settings = value
-        preferences.agentPermissionMode = value.permissionMode
         preferences.agentRecentDirsJson = try {
             CagJson.instance.encodeToString(ListSerializer(String.serializer()), value.recentDirs)
         } catch (e: Exception) {

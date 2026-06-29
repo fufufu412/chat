@@ -3,11 +3,6 @@
 package com.example.chat.ui.official.agent.components
 
 import android.widget.TextView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,8 +45,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,8 +52,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -127,7 +119,7 @@ fun AgentChatScreen(
     onCreateSession: (AgentType, String) -> Unit,
     onSelectSession: (SessionId) -> Unit,
     onDeleteSession: (SessionId) -> Unit,
-    onSendPrompt: (String) -> Unit,
+    onSendPrompt: (String, String) -> Unit,
     onCancelTask: () -> Unit,
     onReplyPermission: (PermissionRequest, Boolean) -> Unit,
     onUpdateSettings: (AgentSettings) -> Unit,
@@ -517,8 +509,12 @@ private fun MessageList(blocks: List<MessageBlock>, modifier: Modifier = Modifie
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(blocks, key = { it.id }) { block ->
-            if (shouldShowTimestamp(blocks, blocks.indexOf(block))) {
+        itemsIndexed(
+            items = blocks,
+            key = { _, block -> block.id },
+            contentType = { _, block -> block::class.simpleName ?: "unknown" },
+        ) { index, block ->
+            if (shouldShowTimestamp(blocks, index)) {
                 TimestampLabel(block.timestamp)
             }
             MessageBlockRow(block)
@@ -555,21 +551,13 @@ private fun TimestampLabel(timestamp: Long) {
 
 @Composable
 private fun MessageBlockRow(block: MessageBlock) {
-    AnimatedVisibility(
-        visible = true,
-        enter = fadeIn(tween(200)) + slideInVertically(
-            animationSpec = tween(200),
-            initialOffsetY = { it / 8 },
-        ),
-    ) {
-        when (block) {
-            is MessageBlock.User -> UserBubble(block.text)
-            is MessageBlock.Thinking -> ThinkingBubble(block)
-            is MessageBlock.Output -> OutputBubble(block)
-            is MessageBlock.ToolCall -> ToolCallBubble(block)
-            is MessageBlock.Progress -> ProgressBubble(block)
-            is MessageBlock.TaskStatus -> TaskStatusBubble(block)
-        }
+    when (block) {
+        is MessageBlock.User -> UserBubble(block.text)
+        is MessageBlock.Thinking -> ThinkingBubble(block)
+        is MessageBlock.Output -> OutputBubble(block)
+        is MessageBlock.ToolCall -> ToolCallBubble(block)
+        is MessageBlock.Progress -> ProgressBubble(block)
+        is MessageBlock.TaskStatus -> TaskStatusBubble(block)
     }
 }
 
@@ -642,20 +630,14 @@ private fun OutputBubble(block: MessageBlock.Output) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            AndroidView(
-                factory = { ctx ->
-                    TextView(ctx).also { tv ->
-                        tv.setTextSize(14f)
-                        tv.setTextColor(android.graphics.Color.parseColor("#3A3D38"))
-                        tv.setLineSpacing(4f, 1f)
-                    }
-                },
-                update = { tv ->
-                    MarkdownRenderer.setMarkdown(tv, block.text)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 流式期间用纯 Text 避免高频 Markdown 重渲染导致卡顿
             if (block.isStreaming) {
+                Text(
+                    text = block.text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = AgentColors.BotBubbleText,
+                )
                 Spacer(Modifier.height(4.dp))
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -664,6 +646,21 @@ private fun OutputBubble(block: MessageBlock.Output) {
                         .clip(RoundedCornerShape(1.dp)),
                     color = AgentColors.Primary,
                     trackColor = AgentColors.PrimaryLight,
+                )
+            } else {
+                // 非流式：Markdown 渲染
+                AndroidView(
+                    factory = { ctx ->
+                        TextView(ctx).also { tv ->
+                            tv.setTextSize(14f)
+                            tv.setTextColor(android.graphics.Color.parseColor("#3A3D38"))
+                            tv.setLineSpacing(4f, 1f)
+                        }
+                    },
+                    update = { tv ->
+                        MarkdownRenderer.setMarkdown(tv, block.text)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -885,77 +882,110 @@ private fun PermissionDialog(
 private fun AgentPromptInput(
     enabled: Boolean,
     isRunning: Boolean,
-    onSend: (String) -> Unit,
+    onSend: (String, String) -> Unit,
     onCancel: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
+    var permissionMode by remember { mutableStateOf("default") }
     Surface(
         color = AgentColors.InputBarBg,
         shadowElevation = 4.dp,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (isRunning) {
-                IconButton(
-                    onClick = onCancel,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape),
-                ) {
-                    Icon(
-                        Icons.Rounded.Stop,
-                        contentDescription = "停止",
-                        tint = AgentColors.StatusDanger,
-                        modifier = Modifier.size(18.dp),
-                    )
+        Column {
+            // 权限模式选择条
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PERMISSION_MODES.forEach { (mode, label) ->
+                    val isSelected = permissionMode == mode
+                    Surface(
+                        onClick = { permissionMode = mode },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) AgentColors.Primary.copy(alpha = 0.15f) else Color.Transparent,
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) AgentColors.PrimaryDark else AgentColors.TextHint,
+                            )
+                        }
+                    }
                 }
             }
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.weight(1f),
-                placeholder = {
-                    Text(
-                        if (enabled) "输入消息…" else "等待连接…",
-                        color = AgentColors.TextHint,
-                    )
-                },
-                enabled = enabled,
-                maxLines = 5,
-                shape = RoundedCornerShape(20.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AgentColors.Primary.copy(alpha = 0.5f),
-                    unfocusedBorderColor = AgentColors.Divider,
-                    focusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
-                    unfocusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
-                    cursorColor = AgentColors.PrimaryDark,
-                ),
-            )
-            Spacer(Modifier.width(4.dp))
-            Surface(
-                onClick = {
-                    if (text.isNotBlank()) {
-                        onSend(text)
-                        text = ""
-                    }
-                },
-                enabled = enabled && text.isNotBlank(),
-                shape = CircleShape,
-                color = if (enabled && text.isNotBlank()) AgentColors.Primary else AgentColors.SurfaceVariant,
-                modifier = Modifier.size(40.dp),
+            HorizontalDivider(color = AgentColors.Divider.copy(alpha = 0.5f), thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "发送",
-                        tint = if (enabled && text.isNotBlank()) AgentColors.UserBubbleText else AgentColors.TextHint,
-                        modifier = Modifier.size(18.dp),
-                    )
+                if (isRunning) {
+                    IconButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Stop,
+                            contentDescription = "停止",
+                            tint = AgentColors.StatusDanger,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            if (enabled) "输入消息…" else "等待连接…",
+                            color = AgentColors.TextHint,
+                        )
+                    },
+                    enabled = enabled,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AgentColors.Primary.copy(alpha = 0.5f),
+                        unfocusedBorderColor = AgentColors.Divider,
+                        focusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+                        unfocusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+                        cursorColor = AgentColors.PrimaryDark,
+                    ),
+                )
+                Spacer(Modifier.width(4.dp))
+                Surface(
+                    onClick = {
+                        if (text.isNotBlank()) {
+                            onSend(text, permissionMode)
+                            text = ""
+                        }
+                    },
+                    enabled = enabled && text.isNotBlank(),
+                    shape = CircleShape,
+                    color = if (enabled && text.isNotBlank()) AgentColors.Primary else AgentColors.SurfaceVariant,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "发送",
+                            tint = if (enabled && text.isNotBlank()) AgentColors.UserBubbleText else AgentColors.TextHint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -969,7 +999,6 @@ private fun AgentSettingsSheet(
     onUpdate: (AgentSettings) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState()
-    var permissionMode by remember { mutableStateOf(settings.permissionMode) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -979,59 +1008,56 @@ private fun AgentSettingsSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
-                "Agent 设置",
+                "设置",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AgentColors.TextPrimary,
             )
             Spacer(Modifier.height(16.dp))
 
-            Text("Agent 权限模式", fontSize = 13.sp, color = AgentColors.TextSecondary)
-            Spacer(Modifier.height(6.dp))
-            PERMISSION_MODES.chunked(2).forEach { rowModes ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowModes.forEach { (mode, label) ->
-                        FilterChip(
-                            selected = permissionMode == mode,
-                            onClick = { permissionMode = mode },
-                            label = { Text(label, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AgentColors.PrimaryLight,
-                                selectedLabelColor = AgentColors.PrimaryDark,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                borderColor = AgentColors.Divider,
-                                selectedBorderColor = AgentColors.Primary,
-                                enabled = true,
-                                selected = permissionMode == mode,
-                            ),
+            if (settings.recentDirs.isNotEmpty()) {
+                Text(
+                    text = "最近使用的工作目录",
+                    fontSize = 13.sp,
+                    color = AgentColors.TextSecondary,
+                )
+                settings.recentDirs.forEach { dir ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_folder),
+                            contentDescription = null,
+                            tint = AgentColors.Primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = dir,
+                            fontSize = 12.sp,
+                            color = AgentColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
-                    if (rowModes.size == 1) Spacer(Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(6.dp))
+            } else {
+                Text(
+                    text = "暂无配置项",
+                    fontSize = 13.sp,
+                    color = AgentColors.TextHint,
+                )
             }
 
             Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = {
-                    onUpdate(
-                        settings.copy(permissionMode = permissionMode)
-                    )
-                    onDismiss()
-                },
+            TextButton(
+                onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AgentColors.Primary,
-                    contentColor = AgentColors.UserBubbleText,
-                ),
             ) {
-                Text("保存", fontWeight = FontWeight.Medium)
+                Text("关闭", color = AgentColors.TextSecondary, fontWeight = FontWeight.Medium)
             }
             Spacer(Modifier.height(16.dp))
         }

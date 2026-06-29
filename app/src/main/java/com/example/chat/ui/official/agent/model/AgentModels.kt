@@ -185,15 +185,14 @@ enum class AgentConnectionState {
 // ---------------------------------------------------------------------------
 
 /**
- * Agent 运行设置。由 UI 设置面板写入，[com.example.chat.ui.official.agent.service.AgentEventService.sendPrompt]
- * 发送 CreateTask 时读取。
+ * Agent 运行设置。
  *
- * - [permissionMode]：权限模式，对齐 Claude Code（default / acceptEdits / plan / bypassPermissions）
  * - [recentDirs]：最近使用的工作目录，用于新建会话面板快捷填入
+ *
+ * 注：权限模式（permissionMode）已改为按消息粒度选择，不再全局配置。
  */
 @Serializable
 data class AgentSettings(
-    val permissionMode: String = "default",
     val recentDirs: List<String> = emptyList(),
 )
 

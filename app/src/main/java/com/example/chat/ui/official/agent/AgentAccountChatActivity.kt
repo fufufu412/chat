@@ -53,8 +53,8 @@ class AgentAccountChatActivity : FragmentActivity() {
                     onCreateSession = { agentType, workingDir -> eventService.createSession(agentType, workingDir) },
                     onSelectSession = { eventService.setActiveSession(it) },
                     onDeleteSession = { eventService.deleteSession(it) },
-                    onSendPrompt = { text ->
-                        owner.lifecycleScope.launch { eventService.sendPrompt(text) }
+                    onSendPrompt = { text, permissionMode ->
+                        owner.lifecycleScope.launch { eventService.sendPrompt(text, permissionMode) }
                     },
                     onCancelTask = {
                         owner.lifecycleScope.launch { eventService.cancelCurrentTask() }
