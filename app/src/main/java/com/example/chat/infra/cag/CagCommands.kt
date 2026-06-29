@@ -65,6 +65,7 @@ sealed class Command {
         val priority: Int? = null,
         val context: JsonElement? = null,
         @SerialName("permission_mode") val permissionMode: String? = null,
+        @SerialName("working_dir") val workingDir: String? = null,
     ) : Command()
 
     @Serializable

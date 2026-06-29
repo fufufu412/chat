@@ -164,8 +164,16 @@ class AgentEventService @Inject constructor(
      * 发送用户消息。
      * 已有交互 → SendMessage（带 sessionId resume）
      * 首次 → CreateTask
+     *
+     * @param text 用户输入
+     * @param permissionMode 可选，覆盖 adapter 默认权限模式（"default" / "acceptEdits" / "plan" / "bypassPermissions"）
+     * @param workingDir 可选，agent 进程工作目录（用于发现项目级 .claude/settings.json、CLAUDE.md）
      */
-    suspend fun sendPrompt(text: String) {
+    suspend fun sendPrompt(
+        text: String,
+        permissionMode: String? = null,
+        workingDir: String? = null,
+    ) {
         val sessionId = _activeSession.value ?: run {
             // 无活跃会话：自动创建 Claude 会话
             val s = createSession(AgentType.Claude)
@@ -194,6 +202,8 @@ class AgentEventService @Inject constructor(
                 agentType = session.agentType,
                 prompt = text,
                 priority = 0,
+                permissionMode = permissionMode,
+                workingDir = workingDir,
             )
         }
 

@@ -3,6 +3,7 @@ package com.example.chat.infra.cag
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,7 +66,8 @@ class CagProtocolWireTest {
                     "prompt": "Say hello",
                     "priority": 1,
                     "context": null,
-                    "permission_mode": "default"
+                    "permission_mode": "default",
+                    "working_dir": null
                 }
             }
         }
@@ -74,6 +76,70 @@ class CagProtocolWireTest {
         val inbound = CagJson.decodeFromString<InboundCommand>(json)
         val cmd = inbound.command as Command.CreateTask
         assertEquals("default", cmd.permissionMode)
+        assertNull(cmd.workingDir)
+    }
+
+    @Test
+    fun `parse CreateTask with working_dir`() {
+        val json = """
+        {
+            "metadata": {
+                "task_id": "550e8400-e29b-41d4-a716-446655440000",
+                "session_id": "660e8400-e29b-41d4-a716-446655440001",
+                "user_id": "testuser",
+                "device_id": "test-device",
+                "timestamp": 1751093436379
+            },
+            "command": {
+                "type": "CreateTask",
+                "data": {
+                    "agent_type": "Claude",
+                    "prompt": "Analyze this project",
+                    "priority": 1,
+                    "context": null,
+                    "permission_mode": "acceptEdits",
+                    "working_dir": "H:\\rust\\my-project"
+                }
+            }
+        }
+        """.trimIndent()
+
+        val inbound = CagJson.decodeFromString<InboundCommand>(json)
+        val cmd = inbound.command as Command.CreateTask
+        assertEquals("Claude", cmd.agentType.name)
+        assertEquals("Analyze this project", cmd.prompt)
+        assertEquals("acceptEdits", cmd.permissionMode)
+        assertEquals("H:\\rust\\my-project", cmd.workingDir)
+    }
+
+    @Test
+    fun `CreateTask without working_dir defaults to null`() {
+        val cmd = Command.CreateTask(
+            agentType = AgentType.Claude,
+            prompt = "hello",
+        )
+        assertNull(cmd.workingDir)
+        assertNull(cmd.permissionMode)
+        val json = CagJson.encodeCommand(cmd)
+        val decoded = CagJson.decodeCommand(json) as Command.CreateTask
+        assertNull(decoded.workingDir)
+        assertNull(decoded.permissionMode)
+    }
+
+    @Test
+    fun `CreateTask round-trips with both new fields`() {
+        val cmd: Command = Command.CreateTask(
+            agentType = AgentType.Claude,
+            prompt = "test",
+            permissionMode = "plan",
+            workingDir = "/tmp/work",
+        )
+        val json = CagJson.encodeCommand(cmd)
+        assertTrue("expected working_dir in JSON: $json", json.contains("\"working_dir\":\"/tmp/work\""))
+        assertTrue("expected permission_mode in JSON: $json", json.contains("\"permission_mode\":\"plan\""))
+        val decoded = CagJson.decodeCommand(json) as Command.CreateTask
+        assertEquals("plan", decoded.permissionMode)
+        assertEquals("/tmp/work", decoded.workingDir)
     }
 
     @Test
