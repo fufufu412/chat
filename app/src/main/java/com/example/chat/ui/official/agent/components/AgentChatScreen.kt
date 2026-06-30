@@ -131,8 +131,10 @@ fun AgentChatScreen(
             ) {
                 val sessionId = activeSession
                 val blocks = sessionId?.let { messages[it] } ?: emptyList()
+                val currentSession = sessions.find { it.id == activeSession }
                 MessageList(
                     blocks = blocks,
+                    agentType = currentSession?.agentType,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 AgentPromptInput(

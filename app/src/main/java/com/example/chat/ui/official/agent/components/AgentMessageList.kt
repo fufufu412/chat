@@ -19,12 +19,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.chat.infra.cag.AgentType
 import com.example.chat.ui.official.agent.model.MessageBlock
 import com.example.chat.ui.official.agent.theme.AgentColors
 import java.util.concurrent.TimeUnit
 
 @Composable
-internal fun MessageList(blocks: List<MessageBlock>, modifier: Modifier = Modifier) {
+internal fun MessageList(
+    blocks: List<MessageBlock>,
+    agentType: AgentType?,
+    modifier: Modifier = Modifier,
+) {
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     LaunchedEffect(blocks.size) {
@@ -51,7 +56,7 @@ internal fun MessageList(blocks: List<MessageBlock>, modifier: Modifier = Modifi
                 if (shouldShowTimestamp(blocks, index)) {
                     TimestampLabel(block.timestamp)
                 }
-                MessageBlockRow(block)
+                MessageBlockRow(block, agentType)
             }
         }
     }
@@ -85,12 +90,12 @@ private fun TimestampLabel(timestamp: Long) {
 }
 
 @Composable
-internal fun MessageBlockRow(block: MessageBlock) {
+internal fun MessageBlockRow(block: MessageBlock, agentType: AgentType?) {
     when (block) {
         is MessageBlock.User -> UserBubble(block.text)
-        is MessageBlock.Thinking -> ThinkingBubble(block)
-        is MessageBlock.Output -> OutputBubble(block)
-        is MessageBlock.ToolCall -> ToolCallBubble(block)
+        is MessageBlock.Thinking -> ThinkingBubble(block, agentType)
+        is MessageBlock.Output -> OutputBubble(block, agentType)
+        is MessageBlock.ToolCall -> ToolCallBubble(block, agentType)
         is MessageBlock.Progress -> ProgressBubble(block)
         is MessageBlock.TaskStatus -> TaskStatusBubble(block)
     }
