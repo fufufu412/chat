@@ -319,27 +319,20 @@ internal fun ToolCallBubble(block: MessageBlock.ToolCall, agentType: AgentType?)
 
 @Composable
 internal fun ProgressBubble(block: MessageBlock.Progress) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = AgentColors.ThinkingBubbleBg,
-        modifier = Modifier.fillMaxWidth(),
+    val text = "${(block.percent * 100).toInt()}%${block.message?.let { " · $it" } ?: ""}"
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = AgentColors.TextHint.copy(alpha = 0.10f),
+        ) {
             Text(
-                text = "${(block.percent * 100).toInt()}%${block.message?.let { " · $it" } ?: ""}",
+                text = text,
                 fontSize = 11.sp,
-                color = AgentColors.TextSecondary,
-                fontWeight = FontWeight.Medium,
-            )
-            LinearProgressIndicator(
-                progress = { block.percent },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .padding(top = 6.dp),
-                color = AgentColors.Primary,
-                trackColor = AgentColors.PrimaryLight,
+                color = AgentColors.TextHint,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
     }
@@ -351,31 +344,28 @@ internal fun ProgressBubble(block: MessageBlock.Progress) {
 
 @Composable
 internal fun TaskStatusBubble(block: MessageBlock.TaskStatus) {
-    val (icon, color, text) = when (block.state) {
-        TaskState.Completed -> Triple("✓", AgentColors.StatusSuccess, "已完成")
-        TaskState.Failed -> Triple("✗", AgentColors.StatusDanger, "失败：${block.error ?: ""}")
-        TaskState.Cancelled -> Triple("⊘", AgentColors.TextHint, "已取消")
-        TaskState.Timeout -> Triple("⏱", AgentColors.StatusDanger, "超时")
-        TaskState.Running -> Triple("●", AgentColors.Primary, "运行中")
-        TaskState.Queued -> Triple("○", AgentColors.TextHint, "排队中")
-        TaskState.Created -> Triple("○", AgentColors.TextHint, "已创建")
+    val (color, text) = when (block.state) {
+        TaskState.Completed -> AgentColors.StatusSuccess to "已完成"
+        TaskState.Failed -> AgentColors.StatusDanger to "失败：${block.error ?: ""}"
+        TaskState.Cancelled -> AgentColors.TextHint to "已取消"
+        TaskState.Timeout -> AgentColors.StatusDanger to "超时"
+        TaskState.Running -> AgentColors.Primary to "运行中"
+        TaskState.Queued -> AgentColors.TextHint to "排队中"
+        TaskState.Created -> AgentColors.TextHint to "已创建"
     }
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.08f),
-        modifier = Modifier.fillMaxWidth(),
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = color.copy(alpha = 0.10f),
         ) {
-            Text(icon, color = color, fontSize = 12.sp)
             Text(
                 text = text,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 color = color,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
     }
