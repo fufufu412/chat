@@ -3,6 +3,7 @@
 package com.example.chat.ui.official.agent.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -98,55 +99,57 @@ fun AgentChatScreen(
             )
         },
     ) {
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                AgentTopBar(
-                    connection = connection,
-                    currentSession = sessions.find { it.id == activeSession },
-                    currentModel = currentModel,
-                    onBackClick = onBackClick,
-                    onSettingsClick = { showSettings = true },
-                )
-            },
-            containerColor = AgentColors.Background,
-            contentWindowInsets = WindowInsets.navigationBars
-                .union(WindowInsets.ime)
-                .only(WindowInsetsSides.Bottom),
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                AgentColors.Background,
-                                AgentColors.SurfaceVariant.copy(alpha = 0.3f),
-                                AgentColors.Background,
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = modifier,
+                topBar = {
+                    AgentTopBar(
+                        connection = connection,
+                        currentSession = sessions.find { it.id == activeSession },
+                        currentModel = currentModel,
+                        onBackClick = onBackClick,
+                        onSettingsClick = { showSettings = true },
+                    )
+                },
+                containerColor = AgentColors.Background,
+                contentWindowInsets = WindowInsets.navigationBars
+                    .union(WindowInsets.ime)
+                    .only(WindowInsetsSides.Bottom),
+            ) { padding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    AgentColors.Background,
+                                    AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+                                    AgentColors.Background,
+                                )
                             )
                         )
+                ) {
+                    val sessionId = activeSession
+                    val blocks = sessionId?.let { messages[it] } ?: emptyList()
+                    val currentSession = sessions.find { it.id == activeSession }
+                    MessageList(
+                        blocks = blocks,
+                        agentType = currentSession?.agentType,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
-            ) {
-                val sessionId = activeSession
-                val blocks = sessionId?.let { messages[it] } ?: emptyList()
-                val currentSession = sessions.find { it.id == activeSession }
-                MessageList(
-                    blocks = blocks,
-                    agentType = currentSession?.agentType,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-                AgentPromptInput(
-                    enabled = connection == AgentConnectionState.Connected,
-                    isRunning = isTaskRunning(blocks),
-                    workingDir = currentWorkingDir,
-                    mediaController = mediaController,
-                    onSend = onSendPrompt,
-                    onCancel = onCancelTask,
-                )
+                    AgentPromptInput(
+                        enabled = connection == AgentConnectionState.Connected,
+                        isRunning = isTaskRunning(blocks),
+                        workingDir = currentWorkingDir,
+                        mediaController = mediaController,
+                        onSend = onSendPrompt,
+                        onCancel = onCancelTask,
+                    )
+                }
             }
 
-            // 录音浮层
+            // 录音浮层（全屏覆盖）
             VoiceRecordingOverlay(
                 isVisible = isRecording,
                 duration = recordingDuration,
