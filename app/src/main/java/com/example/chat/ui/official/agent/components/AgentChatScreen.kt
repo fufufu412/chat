@@ -106,7 +106,6 @@ fun AgentChatScreen(
                     currentSession = sessions.find { it.id == activeSession },
                     currentModel = currentModel,
                     onBackClick = onBackClick,
-                    onMenuClick = { scope.launch { drawerState.open() } },
                     onSettingsClick = { showSettings = true },
                 )
             },

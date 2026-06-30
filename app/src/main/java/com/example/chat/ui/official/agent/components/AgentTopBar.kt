@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,8 +34,8 @@ import com.example.chat.ui.official.agent.theme.AgentColors
 internal fun AgentTopBar(
     connection: AgentConnectionState,
     currentSession: AgentSession?,
+    currentModel: String?,
     onBackClick: () -> Unit,
-    onMenuClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
     Surface(
@@ -49,7 +48,6 @@ internal fun AgentTopBar(
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TopBarIconButton(Icons.Rounded.Menu, "会话列表", onMenuClick)
             TopBarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBackClick)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -61,9 +59,12 @@ internal fun AgentTopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = agentTypeLabel(currentSession?.agentType),
+                    text = currentModel?.let { "${agentTypeLabel(currentSession?.agentType)} · 已连接 $it" }
+                        ?: agentTypeLabel(currentSession?.agentType),
                     fontSize = 12.sp,
                     color = AgentColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             ConnectionIndicator(connection)
