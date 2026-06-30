@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +32,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.chat.core.media.MediaController
 import com.example.chat.infra.cag.AgentType
 import com.example.chat.infra.cag.SessionId
+import com.example.chat.ui.components.VoiceRecordingOverlay
 import com.example.chat.ui.official.agent.model.AgentConnectionState
 import com.example.chat.ui.official.agent.model.AgentSession
 import com.example.chat.ui.official.agent.model.AgentSettings
@@ -49,6 +52,10 @@ fun AgentChatScreen(
     connection: AgentConnectionState,
     permissions: List<PermissionRequest>,
     settings: AgentSettings,
+    currentModel: String?,
+    mediaController: MediaController,
+    mqttConnected: Boolean,
+    mqttInfo: com.example.chat.infra.mqtt.MqttManager.MqttConnectionInfo?,
     onBackClick: () -> Unit,
     onCreateSession: (AgentType, String) -> Unit,
     onSelectSession: (SessionId) -> Unit,
@@ -56,7 +63,6 @@ fun AgentChatScreen(
     onSendPrompt: (String, String) -> Unit,
     onCancelTask: () -> Unit,
     onReplyPermission: (PermissionRequest, Boolean) -> Unit,
-    onUpdateSettings: (AgentSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -64,6 +70,11 @@ fun AgentChatScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showNewSession by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SessionId?>(null) }
+
+    val currentWorkingDir = sessions.find { it.id == activeSession }?.workingDir.orEmpty()
+    val isRecording by mediaController.isRecording.collectAsState()
+    val recordingDuration by mediaController.recordingDuration.collectAsState()
+    val liveTranscription by mediaController.transcription.collectAsState()
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -93,6 +104,7 @@ fun AgentChatScreen(
                 AgentTopBar(
                     connection = connection,
                     currentSession = sessions.find { it.id == activeSession },
+                    currentModel = currentModel,
                     onBackClick = onBackClick,
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onSettingsClick = { showSettings = true },
@@ -126,10 +138,19 @@ fun AgentChatScreen(
                 AgentPromptInput(
                     enabled = connection == AgentConnectionState.Connected,
                     isRunning = isTaskRunning(blocks),
+                    workingDir = currentWorkingDir,
+                    mediaController = mediaController,
                     onSend = onSendPrompt,
                     onCancel = onCancelTask,
                 )
             }
+
+            // 录音浮层
+            VoiceRecordingOverlay(
+                isVisible = isRecording,
+                duration = recordingDuration,
+                transcriptionText = liveTranscription,
+            )
 
             permissions.firstOrNull()?.let { permission ->
                 PermissionDialog(
@@ -165,10 +186,10 @@ fun AgentChatScreen(
     }
 
     if (showSettings) {
-        AgentSettingsSheet(
-            settings = settings,
+        MqttInfoSheet(
+            isConnected = mqttConnected,
+            info = mqttInfo,
             onDismiss = { showSettings = false },
-            onUpdate = onUpdateSettings,
         )
     }
 

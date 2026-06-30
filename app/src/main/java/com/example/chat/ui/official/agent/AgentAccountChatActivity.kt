@@ -5,13 +5,15 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.chat.core.media.MediaController
 import com.example.chat.ui.official.agent.components.AgentChatScreen
 import com.example.chat.ui.official.agent.service.AgentEventService
 import com.example.chat.ui.official.agent.theme.AgentTheme
+import com.example.chat.infra.mqtt.MqttConnectionState
+import com.example.chat.infra.mqtt.MqttManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,10 +29,20 @@ class AgentAccountChatActivity : FragmentActivity() {
     @Inject
     lateinit var eventService: AgentEventService
 
+    @Inject
+    lateinit var mqttManager: MqttManager
+
+    @Inject
+    lateinit var mediaController: MediaController
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 启动事件服务（幂等）
         eventService.start()
+
+        // 初始化媒体控制器
+        mediaController.initialize()
+        mediaController.observeMediaStates(lifecycleScope)
 
         setContent {
             AgentTheme {
@@ -40,6 +52,10 @@ class AgentAccountChatActivity : FragmentActivity() {
                 val permissions by eventService.permissions.collectAsStateWithLifecycle()
                 val sessions by eventService.sessions.collectAsStateWithLifecycle()
                 val settings by eventService.settings.collectAsStateWithLifecycle()
+                val currentModel by eventService.currentModel.collectAsStateWithLifecycle()
+                val mqttState by mqttManager.connectionState.collectAsStateWithLifecycle()
+                val mqttInfo by mqttManager.connectionInfo.collectAsStateWithLifecycle()
+                val mqttConnected = mqttState == MqttConnectionState.CONNECTED
                 val owner = this
 
                 AgentChatScreen(
@@ -49,6 +65,10 @@ class AgentAccountChatActivity : FragmentActivity() {
                     connection = connection,
                     permissions = permissions,
                     settings = settings,
+                    currentModel = currentModel,
+                    mediaController = mediaController,
+                    mqttConnected = mqttConnected,
+                    mqttInfo = mqttInfo,
                     onBackClick = { finish() },
                     onCreateSession = { agentType, workingDir -> eventService.createSession(agentType, workingDir) },
                     onSelectSession = { eventService.setActiveSession(it) },
@@ -62,10 +82,14 @@ class AgentAccountChatActivity : FragmentActivity() {
                     onReplyPermission = { permission, granted ->
                         eventService.replyPermission(permission, granted)
                     },
-                    onUpdateSettings = { eventService.updateSettings(it) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mediaController.release()
     }
 }

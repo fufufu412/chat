@@ -1,7 +1,12 @@
 package com.example.chat.ui.official.agent.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,20 +36,27 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.chat.core.media.MediaController
 import com.example.chat.ui.official.agent.theme.AgentColors
+import kotlinx.coroutines.launch
 
 internal data class PermissionModeOption(
     val value: String,
@@ -78,14 +92,25 @@ internal fun AgentPromptInput(
     enabled: Boolean,
     isRunning: Boolean,
     workingDir: String,
+    mediaController: MediaController,
     onSend: (String, String) -> Unit,
     onCancel: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     var permissionMode by remember { mutableStateOf("default") }
     var menuOpen by remember { mutableStateOf(false) }
+    var isVoiceInputMode by remember { mutableStateOf(false) }
     val current = PERMISSION_MODES.firstOrNull { it.value == permissionMode } ?: PERMISSION_MODES.first()
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val isRecording by mediaController.isRecording.collectAsState()
+    val recordingDuration by mediaController.recordingDuration.collectAsState()
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
 
     Surface(
         color = AgentColors.InputBarBg,
@@ -138,50 +163,176 @@ internal fun AgentPromptInput(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = {
-                        Text(
-                            if (enabled) "输入消息…" else "等待连接…",
-                            color = AgentColors.TextHint,
-                        )
-                    },
-                    enabled = enabled,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AgentColors.Primary.copy(alpha = 0.5f),
-                        unfocusedBorderColor = AgentColors.Divider,
-                        focusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
-                        unfocusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
-                        cursorColor = AgentColors.PrimaryDark,
-                    ),
-                )
+
+                if (isVoiceInputMode) {
+                    // 语音输入区域
+                    VoiceInputArea(
+                        isRecording = isRecording,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                        onStartRecording = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                                == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                scope.launch { mediaController.startRecording() }
+                            } else {
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onStopRecording = {
+                            val resultText = mediaController.stopRecording()
+                            text = resultText
+                            isVoiceInputMode = false
+                        },
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                if (enabled) "输入消息…" else "等待连接…",
+                                color = AgentColors.TextHint,
+                            )
+                        },
+                        enabled = enabled,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AgentColors.Primary.copy(alpha = 0.5f),
+                            unfocusedBorderColor = AgentColors.Divider,
+                            focusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+                            unfocusedContainerColor = AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+                            cursorColor = AgentColors.PrimaryDark,
+                        ),
+                    )
+                }
+
                 Spacer(Modifier.width(4.dp))
-                Surface(
-                    onClick = {
-                        if (text.isNotBlank()) {
-                            focusManager.clearFocus()
-                            onSend(text, permissionMode)
-                            text = ""
+
+                if (isVoiceInputMode) {
+                    // 语音模式：键盘按钮切换回文本
+                    Surface(
+                        onClick = {
+                            isVoiceInputMode = false
+                            if (isRecording) {
+                                mediaController.cancelRecording()
+                            }
+                        },
+                        shape = CircleShape,
+                        color = AgentColors.SurfaceVariant,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Keyboard,
+                                contentDescription = "文字输入",
+                                tint = AgentColors.TextHint,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                    },
-                    enabled = enabled && text.isNotBlank(),
-                    shape = CircleShape,
-                    color = if (enabled && text.isNotBlank()) AgentColors.Primary else AgentColors.SurfaceVariant,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "发送",
-                            tint = if (enabled && text.isNotBlank()) AgentColors.UserBubbleText else AgentColors.TextHint,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    }
+                } else {
+                    // 文本模式：无文字时显示麦克风，有文字时显示发送
+                    if (text.isBlank()) {
+                        Surface(
+                            onClick = { isVoiceInputMode = true },
+                            shape = CircleShape,
+                            color = AgentColors.SurfaceVariant,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Mic,
+                                    contentDescription = "语音输入",
+                                    tint = AgentColors.TextHint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            onClick = {
+                                if (text.isNotBlank()) {
+                                    focusManager.clearFocus()
+                                    onSend(text, permissionMode)
+                                    text = ""
+                                }
+                            },
+                            enabled = enabled && text.isNotBlank(),
+                            shape = CircleShape,
+                            color = if (enabled && text.isNotBlank()) AgentColors.Primary else AgentColors.SurfaceVariant,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "发送",
+                                    tint = if (enabled && text.isNotBlank()) AgentColors.UserBubbleText else AgentColors.TextHint,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 语音输入区域（按住说话）
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun VoiceInputArea(
+    isRecording: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (isRecording) AgentColors.Primary.copy(alpha = 0.1f) else AgentColors.SurfaceVariant.copy(alpha = 0.3f),
+        border = BorderStroke(
+            0.5.dp,
+            if (isRecording) AgentColors.Primary.copy(alpha = 0.5f) else AgentColors.Divider,
+        ),
+        modifier = modifier
+            .height(48.dp)
+            .then(
+                if (enabled) Modifier.pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            onStartRecording()
+                            try {
+                                awaitRelease()
+                            } catch (_: kotlinx.coroutines.CancellationException) { }
+                            onStopRecording()
+                        },
+                    )
+                } else Modifier
+            ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = if (isRecording) AgentColors.PrimaryDark else AgentColors.TextHint,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isRecording) "松开发送" else "按住说话",
+                    fontSize = 14.sp,
+                    color = if (isRecording) AgentColors.PrimaryDark else AgentColors.TextHint,
+                )
             }
         }
     }
