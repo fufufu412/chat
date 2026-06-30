@@ -6,7 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -304,15 +305,18 @@ private fun VoiceInputArea(
             .height(48.dp)
             .then(
                 if (enabled) Modifier.pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            onStartRecording()
-                            try {
-                                awaitRelease()
-                            } catch (_: kotlinx.coroutines.CancellationException) { }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        onStartRecording()
+                        try {
+                            // 等待所有指针抬起（允许滑动，不因超出 slop 取消）
+                            do {
+                                val event = awaitPointerEvent()
+                            } while (event.changes.any { it.pressed })
+                        } finally {
                             onStopRecording()
-                        },
-                    )
+                        }
+                    }
                 } else Modifier
             ),
     ) {
@@ -464,7 +468,7 @@ private fun WorkingDirHint(workingDir: String) {
     val (label, color) = if (workingDir.isBlank()) {
         "工作目录未设置（侧栏「新建会话」可指定）" to AgentColors.StatusDanger
     } else {
-        "📁 $workingDir" to AgentColors.TextSecondary
+        workingDir to AgentColors.TextSecondary
     }
     Text(
         text = label,
