@@ -36,8 +36,10 @@ object AgentColors {
 
     val UserBubbleBg = Color(0xFF8FA88E)
     val UserBubbleText = Color(0xFFFFFFFF)
-    val BotBubbleBg = Color(0xFFFFFFFF)
+    val UserBubbleBorder = Color(0xFF7A9A78)
+    val BotBubbleBg = Color(0xFFF0EFEB)
     val BotBubbleText = Color(0xFF3A3D38)
+    val BotBubbleBorder = Color(0xFFE0DED6)
     val ThinkingBubbleBg = Color(0xFFEAF0E6)
 
     val InputBarBg = Color(0xFFFFFFFF)

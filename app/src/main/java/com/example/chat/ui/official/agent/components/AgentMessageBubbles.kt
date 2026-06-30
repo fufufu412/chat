@@ -1,6 +1,7 @@
 package com.example.chat.ui.official.agent.components
 
 import android.widget.TextView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +61,7 @@ internal fun UserBubble(text: String) {
         Surface(
             shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
             color = AgentColors.UserBubbleBg,
-            shadowElevation = 1.dp,
+            border = BorderStroke(0.5.dp, AgentColors.UserBubbleBorder),
             modifier = Modifier.widthIn(max = 280.dp),
         ) {
             Text(
@@ -171,7 +172,7 @@ internal fun OutputBubble(block: MessageBlock.Output, agentType: AgentType?) {
         Surface(
             shape = RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp),
             color = AgentColors.BotBubbleBg,
-            shadowElevation = 1.dp,
+            border = BorderStroke(0.5.dp, AgentColors.BotBubbleBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
