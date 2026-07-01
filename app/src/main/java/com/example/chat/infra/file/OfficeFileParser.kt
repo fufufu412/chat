@@ -47,8 +47,8 @@ object OfficeFileParser {
         }
 
     /**
-     * 将 DOCX/DOC 转换为 HTML，用于 WebView 预览渲染。
-     * 保留格式（粗体/斜体/标题/表格）和嵌入图片（base64 内联）。
+     * 将 Office 文档转换为 HTML，用于 WebView 预览渲染。
+     * 支持 DOCX/DOC（保留格式+图片）和 XLSX/XLS（HTML 表格+样式）。
      * 转换失败时返回 null，调用方应 fallback 到 Markdown 渲染。
      */
     suspend fun parseToHtml(context: Context, uri: Uri, fileType: String): String? =
@@ -58,6 +58,8 @@ object OfficeFileParser {
                     when (fileType.lowercase()) {
                         "docx" -> convertDocxToHtml(input)
                         "doc"  -> convertDocToHtml(context, uri)
+                        "xlsx" -> convertXlsxToHtml(input)
+                        "xls"  -> convertXlsToHtml(input)
                         else   -> null
                     }
                 }
@@ -223,6 +225,184 @@ p { margin: 8px 0; }
         } catch (e: Exception) {
             null
         }
+    }
+
+    // ===== XLSX → HTML（HTML 表格 + 单元格样式） =====
+
+    private fun convertXlsxToHtml(input: InputStream): String {
+        XSSFWorkbook(input).use { wb ->
+            val sb = StringBuilder()
+            sb.appendSpreadsheetHtmlHeader()
+
+            for (sheetIdx in 0 until wb.numberOfSheets) {
+                val sheet = wb.getSheetAt(sheetIdx)
+                if (sheet.physicalNumberOfRows == 0) continue
+
+                if (sheetIdx > 0) sb.append("\n<hr/>\n")
+                sb.append("<h2>").append(escapeHtml(sheet.sheetName)).append("</h2>\n")
+                sb.append("<div class=\"sheet-container\"><table>\n")
+
+                for ((rowIdx, row) in sheet.withIndex()) {
+                    sb.append("<tr>")
+                    for (cell in row) {
+                        val tag = if (rowIdx == 0) "th" else "td"
+                        val style = buildCellStyleXlsx(cell)
+                        val text = formatCellText(cell)
+                        sb.append("<$tag$style>").append(text).append("</$tag>")
+                    }
+                    sb.append("</tr>\n")
+                }
+                sb.append("</table></div>\n")
+            }
+
+            sb.append("</body></html>")
+            return sb.toString()
+        }
+    }
+
+    /** 构建 XSSF 单元格的 inline style 属性（含对齐、粗体、背景色） */
+    private fun buildCellStyleXlsx(cell: org.apache.poi.ss.usermodel.Cell): String {
+        val styles = mutableListOf<String>()
+        val cellStyle = cell.cellStyle ?: return ""
+
+        // 水平对齐
+        when (cellStyle.alignment) {
+            org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER -> styles.add("text-align:center")
+            org.apache.poi.ss.usermodel.HorizontalAlignment.RIGHT -> styles.add("text-align:right")
+            else -> {}
+        }
+        // 粗体
+        val font = cell.row.sheet.workbook.getFontAt(cellStyle.fontIndex)
+        if (font.bold) styles.add("font-weight:bold")
+        // 背景色（仅 XSSFColor 支持 ARGB hex）
+        val bgColor = cellStyle.fillForegroundColorColor
+        if (bgColor != null && cellStyle.fillPattern != org.apache.poi.ss.usermodel.FillPatternType.NO_FILL) {
+            if (bgColor is org.apache.poi.xssf.usermodel.XSSFColor) {
+                val hex = bgColor.argbHex
+                if (hex != null && hex.length >= 7) {
+                    // ARGB → #RRGGBB
+                    styles.add("background-color:#${hex.substring(2)}")
+                }
+            }
+        }
+        return if (styles.isEmpty()) "" else " style=\"${styles.joinToString(";")}\""
+    }
+
+    // ===== XLS → HTML =====
+
+    private fun convertXlsToHtml(input: InputStream): String {
+        HSSFWorkbook(input).use { wb ->
+            val sb = StringBuilder()
+            sb.appendSpreadsheetHtmlHeader()
+
+            for (sheetIdx in 0 until wb.numberOfSheets) {
+                val sheet = wb.getSheetAt(sheetIdx)
+                if (sheet.physicalNumberOfRows == 0) continue
+
+                if (sheetIdx > 0) sb.append("\n<hr/>\n")
+                sb.append("<h2>").append(escapeHtml(sheet.sheetName)).append("</h2>\n")
+                sb.append("<div class=\"sheet-container\"><table>\n")
+
+                for ((rowIdx, row) in sheet.withIndex()) {
+                    sb.append("<tr>")
+                    for (cell in row) {
+                        val tag = if (rowIdx == 0) "th" else "td"
+                        val style = buildCellStyleXls(cell)
+                        val text = formatCellText(cell)
+                        sb.append("<$tag$style>").append(text).append("</$tag>")
+                    }
+                    sb.append("</tr>\n")
+                }
+                sb.append("</table></div>\n")
+            }
+
+            sb.append("</body></html>")
+            return sb.toString()
+        }
+    }
+
+    /** 构建 HSSF 单元格的 inline style 属性 */
+    private fun buildCellStyleXls(cell: org.apache.poi.ss.usermodel.Cell): String {
+        val styles = mutableListOf<String>()
+        val cellStyle = cell.cellStyle ?: return ""
+
+        when (cellStyle.alignment) {
+            org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER -> styles.add("text-align:center")
+            org.apache.poi.ss.usermodel.HorizontalAlignment.RIGHT -> styles.add("text-align:right")
+            else -> {}
+        }
+        val font = cell.row.sheet.workbook.getFontAt(cellStyle.fontIndex)
+        if (font.bold) styles.add("font-weight:bold")
+        // HSSF 背景色通过调色板索引
+        val fillFg = cellStyle.fillForegroundColor
+        if (cellStyle.fillPattern != org.apache.poi.ss.usermodel.FillPatternType.NO_FILL && fillFg.toInt() != 64) {
+            // 64 = HSSFColor.AUTOMATIC.index，非自动色才设置背景
+            val wb = cell.row.sheet.workbook
+            if (wb is HSSFWorkbook) {
+                val color = wb.getCustomPalette().getColor(fillFg)
+                if (color != null) {
+                    val triplet = color.triplet
+                    if (triplet != null) {
+                        val r = triplet[0].toInt() and 0xFF
+                        val g = triplet[1].toInt() and 0xFF
+                        val b = triplet[2].toInt() and 0xFF
+                        styles.add("background-color:#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}")
+                    }
+                }
+            }
+        }
+        return if (styles.isEmpty()) "" else " style=\"${styles.joinToString(";")}\""
+    }
+
+    /** 格式化单元格文本（数字保留原始精度，日期格式化，其他走 toString） */
+    private fun formatCellText(cell: org.apache.poi.ss.usermodel.Cell): String {
+        val raw = when (cell.cellType) {
+            org.apache.poi.ss.usermodel.CellType.NUMERIC -> {
+                if (org.apache.poi.ss.usermodel.DateUtil.isCellDateFormatted(cell)) {
+                    cell.dateCellValue?.toString() ?: cell.toString()
+                } else {
+                    // 避免科学计数法，保留原始精度
+                    val d = cell.numericCellValue
+                    if (d == d.toLong().toDouble()) d.toLong().toString() else d.toString()
+                }
+            }
+            org.apache.poi.ss.usermodel.CellType.BOOLEAN -> cell.booleanCellValue.toString()
+            org.apache.poi.ss.usermodel.CellType.FORMULA -> {
+                // 公式：尝试取缓存值，否则显示公式文本
+                try {
+                    when (cell.cachedFormulaResultType) {
+                        org.apache.poi.ss.usermodel.CellType.NUMERIC -> {
+                            val d = cell.numericCellValue
+                            if (d == d.toLong().toDouble()) d.toLong().toString() else d.toString()
+                        }
+                        org.apache.poi.ss.usermodel.CellType.BOOLEAN -> cell.booleanCellValue.toString()
+                        else -> cell.stringCellValue ?: ""
+                    }
+                } catch (_: Exception) {
+                    cell.cellFormula ?: ""
+                }
+            }
+            org.apache.poi.ss.usermodel.CellType.BLANK -> ""
+            else -> cell.toString()
+        }
+        return escapeHtml(raw.trim())
+    }
+
+    /** 电子表格 HTML 公共样式头部 */
+    private fun StringBuilder.appendSpreadsheetHtmlHeader() {
+        append("""<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0">
+<style>
+body { font-family: -apple-system, 'Noto Sans SC', sans-serif; color: #4A4A4A; background: #FAFAFA; padding: 16px; line-height: 1.5; font-size: 14px; word-wrap: break-word; margin: 0; }
+h2 { color: #3A3A3A; font-size: 18px; margin: 16px 0 8px; }
+hr { border: none; border-top: 1px solid #E0DCD8; margin: 24px 0; }
+.sheet-container { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 16px; }
+table { border-collapse: collapse; width: 100%; min-width: 600px; margin: 0; }
+th, td { border: 1px solid #DDD8D3; padding: 6px 10px; text-align: left; font-size: 13px; white-space: nowrap; }
+th { background: #F2EDE8; font-weight: 500; position: sticky; top: 0; }
+</style></head><body>
+""")
     }
 
     // ===== docx: 富 Markdown（粗体、斜体、标题、表格） =====

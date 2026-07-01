@@ -494,13 +494,13 @@ class MessageActionHandler(
             injectIfReady()
         }
 
-        // 异步加载内容：DOCX/DOC 本地转 HTML 走 WebView 直接加载，Office 其他类型用 FileParser 解析
+        // 异步加载内容：DOCX/DOC/XLSX/XLS 本地转 HTML 走 WebView 直接加载，其他类型用 FileParser 解析
         lifecycleScope.launch {
             parsedContent = try {
                 val uri = android.net.Uri.fromFile(file)
                 when (fileType.lowercase()) {
-                    "docx", "doc" -> {
-                        // DOCX/DOC：本地转 HTML，直接加载到 WebView（不走 preview.html）
+                    "docx", "doc", "xlsx", "xls" -> {
+                        // Office 文档：本地转 HTML，直接加载到 WebView（不走 preview.html）
                         val html = com.example.chat.infra.file.OfficeFileParser.parseToHtml(activity.applicationContext, uri, fileType)
                         if (html != null) {
                             withContext(Dispatchers.Main) {
@@ -513,7 +513,7 @@ class MessageActionHandler(
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content
                     }
-                    "xlsx", "xls", "pptx", "ppt" -> {
+                    "pptx", "ppt" -> {
                         renderFileType = "md"
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content
