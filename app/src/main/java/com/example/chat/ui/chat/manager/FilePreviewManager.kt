@@ -185,12 +185,21 @@ class FilePreviewManager(private val context: Context) {
     private fun copyToLocalViaMediaStore(fileName: String, bytes: ByteArray): Pair<Uri, String>? {
         val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/ChatApp"
         val resolver = context.contentResolver
+        val hashPrefix = fileName.substringBefore("_", "")
 
-        // 查重：同路径 + 同名文件已存在则直接复用
-        val existing = queryExistingDownload(resolver, relativePath, fileName)
-        if (existing != null) {
+        // 1. 精确查重：同路径 + 同名文件已存在则直接复用
+        queryExistingDownload(resolver, relativePath, fileName)?.let { uri ->
             val realPath = "${Environment.getExternalStorageDirectory()}/$relativePath/$fileName"
-            return existing to realPath
+            return uri to realPath
+        }
+
+        // 2. 模糊查重：同一 hash 的文件之前可能被系统自动重命名为 (1)、(2) 等，
+        //    这种情况下直接复用已有文件，避免继续产生新的重复文件。
+        if (hashPrefix.isNotEmpty()) {
+            queryExistingByHashPrefix(resolver, relativePath, hashPrefix)?.let { (uri, realName) ->
+                val realPath = "${Environment.getExternalStorageDirectory()}/$relativePath/$realName"
+                return uri to realPath
+            }
         }
 
         val values = ContentValues().apply {
@@ -212,6 +221,23 @@ class FilePreviewManager(private val context: Context) {
         values.clear()
         values.put(MediaStore.Downloads.IS_PENDING, 0)
         resolver.update(itemUri, values, null, null)
+
+        // 3. 回读 MediaStore 实际写入的 DISPLAY_NAME。如果系统因重名自动加了 (1) 后缀，
+        //    说明并发/残留等原因导致精确/模糊查重都漏掉了已有文件；删除新写入的重复项，
+        //    并复用已存在的同名文件，保证目录里始终只有一个目标文件。
+        val actualName = queryDisplayName(resolver, itemUri)
+        if (actualName != null && actualName != fileName) {
+            resolver.delete(itemUri, null, null)
+            queryExistingDownload(resolver, relativePath, fileName)?.let { uri ->
+                return uri to "${Environment.getExternalStorageDirectory()}/$relativePath/$fileName"
+            }
+            if (hashPrefix.isNotEmpty()) {
+                queryExistingByHashPrefix(resolver, relativePath, hashPrefix)?.let { (uri, realName) ->
+                    return uri to "${Environment.getExternalStorageDirectory()}/$relativePath/$realName"
+                }
+            }
+            return null
+        }
 
         val realPath = "${Environment.getExternalStorageDirectory()}/$relativePath/$fileName"
         return itemUri to realPath
@@ -237,6 +263,51 @@ class FilePreviewManager(private val context: Context) {
                     MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                     id.toString()
                 )
+            }
+        }
+        return null
+    }
+
+    /**
+     * 按 hash 前缀模糊查重。
+     *
+     * 同一内容的文件被系统自动重命名为 `hash_xxx (1).pdf`、`hash_xxx (2).pdf` 后，
+     * 精确查询会失败；通过 `DISPLAY_NAME LIKE 'hash_\_%'` 可以找回这些历史残留文件并复用。
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryExistingByHashPrefix(
+        resolver: android.content.ContentResolver,
+        relativePath: String,
+        hashPrefix: String
+    ): Pair<Uri, String>? {
+        val projection = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
+        // 下划线在 LIKE 中是通配符，用 ESCAPE 转义为字面量下划线
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ? ESCAPE '\\'"
+        val selArgs = arrayOf(relativePath, "${hashPrefix}\\_%")
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection, selection, selArgs, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                val id = cursor.getLong(idIdx)
+                val realName = cursor.getString(nameIdx) ?: return null
+                return Uri.withAppendedPath(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    id.toString()
+                ) to realName
+            }
+        }
+        return null
+    }
+
+    /** 回读指定 MediaStore URI 的 DISPLAY_NAME。 */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryDisplayName(resolver: android.content.ContentResolver, uri: Uri): String? {
+        resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getString(0)
             }
         }
         return null
